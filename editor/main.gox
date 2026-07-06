@@ -199,7 +199,7 @@ func (ed *editor) redrawPreservingScroll() {
 func (ed *editor) redrawImpl(followCursor bool) {
 	w, h := float64(ed.canvas.Width()), float64(ed.canvas.Height())
 
-	lay := layoutDocument(ed.ctx, ed.doc, w-leftMargin)
+	lay := layoutDocument(ed.ctx, ed.doc)
 	ed.lastLayout = lay
 	if followCursor {
 		ed.scrollToCursor(h)
@@ -207,8 +207,11 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	ed.clampScroll(lay, h)
 
 	ed.ctx.ClearRect(0, 0, w, h)
+	ed.ctx.SetFillStyle("rgb(229, 231, 235)") // gray backdrop behind/around the page(s)
+	ed.ctx.FillRect(0, 0, w, h)
+	ed.drawPages(h)
 
-	ed.drawBlockDecorations(lay, w)
+	ed.drawBlockDecorations(lay)
 
 	cursors := ed.doc.cursors()
 
@@ -312,12 +315,30 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	ed.updateDebugState()
 }
 
+// drawPages paints a white, bordered rectangle for every page at
+// least partially visible in the current scroll position (see
+// pagesSpanning) -- the visual boundary that makes "text continues
+// onto the next page" a real, seeable thing rather than an invisible
+// bookkeeping detail. Pages outside the current viewport aren't drawn
+// at all, keeping this O(visible pages) rather than O(document pages).
+func (ed *editor) drawPages(viewportH float64) {
+	first, last := pagesSpanning(ed.scrollY, viewportH)
+	for p := first; p <= last; p++ {
+		y := pageTop(p) - ed.scrollY
+		ed.ctx.SetFillStyle("rgb(255, 255, 255)")
+		ed.ctx.FillRect(0, y, pageWidth, pageHeight)
+		ed.ctx.SetStrokeStyle("rgb(209, 213, 219)")
+		ed.ctx.SetLineWidth(1)
+		ed.ctx.StrokeRect(0, y, pageWidth, pageHeight)
+	}
+}
+
 // drawBlockDecorations paints each logical line's gutter/background
 // decoration -- a bullet or sequence number to the left of a list
 // item, a vertical bar left of a quote, a tinted background behind a
 // code block -- before any text, since the code background must sit
 // underneath it.
-func (ed *editor) drawBlockDecorations(lay *layout, viewportW float64) {
+func (ed *editor) drawBlockDecorations(lay *layout) {
 	lines := ed.doc.logicalLines()
 	for li, l := range lines {
 		kind := ed.doc.Blocks[li].Kind
@@ -341,7 +362,7 @@ func (ed *editor) drawBlockDecorations(lay *layout, viewportW float64) {
 			ed.ctx.FillRect(leftMargin+4, y-fontSize, 3, rh)
 		case BlockCode:
 			ed.ctx.SetFillStyle("rgba(243, 244, 246, 1)")
-			ed.ctx.FillRect(0, y-fontSize, viewportW, rh)
+			ed.ctx.FillRect(0, y-fontSize, pageWidth, rh)
 		}
 	}
 }
@@ -390,7 +411,8 @@ func (ed *editor) updateDebugState() {
 			" selSuperscript=" + boolstr(superscript) +
 			" scrollY=" + itoa(int(ed.scrollY)) +
 			" blocks=" + kinds +
-			" cursors=" + cursorsStr)
+			" cursors=" + cursorsStr +
+			" pages=" + itoa(ed.lastLayout.Pages))
 }
 
 func itoa(n int) string {
@@ -448,10 +470,10 @@ func (ed *editor) scrollToCursor(viewportH float64) {
 }
 
 // clampScroll keeps scrollY within [0, maxScroll] -- maxScroll is 0
-// (no scrolling at all) once the whole document already fits in the
-// viewport.
+// (no scrolling at all) once the whole (possibly multi-page) document
+// already fits in the viewport.
 func (ed *editor) clampScroll(lay *layout, viewportH float64) {
-	contentHeight := topMargin + float64(lay.Lines)*lineHeight
+	contentHeight := pageTop(lay.Pages-1) + pageHeight
 	maxScroll := contentHeight - viewportH
 	if maxScroll < 0 {
 		maxScroll = 0

@@ -283,6 +283,24 @@ async function clearDoc(page, box) {
   const gotCodes = Array.from(softBreakText).map(c => c.charCodeAt(0));
   assert(JSON.stringify(gotCodes) === JSON.stringify(wantCodes), 'Shift+Enter inserted a soft break (U+2028) between "first" and "second", got char codes: ' + JSON.stringify(gotCodes));
 
+  // --- Pagination: a short document is one page; typing enough to
+  // overflow the first page's content area flows onto a second ---
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('short document');
+  state = await docState(page);
+  assert(field(state, 'pages') === '1', 'a short document fits on a single page, got pages=' + field(state, 'pages'));
+
+  // One short line per Enter -- plenty to overflow a page by row count
+  // alone, and far fewer total keystrokes than repeating long lines.
+  for (let i = 0; i < 45 && field(state, 'pages') === '1'; i++) {
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('x');
+    state = await docState(page);
+  }
+  assert(field(state, 'pages') === '2', 'typing enough content overflowed onto a second page, got pages=' + field(state, 'pages'));
+  assert(field(state, 'text').endsWith('x'), 'text survived the page overflow intact');
+
   const realErrors = errors.filter(e => !e.includes('the server responded with a status of 404'));
   if (realErrors.length) {
     console.error('console/page errors encountered:', realErrors);
