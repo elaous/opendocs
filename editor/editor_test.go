@@ -20,29 +20,7 @@ import (
 // executable aren't available, mirroring
 // gojiberry/examples/canvas-editor-app's own test.
 func TestEditorEndToEnd(t *testing.T) {
-	nodePath, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not found on PATH")
-	}
-
-	chromiumPath := os.Getenv("PLAYWRIGHT_CHROMIUM")
-	if chromiumPath == "" {
-		chromiumPath = "/opt/pw-browsers/chromium"
-	}
-	if _, err := os.Stat(chromiumPath); err != nil {
-		t.Skipf("no chromium executable at %s: %v", chromiumPath, err)
-	}
-
-	npmRoot, err := exec.Command("npm", "root", "-g").Output()
-	if err != nil {
-		t.Skipf("npm root -g failed: %v", err)
-	}
-	nodePathEnv := strings.TrimSpace(string(npmRoot))
-	probe := exec.Command(nodePath, "-e", "require('playwright')")
-	probe.Env = append(os.Environ(), "NODE_PATH="+nodePathEnv)
-	if out, err := probe.CombinedOutput(); err != nil {
-		t.Skipf("playwright module not resolvable (NODE_PATH=%s): %v\n%s", nodePathEnv, err, out)
-	}
+	nodePath, nodePathEnv, chromiumPath := requirePlaywright(t)
 
 	if err := buildWASM(t); err != nil {
 		t.Fatalf("building main.wasm: %v", err)
@@ -69,6 +47,40 @@ func TestEditorEndToEnd(t *testing.T) {
 	if !strings.Contains(string(out), "ALL CHECKS PASSED") {
 		t.Fatalf("e2e/verify.js did not report success")
 	}
+}
+
+// requirePlaywright skips the calling test (rather than failing it)
+// when node, the playwright module, or the chromium executable aren't
+// available, mirroring gojiberry/examples/canvas-editor-app's own
+// test -- shared by every Playwright-driven e2e test in this package,
+// since the preamble is identical regardless of which .js script or
+// scenario the caller goes on to run.
+func requirePlaywright(t *testing.T) (nodePath, nodePathEnv, chromiumPath string) {
+	t.Helper()
+	nodePath, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not found on PATH")
+	}
+
+	chromiumPath = os.Getenv("PLAYWRIGHT_CHROMIUM")
+	if chromiumPath == "" {
+		chromiumPath = "/opt/pw-browsers/chromium"
+	}
+	if _, err := os.Stat(chromiumPath); err != nil {
+		t.Skipf("no chromium executable at %s: %v", chromiumPath, err)
+	}
+
+	npmRoot, err := exec.Command("npm", "root", "-g").Output()
+	if err != nil {
+		t.Skipf("npm root -g failed: %v", err)
+	}
+	nodePathEnv = strings.TrimSpace(string(npmRoot))
+	probe := exec.Command(nodePath, "-e", "require('playwright')")
+	probe.Env = append(os.Environ(), "NODE_PATH="+nodePathEnv)
+	if out, err := probe.CombinedOutput(); err != nil {
+		t.Skipf("playwright module not resolvable (NODE_PATH=%s): %v\n%s", nodePathEnv, err, out)
+	}
+	return nodePath, nodePathEnv, chromiumPath
 }
 
 // buildWASM cross-compiles this package for GOOS=js GOARCH=wasm into

@@ -48,6 +48,30 @@ external consumers.
   cursor's own line-index math (recomputed fresh from
   `logicalLines()` right before its edit) only ever needs the document
   as it stands after all higher-position edits already applied.
+  `BlockMeta` also carries a stable `ID` (`document.nextBlockID`,
+  prefixed by a per-document `replica` identity) — sync.go's reason for
+  existing: it's the key a `gojiberry/crdt.Block` registers under, so a
+  remote peer's edit to "this exact line" still resolves correctly even
+  after local inserts/deletes/reorders have changed that line's numeric
+  index.
+- **`sync.go`** — bridges `document`'s line-oriented buffer to
+  `gojiberry/crdt`'s block-registry CRDT: each logical line becomes one
+  `crdt.Block`, merged with `MergeCharCRDT` so concurrent edits to
+  different parts of the same line's text both survive instead of one
+  clobbering the other. `pushLocalChanges` diffs the document's current
+  lines against what was last pushed and only registers what actually
+  changed; `pullRemoteChanges` applies incoming ops and rebuilds *only*
+  the lines whose merged content/kind actually differ from what's
+  already shown — every untouched line keeps its exact
+  Bold/Italic-formatted characters, since `crdt.Block.Content` has no
+  concept of per-character formatting at all (a remotely-touched line's
+  own formatting resets to plain — a deliberate, narrowly-scoped trade-
+  off, not an oversight). Every live cursor is rebased by (line ID,
+  column, line-index fallback) rather than a raw absolute offset, since
+  a remote edit can insert/delete/reorder whole lines out from under a
+  stale offset. `docSync`/its tests are fully native (no browser
+  needed) — `main.gox` is only the thin transport layer on top (see
+  below).
 - **`blocks.go`** — the actual "generic block model" this milestone was
   about: `BlockKind` (`Paragraph`, `Heading1`/`2`/`3`, `BulletItem`,
   `NumberedItem`, `Quote`, `Code`), one per logical line, with
@@ -96,7 +120,18 @@ external consumers.
   paints each line's gutter (a bullet/number, a quote bar) or
   background (a code block's tint) before its text; the
   selection-highlight and caret-drawing passes loop over every live
-  cursor, each with its own kind-aware row height.
+  cursor, each with its own kind-aware row height. CRDT collaboration
+  is opt-in via a `?sync=<url>` query param on the page's own URL
+  (matching gojiberry's own `examples/collab-editor-app`'s `?role=`
+  convention) — when present, a `docSync` is created and a 1.2s timer
+  pushes local changes (`browser.FetchOpts`, `POST /ops`) and pulls
+  everyone else's (`browser.Fetch`, `GET /ops`) against a
+  `gojiberry/syncserver` relay; when absent, zero extra cost at all —
+  no timer, no network call, no `crdt.Doc` even allocated. The demo
+  welcome text is skipped whenever syncing is enabled and nothing's
+  saved locally yet, since every participant injecting their own
+  "Welcome to OnDesign..." intro would genuinely corrupt a shared
+  document, not just look untidy.
 - **`native_stub.go`** — a no-op `func main` for non-js/wasm platforms,
   the same trick `canvas-editor-app` uses: `model.go`/`blocks.go`/
   `linewise.go` carry no js/wasm-only dependency, so they build and
@@ -122,6 +157,19 @@ python3 -m http.server 8080
 # open http://localhost:8080/
 ```
 
+To try live collaboration, run a `gojiberry/syncserver` relay
+alongside it (`Strategy: crdt.MergeCharCRDT` — it must match what the
+client uses, or edits merge incorrectly, see `syncserver.Config`'s doc
+comment) and open the same page with the same `?sync=` value in two
+tabs (or two separate browser profiles, so they don't share
+`localStorage`):
+
+```
+GOJIBERRY_SYNC_ADDR=:8081 go run ./cmd/syncserver   # from gojiberry's root, once Config.Strategy is set there
+# then, with editor/ served as above:
+# http://localhost:8080/?sync=http://localhost:8081  in two separate browser profiles
+```
+
 ### What's verified, and how
 
 `editor/editor_test.go` + `editor/e2e/verify.js` (skips gracefully
@@ -142,12 +190,38 @@ intact. Also confirmed by hand via a real screenshot: headings render
 at distinct sizes, bullets/numbers/quote bar/code background all paint
 correctly together in one document.
 
+CRDT collaboration has its own two-tier verification. Natively (no
+browser, `editor/sync_test.go`): two independent `document`+`docSync`
+pairs exchanging Ops converge to identical text whether their edits
+were disjoint or genuinely concurrent to the same line; a remote edit
+never flattens an untouched line's Bold/Italic; a live cursor rebases
+correctly by (line ID, column) when a remote edit inserts a line above
+it, and falls back sanely when a remote edit deletes its own line
+outright; `pushLocalChanges` only ever sends what actually changed.
+End to end (`editor/sync_e2e_test.go` + `e2e/verify_sync.js`, also
+skips gracefully without node/playwright/chromium): two genuinely
+separate, storage-isolated browser contexts open the same document URL
+against a real `gojiberry/syncserver` relay (`httptest`-backed, no
+mocking) — an edit in one appears in the other, a second participant's
+new line merges in alongside the first's rather than clobbering it,
+and a Markdown-shortcut block-kind conversion on one side is visible
+on the other, all purely through the sync relay, never shared
+`localStorage`. Confirmed this suite genuinely exercises the network
+path (not a false positive): it failed with the browser's own CORS
+error before gojiberry/syncserver gained CORS headers, and passed once
+that landed.
+
 ### What's next (known gaps, not oversights)
 
-- **CRDT-based collaboration.** A remote edit needs to rebase every
-  local cursor's position correctly, compounding directly with
-  multi-cursor's own rebasing problem (now solved locally, but not yet
-  extended to remote edits).
+- **CRDT collaboration's own known limits.** `crdt.Block.Content` has
+  no concept of per-character formatting, so a remotely-touched line's
+  Bold/Italic resets to plain (untouched lines keep theirs exactly —
+  see `sync.go`'s own doc comment). Block `Order` is recomputed as a
+  plain line index on every push rather than preserved via
+  `crdt.OrderBetween`, so inserting or removing a line looks like an
+  `Order` change (and therefore a `Put`) for every line after it, not
+  just the one that moved — correct, but chattier than a real
+  gap-preserving scheme would be over a metered connection.
 - **The layout/design ("InDesign") layer, semantic tags, and the
   sandboxed scripting engine** from the original product brief are all
   intentionally still ahead of this milestone, not forgotten.
