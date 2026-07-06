@@ -18,7 +18,13 @@
 // VSCode-style shortcuts: Ctrl/Cmd+Left/Right jumps by word (Shift
 // extends the selection the same way plain arrows do); Alt+Up/Down
 // moves the current logical line; Shift+Alt+Down duplicates it;
-// Ctrl/Cmd+Shift+U/L upper/lowercases the current selection.
+// Ctrl/Cmd+Shift+U/L upper/lowercases the current selection;
+// Alt+Click adds another simultaneous cursor, and Escape collapses
+// back to one. Multi-cursor support has limits, though: moving/
+// duplicating a line and Enter's list-continuation behavior are
+// inherently single-line operations, so they collapse to just the
+// primary cursor first rather than risk corrupting the others (see
+// linewise.go/blocks.go's own doc comments).
 //
 // Block shortcuts (Markdown-style, matching Notion/Google Docs): type
 // "# "/"## "/"### " for a heading, "- "/"* " for a bullet item, "1. "
@@ -80,7 +86,7 @@ func newEditor(doc *html.Document) *editor {
 func loadDocument() *document {
 	if saved, ok := browser.LocalStorage.Get(storageKey); ok && saved != "" {
 		if d, err := unmarshalDocument(saved); err == nil {
-			d.Cursor = len(d.Chars)
+			d.Cursor = d.Len()
 			d.Anchor = d.Cursor
 			return d
 		}
@@ -90,16 +96,20 @@ func loadDocument() *document {
 	d.Blocks[0].Kind = BlockHeading1
 	d.newlineSmart()
 	d.insert("A block editor. Try ")
-	start := len(d.Chars)
+	start := d.Len()
 	d.insert("Bold")
-	for i := start; i < len(d.Chars); i++ {
-		d.Fmt[i].Bold = true
+	for i := start; i < d.Len(); i++ {
+		f := d.fmtAt(i)
+		f.Bold = true
+		d.setFmtAt(i, f)
 	}
 	d.insert(" or ")
-	start = len(d.Chars)
+	start = d.Len()
 	d.insert("Italic")
-	for i := start; i < len(d.Chars); i++ {
-		d.Fmt[i].Italic = true
+	for i := start; i < d.Len(); i++ {
+		f := d.fmtAt(i)
+		f.Italic = true
+		d.setFmtAt(i, f)
 	}
 	d.insert(", or type \"# \", \"- \", \"1. \", \"> \", or \"```\" to change a block's kind.")
 	return d
@@ -142,24 +152,28 @@ func (ed *editor) redrawImpl(followCursor bool) {
 
 	ed.drawBlockDecorations(lay, w)
 
-	// lineOfChar tracks the logical line index incrementally as both
-	// loops below scan forward through Chars, instead of calling
-	// document.lineOf (an O(n) search over the whole buffer) per
-	// character -- the same incremental technique layoutDocument itself
-	// uses, needed for the same reason: doing it per-character instead
-	// would make one redraw O(n^2) in document length.
-	lineOfChar := 0
+	cursors := ed.doc.cursors()
 
-	if ed.doc.hasSelection() {
-		lo, hi := ed.doc.selection()
-		for i := 0; i < lo; i++ {
-			if ed.doc.Chars[i] == '\n' {
-				lineOfChar++
-			}
+	// Each cursor's own selection (if any) gets its own lineOf lookup --
+	// an O(n) search, same cost rowHeightAt already documents as
+	// acceptable per cursor, since the number of live cursors stays
+	// small in practice. Unlike the single incremental counter a
+	// primary-only editor could get away with, cursors may have gaps
+	// between them (unselected text, or another cursor's own
+	// selection), so there's no single forward sweep that stays valid
+	// across all of them.
+	ed.ctx.SetFillStyle("rgba(37, 99, 235, 0.25)")
+	for _, c := range cursors {
+		lo, hi := c.Anchor, c.Pos
+		if lo > hi {
+			lo, hi = hi, lo
 		}
-		ed.ctx.SetFillStyle("rgba(37, 99, 235, 0.25)")
+		if hi <= lo {
+			continue
+		}
+		lineOfChar := ed.doc.lineOf(lo)
 		for i := lo; i < hi; i++ {
-			if ed.doc.Chars[i] == '\n' {
+			if ed.doc.runeAt(i) == '\n' {
 				lineOfChar++
 			}
 			cl, next := lay.Chars[i], lay.Chars[i+1]
@@ -170,11 +184,19 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			rh := lineHeightFor(ed.doc.Blocks[lineOfChar].Kind)
 			ed.ctx.FillRect(cl.X, cl.Y-fontSize-ed.scrollY, width, rh)
 		}
-		lineOfChar = 0
 	}
 
+	// lineOfChar tracks the logical line index incrementally as this
+	// loop scans forward through every character once, instead of
+	// calling document.lineOf (an O(n) search over the whole buffer)
+	// per character -- the same incremental technique layoutDocument
+	// itself uses, needed for the same reason: doing it per-character
+	// instead would make one redraw O(n^2) in document length.
+	lineOfChar := 0
 	ed.ctx.SetFillStyle("rgb(17, 24, 39)")
-	for i, ch := range ed.doc.Chars {
+	n := ed.doc.Len()
+	for i := 0; i < n; i++ {
+		ch := ed.doc.runeAt(i)
 		if ch == '\n' {
 			lineOfChar++
 			continue
@@ -183,19 +205,24 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		if y < topMargin-lineHeight*2 || y > h+lineHeight*2 {
 			continue // outside the viewport -- skip the paint, not just clip it
 		}
-		ed.ctx.SetFont(fontFor(ed.doc.Blocks[lineOfChar].Kind, ed.doc.Fmt[i]))
+		ed.ctx.SetFont(fontFor(ed.doc.Blocks[lineOfChar].Kind, ed.doc.fmtAt(i)))
 		ed.ctx.FillText(string(ch), lay.Chars[i].X, y)
 	}
 
-	if !ed.doc.hasSelection() && ed.caretOn {
-		cl := lay.Chars[ed.doc.Cursor]
-		rh := ed.doc.rowHeightAt(ed.doc.Cursor)
+	if ed.caretOn {
 		ed.ctx.SetStrokeStyle("rgb(17, 24, 39)")
 		ed.ctx.SetLineWidth(1)
-		ed.ctx.BeginPath()
-		ed.ctx.MoveTo(cl.X, cl.Y-fontSize-ed.scrollY)
-		ed.ctx.LineTo(cl.X, cl.Y-fontSize-ed.scrollY+rh)
-		ed.ctx.Stroke()
+		for _, c := range cursors {
+			if c.Pos != c.Anchor {
+				continue // has a selection -- the highlight above stands in for a caret
+			}
+			cl := lay.Chars[c.Pos]
+			rh := ed.doc.rowHeightAt(c.Pos)
+			ed.ctx.BeginPath()
+			ed.ctx.MoveTo(cl.X, cl.Y-fontSize-ed.scrollY)
+			ed.ctx.LineTo(cl.X, cl.Y-fontSize-ed.scrollY+rh)
+			ed.ctx.Stroke()
+		}
 	}
 
 	ed.updateDebugState()
@@ -245,9 +272,10 @@ func (ed *editor) updateDebugState() {
 	lo, hi := ed.doc.selection()
 	bold, italic := false, false
 	if ed.doc.hasSelection() {
-		bold, italic = ed.doc.Fmt[lo].Bold, ed.doc.Fmt[lo].Italic
+		f := ed.doc.fmtAt(lo)
+		bold, italic = f.Bold, f.Italic
 	}
-	text := string(ed.doc.Chars)
+	text := ed.doc.String()
 	kinds := ""
 	for i, b := range ed.doc.Blocks {
 		if i > 0 {
@@ -255,6 +283,19 @@ func (ed *editor) updateDebugState() {
 		}
 		kinds += b.Kind.String()
 	}
+
+	cursorsStr := ""
+	for i, c := range ed.doc.cursors() {
+		if i > 0 {
+			cursorsStr += ","
+		}
+		clo, chi := c.Anchor, c.Pos
+		if clo > chi {
+			clo, chi = chi, clo
+		}
+		cursorsStr += itoa(clo) + "-" + itoa(chi)
+	}
+
 	ed.document.GetElementByID("doc-state").SetTextContent(
 		"text=" + text +
 			" cursor=" + itoa(ed.doc.Cursor) +
@@ -262,7 +303,8 @@ func (ed *editor) updateDebugState() {
 			" selBold=" + boolstr(bold) +
 			" selItalic=" + boolstr(italic) +
 			" scrollY=" + itoa(int(ed.scrollY)) +
-			" blocks=" + kinds)
+			" blocks=" + kinds +
+			" cursors=" + cursorsStr)
 }
 
 func itoa(n int) string {
@@ -335,28 +377,36 @@ func (ed *editor) clampScroll(lay *layout, viewportH float64) {
 	}
 }
 
+// moveVertical moves every live cursor up/down one visual row, each
+// keeping its own column (X position) -- unlike horizontal/word moves,
+// the target index for each cursor depends on that cursor's own
+// current layout position, so the newPos closure passed to
+// d.doc.moveCursors captures ed.lastLayout instead of being a fixed
+// offset.
 func (ed *editor) moveVertical(dir int, extend bool) {
 	if ed.lastLayout == nil {
 		return
 	}
-	cur := ed.lastLayout.Chars[ed.doc.Cursor]
-	targetLine := cur.Line + dir
-	if targetLine < 0 || targetLine >= ed.lastLayout.Lines {
-		return
-	}
-	// Find any character on targetLine to read its real Y (rows have
-	// variable height once headings are involved -- see layout.go's
-	// hitTest doc comment for why a fixed-lineHeight guess would be
-	// wrong here too).
-	targetY := cur.Y
-	for _, cl := range ed.lastLayout.Chars {
-		if cl.Line == targetLine {
-			targetY = cl.Y
-			break
+	lay := ed.lastLayout
+	ed.doc.moveCursors(func(pos int) int {
+		cur := lay.Chars[pos]
+		targetLine := cur.Line + dir
+		if targetLine < 0 || targetLine >= lay.Lines {
+			return pos
 		}
-	}
-	idx := hitTest(ed.lastLayout, cur.X, targetY)
-	ed.doc.moveCursor(idx, extend)
+		// Find any character on targetLine to read its real Y (rows have
+		// variable height once headings are involved -- see layout.go's
+		// hitTest doc comment for why a fixed-lineHeight guess would be
+		// wrong here too).
+		targetY := cur.Y
+		for _, cl := range lay.Chars {
+			if cl.Line == targetLine {
+				targetY = cl.Y
+				break
+			}
+		}
+		return hitTest(lay, cur.X, targetY)
+	}, extend)
 }
 
 func (ed *editor) wire() {
@@ -368,7 +418,11 @@ func (ed *editor) wire() {
 		evt.PreventDefault()
 		lx, ly := ed.canvasLocal(evt.X, evt.Y)
 		idx := hitTest(ed.lastLayout, lx, ly+ed.scrollY)
-		ed.doc.moveCursor(idx, false)
+		if evt.AltKey {
+			ed.doc.addCursorAt(idx)
+		} else {
+			ed.doc.resetCursorTo(idx)
+		}
 		ed.dragging = true
 		ed.hidden.Focus()
 		ed.caretOn = true
@@ -421,16 +475,16 @@ func (ed *editor) wire() {
 		case "ArrowLeft":
 			e.PreventDefault()
 			if e.CtrlKey || e.MetaKey {
-				ed.doc.moveCursor(wordBoundaryBackward(ed.doc.Chars, ed.doc.Cursor), e.ShiftKey)
+				ed.doc.moveCursors(func(pos int) int { return wordBoundaryBackward(ed.doc, pos) }, e.ShiftKey)
 			} else {
-				ed.doc.moveCursor(ed.doc.Cursor-1, e.ShiftKey)
+				ed.doc.moveCursors(func(pos int) int { return pos - 1 }, e.ShiftKey)
 			}
 		case "ArrowRight":
 			e.PreventDefault()
 			if e.CtrlKey || e.MetaKey {
-				ed.doc.moveCursor(wordBoundaryForward(ed.doc.Chars, ed.doc.Cursor), e.ShiftKey)
+				ed.doc.moveCursors(func(pos int) int { return wordBoundaryForward(ed.doc, pos) }, e.ShiftKey)
 			} else {
-				ed.doc.moveCursor(ed.doc.Cursor+1, e.ShiftKey)
+				ed.doc.moveCursors(func(pos int) int { return pos + 1 }, e.ShiftKey)
 			}
 		case "ArrowUp":
 			e.PreventDefault()
@@ -451,29 +505,31 @@ func (ed *editor) wire() {
 			}
 		case "Home":
 			e.PreventDefault()
-			ed.doc.moveCursor(lineStart(ed.lastLayout, ed.doc.Cursor), e.ShiftKey)
+			ed.doc.moveCursors(func(pos int) int { return lineStart(ed.lastLayout, pos) }, e.ShiftKey)
 		case "End":
 			e.PreventDefault()
-			ed.doc.moveCursor(lineEnd(ed.lastLayout, ed.doc.Cursor), e.ShiftKey)
+			ed.doc.moveCursors(func(pos int) int { return lineEnd(ed.lastLayout, pos) }, e.ShiftKey)
+		case "Escape":
+			e.PreventDefault()
+			ed.doc.collapseCursors()
 		case "a", "A":
 			if e.CtrlKey || e.MetaKey {
 				e.PreventDefault()
-				ed.doc.Anchor = 0
-				ed.doc.Cursor = len(ed.doc.Chars)
+				ed.doc.selectAll()
 			} else {
 				return
 			}
 		case "u", "U":
 			if (e.CtrlKey || e.MetaKey) && e.ShiftKey {
 				e.PreventDefault()
-				ed.doc.transformSelectionCase(true)
+				ed.doc.transformSelectionCaseAllCursors(true)
 			} else {
 				return
 			}
 		case "l", "L":
 			if (e.CtrlKey || e.MetaKey) && e.ShiftKey {
 				e.PreventDefault()
-				ed.doc.transformSelectionCase(false)
+				ed.doc.transformSelectionCaseAllCursors(false)
 			} else {
 				return
 			}
@@ -486,14 +542,12 @@ func (ed *editor) wire() {
 	})
 
 	ed.document.GetElementByID("toolbar-bold").AddEventListener("click", jsFuncOf(func() {
-		lo, hi := ed.doc.selection()
-		ed.doc.toggleSelectionFormat(lo, hi, formatBold)
+		ed.doc.toggleSelectionFormatAllCursors(formatBold)
 		ed.redraw()
 		ed.save()
 	}))
 	ed.document.GetElementByID("toolbar-italic").AddEventListener("click", jsFuncOf(func() {
-		lo, hi := ed.doc.selection()
-		ed.doc.toggleSelectionFormat(lo, hi, formatItalic)
+		ed.doc.toggleSelectionFormatAllCursors(formatItalic)
 		ed.redraw()
 		ed.save()
 	}))

@@ -32,11 +32,22 @@ is checked out as a sibling directory of this repo, the same
 convention `legacy/` uses and gojiberry's own README documents for
 external consumers.
 
-- **`model.go`** — the document buffer: a flat sequence of characters,
-  each with its own `Bold`/`Italic` format, a cursor/selection, and one
-  `BlockMeta` per logical line (see `blocks.go`). `Chars`/`Fmt` being
-  flat (not a rope/piece-table) is a known scaling limit, not an
-  oversight — see "What's next" below.
+- **`model.go`** — the document buffer: a `buffer.GapBuffer` of `char`
+  (rune + its own `Bold`/`Italic` format together in one element, ported
+  from gojiberry's `canvas-editor-app`) for O(1)-amortized insert/delete
+  even in a large document, one or more simultaneous cursors (a primary
+  `Cursor`/`Anchor` plus `ExtraCursors`), and one `BlockMeta` per
+  logical line (see `blocks.go`). Every buffer-mutating command
+  (`insert`, `backspace`, `delete`, format/case toggling) fans out
+  across all live cursors via `forEachCursorDescending` — processes
+  highest-to-lowest position so an edit never invalidates a
+  not-yet-processed cursor, then rebases every already-processed cursor
+  by each subsequent edit's length delta. The same descending order
+  keeps the `Blocks` invariant correct for free: a lower character
+  position always maps to a same-or-lower logical line index, so each
+  cursor's own line-index math (recomputed fresh from
+  `logicalLines()` right before its edit) only ever needs the document
+  as it stands after all higher-position edits already applied.
 - **`blocks.go`** — the actual "generic block model" this milestone was
   about: `BlockKind` (`Paragraph`, `Heading1`/`2`/`3`, `BulletItem`,
   `NumberedItem`, `Quote`, `Code`), one per logical line, with
@@ -49,28 +60,49 @@ external consumers.
   through `insert`) continues a list item's kind into a new line, or
   exits the list back to a plain paragraph when Enter is pressed on an
   already-empty item — matching those editors' actual behavior, not
-  just inserting a line break.
+  just inserting a line break. Both `newlineSmart` and the Markdown
+  shortcuts are single-line, single-cursor operations by nature — they
+  collapse any active multi-cursor state to the primary first (the
+  shortcut only when it actually fires, so plain multi-cursor typing
+  that never matches a trigger is unaffected) rather than risk
+  corrupting another cursor's position mid-conversion.
 - **`linewise.go`** — VSCode-style commands ported from
   `canvas-editor-app`: Alt+Up/Down (move the logical line), Shift+Alt
   +Down (duplicate it), Ctrl/Cmd+Left/Right with Shift to select by
-  word boundary, Ctrl/Cmd+Shift+U/L (case transform) — all updated to
-  move/keep each line's `BlockMeta` in sync with its text.
-  `document`'s invariant, maintained by every mutating method across
-  both files: `len(Blocks) == len(logicalLines())`, always.
-- **`layout.go`** — word-wrap/hit-testing against the canvas's own
-  `MeasureTextWidth` (so layout always matches what's actually drawn),
-  now kind-aware: a heading gets a bigger font and taller row, a list
-  item/quote/code block gets extra left indent for its gutter
-  decoration. `hitTest`/`moveVertical` find a target row from the
-  actual per-character `Y` layout computed, not a fixed-line-height
-  guess, since row heights vary once headings are involved.
+  word boundary, Ctrl/Cmd+Shift+U/L (case transform, now
+  `transformSelectionCaseAllCursors` and fanning out across every
+  cursor) — all updated to move/keep each line's `BlockMeta` in sync
+  with its text. Move/duplicate-line collapse to the primary cursor
+  first, same reasoning as `blocks.go`'s Enter/Markdown-shortcut
+  handling. `document`'s invariant, maintained by every mutating method
+  across both files: `len(Blocks) == len(logicalLines())`, always.
+- **`layout.go`**/**`layoutmodel.go`** — word-wrap/hit-testing against
+  the canvas's own `MeasureTextWidth` (so layout always matches what's
+  actually drawn), kind-aware: a heading gets a bigger font and taller
+  row, a list item/quote/code block gets extra left indent for its
+  gutter decoration. `hitTest`/`moveVertical` find a target row from
+  the actual per-character `Y` layout computed, not a fixed-line-height
+  guess, since row heights vary once headings are involved. Split
+  across two files so the pure-logic half (`layoutmodel.go`: the sizing
+  helpers, `hitTest`, the `layout`/`charLayout` types) carries no
+  js/wasm build tag — only `layoutDocument` itself genuinely needs a
+  real `Context2D` to measure text.
 - **`main.gox`** — wires it all to a real canvas, a hidden `<input>`
-  for real keyboard/IME/paste capture, mouse for click/drag-select, and
-  wheel for scrolling (auto-following the cursor on edits, but not
-  fighting a manual scroll — see `redraw` vs `redrawPreservingScroll`'s
-  doc comments). `drawBlockDecorations` paints each line's gutter
-  (a bullet/number, a quote bar) or background (a code block's tint)
-  before its text.
+  for real keyboard/IME/paste capture, mouse for click/drag-select
+  (Alt+Click adds another simultaneous cursor; Escape collapses back to
+  one), and wheel for scrolling (auto-following the cursor on edits, but
+  not fighting a manual scroll — see `redraw` vs
+  `redrawPreservingScroll`'s doc comments). `drawBlockDecorations`
+  paints each line's gutter (a bullet/number, a quote bar) or
+  background (a code block's tint) before its text; the
+  selection-highlight and caret-drawing passes loop over every live
+  cursor, each with its own kind-aware row height.
+- **`native_stub.go`** — a no-op `func main` for non-js/wasm platforms,
+  the same trick `canvas-editor-app` uses: `model.go`/`blocks.go`/
+  `linewise.go` carry no js/wasm-only dependency, so they build and
+  unit-test natively via a plain `go test` (`model_test.go`), fast and
+  without a browser, while `editor_test.go` separately drives the real
+  `GOOS=js GOARCH=wasm`-built binary through Playwright.
 
 ### Running it
 
@@ -97,25 +129,25 @@ without node/playwright/chromium): every Markdown shortcut actually
 converting the right block kind and consuming its own trigger text,
 Enter continuing a list item's kind and exiting an empty one back to
 paragraph, Alt+Up/Down carrying a line's block kind along with its
-text, and regression coverage for everything ported from
-`canvas-editor-app` (click-to-position, drag-select, Bold/Italic,
-word-boundary selection, case transform, scrolling with clamping).
-Also confirmed by hand via a real screenshot: headings render at
-distinct sizes, bullets/numbers/quote bar/code background all paint
+text, multi-cursor editing end to end (Alt+Click adding a second caret,
+a single keystroke inserting at both, Escape collapsing back to one),
+and regression coverage for everything ported from `canvas-editor-app`
+(click-to-position, drag-select, Bold/Italic, word-boundary selection,
+case transform, scrolling with clamping). `editor/model_test.go` covers
+the cursor and block-kind model natively (no browser needed), including
+the rebasing-correctness case that matters most: simultaneous edits at
+different cursors whose length deltas differ, and multi-cursor edits
+that insert/remove lines, keeping `len(Blocks) == len(logicalLines())`
+intact. Also confirmed by hand via a real screenshot: headings render
+at distinct sizes, bullets/numbers/quote bar/code background all paint
 correctly together in one document.
 
 ### What's next (known gaps, not oversights)
 
-- **Rope/piece-table buffer.** `Chars`/`Fmt` are flat slices — fine at
-  demo scale, not the "500+ pages without dropping below 60fps" a real
-  document needs. This is gojiberry-side work (the buffer, not
-  anything OnDesign-specific), tracked as the next step after this one.
-- **Multi-cursor.** Also gojiberry-side, also next: every operation
-  here assumes exactly one `Cursor`/`Anchor` pair.
-- **CRDT-based collaboration.** Depends on both of the above landing
-  first — a remote edit needs to rebase every local cursor's position
-  correctly, which compounds directly with multi-cursor's own
-  rebasing problem.
+- **CRDT-based collaboration.** A remote edit needs to rebase every
+  local cursor's position correctly, compounding directly with
+  multi-cursor's own rebasing problem (now solved locally, but not yet
+  extended to remote edits).
 - **The layout/design ("InDesign") layer, semantic tags, and the
   sandboxed scripting engine** from the original product brief are all
   intentionally still ahead of this milestone, not forgotten.

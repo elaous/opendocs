@@ -1,7 +1,5 @@
-//go:build js && wasm
-
 // blocks.go adds Notion/Google-Docs-style block typing on top of
-// model.go's flat character buffer: a BlockKind per logical line,
+// model.go's GapBuffer-backed character buffer: a BlockKind per logical line,
 // Markdown-style shortcuts ("# " -> heading, "- " -> bullet, ...) that
 // convert a line as you type, and Enter's "continue a list, exit an
 // empty one" behavior. A block's Kind is metadata about a line, not a
@@ -56,8 +54,8 @@ func (k BlockKind) isListKind() bool {
 // BlockMeta is per-logical-line metadata, parallel to
 // document.logicalLines(): len(document.Blocks) ==
 // len(document.logicalLines()) is an invariant every mutating method
-// on document maintains (see model.go's insert/deleteSelection/
-// backspace/delete and linewise.go's swapLines/duplicateLine).
+// on document maintains (see model.go's insert/deleteRange/backspace/
+// delete and linewise.go's swapLines/duplicateLine).
 type BlockMeta struct {
 	Kind BlockKind
 }
@@ -78,21 +76,33 @@ var markdownShortcut = map[string]BlockKind{
 	">":   BlockQuote,
 }
 
-// tryMarkdownShortcut checks whether the line containing the cursor
-// now reads as one of markdownShortcut's triggers (a recognized prefix
-// immediately followed by triggerRune, a space -- or three backticks
-// for code, triggerRune being the third) and, if so, converts that
-// line to the matching BlockKind and deletes the typed trigger text
-// (the shortcut consumes itself, the same way Notion's does). Reports
-// whether a conversion happened. Must be called immediately after the
-// triggering rune has already been inserted.
+// tryMarkdownShortcut checks whether the line containing the primary
+// cursor now reads as one of markdownShortcut's triggers (a recognized
+// prefix immediately followed by triggerRune, a space -- or three
+// backticks for code, triggerRune being the third) and, if so,
+// converts that line to the matching BlockKind and deletes the typed
+// trigger text (the shortcut consumes itself, the same way Notion's
+// does). Reports whether a conversion happened. Must be called
+// immediately after the triggering rune has already been inserted.
+//
+// Multi-cursor support isn't implemented for this: converting one
+// line's Kind and deleting its trigger text is a single-line,
+// single-cursor operation, and doing it independently per cursor would
+// mean each cursor's own line might convert to a different kind in the
+// same keystroke -- a much bigger feature than "port the existing
+// shortcut". Rather than leave multi-cursor state silently
+// corrupted by a same-keystroke conversion on just one line, this only
+// collapses to the primary cursor when a shortcut actually fires (not
+// unconditionally), so plain multi-cursor typing that never happens to
+// match a trigger is unaffected.
 func (d *document) tryMarkdownShortcut(triggerRune rune) bool {
 	lines := d.logicalLines()
 	li := lineContaining(lines, d.Cursor)
 	line := lines[li]
 
 	if triggerRune == '`' {
-		if string(d.Chars[line.Start:d.Cursor]) == "```" {
+		if d.textRange(line.Start, d.Cursor) == "```" {
+			d.collapseCursors()
 			d.removeRange(line.Start, d.Cursor)
 			d.Blocks[li].Kind = BlockCode
 			return true
@@ -100,20 +110,22 @@ func (d *document) tryMarkdownShortcut(triggerRune rune) bool {
 		return false
 	}
 
-	prefix := string(d.Chars[line.Start : d.Cursor-1])
+	prefix := d.textRange(line.Start, d.Cursor-1)
 	kind, ok := markdownShortcut[prefix]
 	if !ok {
 		return false
 	}
+	d.collapseCursors()
 	d.removeRange(line.Start, d.Cursor)
 	d.Blocks[li].Kind = kind
 	return true
 }
 
-// removeRange deletes Chars/Fmt[lo:hi) and collapses the cursor to lo.
+// removeRange deletes buf[lo:hi) and collapses the primary cursor to
+// lo. Callers must already have collapsed ExtraCursors first (see
+// tryMarkdownShortcut), since this only ever touches the primary.
 func (d *document) removeRange(lo, hi int) {
-	d.Chars = append(d.Chars[:lo], d.Chars[hi:]...)
-	d.Fmt = append(d.Fmt[:lo], d.Fmt[hi:]...)
+	d.deleteRange(lo, hi)
 	d.Cursor = lo
 	d.Anchor = lo
 }
@@ -129,7 +141,17 @@ func (d *document) removeRange(lo, hi int) {
 // adding bullets) while every other kind's next line reverts to plain
 // Paragraph (a heading/quote/code block's own formatting doesn't leak
 // into whatever comes after it).
+//
+// Multi-cursor support isn't implemented here, for the same reason as
+// moveLineUp/Down and duplicateLine (see linewise.go): deciding each
+// new line's Kind is a per-line, primary-cursor-specific decision, and
+// applying it independently at several cursors while they share and
+// mutate the same Blocks slice would risk silently corrupting whichever
+// cursor isn't processed first. Collapsing to the primary first makes
+// that a visible, documented effect (multi-cursor Enter drops to
+// single-cursor mode) instead of a latent bug.
 func (d *document) newlineSmart() {
+	d.collapseCursors()
 	lines := d.logicalLines()
 	li := lineContaining(lines, d.Cursor)
 	line := lines[li]
