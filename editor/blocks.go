@@ -1,0 +1,184 @@
+//go:build js && wasm
+
+// blocks.go adds Notion/Google-Docs-style block typing on top of
+// model.go's flat character buffer: a BlockKind per logical line,
+// Markdown-style shortcuts ("# " -> heading, "- " -> bullet, ...) that
+// convert a line as you type, and Enter's "continue a list, exit an
+// empty one" behavior. A block's Kind is metadata about a line, not a
+// property of any character in it -- see BlockMeta's doc comment for
+// the invariant every mutating method in model.go/linewise.go
+// maintains.
+package main
+
+// BlockKind is the structural type of one logical line.
+type BlockKind int
+
+const (
+	BlockParagraph BlockKind = iota
+	BlockHeading1
+	BlockHeading2
+	BlockHeading3
+	BlockBulletItem
+	BlockNumberedItem
+	BlockQuote
+	BlockCode
+)
+
+// String names k the way #doc-state (and a future toolbar) reports it.
+func (k BlockKind) String() string {
+	switch k {
+	case BlockHeading1:
+		return "heading1"
+	case BlockHeading2:
+		return "heading2"
+	case BlockHeading3:
+		return "heading3"
+	case BlockBulletItem:
+		return "bullet"
+	case BlockNumberedItem:
+		return "numbered"
+	case BlockQuote:
+		return "quote"
+	case BlockCode:
+		return "code"
+	default:
+		return "paragraph"
+	}
+}
+
+// isListKind reports whether k is a list item kind -- Enter continues
+// these (starting a new item of the same kind), unlike
+// headings/quote/code, which Enter always exits back to a paragraph.
+func (k BlockKind) isListKind() bool {
+	return k == BlockBulletItem || k == BlockNumberedItem
+}
+
+// BlockMeta is per-logical-line metadata, parallel to
+// document.logicalLines(): len(document.Blocks) ==
+// len(document.logicalLines()) is an invariant every mutating method
+// on document maintains (see model.go's insert/deleteSelection/
+// backspace/delete and linewise.go's swapLines/duplicateLine).
+type BlockMeta struct {
+	Kind BlockKind
+}
+
+// markdownShortcut maps a line's exact text so far (not including the
+// just-typed trigger space) to the BlockKind it converts to -- the
+// same "type a prefix + space" convention Notion and Google Docs use.
+// Only matches when the prefix is the *entire* line (checked by
+// tryMarkdownShortcut), so "# " isn't a shortcut when it isn't at the
+// very start of an otherwise-empty line.
+var markdownShortcut = map[string]BlockKind{
+	"#":   BlockHeading1,
+	"##":  BlockHeading2,
+	"###": BlockHeading3,
+	"-":   BlockBulletItem,
+	"*":   BlockBulletItem,
+	"1.":  BlockNumberedItem,
+	">":   BlockQuote,
+}
+
+// tryMarkdownShortcut checks whether the line containing the cursor
+// now reads as one of markdownShortcut's triggers (a recognized prefix
+// immediately followed by triggerRune, a space -- or three backticks
+// for code, triggerRune being the third) and, if so, converts that
+// line to the matching BlockKind and deletes the typed trigger text
+// (the shortcut consumes itself, the same way Notion's does). Reports
+// whether a conversion happened. Must be called immediately after the
+// triggering rune has already been inserted.
+func (d *document) tryMarkdownShortcut(triggerRune rune) bool {
+	lines := d.logicalLines()
+	li := lineContaining(lines, d.Cursor)
+	line := lines[li]
+
+	if triggerRune == '`' {
+		if string(d.Chars[line.Start:d.Cursor]) == "```" {
+			d.removeRange(line.Start, d.Cursor)
+			d.Blocks[li].Kind = BlockCode
+			return true
+		}
+		return false
+	}
+
+	prefix := string(d.Chars[line.Start : d.Cursor-1])
+	kind, ok := markdownShortcut[prefix]
+	if !ok {
+		return false
+	}
+	d.removeRange(line.Start, d.Cursor)
+	d.Blocks[li].Kind = kind
+	return true
+}
+
+// removeRange deletes Chars/Fmt[lo:hi) and collapses the cursor to lo.
+func (d *document) removeRange(lo, hi int) {
+	d.Chars = append(d.Chars[:lo], d.Chars[hi:]...)
+	d.Fmt = append(d.Fmt[:lo], d.Fmt[hi:]...)
+	d.Cursor = lo
+	d.Anchor = lo
+}
+
+// newlineSmart handles the Enter key specifically -- unlike insert
+// ("\n"), which a plain multi-line paste also goes through and which
+// always defaults new lines to Paragraph, this implements Notion/
+// Google Docs' actual Enter behavior: pressing Enter on an empty list
+// item exits the list (converts it back to a paragraph in place,
+// inserting no new line) rather than adding another empty item, and
+// otherwise continues the current line's kind into the new line when
+// it's a list item (so Enter partway through a bullet list keeps
+// adding bullets) while every other kind's next line reverts to plain
+// Paragraph (a heading/quote/code block's own formatting doesn't leak
+// into whatever comes after it).
+func (d *document) newlineSmart() {
+	lines := d.logicalLines()
+	li := lineContaining(lines, d.Cursor)
+	line := lines[li]
+	kind := d.Blocks[li].Kind
+
+	if kind.isListKind() && line.Start == line.End {
+		d.Blocks[li].Kind = BlockParagraph
+		return
+	}
+
+	next := BlockParagraph
+	if kind.isListKind() {
+		next = kind
+	}
+	d.insert("\n")
+	if next != BlockParagraph {
+		d.Blocks[li+1].Kind = next
+	}
+}
+
+// lineOf returns the logical line index containing character position
+// idx.
+func (d *document) lineOf(idx int) int {
+	return lineContaining(d.logicalLines(), idx)
+}
+
+// rowHeightAt returns the line-height of the logical line containing
+// character position idx -- for drawing a selection rect or caret at
+// the correct height on a heading line, not just fontSize's plain
+// height. O(n) (via lineOf); callers looping over every character
+// should track the logical line incrementally instead (see
+// (*editor).redrawImpl in main.gox) rather than call this per
+// character.
+func (d *document) rowHeightAt(idx int) float64 {
+	li := d.lineOf(idx)
+	if li < len(d.Blocks) {
+		return lineHeightFor(d.Blocks[li].Kind)
+	}
+	return lineHeight
+}
+
+// numberedItemIndex returns li's 1-based position within the run of
+// consecutive BlockNumberedItem lines ending at li (for rendering
+// "1.", "2.", "3.", ...; resets whenever a non-numbered-item line
+// interrupts the run, the same as every other numbered-list editor).
+func numberedItemIndex(blocks []BlockMeta, li int) int {
+	n := 1
+	for i := li - 1; i >= 0 && blocks[i].Kind == BlockNumberedItem; i-- {
+		n++
+	}
+	return n
+}
