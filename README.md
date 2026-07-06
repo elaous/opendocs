@@ -122,9 +122,29 @@ external consumers.
   the actual per-character `Y` layout computed, not a fixed-line-height
   guess, since row heights vary once headings are involved. Split
   across two files so the pure-logic half (`layoutmodel.go`: the sizing
-  helpers, `hitTest`, the `layout`/`charLayout` types) carries no
-  js/wasm build tag — only `layoutDocument` itself genuinely needs a
-  real `Context2D` to measure text.
+  helpers, `hitTest`, the `layout`/`charLayout` types, and the page-math
+  below) carries no js/wasm build tag — only `layoutDocument` itself
+  genuinely needs a real `Context2D` to measure text.
+
+  Content is laid out onto discrete, fixed-size **pages** (`pageWidth`/
+  `pageHeight`/margins/`pageGap`, prototype proportions, not yet
+  configurable or DPI-accurate) rather than one indefinitely tall single
+  column — the minimal pagination the staged multi-column layout item
+  below depends on, since "text continues onto the next page" only
+  means something once a real page exists to continue onto. The whole
+  document lays out as one tall vertical strip of pages stacked with a
+  visible gap between them (`pageTop`) — the same "continuous scroll,
+  discrete pages" model Google Docs' page view or Word's print layout
+  use — so `hitTest`/`moveVertical`/cursor math need no page-awareness
+  at all: a character's `Y` is already its true position in that one
+  tall coordinate space. `layoutDocument`'s own row-advance
+  (`advanceRow`) is where pagination actually happens: a row that
+  wouldn't fit within the current page's content bottom
+  (`pageContentBottom`) starts the next page instead of the next row.
+  `pagesSpanning` tells `main.gox`'s `drawPages` which page rectangles
+  (white, bordered, against a gray backdrop) are worth painting for the
+  current scroll position, so an off-screen page costs nothing to
+  render.
 - **`main.gox`** — wires it all to a real canvas, a hidden `<input>`
   for real keyboard/IME/paste capture, mouse for click/drag-select
   (Alt+Click adds another simultaneous cursor; Escape collapses back to
@@ -210,20 +230,29 @@ a single keystroke inserting at both, Escape collapsing back to one),
 Ctrl/Cmd+B/I/U/. keyboard shortcuts and their toolbar-button
 equivalents (plus toolbar-only Title Case/Sentence case and Bullet/
 Numbered List toggle buttons), Shift+Enter's soft break landing as a
-real U+2028 between two words without starting a new block, and
-regression coverage for everything ported from `canvas-editor-app`
-(click-to-position, drag-select, Bold/Italic, word-boundary selection,
-case transform, scrolling with clamping). `editor/model_test.go` covers
-the cursor and block-kind model natively (no browser needed), including
-the rebasing-correctness case that matters most: simultaneous edits at
-different cursors whose length deltas differ, and multi-cursor edits
-that insert/remove lines, keeping `len(Blocks) == len(logicalLines())`
-intact, plus Underline/Superscript toggling, Title/Sentence case
-transforms, a soft break staying within one block (and fanning out
-across multi-cursor, unlike `newlineSmart`), and `toggleListKind`
-converting and reverting. Also confirmed by hand via a real screenshot:
-headings render at distinct sizes, bullets/numbers/quote bar/code
-background all paint correctly together in one document.
+real U+2028 between two words without starting a new block, a short
+document fitting on a single page and typing enough content flowing
+onto a real second page (`pages=2`) with the text intact across the
+break, and regression coverage for everything ported from
+`canvas-editor-app` (click-to-position, drag-select, Bold/Italic,
+word-boundary selection, case transform, scrolling with clamping).
+`editor/model_test.go` covers the cursor and block-kind model natively
+(no browser needed), including the rebasing-correctness case that
+matters most: simultaneous edits at different cursors whose length
+deltas differ, and multi-cursor edits that insert/remove lines, keeping
+`len(Blocks) == len(logicalLines())` intact, plus Underline/Superscript
+toggling, Title/Sentence case transforms, a soft break staying within
+one block (and fanning out across multi-cursor, unlike `newlineSmart`),
+and `toggleListKind` converting and reverting.
+`editor/layoutmodel_test.go` covers the page-math helpers natively:
+`pageTop`'s spacing, `pageContentBottom` always landing before the next
+page's own top, and `pagesSpanning` covering exactly the visible range.
+Also confirmed by hand via real screenshots: headings render at
+distinct sizes, bullets/numbers/quote bar/code background all paint
+correctly together in one document, and typing past a page's content
+bottom visibly starts a new white, bordered page after a gray gap, with
+the break landing between the exact two lines the debug state said it
+would.
 
 CRDT collaboration has its own two-tier verification. Natively (no
 browser, `editor/sync_test.go`): two independent `document`+`docSync`
@@ -258,16 +287,16 @@ that landed.
   just the one that moved — correct, but chattier than a real
   gap-preserving scheme would be over a metered connection.
 - **Multi-column layout**, staged in three phases (part of the
-  layout/design "InDesign" layer below, specified ahead of time since
-  it's substantial enough to want a plan before starting):
-  1. Connected vertical text columns side by side on a page (the user
-     picks a count, up to 4) — text flows from column 1 into column 2,
-     ..., into column *N*, then continues onto the next page once it
-     overflows the last column, the same reading order a
-     newspaper/magazine layout uses. This is genuinely page-layout
-     territory (real pagination, not another block kind), so it depends
-     on the layout/design layer existing first, not just on `editor/`'s
-     current single-scroll canvas.
+  layout/design "InDesign" layer below). Its prerequisite —
+  `editor/`'s canvas laying out onto real, discrete, fixed-size pages
+  (`pageWidth`/`pageHeight`, `layout.go`/`layoutmodel.go`) instead of
+  one indefinitely tall single column — is now done, so "continues onto
+  the next page" is literal, not a placeholder for future pagination:
+  1. **Not yet started.** Connected vertical text columns side by side
+     on a page (the user picks a count, up to 4) — text flows from
+     column 1 into column 2, ..., into column *N*, then continues onto
+     the next page once it overflows the last column, the same reading
+     order a newspaper/magazine layout uses.
   2. Breaking an individual column into multiple stacked-but-linked
      text boxes (still one continuous text flow, just split across
      several repositionable frames) so a layout designer can move each
