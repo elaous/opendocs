@@ -257,6 +257,24 @@ that landed.
   `Order` change (and therefore a `Put`) for every line after it, not
   just the one that moved — correct, but chattier than a real
   gap-preserving scheme would be over a metered connection.
+- **Multi-column layout**, staged in three phases (part of the
+  layout/design "InDesign" layer below, specified ahead of time since
+  it's substantial enough to want a plan before starting):
+  1. Connected vertical text columns side by side on a page (the user
+     picks a count, up to 4) — text flows from column 1 into column 2,
+     ..., into column *N*, then continues onto the next page once it
+     overflows the last column, the same reading order a
+     newspaper/magazine layout uses. This is genuinely page-layout
+     territory (real pagination, not another block kind), so it depends
+     on the layout/design layer existing first, not just on `editor/`'s
+     current single-scroll canvas.
+  2. Breaking an individual column into multiple stacked-but-linked
+     text boxes (still one continuous text flow, just split across
+     several repositionable frames) so a layout designer can move each
+     piece around independently, InDesign's linked-text-frame model.
+  3. Reshaping a column/text box's frame by dragging its vertices
+     (arbitrary polygon shapes text wraps into, not just a rectangle),
+     appliable to all columns at once or only a selected subset.
 - **The layout/design ("InDesign") layer, semantic tags, and the
   sandboxed scripting engine** from the original product brief are all
   intentionally still ahead of this milestone, not forgotten.
