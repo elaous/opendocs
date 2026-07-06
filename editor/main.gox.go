@@ -261,12 +261,38 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			lineOfChar++
 			continue
 		}
+		if ch == softLineBreak {
+			continue // no glyph -- see softLineBreak's doc comment
+		}
 		y := lay.Chars[i].Y - ed.scrollY
 		if y < topMargin-lineHeight*2 || y > h+lineHeight*2 {
 			continue // outside the viewport -- skip the paint, not just clip it
 		}
-		ed.ctx.SetFont(fontFor(ed.doc.Blocks[lineOfChar].Kind, ed.doc.fmtAt(i)))
-		ed.ctx.FillText(string(ch), lay.Chars[i].X, y)
+		charFmt := ed.doc.fmtAt(i)
+		ed.ctx.SetFont(fontFor(ed.doc.Blocks[lineOfChar].Kind, charFmt))
+		// Superscript raises the glyph visually (smaller font, already
+		// baked into fontFor/layoutDocument so measurement and drawing
+		// agree) without moving its stored baseline Y -- cursor
+		// placement and hit-testing stay tied to the normal line, not
+		// the visually-raised glyph.
+		glyphY := y
+		if charFmt.Superscript {
+			glyphY -= fontSize * 0.35
+		}
+		ed.ctx.FillText(string(ch), lay.Chars[i].X, glyphY)
+		if charFmt.Underline {
+			cl, next := lay.Chars[i], lay.Chars[i+1]
+			width := next.X - cl.X
+			if next.Line != cl.Line || width <= 0 {
+				width = 8
+			}
+			ed.ctx.SetStrokeStyle("rgb(17, 24, 39)")
+			ed.ctx.SetLineWidth(1)
+			ed.ctx.BeginPath()
+			ed.ctx.MoveTo(cl.X, y+2)
+			ed.ctx.LineTo(cl.X+width, y+2)
+			ed.ctx.Stroke()
+		}
 	}
 
 	if ed.caretOn {
@@ -330,10 +356,10 @@ func (ed *editor) drawBlockDecorations(lay *layout, viewportW float64) {
 // own #*-result spans play elsewhere in gojiberry.
 func (ed *editor) updateDebugState() {
 	lo, hi := ed.doc.selection()
-	bold, italic := false, false
+	bold, italic, underline, superscript := false, false, false, false
 	if ed.doc.hasSelection() {
 		f := ed.doc.fmtAt(lo)
-		bold, italic = f.Bold, f.Italic
+		bold, italic, underline, superscript = f.Bold, f.Italic, f.Underline, f.Superscript
 	}
 	text := ed.doc.String()
 	kinds := ""
@@ -362,6 +388,8 @@ func (ed *editor) updateDebugState() {
 			" sel=" + itoa(lo) + "-" + itoa(hi) +
 			" selBold=" + boolstr(bold) +
 			" selItalic=" + boolstr(italic) +
+			" selUnderline=" + boolstr(underline) +
+			" selSuperscript=" + boolstr(superscript) +
 			" scrollY=" + itoa(int(ed.scrollY)) +
 			" blocks=" + kinds +
 			" cursors=" + cursorsStr)
@@ -531,7 +559,15 @@ func (ed *editor) wire() {
 			ed.doc.delete()
 		case "Enter":
 			e.PreventDefault()
-			ed.doc.newlineSmart()
+			if e.ShiftKey {
+				// A soft break: unlike newlineSmart, this doesn't touch
+				// Blocks at all (see softLineBreak's doc comment), so it
+				// works at every live cursor rather than collapsing to
+				// the primary first.
+				ed.doc.insert(string(softLineBreak))
+			} else {
+				ed.doc.newlineSmart()
+			}
 		case "ArrowLeft":
 			e.PreventDefault()
 			if e.CtrlKey || e.MetaKey {
@@ -579,17 +615,42 @@ func (ed *editor) wire() {
 			} else {
 				return
 			}
-		case "u", "U":
-			if (e.CtrlKey || e.MetaKey) && e.ShiftKey {
+		case "b", "B":
+			if e.CtrlKey || e.MetaKey {
 				e.PreventDefault()
-				ed.doc.transformSelectionCaseAllCursors(true)
+				ed.doc.toggleSelectionFormatAllCursors(formatBold)
 			} else {
+				return
+			}
+		case "i", "I":
+			if e.CtrlKey || e.MetaKey {
+				e.PreventDefault()
+				ed.doc.toggleSelectionFormatAllCursors(formatItalic)
+			} else {
+				return
+			}
+		case ".":
+			if e.CtrlKey || e.MetaKey {
+				e.PreventDefault()
+				ed.doc.toggleSelectionFormatAllCursors(formatSuperscript)
+			} else {
+				return
+			}
+		case "u", "U":
+			switch {
+			case (e.CtrlKey || e.MetaKey) && e.ShiftKey:
+				e.PreventDefault()
+				ed.doc.transformSelectionCaseAllCursors(caseUpper)
+			case e.CtrlKey || e.MetaKey:
+				e.PreventDefault()
+				ed.doc.toggleSelectionFormatAllCursors(formatUnderline)
+			default:
 				return
 			}
 		case "l", "L":
 			if (e.CtrlKey || e.MetaKey) && e.ShiftKey {
 				e.PreventDefault()
-				ed.doc.transformSelectionCaseAllCursors(false)
+				ed.doc.transformSelectionCaseAllCursors(caseLower)
 			} else {
 				return
 			}
@@ -608,6 +669,36 @@ func (ed *editor) wire() {
 	}))
 	ed.document.GetElementByID("toolbar-italic").AddEventListener("click", jsFuncOf(func() {
 		ed.doc.toggleSelectionFormatAllCursors(formatItalic)
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-underline").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.toggleSelectionFormatAllCursors(formatUnderline)
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-superscript").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.toggleSelectionFormatAllCursors(formatSuperscript)
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-titlecase").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.transformSelectionCaseAllCursors(caseTitle)
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-sentencecase").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.transformSelectionCaseAllCursors(caseSentence)
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-bullet").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.toggleListKind(BlockBulletItem)
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-numbered").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.toggleListKind(BlockNumberedItem)
 		ed.redraw()
 		ed.save()
 	}))

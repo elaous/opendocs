@@ -41,6 +41,15 @@ func layoutDocument(ctx *html.Context2D, d *document, maxWidth float64) *layout 
 			x, y, line = leftMargin+ind, y+rowHeight, line+1
 			continue
 		}
+		if ch == softLineBreak {
+			// A soft break (Shift+Enter) forces a new visual row without
+			// starting a new logical line/block -- unlike '\n' above,
+			// logicalLine/ind/rowHeight stay put, since it's still the
+			// same BlockMeta.
+			lay.Chars[i] = charLayout{X: x, Y: y, Line: line}
+			x, y, line = leftMargin+ind, y+rowHeight, line+1
+			continue
+		}
 		ctx.SetFont(fontFor(kindOf(logicalLine), d.fmtAt(i)))
 		w := ctx.MeasureTextWidth(string(ch))
 		if x+w > maxWidth && x > leftMargin+ind {

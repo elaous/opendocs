@@ -26,10 +26,24 @@ import (
 	"github.com/elaous/gojiberry/buffer"
 )
 
+// softLineBreak (U+2028 LINE SEPARATOR) is Shift+Enter's character: a
+// forced visual line wrap that, unlike '\n', does not start a new
+// logical line or BlockMeta -- still the same paragraph/heading/list
+// item, just wrapped onto its own row. Ordinary insert/backspace/
+// delete need no special-casing for it at all: it's just another rune
+// as far as the buffer and every cursor-fan-out method are concerned
+// (countRune's own '\n' count, which drives Blocks growth, simply
+// never matches it); only layout.go's layoutDocument (word-wrap) and
+// main.gox's render loop treat it specially, forcing a row break
+// without incrementing the logical line index.
+const softLineBreak = ' '
+
 // charFormat is the formatting applied to a single character.
 type charFormat struct {
-	Bold   bool
-	Italic bool
+	Bold        bool
+	Italic      bool
+	Underline   bool
+	Superscript bool
 }
 
 // char pairs a rune with its own format in a single buffer.GapBuffer
@@ -513,9 +527,27 @@ type formatKind int
 const (
 	formatBold formatKind = iota
 	formatItalic
+	formatUnderline
+	formatSuperscript
 )
 
-// toggleSelectionFormat flips Bold or Italic (per kind) across every
+// fieldOf returns a pointer to the field kind selects within f, so
+// toggleSelectionFormat/toggleSelectionFormatAllCursors can read and
+// flip it generically instead of an if/else chain repeated per kind.
+func (kind formatKind) fieldOf(f *charFormat) *bool {
+	switch kind {
+	case formatBold:
+		return &f.Bold
+	case formatItalic:
+		return &f.Italic
+	case formatUnderline:
+		return &f.Underline
+	default:
+		return &f.Superscript
+	}
+}
+
+// toggleSelectionFormat flips the field kind selects across every
 // character in [lo, hi). The new value is based on the *first*
 // selected character, so selecting mixed formatting and clicking Bold
 // makes the whole selection bold (rather than an inconsistent
@@ -525,26 +557,18 @@ func (d *document) toggleSelectionFormat(lo, hi int, kind formatKind) {
 		return
 	}
 	first := d.fmtAt(lo)
-	var target bool
-	if kind == formatBold {
-		target = !first.Bold
-	} else {
-		target = !first.Italic
-	}
+	target := !*kind.fieldOf(&first)
 	for i := lo; i < hi; i++ {
 		f := d.fmtAt(i)
-		if kind == formatBold {
-			f.Bold = target
-		} else {
-			f.Italic = target
-		}
+		*kind.fieldOf(&f) = target
 		d.setFmtAt(i, f)
 	}
 }
 
-// toggleSelectionFormatAllCursors flips Bold/Italic (per kind) across
+// toggleSelectionFormatAllCursors flips the field kind selects across
 // every live cursor's own selection (a no-op for any cursor with
-// none) -- the toolbar Bold/Italic buttons' effect.
+// none) -- the toolbar Bold/Italic/Underline/Superscript buttons'
+// effect.
 func (d *document) toggleSelectionFormatAllCursors(kind formatKind) {
 	for _, c := range d.cursors() {
 		lo, hi := c.Pos, c.Anchor
@@ -555,28 +579,83 @@ func (d *document) toggleSelectionFormatAllCursors(kind formatKind) {
 	}
 }
 
-// transformCaseRange upper/lowercases buf[lo:hi) in place.
-func (d *document) transformCaseRange(lo, hi int, upper bool) {
-	for i := lo; i < hi; i++ {
-		c := d.buf.At(i)
-		if upper {
-			c.Rune = unicode.ToUpper(c.Rune)
-		} else {
-			c.Rune = unicode.ToLower(c.Rune)
+// caseKind selects which text-case transform transformCaseRange
+// applies.
+type caseKind int
+
+const (
+	caseUpper caseKind = iota
+	caseLower
+	caseTitle
+	caseSentence
+)
+
+// transformCaseRange transforms buf[lo:hi) in place per kind: caseUpper
+// /caseLower are a flat per-character transform; caseTitle capitalizes
+// the first letter of every word (defined the same way linewise.go's
+// isWordChar does) and lowercases the rest; caseSentence capitalizes
+// the first letter of the range and of every sentence following a
+// '.', '!', or '?', lowercasing everything else -- the same
+// "Capitalize Each Word"/"Sentence case" transforms most word
+// processors offer alongside plain upper/lowercase.
+func (d *document) transformCaseRange(lo, hi int, kind caseKind) {
+	switch kind {
+	case caseUpper, caseLower:
+		for i := lo; i < hi; i++ {
+			c := d.buf.At(i)
+			if kind == caseUpper {
+				c.Rune = unicode.ToUpper(c.Rune)
+			} else {
+				c.Rune = unicode.ToLower(c.Rune)
+			}
+			d.buf.Set(i, c)
 		}
-		d.buf.Set(i, c)
+	case caseTitle:
+		atWordStart := true
+		for i := lo; i < hi; i++ {
+			c := d.buf.At(i)
+			if isWordChar(c.Rune) {
+				if atWordStart {
+					c.Rune = unicode.ToUpper(c.Rune)
+				} else {
+					c.Rune = unicode.ToLower(c.Rune)
+				}
+				atWordStart = false
+			} else {
+				atWordStart = true
+			}
+			d.buf.Set(i, c)
+		}
+	case caseSentence:
+		atSentenceStart := true
+		for i := lo; i < hi; i++ {
+			c := d.buf.At(i)
+			switch {
+			case c.Rune == '.' || c.Rune == '!' || c.Rune == '?':
+				atSentenceStart = true
+			case isWordChar(c.Rune):
+				if atSentenceStart {
+					c.Rune = unicode.ToUpper(c.Rune)
+				} else {
+					c.Rune = unicode.ToLower(c.Rune)
+				}
+				atSentenceStart = false
+			}
+			d.buf.Set(i, c)
+		}
 	}
 }
 
-// transformSelectionCaseAllCursors upper/lowercases every live
-// cursor's own selection in place (a no-op for any cursor with none).
-func (d *document) transformSelectionCaseAllCursors(upper bool) {
+// transformSelectionCaseAllCursors applies kind's case transform to
+// every live cursor's own selection in place (a no-op for any cursor
+// with none).
+func (d *document) transformSelectionCaseAllCursors(kind caseKind) {
 	for _, c := range d.cursors() {
 		lo, hi := c.Pos, c.Anchor
 		if lo > hi {
 			lo, hi = hi, lo
 		}
-		d.transformCaseRange(lo, hi, upper)
+		d.transformCaseRange(lo, hi, kind)
 	}
 }
 
@@ -585,9 +664,11 @@ func (d *document) transformSelectionCaseAllCursors(upper bool) {
 // layout.go measures/draws in one font-switch instead of
 // per-character.
 type run struct {
-	Text   string `json:"text"`
-	Bold   bool   `json:"bold"`
-	Italic bool   `json:"italic"`
+	Text        string `json:"text"`
+	Bold        bool   `json:"bold"`
+	Italic      bool   `json:"italic"`
+	Underline   bool   `json:"underline"`
+	Superscript bool   `json:"superscript"`
 }
 
 // serializedDocument is marshalDocument/unmarshalDocument's wire
@@ -604,11 +685,16 @@ func (d *document) runs() []run {
 	n := d.Len()
 	for i := 0; i < n; i++ {
 		c := d.buf.At(i)
-		if m := len(out); m > 0 && out[m-1].Bold == c.Fmt.Bold && out[m-1].Italic == c.Fmt.Italic {
+		if m := len(out); m > 0 &&
+			out[m-1].Bold == c.Fmt.Bold && out[m-1].Italic == c.Fmt.Italic &&
+			out[m-1].Underline == c.Fmt.Underline && out[m-1].Superscript == c.Fmt.Superscript {
 			out[m-1].Text += string(c.Rune)
 			continue
 		}
-		out = append(out, run{Text: string(c.Rune), Bold: c.Fmt.Bold, Italic: c.Fmt.Italic})
+		out = append(out, run{
+			Text: string(c.Rune), Bold: c.Fmt.Bold, Italic: c.Fmt.Italic,
+			Underline: c.Fmt.Underline, Superscript: c.Fmt.Superscript,
+		})
 	}
 	return out
 }
@@ -640,7 +726,9 @@ func unmarshalDocument(data, replica string) (*document, error) {
 	var items []char
 	for _, r := range sd.Runs {
 		for _, ch := range r.Text {
-			items = append(items, char{Rune: ch, Fmt: charFormat{Bold: r.Bold, Italic: r.Italic}})
+			items = append(items, char{Rune: ch, Fmt: charFormat{
+				Bold: r.Bold, Italic: r.Italic, Underline: r.Underline, Superscript: r.Superscript,
+			}})
 		}
 	}
 	d.buf.InsertAt(0, items...)

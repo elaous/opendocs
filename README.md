@@ -33,27 +33,38 @@ convention `legacy/` uses and gojiberry's own README documents for
 external consumers.
 
 - **`model.go`** — the document buffer: a `buffer.GapBuffer` of `char`
-  (rune + its own `Bold`/`Italic` format together in one element, ported
-  from gojiberry's `canvas-editor-app`) for O(1)-amortized insert/delete
-  even in a large document, one or more simultaneous cursors (a primary
+  (rune + its own format together in one element, ported from
+  gojiberry's `canvas-editor-app`) for O(1)-amortized insert/delete even
+  in a large document, one or more simultaneous cursors (a primary
   `Cursor`/`Anchor` plus `ExtraCursors`), and one `BlockMeta` per
-  logical line (see `blocks.go`). Every buffer-mutating command
-  (`insert`, `backspace`, `delete`, format/case toggling) fans out
-  across all live cursors via `forEachCursorDescending` — processes
-  highest-to-lowest position so an edit never invalidates a
-  not-yet-processed cursor, then rebases every already-processed cursor
-  by each subsequent edit's length delta. The same descending order
-  keeps the `Blocks` invariant correct for free: a lower character
-  position always maps to a same-or-lower logical line index, so each
-  cursor's own line-index math (recomputed fresh from
-  `logicalLines()` right before its edit) only ever needs the document
-  as it stands after all higher-position edits already applied.
-  `BlockMeta` also carries a stable `ID` (`document.nextBlockID`,
-  prefixed by a per-document `replica` identity) — sync.go's reason for
-  existing: it's the key a `gojiberry/crdt.Block` registers under, so a
-  remote peer's edit to "this exact line" still resolves correctly even
-  after local inserts/deletes/reorders have changed that line's numeric
-  index.
+  logical line (see `blocks.go`). `charFormat` carries `Bold`/`Italic`/
+  `Underline`/`Superscript`; `toggleSelectionFormat(AllCursors)` flips
+  whichever one a `formatKind` selects via `fieldOf`, a pointer-to-field
+  lookup instead of an if/else chain repeated per kind. `caseKind`
+  generalizes upper/lowercase into four transforms
+  (`transformCaseRange`): `caseUpper`/`caseLower` (flat per-character),
+  `caseTitle` (capitalize each word), `caseSentence` (capitalize after
+  `.`/`!`/`?`). `softLineBreak` (U+2028 LINE SEPARATOR) is Shift+Enter's
+  character — a forced visual wrap that, unlike `'\n'`, never grows
+  `Blocks` or splits the logical line, so (unlike `newlineSmart`) it
+  fans out across every live cursor with no special-casing needed at
+  all: `countRune`'s own `'\n'` count (what drives `Blocks` growth)
+  simply never matches it. Every buffer-mutating command (`insert`,
+  `backspace`, `delete`, format/case toggling) fans out across all live
+  cursors via `forEachCursorDescending` — processes highest-to-lowest
+  position so an edit never invalidates a not-yet-processed cursor,
+  then rebases every already-processed cursor by each subsequent edit's
+  length delta. The same descending order keeps the `Blocks` invariant
+  correct for free: a lower character position always maps to a
+  same-or-lower logical line index, so each cursor's own line-index
+  math (recomputed fresh from `logicalLines()` right before its edit)
+  only ever needs the document as it stands after all higher-position
+  edits already applied. `BlockMeta` also carries a stable `ID`
+  (`document.nextBlockID`, prefixed by a per-document `replica`
+  identity) — sync.go's reason for existing: it's the key a
+  `gojiberry/crdt.Block` registers under, so a remote peer's edit to
+  "this exact line" still resolves correctly even after local
+  inserts/deletes/reorders have changed that line's numeric index.
 - **`sync.go`** — bridges `document`'s line-oriented buffer to
   `gojiberry/crdt`'s block-registry CRDT: each logical line becomes one
   `crdt.Block`, merged with `MergeCharCRDT` so concurrent edits to
@@ -84,12 +95,15 @@ external consumers.
   through `insert`) continues a list item's kind into a new line, or
   exits the list back to a plain paragraph when Enter is pressed on an
   already-empty item — matching those editors' actual behavior, not
-  just inserting a line break. Both `newlineSmart` and the Markdown
-  shortcuts are single-line, single-cursor operations by nature — they
-  collapse any active multi-cursor state to the primary first (the
-  shortcut only when it actually fires, so plain multi-cursor typing
-  that never matches a trigger is unaffected) rather than risk
-  corrupting another cursor's position mid-conversion.
+  just inserting a line break. `toggleListKind` is the toolbar Bullet/
+  Numbered List buttons' direct alternative to typing `"- "`/`"1. "`:
+  converts the primary line to the given kind, or back to `Paragraph`
+  if it's already that kind. `newlineSmart`, the Markdown shortcuts, and
+  `toggleListKind` are all single-line, single-cursor operations by
+  nature — they collapse any active multi-cursor state to the primary
+  first (the Markdown shortcut only when it actually fires, so plain
+  multi-cursor typing that never matches a trigger is unaffected)
+  rather than risk corrupting another cursor's position mid-conversion.
 - **`linewise.go`** — VSCode-style commands ported from
   `canvas-editor-app`: Alt+Up/Down (move the logical line), Shift+Alt
   +Down (duplicate it), Ctrl/Cmd+Left/Right with Shift to select by
@@ -116,11 +130,25 @@ external consumers.
   (Alt+Click adds another simultaneous cursor; Escape collapses back to
   one), and wheel for scrolling (auto-following the cursor on edits, but
   not fighting a manual scroll — see `redraw` vs
-  `redrawPreservingScroll`'s doc comments). `drawBlockDecorations`
-  paints each line's gutter (a bullet/number, a quote bar) or
-  background (a code block's tint) before its text; the
-  selection-highlight and caret-drawing passes loop over every live
-  cursor, each with its own kind-aware row height. CRDT collaboration
+  `redrawPreservingScroll`'s doc comments). Formatting shortcuts:
+  Ctrl/Cmd+B/I/U toggle Bold/Italic/Underline, Ctrl/Cmd+. toggles
+  Superscript, Ctrl/Cmd+Shift+U/L upper/lowercase the selection (Title
+  Case/Sentence case are toolbar-button-only, to avoid the browser-chrome
+  collisions a keyboard shortcut risks), Shift+Enter inserts a soft line
+  break (see `softLineBreak` in `model.go`). The toolbar mirrors all of
+  this plus direct Bullet/Numbered List toggle buttons
+  (`toggleListKind`). `drawBlockDecorations` paints each line's gutter (a
+  bullet/number, a quote bar) or background (a code block's tint) before
+  its text; the selection-highlight and caret-drawing passes loop over
+  every live cursor, each with its own kind-aware row height. Underline
+  is drawn manually (canvas text has no native text-decoration) as a
+  short stroke under each underlined character, sized from the same
+  layout `X` positions the selection highlight already uses; Superscript
+  shrinks the font (baked into `fontFor` so layout's own
+  `MeasureTextWidth` call reserves the right width) and raises the glyph
+  visually at draw time only, without moving its stored baseline `Y` —
+  cursor placement and hit-testing stay tied to the normal line, not the
+  raised glyph. CRDT collaboration
   is opt-in via a `?sync=<url>` query param on the page's own URL
   (matching gojiberry's own `examples/collab-editor-app`'s `?role=`
   convention) — when present, a `docSync` is created and a 1.2s timer
@@ -179,16 +207,23 @@ Enter continuing a list item's kind and exiting an empty one back to
 paragraph, Alt+Up/Down carrying a line's block kind along with its
 text, multi-cursor editing end to end (Alt+Click adding a second caret,
 a single keystroke inserting at both, Escape collapsing back to one),
-and regression coverage for everything ported from `canvas-editor-app`
+Ctrl/Cmd+B/I/U/. keyboard shortcuts and their toolbar-button
+equivalents (plus toolbar-only Title Case/Sentence case and Bullet/
+Numbered List toggle buttons), Shift+Enter's soft break landing as a
+real U+2028 between two words without starting a new block, and
+regression coverage for everything ported from `canvas-editor-app`
 (click-to-position, drag-select, Bold/Italic, word-boundary selection,
 case transform, scrolling with clamping). `editor/model_test.go` covers
 the cursor and block-kind model natively (no browser needed), including
 the rebasing-correctness case that matters most: simultaneous edits at
 different cursors whose length deltas differ, and multi-cursor edits
 that insert/remove lines, keeping `len(Blocks) == len(logicalLines())`
-intact. Also confirmed by hand via a real screenshot: headings render
-at distinct sizes, bullets/numbers/quote bar/code background all paint
-correctly together in one document.
+intact, plus Underline/Superscript toggling, Title/Sentence case
+transforms, a soft break staying within one block (and fanning out
+across multi-cursor, unlike `newlineSmart`), and `toggleListKind`
+converting and reverting. Also confirmed by hand via a real screenshot:
+headings render at distinct sizes, bullets/numbers/quote bar/code
+background all paint correctly together in one document.
 
 CRDT collaboration has its own two-tier verification. Natively (no
 browser, `editor/sync_test.go`): two independent `document`+`docSync`

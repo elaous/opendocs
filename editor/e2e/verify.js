@@ -208,6 +208,81 @@ async function clearDoc(page, box) {
   assert(text.length === lenBefore + 1, 'typing "Y" after Escape inserted only once, got: ' + JSON.stringify(text));
   assert((text.match(/Y/g) || []).length === 1, 'exactly one Y character was inserted, got: ' + JSON.stringify(text));
 
+  // --- Keyboard shortcuts for Bold/Italic/Underline/Superscript ---
+  await clearDoc(page, box);
+  await page.keyboard.type('styled');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+b');
+  state = await docState(page);
+  assert(field(state, 'selBold') === 'true', 'Ctrl+B toggled Bold, got selBold=' + field(state, 'selBold'));
+  await page.keyboard.press('Control+i');
+  state = await docState(page);
+  assert(field(state, 'selItalic') === 'true', 'Ctrl+I toggled Italic, got selItalic=' + field(state, 'selItalic'));
+  await page.keyboard.press('Control+u');
+  state = await docState(page);
+  assert(field(state, 'selUnderline') === 'true', 'Ctrl+U toggled Underline, got selUnderline=' + field(state, 'selUnderline'));
+  await page.keyboard.press('Control+.');
+  state = await docState(page);
+  assert(field(state, 'selSuperscript') === 'true', 'Ctrl+. toggled Superscript, got selSuperscript=' + field(state, 'selSuperscript'));
+
+  // --- Toolbar buttons for the same, plus case transforms and list toggles ---
+  await clearDoc(page, box);
+  await page.keyboard.type('toolbar test');
+  await page.keyboard.press('Control+a');
+  await page.click('#toolbar-underline');
+  state = await docState(page);
+  assert(field(state, 'selUnderline') === 'true', 'toolbar Underline button toggled it on, got selUnderline=' + field(state, 'selUnderline'));
+  await page.click('#toolbar-superscript');
+  state = await docState(page);
+  assert(field(state, 'selSuperscript') === 'true', 'toolbar Superscript button toggled it on, got selSuperscript=' + field(state, 'selSuperscript'));
+
+  await page.mouse.click(box.x + 10, box.y + 10); // re-focus the hidden input after toolbar clicks
+  await clearDoc(page, box);
+  await page.keyboard.type('a title HERE');
+  await page.keyboard.press('Control+a');
+  await page.click('#toolbar-titlecase');
+  state = await docState(page);
+  assert(field(state, 'text') === 'A Title Here', 'toolbar Title Case button transformed the text, got: ' + JSON.stringify(field(state, 'text')));
+
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('HELLO world. ANOTHER one.');
+  await page.keyboard.press('Control+a');
+  await page.click('#toolbar-sentencecase');
+  state = await docState(page);
+  assert(field(state, 'text') === 'Hello world. Another one.', 'toolbar Sentence case button transformed the text, got: ' + JSON.stringify(field(state, 'text')));
+
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('a list item');
+  await page.click('#toolbar-bullet');
+  state = await docState(page);
+  assert(field(state, 'blocks') === 'bullet', 'toolbar Bullet List button converted the block, got blocks=' + field(state, 'blocks'));
+  await page.click('#toolbar-bullet'); // toggling the same button again reverts to paragraph
+  state = await docState(page);
+  assert(field(state, 'blocks') === 'paragraph', 'toolbar Bullet List button toggled back to paragraph, got blocks=' + field(state, 'blocks'));
+
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await page.click('#toolbar-numbered');
+  state = await docState(page);
+  assert(field(state, 'blocks') === 'numbered', 'toolbar Numbered List button converted the block, got blocks=' + field(state, 'blocks'));
+
+  // --- Shift+Enter: a soft line break wraps visually without starting
+  // a new block, unlike a plain Enter ---
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('first');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('second');
+  state = await docState(page);
+  assert(field(state, 'blocks') === 'paragraph', 'Shift+Enter stayed within a single block, got blocks=' + field(state, 'blocks'));
+  const softBreakText = field(state, 'text');
+  const wantCodes = Array.from('first').map(c => c.charCodeAt(0))
+    .concat([0x2028])
+    .concat(Array.from('second').map(c => c.charCodeAt(0)));
+  const gotCodes = Array.from(softBreakText).map(c => c.charCodeAt(0));
+  assert(JSON.stringify(gotCodes) === JSON.stringify(wantCodes), 'Shift+Enter inserted a soft break (U+2028) between "first" and "second", got char codes: ' + JSON.stringify(gotCodes));
+
   const realErrors = errors.filter(e => !e.includes('the server responded with a status of 404'));
   if (realErrors.length) {
     console.error('console/page errors encountered:', realErrors);
