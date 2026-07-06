@@ -31,9 +31,9 @@ var pageStyle_HomePage_style_css = "/* OnDesign's own presentational layer: a pa
 // HomePage lists existing chapters.
 //
 // @title OnDesign
-// @stylesheets ../../gojiberry/components/base.css
-// @stylesheets ../../gojiberry/components/accordion.css
-// @stylesheets ../../gojiberry/components/chip.css
+// @stylesheets ../../../gojiberry/components/base.css
+// @stylesheets ../../../gojiberry/components/accordion.css
+// @stylesheets ../../../gojiberry/components/chip.css
 // @stylesheets static/style.css
 func HomePage(props HomePageProps) gox.Node {
 	return gox.Document{Title: "OnDesign", Head: []gox.Node{gox.Style(pageStyle_HomePage_base_css), gox.Style(pageStyle_HomePage_accordion_css), gox.Style(pageStyle_HomePage_chip_css), gox.Style(pageStyle_HomePage_style_css)}, Body: gox.Frag(gox.El("h1", nil, gox.Text("OnDesign")), gox.El("p", []gox.Attr{gox.A("class", "od-tagline")}, gox.Text("A narrative-first, data-first layout engine for RPG rulebooks and adventures.")), gox.El("ul", []gox.Attr{gox.A("class", "od-chapters")}, gox.Child(func() []gox.Node {
@@ -58,9 +58,9 @@ var pageStyle_ChapterPage_style_css = "/* OnDesign's own presentational layer: a
 
 // ChapterPage renders one chapter's ordered blocks in sequence.
 //
-// @stylesheets ../../gojiberry/components/base.css
-// @stylesheets ../../gojiberry/components/accordion.css
-// @stylesheets ../../gojiberry/components/chip.css
+// @stylesheets ../../../gojiberry/components/base.css
+// @stylesheets ../../../gojiberry/components/accordion.css
+// @stylesheets ../../../gojiberry/components/chip.css
 // @stylesheets static/style.css
 func ChapterPage(props ChapterPageProps) gox.Node {
 	c := props.Chapter

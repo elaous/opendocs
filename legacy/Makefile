@@ -10,12 +10,14 @@ run: generate db-up db-migrate
 	DATABASE_URL="$(DATABASE_URL)" go run ./cmd/devserver
 
 # generate assumes gojiberry is checked out as a sibling directory of
-# this repo (../gojiberry) -- the same assumption go.mod's replace
-# directive makes, and the layout this repo was actually developed
-# against.
+# the OnDesign repo (../../gojiberry from here) -- the same assumption
+# go.mod's replace directive makes, and the layout this repo was
+# actually developed against. This package moved to legacy/ when
+# OnDesign's architecture changed to the Go/buf/sqlc-based Open IDE
+# rooted one directory up; see the root README.
 .PHONY: generate
 generate:
-	cd ../gojiberry && go run ./cmd/goxc ../OnDesign
+	cd ../../gojiberry && go run ./cmd/goxc ../OnDesign/legacy
 
 .PHONY: db-up
 db-up:

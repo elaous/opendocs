@@ -24,9 +24,9 @@ type HomePageProps struct {
 // HomePage lists existing chapters.
 //
 // @title OnDesign
-// @stylesheets ../../gojiberry/components/base.css
-// @stylesheets ../../gojiberry/components/accordion.css
-// @stylesheets ../../gojiberry/components/chip.css
+// @stylesheets ../../../gojiberry/components/base.css
+// @stylesheets ../../../gojiberry/components/accordion.css
+// @stylesheets ../../../gojiberry/components/chip.css
 // @stylesheets static/style.css
 func HomePage(props HomePageProps) gox.Node {
 	return <>
@@ -50,9 +50,9 @@ type ChapterPageProps struct {
 
 // ChapterPage renders one chapter's ordered blocks in sequence.
 //
-// @stylesheets ../../gojiberry/components/base.css
-// @stylesheets ../../gojiberry/components/accordion.css
-// @stylesheets ../../gojiberry/components/chip.css
+// @stylesheets ../../../gojiberry/components/base.css
+// @stylesheets ../../../gojiberry/components/accordion.css
+// @stylesheets ../../../gojiberry/components/chip.css
 // @stylesheets static/style.css
 func ChapterPage(props ChapterPageProps) gox.Node {
 	c := props.Chapter

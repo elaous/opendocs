@@ -1,4 +1,4 @@
-module github.com/elaous/OnDesign
+module github.com/elaous/OnDesign/legacy
 
 go 1.25.0
 
@@ -46,4 +46,4 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace github.com/elaous/gojiberry => ../gojiberry
+replace github.com/elaous/gojiberry => ../../gojiberry
