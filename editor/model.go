@@ -1,5 +1,3 @@
-//go:build js && wasm
-
 // Package main implements OnDesign's canvas-rendered block editor:
 // the "Google Docs meets Notion" generic block model (paragraph,
 // heading, bullet/numbered list, quote, code), ported from
@@ -10,10 +8,22 @@
 // VSCode-style line/word commands; layout.go does word-wrap/
 // hit-testing, kind-aware (a heading is bigger, a list item is
 // indented); main.gox wires it all to a real canvas, a hidden input
-// for keyboard capture, and a formatting toolbar.
+// for keyboard capture, and a formatting toolbar. model.go/blocks.go/
+// linewise.go carry no js/wasm-only dependency, so they -- and
+// native_stub.go's no-op func main -- build and unit-test natively via
+// a plain `go test`, fast and without a browser; editor_test.go
+// separately drives the real, GOOS=js GOARCH=wasm-built binary through
+// Playwright for true end-to-end coverage.
 package main
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"sort"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/elaous/gojiberry/buffer"
+)
 
 // charFormat is the formatting applied to a single character.
 type charFormat struct {
@@ -21,14 +31,44 @@ type charFormat struct {
 	Italic bool
 }
 
-// document is the whole editor buffer: a flat sequence of characters,
-// each with its own format, plus a cursor/selection and one BlockMeta
-// per logical line (see blocks.go). Keeping format per-character
-// (rather than per-run) makes insertion, deletion, and toggling
-// bold/italic on an arbitrary range simple slice operations, at the
-// cost of some redundant memory for long runs of identically-formatted
-// text -- a fine trade at this scale (see the root README for the
-// rope/piece-table upgrade a much larger document would actually need).
+// char pairs a rune with its own format in a single buffer.GapBuffer
+// element -- deliberately one buffer, not two parallel ones, since two
+// structures that must always agree on length and index is a real,
+// avoidable bug class; one struct per position can't drift out of sync
+// with itself.
+type char struct {
+	Rune rune
+	Fmt  charFormat
+}
+
+// cursor is one caret plus its selection anchor (Anchor == Pos means
+// no selection).
+type cursor struct {
+	Pos, Anchor int
+}
+
+// document is the whole editor buffer: a buffer.GapBuffer of char
+// (rune + per-character format together), one or more simultaneous
+// cursors, and one BlockMeta per logical line (see blocks.go). A
+// GapBuffer here (rather than a plain []rune/[]charFormat pair) is
+// what makes typing in a large document cheap -- see buffer.GapBuffer's
+// own doc comment for why a flat slice's O(n)-shift-per-keystroke
+// doesn't scale to "500+ pages without dropping below 60fps".
+// document's zero value (buf's own zero value is an empty,
+// ready-to-use GapBuffer) is itself ready to use for everything except
+// Blocks, which newDocument seeds with the one entry a zero-length
+// buffer's one (empty) logical line always needs.
+//
+// Cursor/Anchor is always the leftmost (lowest-Pos) live cursor --
+// "primary" only in the sense that a few structurally complex,
+// single-cursor-oriented operations (moveLineUp/Down, duplicateLine,
+// newlineSmart, tryMarkdownShortcut -- see their own doc comments for
+// why multi-cursor support isn't implemented for these) act on it and
+// drop any others. ExtraCursors holds every additional simultaneous
+// cursor (Alt+Click adds one; Escape drops back to just the primary),
+// kept sorted by Pos and never coincident with the primary or each
+// other -- setCursors enforces this after every edit that touches
+// cursors.
 //
 // Invariant every mutating method below maintains: len(Blocks) ==
 // len(logicalLines()) always -- one BlockMeta per line delimited by
@@ -36,12 +76,11 @@ type charFormat struct {
 // (a '\n' deleted, merging two lines), or reordered (moveLineUp/Down,
 // duplicateLine).
 type document struct {
-	Chars  []rune
-	Fmt    []charFormat
+	buf    buffer.GapBuffer[char]
 	Blocks []BlockMeta
 
-	Cursor int // index into Chars/Fmt where the next typed character is inserted
-	Anchor int // selection anchor; selection is empty when Anchor == Cursor
+	Cursor, Anchor int
+	ExtraCursors   []cursor
 }
 
 // newDocument returns an empty document with the single BlockMeta a
@@ -50,8 +89,86 @@ func newDocument() *document {
 	return &document{Blocks: []BlockMeta{{Kind: BlockParagraph}}}
 }
 
-// selection returns the current selection as an ordered [lo, hi) range
-// (possibly empty, when Anchor == Cursor).
+// Len returns the number of characters in the document.
+func (d *document) Len() int { return d.buf.Len() }
+
+// runeAt returns the rune at index i (0 <= i < Len()).
+func (d *document) runeAt(i int) rune { return d.buf.At(i).Rune }
+
+// fmtAt returns the format at index i (0 <= i < Len()).
+func (d *document) fmtAt(i int) charFormat { return d.buf.At(i).Fmt }
+
+// setFmtAt overwrites the format at index i (0 <= i < Len()).
+func (d *document) setFmtAt(i int, f charFormat) {
+	c := d.buf.At(i)
+	c.Fmt = f
+	d.buf.Set(i, c)
+}
+
+// String returns the document's full text.
+func (d *document) String() string {
+	n := d.buf.Len()
+	runes := make([]rune, n)
+	for i := 0; i < n; i++ {
+		runes[i] = d.runeAt(i)
+	}
+	return string(runes)
+}
+
+// textRange returns the text of buf[lo:hi) -- used by blocks.go's
+// Markdown-shortcut matching, which needs an actual string to compare
+// against its trigger-prefix map.
+func (d *document) textRange(lo, hi int) string {
+	chars := d.buf.Slice(lo, hi)
+	runes := make([]rune, len(chars))
+	for i, c := range chars {
+		runes[i] = c.Rune
+	}
+	return string(runes)
+}
+
+// countNewlines counts '\n' runes in buf[lo:hi).
+func (d *document) countNewlines(lo, hi int) int {
+	n := 0
+	for _, c := range d.buf.Slice(lo, hi) {
+		if c.Rune == '\n' {
+			n++
+		}
+	}
+	return n
+}
+
+// deleteRange removes buf[lo:hi) and any BlockMeta entries for lines
+// that get merged away by the deletion (a no-op if the range is
+// empty). Shared by insert (replacing a cursor's own selection),
+// backspace/delete (an explicit selection), and blocks.go's removeRange
+// (consuming a Markdown shortcut's trigger text).
+func (d *document) deleteRange(lo, hi int) {
+	if hi <= lo {
+		return
+	}
+	if removedLines := d.countNewlines(lo, hi); removedLines > 0 {
+		start := lineContaining(d.logicalLines(), lo) + 1
+		d.Blocks = append(d.Blocks[:start], d.Blocks[start+removedLines:]...)
+	}
+	d.buf.DeleteAt(lo, hi-lo)
+}
+
+// resetBlockIfEmptyDoc resets the document's one remaining (empty)
+// block back to Paragraph once every character has been deleted --
+// matching Google Docs: deleting everything, including a heading,
+// leaves plain "Normal text" behind rather than an empty heading.
+// Called once after insert/backspace/delete fan out across every
+// cursor, rather than per-cursor, since only the *document's* final
+// emptiness matters, not any single cursor's edit.
+func (d *document) resetBlockIfEmptyDoc() {
+	if d.Len() == 0 && len(d.Blocks) > 0 {
+		d.Blocks[0].Kind = BlockParagraph
+	}
+}
+
+// selection returns the primary cursor's selection as an ordered
+// [lo, hi) range (possibly empty, when Anchor == Cursor).
 func (d *document) selection() (lo, hi int) {
 	if d.Anchor < d.Cursor {
 		return d.Anchor, d.Cursor
@@ -59,57 +176,166 @@ func (d *document) selection() (lo, hi int) {
 	return d.Cursor, d.Anchor
 }
 
-// hasSelection reports whether there's a non-empty selection.
+// hasSelection reports whether the primary cursor has a non-empty
+// selection.
 func (d *document) hasSelection() bool {
 	lo, hi := d.selection()
 	return hi > lo
 }
 
-// insert inserts text at the cursor (replacing the selection first, if
-// any), formatted like the character immediately before the insertion
-// point (or unformatted, at the very start of the document). Any '\n'
-// within text grows Blocks with a new, default-Paragraph entry per new
-// line, keeping document's invariant intact even for a plain multi-line
-// paste -- newlineSmart (blocks.go) is the dedicated Enter-key path
-// that overrides this default with real list-continuation behavior.
-func (d *document) insert(text string) {
-	if d.hasSelection() {
-		d.deleteSelection()
-	}
-	format := charFormat{}
-	if d.Cursor > 0 {
-		format = d.Fmt[d.Cursor-1]
-	}
-	runes := []rune(text)
-	startLine := lineContaining(d.logicalLines(), d.Cursor)
+// cursors returns every live cursor (primary first, then
+// ExtraCursors) as a fresh slice -- mutate freely and pass to
+// setCursors to write changes back.
+func (d *document) cursors() []cursor {
+	out := make([]cursor, 0, 1+len(d.ExtraCursors))
+	out = append(out, cursor{Pos: d.Cursor, Anchor: d.Anchor})
+	out = append(out, d.ExtraCursors...)
+	return out
+}
 
-	newChars := make([]rune, 0, len(d.Chars)+len(runes))
-	newFmt := make([]charFormat, 0, len(d.Fmt)+len(runes))
-	newChars = append(newChars, d.Chars[:d.Cursor]...)
-	newFmt = append(newFmt, d.Fmt[:d.Cursor]...)
-	for range runes {
-		newFmt = append(newFmt, format)
-	}
-	newChars = append(newChars, runes...)
-	newChars = append(newChars, d.Chars[d.Cursor:]...)
-	newFmt = append(newFmt, d.Fmt[d.Cursor:]...)
-	d.Chars = newChars
-	d.Fmt = newFmt
-
-	if newLines := countRune(runes, '\n'); newLines > 0 {
-		inserted := make([]BlockMeta, newLines)
-		for i := range inserted {
-			inserted[i] = BlockMeta{Kind: BlockParagraph}
+// setCursors replaces every live cursor with cs (in any order),
+// sorting by Pos ascending and merging any two that land at the exact
+// same Pos (the common outcome of two cursors' edits ending up in the
+// same place) down to one. The lowest-Pos survivor becomes the
+// primary Cursor/Anchor; the rest become ExtraCursors.
+func (d *document) setCursors(cs []cursor) {
+	sort.Slice(cs, func(i, j int) bool { return cs[i].Pos < cs[j].Pos })
+	merged := cs[:0]
+	for _, c := range cs {
+		if n := len(merged); n > 0 && merged[n-1].Pos == c.Pos {
+			continue
 		}
-		blocks := make([]BlockMeta, 0, len(d.Blocks)+newLines)
-		blocks = append(blocks, d.Blocks[:startLine+1]...)
-		blocks = append(blocks, inserted...)
-		blocks = append(blocks, d.Blocks[startLine+1:]...)
-		d.Blocks = blocks
+		merged = append(merged, c)
 	}
+	d.Cursor, d.Anchor = merged[0].Pos, merged[0].Anchor
+	if len(merged) > 1 {
+		d.ExtraCursors = append([]cursor{}, merged[1:]...)
+	} else {
+		d.ExtraCursors = nil
+	}
+}
 
-	d.Cursor += len(runes)
-	d.Anchor = d.Cursor
+// addCursorAt appends a new, unselected cursor at pos (clamped into
+// range) -- Alt+Click's effect.
+func (d *document) addCursorAt(pos int) {
+	pos = clamp(pos, 0, d.Len())
+	d.setCursors(append(d.cursors(), cursor{Pos: pos, Anchor: pos}))
+}
+
+// resetCursorTo collapses every cursor to a single one at pos, with no
+// selection -- a plain (non-modifier) click's effect.
+func (d *document) resetCursorTo(pos int) {
+	pos = clamp(pos, 0, d.Len())
+	d.Cursor, d.Anchor = pos, pos
+	d.ExtraCursors = nil
+}
+
+// collapseCursors drops every ExtraCursor, keeping only the primary
+// (always the leftmost live cursor -- see setCursors) where it already
+// is -- Escape's effect, and the first step of any structurally
+// complex per-line command that isn't multi-cursor aware (see
+// blocks.go/linewise.go).
+func (d *document) collapseCursors() {
+	d.ExtraCursors = nil
+}
+
+// selectAll collapses to a single cursor selecting the whole document
+// -- Ctrl/Cmd+A's effect. Matches most editors in discarding any
+// additional cursors rather than selecting everything under each one.
+func (d *document) selectAll() {
+	d.Anchor, d.Cursor = 0, d.Len()
+	d.ExtraCursors = nil
+}
+
+// moveCursor sets the *primary* cursor to idx (clamped in range),
+// extending its selection instead of collapsing it when extend is
+// true. Used only for mouse-drag selection, which can only ever follow
+// one pointer path and so only ever extends the primary regardless of
+// how many other cursors are active -- everywhere else (arrow keys,
+// word jumps, Home/End) uses moveCursors instead, to move every live
+// cursor at once.
+func (d *document) moveCursor(idx int, extend bool) {
+	idx = clamp(idx, 0, d.Len())
+	d.Cursor = idx
+	if !extend {
+		d.Anchor = idx
+	}
+}
+
+// moveCursors moves every live cursor to newPos(currentPos), extending
+// each one's own selection instead of collapsing it when extend is
+// true -- moveCursor's single-cursor rule, applied independently to
+// every cursor. No buffer mutation happens here, so (unlike insert/
+// backspace/delete) cursors never need processing in any particular
+// order relative to each other.
+func (d *document) moveCursors(newPos func(pos int) int, extend bool) {
+	cs := d.cursors()
+	for i := range cs {
+		p := clamp(newPos(cs[i].Pos), 0, d.Len())
+		cs[i].Pos = p
+		if !extend {
+			cs[i].Anchor = p
+		}
+	}
+	d.setCursors(cs)
+}
+
+// forEachCursorDescending calls edit once per live cursor, in
+// descending order of max(Pos, Anchor) -- so applying edit (which may
+// insert/delete characters, and update Blocks to match) at one cursor
+// never needs to look at a not-yet-processed cursor's own Pos/Anchor,
+// since by construction every not-yet-processed cursor's positions are
+// still strictly less than the current one's edit range. That same
+// ordering also keeps Blocks correct for free: a lower character
+// position always maps to a same-or-lower logical line index, so an
+// edit's line-index math (computed fresh from d.logicalLines() right
+// before each per-cursor edit, inside edit itself) only ever needs the
+// document as it stands after all higher-position edits, never a
+// separately-tracked delta.
+//
+// The reverse direction still needs handling explicitly, though: every
+// *already*-processed cursor (the ones with a higher original
+// position, run earlier in this descending loop) sits *after* the
+// current edit, so if that edit changed the document's length, every
+// already-processed cursor's already-computed new position must shift
+// by the same delta -- e.g. three cursors typing "X" simultaneously at
+// increasing positions must each still land right after their own X,
+// not at increasingly stale offsets that ignore the X's typed after
+// them.
+//
+// Known limitation: this assumes cursors' selections don't overlap
+// each other. Two cursors with overlapping ranges (not something
+// Alt+Click or the built-in movement commands can produce, since
+// there's no "select next occurrence" command yet to create one) can
+// produce surprising results -- the same edge case most editors handle
+// by merging overlapping cursors on creation, not implemented here.
+func (d *document) forEachCursorDescending(edit func(pos, anchor int) (int, int)) {
+	cs := d.cursors()
+	sort.Slice(cs, func(i, j int) bool {
+		return max(cs[i].Pos, cs[i].Anchor) > max(cs[j].Pos, cs[j].Anchor)
+	})
+	for i := range cs {
+		before := d.Len()
+		cs[i].Pos, cs[i].Anchor = edit(cs[i].Pos, cs[i].Anchor)
+		delta := d.Len() - before
+		if delta != 0 {
+			for j := 0; j < i; j++ {
+				cs[j].Pos += delta
+				cs[j].Anchor += delta
+			}
+		}
+	}
+	d.setCursors(cs)
+}
+
+func clamp(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
 }
 
 func countRune(rs []rune, target rune) int {
@@ -122,91 +348,114 @@ func countRune(rs []rune, target rune) int {
 	return n
 }
 
-// deleteSelection removes the current selection, if any, and collapses
-// the cursor to where it started, removing one BlockMeta per '\n'
-// the selection spanned. Reports whether anything was deleted.
-func (d *document) deleteSelection() bool {
-	lo, hi := d.selection()
-	if hi <= lo {
-		return false
-	}
-	removedLines := countRune(d.Chars[lo:hi], '\n')
-	if removedLines > 0 {
-		start := lineContaining(d.logicalLines(), lo) + 1
-		d.Blocks = append(d.Blocks[:start], d.Blocks[start+removedLines:]...)
-	}
-	d.Chars = append(d.Chars[:lo], d.Chars[hi:]...)
-	d.Fmt = append(d.Fmt[:lo], d.Fmt[hi:]...)
-	d.Cursor = lo
-	d.Anchor = lo
-	if len(d.Chars) == 0 {
-		// Clearing the entire document resets its one remaining (empty)
-		// block back to Paragraph, matching Google Docs: deleting
-		// everything, including a heading, leaves plain "Normal text"
-		// behind rather than an empty heading.
-		d.Blocks[0].Kind = BlockParagraph
-	}
-	return true
+// insert inserts text at every live cursor (replacing each one's own
+// selection first, if any), formatted like the character immediately
+// before each insertion point (or unformatted, at the very start of
+// the document). Any '\n' within text grows Blocks with a new,
+// default-Paragraph entry per new line at each cursor's own insertion
+// point, keeping document's invariant intact even for a plain
+// multi-line paste -- newlineSmart (blocks.go) is the dedicated
+// Enter-key path that overrides this default with real
+// list-continuation behavior.
+func (d *document) insert(text string) {
+	runes := []rune(text)
+	newLines := countRune(runes, '\n')
+	d.forEachCursorDescending(func(pos, anchor int) (int, int) {
+		lo, hi := pos, anchor
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		if hi > lo {
+			d.deleteRange(lo, hi)
+			pos = lo
+		}
+		format := charFormat{}
+		if pos > 0 {
+			format = d.fmtAt(pos - 1)
+		}
+		li := lineContaining(d.logicalLines(), pos)
+
+		items := make([]char, 0, utf8.RuneCountInString(text))
+		for _, r := range text {
+			items = append(items, char{Rune: r, Fmt: format})
+		}
+		d.buf.InsertAt(pos, items...)
+
+		if newLines > 0 {
+			inserted := make([]BlockMeta, newLines)
+			for i := range inserted {
+				inserted[i] = BlockMeta{Kind: BlockParagraph}
+			}
+			blocks := make([]BlockMeta, 0, len(d.Blocks)+newLines)
+			blocks = append(blocks, d.Blocks[:li+1]...)
+			blocks = append(blocks, inserted...)
+			blocks = append(blocks, d.Blocks[li+1:]...)
+			d.Blocks = blocks
+		}
+
+		newPos := pos + len(runes)
+		return newPos, newPos
+	})
+	d.resetBlockIfEmptyDoc()
 }
 
-// backspace deletes the selection, or the character before the
-// cursor if there's no selection -- removing the BlockMeta for the
-// line that gets merged away when that character is a '\n'.
+// backspace deletes, at every live cursor, that cursor's own selection
+// -- or the character before it if it has none -- removing the
+// BlockMeta for any line that gets merged away when that character is
+// a '\n'.
 func (d *document) backspace() {
-	if d.deleteSelection() {
-		return
-	}
-	if d.Cursor == 0 {
-		return
-	}
-	mergedLine := -1
-	if d.Chars[d.Cursor-1] == '\n' {
-		mergedLine = lineContaining(d.logicalLines(), d.Cursor)
-	}
-	d.Chars = append(d.Chars[:d.Cursor-1], d.Chars[d.Cursor:]...)
-	d.Fmt = append(d.Fmt[:d.Cursor-1], d.Fmt[d.Cursor:]...)
-	d.Cursor--
-	d.Anchor = d.Cursor
-	if mergedLine >= 0 {
-		d.Blocks = append(d.Blocks[:mergedLine], d.Blocks[mergedLine+1:]...)
-	}
+	d.forEachCursorDescending(func(pos, anchor int) (int, int) {
+		lo, hi := pos, anchor
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		if hi > lo {
+			d.deleteRange(lo, hi)
+			return lo, lo
+		}
+		if pos == 0 {
+			return pos, anchor
+		}
+		mergedLine := -1
+		if d.runeAt(pos-1) == '\n' {
+			mergedLine = lineContaining(d.logicalLines(), pos)
+		}
+		d.buf.DeleteAt(pos-1, 1)
+		if mergedLine >= 0 {
+			d.Blocks = append(d.Blocks[:mergedLine], d.Blocks[mergedLine+1:]...)
+		}
+		return pos - 1, pos - 1
+	})
+	d.resetBlockIfEmptyDoc()
 }
 
-// delete deletes the selection, or the character after the cursor if
-// there's no selection -- removing the BlockMeta for the line that
-// gets merged away when that character is a '\n'.
+// delete deletes, at every live cursor, that cursor's own selection --
+// or the character after it if it has none -- removing the BlockMeta
+// for any line that gets merged away when that character is a '\n'.
 func (d *document) delete() {
-	if d.deleteSelection() {
-		return
-	}
-	if d.Cursor >= len(d.Chars) {
-		return
-	}
-	mergedLine := -1
-	if d.Chars[d.Cursor] == '\n' {
-		mergedLine = lineContaining(d.logicalLines(), d.Cursor+1)
-	}
-	d.Chars = append(d.Chars[:d.Cursor], d.Chars[d.Cursor+1:]...)
-	d.Fmt = append(d.Fmt[:d.Cursor], d.Fmt[d.Cursor+1:]...)
-	if mergedLine >= 0 {
-		d.Blocks = append(d.Blocks[:mergedLine], d.Blocks[mergedLine+1:]...)
-	}
-}
-
-// moveCursor sets the cursor to idx (clamped in range), extending the
-// selection instead of collapsing it when extend is true (e.g.
-// Shift+ArrowLeft/Right).
-func (d *document) moveCursor(idx int, extend bool) {
-	if idx < 0 {
-		idx = 0
-	}
-	if idx > len(d.Chars) {
-		idx = len(d.Chars)
-	}
-	d.Cursor = idx
-	if !extend {
-		d.Anchor = idx
-	}
+	d.forEachCursorDescending(func(pos, anchor int) (int, int) {
+		lo, hi := pos, anchor
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		if hi > lo {
+			d.deleteRange(lo, hi)
+			return lo, lo
+		}
+		if pos >= d.Len() {
+			return pos, anchor
+		}
+		mergedLine := -1
+		if d.runeAt(pos) == '\n' {
+			mergedLine = lineContaining(d.logicalLines(), pos+1)
+		}
+		d.buf.DeleteAt(pos, 1)
+		if mergedLine >= 0 {
+			d.Blocks = append(d.Blocks[:mergedLine], d.Blocks[mergedLine+1:]...)
+		}
+		return pos, pos
+	})
+	d.resetBlockIfEmptyDoc()
 }
 
 // formatKind selects which field toggleSelectionFormat flips.
@@ -223,21 +472,62 @@ const (
 // makes the whole selection bold (rather than an inconsistent
 // per-char toggle).
 func (d *document) toggleSelectionFormat(lo, hi int, kind formatKind) {
-	if hi <= lo || lo < 0 || hi > len(d.Fmt) {
+	if hi <= lo || lo < 0 || hi > d.Len() {
 		return
 	}
+	first := d.fmtAt(lo)
 	var target bool
 	if kind == formatBold {
-		target = !d.Fmt[lo].Bold
+		target = !first.Bold
 	} else {
-		target = !d.Fmt[lo].Italic
+		target = !first.Italic
 	}
 	for i := lo; i < hi; i++ {
+		f := d.fmtAt(i)
 		if kind == formatBold {
-			d.Fmt[i].Bold = target
+			f.Bold = target
 		} else {
-			d.Fmt[i].Italic = target
+			f.Italic = target
 		}
+		d.setFmtAt(i, f)
+	}
+}
+
+// toggleSelectionFormatAllCursors flips Bold/Italic (per kind) across
+// every live cursor's own selection (a no-op for any cursor with
+// none) -- the toolbar Bold/Italic buttons' effect.
+func (d *document) toggleSelectionFormatAllCursors(kind formatKind) {
+	for _, c := range d.cursors() {
+		lo, hi := c.Pos, c.Anchor
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		d.toggleSelectionFormat(lo, hi, kind)
+	}
+}
+
+// transformCaseRange upper/lowercases buf[lo:hi) in place.
+func (d *document) transformCaseRange(lo, hi int, upper bool) {
+	for i := lo; i < hi; i++ {
+		c := d.buf.At(i)
+		if upper {
+			c.Rune = unicode.ToUpper(c.Rune)
+		} else {
+			c.Rune = unicode.ToLower(c.Rune)
+		}
+		d.buf.Set(i, c)
+	}
+}
+
+// transformSelectionCaseAllCursors upper/lowercases every live
+// cursor's own selection in place (a no-op for any cursor with none).
+func (d *document) transformSelectionCaseAllCursors(upper bool) {
+	for _, c := range d.cursors() {
+		lo, hi := c.Pos, c.Anchor
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		d.transformCaseRange(lo, hi, upper)
 	}
 }
 
@@ -252,8 +542,7 @@ type run struct {
 }
 
 // serializedDocument is marshalDocument/unmarshalDocument's wire
-// format: the run-length-encoded text (as canvas-editor-app's own
-// format already was) plus the per-line block kinds this editor adds.
+// format: the run-length-encoded text plus the per-line block kinds.
 type serializedDocument struct {
 	Runs   []run       `json:"runs"`
 	Blocks []BlockMeta `json:"blocks"`
@@ -263,19 +552,22 @@ type serializedDocument struct {
 // reproduce it exactly.
 func (d *document) runs() []run {
 	var out []run
-	for i, ch := range d.Chars {
-		f := d.Fmt[i]
-		if n := len(out); n > 0 && out[n-1].Bold == f.Bold && out[n-1].Italic == f.Italic {
-			out[n-1].Text += string(ch)
+	n := d.Len()
+	for i := 0; i < n; i++ {
+		c := d.buf.At(i)
+		if m := len(out); m > 0 && out[m-1].Bold == c.Fmt.Bold && out[m-1].Italic == c.Fmt.Italic {
+			out[m-1].Text += string(c.Rune)
 			continue
 		}
-		out = append(out, run{Text: string(ch), Bold: f.Bold, Italic: f.Italic})
+		out = append(out, run{Text: string(c.Rune), Bold: c.Fmt.Bold, Italic: c.Fmt.Italic})
 	}
 	return out
 }
 
 // marshalDocument serializes d to JSON via its run-length encoding
-// plus its block kinds.
+// plus its block kinds. Cursors (beyond the primary, which the caller
+// resets on load anyway -- see loadDocument) aren't persisted; a
+// reload always starts back at a single cursor.
 func marshalDocument(d *document) (string, error) {
 	b, err := json.Marshal(serializedDocument{Runs: d.runs(), Blocks: d.Blocks})
 	if err != nil {
@@ -291,12 +583,13 @@ func unmarshalDocument(data string) (*document, error) {
 		return nil, err
 	}
 	d := newDocument()
+	var items []char
 	for _, r := range sd.Runs {
 		for _, ch := range r.Text {
-			d.Chars = append(d.Chars, ch)
-			d.Fmt = append(d.Fmt, charFormat{Bold: r.Bold, Italic: r.Italic})
+			items = append(items, char{Rune: ch, Fmt: charFormat{Bold: r.Bold, Italic: r.Italic}})
 		}
 	}
+	d.buf.InsertAt(0, items...)
 	if len(sd.Blocks) > 0 {
 		d.Blocks = sd.Blocks
 	}

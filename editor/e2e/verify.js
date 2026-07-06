@@ -174,6 +174,40 @@ async function clearDoc(page, box) {
   state = await docState(page);
   assert(field(state, 'scrollY') === '0', 'wheel-scrolling far up clamps to scrollY=0, got ' + field(state, 'scrollY'));
 
+  // --- Multi-cursor: Alt+Click adds a cursor, typing fans out to all
+  // of them, Escape collapses back to one ---
+  await clearDoc(page, box);
+  await page.keyboard.type('aaaaaaaaaa');
+
+  await page.mouse.click(box.x + 10, box.y + 10);
+  state = await docState(page);
+  assert(field(state, 'cursors').split(',').length === 1, 'plain click leaves a single cursor, got cursors=' + field(state, 'cursors'));
+
+  await page.keyboard.down('Alt');
+  await page.mouse.click(box.x + 60, box.y + 10);
+  await page.keyboard.up('Alt');
+  state = await docState(page);
+  assert(field(state, 'cursors').split(',').length === 2, 'Alt+Click added a second cursor, got cursors=' + field(state, 'cursors'));
+
+  let lenBefore = field(state, 'text').length;
+  await page.keyboard.type('X');
+  state = await docState(page);
+  let text = field(state, 'text');
+  assert(text.length === lenBefore + 2, 'typing "X" inserted at both cursors, got: ' + JSON.stringify(text));
+  assert((text.match(/X/g) || []).length === 2, 'exactly two X characters were inserted, got: ' + JSON.stringify(text));
+  assert(field(state, 'blocks') === 'paragraph', 'multi-cursor typing on plain text stays a single paragraph block, got blocks=' + field(state, 'blocks'));
+
+  await page.keyboard.press('Escape');
+  state = await docState(page);
+  assert(field(state, 'cursors').split(',').length === 1, 'Escape collapsed back to a single cursor, got cursors=' + field(state, 'cursors'));
+
+  lenBefore = field(state, 'text').length;
+  await page.keyboard.type('Y');
+  state = await docState(page);
+  text = field(state, 'text');
+  assert(text.length === lenBefore + 1, 'typing "Y" after Escape inserted only once, got: ' + JSON.stringify(text));
+  assert((text.match(/Y/g) || []).length === 1, 'exactly one Y character was inserted, got: ' + JSON.stringify(text));
+
   const realErrors = errors.filter(e => !e.includes('the server responded with a status of 404'));
   if (realErrors.length) {
     console.error('console/page errors encountered:', realErrors);

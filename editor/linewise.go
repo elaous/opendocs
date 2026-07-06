@@ -1,36 +1,35 @@
-//go:build js && wasm
-
-// linewise.go adds VSCode-style commands on top of model.go's flat
-// character buffer: move/duplicate the *logical* line containing the
-// cursor, transform a selection's case, and jump/select by word
-// boundary. "Logical line" here means a run of characters delimited
-// by '\n' -- deliberately not layout.go's charLayout.Line, which
-// counts word-*wrapped* visual rows instead (a single logical line
-// wrapped across three rows is still one line to Alt+Up/Down or
+// linewise.go adds VSCode-style commands on top of model.go's
+// GapBuffer-backed character buffer: move/duplicate the *logical* line
+// containing the cursor, transform a selection's case, and jump/select
+// by word boundary. "Logical line" here means a run of characters
+// delimited by '\n' -- deliberately not layout.go's charLayout.Line,
+// which counts word-*wrapped* visual rows instead (a single logical
+// line wrapped across three rows is still one line to Alt+Up/Down or
 // Shift+Alt+Down, the same distinction a real editor with soft wrap
 // makes).
 package main
 
 import "unicode"
 
-// lineRange is one logical line's character span in
-// document.Chars/Fmt: [Start, End), not including its own trailing
-// '\n' (there is none for the last line).
+// lineRange is one logical line's character span in document: [Start,
+// End), not including its own trailing '\n' (there is none for the
+// last line).
 type lineRange struct {
 	Start, End int
 }
 
-// logicalLines splits d.Chars on '\n' into lineRanges.
+// logicalLines splits d's characters on '\n' into lineRanges.
 func (d *document) logicalLines() []lineRange {
 	lines := make([]lineRange, 0, 1)
 	start := 0
-	for i, ch := range d.Chars {
-		if ch == '\n' {
+	n := d.Len()
+	for i := 0; i < n; i++ {
+		if d.runeAt(i) == '\n' {
 			lines = append(lines, lineRange{Start: start, End: i})
 			start = i + 1
 		}
 	}
-	return append(lines, lineRange{Start: start, End: len(d.Chars)})
+	return append(lines, lineRange{Start: start, End: n})
 }
 
 // lineContaining returns the index into lines of the line containing
@@ -46,11 +45,23 @@ func lineContaining(lines []lineRange, idx int) int {
 	return len(lines) - 1
 }
 
-// moveLineUp swaps the logical line containing the cursor with the
-// one immediately above it (VSCode's Alt+Up), keeping the cursor at
-// the same column within its line's content and moving that line's
+// moveLineUp swaps the logical line containing the primary cursor with
+// the one immediately above it (VSCode's Alt+Up), keeping the cursor
+// at the same column within its line's content and moving that line's
 // BlockMeta along with it. No-op on the first line.
+//
+// Multi-cursor support isn't implemented for this (or moveLineDown/
+// duplicateLine below): swapping lines while other cursors sit
+// somewhere in the affected span would leave their Pos/Anchor silently
+// pointing at the wrong place, since -- unlike insert/backspace/delete,
+// which fan out across every cursor deliberately -- this mutates the
+// buffer (and Blocks) via a single, primary-cursor-specific path.
+// Rather than leave that corruption possible, these three collapse to
+// just the primary first: using one of them while multiple cursors are
+// active drops back to single-cursor mode, a clearly-visible effect
+// instead of a silent bug.
 func (d *document) moveLineUp() {
+	d.collapseCursors()
 	lines := d.logicalLines()
 	li := lineContaining(lines, d.Cursor)
 	if li == 0 {
@@ -60,8 +71,10 @@ func (d *document) moveLineUp() {
 }
 
 // moveLineDown is moveLineUp's mirror (VSCode's Alt+Down). No-op on
-// the last line.
+// the last line. See moveLineUp's doc comment for why this collapses
+// to the primary cursor first.
 func (d *document) moveLineDown() {
+	d.collapseCursors()
 	lines := d.logicalLines()
 	li := lineContaining(lines, d.Cursor)
 	if li >= len(lines)-1 {
@@ -80,32 +93,22 @@ func (d *document) swapLines(a, b lineRange, ai, bi int) {
 		col = d.Cursor - b.Start
 	}
 
-	aText := append([]rune{}, d.Chars[a.Start:a.End]...)
-	bText := append([]rune{}, d.Chars[b.Start:b.End]...)
-	aFmt := append([]charFormat{}, d.Fmt[a.Start:a.End]...)
-	bFmt := append([]charFormat{}, d.Fmt[b.Start:b.End]...)
+	aChars := d.buf.Slice(a.Start, a.End)
+	bChars := d.buf.Slice(b.Start, b.End)
 
-	newChars := make([]rune, 0, len(d.Chars))
-	newFmt := make([]charFormat, 0, len(d.Fmt))
-	newChars = append(newChars, d.Chars[:a.Start]...)
-	newFmt = append(newFmt, d.Fmt[:a.Start]...)
-	newChars = append(newChars, bText...)
-	newFmt = append(newFmt, bFmt...)
-	newChars = append(newChars, '\n')
-	newFmt = append(newFmt, charFormat{})
-	newChars = append(newChars, aText...)
-	newFmt = append(newFmt, aFmt...)
-	newChars = append(newChars, d.Chars[b.End:]...)
-	newFmt = append(newFmt, d.Fmt[b.End:]...)
-	d.Chars = newChars
-	d.Fmt = newFmt
+	d.buf.DeleteAt(a.Start, b.End-a.Start)
+	replacement := make([]char, 0, len(aChars)+len(bChars)+1)
+	replacement = append(replacement, bChars...)
+	replacement = append(replacement, char{Rune: '\n'})
+	replacement = append(replacement, aChars...)
+	d.buf.InsertAt(a.Start, replacement...)
 
 	d.Blocks[ai], d.Blocks[bi] = d.Blocks[bi], d.Blocks[ai]
 
 	// b's content now sits first (at a.Start), a's content second, right
 	// after b's (possibly different) length plus the separator.
 	if onA {
-		d.Cursor = a.Start + len(bText) + 1 + col
+		d.Cursor = a.Start + len(bChars) + 1 + col
 	} else {
 		d.Cursor = a.Start + col
 	}
@@ -113,30 +116,22 @@ func (d *document) swapLines(a, b lineRange, ai, bi int) {
 }
 
 // duplicateLine inserts a copy of the logical line containing the
-// cursor (text and BlockMeta both) directly below itself (VSCode's
-// Shift+Alt+Down), leaving the cursor at the same column in the new
-// copy.
+// primary cursor (text and BlockMeta both) directly below itself
+// (VSCode's Shift+Alt+Down), leaving the cursor at the same column in
+// the new copy. See moveLineUp's doc comment for why this collapses to
+// the primary cursor first.
 func (d *document) duplicateLine() {
+	d.collapseCursors()
 	lines := d.logicalLines()
 	li := lineContaining(lines, d.Cursor)
 	l := lines[li]
 	col := d.Cursor - l.Start
 
-	lineChars := append([]rune{}, d.Chars[l.Start:l.End]...)
-	lineFmt := append([]charFormat{}, d.Fmt[l.Start:l.End]...)
-
-	newChars := make([]rune, 0, len(d.Chars)+len(lineChars)+1)
-	newFmt := make([]charFormat, 0, len(d.Fmt)+len(lineFmt)+1)
-	newChars = append(newChars, d.Chars[:l.End]...)
-	newFmt = append(newFmt, d.Fmt[:l.End]...)
-	newChars = append(newChars, '\n')
-	newFmt = append(newFmt, charFormat{})
-	newChars = append(newChars, lineChars...)
-	newFmt = append(newFmt, lineFmt...)
-	newChars = append(newChars, d.Chars[l.End:]...)
-	newFmt = append(newFmt, d.Fmt[l.End:]...)
-	d.Chars = newChars
-	d.Fmt = newFmt
+	lineChars := d.buf.Slice(l.Start, l.End)
+	insert := make([]char, 0, len(lineChars)+1)
+	insert = append(insert, char{Rune: '\n'})
+	insert = append(insert, lineChars...)
+	d.buf.InsertAt(l.End, insert...)
 
 	blocks := make([]BlockMeta, 0, len(d.Blocks)+1)
 	blocks = append(blocks, d.Blocks[:li+1]...)
@@ -148,21 +143,6 @@ func (d *document) duplicateLine() {
 	d.Anchor = d.Cursor
 }
 
-// transformSelectionCase upper/lowercases the current selection in
-// place. No-op with no selection -- unlike VSCode (which falls back to
-// the word under the cursor), this demo requires an explicit
-// selection, kept simple on purpose.
-func (d *document) transformSelectionCase(upper bool) {
-	lo, hi := d.selection()
-	for i := lo; i < hi; i++ {
-		if upper {
-			d.Chars[i] = unicode.ToUpper(d.Chars[i])
-		} else {
-			d.Chars[i] = unicode.ToLower(d.Chars[i])
-		}
-	}
-}
-
 // isWordChar reports whether r counts as part of a "word" for
 // word-boundary movement/selection -- letters, digits, and
 // underscore, the same class \w matches in most regex flavors.
@@ -171,27 +151,27 @@ func isWordChar(r rune) bool {
 }
 
 // wordBoundaryForward returns the index just past the end of the next
-// word after idx (skipping any non-word run first) -- Ctrl+Right's
-// target.
-func wordBoundaryForward(chars []rune, idx int) int {
-	n := len(chars)
+// word in d after idx (skipping any non-word run first) -- Ctrl+
+// Right's target.
+func wordBoundaryForward(d *document, idx int) int {
+	n := d.Len()
 	i := idx
-	for i < n && !isWordChar(chars[i]) {
+	for i < n && !isWordChar(d.runeAt(i)) {
 		i++
 	}
-	for i < n && isWordChar(chars[i]) {
+	for i < n && isWordChar(d.runeAt(i)) {
 		i++
 	}
 	return i
 }
 
 // wordBoundaryBackward is wordBoundaryForward's mirror for Ctrl+Left.
-func wordBoundaryBackward(chars []rune, idx int) int {
+func wordBoundaryBackward(d *document, idx int) int {
 	i := idx
-	for i > 0 && !isWordChar(chars[i-1]) {
+	for i > 0 && !isWordChar(d.runeAt(i-1)) {
 		i--
 	}
-	for i > 0 && isWordChar(chars[i-1]) {
+	for i > 0 && isWordChar(d.runeAt(i-1)) {
 		i--
 	}
 	return i
