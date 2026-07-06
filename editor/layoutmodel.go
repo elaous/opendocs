@@ -37,6 +37,14 @@ func fontFor(k BlockKind, f charFormat) string {
 	case BlockCode:
 		family = "monospace"
 	}
+	if f.Superscript {
+		// Shrunk here (not just visually raised at draw time in
+		// main.gox) so layoutDocument's own MeasureTextWidth call --
+		// which also goes through fontFor -- reserves the narrower
+		// width a smaller glyph actually needs, keeping layout and
+		// rendering in agreement.
+		size *= 0.65
+	}
 	return fmt.Sprintf("%s%s%gpx %s", style, weight, size, family)
 }
 

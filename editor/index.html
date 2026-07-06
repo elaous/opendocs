@@ -16,7 +16,10 @@
 <body>
   <h1>OnDesign editor</h1>
   <p>Click into the canvas to place the cursor, type to insert text,
-  drag to select, then Bold/Italic the selection. Type "# ", "## ",
+  drag to select, then format it with the toolbar or Ctrl/Cmd+B/I/U
+  (Bold/Italic/Underline), Ctrl/Cmd+. (Superscript), or Ctrl/Cmd+Shift+U/L
+  (upper/lowercase). Shift+Enter inserts a soft line break within the
+  current block; plain Enter starts a new one. Type "# ", "## ",
   "### ", "- "/"* ", "1. ", "&gt; ", or "```" at the start of a line to
   turn it into a heading, bullet/numbered list item, quote, or code
   block -- the same Markdown-shortcut convention Notion and Google
@@ -26,6 +29,12 @@
   <div id="toolbar">
     <button id="toolbar-bold"><b>Bold</b></button>
     <button id="toolbar-italic"><i>Italic</i></button>
+    <button id="toolbar-underline"><u>Underline</u></button>
+    <button id="toolbar-superscript">x<sup>2</sup></button>
+    <button id="toolbar-titlecase">Title Case</button>
+    <button id="toolbar-sentencecase">Sentence case</button>
+    <button id="toolbar-bullet">&bull; List</button>
+    <button id="toolbar-numbered">1. List</button>
   </div>
 
   <canvas id="editor-canvas" width="700" height="500"></canvas>

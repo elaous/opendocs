@@ -217,6 +217,23 @@ func (d *document) lineOf(idx int) int {
 	return lineContaining(d.logicalLines(), idx)
 }
 
+// toggleListKind converts the primary cursor's line to kind, or back
+// to BlockParagraph if it's already that kind -- the toolbar Bullet/
+// Numbered List buttons' effect, a direct alternative to typing "- "/
+// "1. " (tryMarkdownShortcut). Collapses any active multi-cursor state
+// first, same reasoning as newlineSmart/tryMarkdownShortcut (see their
+// own doc comments): converting a line's Kind is inherently a
+// single-line, single-cursor operation.
+func (d *document) toggleListKind(kind BlockKind) {
+	d.collapseCursors()
+	li := d.lineOf(d.Cursor)
+	if d.Blocks[li].Kind == kind {
+		d.Blocks[li].Kind = BlockParagraph
+	} else {
+		d.Blocks[li].Kind = kind
+	}
+}
+
 // rowHeightAt returns the line-height of the logical line containing
 // character position idx -- for drawing a selection rect or caret at
 // the correct height on a heading line, not just fontSize's plain

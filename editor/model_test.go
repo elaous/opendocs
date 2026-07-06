@@ -187,10 +187,111 @@ func TestTransformCaseAllCursors(t *testing.T) {
 	d.Cursor, d.Anchor = 0, 2
 	d.ExtraCursors = []cursor{{Pos: 6, Anchor: 8}}
 
-	d.transformSelectionCaseAllCursors(true)
+	d.transformSelectionCaseAllCursors(caseUpper)
 
 	if got, want := d.String(), "AAXbbXCC"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestToggleUnderlineAndSuperscriptAllCursors(t *testing.T) {
+	d := newTestDoc("aaXbbXcc")
+	d.Cursor, d.Anchor = 0, 2                      // selects "aa"
+	d.ExtraCursors = []cursor{{Pos: 6, Anchor: 8}} // selects "cc"
+
+	d.toggleSelectionFormatAllCursors(formatUnderline)
+	d.toggleSelectionFormatAllCursors(formatSuperscript)
+
+	for i := 0; i < 2; i++ {
+		f := d.fmtAt(i)
+		if !f.Underline || !f.Superscript {
+			t.Errorf("index %d: expected Underline+Superscript, got %+v", i, f)
+		}
+	}
+	for i := 3; i < 5; i++ {
+		f := d.fmtAt(i)
+		if f.Underline || f.Superscript {
+			t.Errorf("index %d: unselected middle text should stay plain, got %+v", i, f)
+		}
+	}
+	for i := 6; i < 8; i++ {
+		f := d.fmtAt(i)
+		if !f.Underline || !f.Superscript {
+			t.Errorf("index %d: expected Underline+Superscript, got %+v", i, f)
+		}
+	}
+
+	// Toggling again flips back off, same as Bold/Italic.
+	d.toggleSelectionFormatAllCursors(formatUnderline)
+	if d.fmtAt(0).Underline {
+		t.Error("expected a second toggle to turn Underline back off")
+	}
+}
+
+func TestTitleCaseCapitalizesEachWord(t *testing.T) {
+	d := newTestDoc("the QUICK brown-FOX jumps")
+	d.Cursor, d.Anchor = 0, d.Len()
+
+	d.transformSelectionCaseAllCursors(caseTitle)
+
+	if got, want := d.String(), "The Quick Brown-Fox Jumps"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestSentenceCaseCapitalizesAfterTerminators(t *testing.T) {
+	d := newTestDoc("hello WORLD. another SENTENCE! a third?")
+	d.Cursor, d.Anchor = 0, d.Len()
+
+	d.transformSelectionCaseAllCursors(caseSentence)
+
+	if got, want := d.String(), "Hello world. Another sentence! A third?"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// TestSoftLineBreakStaysWithinOneBlock is the key distinction from a
+// plain '\n': a soft break must wrap visually without growing Blocks
+// or splitting the logical line, and -- unlike newlineSmart, which
+// collapses multi-cursor state first -- must fan out across every
+// live cursor, since it never touches Blocks at all.
+func TestSoftLineBreakStaysWithinOneBlock(t *testing.T) {
+	d := newTestDoc("a-b-c")
+	d.Cursor, d.Anchor = 1, 1
+	d.ExtraCursors = []cursor{{Pos: 3, Anchor: 3}}
+
+	d.insert(string(softLineBreak))
+
+	if got, want := len(d.logicalLines()), 1; got != want {
+		t.Fatalf("expected a soft break to stay within a single logical line, got %d lines", got)
+	}
+	if got, want := len(d.Blocks), 1; got != want {
+		t.Fatalf("expected a soft break not to grow Blocks, got %d", got)
+	}
+	if got := d.String(); len([]rune(got)) != 7 {
+		t.Fatalf("expected both cursors' soft breaks inserted, got %q (len %d)", got, len([]rune(got)))
+	}
+	assertCursors(t, d, []cursor{{2, 2}, {5, 5}})
+}
+
+func TestToggleListKindConvertsAndTogglesBack(t *testing.T) {
+	d := newTestDoc("item one")
+	d.Cursor, d.Anchor = 3, 3
+	d.ExtraCursors = []cursor{{Pos: 5, Anchor: 5}} // will be collapsed
+
+	d.toggleListKind(BlockBulletItem)
+
+	if d.Blocks[0].Kind != BlockBulletItem {
+		t.Fatalf("expected BlockBulletItem, got %v", d.Blocks[0].Kind)
+	}
+	if len(d.ExtraCursors) != 0 {
+		t.Fatalf("expected toggleListKind to collapse multi-cursor state, got %+v", d.ExtraCursors)
+	}
+
+	// Toggling the same kind again reverts to Paragraph.
+	d.toggleListKind(BlockBulletItem)
+	if d.Blocks[0].Kind != BlockParagraph {
+		t.Fatalf("expected a second toggle to revert to BlockParagraph, got %v", d.Blocks[0].Kind)
 	}
 }
 
