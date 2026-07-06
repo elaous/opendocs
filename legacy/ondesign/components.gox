@@ -1,0 +1,181 @@
+// Components render the schema.go content model as gox SSR markup.
+// Every component here is a plain function of its props, the same
+// pattern gojiberry/components itself uses -- none of them import
+// domrt, so the identical component will also drive a WASM-mounted
+// live editor later with no changes.
+package ondesign
+
+import (
+	"strings"
+
+	"github.com/elaous/gojiberry/components"
+	"github.com/elaous/gojiberry/gox"
+)
+
+// StatBlockProps configures StatBlockView.
+type StatBlockProps struct {
+	Block *StatBlock
+}
+
+// StatBlockView renders a StatBlock as a single-item Accordion (the
+// name is always the header; the stats/notes are the collapsible
+// panel), so a page can be skimmed name-only and expanded per-creature
+// -- the common "read the module, expand stats only when combat
+// starts" GM workflow. OnToggle is nil and every item starts open
+// (see allOpen below): this is the SSR-only rendering path, so there's
+// no client-side handler to actually collapse it yet -- wiring
+// domrt.Mount/Update to make the header clickable is later, WASM-side
+// work, not a schema or markup change.
+func StatBlockView(props StatBlockProps) gox.Node {
+	b := props.Block
+
+	var lineParts []string
+	for _, l := range b.Lines {
+		lineParts = append(lineParts, l.Label+" "+l.Value)
+	}
+
+	var notes []gox.Node
+	for _, n := range b.Notes {
+		notes = append(notes, <p class="od-statblock-note">
+			<span class="od-statblock-note-label">{n.Label}</span> {n.Text}
+		</p>)
+	}
+
+	content := <div class="od-statblock-body">
+		<p class="od-statblock-line">{strings.Join(lineParts, ", ")}</p>
+		<>{notes}</>
+	</div>
+
+	return components.Accordion(components.AccordionProps{
+		Items: []components.AccordionItem{{Title: b.Name, Content: content}},
+		Open:  map[int]bool{0: true},
+	})
+}
+
+// RollTableProps configures RollTableView.
+type RollTableProps struct {
+	Table *RollTable
+}
+
+// RollTableView renders a RollTable as a two-column roll/result table.
+func RollTableView(props RollTableProps) gox.Node {
+	t := props.Table
+	var rows []gox.Node
+	for _, r := range t.Rows {
+		rows = append(rows, <tr><td class="od-rolltable-roll">{r.Roll}</td><td>{r.Result}</td></tr>)
+	}
+	return <table class="od-rolltable">
+		<caption>{t.Title} <span class="od-rolltable-die">({t.Die})</span></caption>
+		<thead><tr><th>Roll</th><th>Result</th></tr></thead>
+		<tbody>{rows}</tbody>
+	</table>
+}
+
+// ReadAloudProps configures ReadAloudView.
+type ReadAloudProps struct {
+	Box *ReadAloud
+}
+
+// ReadAloudView renders boxed, read-to-the-players narration.
+func ReadAloudView(props ReadAloudProps) gox.Node {
+	r := props.Box
+	var paras []gox.Node
+	for _, p := range r.Paragraphs {
+		paras = append(paras, <p>{p}</p>)
+	}
+	var title gox.Node
+	if r.Title != "" {
+		title = <h3 class="od-readaloud-title">{r.Title}</h3>
+	}
+	return <div class="od-readaloud">
+		{title}
+		<>{paras}</>
+	</div>
+}
+
+// SectionProps configures SectionView.
+type SectionProps struct {
+	Section *Section
+}
+
+// SectionView renders a plain heading-plus-prose section.
+func SectionView(props SectionProps) gox.Node {
+	s := props.Section
+	var paras []gox.Node
+	for _, p := range s.Paragraphs {
+		paras = append(paras, <p>{p}</p>)
+	}
+	return <section class="od-section">
+		<h2>{s.Heading}</h2>
+		<>{paras}</>
+	</section>
+}
+
+// LootProps configures LootView.
+type LootProps struct {
+	Loot *Loot
+}
+
+// LootView renders a loot callout, one Chip per item.
+func LootView(props LootProps) gox.Node {
+	var chips []gox.Node
+	for _, item := range props.Loot.Items {
+		chips = append(chips, components.Chip(components.ChipProps{Label: item}))
+	}
+	return <div class="od-loot">
+		<span class="od-loot-label">Loot:</span> <>{chips}</>
+	</div>
+}
+
+// EncounterProps configures EncounterView.
+type EncounterProps struct {
+	Encounter *Encounter
+}
+
+// EncounterView renders a trap/puzzle/hazard/watch/obstacle: a Kind
+// badge, its name, any labeled notes, and its stat block if it has
+// one.
+func EncounterView(props EncounterProps) gox.Node {
+	e := props.Encounter
+	var notes []gox.Node
+	for _, n := range e.Notes {
+		notes = append(notes, <p class="od-statblock-note">
+			<span class="od-statblock-note-label">{n.Label}</span> {n.Text}
+		</p>)
+	}
+	var stats gox.Node
+	if e.StatBlock != nil {
+		stats = StatBlockView(StatBlockProps{Block: e.StatBlock})
+	}
+	return <div class="od-encounter">
+		<h3>{components.Chip(components.ChipProps{Label: e.Kind})} {e.Name}</h3>
+		<>{notes}</>
+		{stats}
+	</div>
+}
+
+// BlockProps configures BlockView.
+type BlockProps struct {
+	Block *Block
+}
+
+// BlockView dispatches a Block to the component matching its Kind.
+func BlockView(props BlockProps) gox.Node {
+	b := props.Block
+	switch b.Kind {
+	case KindSection:
+		return SectionView(SectionProps{Section: b.Section})
+	case KindReadAloud:
+		return ReadAloudView(ReadAloudProps{Box: b.ReadAloud})
+	case KindStatBlock:
+		return StatBlockView(StatBlockProps{Block: b.StatBlock})
+	case KindRollTable:
+		return RollTableView(RollTableProps{Table: b.RollTable})
+	case KindEncounter:
+		return EncounterView(EncounterProps{Encounter: b.Encounter})
+	case KindLoot:
+		return LootView(LootProps{Loot: b.Loot})
+	default:
+		return gox.Frag()
+	}
+}
