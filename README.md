@@ -304,6 +304,53 @@ that landed.
   3. Reshaping a column/text box's frame by dragging its vertices
      (arbitrary polygon shapes text wraps into, not just a rectangle),
      appliable to all columns at once or only a selected subset.
-- **The layout/design ("InDesign") layer, semantic tags, and the
-  sandboxed scripting engine** from the original product brief are all
+- **Typography.** Font size as a per-character/selection property
+  (`charFormat` currently has no size field — every character uses the
+  same `fontSize`, scaled only by block kind). Custom fonts: Google
+  Fonts and other free web font sources first (loaded the same way any
+  page loads a web font — no new architecture needed, just a font
+  picker and `@font-face`/`FontFace` wiring), then, once an Electron
+  desktop build exists, local machine fonts too (a browser tab can't
+  read the filesystem for this; Electron's main process can).
+- **Text elements**: images, tables, formulas, and a horizontal rule
+  (`<hr>`-equivalent) — none of these fit the current `BlockKind` model
+  (a single formatted-rune line) as-is; each needs its own kind of
+  content (an image reference, a grid of cells, a math expression) with
+  its own layout rules, not just another font/case transform.
+- **Page elements**: running headers/footers, page numbers, and
+  footnotes — none of these are part of the document's own linear text
+  flow (a footnote's *marker* sits inline, but its *content* renders
+  elsewhere, on the same page it's referenced from); they depend on
+  pagination (done) but need their own per-page rendering pass on top
+  of it.
+- **Document elements**: an index (and, per the fuller structural list
+  below, a glossary, appendices, and similar reference sections) —
+  structural content generated *from* the rest of the document (an
+  index's entries are page-number references collected across every
+  page) rather than typed in at one place, closer to a build step than
+  a block kind.
+- **The layout/design ("InDesign") layer** — the other major piece from
+  the original product brief, sketched out in more detail after
+  discussing it directly: a layer *on top of* the text editor, the same
+  way 3D software separates a build/modeling phase from a render phase.
+  "Build" is authoring content against the semantic structure below;
+  "render" is producing the actual paginated, styled output for a
+  chosen template — the same separation a LaTeX document class or
+  InDesign's own book/template tooling makes between content and the
+  rules that lay it out. Print-design-aware specifically: it should
+  know what a real book/magazine/zine/comic/RPG document actually needs
+  (front matter — introduction, dedication, a letter to the reader;
+  structural sections — index, glossary, appendices; chapter openings;
+  page numbers; images; footnotes; headers/footers; RPG-specific
+  content like stat blocks/character sheets) and guide the user toward
+  filling those in — a wizard mode where the user checks off which
+  structure templates apply (book, magazine, zine, comic book, RPG,
+  ...) rather than starting from a blank page and having to know what a
+  finished book needs. Templates themselves configurable the same way
+  text styles already are in the editor, not hardcoded. Given the size
+  of this, the plan is to validate the build/render split on a single
+  minimal template (front matter + chapters + page numbers) before
+  generalizing to the rest — designing the full template system against
+  nothing real would be a lot of upfront speculation.
+- **The sandboxed scripting engine** from the original product brief is
   intentionally still ahead of this milestone, not forgotten.
