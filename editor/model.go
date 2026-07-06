@@ -19,6 +19,7 @@ package main
 import (
 	"encoding/json"
 	"sort"
+	"strconv"
 	"unicode"
 	"unicode/utf8"
 
@@ -81,12 +82,60 @@ type document struct {
 
 	Cursor, Anchor int
 	ExtraCursors   []cursor
+
+	// replica prefixes every block ID this document generates
+	// (nextBlockID), and is also the identity sync.go's docSync
+	// registers with gojiberry/crdt -- one identity per document
+	// instance, shared by both, so two independent documents (e.g. two
+	// browser tabs) can never generate colliding IDs for genuinely
+	// different lines they each create while offline. blockSeq is the
+	// per-document counter that, combined with replica, makes each
+	// generated ID unique; it never resets or reuses a value, even
+	// across a deleted line, since a block ID must stay a stable,
+	// never-recycled identity for as long as the document exists (see
+	// BlockMeta's doc comment).
+	replica  string
+	blockSeq int
 }
 
 // newDocument returns an empty document with the single BlockMeta a
-// zero-length buffer's one (empty) logical line always needs.
+// zero-length buffer's one (empty) logical line always needs, using a
+// process-local replica identity -- fine for tests and any document
+// that never goes through sync.go's docSync, but not for two
+// independent documents that might actually sync with each other (see
+// newDocumentWithReplica).
 func newDocument() *document {
-	return &document{Blocks: []BlockMeta{{Kind: BlockParagraph}}}
+	return newDocumentWithReplica(nextLocalReplica())
+}
+
+// newDocumentWithReplica is newDocument's sync-aware sibling: replica
+// must be unique across every document this one might ever sync with
+// (e.g. a fresh random string generated once per browser session) --
+// see document.replica's doc comment.
+func newDocumentWithReplica(replica string) *document {
+	d := &document{replica: replica}
+	d.Blocks = []BlockMeta{{ID: d.nextBlockID(), Kind: BlockParagraph}}
+	return d
+}
+
+// nextBlockID returns a fresh, never-repeated block ID for this
+// document.
+func (d *document) nextBlockID() string {
+	id := d.replica + "-" + strconv.Itoa(d.blockSeq)
+	d.blockSeq++
+	return id
+}
+
+// localReplicaSeq hands out distinct replica identities to successive
+// newDocument() calls within one process -- only meant to keep
+// same-process documents (chiefly in tests) from colliding with each
+// other, not a substitute for newDocumentWithReplica's real,
+// cross-process-unique identity.
+var localReplicaSeq int
+
+func nextLocalReplica() string {
+	localReplicaSeq++
+	return "local" + strconv.Itoa(localReplicaSeq)
 }
 
 // Len returns the number of characters in the document.
@@ -384,7 +433,7 @@ func (d *document) insert(text string) {
 		if newLines > 0 {
 			inserted := make([]BlockMeta, newLines)
 			for i := range inserted {
-				inserted[i] = BlockMeta{Kind: BlockParagraph}
+				inserted[i] = BlockMeta{ID: d.nextBlockID(), Kind: BlockParagraph}
 			}
 			blocks := make([]BlockMeta, 0, len(d.Blocks)+newLines)
 			blocks = append(blocks, d.Blocks[:li+1]...)
@@ -576,13 +625,18 @@ func marshalDocument(d *document) (string, error) {
 	return string(b), nil
 }
 
-// unmarshalDocument rebuilds a document from marshalDocument's output.
-func unmarshalDocument(data string) (*document, error) {
+// unmarshalDocument rebuilds a document from marshalDocument's output,
+// using replica as the restored document's block-ID/sync identity
+// (see newDocumentWithReplica) -- pass a fresh one each reload
+// (main.gox does), since reusing a previous session's replica ID
+// isn't required for correctness and generating a new one is simpler
+// than persisting and restoring the old one.
+func unmarshalDocument(data, replica string) (*document, error) {
 	var sd serializedDocument
 	if err := json.Unmarshal([]byte(data), &sd); err != nil {
 		return nil, err
 	}
-	d := newDocument()
+	d := newDocumentWithReplica(replica)
 	var items []char
 	for _, r := range sd.Runs {
 		for _, ch := range r.Text {
@@ -593,11 +647,20 @@ func unmarshalDocument(data string) (*document, error) {
 	if len(sd.Blocks) > 0 {
 		d.Blocks = sd.Blocks
 	}
+	// A save from before BlockMeta gained an ID field decodes those
+	// entries with the zero value (""); assign each a real one now
+	// rather than let an empty ID reach sync.go, which uses ID as a
+	// gojiberry/crdt.Block's identity.
+	for i := range d.Blocks {
+		if d.Blocks[i].ID == "" {
+			d.Blocks[i].ID = d.nextBlockID()
+		}
+	}
 	// Guard against a corrupt/truncated save rather than panic on a
 	// length mismatch later -- pad or trim Blocks back to invariant.
 	want := len(d.logicalLines())
 	for len(d.Blocks) < want {
-		d.Blocks = append(d.Blocks, BlockMeta{Kind: BlockParagraph})
+		d.Blocks = append(d.Blocks, BlockMeta{ID: d.nextBlockID(), Kind: BlockParagraph})
 	}
 	if len(d.Blocks) > want {
 		d.Blocks = d.Blocks[:want]

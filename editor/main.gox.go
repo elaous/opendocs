@@ -37,9 +37,13 @@
 package main
 
 import (
+	"encoding/json"
+	"math/rand"
+	"net/url"
 	"strconv"
 	"syscall/js"
 
+	"github.com/elaous/gojiberry/crdt"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
 )
@@ -68,32 +72,86 @@ type editor struct {
 	dragging   bool
 	caretOn    bool
 	scrollY    float64 // pixels of document content scrolled above the viewport's top edge
+
+	// docSync/syncURL are non-nil/non-empty only when the page's own
+	// URL carries a ?sync= param -- CRDT collaboration is opt-in, not
+	// a required rewire of the solo-editing path (see wireSync's doc
+	// comment). syncing guards against a slow network tick overlapping
+	// the next one.
+	docSync *docSync
+	syncURL string
+	syncing bool
 }
 
 func newEditor(doc *html.Document) *editor {
 	canvas := doc.GetElementByID("editor-canvas").AsCanvas()
+	replica := newReplicaID()
+	syncURL := syncServerURL()
 	ed := &editor{
 		document:   doc,
 		canvas:     canvas,
 		canvasElem: doc.GetElementByID("editor-canvas"),
 		ctx:        canvas.GetContext2D(),
 		hidden:     doc.GetElementByID("editor-hidden-input"),
-		doc:        loadDocument(),
+		doc:        loadDocument(replica, syncURL != ""),
+	}
+	if syncURL != "" {
+		ed.docSync = newDocSync(replica)
+		ed.syncURL = syncURL
 	}
 	return ed
 }
 
-// loadDocument restores autosaved content, or a short welcome message
-// demonstrating a few block kinds, if there's nothing saved yet.
-func loadDocument() *document {
+// newReplicaID generates a fresh identity for this browser tab's
+// document -- see document.replica's doc comment for why this needs
+// to be distinct from every other document (tab, device) it might
+// ever sync with, not just distinct within this one process.
+func newReplicaID() string {
+	return "r" + strconv.FormatInt(rand.Int63(), 36)
+}
+
+// syncServerURL reads ?sync= off the page's own URL -- e.g.
+// "http://localhost:8081" -- the same convention
+// examples/collab-editor-app's ?role= uses: opening the same document
+// URL with the same ?sync= value in two tabs is how you demo (or test)
+// two collaborators editing it live. Returns "" (collaboration
+// disabled) when absent or the URL doesn't parse.
+func syncServerURL() string {
+	href := browser.Window().Location().Get("href").String()
+	u, err := url.Parse(href)
+	if err != nil {
+		return ""
+	}
+	return u.Query().Get("sync")
+}
+
+// loadDocument restores autosaved content, or (syncing false) a short
+// welcome message demonstrating a few block kinds if there's nothing
+// saved yet. replica becomes the document's block-ID/sync identity
+// (see newDocumentWithReplica) -- a fresh one every load, not
+// persisted and restored, since reusing a prior session's isn't
+// required for correctness (see unmarshalDocument's doc comment).
+//
+// syncing skips the welcome message even with nothing saved locally:
+// when collaboration is enabled, this document is about to pull
+// whatever the shared document already contains from the sync relay
+// (or from whichever other participant got there first), and every
+// participant injecting their own "Welcome to OnDesign..." intro text
+// would genuinely corrupt a shared document, not just look untidy --
+// unlike the solo case, there's no such thing as "nothing saved yet"
+// once other replicas might already hold real content.
+func loadDocument(replica string, syncing bool) *document {
 	if saved, ok := browser.LocalStorage.Get(storageKey); ok && saved != "" {
-		if d, err := unmarshalDocument(saved); err == nil {
+		if d, err := unmarshalDocument(saved, replica); err == nil {
 			d.Cursor = d.Len()
 			d.Anchor = d.Cursor
 			return d
 		}
 	}
-	d := newDocument()
+	if syncing {
+		return newDocumentWithReplica(replica)
+	}
+	d := newDocumentWithReplica(replica)
 	d.insert("Welcome to OnDesign")
 	d.Blocks[0].Kind = BlockHeading1
 	d.newlineSmart()
@@ -559,6 +617,69 @@ func (ed *editor) wire() {
 		ed.caretOn = !ed.caretOn
 		ed.redrawPreservingScroll()
 	}, 500)
+
+	ed.wireSync()
+}
+
+// wireSync starts the periodic push/pull tick against ed.syncURL when
+// CRDT collaboration is enabled (ed.docSync != nil, i.e. the page's
+// own URL carried ?sync=) -- a complete no-op otherwise, so a solo
+// user pays no extra timer, network call, or crdt.Doc allocation at
+// all. 1.2s is arbitrary but deliberately not too aggressive: this is
+// a demo-scale polling relay (gojiberry/syncserver), not a push-based
+// WebSocket, so every tick is a real round trip regardless of whether
+// anything actually changed.
+func (ed *editor) wireSync() {
+	if ed.docSync == nil {
+		return
+	}
+	window := browser.Window()
+	window.SetInterval(func() {
+		if ed.syncing {
+			return // previous tick's network round trip hasn't finished yet
+		}
+		ed.syncing = true
+		go ed.syncTick()
+	}, 1200)
+}
+
+// syncTick pushes this replica's changes since the last tick, then
+// pulls and merges in whatever every other replica has pushed to the
+// relay since -- see gojiberry/syncserver's own doc comment for the
+// POST-delta/GET-snapshot protocol this drives. Runs in its own
+// goroutine (browser.FetchOpts/Fetch block on domrt.Await, which needs
+// one) each time the interval in wireSync fires, guarded by
+// ed.syncing so a slow round trip can't overlap the next tick.
+func (ed *editor) syncTick() {
+	defer func() { ed.syncing = false }()
+
+	if ops := ed.docSync.pushLocalChanges(ed.doc); len(ops) > 0 {
+		body, err := json.Marshal(ops)
+		if err == nil {
+			browser.FetchOpts(ed.syncURL+"/ops", browser.FetchOptions{
+				Method:  "POST",
+				Body:    string(body),
+				Headers: map[string]string{"Content-Type": "application/json"},
+			})
+		}
+	}
+
+	resp, err := browser.Fetch(ed.syncURL + "/ops")
+	if err != nil || !resp.OK {
+		return
+	}
+	var remoteOps []crdt.Op
+	if err := resp.JSON(&remoteOps); err != nil {
+		return
+	}
+
+	ed.docSync.pullRemoteChanges(ed.doc, remoteOps)
+	// Preserves scroll/doesn't yank the viewport back to the cursor --
+	// a background sync tick isn't a local edit, so it shouldn't
+	// fight a manual scroll any more than the caret blink timer does
+	// (see redraw's own doc comment).
+	ed.redrawPreservingScroll()
+	ed.save()
 }
 
 // lineStart/lineEnd find the first/last character index sharing idx's

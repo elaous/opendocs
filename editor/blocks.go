@@ -22,7 +22,9 @@ const (
 	BlockCode
 )
 
-// String names k the way #doc-state (and a future toolbar) reports it.
+// String names k the way #doc-state (and a future toolbar) reports it,
+// and the way sync.go's docSync sends it as a gojiberry/crdt.Block's
+// Kind field -- see parseBlockKind for the reverse direction.
 func (k BlockKind) String() string {
 	switch k {
 	case BlockHeading1:
@@ -44,6 +46,33 @@ func (k BlockKind) String() string {
 	}
 }
 
+// parseBlockKind is String's inverse, for reconstructing a BlockKind
+// from a gojiberry/crdt.Block's Kind string after a sync merge. Any
+// unrecognized string (including "") falls back to BlockParagraph
+// rather than erroring -- a remote peer running a newer/older version
+// with unfamiliar kinds should degrade gracefully, not corrupt the
+// document.
+func parseBlockKind(s string) BlockKind {
+	switch s {
+	case "heading1":
+		return BlockHeading1
+	case "heading2":
+		return BlockHeading2
+	case "heading3":
+		return BlockHeading3
+	case "bullet":
+		return BlockBulletItem
+	case "numbered":
+		return BlockNumberedItem
+	case "quote":
+		return BlockQuote
+	case "code":
+		return BlockCode
+	default:
+		return BlockParagraph
+	}
+}
+
 // isListKind reports whether k is a list item kind -- Enter continues
 // these (starting a new item of the same kind), unlike
 // headings/quote/code, which Enter always exits back to a paragraph.
@@ -55,8 +84,18 @@ func (k BlockKind) isListKind() bool {
 // document.logicalLines(): len(document.Blocks) ==
 // len(document.logicalLines()) is an invariant every mutating method
 // on document maintains (see model.go's insert/deleteRange/backspace/
-// delete and linewise.go's swapLines/duplicateLine).
+// delete and linewise.go's swapLines/duplicateLine). ID is a stable
+// identity for the line itself -- assigned once, at the moment a new
+// line is created (document.nextBlockID), and carried along whenever
+// the line moves (swapLines) or is copied into a genuinely new line
+// (duplicateLine assigns the copy its own fresh ID, since it's a
+// distinct line, not the same one appearing twice). sync.go's docSync
+// is ID's reason for existing: it's the key a gojiberry/crdt.Block is
+// registered under, so a remote peer's edit to "this exact line" still
+// resolves correctly even after local inserts/deletes/reorders have
+// changed that line's numeric index.
 type BlockMeta struct {
+	ID   string
 	Kind BlockKind
 }
 

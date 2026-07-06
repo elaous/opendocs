@@ -133,9 +133,14 @@ func (d *document) duplicateLine() {
 	insert = append(insert, lineChars...)
 	d.buf.InsertAt(l.End, insert...)
 
+	// The copy is a genuinely new, distinct line -- it gets its own
+	// fresh ID (matching Kind, but not ID, from the original), since
+	// two lines sharing one ID would corrupt sync.go's docSync, which
+	// keys a gojiberry/crdt.Block by BlockMeta.ID: a later edit to
+	// either copy would look like an edit to the *same* remote block.
 	blocks := make([]BlockMeta, 0, len(d.Blocks)+1)
 	blocks = append(blocks, d.Blocks[:li+1]...)
-	blocks = append(blocks, d.Blocks[li])
+	blocks = append(blocks, BlockMeta{ID: d.nextBlockID(), Kind: d.Blocks[li].Kind})
 	blocks = append(blocks, d.Blocks[li+1:]...)
 	d.Blocks = blocks
 
