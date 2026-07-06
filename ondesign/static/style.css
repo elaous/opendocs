@@ -1,0 +1,136 @@
+/* OnDesign's own presentational layer: a parchment/book aesthetic
+   layered on top of gojiberry/components' --gj-* tokens (base.css),
+   which this stylesheet is always loaded alongside (see pages.gox's
+   @stylesheets list) so both sets of custom properties are in scope. */
+
+:root {
+  --od-page-bg: #faf6ec;
+  --od-ink: #2b2118;
+  --od-rule: #c9b98f;
+  --od-accent: #7a3b2e;
+  --od-band-bg: #f1e7cf;
+}
+
+body {
+  background: var(--od-page-bg);
+  color: var(--od-ink);
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 4rem;
+  line-height: 1.5;
+}
+
+h1, h2, h3 {
+  font-family: "Trajan Pro", "Cinzel", Georgia, serif;
+  color: var(--od-accent);
+  letter-spacing: 0.02em;
+}
+
+.od-tagline {
+  font-style: italic;
+  color: var(--gj-muted, #6b7280);
+  border-bottom: 1px solid var(--od-rule);
+  padding-bottom: 1rem;
+}
+
+.od-chapters {
+  list-style: none;
+  padding: 0;
+}
+.od-chapters li {
+  border-bottom: 1px dotted var(--od-rule);
+  padding: 0.4rem 0;
+}
+.od-chapters a {
+  color: var(--od-accent);
+  text-decoration: none;
+  font-weight: 600;
+}
+.od-chapters a:hover {
+  text-decoration: underline;
+}
+
+.od-chapter > h1 {
+  border-bottom: 2px solid var(--od-accent);
+  padding-bottom: 0.3rem;
+}
+
+.od-section h2 {
+  margin-top: 2rem;
+  font-size: 1.2rem;
+}
+
+.od-readaloud {
+  background: var(--od-band-bg);
+  border-left: 4px solid var(--od-accent);
+  border-radius: 0 var(--gj-radius, 6px) var(--gj-radius, 6px) 0;
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+  font-style: italic;
+}
+.od-readaloud-title {
+  margin-top: 0;
+  font-style: normal;
+}
+
+.od-statblock-body {
+  padding: 0.5rem 0.25rem;
+}
+.od-statblock-line {
+  font-weight: 600;
+}
+.od-statblock-note {
+  margin: 0.35rem 0;
+}
+.od-statblock-note-label {
+  font-weight: 700;
+  color: var(--od-accent);
+  margin-right: 0.35em;
+}
+
+.od-encounter {
+  border: 1px solid var(--od-rule);
+  border-radius: var(--gj-radius, 6px);
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+}
+.od-encounter h3 {
+  margin-top: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.od-rolltable {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+}
+.od-rolltable caption {
+  text-align: left;
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+}
+.od-rolltable-die {
+  font-weight: 400;
+  color: var(--gj-muted, #6b7280);
+}
+.od-rolltable th, .od-rolltable td {
+  border: 1px solid var(--od-rule);
+  padding: 0.3rem 0.6rem;
+  text-align: left;
+}
+.od-rolltable-roll {
+  width: 4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.od-loot {
+  margin: 1rem 0;
+}
+.od-loot-label {
+  font-weight: 700;
+  color: var(--od-accent);
+  margin-right: 0.5rem;
+}
