@@ -284,7 +284,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			if next.Line != cl.Line || width <= 0 {
 				width = 8
 			}
-			rh := lineHeightFor(ed.doc.Blocks[lineOfChar].Kind)
+			rh := lineHeightFor(ed.doc.styleForBlock(lineOfChar))
 			ed.ctx.FillRect(cl.X, cl.Y-fontSize-ed.scrollY, width, rh)
 		}
 	}
@@ -312,7 +312,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			continue // outside the viewport -- skip the paint, not just clip it
 		}
 		charFmt := ed.doc.fmtAt(i)
-		ed.ctx.SetFont(fontFor(ed.doc.Blocks[lineOfChar].Kind, charFmt))
+		ed.ctx.SetFont(fontFor(ed.doc.Blocks[lineOfChar].Kind, ed.doc.effectiveStyle(lineOfChar, i), charFmt))
 		// Superscript raises the glyph visually (smaller font, already
 		// baked into fontFor/layoutDocument so measurement and drawing
 		// agree) without moving its stored baseline Y -- cursor
@@ -593,9 +593,10 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 	lineCols := columnCountsByLine(ed.doc.Blocks)
 	for li, l := range lines {
 		kind := ed.doc.Blocks[li].Kind
+		style := ed.doc.styleForBlock(li)
 		cl := lay.Chars[l.Start]
 		y := cl.Y - ed.scrollY
-		rh := lineHeightFor(kind)
+		rh := lineHeightFor(style)
 		if y < topMargin-rh*2 || y > float64(ed.canvas.Height())+rh*2 {
 			continue
 		}
@@ -617,11 +618,11 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 		switch kind {
 		case BlockBulletItem:
 			ed.ctx.SetFillStyle("rgb(55, 65, 81)")
-			ed.ctx.SetFont(fontFor(BlockParagraph, charFormat{}))
+			ed.ctx.SetFont(fontFor(BlockParagraph, normalStyle(), charFormat{}))
 			ed.ctx.FillText("•", colX, y)
 		case BlockNumberedItem:
 			ed.ctx.SetFillStyle("rgb(55, 65, 81)")
-			ed.ctx.SetFont(fontFor(BlockParagraph, charFormat{}))
+			ed.ctx.SetFont(fontFor(BlockParagraph, normalStyle(), charFormat{}))
 			ed.ctx.FillText(strconv.Itoa(numberedItemIndex(ed.doc.Blocks, li))+".", colX, y)
 		case BlockQuote:
 			ed.ctx.SetFillStyle("rgb(148, 163, 184)")
@@ -642,10 +643,13 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 func (ed *editor) updateDebugState() {
 	lo, hi := ed.doc.selection()
 	bold, italic, underline, superscript := false, false, false, false
+	charStyleName := ""
 	if ed.doc.hasSelection() {
 		f := ed.doc.fmtAt(lo)
 		bold, italic, underline, superscript = f.Bold, f.Italic, f.Underline, f.Superscript
+		charStyleName = f.StyleName
 	}
+	blockStyleName := ed.doc.Blocks[ed.doc.lineOf(ed.doc.Cursor)].StyleName
 	text := ed.doc.String()
 	kinds := ""
 	for i, b := range ed.doc.Blocks {
@@ -676,6 +680,8 @@ func (ed *editor) updateDebugState() {
 			" selItalic=" + boolstr(italic) +
 			" selUnderline=" + boolstr(underline) +
 			" selSuperscript=" + boolstr(superscript) +
+			" selStyleName=" + charStyleName +
+			" blockStyleName=" + blockStyleName +
 			" scrollY=" + itoa(int(ed.scrollY)) +
 			" blocks=" + kinds +
 			" cursors=" + cursorsStr +
@@ -1046,6 +1052,17 @@ func (ed *editor) wire() {
 		ed.save()
 	})
 
+	styleSelect := ed.document.GetElementByID("toolbar-style")
+	styleSelect.AddEventListener("change", jsFuncOf(func() {
+		ed.doc.SetBlockStyle(styleSelect.GetValue())
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-link").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.toggleCharacterStyleAllCursors("Link")
+		ed.redraw()
+		ed.save()
+	}))
 	ed.document.GetElementByID("toolbar-bold").AddEventListener("click", jsFuncOf(func() {
 		ed.doc.toggleSelectionFormatAllCursors(formatBold)
 		ed.redraw()

@@ -246,6 +246,53 @@ external consumers.
   two regions that each have their own "column 0" (phase 1 and phase 2
   both in play on the same page, an advanced combination) would have
   both regions share one override.
+- **`styles.go`** — named paragraph/character styles: a document-level
+  style sheet (`document.Styles`) a block (`BlockMeta.StyleName`) or a
+  character run (`charFormat.StyleName`) references instead of picking
+  raw font/size/weight/indent directly, the way real word processors
+  and InDesign separate "what role does this text play" from "what
+  does that role look like". `Style` carries paragraph-level fields
+  (`IndentExtra`, `LineHeightMultiplier`, `SpaceBefore`/`SpaceAfter` —
+  the last two not yet consumed by `layoutDocument`, still just data)
+  and character-level ones (`Bold`/`Italic`/`Underline`,
+  `CharacterStyle: true` for a style like Link that applies to a run
+  of characters rather than a whole block). `builtinStyles` ships
+  Normal/Title/Subtitle/Heading 1-6/Link out of the box — Heading 1-3's
+  multipliers deliberately match this system's pre-migration hardcoded
+  values exactly, so a document that's never touched styles renders
+  identically to before this file existed. `resolveStyle` looks in the
+  document's own overrides first, then the built-in table, then falls
+  back to `Normal` for a stale/unrecognized name (a saved reference to
+  a since-deleted custom style, say) rather than erroring — the same
+  "degrade gracefully" convention `parseBlockKind` already uses.
+  `styleForBlock` resolves a block's own explicit style or the default
+  implied by its `Kind` (`defaultStyleNameForKind`: Heading 1/2/3 for
+  the matching `BlockKind`, Normal otherwise — what lets "Heading 4"
+  through "Heading 6" exist as styles at all, even though only three
+  heading `BlockKind`s and only `"#"`/`"##"`/`"###"` Markdown shortcuts
+  exist: a block's `Kind` can stay `BlockParagraph` while its `Style`
+  is "Heading 5", the same way a real word processor lets any
+  paragraph style apply regardless of how the paragraph is
+  structured). `effectiveStyle` cascades a character style's own
+  Bold/Italic/Underline onto the block style's ("more specific wins",
+  the same rule CSS's own cascade uses) for the specific character a
+  caller's asking about. `layoutmodel.go`'s `fontFor`/`indentFor`/
+  `lineHeightFor` all resolve through a `Style` now instead of
+  switching on `BlockKind` directly — each keeps only the sizing quirks
+  that are genuinely intrinsic to a block's structural `Kind` rather
+  than part of the named-style system: `BlockCode`'s monospace font
+  family and `BlockQuote`'s always-italic text (`gutterIndentFor`,
+  `indentFor`'s renamed former self, similarly keeps the bullet/
+  numbered/quote/code gutter-reservation switch, with `style.
+  IndentExtra` now added on top rather than replacing it).
+  `SetBlockStyle` (the toolbar style picker's effect) sets `StyleName`
+  on every block a selection spans (or just the cursor's own block with
+  none) — direct and bounded, unlike `SetColumnCount`'s open-ended
+  "from here on" default, since a paragraph style is a per-block
+  property, not a page-wide mode. `toggleCharacterStyle(AllCursors)`
+  (the toolbar Link button's effect) mirrors `toggleSelectionFormat`'s
+  own first-character-decides toggle rule, just writing a `Style` name
+  instead of flipping one bool field.
 - **`main.gox`** — wires it all to a real canvas, a hidden `<input>`
   for real keyboard/IME/paste capture, mouse for click/drag-select
   (Alt+Click adds another simultaneous cursor; Escape collapses back to
@@ -258,7 +305,11 @@ external consumers.
   collisions a keyboard shortcut risks), Shift+Enter inserts a soft line
   break (see `softLineBreak` in `model.go`). The toolbar mirrors all of
   this plus direct Bullet/Numbered List toggle buttons
-  (`toggleListKind`) and Columns:1-4 buttons (`SetColumnCount`).
+  (`toggleListKind`), Columns:1-4 buttons (`SetColumnCount`), a
+  paragraph-style picker (`<select id="toolbar-style">`, `document.
+  SetBlockStyle`) offering Normal/Title/Subtitle/Heading 1-6, and a
+  Link button (`document.toggleCharacterStyleAllCursors`) applying that
+  one built-in character-scoped style to the selection.
   `drawBlockDecorations` paints each line's gutter (a bullet/number, a
   quote bar) or background (a code block's tint) before its text, using
   that *specific line's* own effective column count
@@ -448,9 +499,33 @@ inverting or drifting, and both frame maps round-tripping through
 (sorted-by-key) output regardless of Go's own randomized map iteration
 order.
 
+Named styles in the same e2e suite: the toolbar style picker setting
+`blockStyleName` (a new `#doc-state` field) without touching the
+block's own structural `blocks=` kind, switching back to Normal, and
+the Link toolbar button applying then re-toggling off the Link
+character style on a keyboard-selected word (`selStyleName`, anchored
+in `field()`'s parsing the same way `text` already is, since style
+names like "Heading 2" contain spaces a plain space-delimited field
+can't handle). `editor/styles_test.go` covers the style model natively:
+`resolveStyle`'s override → built-in → Normal fallback chain,
+`defaultStyleNameForKind`'s heading-vs-Normal mapping,
+`styleForBlock`/`effectiveStyle`'s explicit-vs-inherited resolution and
+character-style cascade (Bold ORed on top, not replaced), `SetBlockStyle`'s
+open-selection-vs-single-block scope (mirroring `SetColumnCount`'s own
+tests), `toggleCharacterStyleAllCursors`'s apply-then-clear toggle, full
+`Styles`/`StyleName` round-tripping through `marshalDocument`/
+`unmarshalDocument` (including a user-defined custom style), and
+confirming a document that's never touched styles omits `"styles"`/
+`"styleName"` from its saved JSON entirely. `editor/layoutmodel_test.go`
+covers `fontFor`/`gutterIndentFor`/`indentFor`/`lineHeightFor` resolving
+through a `Style` instead of switching on `BlockKind` directly, while
+still confirming `BlockQuote`'s always-italic and `BlockCode`'s
+monospace family (the two quirks that stayed Kind-intrinsic) hold
+regardless of the style in effect.
+
 Native statement coverage across `editor/*.go` (excluding the
 js/wasm-only `layout.go`/`main.gox`, which native `go test` doesn't
-compile at all) is 94.9% (`go test -cover`), up from 67.4% before an
+compile at all) is 95.0% (`go test -cover`), up from 67.4% before an
 explicit audit closed the gaps that mattered: full `runs`/
 `marshalDocument`/`unmarshalDocument` round-tripping (text, per-
 character formatting, block kinds, column-count markers, and Design
@@ -529,30 +604,36 @@ that landed.
      paragraph style changes every paragraph using it). Corner-dragging
      here still only produces rectangles (the actual arbitrary-polygon
      reshaping phase 3 below describes is a further step).
-  3. Reshaping a column/text box's frame into an arbitrary polygon
-     (not just the rectangle phase 2's corner-drag produces) that text
-     wraps into, appliable to all columns at once or only a selected
-     subset.
-- **Named paragraph/character styles** (Title, Subtitle, Heading 1-6,
-  Normal, Link out of the box, plus user-defined ones) — a document-
-  level style sheet a block/selection references instead of picking
-  raw font/size/weight directly, the way real word processors and
-  InDesign itself separate "what role does this text play" from "what
-  does that role look like". The right schema for this is a cascade —
-  document default → named style → character-level direct override,
-  the same resolution CSS or Word's own paragraph-then-character
-  formatting uses — not literal inline markers threaded through the
-  character buffer (an ANSI-escape-code-style stream of "start bold,
-  start style X, reset" directives was considered and rejected: it
-  would fight the same per-character CRDT merge and O(1) cursor-edit
-  math `charFormat`'s current flat, resolved-per-character design
-  depends on). Concretely, this migration means `fontFor`/`indentFor`/
-  `lineHeightFor`'s current hardcoded `BlockKind` switches become a
-  data-driven lookup into that style sheet instead — worth doing before
-  user-editable styles exist, not after, since retrofitting it once
-  more code assumes the hardcoded switches would be the expensive path.
-  Deliberately its own milestone, not bundled with typography/columns
-  above, even though it touches the same sizing code.
+  3. Deliberately paused (not abandoned): reshaping a column/text box's
+     frame into an arbitrary polygon (not just the rectangle phase 2's
+     corner-drag produces), appliable to all columns at once or only a
+     selected subset. Frame manipulation (drag/resize/reshape/explode)
+     is a *design*-layer feature; text-editing features (styles,
+     typography, scrolling/pagination correctness) are the higher
+     priority right now, so this and any further frame-feature work is
+     on hold until those catch up.
+- **Named paragraph/character styles.** **Done**: Title, Subtitle,
+  Heading 1-6, Normal, Link out of the box, plus user-defined ones — a
+  document-level style sheet (`document.Styles`) a block/selection
+  references instead of picking raw font/size/weight directly, the way
+  real word processors and InDesign itself separate "what role does
+  this text play" from "what does that role look like". The schema is
+  a cascade — document default → named style → character-level direct
+  override, the same resolution CSS or Word's own paragraph-then-
+  character formatting uses — not literal inline markers threaded
+  through the character buffer (an ANSI-escape-code-style stream of
+  "start bold, start style X, reset" directives was considered and
+  rejected: it would fight the same per-character CRDT merge and O(1)
+  cursor-edit math `charFormat`'s current flat, resolved-per-character
+  design depends on). `fontFor`/`indentFor`/`lineHeightFor`'s
+  hardcoded `BlockKind` switches are now a data-driven lookup into that
+  style sheet instead (see `styles.go`'s own doc comment above), and
+  the toolbar carries a style picker plus a Link toggle button. Still
+  open: a UI for *defining/editing* a custom style (today `document.
+  Styles` can only be populated programmatically/via a saved
+  document), and `Style.SpaceBefore`/`SpaceAfter` exist as fields but
+  aren't consumed by `layoutDocument` yet (see Paragraph formatting
+  below).
 - **Typography.** Font size as a per-character/selection property
   (`charFormat` currently has no size field — every character uses the
   same `fontSize`, scaled only by block kind). Custom fonts: Google
@@ -561,15 +642,16 @@ that landed.
   picker and `@font-face`/`FontFace` wiring), then, once an Electron
   desktop build exists, local machine fonts too (a browser tab can't
   read the filesystem for this; Electron's main process can).
-- **Paragraph formatting**: paragraph indentation (the whole block's
-  left/right margin within its column, distinct from `indentFor`'s
-  fixed per-kind gutter reservation), first-line indent, line height as
-  an adjustable multiplier (today's `lineHeightFor` only varies by
-  block kind, not user choice), and space before/after a paragraph.
-  These are all per-block properties (like `Kind`/`ColumnCount`
-  already), not per-character ones — a natural pairing with the named
-  paragraph styles above, since a style like "Title" would set exactly
-  these alongside font/size.
+- **Paragraph formatting**: partially landed as part of the named
+  styles migration above — `Style.IndentExtra` (left-margin indent,
+  additive on top of `gutterIndentFor`'s fixed per-kind gutter
+  reservation) and `Style.LineHeightMultiplier` are real fields
+  `indentFor`/`lineHeightFor` already resolve through. Still open:
+  first-line indent (no field yet), and `Style.SpaceBefore`/
+  `SpaceAfter` exist as fields but `layoutDocument`'s row-advance
+  doesn't add that extra vertical space between blocks yet — both are
+  per-block properties (like `Kind`/`ColumnCount` already), not
+  per-character ones.
 - **Text elements**: images, tables, formulas, and a horizontal rule
   (`<hr>`-equivalent) — none of these fit the current `BlockKind` model
   (a single formatted-rune line) as-is; each needs its own kind of
