@@ -110,6 +110,14 @@ type document struct {
 	// BlockMeta's doc comment).
 	replica  string
 	blockSeq int
+
+	// ColumnFrames/PageFrames hold Design mode's explicit frame
+	// overrides -- see frames.go's own doc comment for the template-
+	// vs-page-override distinction. Both nil (the zero value) for any
+	// document that's never used Design mode, so the common case pays
+	// nothing beyond the two nil map headers.
+	ColumnFrames map[int][]Frame
+	PageFrames   map[frameKey][]Frame
 }
 
 // newDocument returns an empty document with the single BlockMeta a
@@ -680,10 +688,16 @@ type run struct {
 // format: the run-length-encoded text plus the per-line block kinds
 // (which, since BlockMeta.ColumnCount lives on each block, is also
 // where per-block column markers round-trip -- no separate top-level
-// field needed for them).
+// field needed for them). ColumnFrames/PageFrames round-trip Design
+// mode's frame overrides -- see frames.go's serializedColumnFrame/
+// serializedPageFrame for why they need their own wrapper types rather
+// than marshaling document's own maps directly (a struct map key, like
+// frameKey, isn't valid JSON).
 type serializedDocument struct {
-	Runs   []run       `json:"runs"`
-	Blocks []BlockMeta `json:"blocks"`
+	Runs         []run                   `json:"runs"`
+	Blocks       []BlockMeta             `json:"blocks"`
+	ColumnFrames []serializedColumnFrame `json:"columnFrames,omitempty"`
+	PageFrames   []serializedPageFrame   `json:"pageFrames,omitempty"`
 }
 
 // runs merges d's per-character format into the fewest runs that
@@ -712,7 +726,11 @@ func (d *document) runs() []run {
 // resets on load anyway -- see loadDocument) aren't persisted; a
 // reload always starts back at a single cursor.
 func marshalDocument(d *document) (string, error) {
-	b, err := json.Marshal(serializedDocument{Runs: d.runs(), Blocks: d.Blocks})
+	b, err := json.Marshal(serializedDocument{
+		Runs: d.runs(), Blocks: d.Blocks,
+		ColumnFrames: serializeColumnFrames(d.ColumnFrames),
+		PageFrames:   serializePageFrames(d.PageFrames),
+	})
 	if err != nil {
 		return "", err
 	}
@@ -743,6 +761,8 @@ func unmarshalDocument(data, replica string) (*document, error) {
 	if len(sd.Blocks) > 0 {
 		d.Blocks = sd.Blocks
 	}
+	d.ColumnFrames = deserializeColumnFrames(sd.ColumnFrames)
+	d.PageFrames = deserializePageFrames(sd.PageFrames)
 	// A save from before BlockMeta gained an ID field decodes those
 	// entries with the zero value (""); assign each a real one now
 	// rather than let an empty ID reach sync.go, which uses ID as a

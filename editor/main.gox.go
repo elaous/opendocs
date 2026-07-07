@@ -81,6 +81,48 @@ type editor struct {
 	docSync *docSync
 	syncURL string
 	syncing bool
+
+	// designMode toggles the canvas between ordinary text editing and
+	// arranging a column's frames -- Design mode's toolbar button
+	// (wire's own handler). Kept separate from a modifier key
+	// (Ctrl/Alt/Shift are already spoken for by multi-cursor/select/
+	// case-transform) so accidentally moving a frame while typing isn't
+	// possible: text itself isn't editable until switching back. See
+	// drawDesignOverlay for the visible frame borders/handles this
+	// draws, and designHitTest/wire's mouse handlers for the actual
+	// drag-to-move/resize/reshape interactions.
+	designMode bool
+	// dragFrame tracks an in-progress Design-mode drag (see
+	// dragFrameState's own doc comment) from OnMouseDown to OnMouseUp;
+	// nil whenever no such drag is active -- an ordinary text click/
+	// drag, or Design mode itself being off, never touches it at all.
+	dragFrame *dragFrameState
+	// explodeMode is the Explode tool's own toggle, independent of
+	// designMode itself: turning it on doesn't leave Design mode (its
+	// borders/handles stay visible so the user can see what they're
+	// about to divide), but the next click on a frame prompts for a box
+	// count instead of starting a move/resize/reshape drag -- see
+	// wire's OnMouseDown handler and explodeColumn.
+	explodeMode bool
+}
+
+// dragFrameState is one Design-mode drag in progress: which frame
+// (Page/Column/FrameIdx, into the frame chain visibleFrameInstances
+// would return) is being edited, which part of it the drag started on
+// (Handle), where the pointer started (StartX/StartY, document-
+// absolute coordinates), a snapshot of the *whole chain's* frames at
+// drag-start (OrigFrames, so every mouse-move computes its new
+// position/size from that fixed baseline plus the total delta so far,
+// rather than compounding per-event drift), and whether Ctrl was held
+// at drag-start (ScopeToPage) -- ScopeToPage doesn't change mid-drag
+// even if the key is released, matching the ordinary expectation that
+// a modifier decided at the start of a drag stays decided for it.
+type dragFrameState struct {
+	Page, Column, FrameIdx int
+	Handle                 frameHandle
+	StartX, StartY         float64
+	OrigFrames             []Frame
+	ScopeToPage            bool
 }
 
 func newEditor(doc *html.Document) *editor {
@@ -314,6 +356,8 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		}
 	}
 
+	ed.drawDesignOverlay(lay, h)
+
 	ed.updateDebugState()
 }
 
@@ -339,6 +383,197 @@ func (ed *editor) drawPages(viewportH float64) {
 		ed.ctx.SetLineWidth(1)
 		ed.ctx.StrokeRect(0, y, pageWidth, pageHeight)
 	}
+}
+
+// visibleFrameInstances discovers every distinct (page, column) the
+// document's own laid-out content actually occupies, restricted to
+// pages at least partially visible at the current scroll position --
+// the set drawDesignOverlay draws borders/handles for, and
+// designHitTest searches for whichever one the mouse is over. Derived
+// straight from lay/logicalLines rather than guessing which columns
+// "exist" independently of content, since column count is a per-block
+// property (see blocks.go's BlockMeta.ColumnCount) and a page can mix
+// regions with different counts.
+func (ed *editor) visibleFrameInstances(lay *layout, viewportH float64) []frameInstance {
+	firstPage, lastPage := pagesSpanning(ed.scrollY, viewportH)
+	lineCols := columnCountsByLine(ed.doc.Blocks)
+	lines := ed.doc.logicalLines()
+
+	seen := map[frameKey]bool{}
+	var out []frameInstance
+	for li, l := range lines {
+		cl := lay.Chars[l.Start]
+		if cl.Page < firstPage || cl.Page > lastPage {
+			continue
+		}
+		key := frameKey{Page: cl.Page, Column: cl.Column}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		cols := 1
+		if li < len(lineCols) {
+			cols = lineCols[li]
+		}
+		out = append(out, frameInstance{
+			Page: cl.Page, Column: cl.Column, Cols: cols,
+			Frames: ed.doc.effectiveFrames(cl.Page, cl.Column, cols),
+		})
+	}
+	return out
+}
+
+// designHandleSize is the side length (in canvas pixels) of a corner
+// handle's hit zone/drawn square, and designEdgeZone how close (in
+// canvas pixels) the pointer must be to a frame's own edge to count as
+// hovering that edge rather than its body -- see designHitTest.
+const (
+	designHandleSize = 8.0
+	designEdgeZone   = 6.0
+)
+
+// drawDesignOverlay paints a border and four corner-handle squares for
+// every frame instance visible at the current scroll position, when
+// Design mode is on -- the "frame boundaries and vertices become
+// visible" affordance a layout designer drags to move/resize/reshape a
+// column (see designHitTest/wire's mouse handlers for the actual
+// interactions this makes possible). Drawn after all of a page's own
+// text, so borders/handles stay visible on top of content rather than
+// being painted over by it.
+func (ed *editor) drawDesignOverlay(lay *layout, viewportH float64) {
+	if !ed.designMode {
+		return
+	}
+	for _, fi := range ed.visibleFrameInstances(lay, viewportH) {
+		for _, f := range fi.Frames {
+			y := f.Y - ed.scrollY
+			ed.ctx.SetStrokeStyle("rgb(37, 99, 235)")
+			ed.ctx.SetLineWidth(1)
+			ed.ctx.StrokeRect(f.X, y, f.W, f.H)
+
+			ed.ctx.SetFillStyle("rgb(37, 99, 235)")
+			half := designHandleSize / 2
+			for _, corner := range [][2]float64{
+				{f.X, y}, {f.X + f.W, y}, {f.X, y + f.H}, {f.X + f.W, y + f.H},
+			} {
+				ed.ctx.FillRect(corner[0]-half, corner[1]-half, designHandleSize, designHandleSize)
+			}
+		}
+	}
+}
+
+// designHitTest finds which frame instance (docX, docY) -- absolute
+// document coordinates, i.e. already offset by ed.scrollY the same way
+// charLayout's own Y is -- falls within, and which part of it: within
+// designEdgeZone of an edge counts as that edge (or, within
+// designEdgeZone of where two edges meet, that corner) rather than the
+// body, so a drag started near a frame's own border resizes/reshapes
+// it instead of moving the whole thing. Reports ok=false when the
+// point isn't within (or within designEdgeZone of) any visible frame
+// at all.
+func (ed *editor) designHitTest(lay *layout, viewportH, docX, docY float64) (fi frameInstance, frameIdx int, handle frameHandle, ok bool) {
+	for _, cand := range ed.visibleFrameInstances(lay, viewportH) {
+		for idx, f := range cand.Frames {
+			if docX < f.X-designEdgeZone || docX > f.X+f.W+designEdgeZone ||
+				docY < f.Y-designEdgeZone || docY > f.Y+f.H+designEdgeZone {
+				continue
+			}
+			nearLeft := abs(docX-f.X) <= designEdgeZone
+			nearRight := abs(docX-(f.X+f.W)) <= designEdgeZone
+			nearTop := abs(docY-f.Y) <= designEdgeZone
+			nearBottom := abs(docY-(f.Y+f.H)) <= designEdgeZone
+
+			switch {
+			case nearLeft && nearTop:
+				handle = frameHandleCornerTL
+			case nearRight && nearTop:
+				handle = frameHandleCornerTR
+			case nearLeft && nearBottom:
+				handle = frameHandleCornerBL
+			case nearRight && nearBottom:
+				handle = frameHandleCornerBR
+			case nearTop:
+				handle = frameHandleEdgeTop
+			case nearBottom:
+				handle = frameHandleEdgeBottom
+			case nearLeft:
+				handle = frameHandleEdgeLeft
+			case nearRight:
+				handle = frameHandleEdgeRight
+			default:
+				if docX < f.X || docX > f.X+f.W || docY < f.Y || docY > f.Y+f.H {
+					continue // within designEdgeZone of the rect but not actually inside it, and not near any edge either
+				}
+				handle = frameHandleBody
+			}
+			return cand, idx, handle, true
+		}
+	}
+	return frameInstance{}, 0, frameHandleBody, false
+}
+
+// cursorForHandle is the CSS cursor style designHitTest's handle
+// implies -- move for the body, the matching resize cursor for an edge
+// or corner.
+func cursorForHandle(h frameHandle) string {
+	switch h {
+	case frameHandleBody:
+		return "move"
+	case frameHandleEdgeTop, frameHandleEdgeBottom:
+		return "ns-resize"
+	case frameHandleEdgeLeft, frameHandleEdgeRight:
+		return "ew-resize"
+	case frameHandleCornerTL, frameHandleCornerBR:
+		return "nwse-resize"
+	default: // frameHandleCornerTR, frameHandleCornerBL
+		return "nesw-resize"
+	}
+}
+
+// explodeMaxBoxes caps the Explode tool's box count -- a runaway
+// answer would produce frames too short to hold even one row, and
+// there's no reason to trust an arbitrary typed number without limit.
+const explodeMaxBoxes = 8
+
+// explodeColumn re-partitions fi's current total vertical extent (from
+// its first frame's own top to its last frame's own bottom, and its
+// first frame's own X/width) into n equal, stacked frames -- the
+// Explode tool's effect once the user answers its "how many boxes?"
+// prompt, replacing whatever chain existed before rather than adding
+// to it. scopeToPage (Ctrl held at click-time) chooses whether the new
+// chain becomes the column's template (every page) or just this one
+// page's override, the same choice move/resize/reshape make.
+func (ed *editor) explodeColumn(fi frameInstance, scopeToPage bool) {
+	answer := browser.Window().Prompt("Split into how many boxes?", "2")
+	if answer == "" {
+		return // cancelled
+	}
+	n, err := strconv.Atoi(answer)
+	if err != nil || n < 1 {
+		return // not a usable count -- silently no-op rather than a
+		// confusing error dialog for a prototype-stage tool
+	}
+	if n > explodeMaxBoxes {
+		n = explodeMaxBoxes
+	}
+
+	top, bottom := fi.Frames[0].Y, fi.Frames[0].Y+fi.Frames[0].H
+	x, w := fi.Frames[0].X, fi.Frames[0].W
+	for _, f := range fi.Frames[1:] {
+		if f.Y < top {
+			top = f.Y
+		}
+		if f.Y+f.H > bottom {
+			bottom = f.Y + f.H
+		}
+	}
+
+	h := (bottom - top) / float64(n)
+	chain := make([]Frame, n)
+	for i := 0; i < n; i++ {
+		chain[i] = Frame{X: x, Y: top + float64(i)*h, W: w, H: h}
+	}
+	ed.doc.setFramesForColumn(fi.Page, fi.Column, chain, scopeToPage)
 }
 
 // drawBlockDecorations paints each logical line's gutter/background
@@ -434,6 +669,7 @@ func (ed *editor) updateDebugState() {
 		cursorsStr += itoa(clo) + "-" + itoa(chi)
 	}
 
+	f := ed.frameAtCursor()
 	ed.document.GetElementByID("doc-state").SetTextContent(
 		"text=" + text +
 			" cursor=" + itoa(ed.doc.Cursor) +
@@ -448,7 +684,32 @@ func (ed *editor) updateDebugState() {
 			" pages=" + itoa(ed.lastLayout.Pages) +
 			" columns=" + itoa(effectiveColumnCount(ed.doc.Blocks, ed.doc.lineOf(ed.doc.Cursor))) +
 			" cursorPage=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Page) +
-			" cursorCol=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Column))
+			" cursorCol=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Column) +
+			" designMode=" + boolstr(ed.designMode) +
+			" frameX=" + itoa(int(f.X)) +
+			" frameY=" + itoa(int(f.Y)) +
+			" frameW=" + itoa(int(f.W)) +
+			" frameH=" + itoa(int(f.H)))
+}
+
+// frameAtCursor returns the specific Frame -- within effectiveFrames'
+// chain for the cursor's own column -- that the cursor's own row
+// actually falls within. #doc-state's frame* fields report this, so
+// an e2e test can verify a Design-mode drag/resize/explode actually
+// changed the geometry the cursor's column uses (not just that *some*
+// frame changed somewhere), the same way cursorPage/cursorCol already
+// let a test verify hitTest's column resolution without a document-
+// wide field to read instead.
+func (ed *editor) frameAtCursor() Frame {
+	cl := ed.lastLayout.Chars[ed.doc.Cursor]
+	cols := effectiveColumnCount(ed.doc.Blocks, ed.doc.lineOf(ed.doc.Cursor))
+	frames := ed.doc.effectiveFrames(cl.Page, cl.Column, cols)
+	for _, f := range frames {
+		if cl.Y >= f.Y && cl.Y <= f.Y+f.H {
+			return f
+		}
+	}
+	return frames[0]
 }
 
 func itoa(n int) string {
@@ -572,9 +833,32 @@ func (ed *editor) wire() {
 		// doc comment.
 		evt.PreventDefault()
 		lx, ly := ed.canvasLocal(evt.X, evt.Y)
-		clickY := ly + ed.scrollY
-		p := pageForY(clickY)
-		idx := hitTest(ed.lastLayout, p, lx, clickY)
+		docY := ly + ed.scrollY
+
+		if ed.designMode {
+			viewportH := float64(ed.canvas.Height())
+			fi, frameIdx, handle, ok := ed.designHitTest(ed.lastLayout, viewportH, lx, docY)
+			if !ok {
+				return // clicked empty space -- nothing to move/resize/explode
+			}
+			if ed.explodeMode {
+				ed.explodeColumn(fi, evt.CtrlKey)
+				ed.explodeMode = false
+				ed.redrawPreservingScroll()
+				ed.save()
+				return
+			}
+			ed.dragFrame = &dragFrameState{
+				Page: fi.Page, Column: fi.Column, FrameIdx: frameIdx,
+				Handle: handle, StartX: lx, StartY: docY,
+				OrigFrames:  append([]Frame(nil), fi.Frames...),
+				ScopeToPage: evt.CtrlKey,
+			}
+			return
+		}
+
+		p := pageForY(docY)
+		idx := hitTest(ed.lastLayout, p, lx, docY)
 		if evt.AltKey {
 			ed.doc.addCursorAt(idx)
 		} else {
@@ -586,17 +870,48 @@ func (ed *editor) wire() {
 		ed.redraw()
 	})
 	ed.canvasElem.OnMouseMove(func(evt html.MouseEvent) {
+		lx, ly := ed.canvasLocal(evt.X, evt.Y)
+		docY := ly + ed.scrollY
+
+		if ed.designMode {
+			if ed.dragFrame == nil {
+				// Not dragging -- just update the hover cursor so a
+				// frame's body/edges/corners are distinguishable before
+				// the user commits to a drag at all.
+				viewportH := float64(ed.canvas.Height())
+				if _, _, handle, ok := ed.designHitTest(ed.lastLayout, viewportH, lx, docY); ok {
+					ed.canvasElem.Style().Set("cursor", cursorForHandle(handle))
+				} else {
+					ed.canvasElem.Style().Set("cursor", "default")
+				}
+				return
+			}
+			st := ed.dragFrame
+			dx, dy := lx-st.StartX, docY-st.StartY
+			chain := append([]Frame(nil), st.OrigFrames...)
+			chain[st.FrameIdx] = applyHandleDelta(st.OrigFrames[st.FrameIdx], st.Handle, dx, dy)
+			ed.doc.setFramesForColumn(st.Page, st.Column, chain, st.ScopeToPage)
+			ed.redrawPreservingScroll()
+			return
+		}
+
 		if !ed.dragging {
 			return
 		}
-		lx, ly := ed.canvasLocal(evt.X, evt.Y)
-		clickY := ly + ed.scrollY
-		p := pageForY(clickY)
-		idx := hitTest(ed.lastLayout, p, lx, clickY)
+		p := pageForY(docY)
+		idx := hitTest(ed.lastLayout, p, lx, docY)
 		ed.doc.moveCursor(idx, true)
 		ed.redraw()
 	})
 	ed.canvasElem.OnMouseUp(func(evt html.MouseEvent) {
+		if ed.designMode {
+			if ed.dragFrame != nil {
+				ed.dragFrame = nil
+				ed.redrawPreservingScroll()
+				ed.save()
+			}
+			return
+		}
 		ed.dragging = false
 	})
 	ed.canvasElem.OnWheel(func(evt html.WheelEvent) {
@@ -782,6 +1097,22 @@ func (ed *editor) wire() {
 			ed.save()
 		}))
 	}
+
+	ed.document.GetElementByID("toolbar-design").AddEventListener("click", jsFuncOf(func() {
+		ed.designMode = !ed.designMode
+		if !ed.designMode {
+			ed.explodeMode = false
+			ed.dragFrame = nil
+			ed.canvasElem.Style().Set("cursor", "text")
+		}
+		ed.redrawPreservingScroll()
+	}))
+	ed.document.GetElementByID("toolbar-explode").AddEventListener("click", jsFuncOf(func() {
+		if !ed.designMode {
+			return // the Explode tool only makes sense once frames are visible
+		}
+		ed.explodeMode = !ed.explodeMode
+	}))
 
 	window := browser.Window()
 	window.SetInterval(func() {
