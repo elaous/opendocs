@@ -72,6 +72,55 @@ func TestMultiCursorDeleteForward(t *testing.T) {
 	assertCursors(t, d, []cursor{{1, 1}, {2, 2}, {3, 3}})
 }
 
+// TestDeleteForwardOnNewlineMergesTheNextLine covers delete()'s other
+// no-selection branch: forward-deleting the '\n' right at a line's own
+// end merges it with the line after, removing that line's now-stale
+// BlockMeta the same way backspace already does from the other side.
+func TestDeleteForwardOnNewlineMergesTheNextLine(t *testing.T) {
+	d := newTestDoc("first\nsecond")
+	d.Blocks[1].Kind = BlockHeading1
+	d.Cursor, d.Anchor = 5, 5 // right before the '\n'
+
+	d.delete()
+
+	if got, want := d.String(), "firstsecond"; got != want {
+		t.Fatalf("text: got %q, want %q", got, want)
+	}
+	if got, want := len(d.Blocks), 1; got != want {
+		t.Fatalf("len(Blocks) = %d, want %d (the second line's BlockMeta merged away)", got, want)
+	}
+}
+
+// TestDeleteForwardAtEndOfDocumentIsNoOp covers delete()'s pos>=Len()
+// guard: there's nothing after the last character to remove.
+func TestDeleteForwardAtEndOfDocumentIsNoOp(t *testing.T) {
+	d := newTestDoc("abc")
+	d.Cursor, d.Anchor = 3, 3
+
+	d.delete()
+
+	if got, want := d.String(), "abc"; got != want {
+		t.Fatalf("text: got %q, want %q (forward-delete at the end changed nothing)", got, want)
+	}
+}
+
+// TestDeleteWithSelectionRemovesIt covers delete()'s hi>lo branch --
+// with an active selection, delete (like backspace) removes the whole
+// selection rather than just the next character.
+func TestDeleteWithSelectionRemovesIt(t *testing.T) {
+	d := newTestDoc("hello world")
+	d.Anchor, d.Cursor = 0, 5 // "hello"
+
+	d.delete()
+
+	if got, want := d.String(), " world"; got != want {
+		t.Fatalf("text: got %q, want %q", got, want)
+	}
+	if d.Cursor != 0 || d.Anchor != 0 {
+		t.Fatalf("cursor = (%d, %d), want (0, 0) (collapsed to the selection's start)", d.Cursor, d.Anchor)
+	}
+}
+
 // TestMultiCursorReplaceDifferentLengthSelections is the key
 // rebasing-correctness test: two cursors each have their own
 // *differently sized* selection (3 chars vs. 2 chars), and both are
@@ -481,6 +530,35 @@ func TestMarkdownShortcutCollapsesCursorsOnlyWhenItFires(t *testing.T) {
 	}
 }
 
+func TestMarkdownShortcutBacktickConvertsToCodeBlock(t *testing.T) {
+	d := newDocument()
+	d.insert("```") // the triggering rune must already be inserted (see tryMarkdownShortcut's doc comment)
+	d.Cursor, d.Anchor = 3, 3
+
+	if fired := d.tryMarkdownShortcut('`'); !fired {
+		t.Fatal("expected \"```\" to fire the code-block shortcut")
+	}
+	if got, want := d.String(), ""; got != want {
+		t.Fatalf("text: got %q, want %q (the ``` trigger consumes itself)", got, want)
+	}
+	if d.Blocks[0].Kind != BlockCode {
+		t.Fatalf("Blocks[0].Kind = %v, want BlockCode", d.Blocks[0].Kind)
+	}
+}
+
+func TestMarkdownShortcutBacktickDoesNotFireForJustOneBacktick(t *testing.T) {
+	d := newDocument()
+	d.insert("`")
+	d.Cursor, d.Anchor = 1, 1
+
+	if fired := d.tryMarkdownShortcut('`'); fired {
+		t.Fatal("expected a single backtick to not fire the code-block shortcut yet")
+	}
+	if d.Blocks[0].Kind != BlockParagraph {
+		t.Fatalf("Blocks[0].Kind = %v, want BlockParagraph (unchanged)", d.Blocks[0].Kind)
+	}
+}
+
 // TestNewlineSmartCollapsesCursors checks that Enter's list-continuation
 // logic -- a per-line, primary-cursor-specific decision -- collapses
 // any active multi-cursor state first (see newlineSmart's doc
@@ -500,6 +578,176 @@ func TestNewlineSmartCollapsesCursors(t *testing.T) {
 	}
 	if got, want := len(d.Blocks), 2; got != want {
 		t.Fatalf("len(Blocks) = %d, want %d", got, want)
+	}
+}
+
+func TestBlockKindStringAndParseBlockKindRoundTrip(t *testing.T) {
+	kinds := []BlockKind{
+		BlockParagraph, BlockHeading1, BlockHeading2, BlockHeading3,
+		BlockBulletItem, BlockNumberedItem, BlockQuote, BlockCode,
+	}
+	for _, k := range kinds {
+		s := k.String()
+		if got := parseBlockKind(s); got != k {
+			t.Fatalf("parseBlockKind(%q) = %v, want %v (round-tripping %v.String())", s, got, k, k)
+		}
+	}
+}
+
+func TestParseBlockKindFallsBackToParagraphForUnknownStrings(t *testing.T) {
+	for _, s := range []string{"", "bogus", "Heading1"} {
+		if got := parseBlockKind(s); got != BlockParagraph {
+			t.Fatalf("parseBlockKind(%q) = %v, want BlockParagraph (unrecognized strings must degrade gracefully)", s, got)
+		}
+	}
+}
+
+func TestNumberedItemIndexCountsConsecutiveRunAndResets(t *testing.T) {
+	blocks := []BlockMeta{
+		{Kind: BlockNumberedItem},
+		{Kind: BlockNumberedItem},
+		{Kind: BlockNumberedItem},
+		{Kind: BlockParagraph}, // interrupts the run
+		{Kind: BlockNumberedItem},
+	}
+	want := []int{1, 2, 3, 0 /* unused: not a numbered item */, 1}
+	for i, w := range want {
+		if blocks[i].Kind != BlockNumberedItem {
+			continue
+		}
+		if got := numberedItemIndex(blocks, i); got != w {
+			t.Fatalf("numberedItemIndex(blocks, %d) = %d, want %d", i, got, w)
+		}
+	}
+}
+
+func TestRowHeightAtUsesTheContainingLinesBlockKind(t *testing.T) {
+	d := newTestDoc("# Heading\nplain")
+	d.Blocks[0].Kind = BlockHeading1
+
+	if got, want := d.rowHeightAt(2), lineHeightFor(BlockHeading1); got != want {
+		t.Fatalf("rowHeightAt(2) = %v, want %v (heading row)", got, want)
+	}
+	if got, want := d.rowHeightAt(d.Len()-1), lineHeightFor(BlockParagraph); got != want {
+		t.Fatalf("rowHeightAt(end) = %v, want %v (plain paragraph row)", got, want)
+	}
+}
+
+func TestMoveCursorClampsAndExtends(t *testing.T) {
+	d := newTestDoc("hello world")
+	d.Cursor, d.Anchor = 3, 3
+
+	d.moveCursor(1000, false)
+	if d.Cursor != d.Len() || d.Anchor != d.Len() {
+		t.Fatalf("moveCursor(1000, false) = (%d, %d), want both clamped to %d", d.Cursor, d.Anchor, d.Len())
+	}
+
+	d.Cursor, d.Anchor = 3, 3
+	d.moveCursor(7, true)
+	if d.Cursor != 7 || d.Anchor != 3 {
+		t.Fatalf("moveCursor(7, true) = (%d, %d), want Cursor=7 Anchor=3 (extends, doesn't collapse)", d.Cursor, d.Anchor)
+	}
+
+	d.moveCursor(-5, false)
+	if d.Cursor != 0 || d.Anchor != 0 {
+		t.Fatalf("moveCursor(-5, false) = (%d, %d), want both clamped to 0", d.Cursor, d.Anchor)
+	}
+}
+
+// TestMarshalUnmarshalRoundTrip covers marshalDocument/unmarshalDocument
+// together, since a document is only ever saved to be loaded back:
+// text, per-character formatting (via the run-length encoding),
+// block kinds, and per-block column-count markers must all survive
+// intact.
+func TestMarshalUnmarshalRoundTrip(t *testing.T) {
+	d := newTestDoc("Bold word\nnormal line")
+	d.Blocks[0].Kind = BlockHeading1
+	d.Blocks[1].Kind = BlockBulletItem
+	d.Blocks[1].ColumnCount = 3
+	// Make "Bold" (the first 4 characters) actually bold.
+	d.Anchor, d.Cursor = 0, 4
+	d.toggleSelectionFormatAllCursors(formatBold)
+
+	data, err := marshalDocument(d)
+	if err != nil {
+		t.Fatalf("marshalDocument: %v", err)
+	}
+
+	got, err := unmarshalDocument(data, "replica-x")
+	if err != nil {
+		t.Fatalf("unmarshalDocument: %v", err)
+	}
+
+	if got.String() != d.String() {
+		t.Fatalf("text: got %q, want %q", got.String(), d.String())
+	}
+	if !got.fmtAt(0).Bold {
+		t.Fatalf("expected the first character's Bold formatting to survive the round trip")
+	}
+	if got.fmtAt(5).Bold {
+		t.Fatalf("expected formatting outside the bold range to stay false, got Bold=true at index 5")
+	}
+	if got.Blocks[0].Kind != BlockHeading1 {
+		t.Fatalf("Blocks[0].Kind = %v, want BlockHeading1", got.Blocks[0].Kind)
+	}
+	if got.Blocks[1].Kind != BlockBulletItem {
+		t.Fatalf("Blocks[1].Kind = %v, want BlockBulletItem", got.Blocks[1].Kind)
+	}
+	if got.Blocks[1].ColumnCount != 3 {
+		t.Fatalf("Blocks[1].ColumnCount = %d, want 3 (column markers must round-trip too)", got.Blocks[1].ColumnCount)
+	}
+	if len(got.Blocks) != len(got.logicalLines()) {
+		t.Fatalf("len(Blocks) = %d, want %d (== len(logicalLines()), the invariant every load must restore)", len(got.Blocks), len(got.logicalLines()))
+	}
+}
+
+func TestRunsMergesAdjacentCharactersWithIdenticalFormat(t *testing.T) {
+	d := newTestDoc("abcdef")
+	d.Anchor, d.Cursor = 0, 3 // "abc"
+	d.toggleSelectionFormatAllCursors(formatBold)
+
+	runs := d.runs()
+	if len(runs) != 2 {
+		t.Fatalf("runs() produced %d runs, want 2 (one bold, one not): %+v", len(runs), runs)
+	}
+	if runs[0].Text != "abc" || !runs[0].Bold {
+		t.Fatalf("runs[0] = %+v, want Text=%q Bold=true", runs[0], "abc")
+	}
+	if runs[1].Text != "def" || runs[1].Bold {
+		t.Fatalf("runs[1] = %+v, want Text=%q Bold=false", runs[1], "def")
+	}
+}
+
+// TestUnmarshalDocumentAssignsMissingBlockIDs covers loading a save
+// from before BlockMeta gained an ID field: every block must come out
+// with a real, non-empty ID (sync.go keys a gojiberry/crdt.Block by
+// it, so an empty ID would corrupt collaboration for that line).
+func TestUnmarshalDocumentAssignsMissingBlockIDs(t *testing.T) {
+	data := `{"runs":[{"text":"hi"}],"blocks":[{"kind":0}]}`
+
+	got, err := unmarshalDocument(data, "replica-y")
+	if err != nil {
+		t.Fatalf("unmarshalDocument: %v", err)
+	}
+	if got.Blocks[0].ID == "" {
+		t.Fatalf("expected a fresh ID to be assigned to a block loaded with none")
+	}
+}
+
+// TestUnmarshalDocumentPadsTruncatedBlocks covers a corrupt/truncated
+// save whose Blocks array is shorter than its actual line count:
+// unmarshalDocument must pad it back to the len(Blocks) ==
+// len(logicalLines()) invariant rather than leave a mismatch that
+// panics later.
+func TestUnmarshalDocumentPadsTruncatedBlocks(t *testing.T) {
+	data := `{"runs":[{"text":"one\ntwo\nthree"}],"blocks":[{"id":"a","kind":0}]}`
+
+	got, err := unmarshalDocument(data, "replica-z")
+	if err != nil {
+		t.Fatalf("unmarshalDocument: %v", err)
+	}
+	if want := len(got.logicalLines()); len(got.Blocks) != want {
+		t.Fatalf("len(Blocks) = %d, want %d (padded to match logicalLines())", len(got.Blocks), want)
 	}
 }
 
