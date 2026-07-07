@@ -211,6 +211,41 @@ external consumers.
   "the next `Line` index" can legitimately belong to a different column
   entirely; failing that check clamps in place instead of jumping the
   cursor sideways.
+- **`frames.go`** — multi-column layout phase 2's data model: a `Frame`
+  (`X, Y, W, H`, absolute document coordinates, the same space
+  `charLayout.Y` uses) is what a column becomes once Design mode
+  explicitly repositions/resizes/reshapes/splits it, replacing the
+  purely computed `columnLeft`/`columnContentWidth`/`pageTop`/
+  `pageContentBottom` rect (`defaultFrame` synthesizes that same rect
+  as a `Frame`, so "never touched" and "explicitly overridden" are
+  handled identically everywhere else). Column count already varies
+  per block (`BlockMeta.ColumnCount`); frame geometry adds a second,
+  independent axis on top of it — column *N* still flows top-to-bottom
+  then on to column *N+1*, but *where* column *N* actually sits, and
+  whether it's one rectangle or several stacked ones, can now be
+  explicit instead of always page-geometry math. Two maps hold that:
+  `ColumnFrames` (keyed by column index) is a *template* applying to
+  every page using that column, the default for a Ctrl-less Design-mode
+  edit — the same way editing a paragraph style changes every paragraph
+  using it; `PageFrames` (keyed by `frameKey{Page, Column}`) is a
+  one-off override for a *single* page, a Ctrl-held edit, taking
+  precedence over the template (InDesign's per-page override on top of
+  a master-page template). `effectiveFrames` resolves both into
+  "whatever chain is actually in effect", always at least one `Frame`.
+  Both maps round-trip through `marshalDocument`/`unmarshalDocument` as
+  sorted slices (`serializedColumnFrame`/`serializedPageFrame`), since a
+  struct map key like `frameKey` isn't valid JSON and map iteration
+  order isn't deterministic. `applyHandleDelta` is the actual resize/
+  reshape math for a Design-mode drag started on a frame's body, one
+  edge, or one corner (both adjoining edges at once) — clamped to
+  `minFrameSize` so a drag can't collapse or invert a frame, keeping
+  whichever edge is supposed to stay fixed actually fixed rather than
+  silently drifting. Deliberately a known, documented scope limit: a
+  frame override is keyed by (page, column index), not by which
+  multi-column *region* on that page it belongs to, so a page mixing
+  two regions that each have their own "column 0" (phase 1 and phase 2
+  both in play on the same page, an advanced combination) would have
+  both regions share one override.
 - **`main.gox`** — wires it all to a real canvas, a hidden `<input>`
   for real keyboard/IME/paste capture, mouse for click/drag-select
   (Alt+Click adds another simultaneous cursor; Escape collapses back to
@@ -260,6 +295,35 @@ external consumers.
   saved locally yet, since every participant injecting their own
   "Welcome to OnDesign..." intro would genuinely corrupt a shared
   document, not just look untidy.
+
+  Design mode (the toolbar's own toggle button, `editor.designMode`) is
+  a wholly separate interaction mode from ordinary text editing, kept
+  that way deliberately: every other mouse gesture in this file places
+  a text cursor or drag-selects, and mixing "move an object" into that
+  would risk moving a frame by accident while typing. `drawDesignOverlay`
+  paints every visible frame's border and four corner-handle squares
+  (`visibleFrameInstances` discovers them straight from the document's
+  own laid-out content, since column count/frame geometry are per-block
+  now, not something to guess independently of content). `designHitTest`
+  finds which frame -- and which part of it (body/edge/corner, via
+  `designEdgeZone`'s hit-zone tolerance) -- the pointer is over;
+  `cursorForHandle` picks the matching CSS cursor (`move`/`ns-resize`/
+  `ew-resize`/`nwse-resize`/`nesw-resize`) so hovering previews what a
+  drag from there would do before committing to one. A drag itself
+  (`dragFrameState`, set on `OnMouseDown`, applied every `OnMouseMove`,
+  cleared on `OnMouseUp`) snapshots the whole chain's frames once at
+  drag-start and recomputes from that fixed baseline plus the total
+  delta so far (`applyHandleDelta`, frames.go) -- not by compounding
+  each individual mouse-move event's own small delta, which would drift
+  under any rounding. Ctrl held at drag-start (captured once, not
+  re-read mid-drag) decides whether the result is written to
+  `ColumnFrames` (every page) or `PageFrames` (just this one) via
+  `document.setFramesForColumn`. The Explode tool (`explodeMode`, a
+  second, independent toggle that doesn't leave Design mode) turns the
+  next frame click into a `window.Prompt` asking how many boxes, then
+  `explodeColumn` re-partitions that column's current total extent into
+  that many equal stacked frames, replacing whatever chain existed
+  before.
 - **`native_stub.go`** — a no-op `func main` for non-js/wasm platforms,
   the same trick `canvas-editor-app` uses: `model.go`/`blocks.go`/
   `linewise.go` carry no js/wasm-only dependency, so they build and
@@ -356,25 +420,52 @@ visible gutter dividers, overflowing from column 0 into column 1 once
 it has enough content), and a 1-column ending renders each region
 correctly on the same page — with the 1-column region forced onto a
 fresh page when the 3-column region it follows had already overflowed
-past column 0.
+past column 0. Design mode's own borders/handles and a moved/resized
+frame were likewise confirmed by hand via screenshots, and its drag
+math was traced end to end during development (a canvas-local click
+position, the resolved handle, and the resulting frame geometry all
+cross-checked against the actual on-screen result) before being
+distilled into the automated e2e assertions below.
+
+Multi-column phase 2 (Design mode) in the same e2e suite: the toolbar
+button toggling `designMode`; a frame's reported geometry matching the
+default computed rect before it's ever touched; dragging a frame's body
+moving its position by exactly the drag delta while leaving its size
+untouched; dragging a corner resizing both dimensions from that corner
+while the opposite corner stays fixed; the Explode tool (answered via a
+real `window.Prompt` dialog, not a mock) splitting a frame's total
+extent into equal stacked boxes. `editor/frames_test.go` covers the
+underlying data model and math natively: `defaultFrame` matching the
+existing column-geometry helpers exactly, `framesForColumn`/
+`effectiveFrames` falling back to that default until Design mode sets
+an override, a `ColumnFrames` template applying to every page while a
+`PageFrames` override wins for just the one page it's scoped to (and
+never clobbers a different page's own template), `applyHandleDelta`'s
+full handle set (body/each edge/each corner) including its
+minimum-size clamp keeping the correct opposite edge fixed rather than
+inverting or drifting, and both frame maps round-tripping through
+`marshalDocument`/`unmarshalDocument` with deterministic
+(sorted-by-key) output regardless of Go's own randomized map iteration
+order.
 
 Native statement coverage across `editor/*.go` (excluding the
 js/wasm-only `layout.go`/`main.gox`, which native `go test` doesn't
-compile at all) is 94.8% (`go test -cover`), up from 67.4% before an
+compile at all) is 94.9% (`go test -cover`), up from 67.4% before an
 explicit audit closed the gaps that mattered: full `runs`/
 `marshalDocument`/`unmarshalDocument` round-tripping (text, per-
-character formatting, block kinds, and column-count markers all
-surviving a save/load cycle, plus loading a pre-ID save and a
-corrupt/truncated one), `BlockKind.String`/`parseBlockKind` round-
-tripping every kind, `moveLineUp`/`moveLineDown`/`duplicateLine`/
-`swapLines`, `wordBoundaryForward`/`wordBoundaryBackward`, the
-`` ``` `` code-block Markdown shortcut, `delete()`'s line-merge and
-end-of-document branches, and the sizing helpers (`fontFor`/
-`indentFor`/`lineHeightFor`) directly rather than only indirectly
-through a rendered screenshot. The remaining gap is almost entirely
-defensive/unreachable branches (an `encoding/json` marshal error that
-can't actually occur for this struct shape, `native_stub.go`'s no-op
-`main`) rather than untested product behavior.
+character formatting, block kinds, column-count markers, and Design
+mode's frame overrides all surviving a save/load cycle, plus loading a
+pre-ID save and a corrupt/truncated one), `BlockKind.String`/
+`parseBlockKind` round-tripping every kind, `moveLineUp`/
+`moveLineDown`/`duplicateLine`/`swapLines`, `wordBoundaryForward`/
+`wordBoundaryBackward`, the `` ``` `` code-block Markdown shortcut,
+`delete()`'s line-merge and end-of-document branches, the sizing
+helpers (`fontFor`/`indentFor`/`lineHeightFor`) directly rather than
+only indirectly through a rendered screenshot, and frames.go's frame
+resolution/resize math. The remaining gap is almost entirely defensive/
+unreachable branches (an `encoding/json` marshal error that can't
+actually occur for this struct shape, `native_stub.go`'s no-op `main`)
+rather than untested product behavior.
 
 CRDT collaboration has its own two-tier verification. Natively (no
 browser, `editor/sync_test.go`): two independent `document`+`docSync`
@@ -420,13 +511,28 @@ that landed.
      see `blocks.go`/`layout.go`'s own doc comments above for the data
      model and the region-transition rule that keeps mixed regions from
      overlapping.
-  2. Breaking an individual column into multiple stacked-but-linked
-     text boxes (still one continuous text flow, just split across
-     several repositionable frames) so a layout designer can move each
-     piece around independently, InDesign's linked-text-frame model.
-  3. Reshaping a column/text box's frame by dragging its vertices
-     (arbitrary polygon shapes text wraps into, not just a rectangle),
-     appliable to all columns at once or only a selected subset.
+  2. **Done.** Breaking a column into multiple stacked-but-linked text
+     frames a layout designer can independently move, resize, or
+     reshape by its corners (still one continuous text flow, split
+     across several repositionable rectangles) — the toolbar's Design
+     mode button makes every visible frame's border/corner handles
+     appear, and drag interactions move/resize/corner-resize a frame
+     exactly like a real drawing app's selection handles, with a
+     separate Explode tool to divide one frame into *N* equal stacked
+     boxes via a prompt. See `frames.go`'s own doc comment for the
+     `Frame`/`ColumnFrames`/`PageFrames` data model, and `main.gox`'s
+     `designHitTest`/`applyHandleDelta`/`explodeColumn` for the
+     interactions themselves. Holding Ctrl during any of these scopes
+     the change to just the current page (`PageFrames`, a one-off
+     override) instead of every page that uses this column
+     (`ColumnFrames`, the default: a template, the same way editing a
+     paragraph style changes every paragraph using it). Corner-dragging
+     here still only produces rectangles (the actual arbitrary-polygon
+     reshaping phase 3 below describes is a further step).
+  3. Reshaping a column/text box's frame into an arbitrary polygon
+     (not just the rectangle phase 2's corner-drag produces) that text
+     wraps into, appliable to all columns at once or only a selected
+     subset.
 - **Named paragraph/character styles** (Title, Subtitle, Heading 1-6,
   Normal, Link out of the box, plus user-defined ones) — a document-
   level style sheet a block/selection references instead of picking

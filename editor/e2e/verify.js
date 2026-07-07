@@ -63,7 +63,7 @@ async function clickCanvas(canvas, x, y) {
   await page.waitForTimeout(800);
 
   const canvas = page.locator('#editor-canvas');
-  const box = await canvas.boundingBox();
+  let box = await canvas.boundingBox();
 
   // --- Regression: click positions the cursor, typing inserts there ---
   await clearDoc(page, box);
@@ -407,6 +407,88 @@ async function clickCanvas(canvas, x, y) {
   state = await docState(page);
   assert(field(state, 'cursor') === '0', 'ArrowUp at the very top of column 0 stayed in place rather than jumping to column 1, got cursor=' + field(state, 'cursor'));
   assert(field(state, 'cursorCol') === '0', 'ArrowUp at the top clamped within column 0, got cursorCol=' + field(state, 'cursorCol'));
+
+  // --- Design mode: breaking a column into stacked-but-linked frames
+  // a layout designer can move/resize/reshape/split (multi-column
+  // phase 2). All positions below are computed from the *default*
+  // single-column frame (X=12, Y=24, W=628, H=816 -- leftMargin/
+  // topMargin/pageWidth-leftMargin-pageMarginRight/
+  // pageHeight-topMargin-pageMarginBottom), so a click at a specific
+  // offset always starts from a known frame, not wherever it happened
+  // to be left by an earlier test. ---
+  // dragFrameGesture fetches the canvas's bounding box *after*
+  // hovering to the start position, not before: hover() auto-scrolls
+  // the target into view if needed (the same page-scroll-drift trap
+  // documented earlier around clickCanvas), and a box captured before
+  // that scroll would put the drag's end position at stale coordinates.
+  async function dragFrameGesture(startX, startY, endX, endY) {
+    await canvas.hover({ position: { x: startX, y: startY } });
+    const b = await canvas.boundingBox();
+    await page.mouse.down();
+    await page.mouse.move(b.x + endX, b.y + endY, { steps: 5 });
+    await page.mouse.up();
+  }
+
+  // near tolerates the +/-1px rounding a real drag gesture picks up
+  // from the canvas's own fractional (sub-pixel) on-screen position --
+  // the drag math itself (applyHandleDelta) is exact and already
+  // covered exactly by frames_test.go's native tests; this is only
+  // about mouse-event pixel measurement, not correctness.
+  function near(actual, expected, tol = 2) {
+    return Math.abs(parseInt(actual, 10) - expected) <= tol;
+  }
+
+  box = await canvas.boundingBox(); // refresh: earlier tests may have scrolled the page
+  await clearDoc(page, box);
+  await page.focus('#editor-hidden-input');
+  await page.keyboard.type('Hello frame');
+  // The click(es) above can leave ed.scrollY at a small nonzero value
+  // (scrollToCursor snapping the new cursor minimally into view) --
+  // every Design-mode canvas-local coordinate below is computed
+  // assuming scrollY=0 (canvas-local Y == absolute document Y), so
+  // reset it explicitly first, the same wheel-scroll trick the
+  // scrolling regression test above uses.
+  await canvas.hover();
+  await page.mouse.wheel(0, -100000);
+  state = await docState(page);
+  assert(field(state, 'scrollY') === '0', 'scrollY reset to 0 before Design-mode coordinate math, got scrollY=' + field(state, 'scrollY'));
+  assert(field(state, 'designMode') === 'false', 'Design mode starts off, got designMode=' + field(state, 'designMode'));
+  assert(field(state, 'frameX') === '12' && field(state, 'frameY') === '24' && field(state, 'frameW') === '628' && field(state, 'frameH') === '816',
+    'the untouched column reports the default computed frame, got frameX=' + field(state, 'frameX') + ' frameY=' + field(state, 'frameY') + ' frameW=' + field(state, 'frameW') + ' frameH=' + field(state, 'frameH'));
+
+  await page.click('#toolbar-design');
+  state = await docState(page);
+  assert(field(state, 'designMode') === 'true', 'toolbar Design mode button turned it on, got designMode=' + field(state, 'designMode'));
+
+  // --- Design mode: dragging a frame's body moves it (position only) ---
+  await dragFrameGesture(60, 100, 120, 140); // +60,+40 from a point well inside the body
+  state = await docState(page);
+  assert(near(field(state, 'frameX'), 72) && near(field(state, 'frameY'), 64),
+    'dragging the frame body moved it by the drag delta, got frameX=' + field(state, 'frameX') + ' frameY=' + field(state, 'frameY'));
+  assert(near(field(state, 'frameW'), 628) && near(field(state, 'frameH'), 816), 'moving the body left its size unchanged, got frameW=' + field(state, 'frameW') + ' frameH=' + field(state, 'frameH'));
+
+  // --- Design mode: dragging a top-right corner resizes both
+  // dimensions from that corner, leaving the opposite (bottom-left)
+  // corner fixed. Frame is now at ~(72, 64, 628, 816) from the move
+  // above, so its top-right corner sits at ~(72+628, 64) = (700, 64). ---
+  await dragFrameGesture(700, 64, 650, 114); // -50 in X, +50 in Y
+  state = await docState(page);
+  assert(near(field(state, 'frameX'), 72), 'resizing from the top-right corner left X unchanged, got frameX=' + field(state, 'frameX'));
+  assert(near(field(state, 'frameY'), 114), 'the top-right corner\'s Y moved by the drag delta, got frameY=' + field(state, 'frameY'));
+  assert(near(field(state, 'frameW'), 578), 'the top-right corner\'s width shrank by the drag delta, got frameW=' + field(state, 'frameW'));
+  assert(near(field(state, 'frameH'), 766), 'shrinking from the top made height shrink too (bottom edge fixed), got frameH=' + field(state, 'frameH'));
+
+  // --- Design mode: the Explode tool re-partitions a frame's total
+  // extent into N equal stacked boxes, answered via a real prompt() ---
+  page.once('dialog', async d => { await d.accept('4'); });
+  await page.click('#toolbar-explode');
+  await clickCanvas(canvas, 100, 150); // inside the (moved/resized) frame's body
+  state = await docState(page);
+  assert(near(field(state, 'frameH'), 766 / 4), 'Explode into 4 split the frame\'s ~766px height into four equal ~191.5px boxes, got frameH=' + field(state, 'frameH'));
+
+  await page.click('#toolbar-design');
+  state = await docState(page);
+  assert(field(state, 'designMode') === 'false', 'toolbar Design mode button turned it back off, got designMode=' + field(state, 'designMode'));
 
   const realErrors = errors.filter(e => !e.includes('the server responded with a status of 404'));
   if (realErrors.length) {

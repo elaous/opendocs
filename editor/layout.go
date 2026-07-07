@@ -17,11 +17,23 @@ import (
 // indefinitely tall single-column flow. A page can mix regions of
 // different column counts (see the '\n' branch below for how a
 // transition between them is placed), since ColumnCount is a per-block
-// property, not a single page-wide setting. The only part of layout
-// genuinely wasm-only is this function's dependency on a real
-// Context2D to measure text -- charLayout/layout/hitTest and the
-// kind-aware sizing helpers (fontFor/indentFor/lineHeightFor) are pure
-// logic and live in layoutmodel.go instead, so
+// property, not a single page-wide setting.
+//
+// Each (page, column) position flows through effectiveFrames' chain
+// of Frames rather than a single computed rect: ordinarily that chain
+// is just one Frame, synthesized fresh from columnLeft/
+// columnContentWidth/pageTop/pageContentBottom (today's plain
+// column-geometry math, unchanged) -- but once Design mode has broken
+// a column into multiple stacked, independently repositioned frames
+// (frames.go), the chain is whatever was explicitly stored instead,
+// and text flows through frame 0 top-to-bottom, then frame 1, and so
+// on before moving to the next column/page, exactly the way a single
+// frame's own rows already worked.
+//
+// The only part of layout genuinely wasm-only is this function's
+// dependency on a real Context2D to measure text -- charLayout/layout/
+// hitTest and the kind-aware sizing helpers (fontFor/indentFor/
+// lineHeightFor) are pure logic and live in layoutmodel.go instead, so
 // model_test.go/layoutmodel_test.go can exercise them natively without
 // a browser.
 func layoutDocument(ctx *html.Context2D, d *document) *layout {
@@ -60,35 +72,53 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	pageOf := func(s int) int { return s / cols }
 	colOf := func(s int) int { return s % cols }
 
+	// frames is the current (page, column)'s frame chain (see
+	// effectiveFrames), and frameIdx which frame within it is currently
+	// being filled -- both change together with slot whenever flow
+	// crosses into a genuinely different column/page (advanceRow's
+	// slot++, or a region transition's forced page++), but frameIdx
+	// alone advances when a chain's own frame overflows into the next
+	// linked frame without leaving this (page, column) at all.
+	frames := d.effectiveFrames(pageOf(slot), colOf(slot), cols)
+	frameIdx := 0
+
 	ind := indentFor(kindOf(0))
 	rowHeight := lineHeightFor(kindOf(0))
-	x, y, line := columnLeft(cols, colOf(slot))+ind, pageTop(pageOf(slot))+topMargin, 0
+	x, y, line := frames[frameIdx].X+ind, frames[frameIdx].Y, 0
 
 	// advanceRow moves to the start of the next row, using the
-	// (possibly just-updated) ind/rowHeight -- flowing onto the next
-	// column (or, from the last column, the next page's first column)
-	// instead of the current column's next row whenever that row
-	// wouldn't fit within the current page's own content bottom. This
-	// is pagination/columns' entire reason for existing: without it,
-	// rows would keep stacking indefinitely down one endless column.
+	// (possibly just-updated) ind/rowHeight -- flowing onto the current
+	// column's next linked frame, or (from its last frame) the next
+	// column's first frame, or (from the last column) the next page's
+	// first column, instead of stacking within the current frame
+	// whenever a row wouldn't fit within that frame's own bottom. This
+	// is pagination/columns/linked-frames' entire reason for existing:
+	// without it, rows would keep stacking indefinitely down one
+	// endless column.
 	advanceRow := func() {
 		nextY := y + rowHeight
-		if nextY > pageContentBottom(pageOf(slot)) {
-			slot++
-			nextY = pageTop(pageOf(slot)) + topMargin
+		if nextY > frames[frameIdx].Y+frames[frameIdx].H {
+			if frameIdx+1 < len(frames) {
+				frameIdx++
+			} else {
+				slot++
+				frames = d.effectiveFrames(pageOf(slot), colOf(slot), cols)
+				frameIdx = 0
+			}
+			nextY = frames[frameIdx].Y
 		}
-		x, y, line = columnLeft(cols, colOf(slot))+ind, nextY, line+1
+		x, y, line = frames[frameIdx].X+ind, nextY, line+1
 	}
 
 	// rightEdge is the absolute X coordinate content must not cross --
-	// fixed per column regardless of a line's own indent, so an
-	// indented line (a list item, say) gets a narrower effective
-	// content width (less room between its own start and this same
-	// right edge) rather than the right edge itself shifting outward.
-	// Recomputed whenever the column changes (advanceRow can move to a
-	// different column), unlike pagination's single page-wide edge,
-	// since every column has its own distinct left/right bounds.
-	rightEdge := columnLeft(cols, colOf(slot)) + columnContentWidth(cols)
+	// fixed per frame regardless of a line's own indent, so an indented
+	// line (a list item, say) gets a narrower effective content width
+	// (less room between its own start and this same right edge)
+	// rather than the right edge itself shifting outward. Recomputed
+	// whenever the frame changes (advanceRow can move to a linked frame,
+	// a different column, or a new page), since every frame has its own
+	// distinct left/right bounds.
+	rightEdge := frames[frameIdx].X + frames[frameIdx].W
 
 	for i := 0; i < n; i++ {
 		ch := d.runeAt(i)
@@ -118,15 +148,27 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 				if col != 0 {
 					page++
 					slot = page * cols
-					x, y, line = columnLeft(cols, 0)+ind, pageTop(page)+topMargin, line+1
-					rightEdge = columnLeft(cols, 0) + columnContentWidth(cols)
+					frames = d.effectiveFrames(page, 0, cols)
+					frameIdx = 0
+					x, y, line = frames[0].X+ind, frames[0].Y, line+1
+					rightEdge = frames[0].X + frames[0].W
 					continue
 				}
 				slot = page * cols
+				frames = d.effectiveFrames(page, 0, cols)
+				frameIdx = 0
+				// y intentionally left as-is: still within column 0's own
+				// frame chain, continuing right where its content left
+				// off (see this branch's own reasoning above) -- only X/
+				// width may actually change (a default-geometry column's
+				// width depends on how many columns share the page; an
+				// explicit Design-mode override's shape doesn't depend on
+				// cols at all).
+				x, rightEdge = frames[0].X+ind, frames[0].X+frames[0].W
 			}
 
 			advanceRow()
-			rightEdge = columnLeft(cols, colOf(slot)) + columnContentWidth(cols)
+			rightEdge = frames[frameIdx].X + frames[frameIdx].W
 			continue
 		}
 		if ch == softLineBreak {
@@ -136,14 +178,14 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 			// same BlockMeta.
 			lay.Chars[i] = charLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 			advanceRow()
-			rightEdge = columnLeft(cols, colOf(slot)) + columnContentWidth(cols)
+			rightEdge = frames[frameIdx].X + frames[frameIdx].W
 			continue
 		}
 		ctx.SetFont(fontFor(kindOf(logicalLine), d.fmtAt(i)))
 		w := ctx.MeasureTextWidth(string(ch))
-		if x+w > rightEdge && x > columnLeft(cols, colOf(slot))+ind {
+		if x+w > rightEdge && x > frames[frameIdx].X+ind {
 			advanceRow()
-			rightEdge = columnLeft(cols, colOf(slot)) + columnContentWidth(cols)
+			rightEdge = frames[frameIdx].X + frames[frameIdx].W
 		}
 		lay.Chars[i] = charLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 		x += w
