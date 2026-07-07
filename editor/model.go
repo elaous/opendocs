@@ -39,11 +39,20 @@ import (
 const softLineBreak = ' '
 
 // charFormat is the formatting applied to a single character.
+// StyleName references a *character*-scoped named style (Link is the
+// only built-in one -- see styles.go's Style.CharacterStyle) the same
+// way BlockMeta.StyleName references a paragraph-scoped one; empty
+// means "no character style applied here", not "inherit the
+// surrounding style" -- unlike a block's own Style, a character style
+// is always an explicit, deliberate application to a specific run
+// (typically shorter than the whole paragraph), so there's no
+// Kind-based default to fall back to.
 type charFormat struct {
 	Bold        bool
 	Italic      bool
 	Underline   bool
 	Superscript bool
+	StyleName   string
 }
 
 // char pairs a rune with its own format in a single buffer.GapBuffer
@@ -118,6 +127,13 @@ type document struct {
 	// nothing beyond the two nil map headers.
 	ColumnFrames map[int][]Frame
 	PageFrames   map[frameKey][]Frame
+
+	// Styles holds only the named styles this document has explicitly
+	// added or modified -- see styles.go's own doc comment for the
+	// full built-in-table-vs-override design and why resolveStyle
+	// never needs this map to be populated to resolve every built-in
+	// name correctly.
+	Styles map[string]Style
 }
 
 // newDocument returns an empty document with the single BlockMeta a
@@ -592,6 +608,42 @@ func (d *document) toggleSelectionFormatAllCursors(kind formatKind) {
 	}
 }
 
+// toggleCharacterStyle sets charFormat.StyleName to name across every
+// character in [lo, hi), or clears it (back to "", meaning "no
+// character style") if the selection's first character already carries
+// name -- the same first-character-decides toggle rule
+// toggleSelectionFormat uses for Bold/Italic/Underline/Superscript,
+// just writing a Style by name (see styles.go) instead of flipping one
+// bool field. This is how a character-scoped style like Link gets
+// applied to or removed from a run of text.
+func (d *document) toggleCharacterStyle(lo, hi int, name string) {
+	if hi <= lo || lo < 0 || hi > d.Len() {
+		return
+	}
+	target := name
+	if d.fmtAt(lo).StyleName == name {
+		target = ""
+	}
+	for i := lo; i < hi; i++ {
+		f := d.fmtAt(i)
+		f.StyleName = target
+		d.setFmtAt(i, f)
+	}
+}
+
+// toggleCharacterStyleAllCursors applies toggleCharacterStyle across
+// every live cursor's own selection (a no-op for any cursor with none)
+// -- the toolbar Link button's effect.
+func (d *document) toggleCharacterStyleAllCursors(name string) {
+	for _, c := range d.cursors() {
+		lo, hi := c.Pos, c.Anchor
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		d.toggleCharacterStyle(lo, hi, name)
+	}
+}
+
 // caseKind selects which text-case transform transformCaseRange
 // applies.
 type caseKind int
@@ -682,6 +734,7 @@ type run struct {
 	Italic      bool   `json:"italic"`
 	Underline   bool   `json:"underline"`
 	Superscript bool   `json:"superscript"`
+	StyleName   string `json:"styleName,omitempty"`
 }
 
 // serializedDocument is marshalDocument/unmarshalDocument's wire
@@ -698,6 +751,13 @@ type serializedDocument struct {
 	Blocks       []BlockMeta             `json:"blocks"`
 	ColumnFrames []serializedColumnFrame `json:"columnFrames,omitempty"`
 	PageFrames   []serializedPageFrame   `json:"pageFrames,omitempty"`
+	// Styles holds only user-defined/-modified styles (see styles.go's
+	// Style/document.Styles doc comments) -- a document that never
+	// touched the built-in defaults has an empty map here, and
+	// resolveStyle falls back to the built-in table for any name not
+	// present. Unlike ColumnFrames/PageFrames, this needs no wrapper
+	// type: it's already keyed by a plain string, valid JSON as-is.
+	Styles map[string]Style `json:"styles,omitempty"`
 }
 
 // runs merges d's per-character format into the fewest runs that
@@ -709,13 +769,15 @@ func (d *document) runs() []run {
 		c := d.buf.At(i)
 		if m := len(out); m > 0 &&
 			out[m-1].Bold == c.Fmt.Bold && out[m-1].Italic == c.Fmt.Italic &&
-			out[m-1].Underline == c.Fmt.Underline && out[m-1].Superscript == c.Fmt.Superscript {
+			out[m-1].Underline == c.Fmt.Underline && out[m-1].Superscript == c.Fmt.Superscript &&
+			out[m-1].StyleName == c.Fmt.StyleName {
 			out[m-1].Text += string(c.Rune)
 			continue
 		}
 		out = append(out, run{
 			Text: string(c.Rune), Bold: c.Fmt.Bold, Italic: c.Fmt.Italic,
 			Underline: c.Fmt.Underline, Superscript: c.Fmt.Superscript,
+			StyleName: c.Fmt.StyleName,
 		})
 	}
 	return out
@@ -730,6 +792,7 @@ func marshalDocument(d *document) (string, error) {
 		Runs: d.runs(), Blocks: d.Blocks,
 		ColumnFrames: serializeColumnFrames(d.ColumnFrames),
 		PageFrames:   serializePageFrames(d.PageFrames),
+		Styles:       d.Styles,
 	})
 	if err != nil {
 		return "", err
@@ -754,10 +817,12 @@ func unmarshalDocument(data, replica string) (*document, error) {
 		for _, ch := range r.Text {
 			items = append(items, char{Rune: ch, Fmt: charFormat{
 				Bold: r.Bold, Italic: r.Italic, Underline: r.Underline, Superscript: r.Superscript,
+				StyleName: r.StyleName,
 			}})
 		}
 	}
 	d.buf.InsertAt(0, items...)
+	d.Styles = sd.Styles
 	if len(sd.Blocks) > 0 {
 		d.Blocks = sd.Blocks
 	}

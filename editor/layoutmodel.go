@@ -105,27 +105,26 @@ func pagesSpanning(scrollY, viewportH float64) (first, last int) {
 }
 
 // fontFor returns the CSS font string Context2D.SetFont expects for a
-// character with format f on a line of kind k -- headings are bigger
-// and always bold, code is monospace, quotes are always italic.
-func fontFor(k BlockKind, f charFormat) string {
+// character with format f under style -- style's own Bold/Italic/
+// FontSizeMultiplier (see styles.go) cascade the same way a paragraph's
+// or character's named style resolved them, ORed with f's own manual
+// Bold/Italic toggle ("more specific wins", the same rule effectiveStyle
+// itself uses). k contributes only the two quirks that are intrinsic to
+// the block's structural Kind rather than part of the named-style
+// system at all: BlockCode's always-monospace family, and BlockQuote's
+// always-italic text.
+func fontFor(k BlockKind, style Style, f charFormat) string {
 	weight := ""
-	if f.Bold || k == BlockHeading1 || k == BlockHeading2 || k == BlockHeading3 {
+	if f.Bold || style.Bold {
 		weight = "bold "
 	}
-	style := ""
-	if f.Italic || k == BlockQuote {
-		style = "italic "
+	fontStyle := ""
+	if f.Italic || style.Italic || k == BlockQuote {
+		fontStyle = "italic "
 	}
-	size := fontSize
+	size := fontSize * style.FontSizeMultiplier
 	family := "sans-serif"
-	switch k {
-	case BlockHeading1:
-		size = fontSize * 1.6
-	case BlockHeading2:
-		size = fontSize * 1.35
-	case BlockHeading3:
-		size = fontSize * 1.15
-	case BlockCode:
+	if k == BlockCode {
 		family = "monospace"
 	}
 	if f.Superscript {
@@ -136,13 +135,15 @@ func fontFor(k BlockKind, f charFormat) string {
 		// rendering in agreement.
 		size *= 0.65
 	}
-	return fmt.Sprintf("%s%s%gpx %s", style, weight, size, family)
+	return fmt.Sprintf("%s%s%gpx %s", fontStyle, weight, size, family)
 }
 
-// indentFor is the extra left margin a block kind reserves for its
-// gutter decoration (a bullet/number, a quote bar) -- see
-// (*editor).drawBlockDecorations in main.gox.
-func indentFor(k BlockKind) float64 {
+// gutterIndentFor is the extra left margin a block kind reserves for its
+// own intrinsic gutter decoration (a bullet/number, a quote bar) -- see
+// (*editor).drawBlockDecorations in main.gox. Kind-intrinsic and
+// unrelated to the named-style system; indentFor adds a style's own
+// IndentExtra on top of this.
+func gutterIndentFor(k BlockKind) float64 {
 	switch k {
 	case BlockBulletItem, BlockNumberedItem:
 		return 20
@@ -155,19 +156,23 @@ func indentFor(k BlockKind) float64 {
 	}
 }
 
-// lineHeightFor is the vertical space a line of kind k needs -- bigger
-// for headings, whose font is bigger too.
-func lineHeightFor(k BlockKind) float64 {
-	switch k {
-	case BlockHeading1:
-		return lineHeight * 1.6
-	case BlockHeading2:
-		return lineHeight * 1.35
-	case BlockHeading3:
-		return lineHeight * 1.15
-	default:
-		return lineHeight
-	}
+// indentFor is the total extra left margin a line needs: k's own
+// intrinsic gutter reservation (gutterIndentFor), plus style's own
+// IndentExtra (paragraph indentation, from the "paragraph formatting"
+// roadmap item) on top -- the two are independent and additive, one
+// Kind-driven and structural, the other Style-driven and visual.
+func indentFor(k BlockKind, style Style) float64 {
+	return gutterIndentFor(k) + style.IndentExtra
+}
+
+// lineHeightFor is the vertical space a line needs, driven entirely by
+// style's own LineHeightMultiplier (see styles.go) rather than by
+// BlockKind directly -- Heading 1/2/3's built-in multipliers
+// (1.6/1.35/1.15) exactly match what used to be a BlockKind switch here,
+// so a document that's never touched styles lays out identically to
+// before this function resolved through the style system.
+func lineHeightFor(style Style) float64 {
+	return lineHeight * style.LineHeightMultiplier
 }
 
 // charLayout is where character i is drawn: X is its left edge, Y its

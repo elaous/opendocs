@@ -82,8 +82,8 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	frames := d.effectiveFrames(pageOf(slot), colOf(slot), cols)
 	frameIdx := 0
 
-	ind := indentFor(kindOf(0))
-	rowHeight := lineHeightFor(kindOf(0))
+	ind := indentFor(kindOf(0), d.styleForBlock(0))
+	rowHeight := lineHeightFor(d.styleForBlock(0))
 	x, y, line := frames[frameIdx].X+ind, frames[frameIdx].Y, 0
 
 	// advanceRow moves to the start of the next row, using the
@@ -125,8 +125,8 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 		if ch == '\n' {
 			lay.Chars[i] = charLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 			logicalLine++
-			ind = indentFor(kindOf(logicalLine))
-			rowHeight = lineHeightFor(kindOf(logicalLine))
+			ind = indentFor(kindOf(logicalLine), d.styleForBlock(logicalLine))
+			rowHeight = lineHeightFor(d.styleForBlock(logicalLine))
 
 			if newCols := colsAt(logicalLine); newCols != cols {
 				// The upcoming block's own column count differs from the
@@ -181,7 +181,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 			rightEdge = frames[frameIdx].X + frames[frameIdx].W
 			continue
 		}
-		ctx.SetFont(fontFor(kindOf(logicalLine), d.fmtAt(i)))
+		ctx.SetFont(fontFor(kindOf(logicalLine), d.effectiveStyle(logicalLine, i), d.fmtAt(i)))
 		w := ctx.MeasureTextWidth(string(ch))
 		if x+w > rightEdge && x > frames[frameIdx].X+ind {
 			advanceRow()

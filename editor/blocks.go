@@ -106,10 +106,24 @@ func (k BlockKind) isListKind() bool {
 // through the character buffer -- which would fight the same
 // per-character CRDT merge and O(1) cursor-edit math the rest of this
 // file depends on. See SetColumnCount for how a marker gets written.
+// StyleName is empty by default, meaning "use defaultStyleNameForKind
+// of this block's own Kind" (see styles.go) -- a block's Style is a
+// separate axis from its Kind, not a replacement for it: Kind still
+// governs structural/behavioral things (list continuation, Markdown
+// shortcuts, Enter's exit-the-list-on-empty-item rule), while Style
+// governs visual formatting (font size/weight, paragraph indent, line
+// height, space before/after). This split is what lets "Heading 4"
+// through "Heading 6" exist as styles a user picks explicitly, even
+// though only "# "/"## "/"### " have Markdown shortcuts and only
+// three heading Kinds exist at all -- a block's Kind can stay
+// BlockParagraph while its Style is "Heading 5", the same way real
+// word processors let you apply any paragraph style regardless of
+// how the paragraph happens to be structured.
 type BlockMeta struct {
 	ID          string
 	Kind        BlockKind
 	ColumnCount int
+	StyleName   string
 }
 
 // markdownShortcut maps a line's exact text so far (not including the
@@ -320,6 +334,30 @@ func (d *document) SetColumnCount(n int) {
 	d.Blocks[first].ColumnCount = n
 }
 
+// SetBlockStyle sets StyleName to name on every block spanned by the
+// current selection (or just the primary cursor's own block, with no
+// selection) -- the toolbar's paragraph-style picker's effect. Unlike
+// SetColumnCount's open-ended "from here on" default, a paragraph style
+// is a direct per-block property: applying "Heading 2" to a selection
+// spanning three blocks makes exactly those three blocks Heading 2,
+// with no effect on anything before or after the selection. Collapses
+// any active multi-cursor state first, same reasoning as
+// toggleListKind/SetColumnCount: which blocks a selection spans is a
+// single, primary-cursor-specific notion.
+func (d *document) SetBlockStyle(name string) {
+	d.collapseCursors()
+	lines := d.logicalLines()
+	lo, hi := d.selection()
+	first := lineContaining(lines, lo)
+	last := first
+	if d.hasSelection() {
+		last = lineContaining(lines, hi)
+	}
+	for li := first; li <= last; li++ {
+		d.Blocks[li].StyleName = name
+	}
+}
+
 // rowHeightAt returns the line-height of the logical line containing
 // character position idx -- for drawing a selection rect or caret at
 // the correct height on a heading line, not just fontSize's plain
@@ -330,7 +368,7 @@ func (d *document) SetColumnCount(n int) {
 func (d *document) rowHeightAt(idx int) float64 {
 	li := d.lineOf(idx)
 	if li < len(d.Blocks) {
-		return lineHeightFor(d.Blocks[li].Kind)
+		return lineHeightFor(d.styleForBlock(li))
 	}
 	return lineHeight
 }

@@ -625,10 +625,10 @@ func TestRowHeightAtUsesTheContainingLinesBlockKind(t *testing.T) {
 	d := newTestDoc("# Heading\nplain")
 	d.Blocks[0].Kind = BlockHeading1
 
-	if got, want := d.rowHeightAt(2), lineHeightFor(BlockHeading1); got != want {
+	if got, want := d.rowHeightAt(2), lineHeightFor(builtinStyles["Heading 1"]); got != want {
 		t.Fatalf("rowHeightAt(2) = %v, want %v (heading row)", got, want)
 	}
-	if got, want := d.rowHeightAt(d.Len()-1), lineHeightFor(BlockParagraph); got != want {
+	if got, want := d.rowHeightAt(d.Len()-1), lineHeightFor(normalStyle()); got != want {
 		t.Fatalf("rowHeightAt(end) = %v, want %v (plain paragraph row)", got, want)
 	}
 }

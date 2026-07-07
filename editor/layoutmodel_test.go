@@ -14,57 +14,74 @@ func px(size float64) string {
 }
 
 func TestFontForHeadingsAreBiggerAndAlwaysBold(t *testing.T) {
-	plain := fontFor(BlockParagraph, charFormat{})
+	plain := fontFor(BlockParagraph, normalStyle(), charFormat{})
 	if strings.Contains(plain, "bold") {
-		t.Fatalf("fontFor(paragraph, {}) = %q, should not be bold", plain)
+		t.Fatalf("fontFor(paragraph, Normal, {}) = %q, should not be bold", plain)
 	}
 
-	h1 := fontFor(BlockHeading1, charFormat{})
+	h1 := fontFor(BlockHeading1, builtinStyles["Heading 1"], charFormat{})
 	if !strings.Contains(h1, "bold") {
-		t.Fatalf("fontFor(heading1, {}) = %q, headings are always bold even with no explicit Bold format", h1)
+		t.Fatalf("fontFor(heading1, Heading 1, {}) = %q, headings are always bold even with no explicit Bold format", h1)
 	}
 	if !strings.Contains(h1, px(fontSize*1.6)) {
-		t.Fatalf("fontFor(heading1, {}) = %q, want it sized at fontSize*1.6 (%v)", h1, fontSize*1.6)
+		t.Fatalf("fontFor(heading1, Heading 1, {}) = %q, want it sized at fontSize*1.6 (%v)", h1, fontSize*1.6)
 	}
 
-	h2 := fontFor(BlockHeading2, charFormat{})
+	h2 := fontFor(BlockHeading2, builtinStyles["Heading 2"], charFormat{})
 	if !strings.Contains(h2, px(fontSize*1.35)) {
-		t.Fatalf("fontFor(heading2, {}) = %q, want it sized at fontSize*1.35 (%v)", h2, fontSize*1.35)
+		t.Fatalf("fontFor(heading2, Heading 2, {}) = %q, want it sized at fontSize*1.35 (%v)", h2, fontSize*1.35)
 	}
 
-	h3 := fontFor(BlockHeading3, charFormat{})
+	h3 := fontFor(BlockHeading3, builtinStyles["Heading 3"], charFormat{})
 	if !strings.Contains(h3, px(fontSize*1.15)) {
-		t.Fatalf("fontFor(heading3, {}) = %q, want it sized at fontSize*1.15 (%v)", h3, fontSize*1.15)
+		t.Fatalf("fontFor(heading3, Heading 3, {}) = %q, want it sized at fontSize*1.15 (%v)", h3, fontSize*1.15)
 	}
 }
 
 func TestFontForQuoteIsAlwaysItalicCodeIsMonospace(t *testing.T) {
-	quote := fontFor(BlockQuote, charFormat{})
+	// BlockQuote's italic and BlockCode's monospace are Kind-intrinsic
+	// quirks that apply regardless of the style in effect -- Normal here
+	// to prove neither depends on the style carrying Italic itself.
+	quote := fontFor(BlockQuote, normalStyle(), charFormat{})
 	if !strings.Contains(quote, "italic") {
-		t.Fatalf("fontFor(quote, {}) = %q, quotes are always italic even with no explicit Italic format", quote)
+		t.Fatalf("fontFor(quote, Normal, {}) = %q, quotes are always italic even with no explicit Italic format", quote)
 	}
-	code := fontFor(BlockCode, charFormat{})
+	code := fontFor(BlockCode, normalStyle(), charFormat{})
 	if !strings.Contains(code, "monospace") {
-		t.Fatalf("fontFor(code, {}) = %q, want the monospace family", code)
+		t.Fatalf("fontFor(code, Normal, {}) = %q, want the monospace family", code)
 	}
 }
 
 func TestFontForCharFormatOverridesAndSuperscriptShrinks(t *testing.T) {
-	bold := fontFor(BlockParagraph, charFormat{Bold: true})
+	bold := fontFor(BlockParagraph, normalStyle(), charFormat{Bold: true})
 	if !strings.Contains(bold, "bold") {
-		t.Fatalf("fontFor(paragraph, {Bold: true}) = %q, want bold", bold)
+		t.Fatalf("fontFor(paragraph, Normal, {Bold: true}) = %q, want bold", bold)
 	}
-	italic := fontFor(BlockParagraph, charFormat{Italic: true})
+	italic := fontFor(BlockParagraph, normalStyle(), charFormat{Italic: true})
 	if !strings.Contains(italic, "italic") {
-		t.Fatalf("fontFor(paragraph, {Italic: true}) = %q, want italic", italic)
+		t.Fatalf("fontFor(paragraph, Normal, {Italic: true}) = %q, want italic", italic)
 	}
-	sup := fontFor(BlockParagraph, charFormat{Superscript: true})
+	sup := fontFor(BlockParagraph, normalStyle(), charFormat{Superscript: true})
 	if !strings.Contains(sup, px(fontSize*0.65)) {
-		t.Fatalf("fontFor(paragraph, {Superscript: true}) = %q, want shrunk to fontSize*0.65 (%v) so layout reserves the narrower width a smaller glyph needs", sup, fontSize*0.65)
+		t.Fatalf("fontFor(paragraph, Normal, {Superscript: true}) = %q, want shrunk to fontSize*0.65 (%v) so layout reserves the narrower width a smaller glyph needs", sup, fontSize*0.65)
 	}
 }
 
-func TestIndentForReservesGutterSpaceForListsQuoteCode(t *testing.T) {
+func TestFontForStyleBoldItalicSizeCascade(t *testing.T) {
+	// A style carrying its own Bold/Italic/FontSizeMultiplier (as a
+	// custom style might, independent of any built-in) should cascade
+	// into the font string exactly as a heading's built-in values do.
+	custom := Style{FontSizeMultiplier: 2, Bold: true, Italic: true}
+	got := fontFor(BlockParagraph, custom, charFormat{})
+	if !strings.Contains(got, "bold") || !strings.Contains(got, "italic") {
+		t.Fatalf("fontFor(paragraph, custom{Bold,Italic}, {}) = %q, want both bold and italic", got)
+	}
+	if !strings.Contains(got, px(fontSize*2)) {
+		t.Fatalf("fontFor(paragraph, custom{FontSizeMultiplier:2}, {}) = %q, want sized at fontSize*2 (%v)", got, fontSize*2)
+	}
+}
+
+func TestGutterIndentForReservesGutterSpaceForListsQuoteCode(t *testing.T) {
 	cases := map[BlockKind]float64{
 		BlockParagraph:    0,
 		BlockHeading1:     0,
@@ -74,23 +91,30 @@ func TestIndentForReservesGutterSpaceForListsQuoteCode(t *testing.T) {
 		BlockCode:         8,
 	}
 	for kind, want := range cases {
-		if got := indentFor(kind); got != want {
-			t.Fatalf("indentFor(%v) = %v, want %v", kind, got, want)
+		if got := gutterIndentFor(kind); got != want {
+			t.Fatalf("gutterIndentFor(%v) = %v, want %v", kind, got, want)
 		}
 	}
 }
 
-func TestLineHeightForHeadingsAreTallerThanPlainText(t *testing.T) {
-	cases := map[BlockKind]float64{
-		BlockParagraph:  lineHeight,
-		BlockBulletItem: lineHeight,
-		BlockHeading1:   lineHeight * 1.6,
-		BlockHeading2:   lineHeight * 1.35,
-		BlockHeading3:   lineHeight * 1.15,
+func TestIndentForAddsStyleIndentExtraOnTopOfGutter(t *testing.T) {
+	if got, want := indentFor(BlockParagraph, normalStyle()), 0.0; got != want {
+		t.Fatalf("indentFor(paragraph, Normal) = %v, want %v", got, want)
 	}
-	for kind, want := range cases {
-		if got := lineHeightFor(kind); got != want {
-			t.Fatalf("lineHeightFor(%v) = %v, want %v", kind, got, want)
+	styled := Style{IndentExtra: 30}
+	if got, want := indentFor(BlockParagraph, styled), 30.0; got != want {
+		t.Fatalf("indentFor(paragraph, {IndentExtra: 30}) = %v, want %v (no gutter reservation to add to)", got, want)
+	}
+	if got, want := indentFor(BlockQuote, styled), 16.0+30.0; got != want {
+		t.Fatalf("indentFor(quote, {IndentExtra: 30}) = %v, want %v (quote's own 16 gutter + style's 30)", got, want)
+	}
+}
+
+func TestLineHeightForScalesByStyleMultiplier(t *testing.T) {
+	for _, name := range []string{"Normal", "Heading 1", "Heading 2", "Heading 3"} {
+		style := builtinStyles[name]
+		if got, want := lineHeightFor(style), lineHeight*style.LineHeightMultiplier; got != want {
+			t.Fatalf("lineHeightFor(%s) = %v, want %v", name, got, want)
 		}
 	}
 }

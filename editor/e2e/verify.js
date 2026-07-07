@@ -30,6 +30,17 @@ function field(state, name) {
     const m = state.match(/^text=([\s\S]*) cursor=/);
     return m ? m[1] : undefined;
   }
+  // Style names (e.g. "Heading 2") can contain spaces, so -- like text
+  // above -- these two are anchored to the next known field's name
+  // instead of a plain space delimiter.
+  if (name === 'selStyleName') {
+    const m = state.match(/ selStyleName=([\s\S]*?) blockStyleName=/);
+    return m ? m[1] : undefined;
+  }
+  if (name === 'blockStyleName') {
+    const m = state.match(/ blockStyleName=([\s\S]*?) scrollY=/);
+    return m ? m[1] : undefined;
+  }
   const m = state.match(new RegExp(name + '=([^ ]*)'));
   return m ? m[1] : undefined;
 }
@@ -278,6 +289,33 @@ async function clickCanvas(canvas, x, y) {
   await page.click('#toolbar-numbered');
   state = await docState(page);
   assert(field(state, 'blocks') === 'numbered', 'toolbar Numbered List button converted the block, got blocks=' + field(state, 'blocks'));
+
+  // --- Named styles: toolbar style picker sets the block's StyleName
+  // without touching its structural Kind; Link toggles a character
+  // style on and off the selection ---
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('a paragraph');
+  await page.selectOption('#toolbar-style', 'Heading 2');
+  state = await docState(page);
+  assert(field(state, 'blockStyleName') === 'Heading 2', "style picker set the block's StyleName, got blockStyleName=" + field(state, 'blockStyleName'));
+  assert(field(state, 'blocks') === 'paragraph', "applying a named style must not change the block's structural Kind, got blocks=" + field(state, 'blocks'));
+
+  await page.selectOption('#toolbar-style', 'Normal');
+  state = await docState(page);
+  assert(field(state, 'blockStyleName') === 'Normal', 'style picker switched the block back to Normal, got blockStyleName=' + field(state, 'blockStyleName'));
+
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('hello world');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Control+Shift+ArrowRight'); // selects "hello"
+  await page.click('#toolbar-link');
+  state = await docState(page);
+  assert(field(state, 'selStyleName') === 'Link', 'toolbar Link button applied the Link character style, got selStyleName=' + field(state, 'selStyleName'));
+  await page.click('#toolbar-link'); // toggling the same button again clears it
+  state = await docState(page);
+  assert(field(state, 'selStyleName') === '', 'toolbar Link button toggled the Link character style back off, got selStyleName=' + field(state, 'selStyleName'));
 
   // --- Shift+Enter: a soft line break wraps visually without starting
   // a new block, unlike a plain Enter ---
