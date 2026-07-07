@@ -358,6 +358,24 @@ correctly on the same page — with the 1-column region forced onto a
 fresh page when the 3-column region it follows had already overflowed
 past column 0.
 
+Native statement coverage across `editor/*.go` (excluding the
+js/wasm-only `layout.go`/`main.gox`, which native `go test` doesn't
+compile at all) is 94.8% (`go test -cover`), up from 67.4% before an
+explicit audit closed the gaps that mattered: full `runs`/
+`marshalDocument`/`unmarshalDocument` round-tripping (text, per-
+character formatting, block kinds, and column-count markers all
+surviving a save/load cycle, plus loading a pre-ID save and a
+corrupt/truncated one), `BlockKind.String`/`parseBlockKind` round-
+tripping every kind, `moveLineUp`/`moveLineDown`/`duplicateLine`/
+`swapLines`, `wordBoundaryForward`/`wordBoundaryBackward`, the
+`` ``` `` code-block Markdown shortcut, `delete()`'s line-merge and
+end-of-document branches, and the sizing helpers (`fontFor`/
+`indentFor`/`lineHeightFor`) directly rather than only indirectly
+through a rendered screenshot. The remaining gap is almost entirely
+defensive/unreachable branches (an `encoding/json` marshal error that
+can't actually occur for this struct shape, `native_stub.go`'s no-op
+`main`) rather than untested product behavior.
+
 CRDT collaboration has its own two-tier verification. Natively (no
 browser, `editor/sync_test.go`): two independent `document`+`docSync`
 pairs exchanging Ops converge to identical text whether their edits

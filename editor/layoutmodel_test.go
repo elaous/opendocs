@@ -1,6 +1,99 @@
 package main
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+// px formats a font size exactly the way fontFor's own fmt.Sprintf
+// does ("%g"), so a test can check a specific size actually appears in
+// the CSS font string rather than reimplementing float formatting.
+func px(size float64) string {
+	return fmt.Sprintf("%g", size)
+}
+
+func TestFontForHeadingsAreBiggerAndAlwaysBold(t *testing.T) {
+	plain := fontFor(BlockParagraph, charFormat{})
+	if strings.Contains(plain, "bold") {
+		t.Fatalf("fontFor(paragraph, {}) = %q, should not be bold", plain)
+	}
+
+	h1 := fontFor(BlockHeading1, charFormat{})
+	if !strings.Contains(h1, "bold") {
+		t.Fatalf("fontFor(heading1, {}) = %q, headings are always bold even with no explicit Bold format", h1)
+	}
+	if !strings.Contains(h1, px(fontSize*1.6)) {
+		t.Fatalf("fontFor(heading1, {}) = %q, want it sized at fontSize*1.6 (%v)", h1, fontSize*1.6)
+	}
+
+	h2 := fontFor(BlockHeading2, charFormat{})
+	if !strings.Contains(h2, px(fontSize*1.35)) {
+		t.Fatalf("fontFor(heading2, {}) = %q, want it sized at fontSize*1.35 (%v)", h2, fontSize*1.35)
+	}
+
+	h3 := fontFor(BlockHeading3, charFormat{})
+	if !strings.Contains(h3, px(fontSize*1.15)) {
+		t.Fatalf("fontFor(heading3, {}) = %q, want it sized at fontSize*1.15 (%v)", h3, fontSize*1.15)
+	}
+}
+
+func TestFontForQuoteIsAlwaysItalicCodeIsMonospace(t *testing.T) {
+	quote := fontFor(BlockQuote, charFormat{})
+	if !strings.Contains(quote, "italic") {
+		t.Fatalf("fontFor(quote, {}) = %q, quotes are always italic even with no explicit Italic format", quote)
+	}
+	code := fontFor(BlockCode, charFormat{})
+	if !strings.Contains(code, "monospace") {
+		t.Fatalf("fontFor(code, {}) = %q, want the monospace family", code)
+	}
+}
+
+func TestFontForCharFormatOverridesAndSuperscriptShrinks(t *testing.T) {
+	bold := fontFor(BlockParagraph, charFormat{Bold: true})
+	if !strings.Contains(bold, "bold") {
+		t.Fatalf("fontFor(paragraph, {Bold: true}) = %q, want bold", bold)
+	}
+	italic := fontFor(BlockParagraph, charFormat{Italic: true})
+	if !strings.Contains(italic, "italic") {
+		t.Fatalf("fontFor(paragraph, {Italic: true}) = %q, want italic", italic)
+	}
+	sup := fontFor(BlockParagraph, charFormat{Superscript: true})
+	if !strings.Contains(sup, px(fontSize*0.65)) {
+		t.Fatalf("fontFor(paragraph, {Superscript: true}) = %q, want shrunk to fontSize*0.65 (%v) so layout reserves the narrower width a smaller glyph needs", sup, fontSize*0.65)
+	}
+}
+
+func TestIndentForReservesGutterSpaceForListsQuoteCode(t *testing.T) {
+	cases := map[BlockKind]float64{
+		BlockParagraph:    0,
+		BlockHeading1:     0,
+		BlockBulletItem:   20,
+		BlockNumberedItem: 20,
+		BlockQuote:        16,
+		BlockCode:         8,
+	}
+	for kind, want := range cases {
+		if got := indentFor(kind); got != want {
+			t.Fatalf("indentFor(%v) = %v, want %v", kind, got, want)
+		}
+	}
+}
+
+func TestLineHeightForHeadingsAreTallerThanPlainText(t *testing.T) {
+	cases := map[BlockKind]float64{
+		BlockParagraph:  lineHeight,
+		BlockBulletItem: lineHeight,
+		BlockHeading1:   lineHeight * 1.6,
+		BlockHeading2:   lineHeight * 1.35,
+		BlockHeading3:   lineHeight * 1.15,
+	}
+	for kind, want := range cases {
+		if got := lineHeightFor(kind); got != want {
+			t.Fatalf("lineHeightFor(%v) = %v, want %v", kind, got, want)
+		}
+	}
+}
 
 func TestPageTopIncreasesByPageHeightPlusGap(t *testing.T) {
 	if got, want := pageTop(0), 0.0; got != want {
