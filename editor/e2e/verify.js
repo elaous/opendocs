@@ -40,6 +40,18 @@ async function clearDoc(page, box) {
   await page.keyboard.press('Backspace');
 }
 
+// clickCanvas clicks canvas-local position (x, y) via Playwright's
+// element-relative click, which scrolls the target into view first --
+// unlike clearDoc/most of this file's box.x+.../box.y+... clicks
+// (safe there, since box is captured right before use and the
+// document is always short at that point), typing dozens of lines
+// grows #doc-state enough that the browser scrolls the page to keep
+// the focused hidden input in view, silently invalidating any
+// boundingBox() captured before that scroll happened.
+async function clickCanvas(canvas, x, y) {
+  await canvas.click({ position: { x, y } });
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
@@ -300,6 +312,101 @@ async function clearDoc(page, box) {
   }
   assert(field(state, 'pages') === '2', 'typing enough content overflowed onto a second page, got pages=' + field(state, 'pages'));
   assert(field(state, 'text').endsWith('x'), 'text survived the page overflow intact');
+
+  // --- Columns: ColumnCount is a per-block marker (see blocks.go),
+  // not a document-wide setting. With no selection, the toolbar
+  // Columns:N buttons write an open-ended marker on the cursor's own
+  // block -- becoming the new default for every following block --
+  // and "columns=" in #doc-state reports the effective count *at the
+  // cursor*, not a single global value. ---
+  await clearDoc(page, box);
+  await page.click('#toolbar-columns-2');
+  state = await docState(page);
+  assert(field(state, 'columns') === '2', 'toolbar Columns:2 button set columns=2 at the cursor, got columns=' + field(state, 'columns'));
+
+  await page.mouse.click(box.x + 10, box.y + 10);
+  // The single-column pagination test above overflowed to page 2 within
+  // 45 short lines; with 2 columns the same content should still fit on
+  // page 1, since a page now holds two columns' worth of rows -- the
+  // open-ended marker set above with no selection applies to every one
+  // of these newly-typed blocks too, not just the block it was set on.
+  for (let i = 0; i < 45; i++) {
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('x');
+  }
+  state = await docState(page);
+  assert(field(state, 'pages') === '1', '45 short lines that overflowed a single column now fit on page 1 split across 2 columns, got pages=' + field(state, 'pages'));
+
+  // --- Columns: a click resolves to the column it visually falls
+  // within, not just the nearest Y across the whole page (two columns
+  // share the same Y range, so this only works if hitTest breaks that
+  // tie by X distance -- see layoutmodel.go's hitTest doc comment). ---
+  await clickCanvas(canvas, 10, 20); // near the top of column 0
+  state = await docState(page);
+  assert(field(state, 'cursorCol') === '0', 'clicking near the top-left of the page landed in column 0, got cursorCol=' + field(state, 'cursorCol'));
+
+  await clickCanvas(canvas, 400, 20); // past the column-0/1 boundary, near the top of column 1
+  state = await docState(page);
+  assert(field(state, 'cursorCol') === '1', 'clicking past the column boundary landed in column 1, got cursorCol=' + field(state, 'cursorCol'));
+
+  // --- Columns: applying a column-count change to a selection bounds
+  // it to just the selected blocks -- a marker restoring the prior
+  // value is written to the block right after the selection, so
+  // "half a page in two columns, the rest in one" is possible instead
+  // of the change leaking into the rest of the document. Rows sit at
+  // Y = topMargin + rowIndex*lineHeight = 24, 46, 68 for three plain
+  // paragraph rows, so clicking those exact Y's (rather than
+  // navigating there with arrow keys, which depends on focus surviving
+  // the toolbar button click in between) lands on each one directly. ---
+  await clearDoc(page, box);
+  await page.keyboard.type('one');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('two');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('three');
+  state = await docState(page);
+  assert(field(state, 'blocks') === 'paragraph,paragraph,paragraph', 'set up three one-line paragraphs, got blocks=' + field(state, 'blocks'));
+
+  await clickCanvas(canvas, 10, 46); // "two"'s row
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.click('#toolbar-columns-3');
+  state = await docState(page);
+  assert(field(state, 'columns') === '3', 'toolbar Columns:3 applied to the selected middle block ("two"), got columns=' + field(state, 'columns'));
+
+  // OnMouseDown re-focuses the hidden input itself, so no explicit
+  // refocus click is needed after the toolbar button click above.
+  await clickCanvas(canvas, 10, 68); // "three"'s row, right after the bounded selection
+  state = await docState(page);
+  assert(field(state, 'columns') === '1', 'the block after the selection reverted to the prior value (1) instead of the change leaking past it, got columns=' + field(state, 'columns'));
+
+  await clickCanvas(canvas, 10, 24); // "one"'s row, before the selection
+  state = await docState(page);
+  assert(field(state, 'columns') === '1', 'the block before the selection was never touched, got columns=' + field(state, 'columns'));
+
+  // --- Columns: ArrowUp at the very top of the document clamps in
+  // place rather than jumping into a different column just because
+  // Line keeps increasing across the whole document regardless of
+  // column (see moveVertical's doc comment in main.gox). A handful of
+  // lines is enough for this -- unlike the earlier tests, this one
+  // only needs a cursor sitting at document position 0, not an actual
+  // column-1 overflow -- and keeps the whole document within the
+  // viewport, so there's no auto-scroll to account for. ---
+  await clearDoc(page, box);
+  await page.click('#toolbar-columns-2');
+  await page.mouse.click(box.x + 10, box.y + 10);
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('x');
+  }
+  await clickCanvas(canvas, 10, 20); // top of column 0, the very first character
+  state = await docState(page);
+  assert(field(state, 'cursor') === '0', 'clicking the very first character moved the cursor to the start, got cursor=' + field(state, 'cursor'));
+  assert(field(state, 'cursorCol') === '0', 'the very start of the document is in column 0, got cursorCol=' + field(state, 'cursorCol'));
+  await page.keyboard.press('ArrowUp');
+  state = await docState(page);
+  assert(field(state, 'cursor') === '0', 'ArrowUp at the very top of column 0 stayed in place rather than jumping to column 1, got cursor=' + field(state, 'cursor'));
+  assert(field(state, 'cursorCol') === '0', 'ArrowUp at the top clamped within column 0, got cursorCol=' + field(state, 'cursorCol'));
 
   const realErrors = errors.filter(e => !e.includes('the server responded with a status of 404'));
   if (realErrors.length) {

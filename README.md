@@ -104,6 +104,33 @@ external consumers.
   first (the Markdown shortcut only when it actually fires, so plain
   multi-cursor typing that never matches a trigger is unaffected)
   rather than risk corrupting another cursor's position mid-conversion.
+  `BlockMeta` also carries `ColumnCount`, the multi-column layout item's
+  data model: column count is a page property that can change partway
+  through a document ("half a page in two columns, the rest in one"),
+  not a single document-wide setting, so it's encoded sparsely on
+  whichever block actually changes it -- `0` means "inherit whatever
+  was in effect at the previous block". `effectiveColumnCount` resolves
+  that by scanning backward from an arbitrary block (used by
+  `SetColumnCount` to find "what was in effect before this edit");
+  `columnCountsByLine` computes the same thing for every line in one
+  forward pass instead (used by `layoutDocument`/`main.gox`'s
+  rendering, which need it for every line at once). `SetColumnCount` --
+  the toolbar Columns:1-4 buttons' effect -- writes an open-ended
+  marker on the cursor's own block when there's no selection (a mode
+  switch: stays in effect for every following block until something
+  else changes it), or a bounded one when there is: a closing marker
+  restoring whatever value was in effect just past the selection gets
+  written to the block right after it (unless that block already has a
+  marker of its own), so the change can't leak past the selection.
+  `resetBlockIfEmptyDoc` clears a stray `ColumnCount` the same way it
+  already resets `Kind` when the whole document is deleted, for the
+  same reason: an empty document should be a clean slate, not carry
+  forward a layout mode from content that no longer exists. This is
+  deliberately not an inline marker language threaded through the
+  character buffer (ANSI-color-code style) -- encoding it as a plain,
+  flat, per-block array instead keeps it compatible with the same
+  per-character CRDT merge and O(1)-per-keystroke edit math the rest of
+  this file depends on.
 - **`linewise.go`** — VSCode-style commands ported from
   `canvas-editor-app`: Alt+Up/Down (move the logical line), Shift+Alt
   +Down (duplicate it), Ctrl/Cmd+Left/Right with Shift to select by
@@ -129,22 +156,61 @@ external consumers.
   Content is laid out onto discrete, fixed-size **pages** (`pageWidth`/
   `pageHeight`/margins/`pageGap`, prototype proportions, not yet
   configurable or DPI-accurate) rather than one indefinitely tall single
-  column — the minimal pagination the staged multi-column layout item
-  below depends on, since "text continues onto the next page" only
-  means something once a real page exists to continue onto. The whole
-  document lays out as one tall vertical strip of pages stacked with a
-  visible gap between them (`pageTop`) — the same "continuous scroll,
-  discrete pages" model Google Docs' page view or Word's print layout
-  use — so `hitTest`/`moveVertical`/cursor math need no page-awareness
-  at all: a character's `Y` is already its true position in that one
-  tall coordinate space. `layoutDocument`'s own row-advance
-  (`advanceRow`) is where pagination actually happens: a row that
-  wouldn't fit within the current page's content bottom
+  column — the minimal pagination multi-column layout depends on, since
+  "text continues onto the next page" only means something once a real
+  page exists to continue onto. The whole document lays out as one tall
+  vertical strip of pages stacked with a visible gap between them
+  (`pageTop`) — the same "continuous scroll, discrete pages" model
+  Google Docs' page view or Word's print layout use. `layoutDocument`'s
+  own row-advance (`advanceRow`) is where pagination actually happens: a
+  row that wouldn't fit within the current page's content bottom
   (`pageContentBottom`) starts the next page instead of the next row.
   `pagesSpanning` tells `main.gox`'s `drawPages` which page rectangles
   (white, bordered, against a gray backdrop) are worth painting for the
   current scroll position, so an off-screen page costs nothing to
   render.
+
+  A page's content area divides into `columnLeft`/`columnContentWidth`
+  side-by-side columns (`columnGap` of whitespace between them, up to
+  4), text flowing column 0 top-to-bottom, then column 1, ..., the same
+  reading order a newspaper/magazine layout uses — degenerating exactly
+  to the pre-columns single-column layout when a block's own column
+  count is 1. Column count is per-block (`BlockMeta.ColumnCount`, see
+  `blocks.go`), not a single page-wide setting, so `layoutDocument`
+  tracks it via `columnCountsByLine` and re-derives its column grid at
+  every block whose count actually changes rather than fixing one for
+  the whole document. A region transition (the point where a block's
+  column count differs from the block before it) always starts a fresh
+  row, and either continues on the *same* page or forces a *new* one,
+  depending on where the outgoing region left off: if it's still within
+  column 0's own band, that band has room left on this page and the new
+  region can pick up right where it stopped; if it had already
+  overflowed into a later column, column 0's own band is necessarily
+  packed solid to the page's bottom (that's the only way flow reaches a
+  later column at all), so there's no safe room left without
+  overlapping it, and the new region starts on a fresh page instead.
+  This is what makes "half a page in two columns, the rest in one"
+  actually renderable rather than mixing across a page while leaving
+  overlapping content.
+
+  `hitTest` no longer takes a column parameter: since column count can
+  vary per block, there's no single page-wide count left to resolve a
+  click's X against ahead of time. Two side-by-side columns share the
+  same Y range (column 2's row 5 sits at the same Y as column 1's row
+  5), so a plain "nearest Y" search could pick the wrong column if the
+  caller doesn't also know which one the click's X falls into — instead
+  of requiring that up front, ties on Y distance are broken by X
+  distance directly against the actual character positions
+  `layoutDocument` already computed. Columns never overlap in X
+  (`columnGap` always separates them), so whichever column's characters
+  are actually under the click always wins that tie-break, with no need
+  to know how many columns exist at all. `moveVertical` still checks
+  that an ArrowUp/Down target shares the same `Page`/`Column` as the
+  cursor's current position before moving there — `Line` increases
+  monotonically as text flows column to column then page to page, so
+  "the next `Line` index" can legitimately belong to a different column
+  entirely; failing that check clamps in place instead of jumping the
+  cursor sideways.
 - **`main.gox`** — wires it all to a real canvas, a hidden `<input>`
   for real keyboard/IME/paste capture, mouse for click/drag-select
   (Alt+Click adds another simultaneous cursor; Escape collapses back to
@@ -157,10 +223,24 @@ external consumers.
   collisions a keyboard shortcut risks), Shift+Enter inserts a soft line
   break (see `softLineBreak` in `model.go`). The toolbar mirrors all of
   this plus direct Bullet/Numbered List toggle buttons
-  (`toggleListKind`). `drawBlockDecorations` paints each line's gutter (a
-  bullet/number, a quote bar) or background (a code block's tint) before
-  its text; the selection-highlight and caret-drawing passes loop over
-  every live cursor, each with its own kind-aware row height. Underline
+  (`toggleListKind`) and Columns:1-4 buttons (`SetColumnCount`).
+  `drawBlockDecorations` paints each line's gutter (a bullet/number, a
+  quote bar) or background (a code block's tint) before its text, using
+  that *specific line's* own effective column count
+  (`columnCountsByLine(ed.doc.Blocks)`, computed once up front) to
+  position it — a page can mix a two-column region with a one-column
+  one, so there's no single page-wide count every line could share.
+  It's also where a light gutter divider gets drawn, one short segment
+  per row spanning just that row's own height, for any line whose own
+  column count is more than 1 — `drawPages` itself stays column-count-
+  agnostic (just page rectangles) for the same mixed-region reason: a
+  full-page-height divider would be wrong wherever a page's later rows
+  switch to a different column count. `#doc-state`'s `columns=` field
+  reports the effective count *at the cursor's own block*
+  (`effectiveColumnCount`), not a single document-wide value, since
+  there no longer is one. The selection-highlight and caret-drawing
+  passes loop over every live cursor, each with its own kind-aware row
+  height. Underline
   is drawn manually (canvas text has no native text-decoration) as a
   short stroke under each underlined character, sized from the same
   layout `X` positions the selection highlight already uses; Superscript
@@ -236,6 +316,17 @@ onto a real second page (`pages=2`) with the text intact across the
 break, and regression coverage for everything ported from
 `canvas-editor-app` (click-to-position, drag-select, Bold/Italic,
 word-boundary selection, case transform, scrolling with clamping).
+Multi-column coverage in the same suite: the toolbar Columns:N buttons
+setting the effective count at the cursor; a page's per-column
+capacity actually doubling when set to 2 columns (the same content
+that overflowed to a second page in 1 column now fits on page 1); a
+click resolving to the column its X actually falls under even though
+two columns share the same Y range; applying a column-count change to
+a selection staying bounded to exactly the blocks it touches (the
+block right after picks up a closing marker restoring the prior value,
+the block before is untouched); and ArrowUp at the very start of the
+document clamping in place rather than jumping into a different
+column.
 `editor/model_test.go` covers the cursor and block-kind model natively
 (no browser needed), including the rebasing-correctness case that
 matters most: simultaneous edits at different cursors whose length
@@ -243,16 +334,29 @@ deltas differ, and multi-cursor edits that insert/remove lines, keeping
 `len(Blocks) == len(logicalLines())` intact, plus Underline/Superscript
 toggling, Title/Sentence case transforms, a soft break staying within
 one block (and fanning out across multi-cursor, unlike `newlineSmart`),
-and `toggleListKind` converting and reverting.
+`toggleListKind` converting and reverting, `effectiveColumnCount`/
+`columnCountsByLine` resolving a sparse marker's backward inheritance
+correctly, `SetColumnCount`'s open-ended-vs-bounded marker behavior
+(including never overwriting a later block's own existing marker), and
+`resetBlockIfEmptyDoc` clearing a stray `ColumnCount` the same way it
+already clears `Kind`.
 `editor/layoutmodel_test.go` covers the page-math helpers natively:
 `pageTop`'s spacing, `pageContentBottom` always landing before the next
-page's own top, and `pagesSpanning` covering exactly the visible range.
+page's own top, `pagesSpanning` covering exactly the visible range, and
+`hitTest` breaking a same-Y tie between two columns by X distance
+against actual character positions rather than a pre-resolved column
+index.
 Also confirmed by hand via real screenshots: headings render at
 distinct sizes, bullets/numbers/quote bar/code background all paint
-correctly together in one document, and typing past a page's content
+correctly together in one document, typing past a page's content
 bottom visibly starts a new white, bordered page after a gray gap, with
 the break landing between the exact two lines the debug state said it
-would.
+would, and a document mixing a 1-column intro, a 3-column region (with
+visible gutter dividers, overflowing from column 0 into column 1 once
+it has enough content), and a 1-column ending renders each region
+correctly on the same page — with the 1-column region forced onto a
+fresh page when the 3-column region it follows had already overflowed
+past column 0.
 
 CRDT collaboration has its own two-tier verification. Natively (no
 browser, `editor/sync_test.go`): two independent `document`+`docSync`
@@ -287,16 +391,17 @@ that landed.
   just the one that moved — correct, but chattier than a real
   gap-preserving scheme would be over a metered connection.
 - **Multi-column layout**, staged in three phases (part of the
-  layout/design "InDesign" layer below). Its prerequisite —
-  `editor/`'s canvas laying out onto real, discrete, fixed-size pages
-  (`pageWidth`/`pageHeight`, `layout.go`/`layoutmodel.go`) instead of
-  one indefinitely tall single column — is now done, so "continues onto
-  the next page" is literal, not a placeholder for future pagination:
-  1. **Not yet started.** Connected vertical text columns side by side
-     on a page (the user picks a count, up to 4) — text flows from
-     column 1 into column 2, ..., into column *N*, then continues onto
-     the next page once it overflows the last column, the same reading
-     order a newspaper/magazine layout uses.
+  layout/design "InDesign" layer below):
+  1. **Done.** Connected vertical text columns side by side on a page
+     (the user picks a count, up to 4) — text flows from column 1 into
+     column 2, ..., into column *N*, then continues onto the next page
+     once it overflows the last column, the same reading order a
+     newspaper/magazine layout uses. Column count is a per-block
+     property (`BlockMeta.ColumnCount`), not a page-wide setting, so a
+     single page can mix a two-column region with a one-column one —
+     see `blocks.go`/`layout.go`'s own doc comments above for the data
+     model and the region-transition rule that keeps mixed regions from
+     overlapping.
   2. Breaking an individual column into multiple stacked-but-linked
      text boxes (still one continuous text flow, just split across
      several repositionable frames) so a layout designer can move each
@@ -304,6 +409,26 @@ that landed.
   3. Reshaping a column/text box's frame by dragging its vertices
      (arbitrary polygon shapes text wraps into, not just a rectangle),
      appliable to all columns at once or only a selected subset.
+- **Named paragraph/character styles** (Title, Subtitle, Heading 1-6,
+  Normal, Link out of the box, plus user-defined ones) — a document-
+  level style sheet a block/selection references instead of picking
+  raw font/size/weight directly, the way real word processors and
+  InDesign itself separate "what role does this text play" from "what
+  does that role look like". The right schema for this is a cascade —
+  document default → named style → character-level direct override,
+  the same resolution CSS or Word's own paragraph-then-character
+  formatting uses — not literal inline markers threaded through the
+  character buffer (an ANSI-escape-code-style stream of "start bold,
+  start style X, reset" directives was considered and rejected: it
+  would fight the same per-character CRDT merge and O(1) cursor-edit
+  math `charFormat`'s current flat, resolved-per-character design
+  depends on). Concretely, this migration means `fontFor`/`indentFor`/
+  `lineHeightFor`'s current hardcoded `BlockKind` switches become a
+  data-driven lookup into that style sheet instead — worth doing before
+  user-editable styles exist, not after, since retrofitting it once
+  more code assumes the hardcoded switches would be the expensive path.
+  Deliberately its own milestone, not bundled with typography/columns
+  above, even though it touches the same sizing code.
 - **Typography.** Font size as a per-character/selection property
   (`charFormat` currently has no size field — every character uses the
   same `fontSize`, scaled only by block kind). Custom fonts: Google

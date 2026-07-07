@@ -323,6 +323,12 @@ func (ed *editor) redrawImpl(followCursor bool) {
 // onto the next page" a real, seeable thing rather than an invisible
 // bookkeeping detail. Pages outside the current viewport aren't drawn
 // at all, keeping this O(visible pages) rather than O(document pages).
+// Column gutter dividers aren't drawn here: column count is a
+// per-block property now (BlockMeta.ColumnCount), so a single page can
+// mix regions of different column counts, and there's no one column
+// grid to draw for the page as a whole -- see drawBlockDecorations,
+// which draws each visible line's own gutter using that line's own
+// effective column count.
 func (ed *editor) drawPages(viewportH float64) {
 	first, last := pagesSpanning(ed.scrollY, viewportH)
 	for p := first; p <= last; p++ {
@@ -338,10 +344,20 @@ func (ed *editor) drawPages(viewportH float64) {
 // drawBlockDecorations paints each logical line's gutter/background
 // decoration -- a bullet or sequence number to the left of a list
 // item, a vertical bar left of a quote, a tinted background behind a
-// code block -- before any text, since the code background must sit
-// underneath it.
+// code block, and (when that line's own effective column count is
+// more than 1) a light vertical rule at each internal column boundary,
+// spanning just that one row -- before any text, since the code
+// background must sit underneath it. Every decoration's X position/
+// width is anchored to the specific column that logical line's first
+// character actually laid out into (lay.Chars[l.Start].Column) using
+// that SAME line's own column count (columnCountsByLine(ed.doc.Blocks)
+// -- computed once for every line up front, not a single page-wide
+// value): a page can have one region in two columns and another in
+// one, so there is no single n that would be correct for every line on
+// the page.
 func (ed *editor) drawBlockDecorations(lay *layout) {
 	lines := ed.doc.logicalLines()
+	lineCols := columnCountsByLine(ed.doc.Blocks)
 	for li, l := range lines {
 		kind := ed.doc.Blocks[li].Kind
 		cl := lay.Chars[l.Start]
@@ -350,21 +366,36 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 		if y < topMargin-rh*2 || y > float64(ed.canvas.Height())+rh*2 {
 			continue
 		}
+		n := lineCols[li]
+		colX := columnLeft(n, cl.Column)
+
+		if n > 1 {
+			ed.ctx.SetStrokeStyle("rgb(229, 231, 235)")
+			top := y - fontSize
+			for c := 0; c < n-1; c++ {
+				gutterX := columnLeft(n, c) + columnContentWidth(n) + columnGap/2
+				ed.ctx.BeginPath()
+				ed.ctx.MoveTo(gutterX, top)
+				ed.ctx.LineTo(gutterX, top+rh)
+				ed.ctx.Stroke()
+			}
+		}
+
 		switch kind {
 		case BlockBulletItem:
 			ed.ctx.SetFillStyle("rgb(55, 65, 81)")
 			ed.ctx.SetFont(fontFor(BlockParagraph, charFormat{}))
-			ed.ctx.FillText("•", leftMargin, y)
+			ed.ctx.FillText("•", colX, y)
 		case BlockNumberedItem:
 			ed.ctx.SetFillStyle("rgb(55, 65, 81)")
 			ed.ctx.SetFont(fontFor(BlockParagraph, charFormat{}))
-			ed.ctx.FillText(strconv.Itoa(numberedItemIndex(ed.doc.Blocks, li))+".", leftMargin, y)
+			ed.ctx.FillText(strconv.Itoa(numberedItemIndex(ed.doc.Blocks, li))+".", colX, y)
 		case BlockQuote:
 			ed.ctx.SetFillStyle("rgb(148, 163, 184)")
-			ed.ctx.FillRect(leftMargin+4, y-fontSize, 3, rh)
+			ed.ctx.FillRect(colX+4, y-fontSize, 3, rh)
 		case BlockCode:
 			ed.ctx.SetFillStyle("rgba(243, 244, 246, 1)")
-			ed.ctx.FillRect(0, y-fontSize, pageWidth, rh)
+			ed.ctx.FillRect(colX, y-fontSize, columnContentWidth(n), rh)
 		}
 	}
 }
@@ -414,7 +445,10 @@ func (ed *editor) updateDebugState() {
 			" scrollY=" + itoa(int(ed.scrollY)) +
 			" blocks=" + kinds +
 			" cursors=" + cursorsStr +
-			" pages=" + itoa(ed.lastLayout.Pages))
+			" pages=" + itoa(ed.lastLayout.Pages) +
+			" columns=" + itoa(effectiveColumnCount(ed.doc.Blocks, ed.doc.lineOf(ed.doc.Cursor))) +
+			" cursorPage=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Page) +
+			" cursorCol=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Column))
 }
 
 func itoa(n int) string {
@@ -507,15 +541,26 @@ func (ed *editor) moveVertical(dir int, extend bool) {
 		// Find any character on targetLine to read its real Y (rows have
 		// variable height once headings are involved -- see layout.go's
 		// hitTest doc comment for why a fixed-lineHeight guess would be
-		// wrong here too).
+		// wrong here too) -- and confirm it's still the same page/text
+		// column cur is on. Line increases monotonically as text flows
+		// column to column then page to page, so "the next Line index"
+		// can legitimately belong to a completely different text column
+		// once a block's own column count (BlockMeta.ColumnCount) is
+		// more than 1. Moving up from a column's own
+		// first row or down from its own last clamps in place instead of
+		// jumping the cursor into a different column, the same way it
+		// already clamps at the very top/bottom of the whole document.
 		targetY := cur.Y
 		for _, cl := range lay.Chars {
 			if cl.Line == targetLine {
+				if cl.Page != cur.Page || cl.Column != cur.Column {
+					return pos
+				}
 				targetY = cl.Y
 				break
 			}
 		}
-		return hitTest(lay, cur.X, targetY)
+		return hitTest(lay, cur.Page, cur.X, targetY)
 	}, extend)
 }
 
@@ -527,7 +572,9 @@ func (ed *editor) wire() {
 		// doc comment.
 		evt.PreventDefault()
 		lx, ly := ed.canvasLocal(evt.X, evt.Y)
-		idx := hitTest(ed.lastLayout, lx, ly+ed.scrollY)
+		clickY := ly + ed.scrollY
+		p := pageForY(clickY)
+		idx := hitTest(ed.lastLayout, p, lx, clickY)
 		if evt.AltKey {
 			ed.doc.addCursorAt(idx)
 		} else {
@@ -543,7 +590,9 @@ func (ed *editor) wire() {
 			return
 		}
 		lx, ly := ed.canvasLocal(evt.X, evt.Y)
-		idx := hitTest(ed.lastLayout, lx, ly+ed.scrollY)
+		clickY := ly + ed.scrollY
+		p := pageForY(clickY)
+		idx := hitTest(ed.lastLayout, p, lx, clickY)
 		ed.doc.moveCursor(idx, true)
 		ed.redraw()
 	})
@@ -724,6 +773,15 @@ func (ed *editor) wire() {
 		ed.redraw()
 		ed.save()
 	}))
+
+	for n := 1; n <= 4; n++ {
+		count := n
+		ed.document.GetElementByID("toolbar-columns-"+itoa(count)).AddEventListener("click", jsFuncOf(func() {
+			ed.doc.SetColumnCount(count)
+			ed.redraw()
+			ed.save()
+		}))
+	}
 
 	window := browser.Window()
 	window.SetInterval(func() {

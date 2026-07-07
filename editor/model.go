@@ -218,15 +218,20 @@ func (d *document) deleteRange(lo, hi int) {
 }
 
 // resetBlockIfEmptyDoc resets the document's one remaining (empty)
-// block back to Paragraph once every character has been deleted --
-// matching Google Docs: deleting everything, including a heading,
-// leaves plain "Normal text" behind rather than an empty heading.
-// Called once after insert/backspace/delete fan out across every
-// cursor, rather than per-cursor, since only the *document's* final
-// emptiness matters, not any single cursor's edit.
+// block back to Paragraph, with no column-count marker of its own,
+// once every character has been deleted -- matching Google Docs:
+// deleting everything, including a heading, leaves plain "Normal
+// text" behind rather than an empty heading. ColumnCount resets for
+// the same reason Kind does: an empty document should start as a
+// clean blank slate, not carry forward a page-layout mode left over
+// from content that no longer exists. Called once after insert/
+// backspace/delete fan out across every cursor, rather than per-
+// cursor, since only the *document's* final emptiness matters, not
+// any single cursor's edit.
 func (d *document) resetBlockIfEmptyDoc() {
 	if d.Len() == 0 && len(d.Blocks) > 0 {
 		d.Blocks[0].Kind = BlockParagraph
+		d.Blocks[0].ColumnCount = 0
 	}
 }
 
@@ -672,7 +677,10 @@ type run struct {
 }
 
 // serializedDocument is marshalDocument/unmarshalDocument's wire
-// format: the run-length-encoded text plus the per-line block kinds.
+// format: the run-length-encoded text plus the per-line block kinds
+// (which, since BlockMeta.ColumnCount lives on each block, is also
+// where per-block column markers round-trip -- no separate top-level
+// field needed for them).
 type serializedDocument struct {
 	Runs   []run       `json:"runs"`
 	Blocks []BlockMeta `json:"blocks"`
