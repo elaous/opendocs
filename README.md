@@ -455,6 +455,15 @@ that landed.
   picker and `@font-face`/`FontFace` wiring), then, once an Electron
   desktop build exists, local machine fonts too (a browser tab can't
   read the filesystem for this; Electron's main process can).
+- **Paragraph formatting**: paragraph indentation (the whole block's
+  left/right margin within its column, distinct from `indentFor`'s
+  fixed per-kind gutter reservation), first-line indent, line height as
+  an adjustable multiplier (today's `lineHeightFor` only varies by
+  block kind, not user choice), and space before/after a paragraph.
+  These are all per-block properties (like `Kind`/`ColumnCount`
+  already), not per-character ones — a natural pairing with the named
+  paragraph styles above, since a style like "Title" would set exactly
+  these alongside font/size.
 - **Text elements**: images, tables, formulas, and a horizontal rule
   (`<hr>`-equivalent) — none of these fit the current `BlockKind` model
   (a single formatted-rune line) as-is; each needs its own kind of
