@@ -94,9 +94,22 @@ func (k BlockKind) isListKind() bool {
 // registered under, so a remote peer's edit to "this exact line" still
 // resolves correctly even after local inserts/deletes/reorders have
 // changed that line's numeric index.
+// ColumnCount is not a per-document setting: a page's column layout
+// can change partway through (half a page in two columns, the rest in
+// one), so it's a property of the block itself, encoded sparsely --
+// 0 means "inherit whatever was in effect at the previous block" (see
+// effectiveColumnCount/columnCountsByLine), and only a block where the
+// count actually changes carries a non-zero value. This mirrors an
+// ANSI/terminal-color style stream of "from here on, apply X" markers,
+// but resolved by scanning BlockMeta (already a plain, flat,
+// per-line array) instead of a separate marker language threaded
+// through the character buffer -- which would fight the same
+// per-character CRDT merge and O(1) cursor-edit math the rest of this
+// file depends on. See SetColumnCount for how a marker gets written.
 type BlockMeta struct {
-	ID   string
-	Kind BlockKind
+	ID          string
+	Kind        BlockKind
+	ColumnCount int
 }
 
 // markdownShortcut maps a line's exact text so far (not including the
@@ -232,6 +245,79 @@ func (d *document) toggleListKind(kind BlockKind) {
 	} else {
 		d.Blocks[li].Kind = kind
 	}
+}
+
+// effectiveColumnCount returns the column count actually in effect at
+// block li: its own ColumnCount if it explicitly set one, otherwise
+// the nearest explicit value at or before li, or 1 if none of blocks[0:li+1]
+// ever set one. A one-off, random-access query (used by SetColumnCount
+// to find "whatever was in effect before this edit" at an arbitrary
+// block) -- a rendering/layout pass over every line should use
+// columnCountsByLine instead, which computes the same thing for every
+// line in one forward pass rather than paying this backward scan once
+// per line.
+func effectiveColumnCount(blocks []BlockMeta, li int) int {
+	for i := li; i >= 0; i-- {
+		if blocks[i].ColumnCount > 0 {
+			return blocks[i].ColumnCount
+		}
+	}
+	return 1
+}
+
+// columnCountsByLine returns, for every block in blocks, the column
+// count actually in effect there -- the same value effectiveColumnCount
+// would return for that index, computed for all of them together in a
+// single forward pass (each block either sets a new value or carries
+// the previous one forward) instead of a backward scan per line.
+func columnCountsByLine(blocks []BlockMeta) []int {
+	out := make([]int, len(blocks))
+	cols := 1
+	for i, b := range blocks {
+		if b.ColumnCount > 0 {
+			cols = b.ColumnCount
+		}
+		out[i] = cols
+	}
+	return out
+}
+
+// SetColumnCount changes how many side-by-side columns the page
+// layout uses from here on, clamped to [1, 4] -- the toolbar Columns
+// buttons' effect. With no selection, it writes an open-ended marker
+// on the primary cursor's own block: that value becomes the new
+// default for every following block until some later block sets its
+// own marker (see effectiveColumnCount) -- a mode switch, like
+// changing the ruler in a word processor, not a one-off edit. With a
+// selection, the change is bounded to exactly the blocks it touches:
+// unless the block right after the selection already has a marker of
+// its own, this writes one there restoring whatever value was in
+// effect just past the selection, so applying "2 columns" to the
+// middle of a document doesn't also affect everything after it --
+// this is what makes "half a page in two columns, the rest in one"
+// possible. Collapses any active multi-cursor state first, same
+// reasoning as toggleListKind: which blocks a selection spans is a
+// single, primary-cursor-specific notion.
+func (d *document) SetColumnCount(n int) {
+	if n < 1 {
+		n = 1
+	}
+	if n > 4 {
+		n = 4
+	}
+	d.collapseCursors()
+	lines := d.logicalLines()
+	lo, hi := d.selection()
+	first := lineContaining(lines, lo)
+	last := first
+	bounded := d.hasSelection()
+	if bounded {
+		last = lineContaining(lines, hi)
+	}
+	if bounded && last+1 < len(d.Blocks) && d.Blocks[last+1].ColumnCount == 0 {
+		d.Blocks[last+1].ColumnCount = effectiveColumnCount(d.Blocks, last)
+	}
+	d.Blocks[first].ColumnCount = n
 }
 
 // rowHeightAt returns the line-height of the logical line containing

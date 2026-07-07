@@ -295,6 +295,105 @@ func TestToggleListKindConvertsAndTogglesBack(t *testing.T) {
 	}
 }
 
+func TestEffectiveColumnCountInheritsBackward(t *testing.T) {
+	blocks := []BlockMeta{{}, {}, {ColumnCount: 3}, {}, {ColumnCount: 1}, {}}
+	want := []int{1, 1, 3, 3, 1, 1}
+	for i, w := range want {
+		if got := effectiveColumnCount(blocks, i); got != w {
+			t.Fatalf("effectiveColumnCount(blocks, %d) = %d, want %d", i, got, w)
+		}
+	}
+}
+
+func TestColumnCountsByLineMatchesEffectiveColumnCountForEveryLine(t *testing.T) {
+	blocks := []BlockMeta{{}, {}, {ColumnCount: 3}, {}, {ColumnCount: 1}, {}}
+	got := columnCountsByLine(blocks)
+	for i := range blocks {
+		if want := effectiveColumnCount(blocks, i); got[i] != want {
+			t.Fatalf("columnCountsByLine(blocks)[%d] = %d, want %d (effectiveColumnCount)", i, got[i], want)
+		}
+	}
+}
+
+// TestSetColumnCountNoSelectionIsOpenEnded covers the "mode switch"
+// case: setting a column count with just a cursor (no selection)
+// writes a marker on that one block and leaves every later block
+// alone, relying on effectiveColumnCount's backward inheritance to
+// make the new value the default for everything that follows --
+// matching "set it once, it stays in effect until changed".
+func TestSetColumnCountNoSelectionIsOpenEnded(t *testing.T) {
+	d := newTestDoc("one\ntwo\nthree")
+	d.Cursor, d.Anchor = 5, 5 // inside "two", no selection
+
+	d.SetColumnCount(2)
+
+	if got := d.Blocks[1].ColumnCount; got != 2 {
+		t.Fatalf("Blocks[1].ColumnCount = %d, want 2 (the block the cursor was in)", got)
+	}
+	if got := d.Blocks[2].ColumnCount; got != 0 {
+		t.Fatalf("Blocks[2].ColumnCount = %d, want 0 (inherits forward, no marker of its own)", got)
+	}
+	if got := effectiveColumnCount(d.Blocks, 2); got != 2 {
+		t.Fatalf("effectiveColumnCount(Blocks, 2) = %d, want 2 (inherited from block 1's open-ended marker)", got)
+	}
+	if got := effectiveColumnCount(d.Blocks, 0); got != 1 {
+		t.Fatalf("effectiveColumnCount(Blocks, 0) = %d, want 1 (before the marker, untouched)", got)
+	}
+}
+
+// TestSetColumnCountWithSelectionIsBounded covers "half a page in two
+// columns, the rest in one": a selection's column-count change must
+// not leak past the selection's own end.
+func TestSetColumnCountWithSelectionIsBounded(t *testing.T) {
+	d := newTestDoc("one\ntwo\nthree")
+	lo, hi := 4, 7 // "two", the whole middle block
+	d.Anchor, d.Cursor = lo, hi
+
+	d.SetColumnCount(3)
+
+	if got := d.Blocks[1].ColumnCount; got != 3 {
+		t.Fatalf("Blocks[1].ColumnCount = %d, want 3 (the selected block)", got)
+	}
+	if got := d.Blocks[2].ColumnCount; got != 1 {
+		t.Fatalf("Blocks[2].ColumnCount = %d, want 1 (closing marker restoring the prior value right after the selection)", got)
+	}
+	if got := d.Blocks[0].ColumnCount; got != 0 {
+		t.Fatalf("Blocks[0].ColumnCount = %d, want 0 (never touched)", got)
+	}
+}
+
+// TestSetColumnCountWithSelectionSkipsExistingClosingMarker checks
+// that a bounded SetColumnCount never overwrites a later block's own
+// explicit marker -- that marker already correctly bounds the change,
+// so clobbering it would silently extend (or shrink) a later,
+// unrelated region the caller never touched.
+func TestSetColumnCountWithSelectionSkipsExistingClosingMarker(t *testing.T) {
+	d := newTestDoc("one\ntwo\nthree")
+	d.Blocks[2].ColumnCount = 4 // "three" already has its own explicit marker
+	d.Anchor, d.Cursor = 4, 7   // select "two"
+
+	d.SetColumnCount(2)
+
+	if got := d.Blocks[2].ColumnCount; got != 4 {
+		t.Fatalf("Blocks[2].ColumnCount = %d, want 4 (an existing marker must not be overwritten)", got)
+	}
+}
+
+// TestResetBlockIfEmptyDocClearsColumnCount checks that ColumnCount
+// resets the same way Kind does once the whole document is deleted --
+// an empty document should be a clean blank slate, not carry forward
+// a page-layout mode left over from content that no longer exists.
+func TestResetBlockIfEmptyDocClearsColumnCount(t *testing.T) {
+	d := newTestDoc("hello")
+	d.SetColumnCount(3)
+	d.Cursor, d.Anchor = 0, d.Len()
+	d.backspace()
+
+	if got := d.Blocks[0].ColumnCount; got != 0 {
+		t.Fatalf("Blocks[0].ColumnCount = %d, want 0 after deleting the whole document", got)
+	}
+}
+
 // TestMultiCursorInsertNewlinesKeepsBlocksInvariant is the block-model
 // analog of TestMultiCursorReplaceDifferentLengthSelections: two
 // cursors each insert a '\n' (splitting their own line in two)
