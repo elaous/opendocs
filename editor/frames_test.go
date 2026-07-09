@@ -254,3 +254,40 @@ func TestFramesOmittedFromSaveWhenDesignModeNeverUsed(t *testing.T) {
 		t.Fatalf("marshalDocument output includes frame fields for a document that never used Design mode: %s", data)
 	}
 }
+
+func TestClampFrameChainTopClipsFramesToTheRegionTop(t *testing.T) {
+	chain := []Frame{
+		{X: 10, Y: 24, W: 300, H: 100},  // entirely above top -- dropped
+		{X: 10, Y: 124, W: 300, H: 200}, // straddles top -- clipped
+		{X: 10, Y: 324, W: 300, H: 100}, // entirely below top -- untouched
+	}
+	got := clampFrameChainTop(chain, 200)
+	if len(got) != 2 {
+		t.Fatalf("clampFrameChainTop kept %d frames, want 2 (the fully-above frame dropped): %+v", len(got), got)
+	}
+	if got[0].Y != 200 || got[0].H != 124 {
+		t.Fatalf("straddling frame clipped to Y=%v H=%v, want Y=200 H=124 (bottom edge 324 preserved)", got[0].Y, got[0].H)
+	}
+	if got[1] != chain[2] {
+		t.Fatalf("fully-below frame changed: got %+v, want %+v", got[1], chain[2])
+	}
+}
+
+func TestClampFrameChainTopNoOpWhenNothingIsAboveTop(t *testing.T) {
+	chain := []Frame{{X: 12, Y: 224, W: 302, H: 400}}
+	got := clampFrameChainTop(chain, 100)
+	if len(got) != 1 || got[0] != chain[0] {
+		t.Fatalf("clampFrameChainTop(chain fully below top) = %+v, want the chain unchanged", got)
+	}
+}
+
+func TestClampFrameChainTopAlwaysReturnsAtLeastOneFrame(t *testing.T) {
+	chain := []Frame{{X: 12, Y: 24, W: 302, H: 50}}
+	got := clampFrameChainTop(chain, 500) // whole chain above the region top
+	if len(got) != 1 {
+		t.Fatalf("clampFrameChainTop must keep effectiveFrames' >=1-frame guarantee, got %+v", got)
+	}
+	if got[0].Y != 500 || got[0].X != 12 || got[0].W != 302 {
+		t.Fatalf("degenerate fallback frame = %+v, want it anchored at the region top with the source X/W", got[0])
+	}
+}

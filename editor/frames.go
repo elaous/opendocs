@@ -105,6 +105,39 @@ func (d *document) effectiveFrames(page, col, cols int) []Frame {
 	return []Frame{defaultFrame(page, col, cols)}
 }
 
+// clampFrameChainTop clips every frame in frames to start no higher
+// than top, dropping any frame that lies entirely above it. This is
+// how a column-count region that begins partway down a page (see
+// layout.go's region-transition handling) keeps its *later* columns
+// from starting at the page's own top: a column's frame chain spans
+// the full page by default, but on the specific page a region starts
+// on, everything above the region's own first row still belongs to the
+// *previous* region's rows -- without this clip, a two-column region
+// following a one-column intro would lay its second column's text
+// right on top of the intro's full-width lines. Always returns at
+// least one frame (a degenerate 1px-tall one at top if the whole chain
+// was above it), matching effectiveFrames' own ">= 1 Frame" guarantee
+// so layout's advanceRow never has to handle an empty chain.
+func clampFrameChainTop(frames []Frame, top float64) []Frame {
+	out := make([]Frame, 0, len(frames))
+	for _, f := range frames {
+		bottom := f.Y + f.H
+		if bottom <= top {
+			continue // entirely above the region -- unusable for its text
+		}
+		if f.Y < top {
+			f.H = bottom - top
+			f.Y = top
+		}
+		out = append(out, f)
+	}
+	if len(out) == 0 {
+		last := frames[len(frames)-1]
+		out = append(out, Frame{X: last.X, Y: top, W: last.W, H: 1})
+	}
+	return out
+}
+
 // frameHandle is which part of a frame the pointer is over in Design
 // mode -- what determines both the hover cursor style and what a drag
 // starting there actually does (see main.gox's designHitTest, the

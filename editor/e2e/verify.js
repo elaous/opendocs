@@ -422,6 +422,46 @@ async function clickCanvas(canvas, x, y) {
   state = await docState(page);
   assert(field(state, 'columns') === '1', 'the block before the selection was never touched, got columns=' + field(state, 'columns'));
 
+  // --- Columns: a region that starts partway down a page keeps its
+  // *later* columns below the region's own top row (see layout.go's
+  // regionTop/clampFrameChainTop). Regression: a two-column region
+  // following full-width one-column lines used to lay its second
+  // column's text at the page's very top, straight over those
+  // full-width lines. Long intro lines matter here: they reach well
+  // into column 1's x-band, so the overlap (or its absence) is
+  // observable through which block a click up there resolves to. ---
+  await clearDoc(page, box);
+  for (let i = 1; i <= 24; i++) {
+    if (i > 1) await page.keyboard.press('Enter');
+    await page.keyboard.type(`Line ${i}: the quick brown fox jumps over the lazy dog again and again.`);
+  }
+  // Rows sit at Y = 24 + rowIndex*22 while everything is still one
+  // column; "Line 8"'s row is at 24 + 7*22 = 178. Click it, then set
+  // an open-ended 2-column marker there: blocks 0-6 stay full-width,
+  // the 2-column region runs from block 7 on, still on page 1.
+  await clickCanvas(canvas, 10, 178);
+  await page.click('#toolbar-columns-2');
+  state = await docState(page);
+  assert(field(state, 'columns') === '2', 'set up a 2-column region starting at "Line 8", got columns=' + field(state, 'columns'));
+
+  // Click deep inside column 1's x-band at the page's top, where the
+  // full-width intro lines are. With the clip in place, column 1 has
+  // no characters up there, so the click resolves to the nearest
+  // intro line (a 1-column block); before the fix, column 1's own
+  // text sat at that exact spot and would win the hit-test instead.
+  await clickCanvas(canvas, 620, 46);
+  state = await docState(page);
+  assert(field(state, 'cursorCol') === '0', "clicking column 1's band above the region top resolved to the full-width intro (cursorCol=0), got cursorCol=" + field(state, 'cursorCol'));
+  assert(field(state, 'columns') === '1', "the block that click landed in is one of the 1-column intro lines, got columns=" + field(state, 'columns'));
+
+  // And below the region's top, column 1 does hold the region's own
+  // overflow content -- the clip must start the column at the region
+  // top, not remove it altogether.
+  await clickCanvas(canvas, 620, 200);
+  state = await docState(page);
+  assert(field(state, 'cursorCol') === '1', "clicking column 1 below the region top landed in the region's second column, got cursorCol=" + field(state, 'cursorCol'));
+  assert(field(state, 'columns') === '2', 'that block is part of the 2-column region, got columns=' + field(state, 'columns'));
+
   // --- Columns: ArrowUp at the very top of the document clamps in
   // place rather than jumping into a different column just because
   // Line keeps increasing across the whole document regardless of

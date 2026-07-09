@@ -191,7 +191,14 @@ external consumers.
   overlapping it, and the new region starts on a fresh page instead.
   This is what makes "half a page in two columns, the rest in one"
   actually renderable rather than mixing across a page while leaving
-  overlapping content.
+  overlapping content. A region that starts partway down a page also
+  clips every column's frame chain on that one page to begin at the
+  region's own first row (`regionTop`/`clampFrameChainTop`, frames.go):
+  a column's default frame spans the full page height, so without the
+  clip, the region's *later* columns would start at the page's very
+  top — laying their text straight over the previous region's rows (a
+  two-column region following a one-column intro used to paint its
+  second column over the intro's full-width lines exactly this way).
 
   `hitTest` no longer takes a column parameter: since column count can
   vary per block, there's no single page-wide count left to resolve a
@@ -439,9 +446,15 @@ click resolving to the column its X actually falls under even though
 two columns share the same Y range; applying a column-count change to
 a selection staying bounded to exactly the blocks it touches (the
 block right after picks up a closing marker restoring the prior value,
-the block before is untouched); and ArrowUp at the very start of the
+the block before is untouched); a two-column region starting partway
+down a page keeping its second column *below* the region's own top
+(clicking column 1's band up among the full-width intro lines resolves
+to the intro, not to overlapping column text — the regression test for
+the `regionTop` clip described above) while still holding its own
+overflow content below that top; and ArrowUp at the very start of the
 document clamping in place rather than jumping into a different
-column.
+column. `editor/frames_test.go` also covers `clampFrameChainTop`
+natively (clip/drop/no-op cases, plus its ">= 1 frame" guarantee).
 `editor/model_test.go` covers the cursor and block-kind model natively
 (no browser needed), including the rebasing-correctness case that
 matters most: simultaneous edits at different cursors whose length
