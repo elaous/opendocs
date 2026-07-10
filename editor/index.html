@@ -6,7 +6,10 @@
   <script src="wasm_exec.js"></script>
   <style>
     body { font-family: sans-serif; margin: 1em; }
-    #toolbar { margin-bottom: 0.5em; display: flex; gap: 0.5em; }
+    /* flex-wrap so a narrow window stacks the buttons into more rows
+       instead of overflowing the page horizontally (which would give
+       the page itself a sideways scrollbar). */
+    #toolbar { margin-bottom: 0.5em; display: flex; flex-wrap: wrap; gap: 0.5em; align-items: center; }
     #toolbar button { padding: 0.4em 0.9em; cursor: pointer; }
     #editor-canvas { border: 1px solid #d1d5db; display: block; }
     .hidden-input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
@@ -58,6 +61,7 @@
     <button id="toolbar-columns-4">4</button>
     <button id="toolbar-design">Design mode</button>
     <button id="toolbar-explode">Explode</button>
+    <button id="toolbar-pageless">Pageless</button>
   </div>
 
   <canvas id="editor-canvas" width="720" height="640"></canvas>

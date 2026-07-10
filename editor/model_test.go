@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // newTestDoc returns a document with the given text inserted via a
 // single primary cursor at the start -- a plain helper, not exercising
@@ -763,5 +766,33 @@ func assertCursors(t *testing.T, d *document, want []cursor) {
 		if got[i] != want[i] {
 			t.Fatalf("cursor %d = %+v, want %+v (full: got %+v, want %+v)", i, got[i], want[i], got, want)
 		}
+	}
+}
+
+func TestPagelessRoundTripsAndIsOmittedWhenOff(t *testing.T) {
+	d := newTestDoc("continuous document")
+	d.Pageless = true
+
+	data, err := marshalDocument(d)
+	if err != nil {
+		t.Fatalf("marshalDocument: %v", err)
+	}
+	got, err := unmarshalDocument(data, "replica-pageless")
+	if err != nil {
+		t.Fatalf("unmarshalDocument: %v", err)
+	}
+	if !got.Pageless {
+		t.Fatalf("Pageless didn't round-trip: got %v, want true", got.Pageless)
+	}
+
+	// The default paged view serializes without the field at all, so
+	// older saves stay byte-identical to before the field existed.
+	d.Pageless = false
+	data, err = marshalDocument(d)
+	if err != nil {
+		t.Fatalf("marshalDocument: %v", err)
+	}
+	if strings.Contains(data, `"pageless"`) {
+		t.Fatalf("marshalDocument output includes pageless for a default paged document: %s", data)
 	}
 }

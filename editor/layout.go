@@ -49,6 +49,15 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	}
 	lineCols := columnCountsByLine(d.Blocks)
 	colsAt := func(li int) int {
+		// Pageless view ignores per-block column counts entirely (see
+		// document.Pageless): a column only ever ends where a page's
+		// bottom forces it to, and pageless has no page bottom -- text
+		// would simply never reach a second column, so pretending the
+		// grid exists would only make hit-testing and rendering
+		// column-aware for no visible effect.
+		if d.Pageless {
+			return 1
+		}
 		if li >= 0 && li < len(lineCols) {
 			return lineCols[li]
 		}
@@ -88,6 +97,18 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	// page (the forced-page transition below, or the document's start).
 	regionStartPage, regionTop := -1, 0.0
 	framesFor := func(page, col int) []Frame {
+		// Pageless: one effectively-bottomless frame -- rows just keep
+		// stacking (advanceRow never sees its bottom), which is the
+		// whole point of the continuous view. Design mode's stored
+		// frame overrides don't apply here (they're positioned against
+		// page geometry that pageless doesn't have).
+		if d.Pageless {
+			return []Frame{{
+				X: leftMargin, Y: topMargin,
+				W: pageWidth - leftMargin - pageMarginRight,
+				H: 1e18,
+			}}
+		}
 		fr := d.effectiveFrames(page, col, cols)
 		if page == regionStartPage {
 			fr = clampFrameChainTop(fr, regionTop)

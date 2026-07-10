@@ -63,6 +63,17 @@ async function clickCanvas(canvas, x, y) {
   await canvas.click({ position: { x, y } });
 }
 
+// resetScroll wheels the editor's own internal scroll position back to
+// 0. Any test that computes canvas-local Y coordinates by hand (rows
+// at topMargin + rowIndex*lineHeight) must call this first: editing
+// leaves ed.scrollY wherever scrollToCursor last put it -- e.g. a
+// cleared document snaps to topMargin-fontSize = 80, not 0 -- which
+// would silently shift every hand-computed Y by that amount.
+async function resetScroll(page, canvas) {
+  await canvas.hover();
+  await page.mouse.wheel(0, -100000);
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
@@ -87,9 +98,11 @@ async function clickCanvas(canvas, x, y) {
   assert(field(state, 'text') === 'hello', 'typing after a click inserts at the cursor');
 
   // --- Regression: drag-select + Bold toolbar button ---
-  await page.mouse.move(box.x + 10, box.y + 20);
+  // Content starts at the page's 1in margins (96, 96), so the drag has
+  // to happen over the text itself, not the top-left corner.
+  await page.mouse.move(box.x + 100, box.y + 100);
   await page.mouse.down();
-  await page.mouse.move(box.x + 50, box.y + 20);
+  await page.mouse.move(box.x + 130, box.y + 100);
   await page.mouse.up();
   state = await docState(page);
   assert(field(state, 'sel') !== '0-0' && field(state, 'sel') !== undefined, 'drag produced a non-empty selection, got sel=' + field(state, 'sel'));
@@ -207,7 +220,7 @@ async function clickCanvas(canvas, x, y) {
   assert(field(state, 'cursors').split(',').length === 1, 'plain click leaves a single cursor, got cursors=' + field(state, 'cursors'));
 
   await page.keyboard.down('Alt');
-  await page.mouse.click(box.x + 60, box.y + 10);
+  await page.mouse.click(box.x + 140, box.y + 10); // ~5 characters in from the 96px left margin
   await page.keyboard.up('Alt');
   state = await docState(page);
   assert(field(state, 'cursors').split(',').length === 2, 'Alt+Click added a second cursor, got cursors=' + field(state, 'cursors'));
@@ -379,6 +392,7 @@ async function clickCanvas(canvas, x, y) {
   // within, not just the nearest Y across the whole page (two columns
   // share the same Y range, so this only works if hitTest breaks that
   // tie by X distance -- see layoutmodel.go's hitTest doc comment). ---
+  await resetScroll(page, canvas);
   await clickCanvas(canvas, 10, 20); // near the top of column 0
   state = await docState(page);
   assert(field(state, 'cursorCol') === '0', 'clicking near the top-left of the page landed in column 0, got cursorCol=' + field(state, 'cursorCol'));
@@ -392,7 +406,7 @@ async function clickCanvas(canvas, x, y) {
   // value is written to the block right after the selection, so
   // "half a page in two columns, the rest in one" is possible instead
   // of the change leaking into the rest of the document. Rows sit at
-  // Y = topMargin + rowIndex*lineHeight = 24, 46, 68 for three plain
+  // Y = topMargin + rowIndex*lineHeight = 96, 118, 140 for three plain
   // paragraph rows, so clicking those exact Y's (rather than
   // navigating there with arrow keys, which depends on focus surviving
   // the toolbar button click in between) lands on each one directly. ---
@@ -405,7 +419,8 @@ async function clickCanvas(canvas, x, y) {
   state = await docState(page);
   assert(field(state, 'blocks') === 'paragraph,paragraph,paragraph', 'set up three one-line paragraphs, got blocks=' + field(state, 'blocks'));
 
-  await clickCanvas(canvas, 10, 46); // "two"'s row
+  await resetScroll(page, canvas);
+  await clickCanvas(canvas, 10, 118); // "two"'s row
   await page.keyboard.press('Home');
   await page.keyboard.press('Shift+End');
   await page.click('#toolbar-columns-3');
@@ -414,11 +429,11 @@ async function clickCanvas(canvas, x, y) {
 
   // OnMouseDown re-focuses the hidden input itself, so no explicit
   // refocus click is needed after the toolbar button click above.
-  await clickCanvas(canvas, 10, 68); // "three"'s row, right after the bounded selection
+  await clickCanvas(canvas, 10, 140); // "three"'s row, right after the bounded selection
   state = await docState(page);
   assert(field(state, 'columns') === '1', 'the block after the selection reverted to the prior value (1) instead of the change leaking past it, got columns=' + field(state, 'columns'));
 
-  await clickCanvas(canvas, 10, 24); // "one"'s row, before the selection
+  await clickCanvas(canvas, 10, 96); // "one"'s row, before the selection
   state = await docState(page);
   assert(field(state, 'columns') === '1', 'the block before the selection was never touched, got columns=' + field(state, 'columns'));
 
@@ -435,11 +450,12 @@ async function clickCanvas(canvas, x, y) {
     if (i > 1) await page.keyboard.press('Enter');
     await page.keyboard.type(`Line ${i}: the quick brown fox jumps over the lazy dog again and again.`);
   }
-  // Rows sit at Y = 24 + rowIndex*22 while everything is still one
-  // column; "Line 8"'s row is at 24 + 7*22 = 178. Click it, then set
+  // Rows sit at Y = 96 + rowIndex*22 while everything is still one
+  // column; "Line 8"'s row is at 96 + 7*22 = 250. Click it, then set
   // an open-ended 2-column marker there: blocks 0-6 stay full-width,
   // the 2-column region runs from block 7 on, still on page 1.
-  await clickCanvas(canvas, 10, 178);
+  await resetScroll(page, canvas);
+  await clickCanvas(canvas, 10, 250);
   await page.click('#toolbar-columns-2');
   state = await docState(page);
   assert(field(state, 'columns') === '2', 'set up a 2-column region starting at "Line 8", got columns=' + field(state, 'columns'));
@@ -449,15 +465,16 @@ async function clickCanvas(canvas, x, y) {
   // no characters up there, so the click resolves to the nearest
   // intro line (a 1-column block); before the fix, column 1's own
   // text sat at that exact spot and would win the hit-test instead.
-  await clickCanvas(canvas, 620, 46);
+  await clickCanvas(canvas, 620, 118);
   state = await docState(page);
   assert(field(state, 'cursorCol') === '0', "clicking column 1's band above the region top resolved to the full-width intro (cursorCol=0), got cursorCol=" + field(state, 'cursorCol'));
   assert(field(state, 'columns') === '1', "the block that click landed in is one of the 1-column intro lines, got columns=" + field(state, 'columns'));
 
-  // And below the region's top, column 1 does hold the region's own
-  // overflow content -- the clip must start the column at the region
-  // top, not remove it altogether.
-  await clickCanvas(canvas, 620, 200);
+  // And at the region's top itself, column 1 does hold the region's
+  // own overflow content (the last line's wrapped tail lands there,
+  // starting exactly at the region top row, Y=250) -- the clip must
+  // start the column at the region top, not remove it altogether.
+  await clickCanvas(canvas, 500, 250);
   state = await docState(page);
   assert(field(state, 'cursorCol') === '1', "clicking column 1 below the region top landed in the region's second column, got cursorCol=" + field(state, 'cursorCol'));
   assert(field(state, 'columns') === '2', 'that block is part of the 2-column region, got columns=' + field(state, 'columns'));
@@ -477,6 +494,7 @@ async function clickCanvas(canvas, x, y) {
     await page.keyboard.press('Enter');
     await page.keyboard.type('x');
   }
+  await resetScroll(page, canvas);
   await clickCanvas(canvas, 10, 20); // top of column 0, the very first character
   state = await docState(page);
   assert(field(state, 'cursor') === '0', 'clicking the very first character moved the cursor to the start, got cursor=' + field(state, 'cursor'));
@@ -489,11 +507,11 @@ async function clickCanvas(canvas, x, y) {
   // --- Design mode: breaking a column into stacked-but-linked frames
   // a layout designer can move/resize/reshape/split (multi-column
   // phase 2). All positions below are computed from the *default*
-  // single-column frame (X=12, Y=24, W=628, H=816 -- leftMargin/
+  // single-column frame (X=96, Y=96, W=624, H=864 -- leftMargin/
   // topMargin/pageWidth-leftMargin-pageMarginRight/
-  // pageHeight-topMargin-pageMarginBottom), so a click at a specific
-  // offset always starts from a known frame, not wherever it happened
-  // to be left by an earlier test. ---
+  // pageHeight-topMargin-pageMarginBottom on a US Letter page), so a
+  // click at a specific offset always starts from a known frame, not
+  // wherever it happened to be left by an earlier test. ---
   // dragFrameGesture fetches the canvas's bounding box *after*
   // hovering to the start position, not before: hover() auto-scrolls
   // the target into view if needed (the same page-scroll-drift trap
@@ -531,7 +549,7 @@ async function clickCanvas(canvas, x, y) {
   state = await docState(page);
   assert(field(state, 'scrollY') === '0', 'scrollY reset to 0 before Design-mode coordinate math, got scrollY=' + field(state, 'scrollY'));
   assert(field(state, 'designMode') === 'false', 'Design mode starts off, got designMode=' + field(state, 'designMode'));
-  assert(field(state, 'frameX') === '12' && field(state, 'frameY') === '24' && field(state, 'frameW') === '628' && field(state, 'frameH') === '816',
+  assert(field(state, 'frameX') === '96' && field(state, 'frameY') === '96' && field(state, 'frameW') === '624' && field(state, 'frameH') === '864',
     'the untouched column reports the default computed frame, got frameX=' + field(state, 'frameX') + ' frameY=' + field(state, 'frameY') + ' frameW=' + field(state, 'frameW') + ' frameH=' + field(state, 'frameH'));
 
   await page.click('#toolbar-design');
@@ -539,34 +557,89 @@ async function clickCanvas(canvas, x, y) {
   assert(field(state, 'designMode') === 'true', 'toolbar Design mode button turned it on, got designMode=' + field(state, 'designMode'));
 
   // --- Design mode: dragging a frame's body moves it (position only) ---
-  await dragFrameGesture(60, 100, 120, 140); // +60,+40 from a point well inside the body
+  await dragFrameGesture(200, 200, 260, 240); // +60,+40 from a point well inside the body
   state = await docState(page);
-  assert(near(field(state, 'frameX'), 72) && near(field(state, 'frameY'), 64),
+  assert(near(field(state, 'frameX'), 156) && near(field(state, 'frameY'), 136),
     'dragging the frame body moved it by the drag delta, got frameX=' + field(state, 'frameX') + ' frameY=' + field(state, 'frameY'));
-  assert(near(field(state, 'frameW'), 628) && near(field(state, 'frameH'), 816), 'moving the body left its size unchanged, got frameW=' + field(state, 'frameW') + ' frameH=' + field(state, 'frameH'));
+  assert(near(field(state, 'frameW'), 624) && near(field(state, 'frameH'), 864), 'moving the body left its size unchanged, got frameW=' + field(state, 'frameW') + ' frameH=' + field(state, 'frameH'));
 
   // --- Design mode: dragging a top-right corner resizes both
   // dimensions from that corner, leaving the opposite (bottom-left)
-  // corner fixed. Frame is now at ~(72, 64, 628, 816) from the move
-  // above, so its top-right corner sits at ~(72+628, 64) = (700, 64). ---
-  await dragFrameGesture(700, 64, 650, 114); // -50 in X, +50 in Y
+  // corner fixed. Frame is now at ~(156, 136, 624, 864) from the move
+  // above, so its top-right corner sits at ~(156+624, 136) = (780, 136). ---
+  await dragFrameGesture(780, 136, 730, 186); // -50 in X, +50 in Y
   state = await docState(page);
-  assert(near(field(state, 'frameX'), 72), 'resizing from the top-right corner left X unchanged, got frameX=' + field(state, 'frameX'));
-  assert(near(field(state, 'frameY'), 114), 'the top-right corner\'s Y moved by the drag delta, got frameY=' + field(state, 'frameY'));
-  assert(near(field(state, 'frameW'), 578), 'the top-right corner\'s width shrank by the drag delta, got frameW=' + field(state, 'frameW'));
-  assert(near(field(state, 'frameH'), 766), 'shrinking from the top made height shrink too (bottom edge fixed), got frameH=' + field(state, 'frameH'));
+  assert(near(field(state, 'frameX'), 156), 'resizing from the top-right corner left X unchanged, got frameX=' + field(state, 'frameX'));
+  assert(near(field(state, 'frameY'), 186), 'the top-right corner\'s Y moved by the drag delta, got frameY=' + field(state, 'frameY'));
+  assert(near(field(state, 'frameW'), 574), 'the top-right corner\'s width shrank by the drag delta, got frameW=' + field(state, 'frameW'));
+  assert(near(field(state, 'frameH'), 814), 'shrinking from the top made height shrink too (bottom edge fixed), got frameH=' + field(state, 'frameH'));
 
   // --- Design mode: the Explode tool re-partitions a frame's total
   // extent into N equal stacked boxes, answered via a real prompt() ---
   page.once('dialog', async d => { await d.accept('4'); });
   await page.click('#toolbar-explode');
-  await clickCanvas(canvas, 100, 150); // inside the (moved/resized) frame's body
+  await clickCanvas(canvas, 250, 300); // inside the (moved/resized) frame's body
   state = await docState(page);
-  assert(near(field(state, 'frameH'), 766 / 4), 'Explode into 4 split the frame\'s ~766px height into four equal ~191.5px boxes, got frameH=' + field(state, 'frameH'));
+  assert(near(field(state, 'frameH'), 814 / 4), 'Explode into 4 split the frame\'s ~814px height into four equal ~203.5px boxes, got frameH=' + field(state, 'frameH'));
 
   await page.click('#toolbar-design');
   state = await docState(page);
   assert(field(state, 'designMode') === 'false', 'toolbar Design mode button turned it back off, got designMode=' + field(state, 'designMode'));
+
+  // --- Pageless: the toolbar toggle switches the document to one
+  // continuous flow (no page breaks at all, Google Docs' "pageless"
+  // view) and back. A document property, not a transient UI state. ---
+  // Element-relative click first: it scrolls the canvas back into view
+  // if a toolbar-button click above scrolled the page, so the fresh
+  // boundingBox below is accurate for clearDoc's raw-coordinate clicks.
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  state = await docState(page);
+  assert(field(state, 'pageless') === 'false', 'a document starts in the default paged view, got pageless=' + field(state, 'pageless'));
+
+  for (let i = 0; i < 60; i++) {
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('x');
+  }
+  state = await docState(page);
+  assert(field(state, 'pages') === '2', '60 short lines overflow onto a second page while paged, got pages=' + field(state, 'pages'));
+
+  await page.click('#toolbar-pageless');
+  state = await docState(page);
+  assert(field(state, 'pageless') === 'true', 'toolbar Pageless button switched to the continuous view, got pageless=' + field(state, 'pageless'));
+  assert(field(state, 'pages') === '1', 'pageless view has no page breaks -- the same content is one continuous flow, got pages=' + field(state, 'pages'));
+
+  // Design mode is page geometry; the toggle must be a no-op here.
+  await page.click('#toolbar-design');
+  state = await docState(page);
+  assert(field(state, 'designMode') === 'false', 'Design mode stays off in pageless view, got designMode=' + field(state, 'designMode'));
+
+  // Scrolling clamps against the *content's* own height now, not a
+  // page-count-derived height (there are no pages) -- and a click deep
+  // in the continuous flow still resolves to the row actually under
+  // it, where a paged-view page-number guess would point past every
+  // character in the document (see document.pageAt).
+  await canvas.hover();
+  await page.mouse.wheel(0, 100000);
+  state = await docState(page);
+  const pagelessMaxScroll = parseInt(field(state, 'scrollY'), 10);
+  assert(pagelessMaxScroll > 900, 'pageless scroll reaches content deeper than one page height, got scrollY=' + pagelessMaxScroll);
+  // 60 x-lines = 120 characters; the end-of-document fallback (what a
+  // paged-view page-number guess degrades to, since no character
+  // matches a page > 0) would put the cursor at exactly 120.
+  await clickCanvas(canvas, 100, 200);
+  state = await docState(page);
+  const deepCursor = parseInt(field(state, 'cursor'), 10);
+  assert(deepCursor > 0 && deepCursor < 119, 'clicking deep in the continuous flow landed on the row under the pointer (not the end-of-document fallback), got cursor=' + deepCursor);
+  await page.mouse.wheel(0, -100000);
+  state = await docState(page);
+  assert(field(state, 'scrollY') === '0', 'pageless wheel-scroll still clamps back to 0, got scrollY=' + field(state, 'scrollY'));
+
+  await page.click('#toolbar-pageless');
+  state = await docState(page);
+  assert(field(state, 'pageless') === 'false', 'toolbar Pageless button toggled back to paged view, got pageless=' + field(state, 'pageless'));
+  assert(field(state, 'pages') === '2', 'the paged view paginates the same content onto two pages again, got pages=' + field(state, 'pages'));
 
   const realErrors = errors.filter(e => !e.includes('the server responded with a status of 404'));
   if (realErrors.length) {

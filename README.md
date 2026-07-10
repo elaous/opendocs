@@ -153,14 +153,17 @@ external consumers.
   below) carries no js/wasm build tag — only `layoutDocument` itself
   genuinely needs a real `Context2D` to measure text.
 
-  Content is laid out onto discrete, fixed-size **pages** (`pageWidth`/
-  `pageHeight`/margins/`pageGap`, prototype proportions, not yet
-  configurable or DPI-accurate) rather than one indefinitely tall single
-  column — the minimal pagination multi-column layout depends on, since
-  "text continues onto the next page" only means something once a real
-  page exists to continue onto. The whole document lays out as one tall
-  vertical strip of pages stacked with a visible gap between them
-  (`pageTop`) — the same "continuous scroll, discrete pages" model
+  Content is laid out onto discrete, fixed-size **pages** rather than
+  one indefinitely tall single column — the minimal pagination
+  multi-column layout depends on, since "text continues onto the next
+  page" only means something once a real page exists to continue onto.
+  The default page is **US Letter at CSS 96dpi** — 8.5in x 11in =
+  816 x 1056 px, with the classic 1in (96px) margin on every side
+  (`pageWidth`/`pageHeight`/margins/`pageGap`); a page-size *picker*
+  (Letter/A4/custom) is still future work, but the default is now a
+  real page, not prototype proportions. The whole document lays out as
+  one tall vertical strip of pages stacked with a visible gap between
+  them (`pageTop`) — the same "continuous scroll, discrete pages" model
   Google Docs' page view or Word's print layout use. `layoutDocument`'s
   own row-advance (`advanceRow`) is where pagination actually happens: a
   row that wouldn't fit within the current page's content bottom
@@ -169,6 +172,23 @@ external consumers.
   (white, bordered, against a gray backdrop) are worth painting for the
   current scroll position, so an off-screen page costs nothing to
   render.
+
+  The paged view has a per-document alternative: **pageless**
+  (`document.Pageless`, the toolbar's Pageless toggle — Google Docs'
+  own paged-vs-pageless choice, and like there a property of the
+  document rather than a transient UI preference, since collaborators
+  should see the same pagination). Pageless lays the whole document out
+  as one continuous flow with no page breaks: `layoutDocument` swaps
+  the per-page frame chains for a single effectively-bottomless frame,
+  `drawPages` paints one endless sheet instead of page rectangles, and
+  scrolling clamps against where the last character actually laid out
+  rather than a page-count-derived height. Per-block column counts are
+  ignored while pageless (a column only ever ends where a page bottom
+  forces it to — with no page bottom, text would never reach a second
+  column) and Design mode's frames don't apply, both matching the real
+  product this mirrors; `document.pageAt` maps every click to "page 0"
+  there, since a paged-view page-number guess would point past every
+  character in a tall continuous document.
 
   A page's content area divides into `columnLeft`/`columnContentWidth`
   side-by-side columns (`columnGap` of whitespace between them, up to
@@ -314,9 +334,14 @@ external consumers.
   this plus direct Bullet/Numbered List toggle buttons
   (`toggleListKind`), Columns:1-4 buttons (`SetColumnCount`), a
   paragraph-style picker (`<select id="toolbar-style">`, `document.
-  SetBlockStyle`) offering Normal/Title/Subtitle/Heading 1-6, and a
+  SetBlockStyle`) offering Normal/Title/Subtitle/Heading 1-6, a
   Link button (`document.toggleCharacterStyleAllCursors`) applying that
-  one built-in character-scoped style to the selection.
+  one built-in character-scoped style to the selection, and a Pageless
+  toggle (`document.Pageless` — see the paged-vs-pageless discussion in
+  the layout section above). `resizeCanvas` sizes the canvas's backing
+  store to fill the browser window (re-run on every window `resize`
+  event), since a US Letter page is 816px wide and the old fixed
+  720x640 markup default could never show one whole.
   `drawBlockDecorations` paints each line's gutter (a bullet/number, a
   quote bar) or background (a code block's tint) before its text, using
   that *specific line's* own effective column count
@@ -455,6 +480,18 @@ overflow content below that top; and ArrowUp at the very start of the
 document clamping in place rather than jumping into a different
 column. `editor/frames_test.go` also covers `clampFrameChainTop`
 natively (clip/drop/no-op cases, plus its ">= 1 frame" guarantee).
+Pageless view in the same e2e suite: the toolbar toggle switching the
+same content between two Letter pages and one break-free continuous
+flow (`pages=1`) and back, Design mode refusing to turn on while
+pageless, wheel-scrolling reaching content deeper than a page height
+and still clamping back to 0, and a click deep in the continuous flow
+resolving to the row actually under the pointer rather than the
+end-of-document fallback a paged page-number guess would degrade to
+(the `document.pageAt` regression). Natively, `model_test.go` covers
+`Pageless` round-tripping through `marshalDocument`/`unmarshalDocument`
+(and staying omitted from the JSON entirely while off, so older saves
+are unchanged), and `layoutmodel_test.go` covers `pageAt` pinning every
+Y to page 0 while pageless.
 `editor/model_test.go` covers the cursor and block-kind model natively
 (no browser needed), including the rebasing-correctness case that
 matters most: simultaneous edits at different cursors whose length
@@ -538,7 +575,7 @@ regardless of the style in effect.
 
 Native statement coverage across `editor/*.go` (excluding the
 js/wasm-only `layout.go`/`main.gox`, which native `go test` doesn't
-compile at all) is 95.0% (`go test -cover`), up from 67.4% before an
+compile at all) is 95.2% (`go test -cover`), up from 67.4% before an
 explicit audit closed the gaps that mattered: full `runs`/
 `marshalDocument`/`unmarshalDocument` round-tripping (text, per-
 character formatting, block kinds, column-count markers, and Design
