@@ -737,10 +737,61 @@ that landed.
   doesn't add that extra vertical space between blocks yet — both are
   per-block properties (like `Kind`/`ColumnCount` already), not
   per-character ones.
-- **Text elements**: images, tables, formulas, and a horizontal rule
-  (`<hr>`-equivalent) — none of these fit the current `BlockKind` model
-  (a single formatted-rune line) as-is; each needs its own kind of
-  content (an image reference, a grid of cells, a math expression) with
+- **Page size picker**: Letter is the built-in default now (see the
+  layout section above), but the size itself is still a pair of
+  constants — a per-document page-size property (Letter/A4/custom
+  dimensions, serialized like `Pageless` already is) plus a toolbar
+  picker is the remaining step, turning `pageWidth`/`pageHeight`(/
+  margins) from package constants into fields the layout math reads
+  off the document.
+- **Custom style editing UI**: `document.Styles` (the override half of
+  the named-styles cascade above) can only be populated
+  programmatically or via a saved document today — a dialog for
+  defining a new named style or redefining a built-in (pick base
+  style, size multiplier, bold/italic, indent, line height,
+  space before/after) is what makes the cascade a user-facing feature
+  rather than an internal one. Everything below the dialog already
+  exists: `resolveStyle` checks the override map first, and edits to
+  it re-render every block referencing that name on the next redraw.
+- **Images**, staged the way the rest of layout has been:
+  1. **Insert image**: a new block content kind holding an image
+     reference (data URL first — self-contained in the saved document
+     and needing no upload/asset story yet; real asset management
+     later), drawn by the canvas renderer (`Context2D.DrawImage`) and
+     occupying its own block-sized box in the text flow, like a very
+     tall glyph.
+  2. **Float placement**: mark the image block as floating (left/
+     right/center within its column or page), taking it *out* of the
+     linear row flow — the same anchored-object model word processors
+     use, and a natural fit for the existing `Frame` machinery: a
+     float is in effect an exclusion zone the surrounding rows must
+     avoid.
+  3. **Wrap around the bounding box**: with a float in place, each
+     text row whose Y band overlaps the image's rect gets a narrower
+     available span (or two spans, for a centered float splitting the
+     row). Today a row tracks a single `x`/`rightEdge` pair inside one
+     frame; this generalizes that to a per-row *list of horizontal
+     intervals* — the one real layout-engine change, and it composes
+     with columns for free, since the intervals just subtract from
+     whatever frame band the row is already flowing through.
+  4. **Wrap around the image's actual shape (alpha channel)**: for a
+     PNG with transparency — a circle on a transparent background,
+     say — the wrap contour should hug the *opaque pixels*, not the
+     rectangular bounds, exactly InDesign's "wrap around object shape
+     with contour from alpha channel". Concretely: draw the image
+     once to an offscreen canvas, read it back (`GetImageData`), and
+     for each text-row-height band compute the opaque min/max X (or a
+     set of opaque intervals, for shapes with holes) with an
+     alpha threshold plus a standoff margin — producing exactly the
+     per-row interval lists step 3 already taught the layout to
+     consume, so contour wrap is a *data* upgrade (better intervals),
+     not a second layout engine. Text then flows around the circle's
+     curve, wider spans above and below the bulge, narrower beside
+     it, in one column or several.
+- **Other text elements**: tables, formulas, and a horizontal rule
+  (`<hr>`-equivalent) — like images, none of these fit the current
+  `BlockKind` model (a single formatted-rune line) as-is; each needs
+  its own kind of content (a grid of cells, a math expression) with
   its own layout rules, not just another font/case transform.
 - **Page elements**: running headers/footers, page numbers, and
   footnotes — none of these are part of the document's own linear text
