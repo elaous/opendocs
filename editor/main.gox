@@ -257,6 +257,18 @@ func (ed *editor) redrawImpl(followCursor bool) {
 
 	cursors := ed.doc.cursors()
 
+	// lineMaxSizes/rowHeightOfLine: per-line row heights that account
+	// for per-character font-size overrides (see rowHeightForLine),
+	// computed once per redraw rather than per character.
+	lineMaxSizes := ed.doc.maxFontSizeByLine()
+	rowHeightOfLine := func(li int) float64 {
+		maxSize := 0.0
+		if li >= 0 && li < len(lineMaxSizes) {
+			maxSize = lineMaxSizes[li]
+		}
+		return rowHeightForLine(ed.doc.styleForBlock(li), maxSize)
+	}
+
 	// Each cursor's own selection (if any) gets its own lineOf lookup --
 	// an O(n) search, same cost rowHeightAt already documents as
 	// acceptable per cursor, since the number of live cursors stays
@@ -284,7 +296,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			if next.Line != cl.Line || width <= 0 {
 				width = 8
 			}
-			rh := lineHeightFor(ed.doc.styleForBlock(lineOfChar))
+			rh := rowHeightOfLine(lineOfChar)
 			ed.ctx.FillRect(cl.X, cl.Y-fontSize-ed.scrollY, width, rh)
 		}
 	}
@@ -600,12 +612,17 @@ func (ed *editor) explodeColumn(fi frameInstance, scopeToPage bool) {
 func (ed *editor) drawBlockDecorations(lay *layout) {
 	lines := ed.doc.logicalLines()
 	lineCols := columnCountsByLine(ed.doc.Blocks)
+	lineMaxSizes := ed.doc.maxFontSizeByLine()
 	for li, l := range lines {
 		kind := ed.doc.Blocks[li].Kind
 		style := ed.doc.styleForBlock(li)
 		cl := lay.Chars[l.Start]
 		y := cl.Y - ed.scrollY
-		rh := lineHeightFor(style)
+		maxSize := 0.0
+		if li < len(lineMaxSizes) {
+			maxSize = lineMaxSizes[li]
+		}
+		rh := rowHeightForLine(style, maxSize)
 		if y < topMargin-rh*2 || y > float64(ed.canvas.Height())+rh*2 {
 			continue
 		}
@@ -652,11 +669,13 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 func (ed *editor) updateDebugState() {
 	lo, hi := ed.doc.selection()
 	bold, italic, underline, superscript := false, false, false, false
-	charStyleName := ""
+	charStyleName, selFontFamily := "", ""
+	selFontSize := 0.0
 	if ed.doc.hasSelection() {
 		f := ed.doc.fmtAt(lo)
 		bold, italic, underline, superscript = f.Bold, f.Italic, f.Underline, f.Superscript
 		charStyleName = f.StyleName
+		selFontSize, selFontFamily = f.FontSize, f.FontFamily
 	}
 	blockStyleName := ed.doc.Blocks[ed.doc.lineOf(ed.doc.Cursor)].StyleName
 	text := ed.doc.String()
@@ -690,6 +709,8 @@ func (ed *editor) updateDebugState() {
 			" selUnderline=" + boolstr(underline) +
 			" selSuperscript=" + boolstr(superscript) +
 			" selStyleName=" + charStyleName +
+			" selFontSize=" + itoa(int(selFontSize)) +
+			" selFontFamily=" + selFontFamily +
 			" blockStyleName=" + blockStyleName +
 			" scrollY=" + itoa(int(ed.scrollY)) +
 			" blocks=" + kinds +
@@ -1100,6 +1121,27 @@ func (ed *editor) wire() {
 	}))
 	ed.document.GetElementByID("toolbar-link").AddEventListener("click", jsFuncOf(func() {
 		ed.doc.toggleCharacterStyleAllCursors("Link")
+		ed.redraw()
+		ed.save()
+	}))
+	sizeSelect := ed.document.GetElementByID("toolbar-fontsize")
+	sizeSelect.AddEventListener("change", jsFuncOf(func() {
+		// "0" is the picker's "Size" placeholder/default entry --
+		// setSelectionFontSize treats 0 as "clear the override", so
+		// re-picking it restores the style-driven size.
+		px, err := strconv.ParseFloat(sizeSelect.GetValue(), 64)
+		if err != nil {
+			return
+		}
+		ed.doc.setSelectionFontSizeAllCursors(px)
+		ed.redraw()
+		ed.save()
+	}))
+	familySelect := ed.document.GetElementByID("toolbar-fontfamily")
+	familySelect.AddEventListener("change", jsFuncOf(func() {
+		// "" is the picker's "Font" placeholder/default entry -- clears
+		// the override back to sans-serif (or code's monospace).
+		ed.doc.setSelectionFontFamilyAllCursors(familySelect.GetValue())
 		ed.redraw()
 		ed.save()
 	}))

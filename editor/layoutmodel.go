@@ -122,10 +122,14 @@ func pagesSpanning(scrollY, viewportH float64) (first, last int) {
 // FontSizeMultiplier (see styles.go) cascade the same way a paragraph's
 // or character's named style resolved them, ORed with f's own manual
 // Bold/Italic toggle ("more specific wins", the same rule effectiveStyle
-// itself uses). k contributes only the two quirks that are intrinsic to
-// the block's structural Kind rather than part of the named-style
-// system at all: BlockCode's always-monospace family, and BlockQuote's
-// always-italic text.
+// itself uses). f's own FontSize/FontFamily are the cascade's most
+// specific layer: an explicit per-character size replaces the
+// style-derived one outright (24px means 24px whatever the paragraph
+// style says), and an explicit family wins over both the sans-serif
+// default and BlockCode's monospace. k contributes only the quirks
+// intrinsic to the block's structural Kind rather than part of the
+// style/format cascade: BlockCode's monospace family (when no explicit
+// family overrides it) and BlockQuote's always-italic text.
 func fontFor(k BlockKind, style Style, f charFormat) string {
 	weight := ""
 	if f.Bold || style.Bold {
@@ -136,9 +140,15 @@ func fontFor(k BlockKind, style Style, f charFormat) string {
 		fontStyle = "italic "
 	}
 	size := fontSize * style.FontSizeMultiplier
+	if f.FontSize > 0 {
+		size = f.FontSize
+	}
 	family := "sans-serif"
 	if k == BlockCode {
 		family = "monospace"
+	}
+	if f.FontFamily != "" {
+		family = cssFontFamily(f.FontFamily)
 	}
 	if f.Superscript {
 		// Shrunk here (not just visually raised at draw time in
@@ -149,6 +159,21 @@ func fontFor(k BlockKind, style Style, f charFormat) string {
 		size *= 0.65
 	}
 	return fmt.Sprintf("%s%s%gpx %s", fontStyle, weight, size, family)
+}
+
+// cssFontFamily quotes a font-family name for the CSS font shorthand
+// when it needs it: a name containing a space ("Source Serif") is a
+// syntax error unquoted, while generic families (sans-serif,
+// monospace) must NOT be quoted -- quoting turns them into a literal
+// (almost certainly missing) family name. Single-word non-generic
+// names are valid either way; left bare.
+func cssFontFamily(name string) string {
+	for _, r := range name {
+		if r == ' ' {
+			return `"` + name + `"`
+		}
+	}
+	return name
 }
 
 // gutterIndentFor is the extra left margin a block kind reserves for its
@@ -186,6 +211,45 @@ func indentFor(k BlockKind, style Style) float64 {
 // before this function resolved through the style system.
 func lineHeightFor(style Style) float64 {
 	return lineHeight * style.LineHeightMultiplier
+}
+
+// rowHeightForLine is lineHeightFor plus the per-character font-size
+// override's effect on the row: a run set to an explicit size larger
+// than the style's own (maxCharSize, the biggest charFormat.FontSize
+// anywhere on the line -- see maxFontSizeByLine) needs the row to grow
+// proportionally (lineHeight/fontSize keeps the same
+// height-to-font-size ratio the defaults use), while a smaller-than-
+// style run never *shrinks* the row below the style's own height --
+// the same "the tallest thing on the line sets the line's height" rule
+// every text engine uses.
+func rowHeightForLine(style Style, maxCharSize float64) float64 {
+	h := lineHeightFor(style)
+	if scaled := maxCharSize * (lineHeight / fontSize); scaled > h {
+		h = scaled
+	}
+	return h
+}
+
+// maxFontSizeByLine returns, per logical line, the largest explicit
+// charFormat.FontSize anywhere on that line (0 for a line with no
+// per-character size overrides at all) -- computed for every line in
+// one forward pass over the buffer, the same single-sweep shape
+// columnCountsByLine uses, since layout needs it per line and a
+// per-line rescan would be O(n^2).
+func (d *document) maxFontSizeByLine() []float64 {
+	out := make([]float64, len(d.Blocks))
+	li := 0
+	n := d.Len()
+	for i := 0; i < n && li < len(out); i++ {
+		if d.runeAt(i) == '\n' {
+			li++
+			continue
+		}
+		if s := d.fmtAt(i).FontSize; s > out[li] {
+			out[li] = s
+		}
+	}
+	return out
 }
 
 // charLayout is where character i is drawn: X is its left edge, Y its

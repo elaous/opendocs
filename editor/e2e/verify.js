@@ -34,7 +34,7 @@ function field(state, name) {
   // above -- these two are anchored to the next known field's name
   // instead of a plain space delimiter.
   if (name === 'selStyleName') {
-    const m = state.match(/ selStyleName=([\s\S]*?) blockStyleName=/);
+    const m = state.match(/ selStyleName=([\s\S]*?) selFontSize=/);
     return m ? m[1] : undefined;
   }
   if (name === 'blockStyleName') {
@@ -329,6 +329,41 @@ async function resetScroll(page, canvas) {
   await page.click('#toolbar-link'); // toggling the same button again clears it
   state = await docState(page);
   assert(field(state, 'selStyleName') === '', 'toolbar Link button toggled the Link character style back off, got selStyleName=' + field(state, 'selStyleName'));
+
+  // --- Typography: per-character font size and family overrides. The
+  // pickers SET a value on the selection (0/"" being "inherit"), and an
+  // oversized run grows its row enough to change how much fits on a
+  // page. ---
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('resize me please');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Control+Shift+ArrowRight'); // selects "resize"
+  await page.selectOption('#toolbar-fontsize', '24');
+  state = await docState(page);
+  assert(field(state, 'selFontSize') === '24', 'font-size picker set 24 on the selection, got selFontSize=' + field(state, 'selFontSize'));
+  await page.selectOption('#toolbar-fontfamily', 'monospace');
+  state = await docState(page);
+  assert(field(state, 'selFontFamily') === 'monospace', 'font-family picker set monospace on the selection, got selFontFamily=' + field(state, 'selFontFamily'));
+  await page.selectOption('#toolbar-fontsize', '0');
+  await page.selectOption('#toolbar-fontfamily', '');
+  state = await docState(page);
+  assert(field(state, 'selFontSize') === '0' && field(state, 'selFontFamily') === '', 'the pickers\' default entries cleared both overrides, got selFontSize=' + field(state, 'selFontSize') + ' selFontFamily=' + field(state, 'selFontFamily'));
+
+  // Row growth: 31 default rows fit one Letter page (40 rows); the
+  // same 31 rows at 32px (each row 44px instead of 22) cannot.
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('x');
+  }
+  state = await docState(page);
+  assert(field(state, 'pages') === '1', '31 default-size rows fit on one page, got pages=' + field(state, 'pages'));
+  await page.keyboard.press('Control+a');
+  await page.selectOption('#toolbar-fontsize', '32');
+  state = await docState(page);
+  assert(field(state, 'pages') === '2', 'the same rows at 32px grew tall enough to overflow onto a second page, got pages=' + field(state, 'pages'));
 
   // --- Shift+Enter: a soft line break wraps visually without starting
   // a new block, unlike a plain Enter ---
@@ -641,7 +676,11 @@ async function resetScroll(page, canvas) {
   assert(field(state, 'pageless') === 'false', 'toolbar Pageless button toggled back to paged view, got pageless=' + field(state, 'pageless'));
   assert(field(state, 'pages') === '2', 'the paged view paginates the same content onto two pages again, got pages=' + field(state, 'pages'));
 
-  const realErrors = errors.filter(e => !e.includes('the server responded with a status of 404'));
+  // Resource-load failures (a 404'd favicon, the Google Fonts link
+  // unreachable in a sandboxed test environment) are not application
+  // errors -- the app is built to degrade to fallback fonts. Real app
+  // failures surface as pageerror/console.error with their own text.
+  const realErrors = errors.filter(e => !e.includes('Failed to load resource'));
   if (realErrors.length) {
     console.error('console/page errors encountered:', realErrors);
     process.exitCode = 1;

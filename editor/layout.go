@@ -48,6 +48,14 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 		return BlockParagraph
 	}
 	lineCols := columnCountsByLine(d.Blocks)
+	lineMaxSizes := d.maxFontSizeByLine()
+	rowHeightAtLine := func(li int) float64 {
+		maxSize := 0.0
+		if li >= 0 && li < len(lineMaxSizes) {
+			maxSize = lineMaxSizes[li]
+		}
+		return rowHeightForLine(d.styleForBlock(li), maxSize)
+	}
 	colsAt := func(li int) int {
 		// Pageless view ignores per-block column counts entirely (see
 		// document.Pageless): a column only ever ends where a page's
@@ -127,7 +135,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	frameIdx := 0
 
 	ind := indentFor(kindOf(0), d.styleForBlock(0))
-	rowHeight := lineHeightFor(d.styleForBlock(0))
+	rowHeight := rowHeightAtLine(0)
 	x, y, line := frames[frameIdx].X+ind, frames[frameIdx].Y, 0
 
 	// advanceRow moves to the start of the next row, using the
@@ -170,7 +178,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 			lay.Chars[i] = charLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 			logicalLine++
 			ind = indentFor(kindOf(logicalLine), d.styleForBlock(logicalLine))
-			rowHeight = lineHeightFor(d.styleForBlock(logicalLine))
+			rowHeight = rowHeightAtLine(logicalLine)
 
 			if newCols := colsAt(logicalLine); newCols != cols {
 				// The upcoming block's own column count differs from the

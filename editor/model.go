@@ -47,12 +47,24 @@ const softLineBreak = ' '
 // is always an explicit, deliberate application to a specific run
 // (typically shorter than the whole paragraph), so there's no
 // Kind-based default to fall back to.
+// FontSize/FontFamily are per-character *overrides*, the most-specific
+// layer of the formatting cascade: 0/"" (the zero values) mean
+// "inherit" -- size from the block style's own FontSizeMultiplier,
+// family from the default sans-serif (or BlockCode's monospace) -- and
+// any other value wins over both, the same most-specific-wins rule
+// effectiveStyle already applies to a character style's Bold/Italic/
+// Underline. Size is absolute CSS pixels, not a multiplier: picking
+// "24" in a font-size menu means exactly 24px regardless of which
+// paragraph style the run sits in, matching what every word
+// processor's size picker does.
 type charFormat struct {
 	Bold        bool
 	Italic      bool
 	Underline   bool
 	Superscript bool
 	StyleName   string
+	FontSize    float64
+	FontFamily  string
 }
 
 // char pairs a rune with its own format in a single buffer.GapBuffer
@@ -657,6 +669,63 @@ func (d *document) toggleCharacterStyleAllCursors(name string) {
 	}
 }
 
+// setSelectionFontSize sets (not toggles) charFormat.FontSize across
+// every character in [lo, hi) -- px 0 clears the override back to
+// "inherit from the block style" (see charFormat's own doc comment).
+// A set, unlike Bold's toggle, because a size picker names a target
+// state, not a flip: picking "24" twice should still mean 24.
+func (d *document) setSelectionFontSize(lo, hi int, px float64) {
+	if hi <= lo || lo < 0 || hi > d.Len() {
+		return
+	}
+	for i := lo; i < hi; i++ {
+		f := d.fmtAt(i)
+		f.FontSize = px
+		d.setFmtAt(i, f)
+	}
+}
+
+// setSelectionFontSizeAllCursors applies setSelectionFontSize across
+// every live cursor's own selection -- the toolbar font-size picker's
+// effect.
+func (d *document) setSelectionFontSizeAllCursors(px float64) {
+	for _, c := range d.cursors() {
+		lo, hi := c.Pos, c.Anchor
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		d.setSelectionFontSize(lo, hi, px)
+	}
+}
+
+// setSelectionFontFamily sets charFormat.FontFamily across every
+// character in [lo, hi) -- family "" clears the override back to the
+// default (sans-serif, or BlockCode's own monospace). Same
+// set-not-toggle reasoning as setSelectionFontSize.
+func (d *document) setSelectionFontFamily(lo, hi int, family string) {
+	if hi <= lo || lo < 0 || hi > d.Len() {
+		return
+	}
+	for i := lo; i < hi; i++ {
+		f := d.fmtAt(i)
+		f.FontFamily = family
+		d.setFmtAt(i, f)
+	}
+}
+
+// setSelectionFontFamilyAllCursors applies setSelectionFontFamily
+// across every live cursor's own selection -- the toolbar font-family
+// picker's effect.
+func (d *document) setSelectionFontFamilyAllCursors(family string) {
+	for _, c := range d.cursors() {
+		lo, hi := c.Pos, c.Anchor
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		d.setSelectionFontFamily(lo, hi, family)
+	}
+}
+
 // caseKind selects which text-case transform transformCaseRange
 // applies.
 type caseKind int
@@ -742,12 +811,14 @@ func (d *document) transformSelectionCaseAllCursors(kind caseKind) {
 // layout.go measures/draws in one font-switch instead of
 // per-character.
 type run struct {
-	Text        string `json:"text"`
-	Bold        bool   `json:"bold"`
-	Italic      bool   `json:"italic"`
-	Underline   bool   `json:"underline"`
-	Superscript bool   `json:"superscript"`
-	StyleName   string `json:"styleName,omitempty"`
+	Text        string  `json:"text"`
+	Bold        bool    `json:"bold"`
+	Italic      bool    `json:"italic"`
+	Underline   bool    `json:"underline"`
+	Superscript bool    `json:"superscript"`
+	StyleName   string  `json:"styleName,omitempty"`
+	FontSize    float64 `json:"fontSize,omitempty"`
+	FontFamily  string  `json:"fontFamily,omitempty"`
 }
 
 // serializedDocument is marshalDocument/unmarshalDocument's wire
@@ -788,7 +859,8 @@ func (d *document) runs() []run {
 		if m := len(out); m > 0 &&
 			out[m-1].Bold == c.Fmt.Bold && out[m-1].Italic == c.Fmt.Italic &&
 			out[m-1].Underline == c.Fmt.Underline && out[m-1].Superscript == c.Fmt.Superscript &&
-			out[m-1].StyleName == c.Fmt.StyleName {
+			out[m-1].StyleName == c.Fmt.StyleName &&
+			out[m-1].FontSize == c.Fmt.FontSize && out[m-1].FontFamily == c.Fmt.FontFamily {
 			out[m-1].Text += string(c.Rune)
 			continue
 		}
@@ -796,6 +868,7 @@ func (d *document) runs() []run {
 			Text: string(c.Rune), Bold: c.Fmt.Bold, Italic: c.Fmt.Italic,
 			Underline: c.Fmt.Underline, Superscript: c.Fmt.Superscript,
 			StyleName: c.Fmt.StyleName,
+			FontSize:  c.Fmt.FontSize, FontFamily: c.Fmt.FontFamily,
 		})
 	}
 	return out
@@ -836,7 +909,7 @@ func unmarshalDocument(data, replica string) (*document, error) {
 		for _, ch := range r.Text {
 			items = append(items, char{Rune: ch, Fmt: charFormat{
 				Bold: r.Bold, Italic: r.Italic, Underline: r.Underline, Superscript: r.Superscript,
-				StyleName: r.StyleName,
+				StyleName: r.StyleName, FontSize: r.FontSize, FontFamily: r.FontFamily,
 			}})
 		}
 	}

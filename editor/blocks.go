@@ -368,7 +368,12 @@ func (d *document) SetBlockStyle(name string) {
 func (d *document) rowHeightAt(idx int) float64 {
 	li := d.lineOf(idx)
 	if li < len(d.Blocks) {
-		return lineHeightFor(d.styleForBlock(li))
+		sizes := d.maxFontSizeByLine()
+		maxSize := 0.0
+		if li < len(sizes) {
+			maxSize = sizes[li]
+		}
+		return rowHeightForLine(d.styleForBlock(li), maxSize)
 	}
 	return lineHeight
 }
