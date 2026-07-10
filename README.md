@@ -40,7 +40,14 @@ external consumers.
   logical line (see `blocks.go`). `charFormat` carries `Bold`/`Italic`/
   `Underline`/`Superscript`; `toggleSelectionFormat(AllCursors)` flips
   whichever one a `formatKind` selects via `fieldOf`, a pointer-to-field
-  lookup instead of an if/else chain repeated per kind. `caseKind`
+  lookup instead of an if/else chain repeated per kind. `charFormat`
+  also carries the typography overrides, the cascade's most specific
+  layer: `FontSize` (absolute CSS px; 0 = inherit the block style's
+  own multiplier-derived size) and `FontFamily` ("" = inherit
+  sans-serif, or code's monospace), applied by
+  `setSelectionFontSize/FontFamily(AllCursors)` — *sets*, not toggles,
+  since a size picker names a target state ("24" twice still means
+  24), with the zero value clearing back to inherit. `caseKind`
   generalizes upper/lowercase into four transforms
   (`transformCaseRange`): `caseUpper`/`caseLower` (flat per-character),
   `caseTitle` (capitalize each word), `caseSentence` (capitalize after
@@ -336,7 +343,11 @@ external consumers.
   paragraph-style picker (`<select id="toolbar-style">`, `document.
   SetBlockStyle`) offering Normal/Title/Subtitle/Heading 1-6, a
   Link button (`document.toggleCharacterStyleAllCursors`) applying that
-  one built-in character-scoped style to the selection, and a Pageless
+  one built-in character-scoped style to the selection, Size/Font
+  pickers (`setSelectionFontSize/FontFamilyAllCursors`, with a
+  Default entry on each that clears the override back to inherit —
+  the family list includes Lora, a real Google Font the page loads via
+  `<link>` + a hidden preloader span), and a Pageless
   toggle (`document.Pageless` — see the paged-vs-pageless discussion in
   the layout section above). `resizeCanvas` sizes the canvas's backing
   store to fill the browser window (re-run on every window `resize`
@@ -480,6 +491,20 @@ overflow content below that top; and ArrowUp at the very start of the
 document clamping in place rather than jumping into a different
 column. `editor/frames_test.go` also covers `clampFrameChainTop`
 natively (clip/drop/no-op cases, plus its ">= 1 frame" guarantee).
+Typography in the same e2e suite: the Size/Font pickers setting (and
+their Default entries clearing) `selFontSize`/`selFontFamily` on a
+keyboard-selected word, and 31 rows that fit one Letter page at the
+default size overflowing onto a second page once set to 32px — the row
+actually grew, not just the glyphs. `editor/typography_test.go` covers
+the model natively: an explicit `FontSize` replacing the style-derived
+size outright (Superscript's shrink still applying on top), an
+explicit family winning over both sans-serif and code's monospace,
+`cssFontFamily` quoting names with spaces while leaving generic
+families bare, `rowHeightForLine` growing with oversized runs but
+never shrinking below the style height, `maxFontSizeByLine`'s
+per-line scan, set-and-clear semantics of the selection setters, the
+full marshal/unmarshal round trip, and the overrides staying omitted
+from JSON while unused.
 Pageless view in the same e2e suite: the toolbar toggle switching the
 same content between two Letter pages and one break-free continuous
 flow (`pages=1`) and back, Design mode refusing to turn on while
@@ -684,14 +709,24 @@ that landed.
   document), and `Style.SpaceBefore`/`SpaceAfter` exist as fields but
   aren't consumed by `layoutDocument` yet (see Paragraph formatting
   below).
-- **Typography.** Font size as a per-character/selection property
-  (`charFormat` currently has no size field — every character uses the
-  same `fontSize`, scaled only by block kind). Custom fonts: Google
-  Fonts and other free web font sources first (loaded the same way any
-  page loads a web font — no new architecture needed, just a font
-  picker and `@font-face`/`FontFace` wiring), then, once an Electron
-  desktop build exists, local machine fonts too (a browser tab can't
-  read the filesystem for this; Electron's main process can).
+- **Typography.** **Done** for the browser: font size and font family
+  as per-character/selection properties (`charFormat.FontSize`/
+  `FontFamily`, the formatting cascade's most specific layer — an
+  explicit size replaces the style-derived one outright, an explicit
+  family wins over both the sans-serif default and code's monospace),
+  toolbar Size/Font pickers, a real Google Font (Lora) loaded the same
+  way any page loads a web font (a `<link>` plus a hidden preloader
+  span, since a `@font-face` is only fetched once rendered text uses
+  it and canvas text doesn't count; offline, the browser falls back to
+  the next family and the blink-timer repaint re-measures once the
+  font arrives), and rows that grow to fit the largest run on the line
+  (`rowHeightForLine`/`maxFontSizeByLine` — the "tallest thing on the
+  line sets the line's height" rule every text engine uses; a smaller
+  run never shrinks a row below its style's own height). Still open: a
+  fuller font *catalog* (today's picker is a fixed short list), and
+  local machine fonts once an Electron desktop build exists (a browser
+  tab can't read the filesystem for this; Electron's main process
+  can).
 - **Paragraph formatting**: partially landed as part of the named
   styles migration above — `Style.IndentExtra` (left-margin indent,
   additive on top of `gutterIndentFor`'s fixed per-kind gutter

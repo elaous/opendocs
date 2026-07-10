@@ -3,6 +3,14 @@
 <head>
   <meta charset="utf-8">
   <title>OnDesign editor</title>
+  <!-- A real web font for the toolbar's Font picker (canvas text uses
+       whatever fonts the page has loaded, same as DOM text). Offline
+       or blocked, the browser falls back to the next family and the
+       editor still works -- the blink-timer repaint re-measures once
+       the font does arrive. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
   <script src="wasm_exec.js"></script>
   <style>
     body { font-family: sans-serif; margin: 1em; }
@@ -21,6 +29,10 @@
   </style>
 </head>
 <body>
+  <!-- Forces the Lora web font to actually download: a @font-face is
+       only fetched once some rendered text uses it, and canvas text
+       doesn't count as usage. -->
+  <span style="font-family: Lora, serif; position: absolute; visibility: hidden;" aria-hidden="true">.</span>
   <h1>OnDesign editor</h1>
   <p>Click into the canvas to place the cursor, type to insert text,
   drag to select, then format it with the toolbar or Ctrl/Cmd+B/I/U
@@ -44,6 +56,20 @@
       <option value="Heading 4">Heading 4</option>
       <option value="Heading 5">Heading 5</option>
       <option value="Heading 6">Heading 6</option>
+    </select>
+    <select id="toolbar-fontsize" title="Font size">
+      <option value="0">Size</option>
+      <option value="12">12</option>
+      <option value="14">14</option>
+      <option value="18">18</option>
+      <option value="24">24</option>
+      <option value="32">32</option>
+    </select>
+    <select id="toolbar-fontfamily" title="Font family">
+      <option value="">Font</option>
+      <option value="serif">Serif</option>
+      <option value="monospace">Monospace</option>
+      <option value="Lora">Lora</option>
     </select>
     <button id="toolbar-bold"><b>Bold</b></button>
     <button id="toolbar-italic"><i>Italic</i></button>
