@@ -374,6 +374,15 @@ func (ed *editor) redrawImpl(followCursor bool) {
 // which draws each visible line's own gutter using that line's own
 // effective column count.
 func (ed *editor) drawPages(viewportH float64) {
+	if ed.doc.Pageless {
+		// Continuous view: one endless sheet of paper -- no page
+		// rectangles, borders, or gaps to draw at all, just white
+		// under the whole content band for as far as the viewport
+		// can see.
+		ed.ctx.SetFillStyle("rgb(255, 255, 255)")
+		ed.ctx.FillRect(0, 0, pageWidth, viewportH)
+		return
+	}
 	first, last := pagesSpanning(ed.scrollY, viewportH)
 	for p := first; p <= last; p++ {
 		y := pageTop(p) - ed.scrollY
@@ -692,6 +701,7 @@ func (ed *editor) updateDebugState() {
 			" cursorPage=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Page) +
 			" cursorCol=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Column) +
 			" designMode=" + boolstr(ed.designMode) +
+			" pageless=" + boolstr(ed.doc.Pageless) +
 			" frameX=" + itoa(int(f.X)) +
 			" frameY=" + itoa(int(f.Y)) +
 			" frameW=" + itoa(int(f.W)) +
@@ -756,6 +766,31 @@ func (ed *editor) canvasLocal(x, y float64) (float64, float64) {
 	return x - rect.Left, y - rect.Top
 }
 
+// resizeCanvas sizes the canvas's backing store to fill the browser
+// window below the toolbar (with a small breathing margin), instead of
+// the fixed 720x640 the page's own markup starts with -- a US Letter
+// page is 816px wide and 1056px tall at CSS 96dpi, so a fixed small
+// canvas would never show a full page width at all. Runs at startup
+// and again on every window resize (see wire).
+func (ed *editor) resizeCanvas() {
+	win := browser.Window()
+	rect := ed.canvasElem.BoundingRect()
+	top := rect.Top
+	if top < 0 {
+		top = 0
+	}
+	w := float64(win.InnerWidth()) - rect.Left - 24
+	h := float64(win.InnerHeight()) - top - 16
+	if w < 320 {
+		w = 320
+	}
+	if h < 240 {
+		h = 240
+	}
+	ed.canvas.SetWidth(int(w))
+	ed.canvas.SetHeight(int(h))
+}
+
 // scrollToCursor adjusts scrollY (if needed) so the cursor's current
 // line is within [0, viewportH) -- called on every redraw so any
 // cursor-moving operation (typing at the bottom, arrow keys, Home/End,
@@ -774,9 +809,14 @@ func (ed *editor) scrollToCursor(viewportH float64) {
 
 // clampScroll keeps scrollY within [0, maxScroll] -- maxScroll is 0
 // (no scrolling at all) once the whole (possibly multi-page) document
-// already fits in the viewport.
+// already fits in the viewport. Pageless view has no page rectangles
+// to measure against, so its content height comes from where the last
+// character actually laid out instead.
 func (ed *editor) clampScroll(lay *layout, viewportH float64) {
 	contentHeight := pageTop(lay.Pages-1) + pageHeight
+	if ed.doc.Pageless {
+		contentHeight = lay.Chars[len(lay.Chars)-1].Y + pageMarginBottom
+	}
 	maxScroll := contentHeight - viewportH
 	if maxScroll < 0 {
 		maxScroll = 0
@@ -863,7 +903,7 @@ func (ed *editor) wire() {
 			return
 		}
 
-		p := pageForY(docY)
+		p := ed.doc.pageAt(docY)
 		idx := hitTest(ed.lastLayout, p, lx, docY)
 		if evt.AltKey {
 			ed.doc.addCursorAt(idx)
@@ -904,7 +944,7 @@ func (ed *editor) wire() {
 		if !ed.dragging {
 			return
 		}
-		p := pageForY(docY)
+		p := ed.doc.pageAt(docY)
 		idx := hitTest(ed.lastLayout, p, lx, docY)
 		ed.doc.moveCursor(idx, true)
 		ed.redraw()
@@ -1116,6 +1156,9 @@ func (ed *editor) wire() {
 	}
 
 	ed.document.GetElementByID("toolbar-design").AddEventListener("click", jsFuncOf(func() {
+		if ed.doc.Pageless {
+			return // frames are page geometry -- nothing to design against in the continuous view
+		}
 		ed.designMode = !ed.designMode
 		if !ed.designMode {
 			ed.explodeMode = false
@@ -1123,6 +1166,20 @@ func (ed *editor) wire() {
 			ed.canvasElem.Style().Set("cursor", "text")
 		}
 		ed.redrawPreservingScroll()
+	}))
+	ed.document.GetElementByID("toolbar-pageless").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.Pageless = !ed.doc.Pageless
+		if ed.doc.Pageless && ed.designMode {
+			// Design mode positions frames against page geometry the
+			// continuous view doesn't have -- leave it rather than let
+			// its overlay draw against pages that no longer exist.
+			ed.designMode = false
+			ed.explodeMode = false
+			ed.dragFrame = nil
+			ed.canvasElem.Style().Set("cursor", "text")
+		}
+		ed.redraw()
+		ed.save()
 	}))
 	ed.document.GetElementByID("toolbar-explode").AddEventListener("click", jsFuncOf(func() {
 		if !ed.designMode {
@@ -1132,6 +1189,10 @@ func (ed *editor) wire() {
 	}))
 
 	window := browser.Window()
+	window.AddEventListener("resize", func() {
+		ed.resizeCanvas()
+		ed.redrawPreservingScroll()
+	})
 	window.SetInterval(func() {
 		ed.caretOn = !ed.caretOn
 		ed.redrawPreservingScroll()
@@ -1228,6 +1289,7 @@ func main() {
 	ed := newEditor(doc)
 	ed.caretOn = true
 	ed.wire()
+	ed.resizeCanvas()
 	ed.redraw()
 
 	select {} // keep the wasm program alive for every listener above

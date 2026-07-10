@@ -134,6 +134,19 @@ type document struct {
 	// never needs this map to be populated to resolve every built-in
 	// name correctly.
 	Styles map[string]Style
+
+	// Pageless switches the document from discrete fixed-size pages
+	// (the default -- Word's print layout, Google Docs' pages view) to
+	// one continuous flow with no page breaks at all (Google Docs'
+	// "pageless" view). A per-document setting, not a transient UI
+	// preference, the same choice Google Docs itself makes: the two
+	// views paginate content differently enough that collaborators
+	// should see the same one. While pageless, per-block column counts
+	// are ignored (a column only ever ends where a page's own bottom
+	// forces it to -- with no page bottom, text would simply never
+	// reach a second column) and Design mode's frames don't apply,
+	// again matching the real product this mirrors.
+	Pageless bool
 }
 
 // newDocument returns an empty document with the single BlockMeta a
@@ -758,6 +771,11 @@ type serializedDocument struct {
 	// present. Unlike ColumnFrames/PageFrames, this needs no wrapper
 	// type: it's already keyed by a plain string, valid JSON as-is.
 	Styles map[string]Style `json:"styles,omitempty"`
+	// Pageless round-trips the paged-vs-continuous view choice (see
+	// document.Pageless) -- omitted entirely for the default paged
+	// view, so older saves (and documents that never touched the
+	// toggle) load unchanged.
+	Pageless bool `json:"pageless,omitempty"`
 }
 
 // runs merges d's per-character format into the fewest runs that
@@ -793,6 +811,7 @@ func marshalDocument(d *document) (string, error) {
 		ColumnFrames: serializeColumnFrames(d.ColumnFrames),
 		PageFrames:   serializePageFrames(d.PageFrames),
 		Styles:       d.Styles,
+		Pageless:     d.Pageless,
 	})
 	if err != nil {
 		return "", err
@@ -823,6 +842,7 @@ func unmarshalDocument(data, replica string) (*document, error) {
 	}
 	d.buf.InsertAt(0, items...)
 	d.Styles = sd.Styles
+	d.Pageless = sd.Pageless
 	if len(sd.Blocks) > 0 {
 		d.Blocks = sd.Blocks
 	}

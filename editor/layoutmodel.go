@@ -9,8 +9,8 @@ import "fmt"
 const (
 	fontSize   = 16.0
 	lineHeight = 22.0
-	leftMargin = 12.0
-	topMargin  = 24.0
+	leftMargin = 96.0
+	topMargin  = 96.0
 
 	// Page geometry: content is laid out onto discrete, fixed-size
 	// pages (not the viewport-width-based single continuous flow this
@@ -21,14 +21,15 @@ const (
 	// (each page's content starts at the same offset from its own
 	// top-left corner); pageMarginRight/pageMarginBottom are the
 	// matching right/bottom margins layoutDocument wraps/breaks
-	// against. These are prototype proportions (roughly a Letter-page
-	// aspect ratio), not yet configurable or DPI-accurate -- that's
-	// part of the fuller layout/design layer this is a first step
-	// toward, not this milestone's job.
-	pageWidth        = 680.0
-	pageHeight       = 880.0
-	pageMarginRight  = 40.0
-	pageMarginBottom = 40.0
+	// against. The default page is US Letter at CSS 96dpi -- 8.5in x
+	// 11in = 816 x 1056 px -- with the classic 1in (96px) margin on
+	// every side, replacing the earlier smaller prototype proportions.
+	// A page-size *picker* (Letter/A4/custom) is still future work;
+	// this is the sensible default it will default to.
+	pageWidth        = 816.0
+	pageHeight       = 1056.0
+	pageMarginRight  = 96.0
+	pageMarginBottom = 96.0
 	// pageGap is the visual (and scroll-space) gap between one page's
 	// bottom edge and the next page's top -- what makes scrolling
 	// through a multi-page document read as discrete pages rather than
@@ -70,6 +71,18 @@ func pageForY(y float64) int {
 		p = 0
 	}
 	return p
+}
+
+// pageAt is the document-aware wrapper mouse handlers actually use:
+// pageless view has exactly one endless "page" (see document.Pageless),
+// so every Y belongs to page 0 there -- raw pageForY division would
+// invent page numbers for coordinates deep in a continuous document,
+// making hitTest filter out every real character.
+func (d *document) pageAt(y float64) int {
+	if d.Pageless {
+		return 0
+	}
+	return pageForY(y)
 }
 
 // pageTop returns the absolute Y coordinate of page index p's own top

@@ -49,6 +49,15 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	}
 	lineCols := columnCountsByLine(d.Blocks)
 	colsAt := func(li int) int {
+		// Pageless view ignores per-block column counts entirely (see
+		// document.Pageless): a column only ever ends where a page's
+		// bottom forces it to, and pageless has no page bottom -- text
+		// would simply never reach a second column, so pretending the
+		// grid exists would only make hit-testing and rendering
+		// column-aware for no visible effect.
+		if d.Pageless {
+			return 1
+		}
 		if li >= 0 && li < len(lineCols) {
 			return lineCols[li]
 		}
@@ -72,6 +81,41 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	pageOf := func(s int) int { return s / cols }
 	colOf := func(s int) int { return s % cols }
 
+	// regionStartPage/regionTop track where the *current* column-count
+	// region begins, for the one page where that matters: a region that
+	// starts partway down a page (the same-page transition in the '\n'
+	// branch below) must not let its columns claim the band *above* its
+	// own first row -- those rows still belong to the previous region,
+	// and a column's default frame spans the full page height, so
+	// without clipping, a two-column region following a one-column
+	// intro would lay its second column's text straight over the
+	// intro's full-width lines at the top of the page. framesFor clips
+	// every chain fetched for the region's own start page down to
+	// regionTop (see clampFrameChainTop); pages after the start page
+	// belong wholly to the region and need no clip. -1 means "no page
+	// needs clipping" -- a region that started at the top of a fresh
+	// page (the forced-page transition below, or the document's start).
+	regionStartPage, regionTop := -1, 0.0
+	framesFor := func(page, col int) []Frame {
+		// Pageless: one effectively-bottomless frame -- rows just keep
+		// stacking (advanceRow never sees its bottom), which is the
+		// whole point of the continuous view. Design mode's stored
+		// frame overrides don't apply here (they're positioned against
+		// page geometry that pageless doesn't have).
+		if d.Pageless {
+			return []Frame{{
+				X: leftMargin, Y: topMargin,
+				W: pageWidth - leftMargin - pageMarginRight,
+				H: 1e18,
+			}}
+		}
+		fr := d.effectiveFrames(page, col, cols)
+		if page == regionStartPage {
+			fr = clampFrameChainTop(fr, regionTop)
+		}
+		return fr
+	}
+
 	// frames is the current (page, column)'s frame chain (see
 	// effectiveFrames), and frameIdx which frame within it is currently
 	// being filled -- both change together with slot whenever flow
@@ -79,7 +123,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	// slot++, or a region transition's forced page++), but frameIdx
 	// alone advances when a chain's own frame overflows into the next
 	// linked frame without leaving this (page, column) at all.
-	frames := d.effectiveFrames(pageOf(slot), colOf(slot), cols)
+	frames := framesFor(pageOf(slot), colOf(slot))
 	frameIdx := 0
 
 	ind := indentFor(kindOf(0), d.styleForBlock(0))
@@ -102,7 +146,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 				frameIdx++
 			} else {
 				slot++
-				frames = d.effectiveFrames(pageOf(slot), colOf(slot), cols)
+				frames = framesFor(pageOf(slot), colOf(slot))
 				frameIdx = 0
 			}
 			nextY = frames[frameIdx].Y
@@ -148,14 +192,25 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 				if col != 0 {
 					page++
 					slot = page * cols
-					frames = d.effectiveFrames(page, 0, cols)
+					// The new region owns this fresh page from its very
+					// top -- nothing above it to protect, so no page needs
+					// framesFor's region-top clip.
+					regionStartPage = -1
+					frames = framesFor(page, 0)
 					frameIdx = 0
 					x, y, line = frames[0].X+ind, frames[0].Y, line+1
 					rightEdge = frames[0].X + frames[0].W
 					continue
 				}
 				slot = page * cols
-				frames = d.effectiveFrames(page, 0, cols)
+				// The new region starts partway down this page: its first
+				// row will land at y+rowHeight (advanceRow below), and
+				// every column of the new grid -- crucially the later ones,
+				// whose default frames span the whole page -- must start
+				// there rather than at the page's own top, where the
+				// previous region's rows already are.
+				regionStartPage, regionTop = page, y+rowHeight
+				frames = framesFor(page, 0)
 				frameIdx = 0
 				// y intentionally left as-is: still within column 0's own
 				// frame chain, continuing right where its content left

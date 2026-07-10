@@ -224,3 +224,16 @@ func TestHitTestBreaksYTiesByX(t *testing.T) {
 		}
 	}
 }
+
+func TestPageAtIsAlwaysZeroWhilePageless(t *testing.T) {
+	d := newTestDoc("x")
+	deepY := pageHeight*3 + 100 // well into what paged view would call page 3
+
+	if got, want := d.pageAt(deepY), pageForY(deepY); got != want {
+		t.Fatalf("paged pageAt(%v) = %d, want pageForY's %d", deepY, got, want)
+	}
+	d.Pageless = true
+	if got := d.pageAt(deepY); got != 0 {
+		t.Fatalf("pageless pageAt(%v) = %d, want 0 (one endless page)", deepY, got)
+	}
+}
