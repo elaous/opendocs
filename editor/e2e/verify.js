@@ -365,6 +365,79 @@ async function resetScroll(page, canvas) {
   state = await docState(page);
   assert(field(state, 'pages') === '2', 'the same rows at 32px grew tall enough to overflow onto a second page, got pages=' + field(state, 'pages'));
 
+  // --- Images: the toolbar Image button inserts the chosen file as a
+  // block of its own -- a real PNG (drawn on an in-page canvas and
+  // encoded by the browser itself, not hand-typed bytes), chosen
+  // through the real hidden <input type=file>. ---
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('above');
+  const pngB64 = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 300; c.height = 200;
+    const g = c.getContext('2d');
+    g.fillStyle = 'rgb(200, 30, 60)';
+    g.beginPath(); g.arc(150, 100, 90, 0, 7); g.fill();
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.setInputFiles('#image-file-input', {
+    name: 'circle.png', mimeType: 'image/png', buffer: Buffer.from(pngB64, 'base64'),
+  });
+  await page.waitForTimeout(600); // FileReader + decode + insert are async
+  state = await docState(page);
+  assert(field(state, 'blocks') === 'paragraph,image,paragraph', 'inserting an image split the line around an image block, got blocks=' + field(state, 'blocks'));
+
+  // The image row is 200px tall (natural size fits the 624px column),
+  // so the paragraph after it sits at baseline 96 + 200 + 22 = 318 --
+  // clicking there lands on that trailing paragraph, proving the row
+  // really got the image's height, and typing continues below the
+  // image.
+  await clickCanvas(canvas, 100, 318);
+  await page.keyboard.type('below');
+  state = await docState(page);
+  assert(field(state, 'text') === 'above\n\nbelow', 'typing after clicking under the image landed on the trailing paragraph, got: ' + JSON.stringify(field(state, 'text')));
+  assert(field(state, 'blocks') === 'paragraph,image,paragraph', 'the image block survived the typing, got blocks=' + field(state, 'blocks'));
+
+  // --- Images: float + wrap. Center-floating the image takes it out
+  // of the linear row flow and the surrounding text wraps BOTH sides
+  // of its bounding box (see layout.go's exclusions/rowIntervals). ---
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  for (let i = 1; i <= 20; i++) {
+    if (i > 1) await page.keyboard.press('Enter');
+    await page.keyboard.type(`Line ${i}: the quick brown fox jumps over the lazy dog again and again.`);
+  }
+  await resetScroll(page, canvas);
+  await clickCanvas(canvas, 10, 140); // start of "Line 3"'s row
+  await page.setInputFiles('#image-file-input', {
+    name: 'circle.png', mimeType: 'image/png', buffer: Buffer.from(pngB64, 'base64'),
+  });
+  await page.waitForTimeout(600);
+  state = await docState(page);
+  assert(field(state, 'blocks').split(',').includes('image'), 'inserted the image mid-document, got blocks=' + field(state, 'blocks'));
+
+  // While in flow, the image row occupies the band under Line 3's
+  // split point -- click near its bottom to put the cursor on the
+  // image line, then float it to the center.
+  await clickCanvas(canvas, 200, 330);
+  state = await docState(page);
+  assert(field(state, 'imageFloat') === 'none', 'the freshly inserted image starts in flow, got imageFloat=' + field(state, 'imageFloat'));
+  await page.selectOption('#toolbar-float', 'center');
+  state = await docState(page);
+  assert(field(state, 'imageFloat') === 'center', 'the Float picker set center on the image, got imageFloat=' + field(state, 'imageFloat'));
+
+  // With the float in place, the image's old Y band belongs to wrapped
+  // text: clicking well inside the right-side span at that height must
+  // land on ordinary paragraph text (a cursor position past the image
+  // line's own '\n' at ~141), not on the image or its anchor line.
+  await clickCanvas(canvas, 600, 200);
+  state = await docState(page);
+  const wrappedCursor = parseInt(field(state, 'cursor'), 10);
+  assert(wrappedCursor > 150, 'clicking beside the centered float landed in wrapped text (cursor=' + wrappedCursor + ' > 150), not on the image line');
+  assert(field(state, 'imageFloat') === 'none', "the wrapped text's own line reports no float, got imageFloat=" + field(state, 'imageFloat'));
+
   // --- Shift+Enter: a soft line break wraps visually without starting
   // a new block, unlike a plain Enter ---
   await page.mouse.click(box.x + 10, box.y + 10);

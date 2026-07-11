@@ -491,6 +491,29 @@ overflow content below that top; and ArrowUp at the very start of the
 document clamping in place rather than jumping into a different
 column. `editor/frames_test.go` also covers `clampFrameChainTop`
 natively (clip/drop/no-op cases, plus its ">= 1 frame" guarantee).
+Images in the same e2e suite: a real PNG (drawn on an in-page canvas
+and encoded by the browser, not hand-typed bytes) chosen through the
+real hidden `<input type=file>`, splitting the line into
+paragraph/image/paragraph, and a click at the exact Y the image's
+200px row height implies landing on the trailing paragraph — the row
+really took the image's height. Float + wrap: center-floating a
+mid-document image via the Float picker (`imageFloat=` in
+`#doc-state`), then clicking beside it at the image's own Y band
+landing in *wrapped paragraph text*, not on the image — the float
+left the linear flow and the text really flowed around it.
+`images_test.go` also covers `rowIntervals` (full span with no
+exclusions, left-float subtraction with standoff, a centered float
+splitting a row in two, out-of-band exclusions ignored, sliver
+dropping, and the legitimately-empty full-width-float case),
+`floatExclusion`'s left/right/center placement, `SetImageFloat`
+refusing non-image lines, and `ImageFloat` surviving the
+marshal/unmarshal round trip. `editor/images_test.go` covers the
+model natively: `InsertImage`'s convert-empty-paragraph vs
+split-around cases (cursor landing after, `len(Blocks)` invariant
+held), invalid-input rejection, `imageDisplaySize`'s
+scale-down-never-up math and `imageRowHeight`'s `lineHeight` floor,
+the image fields' marshal/unmarshal round trip, `resetBlockIfEmptyDoc`
+clearing them, and `BlockImage`'s kind-string round trip.
 Typography in the same e2e suite: the Size/Font pickers setting (and
 their Default entries clearing) `selFontSize`/`selFontFamily` on a
 keyboard-selected word, and 31 rows that fit one Letter page at the
@@ -737,10 +760,81 @@ that landed.
   doesn't add that extra vertical space between blocks yet — both are
   per-block properties (like `Kind`/`ColumnCount` already), not
   per-character ones.
-- **Text elements**: images, tables, formulas, and a horizontal rule
-  (`<hr>`-equivalent) — none of these fit the current `BlockKind` model
-  (a single formatted-rune line) as-is; each needs its own kind of
-  content (an image reference, a grid of cells, a math expression) with
+- **Page size picker**: Letter is the built-in default now (see the
+  layout section above), but the size itself is still a pair of
+  constants — a per-document page-size property (Letter/A4/custom
+  dimensions, serialized like `Pageless` already is) plus a toolbar
+  picker is the remaining step, turning `pageWidth`/`pageHeight`(/
+  margins) from package constants into fields the layout math reads
+  off the document.
+- **Custom style editing UI**: `document.Styles` (the override half of
+  the named-styles cascade above) can only be populated
+  programmatically or via a saved document today — a dialog for
+  defining a new named style or redefining a built-in (pick base
+  style, size multiplier, bold/italic, indent, line height,
+  space before/after) is what makes the cascade a user-facing feature
+  rather than an internal one. Everything below the dialog already
+  exists: `resolveStyle` checks the override map first, and edits to
+  it re-render every block referencing that name on the next redraw.
+- **Images**, staged the way the rest of layout has been:
+  1. **Done — Insert image**: `BlockImage`, a block whose logical line
+     stays empty (so every text command degrades sanely) while its
+     `BlockMeta` carries `ImageSrc` (a data URL — self-contained in
+     the saved document; real asset management later) plus the natural
+     pixel dimensions, captured once at insert so layout stays pure
+     math with no decode needed. `InsertImage` converts an empty
+     paragraph in place or splits the current line around a fresh
+     image line (cursor landing on the paragraph after); the row takes
+     the image's height, scaled down to fit its column
+     (`imageRowHeight`/`imageDisplaySize`), and the renderer draws the
+     cached decoded `<img>` via `DrawImageScaled` (repainting once an
+     async decode completes). Getting tall rows right surfaced a
+     latent inconsistency whose fix also covers oversized text runs:
+     layout reserves a row's space *above* its baseline, so every
+     row-box computation (selection, caret, decorations, image,
+     scroll-into-view) now goes through `rowBoxTop` instead of the old
+     downward-from-`baseline-fontSize` rule — identical for default
+     rows, correct for tall ones.
+  2. **Done — Float placement**: `BlockMeta.ImageFloat`
+     (none/left/right/center, the toolbar Float picker +
+     `SetImageFloat` with the cursor on an image). A floating image
+     contributes no row of its own: layout anchors an exclusion rect
+     (`floatExclusion`) at the flow position its line would have
+     occupied — against the frame's left or right edge, or centered —
+     and the flow continues as if the line weren't there, its `'\n'`
+     laid out at the rect's top-left so clicking the image still puts
+     the cursor on its line.
+  3. **Done — Wrap around the bounding box**: rows flow through a
+     per-row *list of horizontal intervals* (`rowIntervals`: the frame
+     span minus every exclusion overlapping the row's band, padded by
+     `floatStandoff`, slivers under `minWrapSpan` dropped) instead of
+     a single `x`/`rightEdge` pair — text overflows span to span
+     before moving to the next row, so a centered float gets text down
+     BOTH sides, and a row band a float swallows entirely is skipped
+     band by band. A float-free row gets exactly one interval, the
+     full span, so ordinary documents lay out identically to before
+     intervals existed; and the subtraction happens against whatever
+     frame band a row is already flowing through, so it composes with
+     columns and pagination for free.
+  4. **Wrap around the image's actual shape (alpha channel)**: for a
+     PNG with transparency — a circle on a transparent background,
+     say — the wrap contour should hug the *opaque pixels*, not the
+     rectangular bounds, exactly InDesign's "wrap around object shape
+     with contour from alpha channel". Concretely: draw the image
+     once to an offscreen canvas, read it back (`GetImageData`), and
+     for each text-row-height band compute the opaque min/max X (or a
+     set of opaque intervals, for shapes with holes) with an
+     alpha threshold plus a standoff margin — producing exactly the
+     per-row interval lists step 3 already taught the layout to
+     consume (`rowIntervals` is deliberately shape-agnostic: tighter
+     per-band rects for the same image, nothing else changes), so
+     contour wrap is a *data* upgrade, not a second layout engine.
+     Text then flows around the circle's curve, wider spans above and
+     below the bulge, narrower beside it, in one column or several.
+- **Other text elements**: tables, formulas, and a horizontal rule
+  (`<hr>`-equivalent) — like images, none of these fit the current
+  `BlockKind` model (a single formatted-rune line) as-is; each needs
+  its own kind of content (a grid of cells, a math expression) with
   its own layout rules, not just another font/case transform.
 - **Page elements**: running headers/footers, page numbers, and
   footnotes — none of these are part of the document's own linear text

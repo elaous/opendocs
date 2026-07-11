@@ -20,6 +20,13 @@ const (
 	BlockNumberedItem
 	BlockQuote
 	BlockCode
+	// BlockImage is a line whose content is an image, not text: the
+	// logical line itself stays empty (no characters besides its '\n'
+	// separator, so every text command degrades sanely), and the image
+	// reference lives on the BlockMeta (ImageSrc/ImageW/ImageH). The
+	// row's height comes from the image's own scaled height instead of
+	// a font metric -- see imageRowHeight.
+	BlockImage
 )
 
 // String names k the way #doc-state (and a future toolbar) reports it,
@@ -41,6 +48,8 @@ func (k BlockKind) String() string {
 		return "quote"
 	case BlockCode:
 		return "code"
+	case BlockImage:
+		return "image"
 	default:
 		return "paragraph"
 	}
@@ -68,6 +77,8 @@ func parseBlockKind(s string) BlockKind {
 		return BlockQuote
 	case "code":
 		return BlockCode
+	case "image":
+		return BlockImage
 	default:
 		return BlockParagraph
 	}
@@ -119,11 +130,67 @@ func (k BlockKind) isListKind() bool {
 // BlockParagraph while its Style is "Heading 5", the same way real
 // word processors let you apply any paragraph style regardless of
 // how the paragraph happens to be structured.
+// imageFloat is where a BlockImage sits relative to the text flow:
+// in it (floatNone, the default -- the image takes a row of its own),
+// or floating at its column's left/right edge or center, taken out of
+// the linear row flow entirely and wrapped by the surrounding text
+// instead (see layout.go's exclusion handling) -- the word-processor
+// float-plus-wrap model, with a centered float wrapped on BOTH sides.
+type imageFloat int
+
+const (
+	floatNone imageFloat = iota
+	floatLeft
+	floatRight
+	floatCenter
+)
+
+// parseImageFloat maps the toolbar picker's string values to an
+// imageFloat, unrecognized strings degrading to floatNone the same
+// way parseBlockKind degrades to paragraph.
+func parseImageFloat(s string) imageFloat {
+	switch s {
+	case "left":
+		return floatLeft
+	case "right":
+		return floatRight
+	case "center":
+		return floatCenter
+	default:
+		return floatNone
+	}
+}
+
+// String names f the way #doc-state reports it.
+func (f imageFloat) String() string {
+	switch f {
+	case floatLeft:
+		return "left"
+	case floatRight:
+		return "right"
+	case floatCenter:
+		return "center"
+	default:
+		return "none"
+	}
+}
+
+// ImageSrc/ImageW/ImageH describe a BlockImage line's image: the
+// source (a data: URL today, self-contained in the saved document --
+// a real asset story is future work) and its natural pixel
+// dimensions, captured once at insert time so layout can compute the
+// row's scaled height as pure math, natively testable, with no image
+// decode (or browser at all) required. ImageFloat is the image's
+// placement relative to the text flow (see imageFloat).
 type BlockMeta struct {
 	ID          string
 	Kind        BlockKind
 	ColumnCount int
 	StyleName   string
+	ImageSrc    string
+	ImageW      float64
+	ImageH      float64
+	ImageFloat  imageFloat
 }
 
 // markdownShortcut maps a line's exact text so far (not including the
@@ -358,6 +425,53 @@ func (d *document) SetBlockStyle(name string) {
 	}
 }
 
+// InsertImage inserts an image block at the primary cursor: a new
+// logical line of Kind BlockImage whose BlockMeta carries src (a data:
+// URL) and the image's natural pixel dimensions (see BlockMeta's
+// ImageSrc doc comment). The image always gets a line of its own --
+// an empty paragraph under the cursor is converted in place (the
+// Notion-style "insert into the empty block you're in"), otherwise
+// the current line is split around a fresh image line. Either way a
+// following line exists afterward and the cursor lands on it, so
+// typing continues below the image. Splitting a line's tail into a
+// fresh paragraph (rather than carrying the original block's own kind
+// forward) matches what splitting a block around a non-text insertion
+// does in those same editors. Collapses multi-cursor state first,
+// same reasoning as every other single-line structural operation
+// here.
+func (d *document) InsertImage(src string, w, h float64) {
+	if src == "" || w <= 0 || h <= 0 {
+		return
+	}
+	d.collapseCursors()
+	lines := d.logicalLines()
+	li := lineContaining(lines, d.Cursor)
+	if lines[li].Start == lines[li].End && d.Blocks[li].Kind == BlockParagraph {
+		d.Blocks[li].Kind = BlockImage
+		d.Blocks[li].ImageSrc, d.Blocks[li].ImageW, d.Blocks[li].ImageH = src, w, h
+		d.insert("\n") // a fresh paragraph after the image, where the cursor lands
+		return
+	}
+	d.insert("\n\n")
+	mid := lineContaining(d.logicalLines(), d.Cursor) - 1 // the empty line between the two breaks
+	d.Blocks[mid].Kind = BlockImage
+	d.Blocks[mid].ImageSrc, d.Blocks[mid].ImageW, d.Blocks[mid].ImageH = src, w, h
+}
+
+// SetImageFloat sets the float placement of the image block the
+// primary cursor is on -- the toolbar Float picker's effect. A no-op
+// when the cursor's line isn't a BlockImage: float is a property of an
+// image, not of text. Collapses multi-cursor state first, same
+// reasoning as every other single-line structural operation here.
+func (d *document) SetImageFloat(f imageFloat) {
+	d.collapseCursors()
+	li := lineContaining(d.logicalLines(), d.Cursor)
+	if li < 0 || li >= len(d.Blocks) || d.Blocks[li].Kind != BlockImage {
+		return
+	}
+	d.Blocks[li].ImageFloat = f
+}
+
 // rowHeightAt returns the line-height of the logical line containing
 // character position idx -- for drawing a selection rect or caret at
 // the correct height on a heading line, not just fontSize's plain
@@ -368,6 +482,19 @@ func (d *document) SetBlockStyle(name string) {
 func (d *document) rowHeightAt(idx int) float64 {
 	li := d.lineOf(idx)
 	if li < len(d.Blocks) {
+		if d.Blocks[li].Kind == BlockImage {
+			// A floating image's line is a thin anchor line, not an
+			// image-tall row (see layout.go's float handling).
+			if d.Blocks[li].ImageFloat != floatNone {
+				return lineHeight
+			}
+			// Sized against the line's own column width (the same
+			// default geometry layout would use absent Design-mode
+			// overrides) -- close enough for the caret/scroll uses this
+			// serves; the layout pass itself uses the real frame width.
+			cols := effectiveColumnCount(d.Blocks, li)
+			return imageRowHeight(d.Blocks[li], columnContentWidth(cols))
+		}
 		sizes := d.maxFontSizeByLine()
 		maxSize := 0.0
 		if li < len(sizes) {

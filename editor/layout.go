@@ -49,7 +49,22 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	}
 	lineCols := columnCountsByLine(d.Blocks)
 	lineMaxSizes := d.maxFontSizeByLine()
-	rowHeightAtLine := func(li int) float64 {
+	// availWidth is the frame width the row will flow in -- an image
+	// line's height depends on it (imageRowHeight scales the image down
+	// to fit), while text rows ignore it. Passed by the caller since
+	// the current frame is only known at the call sites below.
+	rowHeightAtLine := func(li int, availWidth float64) float64 {
+		if li >= 0 && li < len(d.Blocks) && d.Blocks[li].Kind == BlockImage {
+			// A floating image contributes no row of its own (see the
+			// float handling in the '\n' branch below) -- its line gets
+			// an ordinary thin row height for the bookkeeping that still
+			// wants one, while an in-flow image's row takes the image's
+			// scaled height.
+			if d.Blocks[li].ImageFloat != floatNone {
+				return lineHeight
+			}
+			return imageRowHeight(d.Blocks[li], availWidth)
+		}
 		maxSize := 0.0
 		if li >= 0 && li < len(lineMaxSizes) {
 			maxSize = lineMaxSizes[li]
@@ -135,8 +150,55 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	frameIdx := 0
 
 	ind := indentFor(kindOf(0), d.styleForBlock(0))
-	rowHeight := rowHeightAtLine(0)
+	rowHeight := rowHeightAtLine(0, frames[frameIdx].W-ind)
 	x, y, line := frames[frameIdx].X+ind, frames[frameIdx].Y, 0
+
+	// exclusions collects each floating image's on-page rect as the
+	// flow encounters its line (see the '\n' branch): floats are taken
+	// out of the linear row flow entirely, and every subsequent row's
+	// available horizontal spans subtract them (rowIntervals) -- text
+	// wraps around the float instead of laying over or under it.
+	// floatCharPos remembers where each float line's own '\n' character
+	// should be placed (the image rect's top-left), so clicking the
+	// image puts the cursor on the image's line.
+	var exclusions []Frame
+	floatCharPos := map[int][2]float64{}
+	isFloatLine := func(li int) bool {
+		return li >= 0 && li < len(d.Blocks) &&
+			d.Blocks[li].Kind == BlockImage && d.Blocks[li].ImageFloat != floatNone
+	}
+	registerFloat := func(li int, anchorTop float64) {
+		ex := floatExclusion(d.Blocks[li], frames[frameIdx], anchorTop)
+		exclusions = append(exclusions, ex)
+		floatCharPos[li] = [2]float64{ex.X, ex.Y + fontSize}
+	}
+
+	// intervals is the current row's set of available horizontal spans
+	// -- exactly one, the frame's full content span, whenever no float
+	// overlaps the row's band, so float-free documents lay out
+	// identically to the single-x/rightEdge flow this generalizes. iv
+	// is the interval currently being filled; text overflows interval
+	// to interval before moving to the next row.
+	var intervals [][2]float64
+	iv := 0
+	rowIntervalsHere := func(baseline float64) [][2]float64 {
+		top := rowBoxTop(baseline, rowHeight)
+		return rowIntervals(frames[frameIdx].X+ind, frames[frameIdx].X+frames[frameIdx].W,
+			top, top+rowHeight, exclusions)
+	}
+	// startRow resets the interval state for a row at baseline; the
+	// empty-interval fallback (a float swallowing the whole span at a
+	// position advanceRow's own skip loop didn't choose -- a region
+	// transition's forced placement, say) degrades to ignoring the
+	// float rather than leaving the row with nowhere to put text.
+	startRow := func(baseline float64) {
+		intervals = rowIntervalsHere(baseline)
+		if len(intervals) == 0 {
+			intervals = [][2]float64{{frames[frameIdx].X + ind, frames[frameIdx].X + frames[frameIdx].W}}
+		}
+		iv = 0
+		x = intervals[0][0]
+	}
 
 	// advanceRow moves to the start of the next row, using the
 	// (possibly just-updated) ind/rowHeight -- flowing onto the current
@@ -146,39 +208,62 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	// whenever a row wouldn't fit within that frame's own bottom. This
 	// is pagination/columns/linked-frames' entire reason for existing:
 	// without it, rows would keep stacking indefinitely down one
-	// endless column.
+	// endless column. A band whose spans a float entirely swallows is
+	// skipped, band by band, until either usable spans appear or the
+	// frame's own bottom moves flow onward -- the loop always
+	// terminates because y grows by rowHeight (never zero for a row
+	// actually being placed) toward the frame bottom.
 	advanceRow := func() {
-		nextY := y + rowHeight
-		if nextY > frames[frameIdx].Y+frames[frameIdx].H {
-			if frameIdx+1 < len(frames) {
-				frameIdx++
-			} else {
-				slot++
-				frames = framesFor(pageOf(slot), colOf(slot))
-				frameIdx = 0
+		for {
+			nextY := y + rowHeight
+			if nextY > frames[frameIdx].Y+frames[frameIdx].H {
+				if frameIdx+1 < len(frames) {
+					frameIdx++
+				} else {
+					slot++
+					frames = framesFor(pageOf(slot), colOf(slot))
+					frameIdx = 0
+				}
+				nextY = frames[frameIdx].Y
 			}
-			nextY = frames[frameIdx].Y
+			y = nextY
+			if spans := rowIntervalsHere(y); len(spans) > 0 {
+				intervals = spans
+				break
+			}
 		}
-		x, y, line = frames[frameIdx].X+ind, nextY, line+1
+		iv = 0
+		x, line = intervals[0][0], line+1
 	}
+	startRow(y)
 
-	// rightEdge is the absolute X coordinate content must not cross --
-	// fixed per frame regardless of a line's own indent, so an indented
-	// line (a list item, say) gets a narrower effective content width
-	// (less room between its own start and this same right edge)
-	// rather than the right edge itself shifting outward. Recomputed
-	// whenever the frame changes (advanceRow can move to a linked frame,
-	// a different column, or a new page), since every frame has its own
-	// distinct left/right bounds.
-	rightEdge := frames[frameIdx].X + frames[frameIdx].W
+	if isFloatLine(0) {
+		// A document that *starts* with a floating image: anchor it at
+		// the very top of the first frame's content band.
+		registerFloat(0, rowBoxTop(y, lineHeight))
+	}
 
 	for i := 0; i < n; i++ {
 		ch := d.runeAt(i)
 		if ch == '\n' {
-			lay.Chars[i] = charLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
+			cx, cy := x, y
+			if p, ok := floatCharPos[logicalLine]; ok {
+				// A float line's own '\n' sits at the image rect's
+				// top-left, not wherever the surrounding flow happens to
+				// be -- clicking the floating image places the cursor on
+				// the image's line.
+				cx, cy = p[0], p[1]
+			}
+			lay.Chars[i] = charLayout{X: cx, Y: cy, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 			logicalLine++
 			ind = indentFor(kindOf(logicalLine), d.styleForBlock(logicalLine))
-			rowHeight = rowHeightAtLine(logicalLine)
+			// The frame in effect *here* sizes an image line -- a region
+			// transition or advanceRow below can still move the row into
+			// a different-width frame, in which case the height is a
+			// close approximation from the previous frame's width, not
+			// re-derived; acceptable for a transition row, documented
+			// rather than special-cased.
+			rowHeight = rowHeightAtLine(logicalLine, frames[frameIdx].W-ind)
 
 			if newCols := colsAt(logicalLine); newCols != cols {
 				// The upcoming block's own column count differs from the
@@ -206,8 +291,8 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 					regionStartPage = -1
 					frames = framesFor(page, 0)
 					frameIdx = 0
-					x, y, line = frames[0].X+ind, frames[0].Y, line+1
-					rightEdge = frames[0].X + frames[0].W
+					y, line = frames[0].Y, line+1
+					startRow(y)
 					continue
 				}
 				slot = page * cols
@@ -227,11 +312,21 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 				// width depends on how many columns share the page; an
 				// explicit Design-mode override's shape doesn't depend on
 				// cols at all).
-				x, rightEdge = frames[0].X+ind, frames[0].X+frames[0].W
+				startRow(y)
+			}
+
+			if isFloatLine(logicalLine) {
+				// A floating image contributes no row of its own: anchor
+				// its exclusion rect right below the current row's box
+				// and continue without advancing -- the next line's own
+				// handling advances the flow as if the float's line
+				// weren't in it at all, and its rows then wrap around
+				// the exclusion just registered.
+				registerFloat(logicalLine, y+(lineHeight-fontSize))
+				continue
 			}
 
 			advanceRow()
-			rightEdge = frames[frameIdx].X + frames[frameIdx].W
 			continue
 		}
 		if ch == softLineBreak {
@@ -241,14 +336,22 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 			// same BlockMeta.
 			lay.Chars[i] = charLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 			advanceRow()
-			rightEdge = frames[frameIdx].X + frames[frameIdx].W
 			continue
 		}
 		ctx.SetFont(fontFor(kindOf(logicalLine), d.effectiveStyle(logicalLine, i), d.fmtAt(i)))
 		w := ctx.MeasureTextWidth(string(ch))
-		if x+w > rightEdge && x > frames[frameIdx].X+ind {
-			advanceRow()
-			rightEdge = frames[frameIdx].X + frames[frameIdx].W
+		if x+w > intervals[iv][1] && x > intervals[iv][0] {
+			// Overflowing the current span: move to the row's next span
+			// (the other side of a float, say) before giving up on the
+			// row entirely -- the single-char-wider-than-the-span guard
+			// (x still at the span's start) places it anyway, exactly as
+			// the pre-interval flow did against its one right edge.
+			if iv+1 < len(intervals) {
+				iv++
+				x = intervals[iv][0]
+			} else {
+				advanceRow()
+			}
 		}
 		lay.Chars[i] = charLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 		x += w
