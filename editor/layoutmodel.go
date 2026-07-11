@@ -230,6 +230,51 @@ func rowHeightForLine(style Style, maxCharSize float64) float64 {
 	return h
 }
 
+// rowBoxTop is the top edge of the row box for a row whose baseline
+// sits at baselineY with row height rh. Rows hang *above* their
+// baseline: layoutDocument's advanceRow moves the baseline down by the
+// *new* row's own height, so the vertical band a row occupies is the
+// rh pixels ending just under its baseline -- (lineHeight - fontSize)
+// is the small descent allowance under the baseline, chosen so a
+// default 22px text row's box is exactly [baseline-16, baseline+6],
+// the same box the renderer always drew. For a taller row (a grown
+// font run, an image), the extra height extends the box upward, where
+// the space was actually reserved -- boxing it downward from
+// baseline-fontSize (the old hardcoded rule) would paint into rows
+// below.
+func rowBoxTop(baselineY, rh float64) float64 {
+	return baselineY - rh + (lineHeight - fontSize)
+}
+
+// imageRowHeight is the row height a BlockImage line needs: the
+// image's natural height, scaled down proportionally when its natural
+// width exceeds the available frame width (never scaled up -- a small
+// image stays its own size), and never below lineHeight, so the
+// caret, hit-testing, and selection on the image's line keep at least
+// a text row to work with even for a sliver of an image.
+// imageDisplaySize is the matching width/height pair the renderer
+// draws at, from the same math, so layout and drawing can't disagree.
+func imageRowHeight(meta BlockMeta, availWidth float64) float64 {
+	_, h := imageDisplaySize(meta, availWidth)
+	if h < lineHeight {
+		h = lineHeight
+	}
+	return h
+}
+
+// imageDisplaySize returns the on-page width/height for meta's image
+// within availWidth -- natural size, scaled down to fit when wider.
+func imageDisplaySize(meta BlockMeta, availWidth float64) (w, h float64) {
+	if meta.ImageW <= 0 || meta.ImageH <= 0 {
+		return 0, 0
+	}
+	scale := 1.0
+	if availWidth > 0 && meta.ImageW > availWidth {
+		scale = availWidth / meta.ImageW
+	}
+	return meta.ImageW * scale, meta.ImageH * scale
+}
+
 // maxFontSizeByLine returns, per logical line, the largest explicit
 // charFormat.FontSize anywhere on that line (0 for a line with no
 // per-character size overrides at all) -- computed for every line in

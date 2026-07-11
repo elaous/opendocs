@@ -365,6 +365,40 @@ async function resetScroll(page, canvas) {
   state = await docState(page);
   assert(field(state, 'pages') === '2', 'the same rows at 32px grew tall enough to overflow onto a second page, got pages=' + field(state, 'pages'));
 
+  // --- Images: the toolbar Image button inserts the chosen file as a
+  // block of its own -- a real PNG (drawn on an in-page canvas and
+  // encoded by the browser itself, not hand-typed bytes), chosen
+  // through the real hidden <input type=file>. ---
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('above');
+  const pngB64 = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 300; c.height = 200;
+    const g = c.getContext('2d');
+    g.fillStyle = 'rgb(200, 30, 60)';
+    g.beginPath(); g.arc(150, 100, 90, 0, 7); g.fill();
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.setInputFiles('#image-file-input', {
+    name: 'circle.png', mimeType: 'image/png', buffer: Buffer.from(pngB64, 'base64'),
+  });
+  await page.waitForTimeout(600); // FileReader + decode + insert are async
+  state = await docState(page);
+  assert(field(state, 'blocks') === 'paragraph,image,paragraph', 'inserting an image split the line around an image block, got blocks=' + field(state, 'blocks'));
+
+  // The image row is 200px tall (natural size fits the 624px column),
+  // so the paragraph after it sits at baseline 96 + 200 + 22 = 318 --
+  // clicking there lands on that trailing paragraph, proving the row
+  // really got the image's height, and typing continues below the
+  // image.
+  await clickCanvas(canvas, 100, 318);
+  await page.keyboard.type('below');
+  state = await docState(page);
+  assert(field(state, 'text') === 'above\n\nbelow', 'typing after clicking under the image landed on the trailing paragraph, got: ' + JSON.stringify(field(state, 'text')));
+  assert(field(state, 'blocks') === 'paragraph,image,paragraph', 'the image block survived the typing, got blocks=' + field(state, 'blocks'));
+
   // --- Shift+Enter: a soft line break wraps visually without starting
   // a new block, unlike a plain Enter ---
   await page.mouse.click(box.x + 10, box.y + 10);

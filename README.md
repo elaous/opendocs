@@ -491,6 +491,18 @@ overflow content below that top; and ArrowUp at the very start of the
 document clamping in place rather than jumping into a different
 column. `editor/frames_test.go` also covers `clampFrameChainTop`
 natively (clip/drop/no-op cases, plus its ">= 1 frame" guarantee).
+Images in the same e2e suite: a real PNG (drawn on an in-page canvas
+and encoded by the browser, not hand-typed bytes) chosen through the
+real hidden `<input type=file>`, splitting the line into
+paragraph/image/paragraph, and a click at the exact Y the image's
+200px row height implies landing on the trailing paragraph — the row
+really took the image's height. `editor/images_test.go` covers the
+model natively: `InsertImage`'s convert-empty-paragraph vs
+split-around cases (cursor landing after, `len(Blocks)` invariant
+held), invalid-input rejection, `imageDisplaySize`'s
+scale-down-never-up math and `imageRowHeight`'s `lineHeight` floor,
+the image fields' marshal/unmarshal round trip, `resetBlockIfEmptyDoc`
+clearing them, and `BlockImage`'s kind-string round trip.
 Typography in the same e2e suite: the Size/Font pickers setting (and
 their Default entries clearing) `selFontSize`/`selFontFamily` on a
 keyboard-selected word, and 31 rows that fit one Letter page at the
@@ -754,12 +766,24 @@ that landed.
   exists: `resolveStyle` checks the override map first, and edits to
   it re-render every block referencing that name on the next redraw.
 - **Images**, staged the way the rest of layout has been:
-  1. **Insert image**: a new block content kind holding an image
-     reference (data URL first — self-contained in the saved document
-     and needing no upload/asset story yet; real asset management
-     later), drawn by the canvas renderer (`Context2D.DrawImage`) and
-     occupying its own block-sized box in the text flow, like a very
-     tall glyph.
+  1. **Done — Insert image**: `BlockImage`, a block whose logical line
+     stays empty (so every text command degrades sanely) while its
+     `BlockMeta` carries `ImageSrc` (a data URL — self-contained in
+     the saved document; real asset management later) plus the natural
+     pixel dimensions, captured once at insert so layout stays pure
+     math with no decode needed. `InsertImage` converts an empty
+     paragraph in place or splits the current line around a fresh
+     image line (cursor landing on the paragraph after); the row takes
+     the image's height, scaled down to fit its column
+     (`imageRowHeight`/`imageDisplaySize`), and the renderer draws the
+     cached decoded `<img>` via `DrawImageScaled` (repainting once an
+     async decode completes). Getting tall rows right surfaced a
+     latent inconsistency whose fix also covers oversized text runs:
+     layout reserves a row's space *above* its baseline, so every
+     row-box computation (selection, caret, decorations, image,
+     scroll-into-view) now goes through `rowBoxTop` instead of the old
+     downward-from-`baseline-fontSize` rule — identical for default
+     rows, correct for tall ones.
   2. **Float placement**: mark the image block as floating (left/
      right/center within its column or page), taking it *out* of the
      linear row flow — the same anchored-object model word processors

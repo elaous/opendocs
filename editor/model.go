@@ -281,6 +281,7 @@ func (d *document) resetBlockIfEmptyDoc() {
 	if d.Len() == 0 && len(d.Blocks) > 0 {
 		d.Blocks[0].Kind = BlockParagraph
 		d.Blocks[0].ColumnCount = 0
+		d.Blocks[0].ImageSrc, d.Blocks[0].ImageW, d.Blocks[0].ImageH = "", 0, 0
 	}
 }
 

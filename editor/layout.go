@@ -49,7 +49,14 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	}
 	lineCols := columnCountsByLine(d.Blocks)
 	lineMaxSizes := d.maxFontSizeByLine()
-	rowHeightAtLine := func(li int) float64 {
+	// availWidth is the frame width the row will flow in -- an image
+	// line's height depends on it (imageRowHeight scales the image down
+	// to fit), while text rows ignore it. Passed by the caller since
+	// the current frame is only known at the call sites below.
+	rowHeightAtLine := func(li int, availWidth float64) float64 {
+		if li >= 0 && li < len(d.Blocks) && d.Blocks[li].Kind == BlockImage {
+			return imageRowHeight(d.Blocks[li], availWidth)
+		}
 		maxSize := 0.0
 		if li >= 0 && li < len(lineMaxSizes) {
 			maxSize = lineMaxSizes[li]
@@ -135,7 +142,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	frameIdx := 0
 
 	ind := indentFor(kindOf(0), d.styleForBlock(0))
-	rowHeight := rowHeightAtLine(0)
+	rowHeight := rowHeightAtLine(0, frames[frameIdx].W-ind)
 	x, y, line := frames[frameIdx].X+ind, frames[frameIdx].Y, 0
 
 	// advanceRow moves to the start of the next row, using the
@@ -178,7 +185,13 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 			lay.Chars[i] = charLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 			logicalLine++
 			ind = indentFor(kindOf(logicalLine), d.styleForBlock(logicalLine))
-			rowHeight = rowHeightAtLine(logicalLine)
+			// The frame in effect *here* sizes an image line -- a region
+			// transition or advanceRow below can still move the row into
+			// a different-width frame, in which case the height is a
+			// close approximation from the previous frame's width, not
+			// re-derived; acceptable for a transition row, documented
+			// rather than special-cased.
+			rowHeight = rowHeightAtLine(logicalLine, frames[frameIdx].W-ind)
 
 			if newCols := colsAt(logicalLine); newCols != cols {
 				// The upcoming block's own column count differs from the

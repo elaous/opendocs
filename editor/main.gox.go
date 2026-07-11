@@ -104,6 +104,13 @@ type editor struct {
 	// count instead of starting a move/resize/reshape drag -- see
 	// wire's OnMouseDown handler and explodeColumn.
 	explodeMode bool
+
+	// images caches one decoded <img> element per distinct ImageSrc, so
+	// a redraw (which happens on every keystroke and blink tick) never
+	// re-creates or re-decodes an image -- see imageFor. Never attached
+	// to the DOM; an <img> decodes fine unattached, DrawImage just
+	// needs the element.
+	images map[string]*html.ImageElement
 }
 
 // dragFrameState is one Design-mode drag in progress: which frame
@@ -136,6 +143,7 @@ func newEditor(doc *html.Document) *editor {
 		ctx:        canvas.GetContext2D(),
 		hidden:     doc.GetElementByID("editor-hidden-input"),
 		doc:        loadDocument(replica, syncURL != ""),
+		images:     map[string]*html.ImageElement{},
 	}
 	if syncURL != "" {
 		ed.docSync = newDocSync(replica)
@@ -263,7 +271,15 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	// for per-character font-size overrides (see rowHeightForLine),
 	// computed once per redraw rather than per character.
 	lineMaxSizes := ed.doc.maxFontSizeByLine()
+	lineColCounts := columnCountsByLine(ed.doc.Blocks)
 	rowHeightOfLine := func(li int) float64 {
+		if li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == BlockImage {
+			cols := 1
+			if li < len(lineColCounts) {
+				cols = lineColCounts[li]
+			}
+			return imageRowHeight(ed.doc.Blocks[li], columnContentWidth(cols))
+		}
 		maxSize := 0.0
 		if li >= 0 && li < len(lineMaxSizes) {
 			maxSize = lineMaxSizes[li]
@@ -299,7 +315,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 				width = 8
 			}
 			rh := rowHeightOfLine(lineOfChar)
-			ed.ctx.FillRect(cl.X, cl.Y-fontSize-ed.scrollY, width, rh)
+			ed.ctx.FillRect(cl.X, rowBoxTop(cl.Y, rh)-ed.scrollY, width, rh)
 		}
 	}
 
@@ -362,8 +378,8 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			cl := lay.Chars[c.Pos]
 			rh := ed.doc.rowHeightAt(c.Pos)
 			ed.ctx.BeginPath()
-			ed.ctx.MoveTo(cl.X, cl.Y-fontSize-ed.scrollY)
-			ed.ctx.LineTo(cl.X, cl.Y-fontSize-ed.scrollY+rh)
+			ed.ctx.MoveTo(cl.X, rowBoxTop(cl.Y, rh)-ed.scrollY)
+			ed.ctx.LineTo(cl.X, rowBoxTop(cl.Y, rh)-ed.scrollY+rh)
 			ed.ctx.Stroke()
 		}
 	}
@@ -597,6 +613,24 @@ func (ed *editor) explodeColumn(fi frameInstance, scopeToPage bool) {
 	ed.doc.setFramesForColumn(fi.Page, fi.Column, chain, scopeToPage)
 }
 
+// imageFor returns the cached decoded <img> for src, creating (and
+// starting the async decode of) one on first sight. A first paint
+// right after insert/load may find the image not yet Complete -- the
+// OnLoad hook repaints once decoding finishes, so the image pops in a
+// frame later rather than requiring any caller to wait.
+func (ed *editor) imageFor(src string) *html.ImageElement {
+	if img, ok := ed.images[src]; ok {
+		return img
+	}
+	img := ed.document.CreateElement("img").AsImage()
+	ed.images[src] = img
+	img.OnLoad(func() {
+		ed.redrawPreservingScroll()
+	})
+	img.SetSrc(src)
+	return img
+}
+
 // drawBlockDecorations paints each logical line's gutter/background
 // decoration -- a bullet or sequence number to the left of a list
 // item, a vertical bar left of a quote, a tinted background behind a
@@ -625,20 +659,23 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 			maxSize = lineMaxSizes[li]
 		}
 		rh := rowHeightForLine(style, maxSize)
+		if kind == BlockImage {
+			rh = imageRowHeight(ed.doc.Blocks[li], columnContentWidth(lineCols[li]))
+		}
 		if y < topMargin-rh*2 || y > float64(ed.canvas.Height())+rh*2 {
 			continue
 		}
 		n := lineCols[li]
 		colX := columnLeft(n, cl.Column)
 
+		boxTop := rowBoxTop(y, rh)
 		if n > 1 {
 			ed.ctx.SetStrokeStyle("rgb(229, 231, 235)")
-			top := y - fontSize
 			for c := 0; c < n-1; c++ {
 				gutterX := columnLeft(n, c) + columnContentWidth(n) + columnGap/2
 				ed.ctx.BeginPath()
-				ed.ctx.MoveTo(gutterX, top)
-				ed.ctx.LineTo(gutterX, top+rh)
+				ed.ctx.MoveTo(gutterX, boxTop)
+				ed.ctx.LineTo(gutterX, boxTop+rh)
 				ed.ctx.Stroke()
 			}
 		}
@@ -654,10 +691,22 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 			ed.ctx.FillText(strconv.Itoa(numberedItemIndex(ed.doc.Blocks, li))+".", colX, y)
 		case BlockQuote:
 			ed.ctx.SetFillStyle("rgb(148, 163, 184)")
-			ed.ctx.FillRect(colX+4, y-fontSize, 3, rh)
+			ed.ctx.FillRect(colX+4, boxTop, 3, rh)
 		case BlockCode:
 			ed.ctx.SetFillStyle("rgba(243, 244, 246, 1)")
-			ed.ctx.FillRect(colX, y-fontSize, columnContentWidth(n), rh)
+			ed.ctx.FillRect(colX, boxTop, columnContentWidth(n), rh)
+		case BlockImage:
+			meta := ed.doc.Blocks[li]
+			w, h := imageDisplaySize(meta, columnContentWidth(n))
+			img := ed.imageFor(meta.ImageSrc)
+			if w > 0 && img.Complete() {
+				// Drawn at the row's own box (see rowBoxTop -- a tall
+				// image row's space is reserved above its baseline),
+				// using the line's actual laid-out X so the image
+				// follows its column, not just the column's computed
+				// left edge.
+				ed.ctx.DrawImageScaled(img.JSValue(), cl.X, boxTop, w, h)
+			}
 		}
 	}
 }
@@ -820,7 +869,8 @@ func (ed *editor) resizeCanvas() {
 func (ed *editor) scrollToCursor(viewportH float64) {
 	cl := ed.lastLayout.Chars[ed.doc.Cursor]
 	rh := ed.doc.rowHeightAt(ed.doc.Cursor)
-	top, bottom := cl.Y-fontSize, cl.Y-fontSize+rh
+	top := rowBoxTop(cl.Y, rh)
+	bottom := top + rh
 	if top < ed.scrollY {
 		ed.scrollY = top
 	} else if bottom > ed.scrollY+viewportH {
@@ -1146,6 +1196,54 @@ func (ed *editor) wire() {
 		ed.doc.setSelectionFontFamilyAllCursors(familySelect.GetValue())
 		ed.redraw()
 		ed.save()
+	}))
+
+	// Insert Image: the visible toolbar button just clicks a hidden
+	// <input type=file> (the standard trick for a styled file picker);
+	// the input's own change handler reads the chosen file as a data
+	// URL, decodes it once to learn its natural dimensions (InsertImage
+	// stores those on the BlockMeta so layout stays pure math), then
+	// inserts. Reading happens off the main goroutine -- ReadAsDataURL
+	// blocks on a FileReader round trip.
+	imageInput := ed.document.GetElementByID("image-file-input")
+	ed.document.GetElementByID("toolbar-insert-image").AddEventListener("click", jsFuncOf(func() {
+		imageInput.Click()
+	}))
+	imageInput.AddEventListener("change", jsFuncOf(func() {
+		files := imageInput.AsInput().Files()
+		if len(files) == 0 {
+			return
+		}
+		file := browser.WrapFile(files[0])
+		go func() {
+			src, err := file.ReadAsDataURL()
+			if err != nil {
+				return
+			}
+			img := ed.imageFor(src)
+			// Insert exactly once whether decode finishes before or
+			// after this code runs: OnLoad covers the still-decoding
+			// case, the Complete() check covers an already-decoded one
+			// (a cache hit, or a decode that beat us here) where load
+			// has already fired and won't again. Both paths can race on
+			// a fast decode -- the flag keeps the insert single. WASM
+			// is single-threaded, so the flag needs no lock.
+			inserted := false
+			insertOnce := func() {
+				if inserted || img.NaturalWidth() == 0 {
+					return
+				}
+				inserted = true
+				ed.doc.InsertImage(src, float64(img.NaturalWidth()), float64(img.NaturalHeight()))
+				imageInput.SetValue("") // so re-picking the same file fires change again
+				ed.redraw()
+				ed.save()
+			}
+			img.OnLoad(insertOnce)
+			if img.Complete() {
+				insertOnce()
+			}
+		}()
 	}))
 	ed.document.GetElementByID("toolbar-bold").AddEventListener("click", jsFuncOf(func() {
 		ed.doc.toggleSelectionFormatAllCursors(formatBold)
