@@ -272,6 +272,9 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	lineColCounts := columnCountsByLine(ed.doc.Blocks)
 	rowHeightOfLine := func(li int) float64 {
 		if li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == BlockImage {
+			if ed.doc.Blocks[li].ImageFloat != floatNone {
+				return lineHeight // a float's line is a thin anchor, not an image-tall row
+			}
 			cols := 1
 			if li < len(lineColCounts) {
 				cols = lineColCounts[li]
@@ -697,13 +700,21 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 			meta := ed.doc.Blocks[li]
 			w, h := imageDisplaySize(meta, columnContentWidth(n))
 			img := ed.imageFor(meta.ImageSrc)
+			top := boxTop
+			if meta.ImageFloat != floatNone {
+				// A float's '\n' is laid out at the exclusion rect's
+				// top-left plus one fontSize of baseline offset (see
+				// layout.go's floatCharPos), so the rect's own top is
+				// exactly fontSize above the char's baseline.
+				top = y - fontSize
+			}
 			if w > 0 && img.Complete() {
 				// Drawn at the row's own box (see rowBoxTop -- a tall
 				// image row's space is reserved above its baseline),
 				// using the line's actual laid-out X so the image
 				// follows its column, not just the column's computed
 				// left edge.
-				ed.ctx.DrawImageScaled(img.JSValue(), cl.X, boxTop, w, h)
+				ed.ctx.DrawImageScaled(img.JSValue(), cl.X, top, w, h)
 			}
 		}
 	}
@@ -726,7 +737,8 @@ func (ed *editor) updateDebugState() {
 		charStyleName = f.StyleName
 		selFontSize, selFontFamily = f.FontSize, f.FontFamily
 	}
-	blockStyleName := ed.doc.Blocks[ed.doc.lineOf(ed.doc.Cursor)].StyleName
+	cursorBlock := ed.doc.Blocks[ed.doc.lineOf(ed.doc.Cursor)]
+	blockStyleName := cursorBlock.StyleName
 	text := ed.doc.String()
 	kinds := ""
 	for i, b := range ed.doc.Blocks {
@@ -770,6 +782,7 @@ func (ed *editor) updateDebugState() {
 			" cursorCol=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Column) +
 			" designMode=" + boolstr(ed.designMode) +
 			" pageless=" + boolstr(ed.doc.Pageless) +
+			" imageFloat=" + cursorBlock.ImageFloat.String() +
 			" frameX=" + itoa(int(f.X)) +
 			" frameY=" + itoa(int(f.Y)) +
 			" frameW=" + itoa(int(f.W)) +
@@ -1203,6 +1216,12 @@ func (ed *editor) wire() {
 	// stores those on the BlockMeta so layout stays pure math), then
 	// inserts. Reading happens off the main goroutine -- ReadAsDataURL
 	// blocks on a FileReader round trip.
+	floatSelect := ed.document.GetElementByID("toolbar-float")
+	floatSelect.AddEventListener("change", jsFuncOf(func() {
+		ed.doc.SetImageFloat(parseImageFloat(floatSelect.GetValue()))
+		ed.redraw()
+		ed.save()
+	}))
 	imageInput := ed.document.GetElementByID("image-file-input")
 	ed.document.GetElementByID("toolbar-insert-image").AddEventListener("click", jsFuncOf(func() {
 		imageInput.Click()

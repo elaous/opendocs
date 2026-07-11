@@ -275,6 +275,81 @@ func imageDisplaySize(meta BlockMeta, availWidth float64) (w, h float64) {
 	return meta.ImageW * scale, meta.ImageH * scale
 }
 
+// floatStandoff is the whitespace kept between a floating image's
+// exclusion rect and the text wrapped around it, on every side --
+// InDesign's "text wrap offset".
+const floatStandoff = 8.0
+
+// minWrapSpan is the narrowest horizontal interval text will bother
+// flowing into when a float splits a row -- a sliver narrower than
+// this reads as a broken column of single characters, so it's dropped
+// and the text moves on to the next interval (or row) instead.
+const minWrapSpan = 24.0
+
+// rowIntervals returns the horizontal spans within [spanLo, spanHi]
+// that a text row occupying the vertical band [bandTop, bandBot) may
+// flow through, subtracting every exclusion rect (a floating image,
+// padded by floatStandoff) that vertically overlaps the band --
+// step 3 of the images plan: generalizing a row's single x/rightEdge
+// to a per-row interval list. A row that overlaps no exclusion gets
+// exactly one interval, the full span, so text without floats lays
+// out identically to before intervals existed. Intervals narrower
+// than minWrapSpan are dropped (see its doc comment); the result can
+// legitimately be empty when a float (plus standoff) swallows the
+// whole span, in which case the caller skips the band entirely and
+// advances to the next row. Exclusions are subtracted in turn from
+// whatever intervals remain, so overlapping floats compose. This is
+// deliberately shape-agnostic: step 4 (wrapping an image's alpha
+// contour) will feed *tighter per-band rects* for the same image
+// instead of one bounding box, and nothing here changes.
+func rowIntervals(spanLo, spanHi, bandTop, bandBot float64, exclusions []Frame) [][2]float64 {
+	spans := [][2]float64{{spanLo, spanHi}}
+	for _, ex := range exclusions {
+		if ex.Y-floatStandoff >= bandBot || ex.Y+ex.H+floatStandoff <= bandTop {
+			continue // no vertical overlap with this row's band
+		}
+		exLo, exHi := ex.X-floatStandoff, ex.X+ex.W+floatStandoff
+		var next [][2]float64
+		for _, s := range spans {
+			if exHi <= s[0] || exLo >= s[1] {
+				next = append(next, s) // no horizontal overlap
+				continue
+			}
+			if exLo > s[0] {
+				next = append(next, [2]float64{s[0], exLo})
+			}
+			if exHi < s[1] {
+				next = append(next, [2]float64{exHi, s[1]})
+			}
+		}
+		spans = next
+	}
+	out := spans[:0]
+	for _, s := range spans {
+		if s[1]-s[0] >= minWrapSpan {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// floatExclusion computes the on-page rect a floating image occupies:
+// anchored at anchorY (the flow position where its line sat when
+// layout reached it), placed against the frame's left or right edge
+// or centered between them, sized by the same scale-to-fit math an
+// in-flow image row uses.
+func floatExclusion(meta BlockMeta, frame Frame, anchorY float64) Frame {
+	w, h := imageDisplaySize(meta, frame.W)
+	x := frame.X
+	switch meta.ImageFloat {
+	case floatRight:
+		x = frame.X + frame.W - w
+	case floatCenter:
+		x = frame.X + (frame.W-w)/2
+	}
+	return Frame{X: x, Y: anchorY, W: w, H: h}
+}
+
 // maxFontSizeByLine returns, per logical line, the largest explicit
 // charFormat.FontSize anywhere on that line (0 for a line with no
 // per-character size overrides at all) -- computed for every line in

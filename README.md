@@ -496,7 +496,18 @@ and encoded by the browser, not hand-typed bytes) chosen through the
 real hidden `<input type=file>`, splitting the line into
 paragraph/image/paragraph, and a click at the exact Y the image's
 200px row height implies landing on the trailing paragraph — the row
-really took the image's height. `editor/images_test.go` covers the
+really took the image's height. Float + wrap: center-floating a
+mid-document image via the Float picker (`imageFloat=` in
+`#doc-state`), then clicking beside it at the image's own Y band
+landing in *wrapped paragraph text*, not on the image — the float
+left the linear flow and the text really flowed around it.
+`images_test.go` also covers `rowIntervals` (full span with no
+exclusions, left-float subtraction with standoff, a centered float
+splitting a row in two, out-of-band exclusions ignored, sliver
+dropping, and the legitimately-empty full-width-float case),
+`floatExclusion`'s left/right/center placement, `SetImageFloat`
+refusing non-image lines, and `ImageFloat` surviving the
+marshal/unmarshal round trip. `editor/images_test.go` covers the
 model natively: `InsertImage`'s convert-empty-paragraph vs
 split-around cases (cursor landing after, `len(Blocks)` invariant
 held), invalid-input rejection, `imageDisplaySize`'s
@@ -784,20 +795,27 @@ that landed.
      scroll-into-view) now goes through `rowBoxTop` instead of the old
      downward-from-`baseline-fontSize` rule — identical for default
      rows, correct for tall ones.
-  2. **Float placement**: mark the image block as floating (left/
-     right/center within its column or page), taking it *out* of the
-     linear row flow — the same anchored-object model word processors
-     use, and a natural fit for the existing `Frame` machinery: a
-     float is in effect an exclusion zone the surrounding rows must
-     avoid.
-  3. **Wrap around the bounding box**: with a float in place, each
-     text row whose Y band overlaps the image's rect gets a narrower
-     available span (or two spans, for a centered float splitting the
-     row). Today a row tracks a single `x`/`rightEdge` pair inside one
-     frame; this generalizes that to a per-row *list of horizontal
-     intervals* — the one real layout-engine change, and it composes
-     with columns for free, since the intervals just subtract from
-     whatever frame band the row is already flowing through.
+  2. **Done — Float placement**: `BlockMeta.ImageFloat`
+     (none/left/right/center, the toolbar Float picker +
+     `SetImageFloat` with the cursor on an image). A floating image
+     contributes no row of its own: layout anchors an exclusion rect
+     (`floatExclusion`) at the flow position its line would have
+     occupied — against the frame's left or right edge, or centered —
+     and the flow continues as if the line weren't there, its `'\n'`
+     laid out at the rect's top-left so clicking the image still puts
+     the cursor on its line.
+  3. **Done — Wrap around the bounding box**: rows flow through a
+     per-row *list of horizontal intervals* (`rowIntervals`: the frame
+     span minus every exclusion overlapping the row's band, padded by
+     `floatStandoff`, slivers under `minWrapSpan` dropped) instead of
+     a single `x`/`rightEdge` pair — text overflows span to span
+     before moving to the next row, so a centered float gets text down
+     BOTH sides, and a row band a float swallows entirely is skipped
+     band by band. A float-free row gets exactly one interval, the
+     full span, so ordinary documents lay out identically to before
+     intervals existed; and the subtraction happens against whatever
+     frame band a row is already flowing through, so it composes with
+     columns and pagination for free.
   4. **Wrap around the image's actual shape (alpha channel)**: for a
      PNG with transparency — a circle on a transparent background,
      say — the wrap contour should hug the *opaque pixels*, not the
@@ -808,10 +826,11 @@ that landed.
      set of opaque intervals, for shapes with holes) with an
      alpha threshold plus a standoff margin — producing exactly the
      per-row interval lists step 3 already taught the layout to
-     consume, so contour wrap is a *data* upgrade (better intervals),
-     not a second layout engine. Text then flows around the circle's
-     curve, wider spans above and below the bulge, narrower beside
-     it, in one column or several.
+     consume (`rowIntervals` is deliberately shape-agnostic: tighter
+     per-band rects for the same image, nothing else changes), so
+     contour wrap is a *data* upgrade, not a second layout engine.
+     Text then flows around the circle's curve, wider spans above and
+     below the bulge, narrower beside it, in one column or several.
 - **Other text elements**: tables, formulas, and a horizontal rule
   (`<hr>`-equivalent) — like images, none of these fit the current
   `BlockKind` model (a single formatted-rune line) as-is; each needs

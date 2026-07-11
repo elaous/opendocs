@@ -131,3 +131,121 @@ func TestBlockImageKindStringRoundTrips(t *testing.T) {
 		t.Fatalf("parseBlockKind(image) = %v, want BlockImage", got)
 	}
 }
+
+func TestRowIntervalsFullSpanWithNoExclusions(t *testing.T) {
+	got := rowIntervals(96, 720, 100, 122, nil)
+	if len(got) != 1 || got[0] != [2]float64{96, 720} {
+		t.Fatalf("rowIntervals(no exclusions) = %v, want the single full span", got)
+	}
+}
+
+func TestRowIntervalsSubtractsOverlappingExclusionWithStandoff(t *testing.T) {
+	// A left float: text keeps only the span right of it (plus standoff).
+	ex := []Frame{{X: 96, Y: 90, W: 200, H: 100}}
+	got := rowIntervals(96, 720, 100, 122, ex)
+	if len(got) != 1 {
+		t.Fatalf("rowIntervals(left float) = %v, want one right-side span", got)
+	}
+	if want := [2]float64{96 + 200 + floatStandoff, 720}; got[0] != want {
+		t.Fatalf("right-side span = %v, want %v (float right edge + standoff)", got[0], want)
+	}
+
+	// A centered float splits the row into two spans.
+	center := []Frame{{X: 300, Y: 90, W: 200, H: 100}}
+	got = rowIntervals(96, 720, 100, 122, center)
+	if len(got) != 2 {
+		t.Fatalf("rowIntervals(centered float) = %v, want two spans", got)
+	}
+	if got[0] != [2]float64{96, 300 - floatStandoff} || got[1] != [2]float64{500 + floatStandoff, 720} {
+		t.Fatalf("split spans = %v, want [96 292] and [508 720]", got)
+	}
+}
+
+func TestRowIntervalsIgnoresExclusionsOutsideTheBand(t *testing.T) {
+	ex := []Frame{{X: 96, Y: 300, W: 200, H: 100}} // well below the band
+	got := rowIntervals(96, 720, 100, 122, ex)
+	if len(got) != 1 || got[0] != [2]float64{96, 720} {
+		t.Fatalf("rowIntervals(non-overlapping band) = %v, want the untouched span", got)
+	}
+}
+
+func TestRowIntervalsDropsSliversAndCanBeEmpty(t *testing.T) {
+	// A float leaving a 10px sliver on its left: the sliver is dropped.
+	ex := []Frame{{X: 96 + 10 + floatStandoff, Y: 90, W: 300, H: 100}}
+	got := rowIntervals(96, 720, 100, 122, ex)
+	if len(got) != 1 || got[0][0] <= 200 {
+		t.Fatalf("rowIntervals(sliver left) = %v, want only the right span", got)
+	}
+
+	// A float (plus standoff) swallowing the whole span: no intervals.
+	huge := []Frame{{X: 0, Y: 90, W: 1000, H: 100}}
+	if got := rowIntervals(96, 720, 100, 122, huge); len(got) != 0 {
+		t.Fatalf("rowIntervals(full-width float) = %v, want empty", got)
+	}
+}
+
+func TestFloatExclusionPlacesAgainstFrameEdgesOrCenter(t *testing.T) {
+	frame := Frame{X: 96, Y: 96, W: 624, H: 864}
+	meta := BlockMeta{Kind: BlockImage, ImageW: 200, ImageH: 100}
+
+	meta.ImageFloat = floatLeft
+	if ex := floatExclusion(meta, frame, 300); ex.X != 96 || ex.Y != 300 || ex.W != 200 || ex.H != 100 {
+		t.Fatalf("floatExclusion(left) = %+v", ex)
+	}
+	meta.ImageFloat = floatRight
+	if ex := floatExclusion(meta, frame, 300); ex.X != 96+624-200 {
+		t.Fatalf("floatExclusion(right).X = %v, want against the right edge", ex.X)
+	}
+	meta.ImageFloat = floatCenter
+	if ex := floatExclusion(meta, frame, 300); ex.X != 96+(624-200)/2 {
+		t.Fatalf("floatExclusion(center).X = %v, want centered", ex.X)
+	}
+}
+
+func TestSetImageFloatOnlyAffectsImageLines(t *testing.T) {
+	d := newTestDoc("text line")
+	d.SetImageFloat(floatCenter)
+	if d.Blocks[0].ImageFloat != floatNone {
+		t.Fatalf("SetImageFloat on a text line changed it: %+v", d.Blocks[0])
+	}
+
+	d = newDocument()
+	d.InsertImage(testImageSrc, 100, 100)
+	// Cursor is on the paragraph after the image -- move it onto the
+	// image line first, the same thing clicking the image does.
+	d.Cursor, d.Anchor = 0, 0
+	d.SetImageFloat(floatCenter)
+	if d.Blocks[0].ImageFloat != floatCenter {
+		t.Fatalf("SetImageFloat on the image line didn't stick: %+v", d.Blocks[0])
+	}
+}
+
+func TestImageFloatRoundTripsThroughMarshalUnmarshal(t *testing.T) {
+	d := newDocument()
+	d.InsertImage(testImageSrc, 100, 100)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetImageFloat(floatRight)
+
+	data, err := marshalDocument(d)
+	if err != nil {
+		t.Fatalf("marshalDocument: %v", err)
+	}
+	got, err := unmarshalDocument(data, "replica-float")
+	if err != nil {
+		t.Fatalf("unmarshalDocument: %v", err)
+	}
+	if got.Blocks[0].ImageFloat != floatRight {
+		t.Fatalf("ImageFloat didn't round-trip: %+v", got.Blocks[0])
+	}
+}
+
+func TestParseImageFloatRoundTrips(t *testing.T) {
+	for _, f := range []imageFloat{floatNone, floatLeft, floatRight, floatCenter} {
+		if got := parseImageFloat(f.String()); got != f {
+			t.Fatalf("parseImageFloat(%q) = %v, want %v", f.String(), got, f)
+		}
+	}
+	if got := parseImageFloat("bogus"); got != floatNone {
+		t.Fatalf("parseImageFloat(bogus) = %v, want floatNone", got)
+	}
+}
