@@ -1152,6 +1152,38 @@ async function resetScroll(page, canvas) {
   await page.keyboard.press('Shift+End'); // extend across "lora mono" -- only "lora" is Lora
   assert(await page.locator('#toolbar-fontfamily-btn').textContent() === 'Font', 'Font button label resets to the default "Font" over a mixed-family selection');
 
+  // --- Autosave: a debounced LocalStorage write plus its one visible
+  // affordance, the #save-status indicator (Saving.../Saved). The
+  // beforeunload flush path (a closing tab's last few keystrokes) isn't
+  // covered here -- triggering a real beforeunload reliably in headless
+  // Chromium is its own can of worms -- so this only exercises the
+  // debounce settling and the reload-restores-content path it enables. ---
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  // Every prior section's own edits (re)started this same debounce
+  // timer; settle it first so the "idle" assertion below isn't racing
+  // a save() call this section didn't itself trigger.
+  await page.waitForFunction(
+    () => document.querySelector('#save-status').textContent === 'Saved',
+    { timeout: 4000 }
+  );
+  assert(await page.locator('#save-status').textContent() === 'Saved', 'save status is "Saved" once any earlier debounce has settled');
+
+  await page.keyboard.type('autosave me');
+  assert(await page.locator('#save-status').textContent() === 'Saving…', 'typing immediately shows "Saving…" (the debounce timer just (re)started)');
+  await page.waitForFunction(
+    () => document.querySelector('#save-status').textContent === 'Saved',
+    { timeout: 4000 }
+  );
+  console.log('ok: save status returned to "Saved" once the debounce timer fired');
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(800);
+  state = await docState(page);
+  assert(field(state, 'text') === 'autosave me', 'reloading after the debounce settled restored the typed content from LocalStorage, got: ' + JSON.stringify(field(state, 'text')));
+  assert(await page.locator('#save-status').textContent() === 'Saved', 'a freshly reloaded document has nothing pending, save status is "Saved"');
+
   // Resource-load failures (a 404'd favicon, the Google Fonts link
   // unreachable in a sandboxed test environment) are not application
   // errors -- the app is built to degrade to fallback fonts. Real app

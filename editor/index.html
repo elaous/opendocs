@@ -23,6 +23,7 @@
        whole selection -- same "active" look style-editor-item.active
        already uses for its own currently-loaded-style highlight. */
     #toolbar button.active { background: #e0e7ff; font-weight: bold; }
+    #save-status { color: #6b7280; font-size: 0.85em; margin-left: 0.3em; }
     /* The canvas's own backing-store width always matches the current
        page width exactly (see resizeCanvas's doc comment) -- centering
        is this one plain CSS rule, not anything the app computes: no
@@ -179,6 +180,7 @@
       <option value="contour">Wrap: Contour</option>
     </select>
     <input id="image-file-input" class="hidden-input" type="file" accept="image/*">
+    <span id="save-status" title="Autosaves to this browser's local storage a short pause after your last edit">Saved</span>
   </div>
 
   <div id="style-editor" class="style-editor hidden">

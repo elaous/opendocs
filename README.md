@@ -587,6 +587,21 @@ external consumers.
   `collapseCursors()` call would silently discard multi-cursor state on
   every single redraw if a read-only query used it.
 
+  **Autosave** is a debounce, not a per-keystroke write: `save()` --
+  still called after every mutating action, no call site changed --
+  now just marks the document dirty (`#save-status` flips to
+  "Saving…") and (re)starts a `window.SetTimeout(ed.autosaveDelayMs)`
+  timer via `window.ClearTimeout`/`SetTimeout`, so a fast typist's
+  whole burst coalesces into one `LocalStorage.Set` (`flushSave`,
+  which also flips the indicator back to "Saved") instead of one per
+  character. `ed.autosaveDelayMs` defaults to `defaultAutosaveDelayMs`
+  (1.5s) and is the one field a future autosave-interval config
+  control needs to overwrite. A `beforeunload` listener calls
+  `flushSave` directly as a last-few-keystrokes safety net for a tab
+  closing mid-debounce -- `flushSave` re-marshals and re-writes
+  unconditionally, so calling it with nothing actually pending is just
+  a harmless redundant write, not a state check it can get wrong.
+
   `drawBlockDecorations` paints each line's gutter (a bullet/number, a
   quote bar) or background (a code block's tint) before its text, using
   that *specific line's* own effective column count

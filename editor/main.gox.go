@@ -150,6 +150,14 @@ type editor struct {
 	// size, and redrawImpl for the matching Context2D transform.
 	zoom     float64
 	zoomMode zoomMode
+
+	// autosaveDelayMs/saveTimerID/saveTimerActive back save()'s
+	// debounce -- see save's own doc comment. autosaveDelayMs defaults
+	// to defaultAutosaveDelayMs; the configuration panel's own autosave-
+	// interval control (once it exists) writes directly to this field.
+	autosaveDelayMs int
+	saveTimerID     int
+	saveTimerActive bool
 }
 
 // dragFrameState is one Design-mode drag in progress: which frame
@@ -187,7 +195,8 @@ func newEditor(doc *html.Document) *editor {
 		localVariants:   map[string][]fontVariant{},
 		fontFacesLoaded: map[string]bool{},
 
-		zoom: 1,
+		zoom:            1,
+		autosaveDelayMs: defaultAutosaveDelayMs,
 	}
 	if syncURL != "" {
 		ed.docSync = newDocSync(replica)
@@ -269,10 +278,59 @@ func loadDocument(replica string, syncing bool) *document {
 	return d
 }
 
+// defaultAutosaveDelayMs is how long save() waits, after the most
+// recent call, before actually persisting to LocalStorage -- long
+// enough that a fast typist's whole burst coalesces into one write
+// instead of one per keystroke, short enough that "autosave" still
+// feels instant. The configuration panel's autosave-interval control
+// overwrites ed.autosaveDelayMs directly; this constant is only ever
+// the starting value.
+const defaultAutosaveDelayMs = 1500
+
+const (
+	saveStatusPending = "Saving…"
+	saveStatusSaved   = "Saved"
+)
+
+// save marks the document dirty and (re)starts the autosave debounce
+// timer, called after every mutating action exactly as before -- but
+// no longer writes to LocalStorage synchronously. Restarting the
+// timer on every call (rather than letting an already-pending one run
+// its course) is what makes this a true debounce: a burst of
+// keystrokes keeps pushing the actual write ed.autosaveDelayMs further
+// out until typing actually stops. flushSave (called here once the
+// timer fires, and directly from the beforeunload handler wire sets
+// up) is the one place that actually touches LocalStorage.
 func (ed *editor) save() {
+	ed.setSaveStatus(saveStatusPending)
+	window := browser.Window()
+	if ed.saveTimerActive {
+		window.ClearTimeout(ed.saveTimerID)
+	}
+	ed.saveTimerActive = true
+	ed.saveTimerID = window.SetTimeout(func() {
+		ed.saveTimerActive = false
+		ed.flushSave()
+	}, ed.autosaveDelayMs)
+}
+
+// flushSave writes the document to LocalStorage immediately, bypassing
+// whatever's left of save()'s debounce delay -- used once the debounce
+// timer itself fires, and again by the beforeunload handler as a
+// last-few-keystrokes safety net for a tab closing mid-debounce.
+func (ed *editor) flushSave() {
 	if s, err := marshalDocument(ed.doc); err == nil {
 		browser.LocalStorage.Set(storageKey, s)
 	}
+	ed.setSaveStatus(saveStatusSaved)
+}
+
+// setSaveStatus writes status into the toolbar's #save-status
+// indicator -- autosave's one visible affordance, since the write
+// itself (a debounced LocalStorage.Set) has nothing else to show for
+// it otherwise.
+func (ed *editor) setSaveStatus(status string) {
+	ed.document.GetElementByID("save-status").SetTextContent(status)
 }
 
 // redraw recomputes layout, scrolls just enough to keep the cursor
@@ -1775,6 +1833,13 @@ func (ed *editor) wire() {
 		ed.caretOn = !ed.caretOn
 		ed.redrawPreservingScroll()
 	}, 500)
+	// A tab closing mid-debounce would otherwise lose whatever's typed
+	// since the last flush -- flushSave is idempotent (a no-op re-write
+	// of the same content) when nothing's actually pending, so this
+	// never needs to check ed.saveTimerActive first.
+	window.AddEventListener("beforeunload", func() {
+		ed.flushSave()
+	})
 
 	ed.wireSync()
 }
