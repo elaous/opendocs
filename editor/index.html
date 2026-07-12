@@ -19,7 +19,18 @@
        the page itself a sideways scrollbar). */
     #toolbar { margin-bottom: 0.5em; display: flex; flex-wrap: wrap; gap: 0.5em; align-items: center; }
     #toolbar button { padding: 0.4em 0.9em; cursor: pointer; }
-    #editor-canvas { border: 1px solid #d1d5db; display: block; }
+    /* The canvas's own backing-store width always matches the current
+       page width exactly (see resizeCanvas's doc comment) -- centering
+       is this one plain CSS rule, not anything the app computes: no
+       coordinate offset for canvasLocal/hit-testing to reconcile, and
+       a clean base for zoom later (scaling the canvas itself, with
+       nothing else needing to learn about an offset). The gray
+       background here is only visible above/below a shorter canvas
+       (a narrow window); rgb(229,231,235) matches the gray the canvas
+       itself paints in the vertical gap between pages, so the two
+       read as one continuous backdrop. */
+    #canvas-wrap { background: rgb(229, 231, 235); padding: 16px 0; }
+    #editor-canvas { border: 1px solid #d1d5db; display: block; margin: 0 auto; }
     .hidden-input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
     /* max-height + scroll so a long document's debug dump can't grow
        the page itself unboundedly -- otherwise the browser gains an
@@ -88,6 +99,11 @@
     <button id="toolbar-design">Design mode</button>
     <button id="toolbar-explode">Explode</button>
     <button id="toolbar-pageless">Pageless</button>
+    <select id="toolbar-pagesize" title="Page size">
+      <option value="letter">Letter</option>
+      <option value="a4">A4</option>
+      <option value="custom">Custom…</option>
+    </select>
     <button id="toolbar-insert-image">Image</button>
     <select id="toolbar-float" title="Image float (with the cursor on an image)">
       <option value="none">Float</option>
@@ -95,10 +111,16 @@
       <option value="right">Right</option>
       <option value="center">Center</option>
     </select>
+    <select id="toolbar-wrap" title="Text wrap shape for a floating image">
+      <option value="box">Wrap: Box</option>
+      <option value="contour">Wrap: Contour</option>
+    </select>
     <input id="image-file-input" class="hidden-input" type="file" accept="image/*">
   </div>
 
-  <canvas id="editor-canvas" width="720" height="640"></canvas>
+  <div id="canvas-wrap">
+    <canvas id="editor-canvas" width="720" height="640"></canvas>
+  </div>
   <input id="editor-hidden-input" class="hidden-input" type="text" autocomplete="off">
 
   <span id="doc-state">(pending)</span>

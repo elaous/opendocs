@@ -257,7 +257,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	ed.clampScroll(lay, h)
 
 	ed.ctx.ClearRect(0, 0, w, h)
-	ed.ctx.SetFillStyle("rgb(229, 231, 235)") // gray backdrop behind/around the page(s)
+	ed.ctx.SetFillStyle("rgb(229, 231, 235)") // gray backdrop visible in the vertical gap between pages
 	ed.ctx.FillRect(0, 0, w, h)
 	ed.drawPages(h)
 
@@ -279,7 +279,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			if li < len(lineColCounts) {
 				cols = lineColCounts[li]
 			}
-			return imageRowHeight(ed.doc.Blocks[li], columnContentWidth(cols))
+			return imageRowHeight(ed.doc.Blocks[li], ed.doc.columnContentWidth(cols))
 		}
 		maxSize := 0.0
 		if li >= 0 && li < len(lineMaxSizes) {
@@ -403,23 +403,24 @@ func (ed *editor) redrawImpl(followCursor bool) {
 // which draws each visible line's own gutter using that line's own
 // effective column count.
 func (ed *editor) drawPages(viewportH float64) {
+	w, h := ed.doc.pageDimensions()
 	if ed.doc.Pageless {
 		// Continuous view: one endless sheet of paper -- no page
 		// rectangles, borders, or gaps to draw at all, just white
 		// under the whole content band for as far as the viewport
 		// can see.
 		ed.ctx.SetFillStyle("rgb(255, 255, 255)")
-		ed.ctx.FillRect(0, 0, pageWidth, viewportH)
+		ed.ctx.FillRect(0, 0, w, viewportH)
 		return
 	}
-	first, last := pagesSpanning(ed.scrollY, viewportH)
+	first, last := ed.doc.pagesSpanning(ed.scrollY, viewportH)
 	for p := first; p <= last; p++ {
-		y := pageTop(p) - ed.scrollY
+		y := ed.doc.pageTop(p) - ed.scrollY
 		ed.ctx.SetFillStyle("rgb(255, 255, 255)")
-		ed.ctx.FillRect(0, y, pageWidth, pageHeight)
+		ed.ctx.FillRect(0, y, w, h)
 		ed.ctx.SetStrokeStyle("rgb(209, 213, 219)")
 		ed.ctx.SetLineWidth(1)
-		ed.ctx.StrokeRect(0, y, pageWidth, pageHeight)
+		ed.ctx.StrokeRect(0, y, w, h)
 	}
 }
 
@@ -433,7 +434,7 @@ func (ed *editor) drawPages(viewportH float64) {
 // property (see blocks.go's BlockMeta.ColumnCount) and a page can mix
 // regions with different counts.
 func (ed *editor) visibleFrameInstances(lay *layout, viewportH float64) []frameInstance {
-	firstPage, lastPage := pagesSpanning(ed.scrollY, viewportH)
+	firstPage, lastPage := ed.doc.pagesSpanning(ed.scrollY, viewportH)
 	lineCols := columnCountsByLine(ed.doc.Blocks)
 	lines := ed.doc.logicalLines()
 
@@ -618,18 +619,95 @@ func (ed *editor) explodeColumn(fi frameInstance, scopeToPage bool) {
 // starting the async decode of) one on first sight. A first paint
 // right after insert/load may find the image not yet Complete -- the
 // OnLoad hook repaints once decoding finishes, so the image pops in a
-// frame later rather than requiring any caller to wait.
+// frame later rather than requiring any caller to wait. Every decoded
+// image also gets its alpha contour scanned once (ensureContour), so
+// contour wrap has its shape data ready the moment it's switched on.
 func (ed *editor) imageFor(src string) *html.ImageElement {
 	if img, ok := ed.images[src]; ok {
+		if img.Complete() {
+			// A reloaded document starts with an empty contour cache
+			// even when the <img> itself is still cached and loaded --
+			// OnLoad won't re-fire, so rescan here.
+			ed.ensureContour(src, img)
+		}
 		return img
 	}
 	img := ed.document.CreateElement("img").AsImage()
 	ed.images[src] = img
 	img.OnLoad(func() {
+		ed.ensureContour(src, img)
 		ed.redrawPreservingScroll()
 	})
 	img.SetSrc(src)
 	return img
+}
+
+// ensureContour scans img's alpha channel into the document's contour
+// cache (see document.contours) if it isn't there already.
+func (ed *editor) ensureContour(src string, img *html.ImageElement) {
+	if _, ok := ed.doc.contours[src]; ok {
+		return
+	}
+	ed.doc.contours[src] = scanAlphaBands(ed.document, img)
+}
+
+// alphaThreshold is the alpha value (0-255) above which a pixel counts
+// as opaque for contour wrap -- generous enough that anti-aliased
+// shape edges count, without soft drop-shadow haze pushing text away.
+const alphaThreshold = 16
+
+// scanAlphaBands reads img's pixels back through an offscreen canvas
+// and reduces them to per-band opaque X extents (alphaBand, natural
+// pixel space): the image is sliced into at most 64 horizontal bands,
+// and each band records the leftmost/rightmost pixel whose alpha
+// crosses alphaThreshold anywhere within it. A fully transparent band
+// contributes nothing, so text may flow straight through it. One-time
+// per src (see ensureContour); the scan is O(pixels) on a decode-sized
+// canvas, well under a frame for document-scale images.
+func scanAlphaBands(doc *html.Document, img *html.ImageElement) []alphaBand {
+	w, h := img.NaturalWidth(), img.NaturalHeight()
+	if w <= 0 || h <= 0 {
+		return nil
+	}
+	canvas := doc.CreateElement("canvas").AsCanvas()
+	canvas.SetWidth(w)
+	canvas.SetHeight(h)
+	ctx := canvas.GetContext2D()
+	ctx.DrawImage(img.JSValue(), 0, 0)
+	pix := ctx.GetImageData(0, 0, w, h).Pix
+
+	bandRows := h / 64
+	if bandRows < 1 {
+		bandRows = 1
+	}
+	var bands []alphaBand
+	for y0 := 0; y0 < h; y0 += bandRows {
+		y1 := y0 + bandRows
+		if y1 > h {
+			y1 = h
+		}
+		lo, hi := w, 0
+		for y := y0; y < y1; y++ {
+			row := y * w * 4
+			for x := 0; x < w; x++ {
+				if pix[row+x*4+3] > alphaThreshold {
+					if x < lo {
+						lo = x
+					}
+					if x+1 > hi {
+						hi = x + 1
+					}
+				}
+			}
+		}
+		if hi > lo {
+			bands = append(bands, alphaBand{
+				Y0: float64(y0), Y1: float64(y1),
+				Lo: float64(lo), Hi: float64(hi),
+			})
+		}
+	}
+	return bands
 }
 
 // drawBlockDecorations paints each logical line's gutter/background
@@ -661,19 +739,19 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 		}
 		rh := rowHeightForLine(style, maxSize)
 		if kind == BlockImage {
-			rh = imageRowHeight(ed.doc.Blocks[li], columnContentWidth(lineCols[li]))
+			rh = imageRowHeight(ed.doc.Blocks[li], ed.doc.columnContentWidth(lineCols[li]))
 		}
 		if y < topMargin-rh*2 || y > float64(ed.canvas.Height())+rh*2 {
 			continue
 		}
 		n := lineCols[li]
-		colX := columnLeft(n, cl.Column)
+		colX := ed.doc.columnLeft(n, cl.Column)
 
 		boxTop := rowBoxTop(y, rh)
 		if n > 1 {
 			ed.ctx.SetStrokeStyle("rgb(229, 231, 235)")
 			for c := 0; c < n-1; c++ {
-				gutterX := columnLeft(n, c) + columnContentWidth(n) + columnGap/2
+				gutterX := ed.doc.columnLeft(n, c) + ed.doc.columnContentWidth(n) + columnGap/2
 				ed.ctx.BeginPath()
 				ed.ctx.MoveTo(gutterX, boxTop)
 				ed.ctx.LineTo(gutterX, boxTop+rh)
@@ -695,10 +773,10 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 			ed.ctx.FillRect(colX+4, boxTop, 3, rh)
 		case BlockCode:
 			ed.ctx.SetFillStyle("rgba(243, 244, 246, 1)")
-			ed.ctx.FillRect(colX, boxTop, columnContentWidth(n), rh)
+			ed.ctx.FillRect(colX, boxTop, ed.doc.columnContentWidth(n), rh)
 		case BlockImage:
 			meta := ed.doc.Blocks[li]
-			w, h := imageDisplaySize(meta, columnContentWidth(n))
+			w, h := imageDisplaySize(meta, ed.doc.columnContentWidth(n))
 			img := ed.imageFor(meta.ImageSrc)
 			top := boxTop
 			if meta.ImageFloat != floatNone {
@@ -782,11 +860,24 @@ func (ed *editor) updateDebugState() {
 			" cursorCol=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Column) +
 			" designMode=" + boolstr(ed.designMode) +
 			" pageless=" + boolstr(ed.doc.Pageless) +
+			" pageSize=" + string(parsePageSizeName(ed.doc.PageSize)) +
 			" imageFloat=" + cursorBlock.ImageFloat.String() +
+			" imageWrap=" + wrapModeName(cursorBlock.WrapContour) +
+			" cursorX=" + itoa(int(ed.lastLayout.Chars[ed.doc.Cursor].X)) +
+			" cursorY=" + itoa(int(ed.lastLayout.Chars[ed.doc.Cursor].Y)) +
 			" frameX=" + itoa(int(f.X)) +
 			" frameY=" + itoa(int(f.Y)) +
 			" frameW=" + itoa(int(f.W)) +
 			" frameH=" + itoa(int(f.H)))
+}
+
+// wrapModeName names a WrapContour flag the way #doc-state (and the
+// toolbar Wrap picker's values) spell it.
+func wrapModeName(contour bool) string {
+	if contour {
+		return "contour"
+	}
+	return "box"
 }
 
 // frameAtCursor returns the specific Frame -- within effectiveFrames'
@@ -841,34 +932,47 @@ func boolstr(b bool) string {
 // canvasLocal converts viewport-relative (x, y) -- what
 // OnMouseDown/OnMouseMove report -- into coordinates relative to the
 // canvas's own top-left corner, which is what layoutDocument/hitTest
-// work in.
+// work in. The canvas's backing-store size matches the page exactly
+// (see resizeCanvas), so this is already document space too -- no
+// separate centering offset to undo here: index.html centers the
+// canvas *element* itself via CSS, and BoundingRect().Left already
+// reflects wherever that puts it on screen.
 func (ed *editor) canvasLocal(x, y float64) (float64, float64) {
 	rect := ed.canvasElem.BoundingRect()
 	return x - rect.Left, y - rect.Top
 }
 
-// resizeCanvas sizes the canvas's backing store to fill the browser
-// window below the toolbar (with a small breathing margin), instead of
-// the fixed 720x640 the page's own markup starts with -- a US Letter
-// page is 816px wide and 1056px tall at CSS 96dpi, so a fixed small
-// canvas would never show a full page width at all. Runs at startup
-// and again on every window resize (see wire).
+// resizeCanvas sizes the canvas's backing store to exactly the
+// current page's own width (see document.pageDimensions) and to fill
+// the browser window's remaining height below the toolbar (with a
+// small breathing margin) -- replacing the fixed 720x640 the page's
+// own markup starts with, which could never show a full US Letter
+// page width at all. Canvas width tracking the page exactly (rather
+// than stretching to fill the window) is what makes centering the
+// *page* just index.html's plain CSS `margin: 0 auto` on the canvas
+// element: the canvas IS the page, with no extra internal width for a
+// gray backdrop or an offset to reconcile between screen and document
+// coordinates in canvasLocal -- the browser centers the element, and
+// BoundingRect() already reflects wherever that puts it. It's also
+// the right foundation for zoom later: scaling the canvas (its
+// backing-store size, or a CSS transform) is a self-contained change
+// here, with nothing elsewhere needing to learn about an offset.
+// Runs at startup, again on every window resize (see wire), and
+// whenever the page size itself changes (the toolbar Page Size
+// picker's handlers).
 func (ed *editor) resizeCanvas() {
 	win := browser.Window()
+	pw, _ := ed.doc.pageDimensions()
 	rect := ed.canvasElem.BoundingRect()
 	top := rect.Top
 	if top < 0 {
 		top = 0
 	}
-	w := float64(win.InnerWidth()) - rect.Left - 24
 	h := float64(win.InnerHeight()) - top - 16
-	if w < 320 {
-		w = 320
-	}
 	if h < 240 {
 		h = 240
 	}
-	ed.canvas.SetWidth(int(w))
+	ed.canvas.SetWidth(int(pw))
 	ed.canvas.SetHeight(int(h))
 }
 
@@ -895,7 +999,8 @@ func (ed *editor) scrollToCursor(viewportH float64) {
 // to measure against, so its content height comes from where the last
 // character actually laid out instead.
 func (ed *editor) clampScroll(lay *layout, viewportH float64) {
-	contentHeight := pageTop(lay.Pages-1) + pageHeight
+	_, pageH := ed.doc.pageDimensions()
+	contentHeight := ed.doc.pageTop(lay.Pages-1) + pageH
 	if ed.doc.Pageless {
 		contentHeight = lay.Chars[len(lay.Chars)-1].Y + pageMarginBottom
 	}
@@ -1222,6 +1327,12 @@ func (ed *editor) wire() {
 		ed.redraw()
 		ed.save()
 	}))
+	wrapSelect := ed.document.GetElementByID("toolbar-wrap")
+	wrapSelect.AddEventListener("change", jsFuncOf(func() {
+		ed.doc.SetImageWrapContour(wrapSelect.GetValue() == "contour")
+		ed.redraw()
+		ed.save()
+	}))
 	imageInput := ed.document.GetElementByID("image-file-input")
 	ed.document.GetElementByID("toolbar-insert-image").AddEventListener("click", jsFuncOf(func() {
 		imageInput.Click()
@@ -1343,6 +1454,38 @@ func (ed *editor) wire() {
 			return // the Explode tool only makes sense once frames are visible
 		}
 		ed.explodeMode = !ed.explodeMode
+	}))
+	pageSizeSelect := ed.document.GetElementByID("toolbar-pagesize")
+	pageSizeSelect.AddEventListener("change", jsFuncOf(func() {
+		value := pageSizeSelect.GetValue()
+		if value != "custom" {
+			ed.doc.SetPageSize(value)
+			ed.resizeCanvas()
+			ed.redraw()
+			ed.save()
+			return
+		}
+		// Prompted in inches (the unit a page size is naturally thought
+		// of in), converted to the px-at-96dpi space every other
+		// dimension in this file already uses -- the same
+		// prompt-then-parse-then-clamp shape explodeColumn's own
+		// "how many boxes?" dialog uses, silently no-op on a bad answer
+		// rather than a confusing error dialog for a prototype-stage
+		// picker. Restore the select to whatever size is actually in
+		// effect on cancel/bad input, so the picker never shows
+		// "Custom" while the document is still Letter/A4.
+		wIn := browser.Window().Prompt("Custom page width (inches)", "8.5")
+		hIn := browser.Window().Prompt("Custom page height (inches)", "11")
+		w, errW := strconv.ParseFloat(wIn, 64)
+		h, errH := strconv.ParseFloat(hIn, 64)
+		if errW != nil || errH != nil || w <= 0 || h <= 0 {
+			pageSizeSelect.SetValue(string(parsePageSizeName(ed.doc.PageSize)))
+			return
+		}
+		ed.doc.SetCustomPageSize(w*96, h*96)
+		ed.resizeCanvas()
+		ed.redraw()
+		ed.save()
 	}))
 
 	window := browser.Window()

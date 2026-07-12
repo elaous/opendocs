@@ -147,6 +147,15 @@ type document struct {
 	// name correctly.
 	Styles map[string]Style
 
+	// contours caches each distinct ImageSrc's alpha-channel shape (see
+	// alphaBand) for contour text wrap. Runtime render data, not
+	// document content: unexported so it never serializes, rebuilt by
+	// the editor's own alpha scan whenever an image decodes (main.gox's
+	// scanAlphaBands) -- which is also why it lives on the document at
+	// all: layoutDocument takes only (ctx, d), and the bands must reach
+	// its float handling. Native tests populate it directly.
+	contours map[string][]alphaBand
+
 	// Pageless switches the document from discrete fixed-size pages
 	// (the default -- Word's print layout, Google Docs' pages view) to
 	// one continuous flow with no page breaks at all (Google Docs'
@@ -159,6 +168,18 @@ type document struct {
 	// reach a second column) and Design mode's frames don't apply,
 	// again matching the real product this mirrors.
 	Pageless bool
+
+	// PageSize is the document's page-size choice ("letter"/"a4"/
+	// "custom", see pageSizeName) -- a per-document property like
+	// Pageless, not a transient UI preference, since collaborators
+	// should paginate identically. Empty means Letter (see
+	// pageDimensions), so older saves (and documents that never
+	// touched the picker) are unaffected. PageW/PageH are the explicit
+	// pixel dimensions PageSize=="custom" resolves to; meaningless for
+	// either named preset.
+	PageSize string
+	PageW    float64
+	PageH    float64
 }
 
 // newDocument returns an empty document with the single BlockMeta a
@@ -176,7 +197,7 @@ func newDocument() *document {
 // (e.g. a fresh random string generated once per browser session) --
 // see document.replica's doc comment.
 func newDocumentWithReplica(replica string) *document {
-	d := &document{replica: replica}
+	d := &document{replica: replica, contours: map[string][]alphaBand{}}
 	d.Blocks = []BlockMeta{{ID: d.nextBlockID(), Kind: BlockParagraph}}
 	return d
 }
@@ -848,6 +869,12 @@ type serializedDocument struct {
 	// view, so older saves (and documents that never touched the
 	// toggle) load unchanged.
 	Pageless bool `json:"pageless,omitempty"`
+	// PageSize/PageW/PageH round-trip the page-size choice (see
+	// document.PageSize) -- omitted for the default Letter size, so
+	// older saves load unchanged.
+	PageSize string  `json:"pageSize,omitempty"`
+	PageW    float64 `json:"pageW,omitempty"`
+	PageH    float64 `json:"pageH,omitempty"`
 }
 
 // runs merges d's per-character format into the fewest runs that
@@ -886,6 +913,7 @@ func marshalDocument(d *document) (string, error) {
 		PageFrames:   serializePageFrames(d.PageFrames),
 		Styles:       d.Styles,
 		Pageless:     d.Pageless,
+		PageSize:     d.PageSize, PageW: d.PageW, PageH: d.PageH,
 	})
 	if err != nil {
 		return "", err
@@ -917,6 +945,7 @@ func unmarshalDocument(data, replica string) (*document, error) {
 	d.buf.InsertAt(0, items...)
 	d.Styles = sd.Styles
 	d.Pageless = sd.Pageless
+	d.PageSize, d.PageW, d.PageH = sd.PageSize, sd.PageW, sd.PageH
 	if len(sd.Blocks) > 0 {
 		d.Blocks = sd.Blocks
 	}

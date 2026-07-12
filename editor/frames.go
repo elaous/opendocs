@@ -83,13 +83,13 @@ func (d *document) setFramesForColumn(page, col int, chain []Frame, scopeToPage 
 // separately, packaged as one Frame so layoutDocument/rendering/
 // hit-testing can treat "no override yet" and "an explicit chain"
 // identically once effectiveFrames wraps it.
-func defaultFrame(page, col, cols int) Frame {
-	top := pageTop(page) + topMargin
+func (d *document) defaultFrame(page, col, cols int) Frame {
+	top := d.pageTop(page) + topMargin
 	return Frame{
-		X: columnLeft(cols, col),
+		X: d.columnLeft(cols, col),
 		Y: top,
-		W: columnContentWidth(cols),
-		H: pageContentBottom(page) - top,
+		W: d.columnContentWidth(cols),
+		H: d.pageContentBottom(page) - top,
 	}
 }
 
@@ -102,7 +102,7 @@ func (d *document) effectiveFrames(page, col, cols int) []Frame {
 	if fr := d.framesForColumn(page, col); fr != nil {
 		return fr
 	}
-	return []Frame{defaultFrame(page, col, cols)}
+	return []Frame{d.defaultFrame(page, col, cols)}
 }
 
 // clampFrameChainTop clips every frame in frames to start no higher

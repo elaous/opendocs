@@ -796,3 +796,72 @@ func TestPagelessRoundTripsAndIsOmittedWhenOff(t *testing.T) {
 		t.Fatalf("marshalDocument output includes pageless for a default paged document: %s", data)
 	}
 }
+
+func TestSetPageSizeSwitchesNamedPresets(t *testing.T) {
+	d := newDocument()
+	d.SetPageSize("a4")
+	if d.PageSize != "a4" {
+		t.Fatalf("PageSize = %q, want a4", d.PageSize)
+	}
+	w, h := d.pageDimensions()
+	if want := pageSizePresets[pageSizeA4]; w != want[0] || h != want[1] {
+		t.Fatalf("pageDimensions() after SetPageSize(a4) = %vx%v, want %vx%v", w, h, want[0], want[1])
+	}
+
+	d.SetPageSize("bogus")
+	if d.PageSize != string(pageSizeLetter) {
+		t.Fatalf("SetPageSize(bogus) = %q, want it to degrade to letter", d.PageSize)
+	}
+}
+
+func TestSetPageSizeLeavesCustomDimensionsUntouched(t *testing.T) {
+	d := newDocument()
+	d.SetCustomPageSize(500, 700)
+	d.SetPageSize("a4")     // switch away from custom...
+	d.SetPageSize("custom") // ...and back
+	if w, h := d.pageDimensions(); w != 500 || h != 700 {
+		t.Fatalf("pageDimensions() after switching back to custom = %vx%v, want the preserved 500x700", w, h)
+	}
+}
+
+func TestSetCustomPageSizeRejectsNonPositiveDimensions(t *testing.T) {
+	d := newDocument()
+	d.SetCustomPageSize(0, 700)
+	if d.PageSize == string(pageSizeCustom) {
+		t.Fatalf("SetCustomPageSize(0, 700) set PageSize to custom, want the invalid call rejected")
+	}
+	d.SetCustomPageSize(500, -1)
+	if d.PageSize == string(pageSizeCustom) {
+		t.Fatalf("SetCustomPageSize(500, -1) set PageSize to custom, want the invalid call rejected")
+	}
+	d.SetCustomPageSize(500, 700)
+	if d.PageSize != string(pageSizeCustom) {
+		t.Fatalf("SetCustomPageSize(500, 700) didn't set PageSize to custom")
+	}
+}
+
+func TestPageSizeRoundTripsThroughMarshalUnmarshalAndIsOmittedForLetter(t *testing.T) {
+	d := newTestDoc("sized document")
+	d.SetCustomPageSize(500, 700)
+
+	data, err := marshalDocument(d)
+	if err != nil {
+		t.Fatalf("marshalDocument: %v", err)
+	}
+	got, err := unmarshalDocument(data, "replica-pagesize")
+	if err != nil {
+		t.Fatalf("unmarshalDocument: %v", err)
+	}
+	if got.PageSize != string(pageSizeCustom) || got.PageW != 500 || got.PageH != 700 {
+		t.Fatalf("page size didn't round-trip: PageSize=%q PageW=%v PageH=%v", got.PageSize, got.PageW, got.PageH)
+	}
+
+	plain := newTestDoc("plain letter document")
+	data, err = marshalDocument(plain)
+	if err != nil {
+		t.Fatalf("marshalDocument: %v", err)
+	}
+	if strings.Contains(data, "pageSize") || strings.Contains(data, "pageW") {
+		t.Fatalf("marshalDocument output includes page-size fields for a default Letter document: %s", data)
+	}
+}

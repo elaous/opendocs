@@ -182,6 +182,12 @@ func (f imageFloat) String() string {
 // row's scaled height as pure math, natively testable, with no image
 // decode (or browser at all) required. ImageFloat is the image's
 // placement relative to the text flow (see imageFloat).
+// WrapContour, for a floating image, switches the text wrap from the
+// image's rectangular bounds (the default) to its actual opaque
+// shape, read off the PNG's alpha channel -- InDesign's "wrap around
+// object shape, contour: alpha channel". See layoutmodel.go's
+// alphaBand/contourExclusions for the shape data and layout.go's
+// registerFloat for where it replaces the single bounding box.
 type BlockMeta struct {
 	ID          string
 	Kind        BlockKind
@@ -191,6 +197,7 @@ type BlockMeta struct {
 	ImageW      float64
 	ImageH      float64
 	ImageFloat  imageFloat
+	WrapContour bool
 }
 
 // markdownShortcut maps a line's exact text so far (not including the
@@ -472,6 +479,43 @@ func (d *document) SetImageFloat(f imageFloat) {
 	d.Blocks[li].ImageFloat = f
 }
 
+// SetImageWrapContour sets whether the image block under the primary
+// cursor wraps text around its alpha-channel contour rather than its
+// rectangular bounds -- the toolbar Wrap picker's effect, a no-op on
+// non-image lines like SetImageFloat.
+func (d *document) SetImageWrapContour(contour bool) {
+	d.collapseCursors()
+	li := lineContaining(d.logicalLines(), d.Cursor)
+	if li < 0 || li >= len(d.Blocks) || d.Blocks[li].Kind != BlockImage {
+		return
+	}
+	d.Blocks[li].WrapContour = contour
+}
+
+// SetPageSize sets the document's page-size choice to a named preset
+// (Letter/A4) -- the toolbar Page Size picker's non-custom entries.
+// Unlike SetCustomPageSize, this leaves PageW/PageH untouched: they
+// only matter once the choice is actually "custom" again, so there's
+// no reason to clear (and potentially lose) whatever custom dimensions
+// were last set.
+func (d *document) SetPageSize(name string) {
+	d.PageSize = string(parsePageSizeName(name))
+}
+
+// SetCustomPageSize sets the document to a custom page size of w x h
+// pixels -- the toolbar Page Size picker's Custom entry, paired with a
+// prompt for the actual dimensions. Non-positive values are rejected
+// (pageDimensions' own fallback-to-Letter guard exists for exactly
+// this: a custom size must never resolve to a degenerate page), and
+// the whole call is a no-op rather than half-applying a bad size.
+func (d *document) SetCustomPageSize(w, h float64) {
+	if w <= 0 || h <= 0 {
+		return
+	}
+	d.PageSize = string(pageSizeCustom)
+	d.PageW, d.PageH = w, h
+}
+
 // rowHeightAt returns the line-height of the logical line containing
 // character position idx -- for drawing a selection rect or caret at
 // the correct height on a heading line, not just fontSize's plain
@@ -493,7 +537,7 @@ func (d *document) rowHeightAt(idx int) float64 {
 			// overrides) -- close enough for the caret/scroll uses this
 			// serves; the layout pass itself uses the real frame width.
 			cols := effectiveColumnCount(d.Blocks, li)
-			return imageRowHeight(d.Blocks[li], columnContentWidth(cols))
+			return imageRowHeight(d.Blocks[li], d.columnContentWidth(cols))
 		}
 		sizes := d.maxFontSizeByLine()
 		maxSize := 0.0

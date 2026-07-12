@@ -98,11 +98,12 @@ func TestApplyHandleDeltaClampsToMinimumSizeKeepingFixedEdge(t *testing.T) {
 }
 
 func TestDefaultFrameMatchesColumnGeometry(t *testing.T) {
-	f := defaultFrame(1, 2, 3)
-	wantX := columnLeft(3, 2)
-	wantY := pageTop(1) + topMargin
-	wantW := columnContentWidth(3)
-	wantH := pageContentBottom(1) - wantY
+	d := newDocument()
+	f := d.defaultFrame(1, 2, 3)
+	wantX := d.columnLeft(3, 2)
+	wantY := d.pageTop(1) + topMargin
+	wantW := d.columnContentWidth(3)
+	wantH := d.pageContentBottom(1) - wantY
 	if f.X != wantX || f.Y != wantY || f.W != wantW || f.H != wantH {
 		t.Fatalf("defaultFrame(1, 2, 3) = %+v, want {X:%v Y:%v W:%v H:%v}", f, wantX, wantY, wantW, wantH)
 	}
@@ -118,7 +119,7 @@ func TestFramesForColumnNilWhenNeverTouched(t *testing.T) {
 func TestEffectiveFramesFallsBackToDefault(t *testing.T) {
 	d := newDocument()
 	got := d.effectiveFrames(0, 0, 1)
-	want := defaultFrame(0, 0, 1)
+	want := d.defaultFrame(0, 0, 1)
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("effectiveFrames on an untouched document = %+v, want [%+v]", got, want)
 	}

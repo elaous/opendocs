@@ -384,7 +384,10 @@ async function resetScroll(page, canvas) {
   await page.setInputFiles('#image-file-input', {
     name: 'circle.png', mimeType: 'image/png', buffer: Buffer.from(pngB64, 'base64'),
   });
-  await page.waitForTimeout(600); // FileReader + decode + insert are async
+  // FileReader + decode + insert are async: poll #doc-state for the
+  // image block instead of guessing a fixed delay (which flakes under
+  // a loaded test machine).
+  await page.waitForFunction(() => document.getElementById('doc-state').textContent.includes('image'), null, { timeout: 5000 });
   state = await docState(page);
   assert(field(state, 'blocks') === 'paragraph,image,paragraph', 'inserting an image split the line around an image block, got blocks=' + field(state, 'blocks'));
 
@@ -414,7 +417,7 @@ async function resetScroll(page, canvas) {
   await page.setInputFiles('#image-file-input', {
     name: 'circle.png', mimeType: 'image/png', buffer: Buffer.from(pngB64, 'base64'),
   });
-  await page.waitForTimeout(600);
+  await page.waitForFunction(() => document.getElementById('doc-state').textContent.includes('image'), null, { timeout: 5000 });
   state = await docState(page);
   assert(field(state, 'blocks').split(',').includes('image'), 'inserted the image mid-document, got blocks=' + field(state, 'blocks'));
 
@@ -437,6 +440,30 @@ async function resetScroll(page, canvas) {
   const wrappedCursor = parseInt(field(state, 'cursor'), 10);
   assert(wrappedCursor > 150, 'clicking beside the centered float landed in wrapped text (cursor=' + wrappedCursor + ' > 150), not on the image line');
   assert(field(state, 'imageFloat') === 'none', "the wrapped text's own line reports no float, got imageFloat=" + field(state, 'imageFloat'));
+
+  // --- Images: contour wrap. The 300x200 PNG's circle (r=90 around
+  // 150,100) leaves its bounding box's corners transparent; switching
+  // the wrap from Box to Contour lets text flow into those corners.
+  // The centered box spans x 258..558 with its top band around y
+  // 168-190, where the circle's opaque pixels only span ~338..478 --
+  // so a click at (300, 184) sits inside the box but outside the
+  // circle. ---
+  await clickCanvas(canvas, 300, 184);
+  state = await docState(page);
+  const boxCursorX = parseInt(field(state, 'cursorX'), 10);
+  assert(boxCursorX < 265, 'box wrap keeps text out of the whole bounding box: the click snapped left of it, got cursorX=' + boxCursorX);
+
+  await clickCanvas(canvas, 260, 162); // the float's own anchor point (its line)
+  state = await docState(page);
+  assert(field(state, 'imageFloat') === 'center' && field(state, 'imageWrap') === 'box', 'selected the floating image (imageFloat=' + field(state, 'imageFloat') + ' imageWrap=' + field(state, 'imageWrap') + ')');
+  await page.selectOption('#toolbar-wrap', 'contour');
+  state = await docState(page);
+  assert(field(state, 'imageWrap') === 'contour', 'the Wrap picker switched the image to contour wrap, got imageWrap=' + field(state, 'imageWrap'));
+
+  await clickCanvas(canvas, 300, 184);
+  state = await docState(page);
+  const contourCursorX = parseInt(field(state, 'cursorX'), 10);
+  assert(contourCursorX > 280, 'contour wrap lets text into the transparent corner beside the circle, got cursorX=' + contourCursorX);
 
   // --- Shift+Enter: a soft line break wraps visually without starting
   // a new block, unlike a plain Enter ---
@@ -611,6 +638,43 @@ async function resetScroll(page, canvas) {
   state = await docState(page);
   assert(field(state, 'cursor') === '0', 'ArrowUp at the very top of column 0 stayed in place rather than jumping to column 1, got cursor=' + field(state, 'cursor'));
   assert(field(state, 'cursorCol') === '0', 'ArrowUp at the top clamped within column 0, got cursorCol=' + field(state, 'cursorCol'));
+
+  // --- Page size: the toolbar picker switches the document's page
+  // dimensions (Letter/A4/Custom), a per-document choice. Verified
+  // here, before Design mode (below) ever sets an explicit frame
+  // override for column 0 -- once that happens, frameW reflects the
+  // override's own fixed pixels rather than page geometry, by design
+  // (an explicit override wins over the computed default). ---
+  await clearDoc(page, box);
+  state = await docState(page);
+  assert(field(state, 'pageSize') === 'letter', 'a document starts on the default Letter page size, got pageSize=' + field(state, 'pageSize'));
+  assert(field(state, 'frameW') === '624', 'Letter default frame width is 816 - 96 - 96 = 624, got frameW=' + field(state, 'frameW'));
+
+  await page.selectOption('#toolbar-pagesize', 'a4');
+  state = await docState(page);
+  assert(field(state, 'pageSize') === 'a4', 'the Page Size picker switched to A4, got pageSize=' + field(state, 'pageSize'));
+  assert(field(state, 'frameW') === '602', "A4's default frame width is 794 - 96 - 96 = 602, got frameW=" + field(state, 'frameW'));
+
+  // Custom: window.Prompt fires twice in sequence (width, then
+  // height); a persistent listener answers each in turn, then is
+  // removed so it can't also swallow a later, unrelated dialog (the
+  // Design mode Explode tool's own prompt, further down this file).
+  let promptCount = 0;
+  const pageSizeDialogHandler = async d => {
+    await d.accept(promptCount++ === 0 ? '4' : '6'); // 4in x 6in = 384x576px
+  };
+  page.on('dialog', pageSizeDialogHandler);
+  await page.selectOption('#toolbar-pagesize', 'custom');
+  await page.waitForTimeout(200);
+  page.off('dialog', pageSizeDialogHandler);
+  state = await docState(page);
+  assert(field(state, 'pageSize') === 'custom', 'the Page Size picker accepted a custom size, got pageSize=' + field(state, 'pageSize'));
+  assert(field(state, 'frameW') === '192', '4in (384px) custom page minus 2x96px margins is 192, got frameW=' + field(state, 'frameW'));
+
+  await page.selectOption('#toolbar-pagesize', 'letter');
+  state = await docState(page);
+  assert(field(state, 'pageSize') === 'letter', 'the Page Size picker switched back to Letter, got pageSize=' + field(state, 'pageSize'));
+  assert(field(state, 'frameW') === '624', 'switching back to Letter restored the default frame width, got frameW=' + field(state, 'frameW'));
 
   // --- Design mode: breaking a column into stacked-but-linked frames
   // a layout designer can move/resize/reshape/split (multi-column
