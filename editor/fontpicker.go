@@ -1,0 +1,304 @@
+//go:build js && wasm
+
+// fontpicker.go is the browser-side half of the font picker: a
+// searchable panel (#font-picker in index.html) listing three
+// always-available built-in families (serif/monospace/Lora, already
+// loaded via index.html's own <link>s) plus, when the page's URL
+// carries a ?fonts= param, whatever a gojiberry/fontserver instance at
+// that URL reports for its local font directory and the Google Fonts
+// catalog -- the same opt-in convention ?sync= already uses for
+// gojiberry/syncserver (see syncServerURL). Each item renders its own
+// name in its own face, the same live-preview idea Google Fonts' own
+// picker uses, lazily: a family's @font-face (local) or Google css2
+// <link> (google) is only injected into <head> the first time that
+// family is actually shown or picked (ensureFontFaceLoaded), and the
+// rendered list itself is capped (fontPickerPreviewCap) so a large
+// Google catalog doesn't try to load hundreds of font files just
+// because the panel opened -- narrowing the search is how you reach
+// anything past the cap, the same tradeoff Google Fonts' own
+// virtualized list makes less visibly.
+package main
+
+import (
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/gojiberry/domrt/html"
+)
+
+// fontPickerPreviewCap bounds how many items renderFontPickerList
+// actually renders (and therefore how many font files/stylesheets it
+// might load) for one query -- see this file's own doc comment.
+const fontPickerPreviewCap = 50
+
+// fontEntry is one family the picker can offer. Source decides how
+// ensureFontFaceLoaded makes it actually renderable: "builtin"
+// families are already loaded by index.html and need nothing further.
+type fontEntry struct {
+	Name   string
+	Source string // "builtin", "local", "google"
+}
+
+// fontVariant is one local family's single weight/style cut, enough
+// to build one @font-face rule from -- see injectLocalFontFace.
+type fontVariant struct {
+	Weight int
+	Italic bool
+	Path   string // relative to fontsBase's /local/files/, e.g. from fontserver's Variant.Path
+}
+
+// builtinFonts are always offered, independent of whether a
+// fontserver is configured at all -- the same three choices the
+// picker's predecessor, the plain <select id="toolbar-fontfamily">,
+// used to offer directly, plus "" ("Default"), which clears a
+// selection's font-family override the same way the old select's
+// blank placeholder entry did.
+func builtinFonts() []fontEntry {
+	return []fontEntry{
+		{Name: "Default", Source: "builtin"},
+		{Name: "serif", Source: "builtin"},
+		{Name: "monospace", Source: "builtin"},
+		{Name: "Lora", Source: "builtin"},
+	}
+}
+
+// fontServerURL reads ?fonts= off the page's own URL, mirroring
+// syncServerURL's own doc comment: opening the editor with
+// ?fonts=http://localhost:8082 is how you point it at a running
+// gojiberry/fontserver. Returns "" (online/local fonts disabled,
+// picker still offers the four builtins) when absent or the URL
+// doesn't parse.
+func fontServerURL() string {
+	href := browser.Window().Location().Get("href").String()
+	u, err := url.Parse(href)
+	if err != nil {
+		return ""
+	}
+	return u.Query().Get("fonts")
+}
+
+type localFontsResponse struct {
+	Families []struct {
+		Name     string `json:"name"`
+		Variants []struct {
+			Weight int    `json:"weight"`
+			Italic bool   `json:"italic"`
+			Path   string `json:"path"`
+		} `json:"variants"`
+	} `json:"families"`
+}
+
+type googleFontsResponse struct {
+	Enabled  bool `json:"enabled"`
+	Families []struct {
+		Family string `json:"family"`
+	} `json:"families"`
+}
+
+// loadFonts populates ed.fonts with the builtins, then -- if
+// fontServerURL is set -- fetches the fontserver's local and Google
+// catalogs and merges them in, re-rendering the picker list if it's
+// open by the time both requests land. A missing or unreachable
+// fontserver just leaves the picker showing the four builtins, same
+// as fontserver's own /google/fonts endpoint degrading to an empty
+// list with no API key configured: this is the client-side half of
+// that same "absent config means fewer choices, not an error" posture.
+// Runs the network half in its own goroutine -- browser.Fetch blocks
+// on domrt.Await, which needs one, the same reason syncTick does.
+func (ed *editor) loadFonts() {
+	ed.fonts = builtinFonts()
+	ed.fontsBase = fontServerURL()
+	ed.renderFontPickerList(ed.fontPickerQuery)
+	if ed.fontsBase == "" {
+		return
+	}
+	go func() {
+		var local localFontsResponse
+		if resp, err := browser.Fetch(ed.fontsBase + "/local/fonts"); err == nil && resp.OK {
+			resp.JSON(&local)
+		}
+		var g googleFontsResponse
+		if resp, err := browser.Fetch(ed.fontsBase + "/google/fonts"); err == nil && resp.OK {
+			resp.JSON(&g)
+		}
+
+		seen := make(map[string]bool, len(ed.fonts))
+		for _, f := range ed.fonts {
+			seen[f.Name] = true
+		}
+		for _, f := range local.Families {
+			if seen[f.Name] || len(f.Variants) == 0 {
+				continue
+			}
+			seen[f.Name] = true
+			variants := make([]fontVariant, len(f.Variants))
+			for i, v := range f.Variants {
+				variants[i] = fontVariant{Weight: v.Weight, Italic: v.Italic, Path: v.Path}
+			}
+			ed.localVariants[f.Name] = variants
+			ed.fonts = append(ed.fonts, fontEntry{Name: f.Name, Source: "local"})
+		}
+		for _, f := range g.Families {
+			if seen[f.Family] {
+				continue
+			}
+			seen[f.Family] = true
+			ed.fonts = append(ed.fonts, fontEntry{Name: f.Family, Source: "google"})
+		}
+		ed.renderFontPickerList(ed.fontPickerQuery)
+	}()
+}
+
+// wireFontPicker hooks up the toolbar's Font button, the panel's
+// search input (live-filtering on every keystroke, closing on
+// Escape), and each rendered item's click (see appendFontPickerItem).
+func (ed *editor) wireFontPicker() {
+	btn := ed.document.GetElementByID("toolbar-fontfamily-btn")
+	btn.AddEventListener("click", jsFuncOf(func() {
+		ed.toggleFontPicker()
+	}))
+
+	search := ed.document.GetElementByID("font-picker-search")
+	search.AddEventListener("input", jsFuncOf(func() {
+		ed.fontPickerQuery = search.GetValue()
+		ed.renderFontPickerList(ed.fontPickerQuery)
+	}))
+	search.OnKeyDown(func(evt html.KeyEvent) {
+		if evt.Key == "Escape" {
+			ed.closeFontPicker()
+		}
+	})
+}
+
+func (ed *editor) toggleFontPicker() {
+	panel := ed.document.GetElementByID("font-picker")
+	if panel.ClassListContains("hidden") {
+		panel.ClassListRemove("hidden")
+		search := ed.document.GetElementByID("font-picker-search")
+		search.SetValue("")
+		ed.fontPickerQuery = ""
+		ed.renderFontPickerList("")
+		search.Focus()
+	} else {
+		ed.closeFontPicker()
+	}
+}
+
+func (ed *editor) closeFontPicker() {
+	ed.document.GetElementByID("font-picker").ClassListAdd("hidden")
+}
+
+// renderFontPickerList rebuilds #font-picker-list from ed.fonts,
+// case-insensitively substring-filtered by query, capped at
+// fontPickerPreviewCap items (see this file's own doc comment for
+// why). A no-op on the DOM beyond clearing it if fonts hasn't loaded
+// yet -- loadFonts calls this again once it has.
+func (ed *editor) renderFontPickerList(query string) {
+	list := ed.document.GetElementByID("font-picker-list")
+	if list == nil {
+		return
+	}
+	list.SetInnerHTML("")
+	q := strings.ToLower(query)
+	shown := 0
+	for _, f := range ed.fonts {
+		if q != "" && !strings.Contains(strings.ToLower(f.Name), q) {
+			continue
+		}
+		shown++
+		if shown > fontPickerPreviewCap {
+			break
+		}
+		ed.appendFontPickerItem(list, f)
+	}
+	if shown == 0 {
+		empty := ed.document.CreateElement("div")
+		empty.SetClassName("font-picker-empty")
+		empty.SetTextContent("No matching fonts")
+		list.AppendChild(empty)
+	}
+}
+
+func (ed *editor) appendFontPickerItem(list *html.Element, f fontEntry) {
+	ed.ensureFontFaceLoaded(f)
+	item := ed.document.CreateElement("div")
+	item.SetClassName("font-picker-item")
+	item.SetTextContent(f.Name)
+	if f.Name != "Default" {
+		item.Style().Set("font-family", quotedFontFamily(f.Name))
+	}
+	name := f.Name
+	if name == "Default" {
+		name = ""
+	}
+	item.AddEventListener("click", jsFuncOf(func() {
+		ed.closeFontPicker()
+		if ed.onFontPicked != nil {
+			ed.onFontPicked(name)
+		}
+	}))
+	list.AppendChild(item)
+}
+
+// ensureFontFaceLoaded makes f's own name actually renderable in that
+// family the first time it's shown or picked -- a builtin needs
+// nothing (index.html already loaded it), a local family gets one
+// @font-face rule per scanned variant (so the browser picks the
+// matching weight/style face the same way it would for any
+// ordinarily-declared font, covering Bold/Italic fidelity), and a
+// Google family gets a <link> to Google's own css2 endpoint requesting
+// regular/bold in both styles -- the same convention index.html's own
+// Lora <link> already uses, and one that needs no API key (unlike the
+// /google/fonts listing endpoint) since it's just the public
+// stylesheet API.
+func (ed *editor) ensureFontFaceLoaded(f fontEntry) {
+	if f.Source == "builtin" || ed.fontFacesLoaded[f.Name] {
+		return
+	}
+	ed.fontFacesLoaded[f.Name] = true
+	switch f.Source {
+	case "local":
+		ed.injectLocalFontFace(f.Name)
+	case "google":
+		ed.injectGoogleFontLink(f.Name)
+	}
+}
+
+func (ed *editor) injectLocalFontFace(family string) {
+	variants := ed.localVariants[family]
+	if len(variants) == 0 {
+		return
+	}
+	var css strings.Builder
+	for _, v := range variants {
+		style := "normal"
+		if v.Italic {
+			style = "italic"
+		}
+		format := "truetype"
+		if strings.HasSuffix(strings.ToLower(v.Path), ".otf") {
+			format = "opentype"
+		}
+		fmt.Fprintf(&css, "@font-face{font-family:%s;src:url(%q) format(%q);font-weight:%d;font-style:%s;font-display:swap;}\n",
+			quotedFontFamily(family), ed.fontsBase+"/local/files/"+v.Path, format, v.Weight, style)
+	}
+	styleEl := ed.document.CreateElement("style")
+	styleEl.SetTextContent(css.String())
+	ed.document.QuerySelector("head").AppendChild(styleEl)
+}
+
+func (ed *editor) injectGoogleFontLink(family string) {
+	link := ed.document.CreateElement("link")
+	link.SetAttribute("rel", "stylesheet")
+	link.SetAttribute("href", "https://fonts.googleapis.com/css2?family="+url.QueryEscape(family)+":ital,wght@0,400;0,700;1,400;1,700&display=swap")
+	ed.document.QuerySelector("head").AppendChild(link)
+}
+
+// quotedFontFamily wraps a family name for use as a CSS font-family
+// value, since family names routinely contain spaces ("Open Sans")
+// that would otherwise need to be the *only* token to parse correctly.
+func quotedFontFamily(family string) string {
+	return `"` + strings.ReplaceAll(family, `"`, `\"`) + `"`
+}

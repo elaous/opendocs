@@ -109,6 +109,25 @@ type editor struct {
 	// to the DOM; an <img> decodes fine unattached, DrawImage just
 	// needs the element.
 	images map[string]*html.ImageElement
+
+	// fontsBase/fonts/localVariants/fontFacesLoaded back the font
+	// picker (fontpicker.go) -- see loadFonts's doc comment for how
+	// fonts is populated (the three built-ins always, plus whatever a
+	// ?fonts= fontserver reports) and ensureFontFaceLoaded for why
+	// fontFacesLoaded exists (each family's @font-face/<link> is
+	// injected into <head> at most once, the first time it's shown or
+	// picked).
+	fontsBase       string
+	fonts           []fontEntry
+	localVariants   map[string][]fontVariant
+	fontFacesLoaded map[string]bool
+	fontPickerQuery string
+	// onFontPicked receives the family name a font-picker click chose.
+	// wire sets it to apply-to-selection, the picker's only destination
+	// today; opening the picker from the style editor's own font field
+	// (a later addition) would temporarily point this elsewhere instead
+	// of needing two separate picker implementations.
+	onFontPicked func(family string)
 }
 
 // dragFrameState is one Design-mode drag in progress: which frame
@@ -142,6 +161,9 @@ func newEditor(doc *html.Document) *editor {
 		hidden:     doc.GetElementByID("editor-hidden-input"),
 		doc:        loadDocument(replica, syncURL != ""),
 		images:     map[string]*html.ImageElement{},
+
+		localVariants:   map[string][]fontVariant{},
+		fontFacesLoaded: map[string]bool{},
 	}
 	if syncURL != "" {
 		ed.docSync = newDocSync(replica)
@@ -1305,14 +1327,12 @@ func (ed *editor) wire() {
 		ed.redraw()
 		ed.save()
 	}))
-	familySelect := ed.document.GetElementByID("toolbar-fontfamily")
-	familySelect.AddEventListener("change", jsFuncOf(func() {
-		// "" is the picker's "Font" placeholder/default entry -- clears
-		// the override back to sans-serif (or code's monospace).
-		ed.doc.setSelectionFontFamilyAllCursors(familySelect.GetValue())
+	ed.onFontPicked = func(family string) {
+		ed.doc.setSelectionFontFamilyAllCursors(family)
 		ed.redraw()
 		ed.save()
-	}))
+	}
+	ed.wireFontPicker()
 
 	// Insert Image: the visible toolbar button just clicks a hidden
 	// <input type=file> (the standard trick for a styled file picker);
@@ -1589,6 +1609,7 @@ func main() {
 	ed := newEditor(doc)
 	ed.caretOn = true
 	ed.wire()
+	ed.loadFonts()
 	ed.resizeCanvas()
 	ed.redraw()
 

@@ -37,6 +37,19 @@
        outer scrollbar that fights the canvas's own wheel-scrolling,
        and focusing the hidden input auto-scrolls the whole page. */
     #doc-state { display: block; margin-top: 0.5em; font-family: monospace; font-size: 0.85em; color: #6b7280; word-break: break-all; max-height: 6em; overflow-y: auto; }
+    /* The picker panel is a child of a position:relative wrapper
+       around just the Font button, so top:100%/left:0 anchors it
+       directly under that button with no positioning math on the Go
+       side -- see fontpicker.go's own doc comment for what populates
+       it. */
+    .font-picker-wrap { position: relative; display: inline-block; }
+    .font-picker { position: absolute; top: 100%; left: 0; z-index: 10; background: #fff; border: 1px solid #d1d5db; border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); width: 260px; padding: 0.5em; }
+    .font-picker.hidden { display: none; }
+    #font-picker-search { width: 100%; box-sizing: border-box; padding: 0.35em 0.5em; margin-bottom: 0.4em; border: 1px solid #d1d5db; border-radius: 3px; }
+    #font-picker-list { max-height: 16em; overflow-y: auto; }
+    .font-picker-item { padding: 0.35em 0.5em; cursor: pointer; border-radius: 3px; font-size: 1.05em; }
+    .font-picker-item:hover { background: #f3f4f6; }
+    .font-picker-empty { padding: 0.35em 0.5em; color: #6b7280; font-style: italic; }
   </style>
 </head>
 <body>
@@ -76,12 +89,13 @@
       <option value="24">24</option>
       <option value="32">32</option>
     </select>
-    <select id="toolbar-fontfamily" title="Font family">
-      <option value="">Font</option>
-      <option value="serif">Serif</option>
-      <option value="monospace">Monospace</option>
-      <option value="Lora">Lora</option>
-    </select>
+    <span class="font-picker-wrap">
+      <button id="toolbar-fontfamily-btn" title="Font family">Font</button>
+      <div id="font-picker" class="font-picker hidden">
+        <input id="font-picker-search" type="text" placeholder="Search fonts...">
+        <div id="font-picker-list"></div>
+      </div>
+    </span>
     <button id="toolbar-bold"><b>Bold</b></button>
     <button id="toolbar-italic"><i>Italic</i></button>
     <button id="toolbar-underline"><u>Underline</u></button>

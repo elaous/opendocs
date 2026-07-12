@@ -63,6 +63,21 @@ async function clickCanvas(canvas, x, y) {
   await canvas.click({ position: { x, y } });
 }
 
+// pickFont opens the Font toolbar button's picker panel, types query
+// into its search box (narrowing the rendered list to just name, so
+// the exact-text click below can't accidentally match a different
+// entry sharing a substring), and clicks the name item -- see
+// fontpicker.go's own doc comment for the panel this drives. name ===
+// '' picks the "Default" entry (clears the family override), the
+// panel's replacement for the old plain <select>'s blank placeholder
+// option.
+async function pickFont(page, name) {
+  await page.click('#toolbar-fontfamily-btn');
+  const query = name === '' ? 'Default' : name;
+  await page.fill('#font-picker-search', query);
+  await page.click(`#font-picker-list .font-picker-item:text-is("${query}")`);
+}
+
 // resetScroll wheels the editor's own internal scroll position back to
 // 0. Any test that computes canvas-local Y coordinates by hand (rows
 // at topMargin + rowIndex*lineHeight) must call this first: editing
@@ -342,11 +357,28 @@ async function resetScroll(page, canvas) {
   await page.selectOption('#toolbar-fontsize', '24');
   state = await docState(page);
   assert(field(state, 'selFontSize') === '24', 'font-size picker set 24 on the selection, got selFontSize=' + field(state, 'selFontSize'));
-  await page.selectOption('#toolbar-fontfamily', 'monospace');
+  await pickFont(page, 'monospace');
   state = await docState(page);
   assert(field(state, 'selFontFamily') === 'monospace', 'font-family picker set monospace on the selection, got selFontFamily=' + field(state, 'selFontFamily'));
+
+  // The font picker panel itself: search narrows the rendered list
+  // (down to the one matching item, here), and Escape closes it
+  // without picking anything.
+  await page.click('#toolbar-fontfamily-btn');
+  await page.fill('#font-picker-search', 'Lora');
+  let visibleItems = await page.locator('#font-picker-list .font-picker-item').count();
+  assert(visibleItems === 1, 'searching "Lora" narrowed the font picker to one matching item, got ' + visibleItems);
+  await page.fill('#font-picker-search', 'zzz-no-such-font');
+  const emptyState = await page.locator('#font-picker-list .font-picker-empty').count();
+  assert(emptyState === 1, 'an unmatched search shows the "No matching fonts" empty state');
+  await page.press('#font-picker-search', 'Escape');
+  const stillOpen = await page.locator('#font-picker').evaluate(el => !el.classList.contains('hidden'));
+  assert(!stillOpen, 'Escape closed the font picker panel');
+  state = await docState(page);
+  assert(field(state, 'selFontFamily') === 'monospace', 'closing the picker via Escape left the prior monospace selection untouched, got selFontFamily=' + field(state, 'selFontFamily'));
+
   await page.selectOption('#toolbar-fontsize', '0');
-  await page.selectOption('#toolbar-fontfamily', '');
+  await pickFont(page, '');
   state = await docState(page);
   assert(field(state, 'selFontSize') === '0' && field(state, 'selFontFamily') === '', 'the pickers\' default entries cleared both overrides, got selFontSize=' + field(state, 'selFontSize') + ' selFontFamily=' + field(state, 'selFontFamily'));
 
