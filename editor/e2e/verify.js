@@ -91,7 +91,13 @@ async function resetScroll(page, canvas) {
 
 (async () => {
   const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
-  const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+  // Wide/tall enough to give the toolbar (which has grown across many
+  // roadmap phases -- style/font/paragraph/zoom/image controls) real
+  // headroom: a narrower or shorter viewport wraps it across more rows,
+  // shrinking resizeCanvas's own available-height budget and, with it,
+  // how much of the canvas this file's many hand-computed click
+  // positions can assume is actually on screen.
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const errors = [];
   page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
   page.on('pageerror', err => errors.push(String(err)));
@@ -396,6 +402,40 @@ async function resetScroll(page, canvas) {
   const remainingOptions = await page.locator('#toolbar-style option').allTextContents();
   assert(!remainingOptions.includes('My Custom Style'), 'deleting the custom style removed it from the toolbar style picker, got options: ' + JSON.stringify(remainingOptions));
   await page.click('#style-editor-close');
+
+  // --- Paragraph formatting applied directly to a selection, no named
+  // style required: Line Spacing is a set-not-toggle picker (like Size),
+  // Indent is Increase/Decrease buttons that step the block's own
+  // *current effective* indent (SetBlockLineHeightMultiplier/
+  // IncreaseBlockIndent/DecreaseBlockIndent). ---
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('paragraph formatting');
+  state = await docState(page);
+  assert(field(state, 'lineHeightMultiplier') === '1', "a Normal paragraph's resolved line-height multiplier is 1, got lineHeightMultiplier=" + field(state, 'lineHeightMultiplier'));
+  assert(field(state, 'indentExtra') === '0', "a Normal paragraph's resolved indent is 0, got indentExtra=" + field(state, 'indentExtra'));
+
+  await page.selectOption('#toolbar-lineheight', '2');
+  state = await docState(page);
+  assert(field(state, 'lineHeightMultiplier') === '2', 'the Line Spacing picker set 2 directly on the block, with no named style involved, got lineHeightMultiplier=' + field(state, 'lineHeightMultiplier'));
+  assert(field(state, 'blockStyleName') === 'Normal', "setting line spacing directly didn't change the block's own StyleName, got blockStyleName=" + field(state, 'blockStyleName'));
+  await page.selectOption('#toolbar-lineheight', '0');
+  state = await docState(page);
+  assert(field(state, 'lineHeightMultiplier') === '1', 'the Line Spacing picker\'s "Line spacing" placeholder entry cleared the override back to the style\'s own 1, got lineHeightMultiplier=' + field(state, 'lineHeightMultiplier'));
+
+  await page.click('#toolbar-indent-increase');
+  state = await docState(page);
+  assert(field(state, 'indentExtra') === '20', 'one Increase Indent click set indentExtra to the 20px step, got indentExtra=' + field(state, 'indentExtra'));
+  await page.click('#toolbar-indent-increase');
+  state = await docState(page);
+  assert(field(state, 'indentExtra') === '40', 'a second Increase Indent click compounds from the current effective value, got indentExtra=' + field(state, 'indentExtra'));
+  await page.click('#toolbar-indent-decrease');
+  state = await docState(page);
+  assert(field(state, 'indentExtra') === '20', 'Decrease Indent steps back down, got indentExtra=' + field(state, 'indentExtra'));
+  await page.click('#toolbar-indent-decrease');
+  await page.click('#toolbar-indent-decrease'); // one more than the current 20px -- must clamp, not go negative
+  state = await docState(page);
+  assert(field(state, 'indentExtra') === '0', 'Decrease Indent clamps at 0 rather than going negative, got indentExtra=' + field(state, 'indentExtra'));
 
   await page.mouse.click(box.x + 10, box.y + 10);
   await clearDoc(page, box);
@@ -955,6 +995,11 @@ async function resetScroll(page, canvas) {
   state = await docState(page);
   assert(field(state, 'pageless') === 'true', 'toolbar Pageless button switched to the continuous view, got pageless=' + field(state, 'pageless'));
   assert(field(state, 'pages') === '1', 'pageless view has no page breaks -- the same content is one continuous flow, got pages=' + field(state, 'pages'));
+  // The cursor is still at the very end of the document (typing left it
+  // there); its own cursorY, in this now-pageless layout, is exactly
+  // the last character's Y -- the same lay.Chars[len(lay.Chars)-1].Y
+  // clampScroll's own pageless contentHeight is computed from.
+  const lastCharY = parseInt(field(state, 'cursorY'), 10);
 
   // Design mode is page geometry; the toggle must be a no-op here.
   await page.click('#toolbar-design');
@@ -970,7 +1015,17 @@ async function resetScroll(page, canvas) {
   await page.mouse.wheel(0, 100000);
   state = await docState(page);
   const pagelessMaxScroll = parseInt(field(state, 'scrollY'), 10);
-  assert(pagelessMaxScroll > 900, 'pageless scroll reaches content deeper than one page height, got scrollY=' + pagelessMaxScroll);
+  // Derived from the app's own reported geometry (lastCharY + the 96px
+  // bottom margin clampScroll's pageless contentHeight uses, minus the
+  // canvas's own current viewport height) rather than a fixed magic
+  // number -- a hardcoded threshold here is exactly what silently
+  // broke the last time the toolbar grew tall enough to shrink the
+  // canvas's own available height (see resizeCanvas). This stays
+  // correct regardless of viewport size or how many toolbar controls
+  // exist.
+  canvasBox = await canvas.boundingBox();
+  const expectedMaxScroll = (lastCharY + 96) - (canvasBox.height - canvasBorderPx);
+  assert(Math.abs(pagelessMaxScroll - expectedMaxScroll) < 5, 'pageless scroll clamps to content height minus the viewport height (not a page-derived height), got scrollY=' + pagelessMaxScroll + ' want ~' + expectedMaxScroll);
   // 60 x-lines = 120 characters; the end-of-document fallback (what a
   // paged-view page-number guess degrades to, since no character
   // matches a page > 0) would put the cursor at exactly 120.

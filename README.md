@@ -329,7 +329,14 @@ external consumers.
   exist: a block's `Kind` can stay `BlockParagraph` while its `Style`
   is "Heading 5", the same way a real word processor lets any
   paragraph style apply regardless of how the paragraph is
-  structured). `effectiveStyle` cascades a character style's own
+  structured) — with `BlockMeta`'s own direct
+  `LineHeightMultiplier`/`IndentExtra` overrides (0 = inherit, same
+  footing as `charFormat.FontSize`) merged on top, the
+  paragraph-formatting cascade's most specific layer: every caller of
+  `styleForBlock` (`indentFor`/`lineHeightFor`/`rowHeightForLine` via
+  `layoutDocument`, `drawBlockDecorations`, `effectiveStyle`, ...)
+  picks this up for free, the same way they already pick up a
+  `StyleName` change with no changes of their own. `effectiveStyle` cascades a character style's own
   Bold/Italic/Underline onto the block style's ("more specific wins",
   the same rule CSS's own cascade uses) for the specific character a
   caller's asking about. `layoutmodel.go`'s `fontFor`/`indentFor`/
@@ -345,7 +352,23 @@ external consumers.
   on every block a selection spans (or just the cursor's own block with
   none) — direct and bounded, unlike `SetColumnCount`'s open-ended
   "from here on" default, since a paragraph style is a per-block
-  property, not a page-wide mode. `toggleCharacterStyle(AllCursors)`
+  property, not a page-wide mode. `spannedBlocks` factors that same
+  span resolution out for `SetBlockLineHeightMultiplier` (the toolbar's
+  Line Spacing picker, set-not-toggle like the Size picker: "0" is its
+  own "Line spacing" placeholder entry, clearing back to inherit) and
+  `IncreaseBlockIndent`/`DecreaseBlockIndent` (the Indent buttons) --
+  the latter two step every spanned block's own *current effective*
+  indent (`styleForBlock(li).IndentExtra`, already merging any prior
+  override with whatever the block's `Style` contributes) by
+  `indentStepPx` (20px, matching `gutterIndentFor`'s own list-item
+  gutter width), clamped to never go negative, rather than setting one
+  uniform value across the whole span -- a selection spanning blocks at
+  different indents should each step from *their own* starting point,
+  the same way Word/Docs' own indent buttons behave. This is what lets
+  a selection get its own line spacing/indent directly, without a named
+  `Style` at all -- the Style Editor's own matching fields remain a
+  different, reusable target, not a replacement for this.
+  `toggleCharacterStyle(AllCursors)`
   (the toolbar Link button's effect) mirrors `toggleSelectionFormat`'s
   own first-character-decides toggle rule, just writing a `Style` name
   instead of flipping one bool field. `SetStyle`/`DeleteStyle` are the

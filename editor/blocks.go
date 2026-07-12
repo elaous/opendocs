@@ -198,6 +198,19 @@ type BlockMeta struct {
 	ImageH      float64
 	ImageFloat  imageFloat
 	WrapContour bool
+	// LineHeightMultiplier/IndentExtra are direct per-block overrides
+	// of the same-named Style fields -- the paragraph-formatting
+	// cascade's most specific layer (document.styleForBlock merges
+	// them on top of whatever Style the block resolves to), on the
+	// same 0-means-inherit footing charFormat.FontSize already uses.
+	// This is what lets a selection get its own line spacing/indent
+	// directly (SetBlockLineHeightMultiplier, Increase/
+	// DecreaseBlockIndent -- the toolbar's Line Spacing picker and
+	// Indent buttons) without needing a whole new named Style just for
+	// one block -- the Style Editor's own matching fields are a
+	// different, reusable target, not a replacement for this.
+	LineHeightMultiplier float64
+	IndentExtra          float64
 }
 
 // markdownShortcut maps a line's exact text so far (not including the
@@ -429,6 +442,72 @@ func (d *document) SetBlockStyle(name string) {
 	}
 	for li := first; li <= last; li++ {
 		d.Blocks[li].StyleName = name
+	}
+}
+
+// spannedBlocks resolves which blocks a paragraph-format command
+// applies to -- the current selection's own blocks, or just the
+// primary cursor's, with no selection -- the same span SetBlockStyle
+// resolves, factored out since SetBlockLineHeightMultiplier and
+// Increase/DecreaseBlockIndent below all need it identically.
+// Collapses any active multi-cursor state first, same reasoning as
+// SetBlockStyle: which blocks a selection spans is a single,
+// primary-cursor-specific notion.
+func (d *document) spannedBlocks() (first, last int) {
+	d.collapseCursors()
+	lines := d.logicalLines()
+	lo, hi := d.selection()
+	first = lineContaining(lines, lo)
+	last = first
+	if d.hasSelection() {
+		last = lineContaining(lines, hi)
+	}
+	return first, last
+}
+
+// SetBlockLineHeightMultiplier sets BlockMeta.LineHeightMultiplier
+// directly on every block the selection spans -- 0 clears the
+// override back to "inherit from the block's own Style" (see
+// BlockMeta's own doc comment), the toolbar's Line Spacing picker's
+// effect.
+func (d *document) SetBlockLineHeightMultiplier(v float64) {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		d.Blocks[li].LineHeightMultiplier = v
+	}
+}
+
+// indentStepPx is how far one Increase/Decrease Indent click moves a
+// block's indent -- matching gutterIndentFor's own list-item gutter
+// width (20px), so an indent step visually lines up with where a
+// bullet/numbered item's own text already starts.
+const indentStepPx = 20.0
+
+// IncreaseBlockIndent adds indentStepPx to every spanned block's own
+// *current effective* indent -- styleForBlock(li).IndentExtra, which
+// already merges any prior override on top of whatever the block's
+// own Style contributes, so stepping compounds correctly whether the
+// starting indent came from a style or an earlier click of this same
+// button -- and stores the result as a direct BlockMeta.IndentExtra
+// override. The toolbar's Increase Indent button.
+func (d *document) IncreaseBlockIndent() {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		d.Blocks[li].IndentExtra = d.styleForBlock(li).IndentExtra + indentStepPx
+	}
+}
+
+// DecreaseBlockIndent subtracts indentStepPx the same way, clamped to
+// never go negative (a "less indented than none" state makes no
+// sense). The toolbar's Decrease Indent button.
+func (d *document) DecreaseBlockIndent() {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		v := d.styleForBlock(li).IndentExtra - indentStepPx
+		if v < 0 {
+			v = 0
+		}
+		d.Blocks[li].IndentExtra = v
 	}
 }
 

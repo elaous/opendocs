@@ -963,6 +963,14 @@ func (ed *editor) updateDebugState() {
 			" frameW=" + itoa(int(f.W)) +
 			" frameH=" + itoa(int(f.H)) +
 			" zoom=" + formatNumber(ed.zoom) +
+			// The cursor block's own *resolved* (override-or-style)
+			// paragraph-format values -- styleForBlock already merges
+			// BlockMeta.LineHeightMultiplier/IndentExtra on top of
+			// whatever Style the block resolves to, so these reflect
+			// whichever actually applies, matching styleFontFamily's own
+			// resolved-not-raw convention below.
+			" lineHeightMultiplier=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).LineHeightMultiplier) +
+			" indentExtra=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).IndentExtra) +
 			// The cursor block's own resolved *style-level* font family
 			// (styleeditor.go's Style.FontFamily), distinct from
 			// selFontFamily above (a *character*-level override) -- the
@@ -1564,6 +1572,29 @@ func (ed *editor) wire() {
 	}))
 	ed.document.GetElementByID("toolbar-numbered").AddEventListener("click", jsFuncOf(func() {
 		ed.doc.toggleListKind(BlockNumberedItem)
+		ed.redraw()
+		ed.save()
+	}))
+	lineHeightSelect := ed.document.GetElementByID("toolbar-lineheight")
+	lineHeightSelect.AddEventListener("change", jsFuncOf(func() {
+		// "0" is the picker's "Line spacing" placeholder/default entry --
+		// SetBlockLineHeightMultiplier treats 0 as "clear the override",
+		// same convention the Size picker's own "0" entry uses.
+		v, err := strconv.ParseFloat(lineHeightSelect.GetValue(), 64)
+		if err != nil {
+			return
+		}
+		ed.doc.SetBlockLineHeightMultiplier(v)
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-indent-increase").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.IncreaseBlockIndent()
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-indent-decrease").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.DecreaseBlockIndent()
 		ed.redraw()
 		ed.save()
 	}))

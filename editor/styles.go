@@ -217,7 +217,13 @@ func defaultStyleNameForKind(k BlockKind) string {
 
 // styleForBlock resolves the Style in effect for logical line li:
 // its own explicit StyleName if it set one, else the default implied
-// by its Kind.
+// by its Kind -- with the block's own direct LineHeightMultiplier/
+// IndentExtra overrides (see BlockMeta's doc comment) applied on top,
+// the paragraph-formatting cascade's most specific layer. Every caller
+// of styleForBlock (indentFor/lineHeightFor/rowHeightForLine via
+// layoutDocument, drawBlockDecorations, effectiveStyle, ...) picks
+// this up for free, the same way they already pick up a StyleName
+// change with no changes of their own.
 func (d *document) styleForBlock(li int) Style {
 	if li < 0 || li >= len(d.Blocks) {
 		return normalStyle()
@@ -227,7 +233,14 @@ func (d *document) styleForBlock(li int) Style {
 	if name == "" {
 		name = defaultStyleNameForKind(b.Kind)
 	}
-	return d.resolveStyle(name)
+	style := d.resolveStyle(name)
+	if b.LineHeightMultiplier != 0 {
+		style.LineHeightMultiplier = b.LineHeightMultiplier
+	}
+	if b.IndentExtra != 0 {
+		style.IndentExtra = b.IndentExtra
+	}
+	return style
 }
 
 // effectiveStyle resolves the Style actually in effect for character
