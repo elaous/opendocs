@@ -286,6 +286,33 @@ async function resetScroll(page, canvas) {
   await page.click('#toolbar-superscript');
   state = await docState(page);
   assert(field(state, 'selSuperscript') === 'true', 'toolbar Superscript button toggled it on, got selSuperscript=' + field(state, 'selSuperscript'));
+  await page.click('#toolbar-strikethrough');
+  state = await docState(page);
+  assert(field(state, 'selStrikethrough') === 'true', 'toolbar Strike button toggled it on, got selStrikethrough=' + field(state, 'selStrikethrough'));
+  await page.click('#toolbar-strikethrough'); // toggling the same button again clears it
+  state = await docState(page);
+  assert(field(state, 'selStrikethrough') === 'false', 'toolbar Strike button toggled it back off, got selStrikethrough=' + field(state, 'selStrikethrough'));
+
+  // --- Text color / highlight: set-not-toggle pickers, cleared by
+  // their own dedicated Clear buttons (an <input type="color"> can't
+  // itself represent "no override" the way a <select>'s blank
+  // placeholder entry does). Playwright's fill() doesn't support
+  // type="color" (it's a native OS picker, not a text-like input), so
+  // the value is set directly and a real "change" event dispatched --
+  // the same event the browser fires once a user actually picks a
+  // color, which is what toolbar-color's own listener is wired to. ---
+  await page.$eval('#toolbar-color', el => { el.value = '#ff0000'; el.dispatchEvent(new Event('change')); });
+  state = await docState(page);
+  assert(field(state, 'selColor') === '#ff0000', 'the text color picker set #ff0000 on the selection, got selColor=' + field(state, 'selColor'));
+  await page.$eval('#toolbar-highlight', el => { el.value = '#fff59d'; el.dispatchEvent(new Event('change')); });
+  state = await docState(page);
+  assert(field(state, 'selHighlight') === '#fff59d', 'the highlight picker set #fff59d on the selection, got selHighlight=' + field(state, 'selHighlight'));
+  await page.click('#toolbar-color-clear');
+  state = await docState(page);
+  assert(field(state, 'selColor') === '', 'the text color Clear button cleared the override, got selColor=' + field(state, 'selColor'));
+  await page.click('#toolbar-highlight-clear');
+  state = await docState(page);
+  assert(field(state, 'selHighlight') === '', 'the highlight Clear button cleared the override, got selHighlight=' + field(state, 'selHighlight'));
 
   await page.mouse.click(box.x + 10, box.y + 10); // re-focus the hidden input after toolbar clicks
   await clearDoc(page, box);

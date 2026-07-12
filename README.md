@@ -38,16 +38,26 @@ external consumers.
   in a large document, one or more simultaneous cursors (a primary
   `Cursor`/`Anchor` plus `ExtraCursors`), and one `BlockMeta` per
   logical line (see `blocks.go`). `charFormat` carries `Bold`/`Italic`/
-  `Underline`/`Superscript`; `toggleSelectionFormat(AllCursors)` flips
-  whichever one a `formatKind` selects via `fieldOf`, a pointer-to-field
-  lookup instead of an if/else chain repeated per kind. `charFormat`
-  also carries the typography overrides, the cascade's most specific
-  layer: `FontSize` (absolute CSS px; 0 = inherit the block style's
-  own multiplier-derived size) and `FontFamily` ("" = inherit
-  sans-serif, or code's monospace), applied by
-  `setSelectionFontSize/FontFamily(AllCursors)` — *sets*, not toggles,
-  since a size picker names a target state ("24" twice still means
-  24), with the zero value clearing back to inherit. `caseKind`
+  `Underline`/`Strikethrough`/`Superscript`; `toggleSelectionFormat
+  (AllCursors)` flips whichever one a `formatKind` selects via
+  `fieldOf`, a pointer-to-field lookup instead of an if/else chain
+  repeated per kind. `charFormat` also carries the typography
+  overrides, the cascade's most specific layer: `FontSize` (absolute
+  CSS px; 0 = inherit the block style's own multiplier-derived size),
+  `FontFamily` ("" = inherit sans-serif, or code's monospace), and
+  `Color`/`Highlight` (CSS color strings — in practice always an
+  `<input type="color">`'s `#rrggbb`; "" = the default text fill / no
+  highlight background), applied by `setSelectionFontSize/FontFamily/
+  Color/Highlight(AllCursors)` — *sets*, not toggles, since a size or
+  color picker names a target state ("24" twice still means 24), with
+  the zero/empty value clearing back to inherit. Unlike Bold/Italic/
+  size/family, Underline/Strikethrough/Highlight never touch `fontFor`'s
+  CSS font string at all -- canvas text has no native text-decoration
+  or background paint, so `main.gox`'s draw pass renders all three by
+  hand: a manual stroke under (Underline) or through (Strikethrough)
+  each run in the run's own resolved text color, and a filled rect
+  painted before the glyph (Highlight), sized to that row's own height
+  the same way the selection-highlight pass already is. `caseKind`
   generalizes upper/lowercase into four transforms
   (`transformCaseRange`): `caseUpper`/`caseLower` (flat per-character),
   `caseTitle` (capitalize each word), `caseSentence` (capitalize after
@@ -416,10 +426,17 @@ external consumers.
   static HTML `<option>` set for -- a custom style created through the
   Style Editor (below) becomes choosable here immediately, a deleted
   one stops being. A Link button (`document.toggleCharacterStyleAllCursors`)
-  applies that one built-in character-scoped style to the selection. A
-  Size picker (`setSelectionFontSizeAllCursors`, a Default entry
-  clearing the override back to inherit) sits next to the Font button,
-  which opens the font picker (below) targeting the selection.
+  applies that one built-in character-scoped style to the selection, a
+  Strike button (`formatStrikethrough`) toggles Strikethrough the same
+  way the Bold/Italic/Underline buttons do, and Color/Highlight are two
+  `<input type="color">` pickers plus their own Clear buttons
+  (`setSelectionColor/HighlightAllCursors`) -- Clear rather than a
+  blank placeholder entry, since a color input always has *some*
+  swatch value and can't itself represent "no override" the way the
+  Size picker's own "0" entry does. A Size picker
+  (`setSelectionFontSizeAllCursors`, a Default entry clearing the
+  override back to inherit) sits next to the Font button, which opens
+  the font picker (below) targeting the selection.
   A Pageless
   toggle (`document.Pageless` — see the paged-vs-pageless discussion in
   the layout section above), and a Page Size picker (Letter/A4/Custom

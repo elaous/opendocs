@@ -383,7 +383,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	// itself uses, needed for the same reason: doing it per-character
 	// instead would make one redraw O(n^2) in document length.
 	lineOfChar := 0
-	ed.ctx.SetFillStyle("rgb(17, 24, 39)")
+	const defaultTextColor = "rgb(17, 24, 39)"
 	n := ed.doc.Len()
 	for i := 0; i < n; i++ {
 		ch := ed.doc.runeAt(i)
@@ -399,6 +399,27 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			continue // outside the viewport -- skip the paint, not just clip it
 		}
 		charFmt := ed.doc.fmtAt(i)
+		cl, next := lay.Chars[i], lay.Chars[i+1]
+		width := next.X - cl.X
+		if next.Line != cl.Line || width <= 0 {
+			width = 8
+		}
+		if charFmt.Highlight != "" {
+			// A text highlighter's background, not a code block's own
+			// fixed tint (drawBlockDecorations) -- painted first so the
+			// glyph itself draws on top of it, sized to this row's own
+			// height (a heading's row is taller than a plain
+			// paragraph's) the same way the selection-highlight loop
+			// above already sizes its own rects.
+			rh := rowHeightOfLine(lineOfChar)
+			ed.ctx.SetFillStyle(charFmt.Highlight)
+			ed.ctx.FillRect(cl.X, rowBoxTop(y, rh), width, rh)
+		}
+		textColor := charFmt.Color
+		if textColor == "" {
+			textColor = defaultTextColor
+		}
+		ed.ctx.SetFillStyle(textColor)
 		ed.ctx.SetFont(fontFor(ed.doc.Blocks[lineOfChar].Kind, ed.doc.effectiveStyle(lineOfChar, i), charFmt))
 		// Superscript raises the glyph visually (smaller font, already
 		// baked into fontFor/layoutDocument so measurement and drawing
@@ -409,18 +430,27 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		if charFmt.Superscript {
 			glyphY -= fontSize * 0.35
 		}
-		ed.ctx.FillText(string(ch), lay.Chars[i].X, glyphY)
+		ed.ctx.FillText(string(ch), cl.X, glyphY)
+		// Underline/Strikethrough are drawn manually (canvas text has
+		// no native text-decoration) as a short stroke in the run's own
+		// text color, matching what every real text-decoration
+		// rendering does by default -- at y+2 (just under the
+		// baseline) for Underline, y-fontSize*0.3 (roughly through a
+		// lowercase glyph's own middle) for Strikethrough.
 		if charFmt.Underline {
-			cl, next := lay.Chars[i], lay.Chars[i+1]
-			width := next.X - cl.X
-			if next.Line != cl.Line || width <= 0 {
-				width = 8
-			}
-			ed.ctx.SetStrokeStyle("rgb(17, 24, 39)")
+			ed.ctx.SetStrokeStyle(textColor)
 			ed.ctx.SetLineWidth(1)
 			ed.ctx.BeginPath()
 			ed.ctx.MoveTo(cl.X, y+2)
 			ed.ctx.LineTo(cl.X+width, y+2)
+			ed.ctx.Stroke()
+		}
+		if charFmt.Strikethrough {
+			ed.ctx.SetStrokeStyle(textColor)
+			ed.ctx.SetLineWidth(1)
+			ed.ctx.BeginPath()
+			ed.ctx.MoveTo(cl.X, y-fontSize*0.3)
+			ed.ctx.LineTo(cl.X+width, y-fontSize*0.3)
 			ed.ctx.Stroke()
 		}
 	}
@@ -862,14 +892,16 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 // own #*-result spans play elsewhere in gojiberry.
 func (ed *editor) updateDebugState() {
 	lo, hi := ed.doc.selection()
-	bold, italic, underline, superscript := false, false, false, false
-	charStyleName, selFontFamily := "", ""
+	bold, italic, underline, strikethrough, superscript := false, false, false, false, false
+	charStyleName, selFontFamily, selColor, selHighlight := "", "", "", ""
 	selFontSize := 0.0
 	if ed.doc.hasSelection() {
 		f := ed.doc.fmtAt(lo)
 		bold, italic, underline, superscript = f.Bold, f.Italic, f.Underline, f.Superscript
+		strikethrough = f.Strikethrough
 		charStyleName = f.StyleName
 		selFontSize, selFontFamily = f.FontSize, f.FontFamily
+		selColor, selHighlight = f.Color, f.Highlight
 	}
 	cursorBlock := ed.doc.Blocks[ed.doc.lineOf(ed.doc.Cursor)]
 	blockStyleName := cursorBlock.StyleName
@@ -902,10 +934,13 @@ func (ed *editor) updateDebugState() {
 			" selBold=" + boolstr(bold) +
 			" selItalic=" + boolstr(italic) +
 			" selUnderline=" + boolstr(underline) +
+			" selStrikethrough=" + boolstr(strikethrough) +
 			" selSuperscript=" + boolstr(superscript) +
 			" selStyleName=" + charStyleName +
 			" selFontSize=" + itoa(int(selFontSize)) +
 			" selFontFamily=" + selFontFamily +
+			" selColor=" + selColor +
+			" selHighlight=" + selHighlight +
 			" blockStyleName=" + blockStyleName +
 			" scrollY=" + itoa(int(ed.scrollY)) +
 			" blocks=" + kinds +
@@ -1475,6 +1510,33 @@ func (ed *editor) wire() {
 	}))
 	ed.document.GetElementByID("toolbar-underline").AddEventListener("click", jsFuncOf(func() {
 		ed.doc.toggleSelectionFormatAllCursors(formatUnderline)
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-strikethrough").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.toggleSelectionFormatAllCursors(formatStrikethrough)
+		ed.redraw()
+		ed.save()
+	}))
+	colorInput := ed.document.GetElementByID("toolbar-color")
+	colorInput.AddEventListener("change", jsFuncOf(func() {
+		ed.doc.setSelectionColorAllCursors(colorInput.GetValue())
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-color-clear").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.setSelectionColorAllCursors("")
+		ed.redraw()
+		ed.save()
+	}))
+	highlightInput := ed.document.GetElementByID("toolbar-highlight")
+	highlightInput.AddEventListener("change", jsFuncOf(func() {
+		ed.doc.setSelectionHighlightAllCursors(highlightInput.GetValue())
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-highlight-clear").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.setSelectionHighlightAllCursors("")
 		ed.redraw()
 		ed.save()
 	}))
