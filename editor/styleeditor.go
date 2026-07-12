@@ -119,15 +119,15 @@ func (ed *editor) populateStyleEditorForm(s Style) {
 	ed.document.GetElementByID("style-editor-bold").AsInput().SetChecked(s.Bold)
 	ed.document.GetElementByID("style-editor-italic").AsInput().SetChecked(s.Italic)
 	ed.document.GetElementByID("style-editor-underline").AsInput().SetChecked(s.Underline)
-	ed.document.GetElementByID("style-editor-sizemult").SetValue(formatStyleNumber(s.FontSizeMultiplier))
-	ed.document.GetElementByID("style-editor-lineheight").SetValue(formatStyleNumber(s.LineHeightMultiplier))
-	ed.document.GetElementByID("style-editor-indent").SetValue(formatStyleNumber(s.IndentExtra))
-	ed.document.GetElementByID("style-editor-spacebefore").SetValue(formatStyleNumber(s.SpaceBefore))
-	ed.document.GetElementByID("style-editor-spaceafter").SetValue(formatStyleNumber(s.SpaceAfter))
+	ed.document.GetElementByID("style-editor-sizemult").SetValue(formatNumber(s.FontSizeMultiplier))
+	ed.document.GetElementByID("style-editor-lineheight").SetValue(formatNumber(s.LineHeightMultiplier))
+	ed.document.GetElementByID("style-editor-indent").SetValue(formatNumber(s.IndentExtra))
+	ed.document.GetElementByID("style-editor-spacebefore").SetValue(formatNumber(s.SpaceBefore))
+	ed.document.GetElementByID("style-editor-spaceafter").SetValue(formatNumber(s.SpaceAfter))
 	ed.updateStyleEditorFontButtonLabel()
 }
 
-func formatStyleNumber(v float64) string {
+func formatNumber(v float64) string {
 	return strconv.FormatFloat(v, 'g', -1, 64)
 }
 

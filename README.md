@@ -443,15 +443,46 @@ external consumers.
   because a non-zero canvas-vs-page offset is a problem that never
   needs solving anywhere else in the codebase. Because the canvas IS
   the page (no extra width for a gray backdrop or an offset to
-  reconcile), `canvasLocal` stays the trivial
-  `x - rect.Left, y - rect.Top` it always was, with `BoundingRect()`
-  already reflecting wherever the browser's CSS centering put the
-  element. It's also the right foundation for zoom: scaling the canvas
-  later (its backing-store size, or a CSS `transform`) is a
-  self-contained change here, with nothing elsewhere needing to learn
-  about a coordinate offset. `resizeCanvas` re-runs on startup, on
-  every window `resize` event, and whenever the page size itself
-  changes (both branches of the `#toolbar-pagesize` change handler).
+  reconcile), `canvasLocal` stays almost the trivial
+  `x - rect.Left, y - rect.Top` it always was — divided by `ed.zoom`,
+  the one addition zoom (below) needed. `resizeCanvas` re-runs on
+  startup, on every window `resize` event, whenever the page size
+  itself changes (both branches of the `#toolbar-pagesize` change
+  handler), and whenever the zoom picker itself changes.
+
+  **Zoom** (`#toolbar-zoom`: Fit Width/Fit Height/100%/50%) turned out
+  to need only two things, exactly as anticipated above: `resizeCanvas`
+  sizes the canvas's backing store to `pageWidth * ed.zoom` (the actual
+  "what should the zoom number be" decision is `resolveZoom` in
+  `layoutmodel.go`, split out the same way every other sizing helper in
+  that file is, purely so it has a plain native unit test: Fit
+  Width/Fit Height divide the space actually available — the page
+  body's own content width, or `resizeCanvas`'s own just-computed
+  available height, respectively — by the page's matching dimension;
+  100%/50% leave `ed.zoom` exactly as picked; an unlaid-out `0` width
+  or a `0` page dimension leaves it unchanged rather than dividing by
+  zero), and `redrawImpl` applies one
+  `ctx.SetTransform(zoom, 0, 0, zoom, 0, 0)` (set fresh each frame, not
+  compounded via `Scale`) before its very first draw call.
+  `layoutDocument` and everything it measures through
+  (`Context2D.MeasureTextWidth`) needs to know nothing about zoom at
+  all: a canvas's text-measurement API reports widths for the font
+  size as configured (`ctx.font`), unaffected by the current
+  transform — only where subsequent `fillText`/`fillRect`/etc. calls
+  actually land on the physical pixel grid is. So layout, `drawPages`,
+  `drawBlockDecorations`, and `drawDesignOverlay` all stay entirely in
+  *document* space, oblivious to zoom, exactly like `resizeCanvas`'s
+  own doc comment predicted; the handful of places already computing a
+  document-space viewport height from `ed.canvas.Height()` directly
+  (`scrollToCursor`/`clampScroll`'s callers, the Design-mode hit-test
+  setup, `drawBlockDecorations`'s own off-screen-row cull) divide by
+  `ed.zoom` for the same reason `canvasLocal` does — a raw backing-store
+  pixel count is no longer the same thing as a document-space
+  viewport height once zoom isn't 1. `OnWheel`'s own `scrollY +=
+  evt.DeltaY` gained the same division, since `DeltaY` arrives in
+  screen pixels but `scrollY` is document units — without it, the same
+  physical wheel motion would scroll a zoomed-in page faster than its
+  content visually moves.
   `drawBlockDecorations` paints each line's gutter (a bullet/number, a
   quote bar) or background (a code block's tint) before its text, using
   that *specific line's* own effective column count

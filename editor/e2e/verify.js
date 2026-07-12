@@ -492,7 +492,14 @@ async function resetScroll(page, canvas) {
 
   // While in flow, the image row occupies the band under Line 3's
   // split point -- click near its bottom to put the cursor on the
-  // image line, then float it to the center.
+  // image line, then float it to the center. Inserting the image
+  // auto-scrolled to follow the cursor (scrollToCursor) by however
+  // much the canvas's own height happens to leave the cursor's row
+  // outside [0, viewportH) -- not necessarily 0 -- so this click's
+  // hand-computed Y needs scrollY reset back to a known baseline
+  // first, same as resetScroll's own doc comment already requires for
+  // any hand-computed canvas-local Y.
+  await resetScroll(page, canvas);
   await clickCanvas(canvas, 200, 330);
   state = await docState(page);
   assert(field(state, 'imageFloat') === 'none', 'the freshly inserted image starts in flow, got imageFloat=' + field(state, 'imageFloat'));
@@ -744,6 +751,77 @@ async function resetScroll(page, canvas) {
   state = await docState(page);
   assert(field(state, 'pageSize') === 'letter', 'the Page Size picker switched back to Letter, got pageSize=' + field(state, 'pageSize'));
   assert(field(state, 'frameW') === '624', 'switching back to Letter restored the default frame width, got frameW=' + field(state, 'frameW'));
+
+  // --- Zoom: 100% (default)/50% are fixed factors; Fit Width/Fit
+  // Height recompute a factor of their own against available space.
+  // canvasLocal's own division by zoom (verified below via a hit-test
+  // at a scaled position) is what keeps every existing pixel-based
+  // interaction in this file working unchanged at any zoom, the same
+  // way CSS-centering the canvas element itself needed no internal
+  // offset (see resizeCanvas's doc comment). ---
+  await clickCanvas(canvas, 10, 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('zoom test');
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  assert(field(state, 'zoom') === '1', 'a document starts at 100% zoom, got zoom=' + field(state, 'zoom'));
+  // boundingBox() reports the canvas's *border-inclusive* box (a 1px
+  // solid border each side, see #editor-canvas's own CSS) -- every
+  // width/height compared below against a page-dimension-derived
+  // expectation adds this back.
+  const canvasBorderPx = 2;
+  let canvasBox = await canvas.boundingBox();
+  assert(Math.round(canvasBox.width) === 816 + canvasBorderPx, 'at 100% zoom the canvas is exactly page-width (816px) plus its border, got width=' + Math.round(canvasBox.width));
+
+  // Clicking well past the end of the one-line ("zoom test", 9 chars)
+  // document lands on the last character -- the same "click past the
+  // end of the line" pattern used elsewhere in this file.
+  await clickCanvas(canvas, 700, 50);
+  state = await docState(page);
+  assert(field(state, 'cursor') === '9', 'clicking well past the end of "zoom test" lands on the last character at 100% zoom, got cursor=' + field(state, 'cursor'));
+
+  await page.selectOption('#toolbar-zoom', '0.5');
+  state = await docState(page);
+  assert(field(state, 'zoom') === '0.5', 'the zoom picker set 50%, got zoom=' + field(state, 'zoom'));
+  canvasBox = await canvas.boundingBox();
+  assert(Math.round(canvasBox.width) === 408 + canvasBorderPx, 'at 50% zoom the canvas backing store (and so its rendered size) is half page-width (408px) plus its border, got width=' + Math.round(canvasBox.width));
+
+  await page.keyboard.press('Home'); // move the cursor away from the end before re-testing the same click
+  // The same document position -- past the end of the line -- is now
+  // reached at HALF the canvas-local pixel offset that reached it at
+  // 100% zoom, proving canvasLocal divides screen pixels by zoom
+  // rather than the canvas just rendering everything shrunk with
+  // hit-testing left unscaled (which would still land on cursor=9,
+  // but only by clicking at the *same*, not halved, offset).
+  await clickCanvas(canvas, 350, 25);
+  state = await docState(page);
+  assert(field(state, 'cursor') === '9', 'clicking at half the 100%-zoom offset lands on the same last character at 50% zoom, got cursor=' + field(state, 'cursor'));
+
+  await page.selectOption('#toolbar-zoom', 'fit-width');
+  state = await docState(page);
+  const fitWidthZoom = parseFloat(field(state, 'zoom'));
+  assert(fitWidthZoom !== 1 && fitWidthZoom !== 0.5 && fitWidthZoom > 0, 'Fit Width computed a zoom factor of its own, got zoom=' + field(state, 'zoom'));
+  const bodyWidth = await page.evaluate(() => document.body.clientWidth);
+  canvasBox = await canvas.boundingBox();
+  assert(Math.abs(canvasBox.width - bodyWidth) < 2 + canvasBorderPx, 'Fit Width sized the canvas to the available body width (' + bodyWidth + '), got width=' + canvasBox.width);
+
+  await page.selectOption('#toolbar-zoom', 'fit-height');
+  state = await docState(page);
+  const fitHeightZoom = parseFloat(field(state, 'zoom'));
+  assert(fitHeightZoom > 0 && fitHeightZoom !== fitWidthZoom, 'Fit Height computed its own zoom factor, independent of Fit Width\'s, got zoom=' + field(state, 'zoom'));
+  canvasBox = await canvas.boundingBox();
+  // Fit Height picks zoom so one page's height (1056px at Letter) fits
+  // the viewport height the canvas itself already occupies -- so the
+  // canvas's own rendered width should equal 816 * (canvasHeight/1056)
+  // within rounding.
+  const expectedFitHeightWidth = 816 * (canvasBox.height / 1056);
+  assert(Math.abs(canvasBox.width - expectedFitHeightWidth) < 2 + canvasBorderPx, 'Fit Height\'s canvas width (' + canvasBox.width + ') matches 816 * (canvasHeight/1056) = ' + expectedFitHeightWidth);
+
+  await page.selectOption('#toolbar-zoom', '1');
+  state = await docState(page);
+  assert(field(state, 'zoom') === '1', 'switching back to 100% zoom restored zoom=1, got zoom=' + field(state, 'zoom'));
+  canvasBox = await canvas.boundingBox();
+  assert(Math.round(canvasBox.width) === 816 + canvasBorderPx, 'switching back to 100% zoom restored the page-width canvas, got width=' + Math.round(canvasBox.width));
 
   // --- Design mode: breaking a column into stacked-but-linked frames
   // a layout designer can move/resize/reshape/split (multi-column
