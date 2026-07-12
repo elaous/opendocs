@@ -281,7 +281,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			if li < len(lineColCounts) {
 				cols = lineColCounts[li]
 			}
-			return imageRowHeight(ed.doc.Blocks[li], columnContentWidth(cols))
+			return imageRowHeight(ed.doc.Blocks[li], ed.doc.columnContentWidth(cols))
 		}
 		maxSize := 0.0
 		if li >= 0 && li < len(lineMaxSizes) {
@@ -405,23 +405,24 @@ func (ed *editor) redrawImpl(followCursor bool) {
 // which draws each visible line's own gutter using that line's own
 // effective column count.
 func (ed *editor) drawPages(viewportH float64) {
+	w, h := ed.doc.pageDimensions()
 	if ed.doc.Pageless {
 		// Continuous view: one endless sheet of paper -- no page
 		// rectangles, borders, or gaps to draw at all, just white
 		// under the whole content band for as far as the viewport
 		// can see.
 		ed.ctx.SetFillStyle("rgb(255, 255, 255)")
-		ed.ctx.FillRect(0, 0, pageWidth, viewportH)
+		ed.ctx.FillRect(0, 0, w, viewportH)
 		return
 	}
-	first, last := pagesSpanning(ed.scrollY, viewportH)
+	first, last := ed.doc.pagesSpanning(ed.scrollY, viewportH)
 	for p := first; p <= last; p++ {
-		y := pageTop(p) - ed.scrollY
+		y := ed.doc.pageTop(p) - ed.scrollY
 		ed.ctx.SetFillStyle("rgb(255, 255, 255)")
-		ed.ctx.FillRect(0, y, pageWidth, pageHeight)
+		ed.ctx.FillRect(0, y, w, h)
 		ed.ctx.SetStrokeStyle("rgb(209, 213, 219)")
 		ed.ctx.SetLineWidth(1)
-		ed.ctx.StrokeRect(0, y, pageWidth, pageHeight)
+		ed.ctx.StrokeRect(0, y, w, h)
 	}
 }
 
@@ -435,7 +436,7 @@ func (ed *editor) drawPages(viewportH float64) {
 // property (see blocks.go's BlockMeta.ColumnCount) and a page can mix
 // regions with different counts.
 func (ed *editor) visibleFrameInstances(lay *layout, viewportH float64) []frameInstance {
-	firstPage, lastPage := pagesSpanning(ed.scrollY, viewportH)
+	firstPage, lastPage := ed.doc.pagesSpanning(ed.scrollY, viewportH)
 	lineCols := columnCountsByLine(ed.doc.Blocks)
 	lines := ed.doc.logicalLines()
 
@@ -740,19 +741,19 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 		}
 		rh := rowHeightForLine(style, maxSize)
 		if kind == BlockImage {
-			rh = imageRowHeight(ed.doc.Blocks[li], columnContentWidth(lineCols[li]))
+			rh = imageRowHeight(ed.doc.Blocks[li], ed.doc.columnContentWidth(lineCols[li]))
 		}
 		if y < topMargin-rh*2 || y > float64(ed.canvas.Height())+rh*2 {
 			continue
 		}
 		n := lineCols[li]
-		colX := columnLeft(n, cl.Column)
+		colX := ed.doc.columnLeft(n, cl.Column)
 
 		boxTop := rowBoxTop(y, rh)
 		if n > 1 {
 			ed.ctx.SetStrokeStyle("rgb(229, 231, 235)")
 			for c := 0; c < n-1; c++ {
-				gutterX := columnLeft(n, c) + columnContentWidth(n) + columnGap/2
+				gutterX := ed.doc.columnLeft(n, c) + ed.doc.columnContentWidth(n) + columnGap/2
 				ed.ctx.BeginPath()
 				ed.ctx.MoveTo(gutterX, boxTop)
 				ed.ctx.LineTo(gutterX, boxTop+rh)
@@ -774,10 +775,10 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 			ed.ctx.FillRect(colX+4, boxTop, 3, rh)
 		case BlockCode:
 			ed.ctx.SetFillStyle("rgba(243, 244, 246, 1)")
-			ed.ctx.FillRect(colX, boxTop, columnContentWidth(n), rh)
+			ed.ctx.FillRect(colX, boxTop, ed.doc.columnContentWidth(n), rh)
 		case BlockImage:
 			meta := ed.doc.Blocks[li]
-			w, h := imageDisplaySize(meta, columnContentWidth(n))
+			w, h := imageDisplaySize(meta, ed.doc.columnContentWidth(n))
 			img := ed.imageFor(meta.ImageSrc)
 			top := boxTop
 			if meta.ImageFloat != floatNone {
@@ -861,6 +862,7 @@ func (ed *editor) updateDebugState() {
 			" cursorCol=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Column) +
 			" designMode=" + boolstr(ed.designMode) +
 			" pageless=" + boolstr(ed.doc.Pageless) +
+			" pageSize=" + string(parsePageSizeName(ed.doc.PageSize)) +
 			" imageFloat=" + cursorBlock.ImageFloat.String() +
 			" imageWrap=" + wrapModeName(cursorBlock.WrapContour) +
 			" cursorX=" + itoa(int(ed.lastLayout.Chars[ed.doc.Cursor].X)) +
@@ -986,7 +988,8 @@ func (ed *editor) scrollToCursor(viewportH float64) {
 // to measure against, so its content height comes from where the last
 // character actually laid out instead.
 func (ed *editor) clampScroll(lay *layout, viewportH float64) {
-	contentHeight := pageTop(lay.Pages-1) + pageHeight
+	_, pageH := ed.doc.pageDimensions()
+	contentHeight := ed.doc.pageTop(lay.Pages-1) + pageH
 	if ed.doc.Pageless {
 		contentHeight = lay.Chars[len(lay.Chars)-1].Y + pageMarginBottom
 	}
@@ -1440,6 +1443,36 @@ func (ed *editor) wire() {
 			return // the Explode tool only makes sense once frames are visible
 		}
 		ed.explodeMode = !ed.explodeMode
+	}))
+	pageSizeSelect := ed.document.GetElementByID("toolbar-pagesize")
+	pageSizeSelect.AddEventListener("change", jsFuncOf(func() {
+		value := pageSizeSelect.GetValue()
+		if value != "custom" {
+			ed.doc.SetPageSize(value)
+			ed.redraw()
+			ed.save()
+			return
+		}
+		// Prompted in inches (the unit a page size is naturally thought
+		// of in), converted to the px-at-96dpi space every other
+		// dimension in this file already uses -- the same
+		// prompt-then-parse-then-clamp shape explodeColumn's own
+		// "how many boxes?" dialog uses, silently no-op on a bad answer
+		// rather than a confusing error dialog for a prototype-stage
+		// picker. Restore the select to whatever size is actually in
+		// effect on cancel/bad input, so the picker never shows
+		// "Custom" while the document is still Letter/A4.
+		wIn := browser.Window().Prompt("Custom page width (inches)", "8.5")
+		hIn := browser.Window().Prompt("Custom page height (inches)", "11")
+		w, errW := strconv.ParseFloat(wIn, 64)
+		h, errH := strconv.ParseFloat(hIn, 64)
+		if errW != nil || errH != nil || w <= 0 || h <= 0 {
+			pageSizeSelect.SetValue(string(parsePageSizeName(ed.doc.PageSize)))
+			return
+		}
+		ed.doc.SetCustomPageSize(w*96, h*96)
+		ed.redraw()
+		ed.save()
 	}))
 
 	window := browser.Window()

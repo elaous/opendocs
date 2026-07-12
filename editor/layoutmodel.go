@@ -21,13 +21,10 @@ const (
 	// (each page's content starts at the same offset from its own
 	// top-left corner); pageMarginRight/pageMarginBottom are the
 	// matching right/bottom margins layoutDocument wraps/breaks
-	// against. The default page is US Letter at CSS 96dpi -- 8.5in x
-	// 11in = 816 x 1056 px -- with the classic 1in (96px) margin on
-	// every side, replacing the earlier smaller prototype proportions.
-	// A page-size *picker* (Letter/A4/custom) is still future work;
-	// this is the sensible default it will default to.
-	pageWidth        = 816.0
-	pageHeight       = 1056.0
+	// against -- fixed at 1in regardless of page size (a page-size
+	// picker changes the sheet, not the margin convention). The
+	// specific page dimensions (pageWidth/pageHeight below) are now a
+	// per-document choice -- see document.pageSize/pageSizePresets.
 	pageMarginRight  = 96.0
 	pageMarginBottom = 96.0
 	// pageGap is the visual (and scroll-space) gap between one page's
@@ -42,11 +39,74 @@ const (
 	columnGap = 24.0
 )
 
+// pageSizeName is a document's page-size choice: one of the two named
+// presets, or "custom" (an explicit document.PageW/PageH pair). A
+// plain string on the wire (see document.PageSize) rather than its own
+// type, the same choice BlockKind.String()/parseBlockKind's serialized
+// form makes, so an unrecognized future value still degrades instead
+// of failing to parse.
+type pageSizeName string
+
+const (
+	pageSizeLetter pageSizeName = "letter"
+	pageSizeA4     pageSizeName = "a4"
+	pageSizeCustom pageSizeName = "custom"
+)
+
+// pageSizePresets holds the two named presets' pixel dimensions at CSS
+// 96dpi: US Letter (8.5in x 11in = 816 x 1056) and ISO A4 (210mm x
+// 297mm = 793.7 x 1122.9, rounded to whole px). Letter is also the
+// zero-value fallback (see document.pageDimensions): an empty
+// PageSize -- every document before this feature existed, and any new
+// one that's never touched the picker -- means Letter, matching the
+// size this editor already defaulted to.
+var pageSizePresets = map[pageSizeName][2]float64{
+	pageSizeLetter: {816, 1056},
+	pageSizeA4:     {794, 1123},
+}
+
+// parsePageSizeName maps the toolbar picker's string values to a
+// pageSizeName, unrecognized strings degrading to Letter the same way
+// parseBlockKind degrades to paragraph.
+func parsePageSizeName(s string) pageSizeName {
+	switch pageSizeName(s) {
+	case pageSizeA4:
+		return pageSizeA4
+	case pageSizeCustom:
+		return pageSizeCustom
+	default:
+		return pageSizeLetter
+	}
+}
+
+// pageDimensions resolves d's own page-size choice to actual pixel
+// width/height: a named preset's fixed values, or (pageSizeCustom) the
+// document's own PageW/PageH -- falling back to Letter if those are
+// somehow unset (0), the same "never a degenerate 0x0 page" guarantee
+// resolveStyle's Normal fallback provides for styles.
+func (d *document) pageDimensions() (w, h float64) {
+	switch parsePageSizeName(d.PageSize) {
+	case pageSizeA4:
+		p := pageSizePresets[pageSizeA4]
+		return p[0], p[1]
+	case pageSizeCustom:
+		if d.PageW > 0 && d.PageH > 0 {
+			return d.PageW, d.PageH
+		}
+		fallthrough
+	default:
+		p := pageSizePresets[pageSizeLetter]
+		return p[0], p[1]
+	}
+}
+
 // columnContentWidth returns the width of one column when a page's
-// content area (pageWidth minus its own left/right margins) is divided
-// into n even columns with columnGap of whitespace between each.
-func columnContentWidth(n int) float64 {
-	total := pageWidth - leftMargin - pageMarginRight
+// content area (this document's own page width minus its left/right
+// margins) is divided into n even columns with columnGap of
+// whitespace between each.
+func (d *document) columnContentWidth(n int) float64 {
+	w, _ := d.pageDimensions()
+	total := w - leftMargin - pageMarginRight
 	return (total - float64(n-1)*columnGap) / float64(n)
 }
 
@@ -55,8 +115,8 @@ func columnContentWidth(n int) float64 {
 // case n=1 reduces to exactly leftMargin, the single-column position
 // this editor started with -- so a ColumnCount-1 document lays out
 // identically to before columns existed.
-func columnLeft(n, c int) float64 {
-	return leftMargin + float64(c)*(columnContentWidth(n)+columnGap)
+func (d *document) columnLeft(n, c int) float64 {
+	return leftMargin + float64(c)*(d.columnContentWidth(n)+columnGap)
 }
 
 // pageForY returns which page absolute Y coordinate y falls within --
@@ -65,8 +125,9 @@ func columnLeft(n, c int) float64 {
 // multi-page document could otherwise match some other page's row
 // (or the visual gap between two pages) instead of the page actually
 // clicked.
-func pageForY(y float64) int {
-	p := int(y / (pageHeight + pageGap))
+func (d *document) pageForY(y float64) int {
+	_, h := d.pageDimensions()
+	p := int(y / (h + pageGap))
 	if p < 0 {
 		p = 0
 	}
@@ -82,7 +143,7 @@ func (d *document) pageAt(y float64) int {
 	if d.Pageless {
 		return 0
 	}
-	return pageForY(y)
+	return d.pageForY(y)
 }
 
 // pageTop returns the absolute Y coordinate of page index p's own top
@@ -92,15 +153,17 @@ func (d *document) pageAt(y float64) int {
 // them (the same "continuous scroll, discrete pages" model Google
 // Docs' page view or Word's print layout use) rather than needing any
 // separate per-page canvas or coordinate space.
-func pageTop(p int) float64 {
-	return float64(p) * (pageHeight + pageGap)
+func (d *document) pageTop(p int) float64 {
+	_, h := d.pageDimensions()
+	return float64(p) * (h + pageGap)
 }
 
 // pageContentBottom returns the Y coordinate below which page p's
 // content must not be laid out: a row whose bottom would cross this
 // line advances to the next page's top instead (see layoutDocument).
-func pageContentBottom(p int) float64 {
-	return pageTop(p) + pageHeight - pageMarginBottom
+func (d *document) pageContentBottom(p int) float64 {
+	_, h := d.pageDimensions()
+	return d.pageTop(p) + h - pageMarginBottom
 }
 
 // pagesSpanning returns the inclusive range of page indices at least
@@ -108,12 +171,13 @@ func pageContentBottom(p int) float64 {
 // -- the pages (*editor).redrawImpl needs to paint a background/border
 // for, so pages well outside the current scroll position aren't drawn
 // (and measured/cleared) at all.
-func pagesSpanning(scrollY, viewportH float64) (first, last int) {
-	first = int(scrollY / (pageHeight + pageGap))
+func (d *document) pagesSpanning(scrollY, viewportH float64) (first, last int) {
+	_, h := d.pageDimensions()
+	first = int(scrollY / (h + pageGap))
 	if first < 0 {
 		first = 0
 	}
-	last = int((scrollY + viewportH) / (pageHeight + pageGap))
+	last = int((scrollY + viewportH) / (h + pageGap))
 	return first, last
 }
 

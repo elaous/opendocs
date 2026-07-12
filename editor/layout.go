@@ -126,9 +126,10 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 		// frame overrides don't apply here (they're positioned against
 		// page geometry that pageless doesn't have).
 		if d.Pageless {
+			w, _ := d.pageDimensions()
 			return []Frame{{
 				X: leftMargin, Y: topMargin,
-				W: pageWidth - leftMargin - pageMarginRight,
+				W: w - leftMargin - pageMarginRight,
 				H: 1e18,
 			}}
 		}

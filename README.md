@@ -166,9 +166,16 @@ external consumers.
   page" only means something once a real page exists to continue onto.
   The default page is **US Letter at CSS 96dpi** — 8.5in x 11in =
   816 x 1056 px, with the classic 1in (96px) margin on every side
-  (`pageWidth`/`pageHeight`/margins/`pageGap`); a page-size *picker*
-  (Letter/A4/custom) is still future work, but the default is now a
-  real page, not prototype proportions. The whole document lays out as
+  (fixed regardless of page size — a page-size picker changes the
+  sheet, not the margin convention). Page size is a **per-document
+  choice** (`document.PageSize`: "letter"/"a4"/"custom", the toolbar
+  Page Size picker — a custom size prompts for width/height in
+  inches), resolved by `pageDimensions()`; every page-geometry
+  function (`columnContentWidth`/`columnLeft`/`pageForY`/`pageTop`/
+  `pageContentBottom`/`pagesSpanning`/`defaultFrame`) is a `document`
+  method that reads the document's own size, not a package constant,
+  so two open documents can genuinely use different page sizes at
+  once. The whole document lays out as
   one tall vertical strip of pages stacked with a visible gap between
   them (`pageTop`) — the same "continuous scroll, discrete pages" model
   Google Docs' page view or Word's print layout use. `layoutDocument`'s
@@ -347,9 +354,12 @@ external consumers.
   pickers (`setSelectionFontSize/FontFamilyAllCursors`, with a
   Default entry on each that clears the override back to inherit —
   the family list includes Lora, a real Google Font the page loads via
-  `<link>` + a hidden preloader span), and a Pageless
+  `<link>` + a hidden preloader span), a Pageless
   toggle (`document.Pageless` — see the paged-vs-pageless discussion in
-  the layout section above). `resizeCanvas` sizes the canvas's backing
+  the layout section above), and a Page Size picker (Letter/A4/Custom
+  — Custom prompting for width/height in inches, the same
+  prompt-then-parse-then-clamp shape the Explode tool's own dialog
+  uses). `resizeCanvas` sizes the canvas's backing
   store to fill the browser window (re-run on every window `resize`
   event), since a US Letter page is 816px wide and the old fixed
   720x640 markup default could never show one whole.
@@ -550,6 +560,21 @@ end-of-document fallback a paged page-number guess would degrade to
 (and staying omitted from the JSON entirely while off, so older saves
 are unchanged), and `layoutmodel_test.go` covers `pageAt` pinning every
 Y to page 0 while pageless.
+Page size in the same e2e suite (checked before Design mode ever runs,
+so column 0 is still on the computed default rather than an explicit
+frame override): a fresh document starting on Letter with the expected
+default frame width, switching to A4 narrowing it, a Custom entry
+answering two sequential `window.Prompt` dialogs (width then height)
+and narrowing it further, and switching back to Letter restoring the
+original width. Natively, `layoutmodel_test.go` covers
+`pageDimensions()` defaulting to Letter, resolving A4 and a set
+custom size, and falling back to Letter when `PageSize` is "custom"
+but the dimensions were never actually set (never a degenerate 0x0
+page); `parsePageSizeName` degrading any unrecognized value to Letter;
+and `model_test.go` covers `SetPageSize`/`SetCustomPageSize` (switching
+presets, preserving a custom size across a preset detour and back,
+rejecting non-positive dimensions) and the full serialization round
+trip (omitted from JSON for the default Letter document).
 `editor/model_test.go` covers the cursor and block-kind model natively
 (no browser needed), including the rebasing-correctness case that
 matters most: simultaneous edits at different cursors whose length
@@ -633,7 +658,7 @@ regardless of the style in effect.
 
 Native statement coverage across `editor/*.go` (excluding the
 js/wasm-only `layout.go`/`main.gox`, which native `go test` doesn't
-compile at all) is 95.2% (`go test -cover`), up from 67.4% before an
+compile at all) is 95.0% (`go test -cover`), up from 67.4% before an
 explicit audit closed the gaps that mattered: full `runs`/
 `marshalDocument`/`unmarshalDocument` round-tripping (text, per-
 character formatting, block kinds, column-count markers, and Design
@@ -770,13 +795,23 @@ that landed.
   doesn't add that extra vertical space between blocks yet — both are
   per-block properties (like `Kind`/`ColumnCount` already), not
   per-character ones.
-- **Page size picker**: Letter is the built-in default now (see the
-  layout section above), but the size itself is still a pair of
-  constants — a per-document page-size property (Letter/A4/custom
-  dimensions, serialized like `Pageless` already is) plus a toolbar
-  picker is the remaining step, turning `pageWidth`/`pageHeight`(/
-  margins) from package constants into fields the layout math reads
-  off the document.
+- **Page size picker**: **Done** — `document.PageSize` ("letter"/"a4"/
+  "custom", serialized like `Pageless`) plus `PageW`/`PageH` for the
+  custom case, resolved by `pageDimensions()` (falling back to Letter
+  for an empty/unrecognized choice or an unset custom size, the same
+  "never a degenerate page" guarantee `resolveStyle`'s Normal fallback
+  gives styles). `pageWidth`/`pageHeight` are gone as package
+  constants: every page-geometry function that read them
+  (`columnContentWidth`, `columnLeft`, `pageForY`, `pageTop`,
+  `pageContentBottom`, `pagesSpanning`, `defaultFrame`) is now a
+  `document` method that resolves the document's own size instead,
+  so two documents open side by side can genuinely use different page
+  sizes. Margins stay fixed at 1in regardless of size (a page-size
+  picker changes the sheet, not the margin convention). The toolbar
+  Page Size picker offers Letter/A4 directly and a Custom entry that
+  prompts for width/height in inches (`SetPageSize`/
+  `SetCustomPageSize`, the same prompt-then-parse-then-clamp shape the
+  Explode tool's own dialog uses).
 - **Custom style editing UI**: `document.Styles` (the override half of
   the named-styles cascade above) can only be populated
   programmatically or via a saved document today — a dialog for

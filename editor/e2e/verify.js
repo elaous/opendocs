@@ -639,6 +639,43 @@ async function resetScroll(page, canvas) {
   assert(field(state, 'cursor') === '0', 'ArrowUp at the very top of column 0 stayed in place rather than jumping to column 1, got cursor=' + field(state, 'cursor'));
   assert(field(state, 'cursorCol') === '0', 'ArrowUp at the top clamped within column 0, got cursorCol=' + field(state, 'cursorCol'));
 
+  // --- Page size: the toolbar picker switches the document's page
+  // dimensions (Letter/A4/Custom), a per-document choice. Verified
+  // here, before Design mode (below) ever sets an explicit frame
+  // override for column 0 -- once that happens, frameW reflects the
+  // override's own fixed pixels rather than page geometry, by design
+  // (an explicit override wins over the computed default). ---
+  await clearDoc(page, box);
+  state = await docState(page);
+  assert(field(state, 'pageSize') === 'letter', 'a document starts on the default Letter page size, got pageSize=' + field(state, 'pageSize'));
+  assert(field(state, 'frameW') === '624', 'Letter default frame width is 816 - 96 - 96 = 624, got frameW=' + field(state, 'frameW'));
+
+  await page.selectOption('#toolbar-pagesize', 'a4');
+  state = await docState(page);
+  assert(field(state, 'pageSize') === 'a4', 'the Page Size picker switched to A4, got pageSize=' + field(state, 'pageSize'));
+  assert(field(state, 'frameW') === '602', "A4's default frame width is 794 - 96 - 96 = 602, got frameW=" + field(state, 'frameW'));
+
+  // Custom: window.Prompt fires twice in sequence (width, then
+  // height); a persistent listener answers each in turn, then is
+  // removed so it can't also swallow a later, unrelated dialog (the
+  // Design mode Explode tool's own prompt, further down this file).
+  let promptCount = 0;
+  const pageSizeDialogHandler = async d => {
+    await d.accept(promptCount++ === 0 ? '4' : '6'); // 4in x 6in = 384x576px
+  };
+  page.on('dialog', pageSizeDialogHandler);
+  await page.selectOption('#toolbar-pagesize', 'custom');
+  await page.waitForTimeout(200);
+  page.off('dialog', pageSizeDialogHandler);
+  state = await docState(page);
+  assert(field(state, 'pageSize') === 'custom', 'the Page Size picker accepted a custom size, got pageSize=' + field(state, 'pageSize'));
+  assert(field(state, 'frameW') === '192', '4in (384px) custom page minus 2x96px margins is 192, got frameW=' + field(state, 'frameW'));
+
+  await page.selectOption('#toolbar-pagesize', 'letter');
+  state = await docState(page);
+  assert(field(state, 'pageSize') === 'letter', 'the Page Size picker switched back to Letter, got pageSize=' + field(state, 'pageSize'));
+  assert(field(state, 'frameW') === '624', 'switching back to Letter restored the default frame width, got frameW=' + field(state, 'frameW'));
+
   // --- Design mode: breaking a column into stacked-but-linked frames
   // a layout designer can move/resize/reshape/split (multi-column
   // phase 2). All positions below are computed from the *default*

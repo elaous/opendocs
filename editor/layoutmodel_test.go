@@ -120,77 +120,88 @@ func TestLineHeightForScalesByStyleMultiplier(t *testing.T) {
 }
 
 func TestPageTopIncreasesByPageHeightPlusGap(t *testing.T) {
-	if got, want := pageTop(0), 0.0; got != want {
+	d := newDocument()
+	_, h := d.pageDimensions()
+	if got, want := d.pageTop(0), 0.0; got != want {
 		t.Fatalf("pageTop(0) = %v, want %v", got, want)
 	}
-	if got, want := pageTop(1), pageHeight+pageGap; got != want {
+	if got, want := d.pageTop(1), h+pageGap; got != want {
 		t.Fatalf("pageTop(1) = %v, want %v", got, want)
 	}
-	if got, want := pageTop(2), 2*(pageHeight+pageGap); got != want {
+	if got, want := d.pageTop(2), 2*(h+pageGap); got != want {
 		t.Fatalf("pageTop(2) = %v, want %v", got, want)
 	}
 }
 
 func TestPageContentBottomStaysWithinThePage(t *testing.T) {
-	got := pageContentBottom(0)
-	want := pageHeight - pageMarginBottom
+	d := newDocument()
+	_, h := d.pageDimensions()
+	got := d.pageContentBottom(0)
+	want := h - pageMarginBottom
 	if got != want {
 		t.Fatalf("pageContentBottom(0) = %v, want %v", got, want)
 	}
 	// Always strictly less than the next page's own top, so content
 	// never lays out into the gap between two pages.
-	if got >= pageTop(1) {
-		t.Fatalf("pageContentBottom(0) = %v should be before pageTop(1) = %v", got, pageTop(1))
+	if got >= d.pageTop(1) {
+		t.Fatalf("pageContentBottom(0) = %v should be before pageTop(1) = %v", got, d.pageTop(1))
 	}
 }
 
 func TestPagesSpanningCoversTheVisibleRange(t *testing.T) {
+	d := newDocument()
+	_, h := d.pageDimensions()
 	// Scrolled to the very top, a short viewport: only page 0 visible.
-	first, last := pagesSpanning(0, 400)
+	first, last := d.pagesSpanning(0, 400)
 	if first != 0 || last != 0 {
 		t.Fatalf("pagesSpanning(0, 400) = (%d, %d), want (0, 0)", first, last)
 	}
 
 	// Scrolled past page 0 entirely, viewport spanning into page 2.
-	first, last = pagesSpanning(pageTop(1)+10, pageHeight+pageGap+50)
+	first, last = d.pagesSpanning(d.pageTop(1)+10, h+pageGap+50)
 	if first != 1 || last != 2 {
 		t.Fatalf("pagesSpanning(pageTop(1)+10, ...) = (%d, %d), want (1, 2)", first, last)
 	}
 }
 
 func TestColumnLeftDegeneratesToLeftMarginForOneColumn(t *testing.T) {
-	if got, want := columnLeft(1, 0), leftMargin; got != want {
+	d := newDocument()
+	w, _ := d.pageDimensions()
+	if got, want := d.columnLeft(1, 0), leftMargin; got != want {
 		t.Fatalf("columnLeft(1, 0) = %v, want %v (single-column documents must lay out exactly as before columns existed)", got, want)
 	}
-	if got, want := columnContentWidth(1), pageWidth-leftMargin-pageMarginRight; got != want {
+	if got, want := d.columnContentWidth(1), w-leftMargin-pageMarginRight; got != want {
 		t.Fatalf("columnContentWidth(1) = %v, want %v", got, want)
 	}
 }
 
 func TestColumnLeftSpacesColumnsWithGapBetween(t *testing.T) {
+	d := newDocument()
+	pw, _ := d.pageDimensions()
 	n := 3
-	w := columnContentWidth(n)
+	w := d.columnContentWidth(n)
 	for c := 0; c < n; c++ {
 		want := leftMargin + float64(c)*(w+columnGap)
-		if got := columnLeft(n, c); got != want {
+		if got := d.columnLeft(n, c); got != want {
 			t.Fatalf("columnLeft(%d, %d) = %v, want %v", n, c, got, want)
 		}
 	}
 	// Every column, plus the gaps between them, must fit exactly within
 	// the page's own content width -- no column bleeds into the right
 	// margin or overlaps its neighbor.
-	lastColumnRight := columnLeft(n, n-1) + w
-	wantRight := pageWidth - pageMarginRight
+	lastColumnRight := d.columnLeft(n, n-1) + w
+	wantRight := pw - pageMarginRight
 	if lastColumnRight != wantRight {
 		t.Fatalf("last column's right edge = %v, want %v (pageWidth - pageMarginRight)", lastColumnRight, wantRight)
 	}
 }
 
 func TestPageForYMatchesPageTop(t *testing.T) {
-	if got, want := pageForY(0), 0; got != want {
+	d := newDocument()
+	if got, want := d.pageForY(0), 0; got != want {
 		t.Fatalf("pageForY(0) = %d, want %d", got, want)
 	}
-	if got, want := pageForY(pageTop(2)+10), 2; got != want {
+	if got, want := d.pageForY(d.pageTop(2)+10), 2; got != want {
 		t.Fatalf("pageForY(pageTop(2)+10) = %d, want %d", got, want)
 	}
 }
@@ -203,8 +214,9 @@ func TestPageForYMatchesPageTop(t *testing.T) {
 // disambiguate a same-Y click using the actual character positions
 // already computed for it.
 func TestHitTestBreaksYTiesByX(t *testing.T) {
+	d := newDocument()
 	n := 3
-	col0Left, col1Left, col2Left := columnLeft(n, 0), columnLeft(n, 1), columnLeft(n, 2)
+	col0Left, col1Left, col2Left := d.columnLeft(n, 0), d.columnLeft(n, 1), d.columnLeft(n, 2)
 	lay := &layout{Chars: []charLayout{
 		{X: col0Left, Y: 100, Line: 0, Page: 0, Column: 0},
 		{X: col1Left, Y: 100, Line: 1, Page: 0, Column: 1},
@@ -227,13 +239,63 @@ func TestHitTestBreaksYTiesByX(t *testing.T) {
 
 func TestPageAtIsAlwaysZeroWhilePageless(t *testing.T) {
 	d := newTestDoc("x")
-	deepY := pageHeight*3 + 100 // well into what paged view would call page 3
+	_, h := d.pageDimensions()
+	deepY := h*3 + 100 // well into what paged view would call page 3
 
-	if got, want := d.pageAt(deepY), pageForY(deepY); got != want {
+	if got, want := d.pageAt(deepY), d.pageForY(deepY); got != want {
 		t.Fatalf("paged pageAt(%v) = %d, want pageForY's %d", deepY, got, want)
 	}
 	d.Pageless = true
 	if got := d.pageAt(deepY); got != 0 {
 		t.Fatalf("pageless pageAt(%v) = %d, want 0 (one endless page)", deepY, got)
+	}
+}
+
+func TestPageDimensionsDefaultsToLetter(t *testing.T) {
+	d := newDocument()
+	w, h := d.pageDimensions()
+	if want := pageSizePresets[pageSizeLetter]; w != want[0] || h != want[1] {
+		t.Fatalf("pageDimensions() on a fresh document = %vx%v, want Letter %vx%v", w, h, want[0], want[1])
+	}
+}
+
+func TestPageDimensionsResolvesA4AndCustom(t *testing.T) {
+	d := newDocument()
+	d.PageSize = "a4"
+	w, h := d.pageDimensions()
+	if want := pageSizePresets[pageSizeA4]; w != want[0] || h != want[1] {
+		t.Fatalf("pageDimensions(a4) = %vx%v, want %vx%v", w, h, want[0], want[1])
+	}
+
+	d.PageSize = "custom"
+	d.PageW, d.PageH = 500, 700
+	if w, h := d.pageDimensions(); w != 500 || h != 700 {
+		t.Fatalf("pageDimensions(custom, 500x700) = %vx%v, want 500x700", w, h)
+	}
+}
+
+func TestPageDimensionsCustomFallsBackToLetterWhenUnset(t *testing.T) {
+	d := newDocument()
+	d.PageSize = "custom" // PageW/PageH never set -- degenerate 0x0 must not happen
+	w, h := d.pageDimensions()
+	if want := pageSizePresets[pageSizeLetter]; w != want[0] || h != want[1] {
+		t.Fatalf("pageDimensions(custom, unset dims) = %vx%v, want the Letter fallback %vx%v", w, h, want[0], want[1])
+	}
+}
+
+func TestParsePageSizeNameDegradesUnrecognizedToLetter(t *testing.T) {
+	for _, s := range []string{"letter", ""} {
+		if got := parsePageSizeName(s); got != pageSizeLetter {
+			t.Fatalf("parsePageSizeName(%q) = %v, want letter", s, got)
+		}
+	}
+	if got := parsePageSizeName("a4"); got != pageSizeA4 {
+		t.Fatalf("parsePageSizeName(a4) = %v, want a4", got)
+	}
+	if got := parsePageSizeName("custom"); got != pageSizeCustom {
+		t.Fatalf("parsePageSizeName(custom) = %v, want custom", got)
+	}
+	if got := parsePageSizeName("bogus"); got != pageSizeLetter {
+		t.Fatalf("parsePageSizeName(bogus) = %v, want the Letter fallback", got)
 	}
 }
