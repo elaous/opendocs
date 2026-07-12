@@ -19,6 +19,10 @@
        the page itself a sideways scrollbar). */
     #toolbar { margin-bottom: 0.5em; display: flex; flex-wrap: wrap; gap: 0.5em; align-items: center; }
     #toolbar button { padding: 0.4em 0.9em; cursor: pointer; }
+    /* A toggle button (Bold/Italic/.../Link) currently on across the
+       whole selection -- same "active" look style-editor-item.active
+       already uses for its own currently-loaded-style highlight. */
+    #toolbar button.active { background: #e0e7ff; font-weight: bold; }
     /* The canvas's own backing-store width always matches the current
        page width exactly (see resizeCanvas's doc comment) -- centering
        is this one plain CSS rule, not anything the app computes: no

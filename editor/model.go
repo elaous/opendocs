@@ -1046,3 +1046,75 @@ func unmarshalDocument(data, replica string) (*document, error) {
 	}
 	return d, nil
 }
+
+// uniform is selectionUniform/blockUniform's result: Value is only
+// meaningful when OK is true. OK false is "mixed" -- Google Docs' own
+// convention for a selection/span where the property differs
+// somewhere within it, at which point a toolbar control shows blank/
+// unpressed rather than any one of the differing values.
+type uniform[T comparable] struct {
+	Value T
+	OK    bool
+}
+
+// selectionUniform reports whether get returns the same value for
+// every character in [lo, hi), returning that shared value (OK=true),
+// or a "mixed" result (the zero value, OK=false) if it differs
+// anywhere in the range or the range is empty.
+func selectionUniform[T comparable](d *document, lo, hi int, get func(charFormat) T) uniform[T] {
+	if hi <= lo || lo < 0 || hi > d.Len() {
+		return uniform[T]{}
+	}
+	first := get(d.fmtAt(lo))
+	for i := lo + 1; i < hi; i++ {
+		if get(d.fmtAt(i)) != first {
+			return uniform[T]{}
+		}
+	}
+	return uniform[T]{Value: first, OK: true}
+}
+
+// formatState summarizes the character formatting the toolbar should
+// reflect: the primary cursor's own selection, or -- with no selection
+// -- the character immediately to its left (the same "typing inherits
+// from the left" rule insert() itself applies at pos-1), matching what
+// typing right now would produce. Each field is "mixed" (OK=false)
+// when the selection spans more than one value, the same way Google
+// Docs blanks a toolbar control rather than showing an arbitrary pick.
+type formatState struct {
+	Bold          uniform[bool]
+	Italic        uniform[bool]
+	Underline     uniform[bool]
+	Strikethrough uniform[bool]
+	Superscript   uniform[bool]
+	StyleName     uniform[string]
+	FontSize      uniform[float64]
+	FontFamily    uniform[string]
+	Color         uniform[string]
+	Highlight     uniform[string]
+}
+
+// currentFormat computes formatState for d's primary cursor. See
+// formatState's own doc comment for the no-selection fallback.
+func (d *document) currentFormat() formatState {
+	lo, hi := d.selection()
+	if hi <= lo {
+		pos := d.Cursor - 1
+		if pos < 0 || pos >= d.Len() {
+			return formatState{}
+		}
+		lo, hi = pos, pos+1
+	}
+	return formatState{
+		Bold:          selectionUniform(d, lo, hi, func(f charFormat) bool { return f.Bold }),
+		Italic:        selectionUniform(d, lo, hi, func(f charFormat) bool { return f.Italic }),
+		Underline:     selectionUniform(d, lo, hi, func(f charFormat) bool { return f.Underline }),
+		Strikethrough: selectionUniform(d, lo, hi, func(f charFormat) bool { return f.Strikethrough }),
+		Superscript:   selectionUniform(d, lo, hi, func(f charFormat) bool { return f.Superscript }),
+		StyleName:     selectionUniform(d, lo, hi, func(f charFormat) string { return f.StyleName }),
+		FontSize:      selectionUniform(d, lo, hi, func(f charFormat) float64 { return f.FontSize }),
+		FontFamily:    selectionUniform(d, lo, hi, func(f charFormat) string { return f.FontFamily }),
+		Color:         selectionUniform(d, lo, hi, func(f charFormat) string { return f.Color }),
+		Highlight:     selectionUniform(d, lo, hi, func(f charFormat) string { return f.Highlight }),
+	}
+}

@@ -476,6 +476,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	ed.drawDesignOverlay(lay, h)
 
 	ed.updateDebugState()
+	ed.updateToolbarState()
 }
 
 // drawPages paints a white, bordered rectangle for every page at
@@ -981,6 +982,75 @@ func (ed *editor) updateDebugState() {
 			// name/family can itself contain a space, which this
 			// debug-state format has no escaping for.
 			" styleFontFamily=" + ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).FontFamily)
+}
+
+// updateToolbarState mirrors document.currentFormat/currentBlockFormat
+// onto the toolbar controls, the same "selected text and current
+// cursor(s) need to show the style" behavior Google Docs' own toolbar
+// has: a toggle button (Bold/Italic/Underline/Strikethrough/
+// Superscript/Link) shows pressed only when that property is
+// uniformly on across the primary cursor's selection (or the
+// character to its left, with none); a picker (Style/Size/Font/Line
+// spacing) shows the uniform value, or resets to blank when the
+// selection spans more than one differing value ("mixed" -- see
+// uniform's own doc comment in model.go). Color/Highlight are the one
+// exception: a native <input type="color"> always requires some
+// value, so a mixed or unset color leaves the swatch showing whatever
+// it last did rather than faking a blank. Called every redraw
+// alongside updateDebugState, for the same reason that function is:
+// cheap enough to just always recompute rather than track dirtiness.
+func (ed *editor) updateToolbarState() {
+	setActive := func(id string, on bool) {
+		el := ed.document.GetElementByID(id)
+		if on {
+			el.ClassListAdd("active")
+		} else {
+			el.ClassListRemove("active")
+		}
+	}
+
+	f := ed.doc.currentFormat()
+	setActive("toolbar-bold", f.Bold.OK && f.Bold.Value)
+	setActive("toolbar-italic", f.Italic.OK && f.Italic.Value)
+	setActive("toolbar-underline", f.Underline.OK && f.Underline.Value)
+	setActive("toolbar-strikethrough", f.Strikethrough.OK && f.Strikethrough.Value)
+	setActive("toolbar-superscript", f.Superscript.OK && f.Superscript.Value)
+	setActive("toolbar-link", f.StyleName.OK && f.StyleName.Value == "Link")
+
+	sizeSelect := ed.document.GetElementByID("toolbar-fontsize")
+	if f.FontSize.OK {
+		sizeSelect.SetValue(itoa(int(f.FontSize.Value)))
+	} else {
+		sizeSelect.SetValue("")
+	}
+
+	fontBtn := ed.document.GetElementByID("toolbar-fontfamily-btn")
+	if f.FontFamily.OK && f.FontFamily.Value != "" {
+		fontBtn.SetTextContent(f.FontFamily.Value)
+	} else {
+		fontBtn.SetTextContent("Font")
+	}
+
+	if f.Color.OK && f.Color.Value != "" {
+		ed.document.GetElementByID("toolbar-color").SetValue(f.Color.Value)
+	}
+	if f.Highlight.OK && f.Highlight.Value != "" {
+		ed.document.GetElementByID("toolbar-highlight").SetValue(f.Highlight.Value)
+	}
+
+	bf := ed.doc.currentBlockFormat()
+	styleSelect := ed.document.GetElementByID("toolbar-style")
+	if bf.StyleName.OK {
+		styleSelect.SetValue(bf.StyleName.Value)
+	} else {
+		styleSelect.SetValue("")
+	}
+	lineHeightSelect := ed.document.GetElementByID("toolbar-lineheight")
+	if bf.LineHeightMultiplier.OK {
+		lineHeightSelect.SetValue(formatNumber(bf.LineHeightMultiplier.Value))
+	} else {
+		lineHeightSelect.SetValue("")
+	}
 }
 
 // wrapModeName names a WrapContour flag the way #doc-state (and the

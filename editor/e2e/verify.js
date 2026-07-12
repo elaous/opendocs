@@ -1042,6 +1042,116 @@ async function resetScroll(page, canvas) {
   assert(field(state, 'pageless') === 'false', 'toolbar Pageless button toggled back to paged view, got pageless=' + field(state, 'pageless'));
   assert(field(state, 'pages') === '2', 'the paged view paginates the same content onto two pages again, got pages=' + field(state, 'pages'));
 
+  // --- Toolbar reflects live selection/cursor formatting state
+  // (Google Docs' own "mixed selection = blank control" convention):
+  // a toggle button shows pressed only when uniformly on, a picker
+  // shows the uniform value or blanks when the selection/span differs.
+  // Selections are built with Home/Shift+ArrowRight rather than
+  // hand-computed canvas coordinates, so these don't join the
+  // toolbar-growth-shrinks-canvas-height fragility class every other
+  // hand-clicked test here has to account for.
+  const isActive = async id => await page.locator(id).evaluate(el => el.classList.contains('active'));
+  // Toolbar clicks/selects steal focus from the hidden input that
+  // keyboard.press targets; refocusing it (without touching the
+  // canvas, which would move the cursor) lets the next keyboard step
+  // act on the same selection rather than a fresh click position.
+  const refocus = async () => await page.focus('#editor-hidden-input');
+
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('hello world');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight'); // selects "hello"
+
+  assert(!(await isActive('#toolbar-bold')), 'Bold starts unpressed on a plain selection');
+  await page.click('#toolbar-bold');
+  await refocus();
+  assert(await isActive('#toolbar-bold'), 'Bold shows pressed once the whole selection is bold');
+  assert(!(await isActive('#toolbar-italic')), 'Italic stays unpressed -- only Bold was toggled');
+
+  // Extending the selection to include "world" (never bolded) makes
+  // Bold's own state mixed -- blanked, not an arbitrary pick.
+  await page.keyboard.press('Shift+End');
+  assert(!(await isActive('#toolbar-bold')), 'Bold un-presses over a mixed (partially bold) selection');
+
+  // No selection: the toolbar reflects the character immediately to
+  // the cursor's left (the same "typing here" format insert() itself
+  // uses) -- collapse just after "hello" (bold) vs. after "world" (not).
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+  assert(await isActive('#toolbar-bold'), 'no-selection cursor right after bold text shows Bold pressed');
+  await page.keyboard.press('End');
+  assert(!(await isActive('#toolbar-bold')), 'no-selection cursor after non-bold "world" shows Bold unpressed');
+
+  // Link is a character-scoped Style (not a bool field) but uses the
+  // same active-class mechanism.
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.click('#toolbar-link');
+  await refocus();
+  assert(await isActive('#toolbar-link'), 'Link shows pressed once applied to the whole selection');
+  await page.keyboard.press('Shift+End');
+  assert(!(await isActive('#toolbar-link')), 'Link un-presses over a mixed selection');
+
+  // Font size picker: uniform shows the value; extending over a
+  // differently-sized run blanks it (selectedIndex -1 reads value "").
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('big small');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight'); // "big"
+  await page.selectOption('#toolbar-fontsize', '24');
+  await refocus();
+  assert(await page.locator('#toolbar-fontsize').inputValue() === '24', 'Size picker reflects the just-applied uniform size');
+  await page.keyboard.press('Shift+End'); // extend across "big small" -- mixed size
+  assert(await page.locator('#toolbar-fontsize').inputValue() === '', 'Size picker blanks over a selection spanning two different sizes');
+
+  // Paragraph Style picker, block-scoped: mixed across two
+  // differently-styled blocks blanks the same way.
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('first');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('second');
+  await page.keyboard.press('Home'); // start of "second" (still on that block)
+  await page.selectOption('#toolbar-style', 'Heading 1');
+  await refocus();
+  assert(await page.locator('#toolbar-style').inputValue() === 'Heading 1', 'Style picker reflects the just-applied style on the cursor\'s own block');
+  await page.keyboard.press('Control+a');
+  assert(await page.locator('#toolbar-style').inputValue() === '', 'Style picker blanks when the selection spans blocks with different resolved styles (Heading 1 vs Normal)');
+
+  // Line spacing picker, same block-span mixed rule, plus a plain
+  // single-block uniform reflect.
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('para one');
+  await page.keyboard.press('Home');
+  await page.selectOption('#toolbar-lineheight', '2');
+  await refocus();
+  assert(await page.locator('#toolbar-lineheight').inputValue() === '2', 'Line spacing picker reflects the just-applied uniform value');
+
+  // Font family button: a plain text label (not a <select>), so
+  // "blank" is its own default "Font" text rather than an empty value.
+  // Uses "Lora" (one of the four always-available builtins -- see
+  // fontpicker.go's builtinFonts) rather than a fontserver-only family
+  // like a real Google/system font, since this harness runs with no
+  // ?fonts= server configured.
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('lora mono');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight'); // "lora"
+  await pickFont(page, 'Lora');
+  await refocus();
+  assert(await page.locator('#toolbar-fontfamily-btn').textContent() === 'Lora', 'Font button label reflects the just-applied uniform family');
+  await page.keyboard.press('Shift+End'); // extend across "lora mono" -- only "lora" is Lora
+  assert(await page.locator('#toolbar-fontfamily-btn').textContent() === 'Font', 'Font button label resets to the default "Font" over a mixed-family selection');
+
   // Resource-load failures (a 404'd favicon, the Google Fonts link
   // unreachable in a sandboxed test environment) are not application
   // errors -- the app is built to degrade to fallback fonts. Real app

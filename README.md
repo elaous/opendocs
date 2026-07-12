@@ -57,7 +57,19 @@ external consumers.
   hand: a manual stroke under (Underline) or through (Strikethrough)
   each run in the run's own resolved text color, and a filled rect
   painted before the glyph (Highlight), sized to that row's own height
-  the same way the selection-highlight pass already is. `caseKind`
+  the same way the selection-highlight pass already is. `uniform[T
+  comparable]` (`Value`/`OK`) plus `selectionUniform` report whether a
+  given `charFormat` field is the same across every character in a
+  range, or "mixed" (`OK=false`, the zero value) if it differs
+  anywhere -- Google Docs' own convention for a toolbar control that
+  spans more than one value. `document.currentFormat` builds one
+  `formatState` (Bold/Italic/Underline/Strikethrough/Superscript/
+  StyleName/FontSize/FontFamily/Color/Highlight, each a `uniform[T]`)
+  for the primary cursor's own selection, or -- with none -- for the
+  single character immediately to its left, the same "typing here
+  inherits from the left" rule `insert` itself applies at `pos-1`, so
+  an empty cursor position still reports the format that would apply
+  if you started typing. `caseKind`
   generalizes upper/lowercase into four transforms
   (`transformCaseRange`): `caseUpper`/`caseLower` (flat per-character),
   `caseTitle` (capitalize each word), `caseSentence` (capitalize after
@@ -368,6 +380,18 @@ external consumers.
   a selection get its own line spacing/indent directly, without a named
   `Style` at all -- the Style Editor's own matching fields remain a
   different, reusable target, not a replacement for this.
+  `spannedBlocks` collapses extra cursors first (a paragraph-format
+  command is inherently primary-cursor-only), which makes it unsafe to
+  call from a read-only query that runs on every redraw; `currentBlockFormat`
+  (the toolbar's paragraph-side reflection, alongside `model.go`'s
+  `currentFormat`) instead calls `spannedBlockRange`, `spannedBlocks`
+  minus that mutation, and `blockUniform` (the block-level counterpart
+  to `selectionUniform`) to report a `blockFormatState` -- the spanned
+  blocks' *resolved* `StyleName` (`defaultStyleNameForKind`'s fallback
+  already applied, since that's the concrete option the Style picker
+  itself offers) and `styleForBlock`'s own resolved
+  `LineHeightMultiplier`/`IndentExtra`, each "mixed" if it differs
+  across the span.
   `toggleCharacterStyle(AllCursors)`
   (the toolbar Link button's effect) mirrors `toggleSelectionFormat`'s
   own first-character-decides toggle rule, just writing a `Style` name
@@ -523,6 +547,46 @@ external consumers.
   screen pixels but `scrollY` is document units — without it, the same
   physical wheel motion would scroll a zoomed-in page faster than its
   content visually moves.
+
+  **The toolbar reflects live selection/cursor state**, the same way
+  Google Docs' own does: `updateToolbarState`, called every redraw
+  right alongside `updateDebugState`, reads `document.currentFormat`/
+  `currentBlockFormat` (`model.go`/`blocks.go`) and applies them to the
+  controls. A toggle button (Bold/Italic/Underline/Strikethrough/
+  Superscript/Link) gets an `active` CSS class (`#toolbar button.active`
+  in `index.html`, the same look `style-editor-item.active` already
+  used) only when its property is uniformly on across the current
+  selection (or the character to the cursor's left, with none); it's
+  removed the instant the selection spans both on and off. A `<select>`
+  picker (Style/Size/Line spacing) is set to the uniform value via
+  `SetValue`, or to `""` when mixed — which a native `<select>` with no
+  matching `<option>` renders as no option highlighted (`selectedIndex
+  -1`), so "blank" needs no placeholder option of its own beyond the
+  ones the Size/Line-spacing pickers already had for "clear the
+  override". The Font button (not a `<select>`, since its panel is a
+  searchable list) shows the family name as its own text label when
+  uniform, or resets to the default "Font" label when mixed or unset.
+  Color/Highlight are the one deliberate exception: a native `<input
+  type="color">` always has *some* swatch value and can't represent
+  "mixed" or "no override" the way a `<select>` can, so
+  `updateToolbarState` only ever writes a new swatch value when the
+  property *is* uniform and non-empty, leaving it showing whatever it
+  last did otherwise — a documented, practical compromise rather than
+  an attempt to fake a blank color. Indent has no "current value"
+  widget (Increase/Decrease are relative-step buttons, not a picker), so
+  it's the one paragraph property this deliberately doesn't reflect.
+  `document.currentFormat` and `blocks.go`'s `currentBlockFormat` are
+  built on a small shared primitive, `uniform[T comparable]`
+  (`Value`/`OK`) plus `selectionUniform`/`blockUniform`: scan a range
+  (characters or blocks) through a `get` closure, return the shared
+  value if every element agrees, or the zero value with `OK=false`
+  ("mixed") the moment one differs — the exact "if more than one
+  formatting option or style is present, show empty" rule stated
+  outright. `currentBlockFormat` calls `spannedBlockRange`, not
+  `spannedBlocks`, specifically because the latter's
+  `collapseCursors()` call would silently discard multi-cursor state on
+  every single redraw if a read-only query used it.
+
   `drawBlockDecorations` paints each line's gutter (a bullet/number, a
   quote bar) or background (a code block's tint) before its text, using
   that *specific line's* own effective column count

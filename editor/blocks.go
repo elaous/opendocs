@@ -452,9 +452,19 @@ func (d *document) SetBlockStyle(name string) {
 // Increase/DecreaseBlockIndent below all need it identically.
 // Collapses any active multi-cursor state first, same reasoning as
 // SetBlockStyle: which blocks a selection spans is a single,
-// primary-cursor-specific notion.
+// primary-cursor-specific notion. currentBlockFormat needs the same
+// span but must not mutate state on every redraw, so it calls
+// spannedBlockRange directly instead.
 func (d *document) spannedBlocks() (first, last int) {
 	d.collapseCursors()
+	return d.spannedBlockRange()
+}
+
+// spannedBlockRange is spannedBlocks without the collapseCursors call
+// -- safe to call from a read-only query (currentBlockFormat) that
+// runs on every redraw and must not discard extra cursors as a side
+// effect.
+func (d *document) spannedBlockRange() (first, last int) {
 	lines := d.logicalLines()
 	lo, hi := d.selection()
 	first = lineContaining(lines, lo)
@@ -508,6 +518,61 @@ func (d *document) DecreaseBlockIndent() {
 			v = 0
 		}
 		d.Blocks[li].IndentExtra = v
+	}
+}
+
+// blockUniform reports whether get returns the same value for every
+// block in [first, last], returning that shared value (OK=true), or a
+// "mixed" result (OK=false) if it differs anywhere in the span or the
+// span is out of range -- spannedBlockRange/blockUniform's block-level
+// counterpart to model.go's selectionUniform.
+func blockUniform[T comparable](d *document, first, last int, get func(li int) T) uniform[T] {
+	if first < 0 || last >= len(d.Blocks) || first > last {
+		return uniform[T]{}
+	}
+	firstVal := get(first)
+	for li := first + 1; li <= last; li++ {
+		if get(li) != firstVal {
+			return uniform[T]{}
+		}
+	}
+	return uniform[T]{Value: firstVal, OK: true}
+}
+
+// blockFormatState summarizes the paragraph formatting the toolbar
+// should reflect across the blocks the primary cursor's selection
+// spans (or just its own block, with none) -- StyleName is the
+// *resolved* name (defaultStyleNameForKind's fallback applied), since
+// that's the concrete option the Style picker itself offers, and
+// LineHeightMultiplier/IndentExtra are styleForBlock's own resolved
+// values (override-or-style), matching updateDebugState's existing
+// "resolved, not raw" convention for these two fields.
+type blockFormatState struct {
+	StyleName            uniform[string]
+	LineHeightMultiplier uniform[float64]
+	IndentExtra          uniform[float64]
+}
+
+// currentBlockFormat computes blockFormatState for d's primary
+// cursor. Uses spannedBlockRange, not spannedBlocks, since this runs
+// on every redraw and must not collapse extra cursors as a side
+// effect of merely querying state.
+func (d *document) currentBlockFormat() blockFormatState {
+	first, last := d.spannedBlockRange()
+	return blockFormatState{
+		StyleName: blockUniform(d, first, last, func(li int) string {
+			name := d.Blocks[li].StyleName
+			if name == "" {
+				name = defaultStyleNameForKind(d.Blocks[li].Kind)
+			}
+			return name
+		}),
+		LineHeightMultiplier: blockUniform(d, first, last, func(li int) float64 {
+			return d.styleForBlock(li).LineHeightMultiplier
+		}),
+		IndentExtra: blockUniform(d, first, last, func(li int) float64 {
+			return d.styleForBlock(li).IndentExtra
+		}),
 	}
 }
 
