@@ -333,6 +333,43 @@ async function resetScroll(page, canvas) {
   state = await docState(page);
   assert(field(state, 'blockStyleName') === 'Normal', 'style picker switched the block back to Normal, got blockStyleName=' + field(state, 'blockStyleName'));
 
+  // --- Style editor: create a new named style (font chosen through the
+  // shared font picker, not a duplicate implementation), save it, apply
+  // it via the toolbar's own style picker (populated dynamically off
+  // document.AllStyleNames(), not the static HTML options), then
+  // delete it and confirm it's gone from that same picker. ---
+  await page.click('#toolbar-styleeditor');
+  page.once('dialog', async d => { await d.accept('My Custom Style'); });
+  await page.click('#style-editor-new');
+  let styleEditorName = await page.locator('#style-editor-name').textContent();
+  assert(styleEditorName === 'My Custom Style', 'New Style prompt created and loaded a style named "My Custom Style", got: ' + styleEditorName);
+
+  await page.check('#style-editor-bold');
+  await page.fill('#style-editor-sizemult', '2');
+  await page.click('#style-editor-font-btn');
+  await page.fill('#font-picker-search', 'monospace');
+  await page.click('#font-picker-list .font-picker-item:text-is("monospace")');
+  const fontBtnLabel = await page.locator('#style-editor-font-btn').textContent();
+  assert(fontBtnLabel === 'monospace', 'choosing a font through the style editor\'s own field (the shared font picker) updated its label, got: ' + fontBtnLabel);
+  await page.click('#style-editor-save');
+  await page.click('#style-editor-close');
+
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('styled paragraph');
+  await page.selectOption('#toolbar-style', 'My Custom Style');
+  state = await docState(page);
+  assert(field(state, 'blockStyleName') === 'My Custom Style', 'the newly created custom style is choosable from the toolbar style picker, got blockStyleName=' + field(state, 'blockStyleName'));
+  assert(field(state, 'styleFontFamily') === 'monospace', "the style's own font (set via the style editor's font picker) reached layout, got styleFontFamily=" + field(state, 'styleFontFamily'));
+
+  await page.selectOption('#toolbar-style', 'Normal');
+  await page.click('#toolbar-styleeditor');
+  await page.click('#style-editor-list .style-editor-item:text-is("My Custom Style")');
+  await page.click('#style-editor-delete');
+  const remainingOptions = await page.locator('#toolbar-style option').allTextContents();
+  assert(!remainingOptions.includes('My Custom Style'), 'deleting the custom style removed it from the toolbar style picker, got options: ' + JSON.stringify(remainingOptions));
+  await page.click('#style-editor-close');
+
   await page.mouse.click(box.x + 10, box.y + 10);
   await clearDoc(page, box);
   await page.keyboard.type('hello world');

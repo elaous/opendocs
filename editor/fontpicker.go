@@ -172,18 +172,38 @@ func (ed *editor) wireFontPicker() {
 	})
 }
 
+// applyFontToSelection is the font picker's default destination (set
+// by wire) -- pick a font with no style editor involved, and it goes
+// straight to the current selection's charFormat.FontFamily override.
+func (ed *editor) applyFontToSelection(family string) {
+	ed.doc.setSelectionFontFamilyAllCursors(family)
+	ed.redraw()
+	ed.save()
+}
+
 func (ed *editor) toggleFontPicker() {
 	panel := ed.document.GetElementByID("font-picker")
 	if panel.ClassListContains("hidden") {
-		panel.ClassListRemove("hidden")
-		search := ed.document.GetElementByID("font-picker-search")
-		search.SetValue("")
-		ed.fontPickerQuery = ""
-		ed.renderFontPickerList("")
-		search.Focus()
+		ed.openFontPicker()
 	} else {
 		ed.closeFontPicker()
 	}
+}
+
+// openFontPicker shows the panel and resets it to an unfiltered,
+// focused search box -- shared by the toolbar's own Font button
+// (wireFontPicker) and the style editor's font field (styleeditor.go),
+// so opening it always starts from the same clean state regardless of
+// which caller's onFontPicked destination is about to receive the
+// pick.
+func (ed *editor) openFontPicker() {
+	panel := ed.document.GetElementByID("font-picker")
+	panel.ClassListRemove("hidden")
+	search := ed.document.GetElementByID("font-picker-search")
+	search.SetValue("")
+	ed.fontPickerQuery = ""
+	ed.renderFontPickerList("")
+	search.Focus()
 }
 
 func (ed *editor) closeFontPicker() {

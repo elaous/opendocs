@@ -297,7 +297,12 @@ external consumers.
   the last two not yet consumed by `layoutDocument`, still just data)
   and character-level ones (`Bold`/`Italic`/`Underline`,
   `CharacterStyle: true` for a style like Link that applies to a run
-  of characters rather than a whole block). `builtinStyles` ships
+  of characters rather than a whole block, and `FontFamily`, a
+  style-level font override `fontFor` falls back to after the block
+  `Kind`'s own intrinsic default but before a character's own explicit
+  `charFormat.FontFamily`, which still wins outright as the cascade's
+  most specific layer -- set through the Style Editor's own font field,
+  see `styleeditor.go` below). `builtinStyles` ships
   Normal/Title/Subtitle/Heading 1-6/Link out of the box — Heading 1-3's
   multipliers deliberately match this system's pre-migration hardcoded
   values exactly, so a document that's never touched styles renders
@@ -333,7 +338,64 @@ external consumers.
   property, not a page-wide mode. `toggleCharacterStyle(AllCursors)`
   (the toolbar Link button's effect) mirrors `toggleSelectionFormat`'s
   own first-character-decides toggle rule, just writing a `Style` name
-  instead of flipping one bool field.
+  instead of flipping one bool field. `SetStyle`/`DeleteStyle` are the
+  write paths `styleeditor.go`'s own Save/New/Delete actions go
+  through -- the only ones that ever populate/mutate `document.Styles`
+  beyond loading an already-saved document, since nothing before this
+  existed to create or edit a style at all, only apply an existing
+  one. `AllStyleNames` returns every name `resolveStyle` can resolve
+  (`styleOrder`'s fixed built-in order, then custom names
+  alphabetical), the list both the toolbar's style `<select>`
+  (`refreshStyleOptions`) and the Style Editor's own picker render
+  from, so a style created in one place is immediately choosable in
+  the other. `isBuiltinStyleName` is just `styleOrder` membership,
+  letting the Style Editor's Delete button say "Reset to Default" for
+  a built-in versus "Delete Style" for a wholly custom name, even
+  though `DeleteStyle` itself does the identical `delete(d.Styles,
+  name)` either way.
+- **`fontpicker.go`** (wasm-only) — a searchable panel (`#font-picker`
+  in `index.html`, opened from the toolbar's Font button) that renders
+  each candidate family in its own face, live-preview style: the four
+  always-available builtins (Default/serif/monospace/Lora) plus,
+  opt-in via a `?fonts=<url>` page-URL param (the same convention
+  `?sync=` already uses for `gojiberry/syncserver`), whatever a
+  [`gojiberry/fontserver`](https://github.com/elaous/gojiberry)
+  instance at that URL reports for its local font directory and the
+  Google Fonts catalog (`loadFonts`, fetched in a goroutine since
+  `browser.Fetch` blocks on `domrt.Await`). `renderFontPickerList`
+  search-filters and caps what's actually rendered
+  (`fontPickerPreviewCap = 50`) so a large Google catalog doesn't try
+  to load hundreds of font files just because the panel opened --
+  narrowing the search reaches anything past the cap.
+  `ensureFontFaceLoaded` lazily injects, once per family: one
+  `@font-face` rule per local variant for a local-repo font (so the
+  browser picks the matching weight/style face the same way it would
+  for any ordinarily-declared font, preserving Bold/Italic fidelity),
+  or a Google `css2` `<link>` (the same convention `index.html`'s own
+  Lora `<link>` already uses, no API key needed) for a Google font.
+  `onFontPicked` decouples "a font was picked" from "where it goes" --
+  `wire` points it at `applyFontToSelection` by default;
+  `styleeditor.go`'s own font field retargets it for the duration of
+  one pick instead of needing a second picker implementation.
+- **`styleeditor.go`** (wasm-only) — a modal panel (`#style-editor`)
+  listing every name `document.AllStyleNames()` returns; clicking one
+  loads its current properties (`loadStyleIntoEditor`) into a form the
+  user can edit and `saveStyleEditorStyle` writes back via
+  `document.SetStyle`, redrawing immediately since every block/
+  character referencing that style needs to reflect the edit right
+  away. `newStyleEditorStyle` prompts for a name (the same
+  prompt-then-parse shape the Explode tool's own dialog and the custom
+  page-size dialog already use) and seeds Normal-like defaults; it
+  does not apply itself to the current selection, the same way
+  creating a paragraph style in a real word processor doesn't
+  retroactively reformat whatever you were typing. The form's own Font
+  field opens the shared font picker with `onFontPicked` repointed at
+  `pickFontForStyleEditor`, which writes into the in-progress edit
+  instead of the selection and restores the default destination
+  immediately after. The font picker's own CSS `z-index` sits above
+  the style editor's full-viewport modal backdrop specifically so this
+  works -- opened from inside the modal, it would otherwise render
+  underneath it.
 - **`main.gox`** — wires it all to a real canvas, a hidden `<input>`
   for real keyboard/IME/paste capture, mouse for click/drag-select
   (Alt+Click adds another simultaneous cursor; Escape collapses back to
@@ -348,13 +410,17 @@ external consumers.
   this plus direct Bullet/Numbered List toggle buttons
   (`toggleListKind`), Columns:1-4 buttons (`SetColumnCount`), a
   paragraph-style picker (`<select id="toolbar-style">`, `document.
-  SetBlockStyle`) offering Normal/Title/Subtitle/Heading 1-6, a
-  Link button (`document.toggleCharacterStyleAllCursors`) applying that
-  one built-in character-scoped style to the selection, Size/Font
-  pickers (`setSelectionFontSize/FontFamilyAllCursors`, with a
-  Default entry on each that clears the override back to inherit —
-  the family list includes Lora, a real Google Font the page loads via
-  `<link>` + a hidden preloader span), a Pageless
+  SetBlockStyle`) whose options are rebuilt from `document.
+  AllStyleNames()` (`refreshStyleOptions`, `styleeditor.go`) rather than
+  the fixed Normal/Title/Subtitle/Heading 1-6 list this used to be a
+  static HTML `<option>` set for -- a custom style created through the
+  Style Editor (below) becomes choosable here immediately, a deleted
+  one stops being. A Link button (`document.toggleCharacterStyleAllCursors`)
+  applies that one built-in character-scoped style to the selection. A
+  Size picker (`setSelectionFontSizeAllCursors`, a Default entry
+  clearing the override back to inherit) sits next to the Font button,
+  which opens the font picker (below) targeting the selection.
+  A Pageless
   toggle (`document.Pageless` — see the paged-vs-pageless discussion in
   the layout section above), and a Page Size picker (Letter/A4/Custom
   — Custom prompting for width/height in inches, the same

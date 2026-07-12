@@ -189,11 +189,13 @@ func (d *document) pagesSpanning(scrollY, viewportH float64) (first, last int) {
 // itself uses). f's own FontSize/FontFamily are the cascade's most
 // specific layer: an explicit per-character size replaces the
 // style-derived one outright (24px means 24px whatever the paragraph
-// style says), and an explicit family wins over both the sans-serif
-// default and BlockCode's monospace. k contributes only the quirks
-// intrinsic to the block's structural Kind rather than part of the
-// style/format cascade: BlockCode's monospace family (when no explicit
-// family overrides it) and BlockQuote's always-italic text.
+// style says), and an explicit family wins over the style's own
+// FontFamily, which in turn wins over the sans-serif default and
+// BlockCode's monospace. k contributes only the quirks intrinsic to
+// the block's structural Kind rather than part of the style/format
+// cascade: BlockCode's monospace family (when neither the style nor
+// an explicit character format overrides it) and BlockQuote's
+// always-italic text.
 func fontFor(k BlockKind, style Style, f charFormat) string {
 	weight := ""
 	if f.Bold || style.Bold {
@@ -210,6 +212,9 @@ func fontFor(k BlockKind, style Style, f charFormat) string {
 	family := "sans-serif"
 	if k == BlockCode {
 		family = "monospace"
+	}
+	if style.FontFamily != "" {
+		family = cssFontFamily(style.FontFamily)
 	}
 	if f.FontFamily != "" {
 		family = cssFontFamily(f.FontFamily)
