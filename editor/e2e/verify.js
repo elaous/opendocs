@@ -1297,6 +1297,68 @@ async function resetScroll(page, canvas) {
   const ySpaceAfterApplied = parseInt(field(state, 'cursorY'), 10);
   assert(ySpaceAfterApplied - ySpaceAfterBaseline === 20, '"second" moved down by exactly "first"\'s new SpaceAfter (a Style field, not a BlockMeta override), got delta=' + (ySpaceAfterApplied - ySpaceAfterBaseline));
 
+  // --- Settings panel: theme, autosave interval, default page size
+  // (config.go) -- persisted separately from the document itself. ---
+  const isDarkThemeActive = async () => await page.evaluate(() => document.body.classList.contains('dark'));
+  assert(!(await isDarkThemeActive()), 'the app starts in the light theme, got dark=' + (await isDarkThemeActive()));
+
+  await page.click('#toolbar-settings');
+  assert(await page.locator('#settings-theme-dark').isChecked() === false, 'the Dark theme checkbox starts unchecked, matching the light-theme default');
+  assert(await page.locator('#settings-autosave-seconds').inputValue() === '1.5', 'the autosave-interval field reflects the 1.5s default, got ' + await page.locator('#settings-autosave-seconds').inputValue());
+  assert(await page.locator('#settings-default-pagesize').inputValue() === 'letter', 'the default-page-size field reflects the Letter default');
+
+  await page.check('#settings-theme-dark');
+  await page.fill('#settings-autosave-seconds', '0.5');
+  await page.selectOption('#settings-default-pagesize', 'a4');
+  await page.click('#settings-save');
+  assert(await isDarkThemeActive(), 'Save applied the dark theme immediately, got dark=' + (await isDarkThemeActive()));
+
+  // The new (shorter) autosave interval takes effect immediately, no
+  // reload required: typing now settles back to "Saved" well under the
+  // old 1.5s default, comfortably above the new 0.5s one.
+  await refocus();
+  await page.keyboard.type('x');
+  await page.waitForTimeout(900);
+  assert(await page.locator('#save-status').textContent() === 'Saved', 'the new 0.5s autosave interval already settled well under the old 1.5s default, got ' + await page.locator('#save-status').textContent());
+
+  // Reopening still shows the just-saved values, not the panel's own
+  // stale prior state or the defaults.
+  await page.click('#toolbar-settings');
+  assert(await page.locator('#settings-theme-dark').isChecked() === true, 'reopening Settings shows the just-saved Dark theme checked');
+  assert(await page.locator('#settings-autosave-seconds').inputValue() === '0.5', 'reopening Settings shows the just-saved 0.5s autosave interval');
+  assert(await page.locator('#settings-default-pagesize').inputValue() === 'a4', 'reopening Settings shows the just-saved A4 default page size');
+  await page.click('#settings-close');
+  assert(await page.locator('#settings-panel').isHidden(), 'Close hid the settings panel');
+
+  // Default page size only ever applies to a genuinely *new* document
+  // (loadDocument's own doc comment) -- proven here by clearing the
+  // document's own LocalStorage key (simulating a first-ever visit,
+  // distinct from the settings config key) and reloading. Cleared via
+  // an init script, not a plain page.evaluate before reload: reloading
+  // fires the app's own beforeunload handler first (task 68's autosave
+  // safety net), which unconditionally re-flushes the *current*
+  // document right back into that same key -- a plain evaluate()
+  // immediately before reload() would just get overwritten by that
+  // flush moments later. An init script instead runs on the *new*
+  // page, after the old page's beforeunload has already landed but
+  // before the new page's own loadDocument reads the key.
+  await page.addInitScript(() => localStorage.removeItem('ondesign-editor-doc'));
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(800);
+  state = await docState(page);
+  assert(field(state, 'pageSize') === 'a4', 'a brand new document (no saved content) picked up the configured A4 default, got pageSize=' + field(state, 'pageSize'));
+  assert(await isDarkThemeActive(), 'the dark theme setting also survived the reload, got dark=' + (await isDarkThemeActive()));
+
+  // Reset back to defaults so a human re-running this file by hand
+  // (or a future section appended after this one) starts from the
+  // same light/letter/1.5s baseline every other section assumes.
+  await page.click('#toolbar-settings');
+  await page.uncheck('#settings-theme-dark');
+  await page.fill('#settings-autosave-seconds', '1.5');
+  await page.selectOption('#settings-default-pagesize', 'letter');
+  await page.click('#settings-save');
+  assert(!(await isDarkThemeActive()), 'settings reset back to the light theme for cleanliness');
+
   // Resource-load failures (a 404'd favicon, the Google Fonts link
   // unreachable in a sandboxed test environment) are not application
   // errors -- the app is built to degrade to fallback fonts. Real app

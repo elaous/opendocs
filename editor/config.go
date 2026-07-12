@@ -1,0 +1,101 @@
+//go:build js && wasm
+
+// config.go is the browser-side settings panel: theme (light/dark),
+// the autosave debounce interval (main.gox's save()), and the default
+// page size a brand new document starts with (main.gox's
+// loadDocument). Persisted separately from the document itself
+// (configStorageKey, not storageKey) since these are user/browser
+// preferences that outlive any one document, the same reasoning
+// draws the line between document.Styles and a document's own text.
+// appConfig/defaultConfig/parseConfig themselves live in
+// configmodel.go, pure logic with no js/wasm dependency of its own.
+package main
+
+import (
+	"encoding/json"
+	"strconv"
+
+	"github.com/elaous/gojiberry/domrt/browser"
+)
+
+const configStorageKey = "ondesign-editor-config"
+
+// loadConfig restores settings saved by an earlier session via
+// parseConfig -- see its own doc comment for the missing-field/
+// corrupt-save fallback behavior.
+func loadConfig() appConfig {
+	saved, _ := browser.LocalStorage.Get(configStorageKey)
+	return parseConfig(saved)
+}
+
+// saveConfig persists ed.config's current value -- called once the
+// settings panel's own Save button writes a fresh value into it.
+func (ed *editor) saveConfig() {
+	if data, err := json.Marshal(ed.config); err == nil {
+		browser.LocalStorage.Set(configStorageKey, string(data))
+	}
+}
+
+// applyConfig pushes ed.config's current values onto the running
+// editor: the autosave debounce delay, and the <body> theme class the
+// index.html stylesheet's dark-mode rules key off of. DefaultPageSize
+// isn't applied here -- it only ever matters at document creation
+// (loadDocument, called once from newEditor), the same way creating a
+// new named Style doesn't retroactively reformat text already on the
+// page (see styleeditor.go's newStyleEditorStyle doc comment); there's
+// no "resize the document I already have open" concept tied to this
+// setting.
+func (ed *editor) applyConfig() {
+	ed.autosaveDelayMs = ed.config.AutosaveDelayMs
+	if ed.config.Theme == "dark" {
+		ed.document.Body().ClassListAdd("dark")
+	} else {
+		ed.document.Body().ClassListRemove("dark")
+	}
+}
+
+// wireConfig hooks up the toolbar's Settings button and the panel's
+// own Save/Close buttons.
+func (ed *editor) wireConfig() {
+	ed.document.GetElementByID("toolbar-settings").AddEventListener("click", jsFuncOf(func() {
+		ed.openSettingsPanel()
+	}))
+	ed.document.GetElementByID("settings-close").AddEventListener("click", jsFuncOf(func() {
+		ed.document.GetElementByID("settings-panel").ClassListAdd("hidden")
+	}))
+	ed.document.GetElementByID("settings-save").AddEventListener("click", jsFuncOf(func() {
+		ed.saveSettingsPanel()
+	}))
+}
+
+// openSettingsPanel loads the panel's fields fresh from ed.config
+// every time it opens (rather than trusting whatever the form still
+// holds from a previous open) so it can never show a stale value.
+func (ed *editor) openSettingsPanel() {
+	ed.document.GetElementByID("settings-theme-dark").AsInput().SetChecked(ed.config.Theme == "dark")
+	ed.document.GetElementByID("settings-autosave-seconds").SetValue(formatNumber(float64(ed.config.AutosaveDelayMs) / 1000))
+	ed.document.GetElementByID("settings-default-pagesize").SetValue(ed.config.DefaultPageSize)
+	ed.document.GetElementByID("settings-panel").ClassListRemove("hidden")
+}
+
+// saveSettingsPanel reads the form back into ed.config, persists it,
+// and applies the parts that take effect immediately. The autosave
+// field keeps its prior value on an unparseable or non-positive entry
+// (blank, "0", "-5") rather than silently zeroing the debounce out --
+// the same "a bad number field doesn't clobber a good value" rule
+// styleeditor.go's own readStyleEditorForm follows.
+func (ed *editor) saveSettingsPanel() {
+	ed.config.Theme = "light"
+	if ed.document.GetElementByID("settings-theme-dark").AsInput().Checked() {
+		ed.config.Theme = "dark"
+	}
+	secsStr := ed.document.GetElementByID("settings-autosave-seconds").GetValue()
+	if secs, err := strconv.ParseFloat(secsStr, 64); err == nil && secs > 0 {
+		ed.config.AutosaveDelayMs = int(secs * 1000)
+	}
+	ed.config.DefaultPageSize = ed.document.GetElementByID("settings-default-pagesize").GetValue()
+
+	ed.saveConfig()
+	ed.applyConfig()
+	ed.document.GetElementByID("settings-panel").ClassListAdd("hidden")
+}

@@ -13,7 +13,38 @@
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
   <script src="wasm_exec.js"></script>
   <style>
-    body { font-family: sans-serif; margin: 1em; }
+    /* Theme variables (config.go's settings panel, the Dark theme
+       checkbox): only the app's own *chrome* (toolbar, panels,
+       backdrop, debug text) is themed -- the canvas/page itself always
+       stays white paper, the way Google Docs/Word's own dark modes
+       leave the document itself alone, matching what printing/export
+       will eventually produce regardless of which theme you were
+       looking at it in. body.dark (toggled by applyConfig) overrides
+       every variable below it; nothing else in this file needs to know
+       which theme is active. */
+    :root {
+      --bg: #fff;
+      --text: #111827;
+      --muted: #6b7280;
+      --canvas-wrap-bg: rgb(229, 231, 235);
+      --panel-bg: #fff;
+      --panel-border: #d1d5db;
+      --panel-divider: #e5e7eb;
+      --hover-bg: #f3f4f6;
+      --active-bg: #e0e7ff;
+    }
+    body.dark {
+      --bg: #1a1d24;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --canvas-wrap-bg: #0f1115;
+      --panel-bg: #262b36;
+      --panel-border: #3f4654;
+      --panel-divider: #3f4654;
+      --hover-bg: #333a48;
+      --active-bg: #3730a3;
+    }
+    body { font-family: sans-serif; margin: 1em; background: var(--bg); color: var(--text); }
     /* flex-wrap so a narrow window stacks the buttons into more rows
        instead of overflowing the page horizontally (which would give
        the page itself a sideways scrollbar). */
@@ -22,8 +53,8 @@
     /* A toggle button (Bold/Italic/.../Link) currently on across the
        whole selection -- same "active" look style-editor-item.active
        already uses for its own currently-loaded-style highlight. */
-    #toolbar button.active { background: #e0e7ff; font-weight: bold; }
-    #save-status { color: #6b7280; font-size: 0.85em; margin-left: 0.3em; }
+    #toolbar button.active { background: var(--active-bg); font-weight: bold; }
+    #save-status { color: var(--muted); font-size: 0.85em; margin-left: 0.3em; }
     /* The canvas's own backing-store width always matches the current
        page width exactly (see resizeCanvas's doc comment) -- centering
        is this one plain CSS rule, not anything the app computes: no
@@ -33,15 +64,17 @@
        background here is only visible above/below a shorter canvas
        (a narrow window); rgb(229,231,235) matches the gray the canvas
        itself paints in the vertical gap between pages, so the two
-       read as one continuous backdrop. */
-    #canvas-wrap { background: rgb(229, 231, 235); padding: 16px 0; }
+       read as one continuous backdrop -- both stay fixed regardless of
+       theme, since the canvas's own drawn colors (main.gox) aren't
+       theme-aware either (see this block's own top-of-file comment). */
+    #canvas-wrap { background: var(--canvas-wrap-bg); padding: 16px 0; }
     #editor-canvas { border: 1px solid #d1d5db; display: block; margin: 0 auto; }
     .hidden-input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
     /* max-height + scroll so a long document's debug dump can't grow
        the page itself unboundedly -- otherwise the browser gains an
        outer scrollbar that fights the canvas's own wheel-scrolling,
        and focusing the hidden input auto-scrolls the whole page. */
-    #doc-state { display: block; margin-top: 0.5em; font-family: monospace; font-size: 0.85em; color: #6b7280; word-break: break-all; max-height: 6em; overflow-y: auto; }
+    #doc-state { display: block; margin-top: 0.5em; font-family: monospace; font-size: 0.85em; color: var(--muted); word-break: break-all; max-height: 6em; overflow-y: auto; }
     /* The picker panel is a child of a position:relative wrapper
        around just the Font button, so top:100%/left:0 anchors it
        directly under that button with no positioning math on the Go
@@ -52,32 +85,38 @@
        from inside the style editor's own font field (styleeditor.go's
        pickFontForStyleEditor), and needs to render above that modal's
        full-viewport backdrop rather than underneath it. */
-    .font-picker { position: absolute; top: 100%; left: 0; z-index: 30; background: #fff; border: 1px solid #d1d5db; border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); width: 260px; padding: 0.5em; }
+    .font-picker { position: absolute; top: 100%; left: 0; z-index: 30; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); width: 260px; padding: 0.5em; }
     .font-picker.hidden { display: none; }
-    #font-picker-search { width: 100%; box-sizing: border-box; padding: 0.35em 0.5em; margin-bottom: 0.4em; border: 1px solid #d1d5db; border-radius: 3px; }
+    #font-picker-search { width: 100%; box-sizing: border-box; padding: 0.35em 0.5em; margin-bottom: 0.4em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); }
     #font-picker-list { max-height: 16em; overflow-y: auto; }
     .font-picker-item { padding: 0.35em 0.5em; cursor: pointer; border-radius: 3px; font-size: 1.05em; }
-    .font-picker-item:hover { background: #f3f4f6; }
-    .font-picker-empty { padding: 0.35em 0.5em; color: #6b7280; font-style: italic; }
+    .font-picker-item:hover { background: var(--hover-bg); }
+    .font-picker-empty { padding: 0.35em 0.5em; color: var(--muted); font-style: italic; }
     /* A centered overlay modal, unlike the font picker's button-anchored
        dropdown -- editing a style's several fields needs real room, and
        isn't naturally "under" any one toolbar control the way a font
        choice is under the Font button. */
     .style-editor { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.35); display: flex; justify-content: center; align-items: flex-start; padding-top: 3em; }
     .style-editor.hidden { display: none; }
-    .style-editor-inner { position: relative; background: #fff; border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); width: 480px; max-width: 90vw; max-height: 80vh; display: flex; overflow: hidden; }
-    .style-editor-closebtn { position: absolute; top: 0.4em; right: 0.5em; border: none; background: none; font-size: 1.3em; line-height: 1; cursor: pointer; color: #6b7280; padding: 0.2em 0.4em; }
-    .style-editor-closebtn:hover { color: #111827; }
-    .style-editor-list-col { width: 160px; border-right: 1px solid #e5e7eb; display: flex; flex-direction: column; padding: 0.5em; }
+    .style-editor-inner { position: relative; background: var(--panel-bg); color: var(--text); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); width: 480px; max-width: 90vw; max-height: 80vh; display: flex; overflow: hidden; }
+    /* Settings is a single-column form (theme/autosave/default page
+       size, no per-item list the way styles have), so it overrides the
+       style editor's own two-column flex layout rather than reusing it
+       as-is. */
+    .settings-inner { display: block; padding: 1em; width: 360px; }
+    .settings-inner label { display: block; margin-bottom: 0.8em; }
+    .style-editor-closebtn { position: absolute; top: 0.4em; right: 0.5em; border: none; background: none; font-size: 1.3em; line-height: 1; cursor: pointer; color: var(--muted); padding: 0.2em 0.4em; }
+    .style-editor-closebtn:hover { color: var(--text); }
+    .style-editor-list-col { width: 160px; border-right: 1px solid var(--panel-divider); display: flex; flex-direction: column; padding: 0.5em; }
     #style-editor-list { flex: 1; overflow-y: auto; }
     .style-editor-item { padding: 0.35em 0.5em; cursor: pointer; border-radius: 3px; font-size: 0.95em; }
-    .style-editor-item:hover { background: #f3f4f6; }
-    .style-editor-item.active { background: #e0e7ff; font-weight: bold; }
+    .style-editor-item:hover { background: var(--hover-bg); }
+    .style-editor-item.active { background: var(--active-bg); font-weight: bold; }
     .style-editor-form-col { flex: 1; padding: 1em; overflow-y: auto; }
     .style-editor-form-col label { display: block; margin-bottom: 0.6em; font-size: 0.9em; }
     .style-editor-form-col input[type=number] { width: 4.5em; }
     #style-editor-form.hidden, #style-editor-empty.hidden { display: none; }
-    #style-editor-empty { color: #6b7280; font-style: italic; }
+    #style-editor-empty { color: var(--muted); font-style: italic; }
     .style-editor-actions { margin-top: 1em; display: flex; gap: 0.5em; }
   </style>
 </head>
@@ -193,7 +232,26 @@
       <option value="contour">Wrap: Contour</option>
     </select>
     <input id="image-file-input" class="hidden-input" type="file" accept="image/*">
+    <button id="toolbar-settings" title="Theme, autosave interval, default page size">Settings</button>
     <span id="save-status" title="Autosaves to this browser's local storage a short pause after your last edit">Saved</span>
+  </div>
+
+  <div id="settings-panel" class="style-editor hidden">
+    <div class="style-editor-inner settings-inner">
+      <button id="settings-close" class="style-editor-closebtn" title="Close">&times;</button>
+      <h3>Settings</h3>
+      <label><input type="checkbox" id="settings-theme-dark"> Dark theme</label>
+      <label>Autosave interval (seconds) <input type="number" id="settings-autosave-seconds" step="0.5" min="0.5"></label>
+      <label>Default page size for new documents
+        <select id="settings-default-pagesize">
+          <option value="letter">Letter</option>
+          <option value="a4">A4</option>
+        </select>
+      </label>
+      <div class="style-editor-actions">
+        <button id="settings-save">Save</button>
+      </div>
+    </div>
   </div>
 
   <div id="style-editor" class="style-editor hidden">

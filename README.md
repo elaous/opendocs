@@ -488,6 +488,33 @@ external consumers.
   the style editor's full-viewport modal backdrop specifically so this
   works -- opened from inside the modal, it would otherwise render
   underneath it.
+- **`configmodel.go`**/**`config.go`** — the settings panel
+  (`#settings-panel`): theme (light/dark), the autosave debounce
+  interval (`main.gox`'s `save()`), and the default page size a brand
+  new document starts with. Split the same way `layout.go`/
+  `layoutmodel.go` are: `configmodel.go` carries `appConfig` itself,
+  `defaultConfig`, and `parseConfig` (JSON decoded on top of
+  `defaultConfig`'s own values, so a saved object missing a field --
+  an older save, from before that field existed -- still gets a sane
+  value for it instead of Go's own zero; empty or corrupt JSON
+  degrades to `defaultConfig` wholesale) with no js/wasm dependency of
+  its own, so it gets a plain native unit test; `config.go`
+  (wasm-only) is the thin `LocalStorage`/DOM layer on top --
+  `loadConfig`/`saveConfig` read/write a *separate* key
+  (`configStorageKey`) from the document's own `storageKey`, since
+  these are browser/user preferences that outlive any one document,
+  not part of a document's own content. `applyConfig` pushes the
+  current config onto the running editor: `ed.autosaveDelayMs` and a
+  `dark` class toggled on `<body>` that `index.html`'s CSS variables
+  key off of -- deliberately only the app's own *chrome* (toolbar,
+  panels, backdrop, debug text), never the canvas/page itself, which
+  stays white paper regardless of theme the same way Google Docs'/
+  Word's own dark modes leave the document alone. `DefaultPageSize`
+  only ever reaches `loadDocument` at the moment a *genuinely new*
+  document is created (nothing saved yet, or collaboration is pulling
+  a shared one) -- opening an already-saved document keeps whatever
+  page size it was saved with, the same way a preference change
+  doesn't retroactively resize a file you already have open.
 - **`main.gox`** — wires it all to a real canvas, a hidden `<input>`
   for real keyboard/IME/paste capture, mouse for click/drag-select
   (Alt+Click adds another simultaneous cursor; Escape collapses back to

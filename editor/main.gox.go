@@ -152,12 +152,17 @@ type editor struct {
 	zoomMode zoomMode
 
 	// autosaveDelayMs/saveTimerID/saveTimerActive back save()'s
-	// debounce -- see save's own doc comment. autosaveDelayMs defaults
-	// to defaultAutosaveDelayMs; the configuration panel's own autosave-
-	// interval control (once it exists) writes directly to this field.
+	// debounce -- see save's own doc comment. Seeded from config's own
+	// AutosaveDelayMs at startup; the settings panel (config.go)
+	// overwrites it directly the moment its own field is saved.
 	autosaveDelayMs int
 	saveTimerID     int
 	saveTimerActive bool
+
+	// config is the settings panel's own persisted state (theme,
+	// autosave interval, default page size for a new document) -- see
+	// config.go's own doc comment.
+	config appConfig
 }
 
 // dragFrameState is one Design-mode drag in progress: which frame
@@ -183,20 +188,22 @@ func newEditor(doc *html.Document) *editor {
 	canvas := doc.GetElementByID("editor-canvas").AsCanvas()
 	replica := newReplicaID()
 	syncURL := syncServerURL()
+	cfg := loadConfig()
 	ed := &editor{
 		document:   doc,
 		canvas:     canvas,
 		canvasElem: doc.GetElementByID("editor-canvas"),
 		ctx:        canvas.GetContext2D(),
 		hidden:     doc.GetElementByID("editor-hidden-input"),
-		doc:        loadDocument(replica, syncURL != ""),
+		doc:        loadDocument(replica, syncURL != "", cfg.DefaultPageSize),
 		images:     map[string]*html.ImageElement{},
 
 		localVariants:   map[string][]fontVariant{},
 		fontFacesLoaded: map[string]bool{},
 
 		zoom:            1,
-		autosaveDelayMs: defaultAutosaveDelayMs,
+		autosaveDelayMs: cfg.AutosaveDelayMs,
+		config:          cfg,
 	}
 	if syncURL != "" {
 		ed.docSync = newDocSync(replica)
@@ -234,6 +241,11 @@ func syncServerURL() string {
 // (see newDocumentWithReplica) -- a fresh one every load, not
 // persisted and restored, since reusing a prior session's isn't
 // required for correctness (see unmarshalDocument's doc comment).
+// defaultPageSize (the settings panel's own config, config.go) only
+// ever applies to a genuinely new document -- one already restored
+// from LocalStorage keeps whatever page size it was saved with, the
+// same way opening an existing file doesn't retroactively resize it
+// just because your own default preference changed since.
 //
 // syncing skips the welcome message even with nothing saved locally:
 // when collaboration is enabled, this document is about to pull
@@ -243,7 +255,7 @@ func syncServerURL() string {
 // would genuinely corrupt a shared document, not just look untidy --
 // unlike the solo case, there's no such thing as "nothing saved yet"
 // once other replicas might already hold real content.
-func loadDocument(replica string, syncing bool) *document {
+func loadDocument(replica string, syncing bool, defaultPageSize string) *document {
 	if saved, ok := browser.LocalStorage.Get(storageKey); ok && saved != "" {
 		if d, err := unmarshalDocument(saved, replica); err == nil {
 			d.Cursor = d.Len()
@@ -252,9 +264,12 @@ func loadDocument(replica string, syncing bool) *document {
 		}
 	}
 	if syncing {
-		return newDocumentWithReplica(replica)
+		d := newDocumentWithReplica(replica)
+		d.PageSize = defaultPageSize
+		return d
 	}
 	d := newDocumentWithReplica(replica)
+	d.PageSize = defaultPageSize
 	d.insert("Welcome to OnDesign")
 	d.Blocks[0].Kind = BlockHeading1
 	d.newlineSmart()
@@ -277,15 +292,6 @@ func loadDocument(replica string, syncing bool) *document {
 	d.insert(", or type \"# \", \"- \", \"1. \", \"> \", or \"```\" to change a block's kind.")
 	return d
 }
-
-// defaultAutosaveDelayMs is how long save() waits, after the most
-// recent call, before actually persisting to LocalStorage -- long
-// enough that a fast typist's whole burst coalesces into one write
-// instead of one per keystroke, short enough that "autosave" still
-// feels instant. The configuration panel's autosave-interval control
-// overwrites ed.autosaveDelayMs directly; this constant is only ever
-// the starting value.
-const defaultAutosaveDelayMs = 1500
 
 const (
 	saveStatusPending = "Saving…"
@@ -1974,6 +1980,8 @@ func main() {
 	ed.caretOn = true
 	ed.wire()
 	ed.wireStyleEditor()
+	ed.wireConfig()
+	ed.applyConfig()
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.resizeCanvas()
