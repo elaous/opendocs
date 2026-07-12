@@ -333,6 +333,54 @@ func rowIntervals(spanLo, spanHi, bandTop, bandBot float64, exclusions []Frame) 
 	return out
 }
 
+// alphaBand is one horizontal slice of an image's opaque extent, in
+// the image's own natural pixel space: source rows [Y0, Y1) have
+// opaque pixels (alpha above the scan's threshold) spanning [Lo, Hi).
+// A fully transparent slice simply has no band at all, so text may
+// flow straight through it -- see contourExclusions. Produced by the
+// wasm-side alpha scan (main.gox's scanAlphaBands, needing a real
+// canvas readback) and consumed by pure layout math, which is why the
+// type lives here rather than behind the js/wasm build tag.
+type alphaBand struct {
+	Y0, Y1, Lo, Hi float64
+}
+
+// contourExclusions is the alpha-contour counterpart of
+// floatExclusion: instead of one bounding-box rect, one rect per
+// opaque band, each scaled from the image's natural pixel space to
+// its display size and offset by the float's own placement -- exactly
+// the tighter per-band rects rowIntervals was designed to consume
+// unchanged (step 4 of the images plan being a data upgrade, not a
+// second layout engine). Text then hugs the image's actual shape:
+// wider spans beside a circle's narrow top and bottom, the full span
+// through any fully transparent slice.
+func contourExclusions(meta BlockMeta, frame Frame, anchorY float64, bands []alphaBand) []Frame {
+	box := floatExclusion(meta, frame, anchorY)
+	if meta.ImageW <= 0 {
+		return []Frame{box}
+	}
+	scale := box.W / meta.ImageW
+	out := make([]Frame, 0, len(bands))
+	for _, b := range bands {
+		if b.Hi <= b.Lo || b.Y1 <= b.Y0 {
+			continue
+		}
+		out = append(out, Frame{
+			X: box.X + b.Lo*scale,
+			Y: box.Y + b.Y0*scale,
+			W: (b.Hi - b.Lo) * scale,
+			H: (b.Y1 - b.Y0) * scale,
+		})
+	}
+	if len(out) == 0 {
+		// No usable shape data (an image with no opaque pixels at all,
+		// or a scan that produced nothing): fall back to the bounding
+		// box rather than letting text overprint the image.
+		return []Frame{box}
+	}
+	return out
+}
+
 // floatExclusion computes the on-page rect a floating image occupies:
 // anchored at anchorY (the flow position where its line sat when
 // layout reached it), placed against the frame's left or right edge

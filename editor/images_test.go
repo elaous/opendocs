@@ -249,3 +249,75 @@ func TestParseImageFloatRoundTrips(t *testing.T) {
 		t.Fatalf("parseImageFloat(bogus) = %v, want floatNone", got)
 	}
 }
+
+func TestContourExclusionsScalesBandsAndSkipsTransparentSlices(t *testing.T) {
+	// A 200x200 "diamond-ish" image displayed at half size (avail 100
+	// forces scale 0.5): three bands, the middle widest, plus a fully
+	// transparent leading band that must contribute no rect at all.
+	frame := Frame{X: 100, Y: 96, W: 100, H: 864}
+	meta := BlockMeta{
+		Kind: BlockImage, ImageW: 200, ImageH: 200,
+		ImageFloat: floatLeft, WrapContour: true,
+	}
+	bands := []alphaBand{
+		{Y0: 0, Y1: 50, Lo: 0, Hi: 0},       // transparent -- skipped
+		{Y0: 50, Y1: 100, Lo: 80, Hi: 120},  // narrow top
+		{Y0: 100, Y1: 150, Lo: 20, Hi: 180}, // wide middle
+	}
+	got := contourExclusions(meta, frame, 300, bands)
+	if len(got) != 2 {
+		t.Fatalf("contourExclusions = %v, want 2 rects (transparent band skipped)", got)
+	}
+	if got[0] != (Frame{X: 100 + 40, Y: 300 + 25, W: 20, H: 25}) {
+		t.Fatalf("narrow band rect = %+v, want scaled 0.5 offsets from the float origin", got[0])
+	}
+	if got[1] != (Frame{X: 100 + 10, Y: 300 + 50, W: 80, H: 25}) {
+		t.Fatalf("wide band rect = %+v", got[1])
+	}
+}
+
+func TestContourExclusionsFallsBackToBoundingBoxWithoutBands(t *testing.T) {
+	frame := Frame{X: 96, Y: 96, W: 624, H: 864}
+	meta := BlockMeta{Kind: BlockImage, ImageW: 200, ImageH: 100, ImageFloat: floatCenter, WrapContour: true}
+	got := contourExclusions(meta, frame, 300, nil)
+	if len(got) != 1 || got[0] != floatExclusion(meta, frame, 300) {
+		t.Fatalf("contourExclusions(no bands) = %v, want just the bounding box", got)
+	}
+}
+
+func TestSetImageWrapContourOnlyAffectsImageLines(t *testing.T) {
+	d := newTestDoc("text")
+	d.SetImageWrapContour(true)
+	if d.Blocks[0].WrapContour {
+		t.Fatalf("SetImageWrapContour on a text line changed it")
+	}
+	d = newDocument()
+	d.InsertImage(testImageSrc, 100, 100)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetImageWrapContour(true)
+	if !d.Blocks[0].WrapContour {
+		t.Fatalf("SetImageWrapContour on the image line didn't stick: %+v", d.Blocks[0])
+	}
+}
+
+func TestWrapContourRoundTripsThroughMarshalUnmarshal(t *testing.T) {
+	d := newDocument()
+	d.InsertImage(testImageSrc, 100, 100)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetImageWrapContour(true)
+
+	data, err := marshalDocument(d)
+	if err != nil {
+		t.Fatalf("marshalDocument: %v", err)
+	}
+	got, err := unmarshalDocument(data, "replica-wrap")
+	if err != nil {
+		t.Fatalf("unmarshalDocument: %v", err)
+	}
+	if !got.Blocks[0].WrapContour {
+		t.Fatalf("WrapContour didn't round-trip: %+v", got.Blocks[0])
+	}
+	if got.contours == nil {
+		t.Fatalf("a loaded document must start with a non-nil contour cache for the editor's scan to fill")
+	}
+}

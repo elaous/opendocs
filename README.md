@@ -507,7 +507,17 @@ splitting a row in two, out-of-band exclusions ignored, sliver
 dropping, and the legitimately-empty full-width-float case),
 `floatExclusion`'s left/right/center placement, `SetImageFloat`
 refusing non-image lines, and `ImageFloat` surviving the
-marshal/unmarshal round trip. `editor/images_test.go` covers the
+marshal/unmarshal round trip. Contour wrap in the e2e suite: the
+circle PNG's bounding-box corners are transparent, so a click inside
+the box's top-left corner snaps left of the whole box under Box wrap
+(`cursorX` — a new `#doc-state` field — below the box's left edge) but
+lands on real text *inside* the corner once the Wrap picker switches
+the same float to Contour, the alpha bands having been scanned from
+the real decoded pixels. Natively, `contourExclusions` is covered for
+band scaling/offsetting, transparent-band skipping (text flows
+straight through fully transparent slices), and the no-bands
+bounding-box fallback, plus `SetImageWrapContour`'s image-line-only
+guard and `WrapContour`'s serialization round trip. `editor/images_test.go` covers the
 model natively: `InsertImage`'s convert-empty-paragraph vs
 split-around cases (cursor landing after, `len(Blocks)` invariant
 held), invalid-input rejection, `imageDisplaySize`'s
@@ -816,21 +826,25 @@ that landed.
      intervals existed; and the subtraction happens against whatever
      frame band a row is already flowing through, so it composes with
      columns and pagination for free.
-  4. **Wrap around the image's actual shape (alpha channel)**: for a
-     PNG with transparency — a circle on a transparent background,
-     say — the wrap contour should hug the *opaque pixels*, not the
-     rectangular bounds, exactly InDesign's "wrap around object shape
-     with contour from alpha channel". Concretely: draw the image
-     once to an offscreen canvas, read it back (`GetImageData`), and
-     for each text-row-height band compute the opaque min/max X (or a
-     set of opaque intervals, for shapes with holes) with an
-     alpha threshold plus a standoff margin — producing exactly the
-     per-row interval lists step 3 already taught the layout to
-     consume (`rowIntervals` is deliberately shape-agnostic: tighter
-     per-band rects for the same image, nothing else changes), so
-     contour wrap is a *data* upgrade, not a second layout engine.
-     Text then flows around the circle's curve, wider spans above and
-     below the bulge, narrower beside it, in one column or several.
+  4. **Done — Wrap around the image's actual shape (alpha channel)**:
+     for a PNG with transparency — a circle on a transparent
+     background, say — the wrap contour hugs the *opaque pixels*, not
+     the rectangular bounds: InDesign's "wrap around object shape,
+     contour: alpha channel". `BlockMeta.WrapContour` (the toolbar
+     Wrap picker, `SetImageWrapContour`) switches a float's wrap from
+     the bounding box to per-band rects: the image is drawn once to an
+     offscreen canvas and read back (`scanAlphaBands` in main.gox —
+     `GetImageData`, up to 64 horizontal bands, each recording its
+     opaque min/max X above an alpha threshold; a fully transparent
+     band contributes nothing, so text flows straight through it),
+     cached per `ImageSrc` on `document.contours` (runtime render
+     data, unexported, never serialized — rebuilt on decode), and
+     `contourExclusions` scales the bands to display size — exactly
+     the tighter per-band rects step 3's `rowIntervals` was built to
+     consume unchanged, making contour wrap the promised data upgrade
+     rather than a second layout engine. Text flows around the
+     circle's curve: wider spans beside its narrow top and bottom,
+     narrower beside the bulge, in one column or several.
 - **Other text elements**: tables, formulas, and a horizontal rule
   (`<hr>`-equivalent) — like images, none of these fit the current
   `BlockKind` model (a single formatted-rune line) as-is; each needs

@@ -147,6 +147,15 @@ type document struct {
 	// name correctly.
 	Styles map[string]Style
 
+	// contours caches each distinct ImageSrc's alpha-channel shape (see
+	// alphaBand) for contour text wrap. Runtime render data, not
+	// document content: unexported so it never serializes, rebuilt by
+	// the editor's own alpha scan whenever an image decodes (main.gox's
+	// scanAlphaBands) -- which is also why it lives on the document at
+	// all: layoutDocument takes only (ctx, d), and the bands must reach
+	// its float handling. Native tests populate it directly.
+	contours map[string][]alphaBand
+
 	// Pageless switches the document from discrete fixed-size pages
 	// (the default -- Word's print layout, Google Docs' pages view) to
 	// one continuous flow with no page breaks at all (Google Docs'
@@ -176,7 +185,7 @@ func newDocument() *document {
 // (e.g. a fresh random string generated once per browser session) --
 // see document.replica's doc comment.
 func newDocumentWithReplica(replica string) *document {
-	d := &document{replica: replica}
+	d := &document{replica: replica, contours: map[string][]alphaBand{}}
 	d.Blocks = []BlockMeta{{ID: d.nextBlockID(), Kind: BlockParagraph}}
 	return d
 }

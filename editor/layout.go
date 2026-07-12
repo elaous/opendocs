@@ -168,8 +168,17 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 			d.Blocks[li].Kind == BlockImage && d.Blocks[li].ImageFloat != floatNone
 	}
 	registerFloat := func(li int, anchorTop float64) {
-		ex := floatExclusion(d.Blocks[li], frames[frameIdx], anchorTop)
-		exclusions = append(exclusions, ex)
+		meta := d.Blocks[li]
+		ex := floatExclusion(meta, frames[frameIdx], anchorTop)
+		if bands := d.contours[meta.ImageSrc]; meta.WrapContour && len(bands) > 0 {
+			// Contour wrap: one tighter rect per opaque band of the
+			// image's alpha channel instead of the whole bounding box
+			// (see contourExclusions) -- rowIntervals consumes either
+			// form identically.
+			exclusions = append(exclusions, contourExclusions(meta, frames[frameIdx], anchorTop, bands)...)
+		} else {
+			exclusions = append(exclusions, ex)
+		}
 		floatCharPos[li] = [2]float64{ex.X, ex.Y + fontSize}
 	}
 

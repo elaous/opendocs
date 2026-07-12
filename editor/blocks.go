@@ -182,6 +182,12 @@ func (f imageFloat) String() string {
 // row's scaled height as pure math, natively testable, with no image
 // decode (or browser at all) required. ImageFloat is the image's
 // placement relative to the text flow (see imageFloat).
+// WrapContour, for a floating image, switches the text wrap from the
+// image's rectangular bounds (the default) to its actual opaque
+// shape, read off the PNG's alpha channel -- InDesign's "wrap around
+// object shape, contour: alpha channel". See layoutmodel.go's
+// alphaBand/contourExclusions for the shape data and layout.go's
+// registerFloat for where it replaces the single bounding box.
 type BlockMeta struct {
 	ID          string
 	Kind        BlockKind
@@ -191,6 +197,7 @@ type BlockMeta struct {
 	ImageW      float64
 	ImageH      float64
 	ImageFloat  imageFloat
+	WrapContour bool
 }
 
 // markdownShortcut maps a line's exact text so far (not including the
@@ -470,6 +477,19 @@ func (d *document) SetImageFloat(f imageFloat) {
 		return
 	}
 	d.Blocks[li].ImageFloat = f
+}
+
+// SetImageWrapContour sets whether the image block under the primary
+// cursor wraps text around its alpha-channel contour rather than its
+// rectangular bounds -- the toolbar Wrap picker's effect, a no-op on
+// non-image lines like SetImageFloat.
+func (d *document) SetImageWrapContour(contour bool) {
+	d.collapseCursors()
+	li := lineContaining(d.logicalLines(), d.Cursor)
+	if li < 0 || li >= len(d.Blocks) || d.Blocks[li].Kind != BlockImage {
+		return
+	}
+	d.Blocks[li].WrapContour = contour
 }
 
 // rowHeightAt returns the line-height of the logical line containing

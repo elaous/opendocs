@@ -620,18 +620,95 @@ func (ed *editor) explodeColumn(fi frameInstance, scopeToPage bool) {
 // starting the async decode of) one on first sight. A first paint
 // right after insert/load may find the image not yet Complete -- the
 // OnLoad hook repaints once decoding finishes, so the image pops in a
-// frame later rather than requiring any caller to wait.
+// frame later rather than requiring any caller to wait. Every decoded
+// image also gets its alpha contour scanned once (ensureContour), so
+// contour wrap has its shape data ready the moment it's switched on.
 func (ed *editor) imageFor(src string) *html.ImageElement {
 	if img, ok := ed.images[src]; ok {
+		if img.Complete() {
+			// A reloaded document starts with an empty contour cache
+			// even when the <img> itself is still cached and loaded --
+			// OnLoad won't re-fire, so rescan here.
+			ed.ensureContour(src, img)
+		}
 		return img
 	}
 	img := ed.document.CreateElement("img").AsImage()
 	ed.images[src] = img
 	img.OnLoad(func() {
+		ed.ensureContour(src, img)
 		ed.redrawPreservingScroll()
 	})
 	img.SetSrc(src)
 	return img
+}
+
+// ensureContour scans img's alpha channel into the document's contour
+// cache (see document.contours) if it isn't there already.
+func (ed *editor) ensureContour(src string, img *html.ImageElement) {
+	if _, ok := ed.doc.contours[src]; ok {
+		return
+	}
+	ed.doc.contours[src] = scanAlphaBands(ed.document, img)
+}
+
+// alphaThreshold is the alpha value (0-255) above which a pixel counts
+// as opaque for contour wrap -- generous enough that anti-aliased
+// shape edges count, without soft drop-shadow haze pushing text away.
+const alphaThreshold = 16
+
+// scanAlphaBands reads img's pixels back through an offscreen canvas
+// and reduces them to per-band opaque X extents (alphaBand, natural
+// pixel space): the image is sliced into at most 64 horizontal bands,
+// and each band records the leftmost/rightmost pixel whose alpha
+// crosses alphaThreshold anywhere within it. A fully transparent band
+// contributes nothing, so text may flow straight through it. One-time
+// per src (see ensureContour); the scan is O(pixels) on a decode-sized
+// canvas, well under a frame for document-scale images.
+func scanAlphaBands(doc *html.Document, img *html.ImageElement) []alphaBand {
+	w, h := img.NaturalWidth(), img.NaturalHeight()
+	if w <= 0 || h <= 0 {
+		return nil
+	}
+	canvas := doc.CreateElement("canvas").AsCanvas()
+	canvas.SetWidth(w)
+	canvas.SetHeight(h)
+	ctx := canvas.GetContext2D()
+	ctx.DrawImage(img.JSValue(), 0, 0)
+	pix := ctx.GetImageData(0, 0, w, h).Pix
+
+	bandRows := h / 64
+	if bandRows < 1 {
+		bandRows = 1
+	}
+	var bands []alphaBand
+	for y0 := 0; y0 < h; y0 += bandRows {
+		y1 := y0 + bandRows
+		if y1 > h {
+			y1 = h
+		}
+		lo, hi := w, 0
+		for y := y0; y < y1; y++ {
+			row := y * w * 4
+			for x := 0; x < w; x++ {
+				if pix[row+x*4+3] > alphaThreshold {
+					if x < lo {
+						lo = x
+					}
+					if x+1 > hi {
+						hi = x + 1
+					}
+				}
+			}
+		}
+		if hi > lo {
+			bands = append(bands, alphaBand{
+				Y0: float64(y0), Y1: float64(y1),
+				Lo: float64(lo), Hi: float64(hi),
+			})
+		}
+	}
+	return bands
 }
 
 // drawBlockDecorations paints each logical line's gutter/background
@@ -785,10 +862,22 @@ func (ed *editor) updateDebugState() {
 			" designMode=" + boolstr(ed.designMode) +
 			" pageless=" + boolstr(ed.doc.Pageless) +
 			" imageFloat=" + cursorBlock.ImageFloat.String() +
+			" imageWrap=" + wrapModeName(cursorBlock.WrapContour) +
+			" cursorX=" + itoa(int(ed.lastLayout.Chars[ed.doc.Cursor].X)) +
+			" cursorY=" + itoa(int(ed.lastLayout.Chars[ed.doc.Cursor].Y)) +
 			" frameX=" + itoa(int(f.X)) +
 			" frameY=" + itoa(int(f.Y)) +
 			" frameW=" + itoa(int(f.W)) +
 			" frameH=" + itoa(int(f.H)))
+}
+
+// wrapModeName names a WrapContour flag the way #doc-state (and the
+// toolbar Wrap picker's values) spell it.
+func wrapModeName(contour bool) string {
+	if contour {
+		return "contour"
+	}
+	return "box"
 }
 
 // frameAtCursor returns the specific Frame -- within effectiveFrames'
@@ -1221,6 +1310,12 @@ func (ed *editor) wire() {
 	floatSelect := ed.document.GetElementByID("toolbar-float")
 	floatSelect.AddEventListener("change", jsFuncOf(func() {
 		ed.doc.SetImageFloat(parseImageFloat(floatSelect.GetValue()))
+		ed.redraw()
+		ed.save()
+	}))
+	wrapSelect := ed.document.GetElementByID("toolbar-wrap")
+	wrapSelect.AddEventListener("change", jsFuncOf(func() {
+		ed.doc.SetImageWrapContour(wrapSelect.GetValue() == "contour")
 		ed.redraw()
 		ed.save()
 	}))
