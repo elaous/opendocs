@@ -99,6 +99,8 @@ func TestBlockParagraphOverridesRoundTripThroughMarshalUnmarshal(t *testing.T) {
 	d := newTestDoc("one\ntwo")
 	d.Blocks[0].LineHeightMultiplier = 1.5
 	d.Blocks[0].IndentExtra = 40
+	d.Blocks[0].SpaceBefore = 16
+	d.Blocks[0].FirstLineIndent = 24
 
 	data, err := marshalDocument(d)
 	if err != nil {
@@ -108,10 +110,108 @@ func TestBlockParagraphOverridesRoundTripThroughMarshalUnmarshal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unmarshalDocument: %v", err)
 	}
-	if got.Blocks[0].LineHeightMultiplier != 1.5 || got.Blocks[0].IndentExtra != 40 {
-		t.Fatalf("Blocks[0] after round trip = %+v, want LineHeightMultiplier 1.5, IndentExtra 40", got.Blocks[0])
+	if got.Blocks[0].LineHeightMultiplier != 1.5 || got.Blocks[0].IndentExtra != 40 ||
+		got.Blocks[0].SpaceBefore != 16 || got.Blocks[0].FirstLineIndent != 24 {
+		t.Fatalf("Blocks[0] after round trip = %+v, want LineHeightMultiplier 1.5, IndentExtra 40, SpaceBefore 16, FirstLineIndent 24", got.Blocks[0])
 	}
-	if got.Blocks[1].LineHeightMultiplier != 0 || got.Blocks[1].IndentExtra != 0 {
-		t.Fatalf("Blocks[1] after round trip = %+v, want both overrides at their zero value", got.Blocks[1])
+	if got.Blocks[1].LineHeightMultiplier != 0 || got.Blocks[1].IndentExtra != 0 ||
+		got.Blocks[1].SpaceBefore != 0 || got.Blocks[1].FirstLineIndent != 0 {
+		t.Fatalf("Blocks[1] after round trip = %+v, want every override at its zero value", got.Blocks[1])
+	}
+}
+
+func TestSetBlockSpaceBeforeSpansSelectionOnly(t *testing.T) {
+	d := newTestDoc("one\ntwo\nthree")
+	d.Anchor, d.Cursor = 0, 7 // spans "one" and "two", not "three"
+
+	d.SetBlockSpaceBefore(16)
+
+	if got := d.Blocks[0].SpaceBefore; got != 16 {
+		t.Fatalf("Blocks[0].SpaceBefore = %v, want 16", got)
+	}
+	if got := d.Blocks[1].SpaceBefore; got != 16 {
+		t.Fatalf("Blocks[1].SpaceBefore = %v, want 16", got)
+	}
+	if got := d.Blocks[2].SpaceBefore; got != 0 {
+		t.Fatalf("Blocks[2].SpaceBefore = %v, want 0 (outside the selection)", got)
+	}
+
+	d.SetBlockSpaceBefore(0)
+	if got := d.Blocks[0].SpaceBefore; got != 0 {
+		t.Fatalf("Blocks[0].SpaceBefore after clearing = %v, want 0", got)
+	}
+}
+
+func TestSetBlockFirstLineIndentSetsAndClears(t *testing.T) {
+	d := newTestDoc("one")
+	d.SetBlockFirstLineIndent(24)
+	if got := d.Blocks[0].FirstLineIndent; got != 24 {
+		t.Fatalf("Blocks[0].FirstLineIndent = %v, want 24", got)
+	}
+	// Negative -- a hanging indent -- is a legitimate, explicitly
+	// supported value, not something that should get clamped to 0 the
+	// way IndentExtra's own Increase/Decrease buttons clamp.
+	d.SetBlockFirstLineIndent(-24)
+	if got := d.Blocks[0].FirstLineIndent; got != -24 {
+		t.Fatalf("Blocks[0].FirstLineIndent = %v, want -24 (hanging indent)", got)
+	}
+	d.SetBlockFirstLineIndent(0)
+	if got := d.Blocks[0].FirstLineIndent; got != 0 {
+		t.Fatalf("Blocks[0].FirstLineIndent after clearing = %v, want 0", got)
+	}
+}
+
+func TestStyleForBlockMergesSpaceBeforeAndFirstLineIndentOverrides(t *testing.T) {
+	d := newTestDoc("one")
+	d.SetStyle("Boxed", Style{FontSizeMultiplier: 1, LineHeightMultiplier: 1, SpaceBefore: 10, FirstLineIndent: 5})
+	d.Blocks[0].StyleName = "Boxed"
+
+	if got := d.styleForBlock(0).SpaceBefore; got != 10 {
+		t.Fatalf("styleForBlock(0).SpaceBefore = %v, want the style's own 10 with no override", got)
+	}
+	if got := d.styleForBlock(0).FirstLineIndent; got != 5 {
+		t.Fatalf("styleForBlock(0).FirstLineIndent = %v, want the style's own 5 with no override", got)
+	}
+
+	d.Blocks[0].SpaceBefore = 30
+	d.Blocks[0].FirstLineIndent = -15
+	if got := d.styleForBlock(0).SpaceBefore; got != 30 {
+		t.Fatalf("styleForBlock(0).SpaceBefore = %v, want the block's own override (30) to win over the style's 10", got)
+	}
+	if got := d.styleForBlock(0).FirstLineIndent; got != -15 {
+		t.Fatalf("styleForBlock(0).FirstLineIndent = %v, want the block's own override (-15) to win over the style's 5", got)
+	}
+
+	d.Blocks[0].SpaceBefore = 0
+	d.Blocks[0].FirstLineIndent = 0
+	if got := d.styleForBlock(0).SpaceBefore; got != 10 {
+		t.Fatalf("styleForBlock(0).SpaceBefore after clearing = %v, want it to fall back to the style's own 10", got)
+	}
+	if got := d.styleForBlock(0).FirstLineIndent; got != 5 {
+		t.Fatalf("styleForBlock(0).FirstLineIndent after clearing = %v, want it to fall back to the style's own 5", got)
+	}
+}
+
+func TestCurrentBlockFormatReflectsSpaceBeforeAndFirstLineIndent(t *testing.T) {
+	d := newTestDoc("one\ntwo")
+	d.Anchor, d.Cursor = 0, 0
+	d.SetBlockSpaceBefore(16)
+	d.SetBlockFirstLineIndent(24)
+
+	got := d.currentBlockFormat()
+	if !got.SpaceBefore.OK || got.SpaceBefore.Value != 16 {
+		t.Fatalf("currentBlockFormat().SpaceBefore = %+v, want OK true Value 16", got.SpaceBefore)
+	}
+	if !got.FirstLineIndent.OK || got.FirstLineIndent.Value != 24 {
+		t.Fatalf("currentBlockFormat().FirstLineIndent = %+v, want OK true Value 24", got.FirstLineIndent)
+	}
+
+	d.Anchor, d.Cursor = 0, d.Len() // spans both blocks -- block 1 never got either override
+	got = d.currentBlockFormat()
+	if got.SpaceBefore.OK {
+		t.Fatalf("currentBlockFormat().SpaceBefore across differing blocks = %+v, want OK false (mixed)", got.SpaceBefore)
+	}
+	if got.FirstLineIndent.OK {
+		t.Fatalf("currentBlockFormat().FirstLineIndent across differing blocks = %+v, want OK false (mixed)", got.FirstLineIndent)
 	}
 }

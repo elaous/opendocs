@@ -198,19 +198,27 @@ type BlockMeta struct {
 	ImageH      float64
 	ImageFloat  imageFloat
 	WrapContour bool
-	// LineHeightMultiplier/IndentExtra are direct per-block overrides
-	// of the same-named Style fields -- the paragraph-formatting
-	// cascade's most specific layer (document.styleForBlock merges
-	// them on top of whatever Style the block resolves to), on the
-	// same 0-means-inherit footing charFormat.FontSize already uses.
-	// This is what lets a selection get its own line spacing/indent
+	// LineHeightMultiplier/IndentExtra/SpaceBefore/FirstLineIndent are
+	// direct per-block overrides of the same-named Style fields -- the
+	// paragraph-formatting cascade's most specific layer
+	// (document.styleForBlock merges them on top of whatever Style the
+	// block resolves to), on the same 0-means-inherit footing
+	// charFormat.FontSize already uses. This is what lets a selection
+	// get its own line spacing/indent/space-before/first-line-indent
 	// directly (SetBlockLineHeightMultiplier, Increase/
-	// DecreaseBlockIndent -- the toolbar's Line Spacing picker and
-	// Indent buttons) without needing a whole new named Style just for
-	// one block -- the Style Editor's own matching fields are a
-	// different, reusable target, not a replacement for this.
+	// DecreaseBlockIndent, SetBlockSpaceBefore, SetBlockFirstLineIndent
+	// -- the toolbar's Line Spacing/Space Before/First-Line Indent
+	// pickers and Indent buttons) without needing a whole new named
+	// Style just for one block -- the Style Editor's own matching
+	// fields are a different, reusable target, not a replacement for
+	// this. SpaceAfter has no BlockMeta override: not asked for, and
+	// "space after paragraph" is inherently more of a style-level,
+	// document-consistency knob than something you'd reach for on one
+	// selection at a time the way the others are.
 	LineHeightMultiplier float64
 	IndentExtra          float64
+	SpaceBefore          float64
+	FirstLineIndent      float64
 }
 
 // markdownShortcut maps a line's exact text so far (not including the
@@ -487,6 +495,30 @@ func (d *document) SetBlockLineHeightMultiplier(v float64) {
 	}
 }
 
+// SetBlockSpaceBefore sets BlockMeta.SpaceBefore directly on every
+// block the selection spans -- 0 clears the override back to "inherit
+// from the block's own Style", the toolbar's Space Before picker's
+// effect. A set, like SetBlockLineHeightMultiplier, not a step: a
+// picker names a target amount of space, not a relative nudge.
+func (d *document) SetBlockSpaceBefore(v float64) {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		d.Blocks[li].SpaceBefore = v
+	}
+}
+
+// SetBlockFirstLineIndent sets BlockMeta.FirstLineIndent directly on
+// every block the selection spans -- 0 clears the override back to
+// "the first line matches the rest of the paragraph" (see
+// Style.FirstLineIndent's own doc comment for the positive/negative
+// meaning), the toolbar's First-Line Indent picker's effect.
+func (d *document) SetBlockFirstLineIndent(v float64) {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		d.Blocks[li].FirstLineIndent = v
+	}
+}
+
 // indentStepPx is how far one Increase/Decrease Indent click moves a
 // block's indent -- matching gutterIndentFor's own list-item gutter
 // width (20px), so an indent step visually lines up with where a
@@ -544,13 +576,16 @@ func blockUniform[T comparable](d *document, first, last int, get func(li int) T
 // spans (or just its own block, with none) -- StyleName is the
 // *resolved* name (defaultStyleNameForKind's fallback applied), since
 // that's the concrete option the Style picker itself offers, and
-// LineHeightMultiplier/IndentExtra are styleForBlock's own resolved
-// values (override-or-style), matching updateDebugState's existing
-// "resolved, not raw" convention for these two fields.
+// LineHeightMultiplier/IndentExtra/SpaceBefore/FirstLineIndent are
+// styleForBlock's own resolved values (override-or-style), matching
+// updateDebugState's existing "resolved, not raw" convention for
+// LineHeightMultiplier/IndentExtra.
 type blockFormatState struct {
 	StyleName            uniform[string]
 	LineHeightMultiplier uniform[float64]
 	IndentExtra          uniform[float64]
+	SpaceBefore          uniform[float64]
+	FirstLineIndent      uniform[float64]
 }
 
 // currentBlockFormat computes blockFormatState for d's primary
@@ -572,6 +607,12 @@ func (d *document) currentBlockFormat() blockFormatState {
 		}),
 		IndentExtra: blockUniform(d, first, last, func(li int) float64 {
 			return d.styleForBlock(li).IndentExtra
+		}),
+		SpaceBefore: blockUniform(d, first, last, func(li int) float64 {
+			return d.styleForBlock(li).SpaceBefore
+		}),
+		FirstLineIndent: blockUniform(d, first, last, func(li int) float64 {
+			return d.styleForBlock(li).FirstLineIndent
 		}),
 	}
 }

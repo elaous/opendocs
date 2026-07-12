@@ -154,6 +154,33 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	rowHeight := rowHeightAtLine(0, frames[frameIdx].W-ind)
 	x, y, line := frames[frameIdx].X+ind, frames[frameIdx].Y, 0
 
+	// firstLineExtra/firstLineIndentPending back Style.FirstLineIndent:
+	// firstLineExtra is the current block's own value, recomputed
+	// alongside ind at every block transition; firstLineIndentPending
+	// says whether the *next row actually committed* (by startRow or
+	// advanceRow, whichever runs next) should get it added on top of
+	// ind. It's consumed -- read in rowIntervalsHere, cleared only once
+	// startRow/advanceRow have actually settled on a real row -- rather
+	// than cleared eagerly, so a candidate row a float swallows
+	// entirely (advanceRow's own retry loop) doesn't burn the flag
+	// before a usable row is found. true here so the document's very
+	// first block gets it too, exactly like every later block does.
+	firstLineExtra := d.styleForBlock(0).FirstLineIndent
+	firstLineIndentPending := true
+
+	// pendingBlockGap is the vertical space owed before the next row --
+	// SpaceAfter of the block flow just left plus SpaceBefore of the
+	// block it's entering -- added into exactly one advanceRow call's
+	// nextY (see advanceRow), then dropped. Left at 0 (not set) for the
+	// document's very first block: there's nothing above it to space
+	// away from, and every existing hand-computed "content starts at
+	// the page's own top margin" position throughout e2e/verify.js
+	// depends on that. Accumulates (+=) rather than overwrites at each
+	// block transition, so a transition advanceRow itself never
+	// consumes (a floating image's own line, which commits no row of
+	// its own) doesn't silently lose an earlier block's SpaceAfter.
+	pendingBlockGap := 0.0
+
 	// exclusions collects each floating image's on-page rect as the
 	// flow encounters its line (see the '\n' branch): floats are taken
 	// out of the linear row flow entirely, and every subsequent row's
@@ -191,9 +218,19 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	// to interval before moving to the next row.
 	var intervals [][2]float64
 	iv := 0
+	// curInd is ind, plus firstLineExtra whenever firstLineIndentPending
+	// is still set -- read-only here (see startRow/advanceRow for where
+	// the flag actually gets consumed) so a candidate row that turns
+	// out unusable doesn't burn it.
+	curInd := func() float64 {
+		if firstLineIndentPending {
+			return ind + firstLineExtra
+		}
+		return ind
+	}
 	rowIntervalsHere := func(baseline float64) [][2]float64 {
 		top := rowBoxTop(baseline, rowHeight)
-		return rowIntervals(frames[frameIdx].X+ind, frames[frameIdx].X+frames[frameIdx].W,
+		return rowIntervals(frames[frameIdx].X+curInd(), frames[frameIdx].X+frames[frameIdx].W,
 			top, top+rowHeight, exclusions)
 	}
 	// startRow resets the interval state for a row at baseline; the
@@ -201,13 +238,20 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	// position advanceRow's own skip loop didn't choose -- a region
 	// transition's forced placement, say) degrades to ignoring the
 	// float rather than leaving the row with nowhere to put text.
+	// Always used for a row that starts a fresh frame/column/page (the
+	// only two call sites are the very first row and a column-region
+	// transition's forced placement), so it discards pendingBlockGap
+	// outright -- landing at a frame's own top is never owed extra
+	// space above it.
 	startRow := func(baseline float64) {
 		intervals = rowIntervalsHere(baseline)
 		if len(intervals) == 0 {
-			intervals = [][2]float64{{frames[frameIdx].X + ind, frames[frameIdx].X + frames[frameIdx].W}}
+			intervals = [][2]float64{{frames[frameIdx].X + curInd(), frames[frameIdx].X + frames[frameIdx].W}}
 		}
 		iv = 0
 		x = intervals[0][0]
+		firstLineIndentPending = false
+		pendingBlockGap = 0
 	}
 
 	// advanceRow moves to the start of the next row, using the
@@ -224,8 +268,17 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	// terminates because y grows by rowHeight (never zero for a row
 	// actually being placed) toward the frame bottom.
 	advanceRow := func() {
+		// Captured once per call (not read fresh each retry-loop
+		// iteration below): only the first candidate row this call
+		// considers is owed the gap, and only if that candidate is
+		// actually used -- reset to 0 immediately so a later advanceRow
+		// call for the same block's second/third wrapped row never
+		// re-applies a gap that belongs to the block transition alone.
+		gap := pendingBlockGap
+		pendingBlockGap = 0
 		for {
-			nextY := y + rowHeight
+			nextY := y + rowHeight + gap
+			gap = 0
 			if nextY > frames[frameIdx].Y+frames[frameIdx].H {
 				if frameIdx+1 < len(frames) {
 					frameIdx++
@@ -234,6 +287,9 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 					frames = framesFor(pageOf(slot), colOf(slot))
 					frameIdx = 0
 				}
+				// Landing at a fresh frame/column/page's own top is
+				// never owed extra space above it, the same reasoning
+				// startRow's own unconditional discard uses.
 				nextY = frames[frameIdx].Y
 			}
 			y = nextY
@@ -244,6 +300,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 		}
 		iv = 0
 		x, line = intervals[0][0], line+1
+		firstLineIndentPending = false
 	}
 	startRow(y)
 
@@ -265,8 +322,19 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 				cx, cy = p[0], p[1]
 			}
 			lay.Chars[i] = charLayout{X: cx, Y: cy, Line: line, Page: pageOf(slot), Column: colOf(slot)}
+			// Captured before logicalLine++ -- SpaceAfter belongs to the
+			// block flow is *leaving*, not the one it's entering.
+			outgoingSpaceAfter := d.styleForBlock(logicalLine).SpaceAfter
 			logicalLine++
-			ind = indentFor(kindOf(logicalLine), d.styleForBlock(logicalLine))
+			incoming := d.styleForBlock(logicalLine)
+			ind = indentFor(kindOf(logicalLine), incoming)
+			firstLineExtra = incoming.FirstLineIndent
+			firstLineIndentPending = true
+			// += , not =: a floating image's own line (below) commits no
+			// row and so never consumes this, which would otherwise lose
+			// outgoingSpaceAfter the moment a float sits directly between
+			// two ordinary paragraphs.
+			pendingBlockGap += outgoingSpaceAfter + incoming.SpaceBefore
 			// The frame in effect *here* sizes an image line -- a region
 			// transition or advanceRow below can still move the row into
 			// a different-width frame, in which case the height is a

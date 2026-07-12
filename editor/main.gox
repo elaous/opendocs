@@ -1028,6 +1028,8 @@ func (ed *editor) updateDebugState() {
 			// resolved-not-raw convention below.
 			" lineHeightMultiplier=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).LineHeightMultiplier) +
 			" indentExtra=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).IndentExtra) +
+			" spaceBefore=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).SpaceBefore) +
+			" firstLineIndent=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).FirstLineIndent) +
 			// The cursor block's own resolved *style-level* font family
 			// (styleeditor.go's Style.FontFamily), distinct from
 			// selFontFamily above (a *character*-level override) -- the
@@ -1106,6 +1108,18 @@ func (ed *editor) updateToolbarState() {
 		lineHeightSelect.SetValue(formatNumber(bf.LineHeightMultiplier.Value))
 	} else {
 		lineHeightSelect.SetValue("")
+	}
+	spaceBeforeSelect := ed.document.GetElementByID("toolbar-spacebefore")
+	if bf.SpaceBefore.OK {
+		spaceBeforeSelect.SetValue(formatNumber(bf.SpaceBefore.Value))
+	} else {
+		spaceBeforeSelect.SetValue("")
+	}
+	firstLineIndentSelect := ed.document.GetElementByID("toolbar-firstlineindent")
+	if bf.FirstLineIndent.OK {
+		firstLineIndentSelect.SetValue(formatNumber(bf.FirstLineIndent.Value))
+	} else {
+		firstLineIndentSelect.SetValue("")
 	}
 }
 
@@ -1721,6 +1735,33 @@ func (ed *editor) wire() {
 	}))
 	ed.document.GetElementByID("toolbar-indent-decrease").AddEventListener("click", jsFuncOf(func() {
 		ed.doc.DecreaseBlockIndent()
+		ed.redraw()
+		ed.save()
+	}))
+	spaceBeforeSelect := ed.document.GetElementByID("toolbar-spacebefore")
+	spaceBeforeSelect.AddEventListener("change", jsFuncOf(func() {
+		// "0" is the picker's "Space before" placeholder/default entry --
+		// SetBlockSpaceBefore treats 0 as "clear the override", same
+		// convention the Line Spacing/Size pickers' own "0" entries use.
+		v, err := strconv.ParseFloat(spaceBeforeSelect.GetValue(), 64)
+		if err != nil {
+			return
+		}
+		ed.doc.SetBlockSpaceBefore(v)
+		ed.redraw()
+		ed.save()
+	}))
+	firstLineIndentSelect := ed.document.GetElementByID("toolbar-firstlineindent")
+	firstLineIndentSelect.AddEventListener("change", jsFuncOf(func() {
+		// "0" is the picker's "First-line indent" placeholder/default
+		// entry -- SetBlockFirstLineIndent treats 0 as "the first line
+		// matches the rest of the paragraph", same 0-means-inherit
+		// convention every other paragraph-format picker here uses.
+		v, err := strconv.ParseFloat(firstLineIndentSelect.GetValue(), 64)
+		if err != nil {
+			return
+		}
+		ed.doc.SetBlockFirstLineIndent(v)
 		ed.redraw()
 		ed.save()
 	}))

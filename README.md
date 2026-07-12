@@ -274,6 +274,32 @@ external consumers.
   "the next `Line` index" can legitimately belong to a different column
   entirely; failing that check clamps in place instead of jumping the
   cursor sideways.
+
+  **Paragraph spacing/first-line indent** (`Style.SpaceBefore`/
+  `SpaceAfter`/`FirstLineIndent`) needed two small pieces of pending
+  state inside `layoutDocument` itself, both consumed the instant a row
+  is actually committed rather than eagerly, so a candidate row
+  `advanceRow`'s own float-retry loop ends up discarding never burns
+  either: `pendingBlockGap` (the outgoing block's `SpaceAfter` plus the
+  incoming block's `SpaceBefore`, `+=`'d rather than `=`'d at each `\n`
+  transition so a floating image's own line -- which commits no row of
+  its own -- can't silently swallow an earlier block's `SpaceAfter`) is
+  added into exactly one `advanceRow` call's `nextY`, then dropped;
+  landing on a fresh frame/column/page always discards it outright (no
+  orphaned gap at the top of a new page). `firstLineIndentPending` (set
+  whenever `ind`/`firstLineExtra` are recomputed for a new block) makes
+  `rowIntervalsHere` add `firstLineExtra` on top of `ind` for exactly
+  the next row actually established by `startRow`/`advanceRow` -- a
+  read-only check inside `rowIntervalsHere` itself, cleared only once a
+  row is genuinely committed, not on every candidate `advanceRow`'s
+  retry loop considers. Both default to zero-effect (no gap, first line
+  matches the rest of the paragraph) for every built-in `Style` and a
+  document's very first block never gets `SpaceBefore` applied at all
+  (there's nothing above the page's own top margin to space away from,
+  and dozens of `e2e/verify.js`'s own hand-computed "content starts at
+  96, 96" assertions depend on that staying true) -- so this is a
+  purely additive change with no effect on any document that's never
+  touched these fields.
 - **`frames.go`** — multi-column layout phase 2's data model: a `Frame`
   (`X, Y, W, H`, absolute document coordinates, the same space
   `charLayout.Y` uses) is what a column becomes once Design mode
@@ -315,9 +341,11 @@ external consumers.
   raw font/size/weight/indent directly, the way real word processors
   and InDesign separate "what role does this text play" from "what
   does that role look like". `Style` carries paragraph-level fields
-  (`IndentExtra`, `LineHeightMultiplier`, `SpaceBefore`/`SpaceAfter` —
-  the last two not yet consumed by `layoutDocument`, still just data)
-  and character-level ones (`Bold`/`Italic`/`Underline`,
+  (`IndentExtra`, `LineHeightMultiplier`, `SpaceBefore`/`SpaceAfter`,
+  and `FirstLineIndent` -- extra indent for just a block's own first
+  visual row, on top of `IndentExtra`, which applies to every row;
+  positive is the traditional "indent the first line" look, negative a
+  hanging indent) and character-level ones (`Bold`/`Italic`/`Underline`,
   `CharacterStyle: true` for a style like Link that applies to a run
   of characters rather than a whole block, and `FontFamily`, a
   style-level font override `fontFor` falls back to after the block
@@ -342,8 +370,10 @@ external consumers.
   is "Heading 5", the same way a real word processor lets any
   paragraph style apply regardless of how the paragraph is
   structured) — with `BlockMeta`'s own direct
-  `LineHeightMultiplier`/`IndentExtra` overrides (0 = inherit, same
-  footing as `charFormat.FontSize`) merged on top, the
+  `LineHeightMultiplier`/`IndentExtra`/`SpaceBefore`/`FirstLineIndent`
+  overrides (0 = inherit, same footing as `charFormat.FontSize` --
+  `SpaceAfter` has no `BlockMeta` override, Style Editor-only) merged
+  on top, the
   paragraph-formatting cascade's most specific layer: every caller of
   `styleForBlock` (`indentFor`/`lineHeightFor`/`rowHeightForLine` via
   `layoutDocument`, `drawBlockDecorations`, `effectiveStyle`, ...)
@@ -365,10 +395,14 @@ external consumers.
   none) — direct and bounded, unlike `SetColumnCount`'s open-ended
   "from here on" default, since a paragraph style is a per-block
   property, not a page-wide mode. `spannedBlocks` factors that same
-  span resolution out for `SetBlockLineHeightMultiplier` (the toolbar's
-  Line Spacing picker, set-not-toggle like the Size picker: "0" is its
-  own "Line spacing" placeholder entry, clearing back to inherit) and
-  `IncreaseBlockIndent`/`DecreaseBlockIndent` (the Indent buttons) --
+  span resolution out for `SetBlockLineHeightMultiplier`/
+  `SetBlockSpaceBefore`/`SetBlockFirstLineIndent` (the toolbar's Line
+  Spacing/Space Before/First-Line Indent pickers, each set-not-toggle
+  like the Size picker: "0" is every one's own placeholder entry,
+  clearing back to inherit -- `SetBlockFirstLineIndent` is the one
+  exception where a *negative* value, a hanging indent, is a real,
+  intentionally supported setting rather than something to clamp away)
+  and `IncreaseBlockIndent`/`DecreaseBlockIndent` (the Indent buttons) --
   the latter two step every spanned block's own *current effective*
   indent (`styleForBlock(li).IndentExtra`, already merging any prior
   override with whatever the block's `Style` contributes) by
@@ -377,9 +411,10 @@ external consumers.
   uniform value across the whole span -- a selection spanning blocks at
   different indents should each step from *their own* starting point,
   the same way Word/Docs' own indent buttons behave. This is what lets
-  a selection get its own line spacing/indent directly, without a named
-  `Style` at all -- the Style Editor's own matching fields remain a
-  different, reusable target, not a replacement for this.
+  a selection get its own line spacing/indent/space-before/first-line-
+  indent directly, without a named `Style` at all -- the Style Editor's
+  own matching fields remain a different, reusable target, not a
+  replacement for this.
   `spannedBlocks` collapses extra cursors first (a paragraph-format
   command is inherently primary-cursor-only), which makes it unsafe to
   call from a read-only query that runs on every redraw; `currentBlockFormat`
@@ -390,8 +425,8 @@ external consumers.
   blocks' *resolved* `StyleName` (`defaultStyleNameForKind`'s fallback
   already applied, since that's the concrete option the Style picker
   itself offers) and `styleForBlock`'s own resolved
-  `LineHeightMultiplier`/`IndentExtra`, each "mixed" if it differs
-  across the span.
+  `LineHeightMultiplier`/`IndentExtra`/`SpaceBefore`/`FirstLineIndent`,
+  each "mixed" if it differs across the span.
   `toggleCharacterStyle(AllCursors)`
   (the toolbar Link button's effect) mirrors `toggleSelectionFormat`'s
   own first-character-decides toggle rule, just writing a `Style` name
@@ -1000,12 +1035,12 @@ that landed.
   design depends on). `fontFor`/`indentFor`/`lineHeightFor`'s
   hardcoded `BlockKind` switches are now a data-driven lookup into that
   style sheet instead (see `styles.go`'s own doc comment above), and
-  the toolbar carries a style picker plus a Link toggle button. Still
-  open: a UI for *defining/editing* a custom style (today `document.
-  Styles` can only be populated programmatically/via a saved
-  document), and `Style.SpaceBefore`/`SpaceAfter` exist as fields but
-  aren't consumed by `layoutDocument` yet (see Paragraph formatting
-  below).
+  the toolbar carries a style picker plus a Link toggle button, and a
+  Style Editor panel (`styleeditor.go`) for *defining/editing* a custom
+  style directly, rather than only programmatically/via a saved
+  document. `Style.SpaceBefore`/`SpaceAfter` are consumed by
+  `layoutDocument` now too (see Paragraph formatting below) -- Still
+  open: nothing left in this item.
 - **Typography.** **Done** for the browser: font size and font family
   as per-character/selection properties (`charFormat.FontSize`/
   `FontFamily`, the formatting cascade's most specific layer — an
@@ -1024,16 +1059,23 @@ that landed.
   local machine fonts once an Electron desktop build exists (a browser
   tab can't read the filesystem for this; Electron's main process
   can).
-- **Paragraph formatting**: partially landed as part of the named
-  styles migration above — `Style.IndentExtra` (left-margin indent,
-  additive on top of `gutterIndentFor`'s fixed per-kind gutter
-  reservation) and `Style.LineHeightMultiplier` are real fields
-  `indentFor`/`lineHeightFor` already resolve through. Still open:
-  first-line indent (no field yet), and `Style.SpaceBefore`/
-  `SpaceAfter` exist as fields but `layoutDocument`'s row-advance
-  doesn't add that extra vertical space between blocks yet — both are
-  per-block properties (like `Kind`/`ColumnCount` already), not
-  per-character ones.
+- **Paragraph formatting**: **Done**. `Style.IndentExtra` (left-margin
+  indent, additive on top of `gutterIndentFor`'s fixed per-kind gutter
+  reservation), `LineHeightMultiplier`, `SpaceBefore`/`SpaceAfter`
+  (extra vertical space `layoutDocument` now adds before/after a
+  block's own flow -- see `layout.go`'s `pendingBlockGap`), and
+  `FirstLineIndent` (extra indent for just a block's own first visual
+  row, positive for the traditional "indent the first line" look or
+  negative for a hanging indent -- `layout.go`'s
+  `firstLineIndentPending`) are all real `Style` fields `indentFor`/
+  `lineHeightFor`/`layoutDocument` resolve through, editable via the
+  Style Editor. `IndentExtra`/`LineHeightMultiplier`/`SpaceBefore`/
+  `FirstLineIndent` additionally have `BlockMeta` overrides
+  (`styleForBlock` merges them on top of the resolved `Style`, see the
+  `blocks.go` bullet above) so they're also settable directly on a
+  selection with no named `Style` involved -- `SpaceAfter` is the one
+  exception, Style Editor-only, since "space after paragraph" reads
+  more like a style-level consistency knob than a per-selection one.
 - **Page size picker**: **Done** — `document.PageSize` ("letter"/"a4"/
   "custom", serialized like `Pageless`) plus `PageW`/`PageH` for the
   custom case, resolved by `pageDimensions()` (falling back to Letter

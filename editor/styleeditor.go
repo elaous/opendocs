@@ -124,6 +124,7 @@ func (ed *editor) populateStyleEditorForm(s Style) {
 	ed.document.GetElementByID("style-editor-indent").SetValue(formatNumber(s.IndentExtra))
 	ed.document.GetElementByID("style-editor-spacebefore").SetValue(formatNumber(s.SpaceBefore))
 	ed.document.GetElementByID("style-editor-spaceafter").SetValue(formatNumber(s.SpaceAfter))
+	ed.document.GetElementByID("style-editor-firstlineindent").SetValue(formatNumber(s.FirstLineIndent))
 	ed.updateStyleEditorFontButtonLabel()
 }
 
@@ -155,6 +156,7 @@ func (ed *editor) readStyleEditorForm() Style {
 	s.IndentExtra = parseStyleNumberOr("style-editor-indent", ed, s.IndentExtra)
 	s.SpaceBefore = parseStyleNumberOr("style-editor-spacebefore", ed, s.SpaceBefore)
 	s.SpaceAfter = parseStyleNumberOr("style-editor-spaceafter", ed, s.SpaceAfter)
+	s.FirstLineIndent = parseStyleNumberOr("style-editor-firstlineindent", ed, s.FirstLineIndent)
 	return s
 }
 

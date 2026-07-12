@@ -149,6 +149,19 @@
     </select>
     <button id="toolbar-indent-decrease" title="Decrease indent">&larr; Indent</button>
     <button id="toolbar-indent-increase" title="Increase indent">Indent &rarr;</button>
+    <select id="toolbar-spacebefore" title="Space before paragraph">
+      <option value="0">Space before</option>
+      <option value="8">8</option>
+      <option value="16">16</option>
+      <option value="24">24</option>
+      <option value="32">32</option>
+    </select>
+    <select id="toolbar-firstlineindent" title="First-line indent (how far the paragraph's first line differs from the rest -- negative is a hanging indent)">
+      <option value="0">First-line indent</option>
+      <option value="24">24</option>
+      <option value="48">48</option>
+      <option value="-24">Hanging -24</option>
+    </select>
     <span>Columns:</span>
     <button id="toolbar-columns-1">1</button>
     <button id="toolbar-columns-2">2</button>
@@ -208,6 +221,7 @@
           <label>Extra indent (px) <input type="number" id="style-editor-indent" step="1"></label>
           <label>Space before (px) <input type="number" id="style-editor-spacebefore" step="1"></label>
           <label>Space after (px) <input type="number" id="style-editor-spaceafter" step="1"></label>
+          <label>First-line indent (px) <input type="number" id="style-editor-firstlineindent" step="1"></label>
           <div class="style-editor-actions">
             <button id="style-editor-save">Save</button>
             <button id="style-editor-delete">Delete</button>

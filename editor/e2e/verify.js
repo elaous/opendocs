@@ -1184,6 +1184,119 @@ async function resetScroll(page, canvas) {
   assert(field(state, 'text') === 'autosave me', 'reloading after the debounce settled restored the typed content from LocalStorage, got: ' + JSON.stringify(field(state, 'text')));
   assert(await page.locator('#save-status').textContent() === 'Saved', 'a freshly reloaded document has nothing pending, save status is "Saved"');
 
+  // --- Paragraph spacing: space before a paragraph and first-line
+  // indent, both direct-on-selection (toolbar pickers, BlockMeta
+  // overrides) and SpaceAfter via a named Style (the Style Editor) --
+  // SpaceBefore/SpaceAfter existed as Style fields long before this but
+  // were never actually consumed by layout; this proves they now are. ---
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('first');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('second');
+  state = await docState(page);
+  assert(field(state, 'spaceBefore') === '0', 'no space-before override yet, got spaceBefore=' + field(state, 'spaceBefore'));
+  const yBeforeSpacing = parseInt(field(state, 'cursorY'), 10);
+
+  await page.selectOption('#toolbar-spacebefore', '16');
+  await refocus();
+  state = await docState(page);
+  assert(field(state, 'spaceBefore') === '16', 'the Space Before picker set the override on the cursor\'s own block, got spaceBefore=' + field(state, 'spaceBefore'));
+  const yAfterSpacing = parseInt(field(state, 'cursorY'), 10);
+  assert(yAfterSpacing - yBeforeSpacing === 16, '"second" moved down by exactly its own new space-before value, got delta=' + (yAfterSpacing - yBeforeSpacing));
+
+  await page.selectOption('#toolbar-spacebefore', '0');
+  await refocus();
+  state = await docState(page);
+  assert(field(state, 'spaceBefore') === '0', 'the picker\'s "Space before" placeholder entry cleared the override, got spaceBefore=' + field(state, 'spaceBefore'));
+  assert(parseInt(field(state, 'cursorY'), 10) === yBeforeSpacing, 'clearing the override moved "second" back to its original row');
+
+  // First-line indent: a paragraph long enough to wrap onto (at least)
+  // a second visual row, comparing each row's own start-of-line X
+  // (via Home, which snaps to the *visual* line's own start -- see
+  // lineStart/lineEnd's own doc comment) rather than any hand-computed
+  // pixel constant.
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('lorem '.repeat(30));
+  state = await docState(page);
+  assert(field(state, 'firstLineIndent') === '0', 'no first-line-indent override yet, got firstLineIndent=' + field(state, 'firstLineIndent'));
+
+  await clickCanvas(canvas, 150, 100); // somewhere on the paragraph's own first visual row
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  const [row0X, row0Y] = [parseInt(field(state, 'cursorX'), 10), parseInt(field(state, 'cursorY'), 10)];
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  const [row1X, row1Y] = [parseInt(field(state, 'cursorX'), 10), parseInt(field(state, 'cursorY'), 10)];
+  assert(row1Y > row0Y, 'the repeated-word paragraph actually wrapped onto a second visual row, got row0Y=' + row0Y + ' row1Y=' + row1Y);
+  assert(row0X === row1X, 'both visual rows start at the same X with no first-line-indent override, got row0X=' + row0X + ' row1X=' + row1X);
+
+  await page.selectOption('#toolbar-firstlineindent', '24');
+  await refocus();
+  state = await docState(page);
+  assert(field(state, 'firstLineIndent') === '24', 'the First-Line Indent picker set the override, got firstLineIndent=' + field(state, 'firstLineIndent'));
+
+  await clickCanvas(canvas, 150, 100);
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  const row0XIndented = parseInt(field(state, 'cursorX'), 10);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  const row1XIndented = parseInt(field(state, 'cursorX'), 10);
+  assert(row0XIndented - row0X === 24, 'only the first visual row shifted right by exactly the new first-line-indent, got delta=' + (row0XIndented - row0X));
+  assert(row1XIndented === row1X, 'the second visual row is unaffected by first-line-indent, got row1XIndented=' + row1XIndented + ' want ' + row1X);
+
+  // Cleared rather than left at 24 -- clearDoc (used by every section
+  // below) only resets Kind/ColumnCount/ImageSrc on the one surviving
+  // block (resetBlockIfEmptyDoc), not paragraph-format overrides, so a
+  // leftover value here would otherwise silently carry into whatever
+  // section runs next.
+  await page.selectOption('#toolbar-firstlineindent', '0');
+  await refocus();
+
+  // SpaceAfter (a Style field with no BlockMeta override -- Style
+  // Editor only, unlike SpaceBefore/FirstLineIndent above) via a fresh
+  // named style, applied to "first" and confirmed by "second" (which
+  // never itself got any override) moving down by exactly that amount.
+  // Navigated entirely by keyboard (ArrowUp/ArrowDown/End), not
+  // hand-guessed click coordinates -- a residual BlockMeta override
+  // left on block 0 by an earlier section (clearDoc only resets Kind/
+  // ColumnCount/ImageSrc, see resetBlockIfEmptyDoc, so paragraph-format
+  // overrides on the one surviving block persist across it) can change
+  // row heights in ways a fixed pixel guess can't account for, while
+  // keyboard navigation is correct regardless.
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('first');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('second');
+  state = await docState(page);
+  const ySpaceAfterBaseline = parseInt(field(state, 'cursorY'), 10);
+
+  await page.click('#toolbar-styleeditor');
+  page.once('dialog', async d => { await d.accept('Spaced Style'); });
+  await page.click('#style-editor-new');
+  await page.fill('#style-editor-spaceafter', '20');
+  await page.click('#style-editor-save');
+  await page.click('#style-editor-close');
+
+  await refocus();
+  await page.keyboard.press('ArrowUp'); // from the end of "second" into "first"
+  await page.selectOption('#toolbar-style', 'Spaced Style');
+  await refocus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End'); // back to the end of "second"
+  state = await docState(page);
+  assert(field(state, 'blockStyleName') === '', '"second" itself never got the new style (its raw StyleName is still unset), got blockStyleName=' + field(state, 'blockStyleName'));
+  const ySpaceAfterApplied = parseInt(field(state, 'cursorY'), 10);
+  assert(ySpaceAfterApplied - ySpaceAfterBaseline === 20, '"second" moved down by exactly "first"\'s new SpaceAfter (a Style field, not a BlockMeta override), got delta=' + (ySpaceAfterApplied - ySpaceAfterBaseline));
+
   // Resource-load failures (a 404'd favicon, the Google Fonts link
   // unreachable in a sandboxed test environment) are not application
   // errors -- the app is built to degrade to fallback fonts. Real app
