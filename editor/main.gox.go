@@ -259,7 +259,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	ed.clampScroll(lay, h)
 
 	ed.ctx.ClearRect(0, 0, w, h)
-	ed.ctx.SetFillStyle("rgb(229, 231, 235)") // gray backdrop behind/around the page(s)
+	ed.ctx.SetFillStyle("rgb(229, 231, 235)") // gray backdrop visible in the vertical gap between pages
 	ed.ctx.FillRect(0, 0, w, h)
 	ed.drawPages(h)
 
@@ -934,34 +934,47 @@ func boolstr(b bool) string {
 // canvasLocal converts viewport-relative (x, y) -- what
 // OnMouseDown/OnMouseMove report -- into coordinates relative to the
 // canvas's own top-left corner, which is what layoutDocument/hitTest
-// work in.
+// work in. The canvas's backing-store size matches the page exactly
+// (see resizeCanvas), so this is already document space too -- no
+// separate centering offset to undo here: index.html centers the
+// canvas *element* itself via CSS, and BoundingRect().Left already
+// reflects wherever that puts it on screen.
 func (ed *editor) canvasLocal(x, y float64) (float64, float64) {
 	rect := ed.canvasElem.BoundingRect()
 	return x - rect.Left, y - rect.Top
 }
 
-// resizeCanvas sizes the canvas's backing store to fill the browser
-// window below the toolbar (with a small breathing margin), instead of
-// the fixed 720x640 the page's own markup starts with -- a US Letter
-// page is 816px wide and 1056px tall at CSS 96dpi, so a fixed small
-// canvas would never show a full page width at all. Runs at startup
-// and again on every window resize (see wire).
+// resizeCanvas sizes the canvas's backing store to exactly the
+// current page's own width (see document.pageDimensions) and to fill
+// the browser window's remaining height below the toolbar (with a
+// small breathing margin) -- replacing the fixed 720x640 the page's
+// own markup starts with, which could never show a full US Letter
+// page width at all. Canvas width tracking the page exactly (rather
+// than stretching to fill the window) is what makes centering the
+// *page* just index.html's plain CSS `margin: 0 auto` on the canvas
+// element: the canvas IS the page, with no extra internal width for a
+// gray backdrop or an offset to reconcile between screen and document
+// coordinates in canvasLocal -- the browser centers the element, and
+// BoundingRect() already reflects wherever that puts it. It's also
+// the right foundation for zoom later: scaling the canvas (its
+// backing-store size, or a CSS transform) is a self-contained change
+// here, with nothing elsewhere needing to learn about an offset.
+// Runs at startup, again on every window resize (see wire), and
+// whenever the page size itself changes (the toolbar Page Size
+// picker's handlers).
 func (ed *editor) resizeCanvas() {
 	win := browser.Window()
+	pw, _ := ed.doc.pageDimensions()
 	rect := ed.canvasElem.BoundingRect()
 	top := rect.Top
 	if top < 0 {
 		top = 0
 	}
-	w := float64(win.InnerWidth()) - rect.Left - 24
 	h := float64(win.InnerHeight()) - top - 16
-	if w < 320 {
-		w = 320
-	}
 	if h < 240 {
 		h = 240
 	}
-	ed.canvas.SetWidth(int(w))
+	ed.canvas.SetWidth(int(pw))
 	ed.canvas.SetHeight(int(h))
 }
 
@@ -1449,6 +1462,7 @@ func (ed *editor) wire() {
 		value := pageSizeSelect.GetValue()
 		if value != "custom" {
 			ed.doc.SetPageSize(value)
+			ed.resizeCanvas()
 			ed.redraw()
 			ed.save()
 			return
@@ -1471,6 +1485,7 @@ func (ed *editor) wire() {
 			return
 		}
 		ed.doc.SetCustomPageSize(w*96, h*96)
+		ed.resizeCanvas()
 		ed.redraw()
 		ed.save()
 	}))

@@ -360,9 +360,32 @@ external consumers.
   — Custom prompting for width/height in inches, the same
   prompt-then-parse-then-clamp shape the Explode tool's own dialog
   uses). `resizeCanvas` sizes the canvas's backing
-  store to fill the browser window (re-run on every window `resize`
-  event), since a US Letter page is 816px wide and the old fixed
-  720x640 markup default could never show one whole.
+  store width to exactly match the current page's own width
+  (`document.pageDimensions`) and its height to fill the browser window
+  below the toolbar, since a US Letter page is 816px wide and the old
+  fixed 720x640 markup default could never show one whole. Centering
+  the page on screen is deliberately *not* this function's job: it's a
+  single plain CSS rule in `index.html` (`margin: 0 auto` on the
+  canvas element, inside a `#canvas-wrap` container that supplies the
+  gray backdrop above/below a shorter canvas), rather than an internal
+  offset the app computes and then has to thread through hit-testing.
+  An earlier attempt centered the page by translating the Context2D
+  draw pass and subtracting the same offset in `canvasLocal`, which
+  worked but broke the assumption — relied on throughout `e2e/verify.js`
+  — that canvas-local pixel positions are already document-space
+  positions; it was dropped in favor of the CSS approach specifically
+  because a non-zero canvas-vs-page offset is a problem that never
+  needs solving anywhere else in the codebase. Because the canvas IS
+  the page (no extra width for a gray backdrop or an offset to
+  reconcile), `canvasLocal` stays the trivial
+  `x - rect.Left, y - rect.Top` it always was, with `BoundingRect()`
+  already reflecting wherever the browser's CSS centering put the
+  element. It's also the right foundation for zoom: scaling the canvas
+  later (its backing-store size, or a CSS `transform`) is a
+  self-contained change here, with nothing elsewhere needing to learn
+  about a coordinate offset. `resizeCanvas` re-runs on startup, on
+  every window `resize` event, and whenever the page size itself
+  changes (both branches of the `#toolbar-pagesize` change handler).
   `drawBlockDecorations` paints each line's gutter (a bullet/number, a
   quote bar) or background (a code block's tint) before its text, using
   that *specific line's* own effective column count
