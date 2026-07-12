@@ -171,6 +171,96 @@ func TestToggleCharacterStyleAllCursorsAppliesThenClears(t *testing.T) {
 	}
 }
 
+func TestSetStyleAddsCustomAndOverridesBuiltin(t *testing.T) {
+	d := newDocument()
+
+	// A wholly new custom name.
+	d.SetStyle("Pull Quote", Style{FontSizeMultiplier: 1.5, Italic: true})
+	got := d.resolveStyle("Pull Quote")
+	want := Style{Name: "Pull Quote", FontSizeMultiplier: 1.5, Italic: true}
+	if got != want {
+		t.Fatalf("resolveStyle(Pull Quote) = %+v, want %+v", got, want)
+	}
+
+	// Overriding a built-in's name in place -- resolveStyle now returns
+	// the override instead of builtinStyles' own entry.
+	d.SetStyle("Heading 2", Style{FontSizeMultiplier: 3})
+	got = d.resolveStyle("Heading 2")
+	want = Style{Name: "Heading 2", FontSizeMultiplier: 3}
+	if got != want {
+		t.Fatalf("resolveStyle(Heading 2) after override = %+v, want %+v", got, want)
+	}
+	if got == builtinStyles["Heading 2"] {
+		t.Fatal("resolveStyle(Heading 2) still returned the untouched built-in after SetStyle overrode it")
+	}
+}
+
+func TestSetStyleNamePassedInWinsOverStyleOwnName(t *testing.T) {
+	d := newDocument()
+	// A caller passing a mismatched s.Name shouldn't be able to store
+	// the style under any key but the one explicitly given.
+	d.SetStyle("Correct Name", Style{Name: "Wrong Name", FontSizeMultiplier: 1})
+	if got := d.Styles["Correct Name"].Name; got != "Correct Name" {
+		t.Fatalf("stored style's Name = %q, want it forced to match the SetStyle key %q", got, "Correct Name")
+	}
+}
+
+func TestDeleteStyleRevertsBuiltinAndRemovesCustom(t *testing.T) {
+	d := newDocument()
+
+	d.SetStyle("Heading 3", Style{FontSizeMultiplier: 9})
+	d.DeleteStyle("Heading 3")
+	if got := d.resolveStyle("Heading 3"); got != builtinStyles["Heading 3"] {
+		t.Fatalf("resolveStyle(Heading 3) after DeleteStyle = %+v, want the built-in restored, got %+v", got, builtinStyles["Heading 3"])
+	}
+
+	d.SetStyle("Callout", Style{FontSizeMultiplier: 1.2})
+	d.DeleteStyle("Callout")
+	if got := d.resolveStyle("Callout"); got != normalStyle() {
+		t.Fatalf("resolveStyle(Callout) after DeleteStyle = %+v, want Normal (the style no longer exists anywhere)", got)
+	}
+	for _, n := range d.AllStyleNames() {
+		if n == "Callout" {
+			t.Fatal("AllStyleNames still lists Callout after it was deleted")
+		}
+	}
+}
+
+func TestAllStyleNamesOrdersBuiltinsFirstThenCustomAlphabetical(t *testing.T) {
+	d := newDocument()
+	d.SetStyle("Zeta Style", Style{})
+	d.SetStyle("Alpha Style", Style{})
+	// Overriding a built-in must not duplicate or reorder it.
+	d.SetStyle("Normal", Style{FontSizeMultiplier: 1})
+
+	got := d.AllStyleNames()
+	wantBuiltins := []string{"Normal", "Title", "Subtitle", "Heading 1", "Heading 2", "Heading 3", "Heading 4", "Heading 5", "Heading 6", "Link"}
+	if len(got) != len(wantBuiltins)+2 {
+		t.Fatalf("AllStyleNames() = %v, want %d built-ins plus 2 custom names", got, len(wantBuiltins))
+	}
+	for i, n := range wantBuiltins {
+		if got[i] != n {
+			t.Fatalf("AllStyleNames()[%d] = %q, want built-in %q in its fixed order", i, got[i], n)
+		}
+	}
+	if got[len(wantBuiltins)] != "Alpha Style" || got[len(wantBuiltins)+1] != "Zeta Style" {
+		t.Fatalf("custom names in AllStyleNames() = %v, want [Alpha Style, Zeta Style] (alphabetical)", got[len(wantBuiltins):])
+	}
+}
+
+func TestIsBuiltinStyleName(t *testing.T) {
+	for _, n := range styleOrder {
+		if !isBuiltinStyleName(n) {
+			t.Errorf("isBuiltinStyleName(%q) = false, want true (it's in styleOrder)", n)
+		}
+	}
+	for _, n := range []string{"Pull Quote", "", "normal", "Heading 7"} {
+		if isBuiltinStyleName(n) {
+			t.Errorf("isBuiltinStyleName(%q) = true, want false", n)
+		}
+	}
+}
+
 func TestStylesOmittedFromSaveWhenNeverCustomized(t *testing.T) {
 	d := newTestDoc("plain document, no styles ever touched")
 

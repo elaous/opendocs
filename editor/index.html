@@ -37,6 +37,43 @@
        outer scrollbar that fights the canvas's own wheel-scrolling,
        and focusing the hidden input auto-scrolls the whole page. */
     #doc-state { display: block; margin-top: 0.5em; font-family: monospace; font-size: 0.85em; color: #6b7280; word-break: break-all; max-height: 6em; overflow-y: auto; }
+    /* The picker panel is a child of a position:relative wrapper
+       around just the Font button, so top:100%/left:0 anchors it
+       directly under that button with no positioning math on the Go
+       side -- see fontpicker.go's own doc comment for what populates
+       it. */
+    .font-picker-wrap { position: relative; display: inline-block; }
+    /* z-index above .style-editor's (20): the font picker can be opened
+       from inside the style editor's own font field (styleeditor.go's
+       pickFontForStyleEditor), and needs to render above that modal's
+       full-viewport backdrop rather than underneath it. */
+    .font-picker { position: absolute; top: 100%; left: 0; z-index: 30; background: #fff; border: 1px solid #d1d5db; border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); width: 260px; padding: 0.5em; }
+    .font-picker.hidden { display: none; }
+    #font-picker-search { width: 100%; box-sizing: border-box; padding: 0.35em 0.5em; margin-bottom: 0.4em; border: 1px solid #d1d5db; border-radius: 3px; }
+    #font-picker-list { max-height: 16em; overflow-y: auto; }
+    .font-picker-item { padding: 0.35em 0.5em; cursor: pointer; border-radius: 3px; font-size: 1.05em; }
+    .font-picker-item:hover { background: #f3f4f6; }
+    .font-picker-empty { padding: 0.35em 0.5em; color: #6b7280; font-style: italic; }
+    /* A centered overlay modal, unlike the font picker's button-anchored
+       dropdown -- editing a style's several fields needs real room, and
+       isn't naturally "under" any one toolbar control the way a font
+       choice is under the Font button. */
+    .style-editor { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.35); display: flex; justify-content: center; align-items: flex-start; padding-top: 3em; }
+    .style-editor.hidden { display: none; }
+    .style-editor-inner { position: relative; background: #fff; border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); width: 480px; max-width: 90vw; max-height: 80vh; display: flex; overflow: hidden; }
+    .style-editor-closebtn { position: absolute; top: 0.4em; right: 0.5em; border: none; background: none; font-size: 1.3em; line-height: 1; cursor: pointer; color: #6b7280; padding: 0.2em 0.4em; }
+    .style-editor-closebtn:hover { color: #111827; }
+    .style-editor-list-col { width: 160px; border-right: 1px solid #e5e7eb; display: flex; flex-direction: column; padding: 0.5em; }
+    #style-editor-list { flex: 1; overflow-y: auto; }
+    .style-editor-item { padding: 0.35em 0.5em; cursor: pointer; border-radius: 3px; font-size: 0.95em; }
+    .style-editor-item:hover { background: #f3f4f6; }
+    .style-editor-item.active { background: #e0e7ff; font-weight: bold; }
+    .style-editor-form-col { flex: 1; padding: 1em; overflow-y: auto; }
+    .style-editor-form-col label { display: block; margin-bottom: 0.6em; font-size: 0.9em; }
+    .style-editor-form-col input[type=number] { width: 4.5em; }
+    #style-editor-form.hidden, #style-editor-empty.hidden { display: none; }
+    #style-editor-empty { color: #6b7280; font-style: italic; }
+    .style-editor-actions { margin-top: 1em; display: flex; gap: 0.5em; }
   </style>
 </head>
 <body>
@@ -68,6 +105,7 @@
       <option value="Heading 5">Heading 5</option>
       <option value="Heading 6">Heading 6</option>
     </select>
+    <button id="toolbar-styleeditor" title="Edit or create named styles">Style Editor</button>
     <select id="toolbar-fontsize" title="Font size">
       <option value="0">Size</option>
       <option value="12">12</option>
@@ -76,12 +114,13 @@
       <option value="24">24</option>
       <option value="32">32</option>
     </select>
-    <select id="toolbar-fontfamily" title="Font family">
-      <option value="">Font</option>
-      <option value="serif">Serif</option>
-      <option value="monospace">Monospace</option>
-      <option value="Lora">Lora</option>
-    </select>
+    <span class="font-picker-wrap">
+      <button id="toolbar-fontfamily-btn" title="Font family">Font</button>
+      <div id="font-picker" class="font-picker hidden">
+        <input id="font-picker-search" type="text" placeholder="Search fonts...">
+        <div id="font-picker-list"></div>
+      </div>
+    </span>
     <button id="toolbar-bold"><b>Bold</b></button>
     <button id="toolbar-italic"><i>Italic</i></button>
     <button id="toolbar-underline"><u>Underline</u></button>
@@ -116,6 +155,40 @@
       <option value="contour">Wrap: Contour</option>
     </select>
     <input id="image-file-input" class="hidden-input" type="file" accept="image/*">
+  </div>
+
+  <div id="style-editor" class="style-editor hidden">
+    <div class="style-editor-inner">
+      <!-- A modal-level control, not nested in #style-editor-form/
+           #style-editor-empty: it has to stay clickable regardless of
+           which of those two the panel is currently showing (e.g.
+           right after Delete empties the form back out). -->
+      <button id="style-editor-close" class="style-editor-closebtn" title="Close">&times;</button>
+      <div class="style-editor-list-col">
+        <div id="style-editor-list"></div>
+        <button id="style-editor-new">+ New Style</button>
+      </div>
+      <div class="style-editor-form-col">
+        <div id="style-editor-empty">Select a style on the left to edit it, or create a new one.</div>
+        <div id="style-editor-form" class="hidden">
+          <h3 id="style-editor-name"></h3>
+          <label><input type="checkbox" id="style-editor-charstyle"> Character style (applies via Link-style toggle, not to a whole paragraph)</label>
+          <label><input type="checkbox" id="style-editor-bold"> Bold</label>
+          <label><input type="checkbox" id="style-editor-italic"> Italic</label>
+          <label><input type="checkbox" id="style-editor-underline"> Underline</label>
+          <label>Font: <button id="style-editor-font-btn" type="button">Default</button></label>
+          <label>Size &times; <input type="number" id="style-editor-sizemult" step="0.05" min="0.1"></label>
+          <label>Line height &times; <input type="number" id="style-editor-lineheight" step="0.05" min="0.1"></label>
+          <label>Extra indent (px) <input type="number" id="style-editor-indent" step="1"></label>
+          <label>Space before (px) <input type="number" id="style-editor-spacebefore" step="1"></label>
+          <label>Space after (px) <input type="number" id="style-editor-spaceafter" step="1"></label>
+          <div class="style-editor-actions">
+            <button id="style-editor-save">Save</button>
+            <button id="style-editor-delete">Delete</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div id="canvas-wrap">

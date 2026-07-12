@@ -22,6 +22,8 @@
 // structured.
 package main
 
+import "sort"
+
 // Style is a named, reusable set of formatting -- paragraph-level
 // (IndentExtra/LineHeightMultiplier/SpaceBefore/SpaceAfter) for a
 // style a BlockMeta.StyleName references, or character-level
@@ -32,9 +34,19 @@ package main
 // style's own (see effectiveStyle), the same "more specific wins"
 // rule CSS's own cascade uses.
 type Style struct {
-	Name                 string
-	CharacterStyle       bool // true only for character-scoped styles (Link); false for paragraph-scoped ones
-	FontSizeMultiplier   float64
+	Name               string
+	CharacterStyle     bool // true only for character-scoped styles (Link); false for paragraph-scoped ones
+	FontSizeMultiplier float64
+	// FontFamily is a style-level font-family override, "" meaning
+	// "no opinion" -- fontFor falls back to it only after the block
+	// Kind's own intrinsic default (BlockCode's monospace) and before
+	// a character's own explicit charFormat.FontFamily, which still
+	// wins outright as the cascade's most specific layer. Set via the
+	// style editor's font picker (styleeditor.go); every built-in
+	// style ships with this empty, so a document that's never touched
+	// the style editor renders identically to before this field
+	// existed.
+	FontFamily           string
 	Bold                 bool
 	Italic               bool
 	Underline            bool
@@ -106,6 +118,84 @@ func (d *document) resolveStyle(name string) Style {
 		return s
 	}
 	return normalStyle()
+}
+
+// SetStyle adds a wholly new named style to d's own style sheet, or
+// overwrites an existing one (built-in or already-custom) in place --
+// resolveStyle checks d.Styles first, so this is the one write path
+// both the style editor's "New Style" and "Save" actions go through.
+// name always wins over s.Name, so a caller can't accidentally rename
+// a style out from under the key it's stored at.
+func (d *document) SetStyle(name string, s Style) {
+	if d.Styles == nil {
+		d.Styles = map[string]Style{}
+	}
+	s.Name = name
+	d.Styles[name] = s
+}
+
+// DeleteStyle removes name from d's own overrides. For a built-in
+// name (see styleOrder), this reverts it to its shipped default --
+// resolveStyle falls through to builtinStyles once the override is
+// gone. For a wholly custom name, this makes the style disappear from
+// AllStyleNames entirely; any block or character still referencing it
+// degrades to Normal the next time it's resolved, the same graceful
+// fallback an unrecognized name already gets (see normalStyle's doc
+// comment) -- deleting a style in use doesn't rewrite every reference
+// to it, the same way removing a CSS class doesn't rewrite every
+// element's class="" attribute.
+func (d *document) DeleteStyle(name string) {
+	delete(d.Styles, name)
+}
+
+// styleOrder is builtinStyles' own logical order, matching the
+// original toolbar <select>'s hardcoded option order -- AllStyleNames
+// sorts by this first, so the built-in styles a user already knows
+// keep their familiar position instead of scrambling alphabetically
+// the moment a custom style beginning with an early letter exists.
+var styleOrder = []string{
+	"Normal", "Title", "Subtitle",
+	"Heading 1", "Heading 2", "Heading 3", "Heading 4", "Heading 5", "Heading 6",
+	"Link",
+}
+
+// AllStyleNames returns every name resolveStyle can resolve for d --
+// every built-in (in styleOrder's fixed order), plus d's own wholly
+// custom style names (alphabetical, appended after) -- the list the
+// style editor's own picker and the toolbar's style <select> (see
+// main.gox's refreshStyleOptions) both render from, so a newly
+// created custom style becomes choosable everywhere a style name is
+// picked, not just inside the editor that created it.
+func (d *document) AllStyleNames() []string {
+	names := make([]string, len(styleOrder))
+	copy(names, styleOrder)
+	seen := make(map[string]bool, len(styleOrder))
+	for _, n := range styleOrder {
+		seen[n] = true
+	}
+	custom := make([]string, 0, len(d.Styles))
+	for n := range d.Styles {
+		if !seen[n] {
+			custom = append(custom, n)
+		}
+	}
+	sort.Strings(custom)
+	return append(names, custom...)
+}
+
+// isBuiltinStyleName reports whether name is one of the shipped
+// defaults (styleOrder) -- the style editor uses this to decide
+// whether its Delete action means "reset to shipped default" or
+// "remove this wholly custom style entirely" (see DeleteStyle's own
+// doc comment for why the underlying operation is identical either
+// way; only the button's label and the user's expectation differ).
+func isBuiltinStyleName(name string) bool {
+	for _, n := range styleOrder {
+		if n == name {
+			return true
+		}
+	}
+	return false
 }
 
 // defaultStyleNameForKind is the Style a block resolves to when its

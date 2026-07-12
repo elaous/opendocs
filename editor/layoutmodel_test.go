@@ -81,6 +81,32 @@ func TestFontForStyleBoldItalicSizeCascade(t *testing.T) {
 	}
 }
 
+func TestFontForStyleFontFamilyCascade(t *testing.T) {
+	// A style's own FontFamily wins over the plain sans-serif default
+	// and BlockCode's monospace, but a character's explicit override
+	// still wins over the style.
+	styled := Style{FontSizeMultiplier: 1, FontFamily: "Lora"}
+	got := fontFor(BlockParagraph, styled, charFormat{})
+	if !strings.Contains(got, "Lora") {
+		t.Fatalf("fontFor(paragraph, style{FontFamily:Lora}, {}) = %q, want it to include the style's own family", got)
+	}
+
+	gotCode := fontFor(BlockCode, styled, charFormat{})
+	if !strings.Contains(gotCode, "Lora") || strings.Contains(gotCode, "monospace") {
+		t.Fatalf("fontFor(code, style{FontFamily:Lora}, {}) = %q, want the style's family to win over BlockCode's own monospace default", gotCode)
+	}
+
+	overridden := fontFor(BlockParagraph, styled, charFormat{FontFamily: "monospace"})
+	if !strings.Contains(overridden, "monospace") || strings.Contains(overridden, "Lora") {
+		t.Fatalf("fontFor(paragraph, style{FontFamily:Lora}, {FontFamily:monospace}) = %q, want the character's own explicit override to win over the style", overridden)
+	}
+
+	plain := fontFor(BlockParagraph, normalStyle(), charFormat{})
+	if strings.Contains(plain, "Lora") {
+		t.Fatalf("fontFor(paragraph, Normal, {}) = %q, want no family leaking in from an unrelated style", plain)
+	}
+}
+
 func TestGutterIndentForReservesGutterSpaceForListsQuoteCode(t *testing.T) {
 	cases := map[BlockKind]float64{
 		BlockParagraph:    0,

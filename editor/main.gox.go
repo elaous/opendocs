@@ -111,6 +111,38 @@ type editor struct {
 	// to the DOM; an <img> decodes fine unattached, DrawImage just
 	// needs the element.
 	images map[string]*html.ImageElement
+
+	// fontsBase/fonts/localVariants/fontFacesLoaded back the font
+	// picker (fontpicker.go) -- see loadFonts's doc comment for how
+	// fonts is populated (the three built-ins always, plus whatever a
+	// ?fonts= fontserver reports) and ensureFontFaceLoaded for why
+	// fontFacesLoaded exists (each family's @font-face/<link> is
+	// injected into <head> at most once, the first time it's shown or
+	// picked).
+	fontsBase       string
+	fonts           []fontEntry
+	localVariants   map[string][]fontVariant
+	fontFacesLoaded map[string]bool
+	fontPickerQuery string
+	// onFontPicked receives the family name a font-picker click chose.
+	// wire sets it to applyFontToSelection, the picker's default
+	// destination; the style editor's own font field (styleeditor.go)
+	// temporarily repoints this at pickFontForStyleEditor for the
+	// duration of one pick, then restores it -- one picker
+	// implementation serving two destinations instead of two.
+	onFontPicked func(family string)
+
+	// styleEditorName/styleEditorForm are the style editor's own
+	// in-progress edit (styleeditor.go): styleEditorName is "" when the
+	// panel is closed or no style has been selected into the form yet,
+	// otherwise the name currently loaded (which SetStyle's own Save
+	// handler writes styleEditorForm back to). Edits live only here
+	// until Save -- opening a different style, or Cancel/closing the
+	// panel, discards anything unsaved, the same "no autosave of a
+	// half-finished edit" behavior a real style/paragraph-format dialog
+	// has.
+	styleEditorName string
+	styleEditorForm Style
 }
 
 // dragFrameState is one Design-mode drag in progress: which frame
@@ -144,6 +176,9 @@ func newEditor(doc *html.Document) *editor {
 		hidden:     doc.GetElementByID("editor-hidden-input"),
 		doc:        loadDocument(replica, syncURL != ""),
 		images:     map[string]*html.ImageElement{},
+
+		localVariants:   map[string][]fontVariant{},
+		fontFacesLoaded: map[string]bool{},
 	}
 	if syncURL != "" {
 		ed.docSync = newDocSync(replica)
@@ -870,7 +905,17 @@ func (ed *editor) updateDebugState() {
 			" frameX=" + itoa(int(f.X)) +
 			" frameY=" + itoa(int(f.Y)) +
 			" frameW=" + itoa(int(f.W)) +
-			" frameH=" + itoa(int(f.H)))
+			" frameH=" + itoa(int(f.H)) +
+			// The cursor block's own resolved *style-level* font family
+			// (styleeditor.go's Style.FontFamily), distinct from
+			// selFontFamily above (a *character*-level override) -- the
+			// hook a test uses to confirm a style edited through the
+			// style editor actually took effect, since applying a style
+			// to a block doesn't touch any character's own FontFamily.
+			// Deliberately last: unlike every field before it, a style
+			// name/family can itself contain a space, which this
+			// debug-state format has no escaping for.
+			" styleFontFamily=" + ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).FontFamily)
 }
 
 // wrapModeName names a WrapContour flag the way #doc-state (and the
@@ -1307,14 +1352,8 @@ func (ed *editor) wire() {
 		ed.redraw()
 		ed.save()
 	}))
-	familySelect := ed.document.GetElementByID("toolbar-fontfamily")
-	familySelect.AddEventListener("change", jsFuncOf(func() {
-		// "" is the picker's "Font" placeholder/default entry -- clears
-		// the override back to sans-serif (or code's monospace).
-		ed.doc.setSelectionFontFamilyAllCursors(familySelect.GetValue())
-		ed.redraw()
-		ed.save()
-	}))
+	ed.onFontPicked = ed.applyFontToSelection
+	ed.wireFontPicker()
 
 	// Insert Image: the visible toolbar button just clicks a hidden
 	// <input type=file> (the standard trick for a styled file picker);
@@ -1591,6 +1630,9 @@ func main() {
 	ed := newEditor(doc)
 	ed.caretOn = true
 	ed.wire()
+	ed.wireStyleEditor()
+	ed.loadFonts()
+	ed.refreshStyleOptions()
 	ed.resizeCanvas()
 	ed.redraw()
 
