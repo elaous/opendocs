@@ -515,6 +515,56 @@ external consumers.
   a shared one) -- opening an already-saved document keeps whatever
   page size it was saved with, the same way a preference change
   doesn't retroactively resize a file you already have open.
+- **`storagemodel.go`**/**`storage.go`** — the storage-adapter
+  abstraction the settings panel's "Storage backend" picker exposes,
+  split the same way `configmodel.go`/`config.go` are:
+  `storagemodel.go` (no js/wasm dependency) carries the `StorageAdapter`
+  interface (`Save`/`Load`/`Delete`/`List`, all keyed by document ID),
+  `StorageMeta`, and the three backend-name constants
+  (`storageBackendLocalStorage`/`IndexedDB`/`Remote`) plus
+  `isValidStorageBackend`, the same "a corrupt or outdated saved value
+  degrades to a safe default rather than erroring" posture
+  `parseConfig` already has for the rest of `appConfig`.
+  `configmodel.go`'s `appConfig` gained two fields for this --
+  `StorageBackend` (the "default adapter" a document manager's own
+  config would otherwise carry, until task 81 exists to hold it) and
+  `StorageRemoteURL` -- both surfaced in `#settings-panel` next to the
+  existing theme/autosave/page-size fields. `storage.go` (wasm-only)
+  implements the three backends `storageAdapterFor(cfg)` chooses
+  between:
+  - **LocalStorage** (`localStorageAdapter`, still the default --
+    upgrading this editor never silently switches an existing user's
+    storage) -- `storageDefaultDocID` (today's one and only document
+    ID) maps onto `storageKey`, the exact same unprefixed key this
+    editor always saved under, so nothing needs migrating; any other
+    ID gets its own `"ondesign-doc-"`-prefixed key instead, ready for a
+    future document manager to use without a redesign.
+  - **IndexedDB** (`indexedDBAdapter`) -- built directly on
+    `gojiberry/domrt/browser`'s existing `OpenDatabase`/`Database`/
+    `Transaction`/`ObjectStore` wrapper (a single `documents` object
+    store, keyed by `id`), opened lazily on first use so picking this
+    backend in Settings without ever saving never prompts the browser
+    for anything. `ObjectStore.GetAll` (added to `gojiberry` alongside
+    this) backs `List`.
+  - **Remote** (`remoteAdapter`) -- a plain `fetch`-based HTTP client
+    (`browser.Fetch`/`FetchOpts`, the same blocking-via-channel
+    convention `awaitIDBRequest` already uses) for a
+    `gojiberry/docstore` server's API (`PUT`/`GET`/`DELETE /docs/{id}`,
+    `GET /docs`). This is the adapter that makes Postgres/MongoDB/S3/
+    local-filesystem storage reachable at all: a browser can't speak
+    any of those wire protocols directly, so `docstore`'s own
+    `Adapter` (Memory/LocalFS/Postgres/MongoDB/S3, see
+    `gojiberry`'s own README) lives entirely server-side, chosen by
+    the server operator's `GOJIBERRY_DOCSTORE_BACKEND`, completely
+    independent of which client-side adapter (`LocalStorage`/
+    `IndexedDB`/`Remote`) any given browser picks. Switching *either*
+    side's backend is a config change, never a rebuild.
+  `main.gox`'s `flushSave`/`loadDocument` now go through `ed.storage`
+  (an interface field, rebuilt by `saveSettingsPanel` the moment a
+  backend switch is saved, so it takes effect on the very next
+  autosave without a reload) instead of calling `browser.LocalStorage`
+  directly -- the only change to either function beyond the interface
+  indirection itself.
 - **`pluginapi.go`**/**`plugin.go`** — the scripting/plugin system
   (`#plugins-panel`): a user pastes plain JavaScript, which runs in a
   real, isolated dedicated Worker (`domrt/browser.Worker`), not eval'd
@@ -1360,17 +1410,27 @@ depends on what:
   all building on the CRDT sync `sync.go` already has. Collaborator
   presence (live cursors/names for other replicas) needs per-replica
   cursor broadcast over the sync relay plus a rendered label/color per
-  remote cursor. Share (a link with view/edit permission levels) is the
-  one item here that needs a real backend -- today's storage is
-  browser-local `LocalStorage`, so this is a hosting question first, an
-  editor feature second.
-- **Document lifecycle.** A real document manager -- today's storage is
-  a single document per browser (one `LocalStorage` key); a manager
-  needs a keyed store, a list/switcher UI, and duplicate/delete/upload/
-  download/convert/"New Document" actions. Document templates (start
-  from pre-filled content+styles rather than a blank page, plus saving
-  the current document as one) feed the manager's own "New Document
-  from Template."
+  remote cursor. Share (a link with view/edit permission levels) needs
+  a real backend to mint/check that link against -- storage no longer
+  blocks this the way it used to (the `Remote` adapter/`docstore`
+  server, `storagemodel.go`/`storage.go`, gives every document a
+  server-reachable home), but the permission model and the link/access
+  flow itself are still unbuilt.
+- **Document lifecycle.** A real document manager -- storage itself is
+  no longer the blocker (`StorageAdapter`'s `List`/`Save`/`Load`/
+  `Delete` are already keyed by document ID, and every backend --
+  `LocalStorage`, `IndexedDB`, or `Remote` talking to `docstore`'s
+  Postgres/MongoDB/S3/LocalFS -- already implements them); what's
+  missing is the manager UI itself: a list/switcher, and duplicate/
+  delete/upload/download/convert/"New Document" actions, plus the
+  activity/sort/filter/star/tag/rename/offline-mode/trash-view/
+  document-info features flagged earlier in this section, and a
+  document-manager-level "default adapter" setting (today it lives in
+  the general settings panel, `appConfig.StorageBackend`, since no
+  manager exists yet to own it). Document templates (start from
+  pre-filled content+styles rather than a blank page, plus saving the
+  current document as one) feed the manager's own "New Document from
+  Template."
 - **Forms.** Insertable form fields (text, number, checkbox, select,
   number range), each with their own properties (text: min/max length,
   autocomplete; number: min/max/step) -- a new content kind, the same

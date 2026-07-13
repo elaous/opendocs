@@ -75,6 +75,8 @@ func (ed *editor) openSettingsPanel() {
 	ed.document.GetElementByID("settings-theme-dark").AsInput().SetChecked(ed.config.Theme == "dark")
 	ed.document.GetElementByID("settings-autosave-seconds").SetValue(formatNumber(float64(ed.config.AutosaveDelayMs) / 1000))
 	ed.document.GetElementByID("settings-default-pagesize").SetValue(ed.config.DefaultPageSize)
+	ed.document.GetElementByID("settings-storage-backend").SetValue(ed.config.StorageBackend)
+	ed.document.GetElementByID("settings-storage-remote-url").SetValue(ed.config.StorageRemoteURL)
 	ed.document.GetElementByID("settings-panel").ClassListRemove("hidden")
 }
 
@@ -94,8 +96,16 @@ func (ed *editor) saveSettingsPanel() {
 		ed.config.AutosaveDelayMs = int(secs * 1000)
 	}
 	ed.config.DefaultPageSize = ed.document.GetElementByID("settings-default-pagesize").GetValue()
+	if backend := ed.document.GetElementByID("settings-storage-backend").GetValue(); isValidStorageBackend(backend) {
+		ed.config.StorageBackend = backend
+	}
+	ed.config.StorageRemoteURL = ed.document.GetElementByID("settings-storage-remote-url").GetValue()
 
 	ed.saveConfig()
 	ed.applyConfig()
+	// Rebuild the storage adapter so a backend switch takes effect on
+	// the very next autosave, not just after a reload -- storage.go's
+	// storageAdapterFor's own doc comment.
+	ed.storage = storageAdapterFor(ed.config)
 	ed.document.GetElementByID("settings-panel").ClassListAdd("hidden")
 }

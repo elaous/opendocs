@@ -19,6 +19,16 @@ type appConfig struct {
 	Theme           string `json:"theme"`
 	AutosaveDelayMs int    `json:"autosaveDelayMs"`
 	DefaultPageSize string `json:"defaultPageSize"`
+
+	// StorageBackend is the "default adapter" the document manager
+	// config point in the roadmap refers to -- see storagemodel.go's
+	// own doc comment for why this lives here (in the settings panel's
+	// config) rather than in a document-manager config that doesn't
+	// exist yet. One of storageBackendLocalStorage/IndexedDB/Remote.
+	StorageBackend string `json:"storageBackend"`
+	// StorageRemoteURL is the gojiberry/docstore server's base URL,
+	// only meaningful when StorageBackend == storageBackendRemote.
+	StorageRemoteURL string `json:"storageRemoteURL"`
 }
 
 // defaultAutosaveDelayMs is how long save() waits, after the most
@@ -31,7 +41,12 @@ type appConfig struct {
 const defaultAutosaveDelayMs = 1500
 
 func defaultConfig() appConfig {
-	return appConfig{Theme: "light", AutosaveDelayMs: defaultAutosaveDelayMs, DefaultPageSize: "letter"}
+	return appConfig{
+		Theme:           "light",
+		AutosaveDelayMs: defaultAutosaveDelayMs,
+		DefaultPageSize: "letter",
+		StorageBackend:  defaultStorageBackend,
+	}
 }
 
 // parseConfig decodes raw (whatever config.go's saveConfig last wrote
@@ -49,6 +64,9 @@ func parseConfig(raw string) appConfig {
 	}
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
 		return defaultConfig()
+	}
+	if !isValidStorageBackend(cfg.StorageBackend) {
+		cfg.StorageBackend = defaultStorageBackend
 	}
 	return cfg
 }

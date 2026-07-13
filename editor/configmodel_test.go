@@ -19,10 +19,20 @@ func TestParseConfigInvalidJSONReturnsDefaults(t *testing.T) {
 }
 
 func TestParseConfigDecodesEveryField(t *testing.T) {
-	got := parseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4"}`)
-	want := appConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4"}
+	got := parseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com"}`)
+	want := appConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com"}
 	if got != want {
 		t.Fatalf("parseConfig(full) = %+v, want %+v", got, want)
+	}
+}
+
+func TestParseConfigInvalidStorageBackendFallsBackToDefault(t *testing.T) {
+	// A saved value from a since-removed backend, or plain corruption --
+	// isValidStorageBackend's own doc comment describes why this
+	// degrades to defaultStorageBackend rather than erroring.
+	got := parseConfig(`{"storageBackend":"some-removed-backend"}`)
+	if got.StorageBackend != defaultStorageBackend {
+		t.Fatalf("parseConfig(invalid storage backend).StorageBackend = %q, want defaultStorageBackend (%q)", got.StorageBackend, defaultStorageBackend)
 	}
 }
 
@@ -48,5 +58,22 @@ func TestDefaultConfigValues(t *testing.T) {
 	}
 	if got.DefaultPageSize != "letter" {
 		t.Fatalf("defaultConfig().DefaultPageSize = %q, want \"letter\"", got.DefaultPageSize)
+	}
+	if got.StorageBackend != storageBackendLocalStorage {
+		t.Fatalf("defaultConfig().StorageBackend = %q, want storageBackendLocalStorage (%q)", got.StorageBackend, storageBackendLocalStorage)
+	}
+}
+
+func TestIsValidStorageBackend(t *testing.T) {
+	for _, name := range []string{storageBackendLocalStorage, storageBackendIndexedDB, storageBackendRemote} {
+		if !isValidStorageBackend(name) {
+			t.Fatalf("isValidStorageBackend(%q) = false, want true", name)
+		}
+	}
+	if isValidStorageBackend("some-removed-backend") {
+		t.Fatalf("isValidStorageBackend(unknown) = true, want false")
+	}
+	if isValidStorageBackend("") {
+		t.Fatalf("isValidStorageBackend(\"\") = true, want false")
 	}
 }
