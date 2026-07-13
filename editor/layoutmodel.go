@@ -529,6 +529,48 @@ func abs(f float64) float64 {
 	return f
 }
 
+// zoomMode is how the toolbar's Zoom picker (main.gox's resizeCanvas)
+// decides the canvas's current scale factor. zoomFixed (100%/50%)
+// leaves it exactly as picked, independent of window size;
+// zoomFitWidth/zoomFitHeight recompute it (resolveZoom) against
+// whatever space is actually available every time resizeCanvas runs
+// -- including on a live window resize -- so "Fit Width" keeps
+// fitting rather than freezing the last-computed factor. Defaults to
+// zoomFixed at zoom 1 (100%), not a fit mode, so a document's canvas
+// is exactly page-width wide at startup regardless of window size --
+// see newEditor.
+type zoomMode int
+
+const (
+	zoomFixed zoomMode = iota
+	zoomFitWidth
+	zoomFitHeight
+)
+
+// resolveZoom computes the effective zoom factor for mode:
+// zoomFitWidth divides the available width by the page's own width,
+// zoomFitHeight divides the available height by the page's own
+// height, and zoomFixed (or an invalid availW for Fit Width, e.g. 0
+// before the DOM has laid out at all) just returns current unchanged.
+// Pulled out of resizeCanvas (which is otherwise all DOM/Canvas calls,
+// wasm-only) so this arithmetic -- the actual "what should the zoom
+// number be" decision -- has a plain native unit test, the same
+// pure-logic-out-of-main.gox split every other sizing helper in this
+// file already gets.
+func resolveZoom(mode zoomMode, current, availW, availH, pageW, pageH float64) float64 {
+	switch mode {
+	case zoomFitWidth:
+		if availW > 0 && pageW > 0 {
+			return availW / pageW
+		}
+	case zoomFitHeight:
+		if pageH > 0 {
+			return availH / pageH
+		}
+	}
+	return current
+}
+
 // hitTest returns the index of the character position closest to
 // (clickX, clickY) within the given page -- the same index space as
 // document.Cursor, so its result can be assigned directly to Cursor/

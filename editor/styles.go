@@ -54,6 +54,14 @@ type Style struct {
 	LineHeightMultiplier float64
 	SpaceBefore          float64
 	SpaceAfter           float64
+	// FirstLineIndent is extra left margin for just a paragraph's first
+	// visual row, added on top of IndentExtra (which -- unlike this --
+	// applies to every row): 0 means the first row lines up with the
+	// rest of the paragraph, positive is the traditional "indent the
+	// first line" look, negative is a hanging indent (the first line
+	// sticks out *left* of the body, as a bibliography/definition-list
+	// entry does).
+	FirstLineIndent float64
 }
 
 // builtinStyles seeds every document's style sheet: Normal (the
@@ -217,7 +225,17 @@ func defaultStyleNameForKind(k BlockKind) string {
 
 // styleForBlock resolves the Style in effect for logical line li:
 // its own explicit StyleName if it set one, else the default implied
-// by its Kind.
+// by its Kind -- with the block's own direct LineHeightMultiplier/
+// IndentExtra/SpaceBefore/FirstLineIndent overrides (see BlockMeta's
+// doc comment) applied on top, the paragraph-formatting cascade's most
+// specific layer. Every caller of styleForBlock (indentFor/
+// lineHeightFor/rowHeightForLine via layoutDocument,
+// drawBlockDecorations, effectiveStyle, ...) picks this up for free,
+// the same way they already pick up a StyleName change with no
+// changes of their own -- SpaceAfter has no BlockMeta override (not
+// asked for; the Style Editor's own field remains its only source),
+// but is still returned as part of the resolved Style unchanged, so
+// layoutDocument reads it here too.
 func (d *document) styleForBlock(li int) Style {
 	if li < 0 || li >= len(d.Blocks) {
 		return normalStyle()
@@ -227,7 +245,20 @@ func (d *document) styleForBlock(li int) Style {
 	if name == "" {
 		name = defaultStyleNameForKind(b.Kind)
 	}
-	return d.resolveStyle(name)
+	style := d.resolveStyle(name)
+	if b.LineHeightMultiplier != 0 {
+		style.LineHeightMultiplier = b.LineHeightMultiplier
+	}
+	if b.IndentExtra != 0 {
+		style.IndentExtra = b.IndentExtra
+	}
+	if b.SpaceBefore != 0 {
+		style.SpaceBefore = b.SpaceBefore
+	}
+	if b.FirstLineIndent != 0 {
+		style.FirstLineIndent = b.FirstLineIndent
+	}
+	return style
 }
 
 // effectiveStyle resolves the Style actually in effect for character

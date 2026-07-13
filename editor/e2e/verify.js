@@ -91,7 +91,13 @@ async function resetScroll(page, canvas) {
 
 (async () => {
   const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
-  const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+  // Wide/tall enough to give the toolbar (which has grown across many
+  // roadmap phases -- style/font/paragraph/zoom/image controls) real
+  // headroom: a narrower or shorter viewport wraps it across more rows,
+  // shrinking resizeCanvas's own available-height budget and, with it,
+  // how much of the canvas this file's many hand-computed click
+  // positions can assume is actually on screen.
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const errors = [];
   page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
   page.on('pageerror', err => errors.push(String(err)));
@@ -286,6 +292,33 @@ async function resetScroll(page, canvas) {
   await page.click('#toolbar-superscript');
   state = await docState(page);
   assert(field(state, 'selSuperscript') === 'true', 'toolbar Superscript button toggled it on, got selSuperscript=' + field(state, 'selSuperscript'));
+  await page.click('#toolbar-strikethrough');
+  state = await docState(page);
+  assert(field(state, 'selStrikethrough') === 'true', 'toolbar Strike button toggled it on, got selStrikethrough=' + field(state, 'selStrikethrough'));
+  await page.click('#toolbar-strikethrough'); // toggling the same button again clears it
+  state = await docState(page);
+  assert(field(state, 'selStrikethrough') === 'false', 'toolbar Strike button toggled it back off, got selStrikethrough=' + field(state, 'selStrikethrough'));
+
+  // --- Text color / highlight: set-not-toggle pickers, cleared by
+  // their own dedicated Clear buttons (an <input type="color"> can't
+  // itself represent "no override" the way a <select>'s blank
+  // placeholder entry does). Playwright's fill() doesn't support
+  // type="color" (it's a native OS picker, not a text-like input), so
+  // the value is set directly and a real "change" event dispatched --
+  // the same event the browser fires once a user actually picks a
+  // color, which is what toolbar-color's own listener is wired to. ---
+  await page.$eval('#toolbar-color', el => { el.value = '#ff0000'; el.dispatchEvent(new Event('change')); });
+  state = await docState(page);
+  assert(field(state, 'selColor') === '#ff0000', 'the text color picker set #ff0000 on the selection, got selColor=' + field(state, 'selColor'));
+  await page.$eval('#toolbar-highlight', el => { el.value = '#fff59d'; el.dispatchEvent(new Event('change')); });
+  state = await docState(page);
+  assert(field(state, 'selHighlight') === '#fff59d', 'the highlight picker set #fff59d on the selection, got selHighlight=' + field(state, 'selHighlight'));
+  await page.click('#toolbar-color-clear');
+  state = await docState(page);
+  assert(field(state, 'selColor') === '', 'the text color Clear button cleared the override, got selColor=' + field(state, 'selColor'));
+  await page.click('#toolbar-highlight-clear');
+  state = await docState(page);
+  assert(field(state, 'selHighlight') === '', 'the highlight Clear button cleared the override, got selHighlight=' + field(state, 'selHighlight'));
 
   await page.mouse.click(box.x + 10, box.y + 10); // re-focus the hidden input after toolbar clicks
   await clearDoc(page, box);
@@ -369,6 +402,40 @@ async function resetScroll(page, canvas) {
   const remainingOptions = await page.locator('#toolbar-style option').allTextContents();
   assert(!remainingOptions.includes('My Custom Style'), 'deleting the custom style removed it from the toolbar style picker, got options: ' + JSON.stringify(remainingOptions));
   await page.click('#style-editor-close');
+
+  // --- Paragraph formatting applied directly to a selection, no named
+  // style required: Line Spacing is a set-not-toggle picker (like Size),
+  // Indent is Increase/Decrease buttons that step the block's own
+  // *current effective* indent (SetBlockLineHeightMultiplier/
+  // IncreaseBlockIndent/DecreaseBlockIndent). ---
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('paragraph formatting');
+  state = await docState(page);
+  assert(field(state, 'lineHeightMultiplier') === '1', "a Normal paragraph's resolved line-height multiplier is 1, got lineHeightMultiplier=" + field(state, 'lineHeightMultiplier'));
+  assert(field(state, 'indentExtra') === '0', "a Normal paragraph's resolved indent is 0, got indentExtra=" + field(state, 'indentExtra'));
+
+  await page.selectOption('#toolbar-lineheight', '2');
+  state = await docState(page);
+  assert(field(state, 'lineHeightMultiplier') === '2', 'the Line Spacing picker set 2 directly on the block, with no named style involved, got lineHeightMultiplier=' + field(state, 'lineHeightMultiplier'));
+  assert(field(state, 'blockStyleName') === 'Normal', "setting line spacing directly didn't change the block's own StyleName, got blockStyleName=" + field(state, 'blockStyleName'));
+  await page.selectOption('#toolbar-lineheight', '0');
+  state = await docState(page);
+  assert(field(state, 'lineHeightMultiplier') === '1', 'the Line Spacing picker\'s "Line spacing" placeholder entry cleared the override back to the style\'s own 1, got lineHeightMultiplier=' + field(state, 'lineHeightMultiplier'));
+
+  await page.click('#toolbar-indent-increase');
+  state = await docState(page);
+  assert(field(state, 'indentExtra') === '20', 'one Increase Indent click set indentExtra to the 20px step, got indentExtra=' + field(state, 'indentExtra'));
+  await page.click('#toolbar-indent-increase');
+  state = await docState(page);
+  assert(field(state, 'indentExtra') === '40', 'a second Increase Indent click compounds from the current effective value, got indentExtra=' + field(state, 'indentExtra'));
+  await page.click('#toolbar-indent-decrease');
+  state = await docState(page);
+  assert(field(state, 'indentExtra') === '20', 'Decrease Indent steps back down, got indentExtra=' + field(state, 'indentExtra'));
+  await page.click('#toolbar-indent-decrease');
+  await page.click('#toolbar-indent-decrease'); // one more than the current 20px -- must clamp, not go negative
+  state = await docState(page);
+  assert(field(state, 'indentExtra') === '0', 'Decrease Indent clamps at 0 rather than going negative, got indentExtra=' + field(state, 'indentExtra'));
 
   await page.mouse.click(box.x + 10, box.y + 10);
   await clearDoc(page, box);
@@ -492,7 +559,14 @@ async function resetScroll(page, canvas) {
 
   // While in flow, the image row occupies the band under Line 3's
   // split point -- click near its bottom to put the cursor on the
-  // image line, then float it to the center.
+  // image line, then float it to the center. Inserting the image
+  // auto-scrolled to follow the cursor (scrollToCursor) by however
+  // much the canvas's own height happens to leave the cursor's row
+  // outside [0, viewportH) -- not necessarily 0 -- so this click's
+  // hand-computed Y needs scrollY reset back to a known baseline
+  // first, same as resetScroll's own doc comment already requires for
+  // any hand-computed canvas-local Y.
+  await resetScroll(page, canvas);
   await clickCanvas(canvas, 200, 330);
   state = await docState(page);
   assert(field(state, 'imageFloat') === 'none', 'the freshly inserted image starts in flow, got imageFloat=' + field(state, 'imageFloat'));
@@ -745,6 +819,77 @@ async function resetScroll(page, canvas) {
   assert(field(state, 'pageSize') === 'letter', 'the Page Size picker switched back to Letter, got pageSize=' + field(state, 'pageSize'));
   assert(field(state, 'frameW') === '624', 'switching back to Letter restored the default frame width, got frameW=' + field(state, 'frameW'));
 
+  // --- Zoom: 100% (default)/50% are fixed factors; Fit Width/Fit
+  // Height recompute a factor of their own against available space.
+  // canvasLocal's own division by zoom (verified below via a hit-test
+  // at a scaled position) is what keeps every existing pixel-based
+  // interaction in this file working unchanged at any zoom, the same
+  // way CSS-centering the canvas element itself needed no internal
+  // offset (see resizeCanvas's doc comment). ---
+  await clickCanvas(canvas, 10, 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('zoom test');
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  assert(field(state, 'zoom') === '1', 'a document starts at 100% zoom, got zoom=' + field(state, 'zoom'));
+  // boundingBox() reports the canvas's *border-inclusive* box (a 1px
+  // solid border each side, see #editor-canvas's own CSS) -- every
+  // width/height compared below against a page-dimension-derived
+  // expectation adds this back.
+  const canvasBorderPx = 2;
+  let canvasBox = await canvas.boundingBox();
+  assert(Math.round(canvasBox.width) === 816 + canvasBorderPx, 'at 100% zoom the canvas is exactly page-width (816px) plus its border, got width=' + Math.round(canvasBox.width));
+
+  // Clicking well past the end of the one-line ("zoom test", 9 chars)
+  // document lands on the last character -- the same "click past the
+  // end of the line" pattern used elsewhere in this file.
+  await clickCanvas(canvas, 700, 50);
+  state = await docState(page);
+  assert(field(state, 'cursor') === '9', 'clicking well past the end of "zoom test" lands on the last character at 100% zoom, got cursor=' + field(state, 'cursor'));
+
+  await page.selectOption('#toolbar-zoom', '0.5');
+  state = await docState(page);
+  assert(field(state, 'zoom') === '0.5', 'the zoom picker set 50%, got zoom=' + field(state, 'zoom'));
+  canvasBox = await canvas.boundingBox();
+  assert(Math.round(canvasBox.width) === 408 + canvasBorderPx, 'at 50% zoom the canvas backing store (and so its rendered size) is half page-width (408px) plus its border, got width=' + Math.round(canvasBox.width));
+
+  await page.keyboard.press('Home'); // move the cursor away from the end before re-testing the same click
+  // The same document position -- past the end of the line -- is now
+  // reached at HALF the canvas-local pixel offset that reached it at
+  // 100% zoom, proving canvasLocal divides screen pixels by zoom
+  // rather than the canvas just rendering everything shrunk with
+  // hit-testing left unscaled (which would still land on cursor=9,
+  // but only by clicking at the *same*, not halved, offset).
+  await clickCanvas(canvas, 350, 25);
+  state = await docState(page);
+  assert(field(state, 'cursor') === '9', 'clicking at half the 100%-zoom offset lands on the same last character at 50% zoom, got cursor=' + field(state, 'cursor'));
+
+  await page.selectOption('#toolbar-zoom', 'fit-width');
+  state = await docState(page);
+  const fitWidthZoom = parseFloat(field(state, 'zoom'));
+  assert(fitWidthZoom !== 1 && fitWidthZoom !== 0.5 && fitWidthZoom > 0, 'Fit Width computed a zoom factor of its own, got zoom=' + field(state, 'zoom'));
+  const bodyWidth = await page.evaluate(() => document.body.clientWidth);
+  canvasBox = await canvas.boundingBox();
+  assert(Math.abs(canvasBox.width - bodyWidth) < 2 + canvasBorderPx, 'Fit Width sized the canvas to the available body width (' + bodyWidth + '), got width=' + canvasBox.width);
+
+  await page.selectOption('#toolbar-zoom', 'fit-height');
+  state = await docState(page);
+  const fitHeightZoom = parseFloat(field(state, 'zoom'));
+  assert(fitHeightZoom > 0 && fitHeightZoom !== fitWidthZoom, 'Fit Height computed its own zoom factor, independent of Fit Width\'s, got zoom=' + field(state, 'zoom'));
+  canvasBox = await canvas.boundingBox();
+  // Fit Height picks zoom so one page's height (1056px at Letter) fits
+  // the viewport height the canvas itself already occupies -- so the
+  // canvas's own rendered width should equal 816 * (canvasHeight/1056)
+  // within rounding.
+  const expectedFitHeightWidth = 816 * (canvasBox.height / 1056);
+  assert(Math.abs(canvasBox.width - expectedFitHeightWidth) < 2 + canvasBorderPx, 'Fit Height\'s canvas width (' + canvasBox.width + ') matches 816 * (canvasHeight/1056) = ' + expectedFitHeightWidth);
+
+  await page.selectOption('#toolbar-zoom', '1');
+  state = await docState(page);
+  assert(field(state, 'zoom') === '1', 'switching back to 100% zoom restored zoom=1, got zoom=' + field(state, 'zoom'));
+  canvasBox = await canvas.boundingBox();
+  assert(Math.round(canvasBox.width) === 816 + canvasBorderPx, 'switching back to 100% zoom restored the page-width canvas, got width=' + Math.round(canvasBox.width));
+
   // --- Design mode: breaking a column into stacked-but-linked frames
   // a layout designer can move/resize/reshape/split (multi-column
   // phase 2). All positions below are computed from the *default*
@@ -850,6 +995,11 @@ async function resetScroll(page, canvas) {
   state = await docState(page);
   assert(field(state, 'pageless') === 'true', 'toolbar Pageless button switched to the continuous view, got pageless=' + field(state, 'pageless'));
   assert(field(state, 'pages') === '1', 'pageless view has no page breaks -- the same content is one continuous flow, got pages=' + field(state, 'pages'));
+  // The cursor is still at the very end of the document (typing left it
+  // there); its own cursorY, in this now-pageless layout, is exactly
+  // the last character's Y -- the same lay.Chars[len(lay.Chars)-1].Y
+  // clampScroll's own pageless contentHeight is computed from.
+  const lastCharY = parseInt(field(state, 'cursorY'), 10);
 
   // Design mode is page geometry; the toggle must be a no-op here.
   await page.click('#toolbar-design');
@@ -865,7 +1015,17 @@ async function resetScroll(page, canvas) {
   await page.mouse.wheel(0, 100000);
   state = await docState(page);
   const pagelessMaxScroll = parseInt(field(state, 'scrollY'), 10);
-  assert(pagelessMaxScroll > 900, 'pageless scroll reaches content deeper than one page height, got scrollY=' + pagelessMaxScroll);
+  // Derived from the app's own reported geometry (lastCharY + the 96px
+  // bottom margin clampScroll's pageless contentHeight uses, minus the
+  // canvas's own current viewport height) rather than a fixed magic
+  // number -- a hardcoded threshold here is exactly what silently
+  // broke the last time the toolbar grew tall enough to shrink the
+  // canvas's own available height (see resizeCanvas). This stays
+  // correct regardless of viewport size or how many toolbar controls
+  // exist.
+  canvasBox = await canvas.boundingBox();
+  const expectedMaxScroll = (lastCharY + 96) - (canvasBox.height - canvasBorderPx);
+  assert(Math.abs(pagelessMaxScroll - expectedMaxScroll) < 5, 'pageless scroll clamps to content height minus the viewport height (not a page-derived height), got scrollY=' + pagelessMaxScroll + ' want ~' + expectedMaxScroll);
   // 60 x-lines = 120 characters; the end-of-document fallback (what a
   // paged-view page-number guess degrades to, since no character
   // matches a page > 0) would put the cursor at exactly 120.
@@ -881,6 +1041,409 @@ async function resetScroll(page, canvas) {
   state = await docState(page);
   assert(field(state, 'pageless') === 'false', 'toolbar Pageless button toggled back to paged view, got pageless=' + field(state, 'pageless'));
   assert(field(state, 'pages') === '2', 'the paged view paginates the same content onto two pages again, got pages=' + field(state, 'pages'));
+
+  // --- Toolbar reflects live selection/cursor formatting state
+  // (Google Docs' own "mixed selection = blank control" convention):
+  // a toggle button shows pressed only when uniformly on, a picker
+  // shows the uniform value or blanks when the selection/span differs.
+  // Selections are built with Home/Shift+ArrowRight rather than
+  // hand-computed canvas coordinates, so these don't join the
+  // toolbar-growth-shrinks-canvas-height fragility class every other
+  // hand-clicked test here has to account for.
+  const isActive = async id => await page.locator(id).evaluate(el => el.classList.contains('active'));
+  // Toolbar clicks/selects steal focus from the hidden input that
+  // keyboard.press targets; refocusing it (without touching the
+  // canvas, which would move the cursor) lets the next keyboard step
+  // act on the same selection rather than a fresh click position.
+  const refocus = async () => await page.focus('#editor-hidden-input');
+
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('hello world');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight'); // selects "hello"
+
+  assert(!(await isActive('#toolbar-bold')), 'Bold starts unpressed on a plain selection');
+  await page.click('#toolbar-bold');
+  await refocus();
+  assert(await isActive('#toolbar-bold'), 'Bold shows pressed once the whole selection is bold');
+  assert(!(await isActive('#toolbar-italic')), 'Italic stays unpressed -- only Bold was toggled');
+
+  // Extending the selection to include "world" (never bolded) makes
+  // Bold's own state mixed -- blanked, not an arbitrary pick.
+  await page.keyboard.press('Shift+End');
+  assert(!(await isActive('#toolbar-bold')), 'Bold un-presses over a mixed (partially bold) selection');
+
+  // No selection: the toolbar reflects the character immediately to
+  // the cursor's left (the same "typing here" format insert() itself
+  // uses) -- collapse just after "hello" (bold) vs. after "world" (not).
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+  assert(await isActive('#toolbar-bold'), 'no-selection cursor right after bold text shows Bold pressed');
+  await page.keyboard.press('End');
+  assert(!(await isActive('#toolbar-bold')), 'no-selection cursor after non-bold "world" shows Bold unpressed');
+
+  // Link is a character-scoped Style (not a bool field) but uses the
+  // same active-class mechanism.
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.click('#toolbar-link');
+  await refocus();
+  assert(await isActive('#toolbar-link'), 'Link shows pressed once applied to the whole selection');
+  await page.keyboard.press('Shift+End');
+  assert(!(await isActive('#toolbar-link')), 'Link un-presses over a mixed selection');
+
+  // Font size picker: uniform shows the value; extending over a
+  // differently-sized run blanks it (selectedIndex -1 reads value "").
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('big small');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight'); // "big"
+  await page.selectOption('#toolbar-fontsize', '24');
+  await refocus();
+  assert(await page.locator('#toolbar-fontsize').inputValue() === '24', 'Size picker reflects the just-applied uniform size');
+  await page.keyboard.press('Shift+End'); // extend across "big small" -- mixed size
+  assert(await page.locator('#toolbar-fontsize').inputValue() === '', 'Size picker blanks over a selection spanning two different sizes');
+
+  // Paragraph Style picker, block-scoped: mixed across two
+  // differently-styled blocks blanks the same way.
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('first');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('second');
+  await page.keyboard.press('Home'); // start of "second" (still on that block)
+  await page.selectOption('#toolbar-style', 'Heading 1');
+  await refocus();
+  assert(await page.locator('#toolbar-style').inputValue() === 'Heading 1', 'Style picker reflects the just-applied style on the cursor\'s own block');
+  await page.keyboard.press('Control+a');
+  assert(await page.locator('#toolbar-style').inputValue() === '', 'Style picker blanks when the selection spans blocks with different resolved styles (Heading 1 vs Normal)');
+
+  // Line spacing picker, same block-span mixed rule, plus a plain
+  // single-block uniform reflect.
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('para one');
+  await page.keyboard.press('Home');
+  await page.selectOption('#toolbar-lineheight', '2');
+  await refocus();
+  assert(await page.locator('#toolbar-lineheight').inputValue() === '2', 'Line spacing picker reflects the just-applied uniform value');
+
+  // Font family button: a plain text label (not a <select>), so
+  // "blank" is its own default "Font" text rather than an empty value.
+  // Uses "Lora" (one of the four always-available builtins -- see
+  // fontpicker.go's builtinFonts) rather than a fontserver-only family
+  // like a real Google/system font, since this harness runs with no
+  // ?fonts= server configured.
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('lora mono');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight'); // "lora"
+  await pickFont(page, 'Lora');
+  await refocus();
+  assert(await page.locator('#toolbar-fontfamily-btn').textContent() === 'Lora', 'Font button label reflects the just-applied uniform family');
+  await page.keyboard.press('Shift+End'); // extend across "lora mono" -- only "lora" is Lora
+  assert(await page.locator('#toolbar-fontfamily-btn').textContent() === 'Font', 'Font button label resets to the default "Font" over a mixed-family selection');
+
+  // --- Autosave: a debounced LocalStorage write plus its one visible
+  // affordance, the #save-status indicator (Saving.../Saved). The
+  // beforeunload flush path (a closing tab's last few keystrokes) isn't
+  // covered here -- triggering a real beforeunload reliably in headless
+  // Chromium is its own can of worms -- so this only exercises the
+  // debounce settling and the reload-restores-content path it enables. ---
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  // Every prior section's own edits (re)started this same debounce
+  // timer; settle it first so the "idle" assertion below isn't racing
+  // a save() call this section didn't itself trigger.
+  await page.waitForFunction(
+    () => document.querySelector('#save-status').textContent === 'Saved',
+    { timeout: 4000 }
+  );
+  assert(await page.locator('#save-status').textContent() === 'Saved', 'save status is "Saved" once any earlier debounce has settled');
+
+  await page.keyboard.type('autosave me');
+  assert(await page.locator('#save-status').textContent() === 'Saving…', 'typing immediately shows "Saving…" (the debounce timer just (re)started)');
+  await page.waitForFunction(
+    () => document.querySelector('#save-status').textContent === 'Saved',
+    { timeout: 4000 }
+  );
+  console.log('ok: save status returned to "Saved" once the debounce timer fired');
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(800);
+  state = await docState(page);
+  assert(field(state, 'text') === 'autosave me', 'reloading after the debounce settled restored the typed content from LocalStorage, got: ' + JSON.stringify(field(state, 'text')));
+  assert(await page.locator('#save-status').textContent() === 'Saved', 'a freshly reloaded document has nothing pending, save status is "Saved"');
+
+  // --- Paragraph spacing: space before a paragraph and first-line
+  // indent, both direct-on-selection (toolbar pickers, BlockMeta
+  // overrides) and SpaceAfter via a named Style (the Style Editor) --
+  // SpaceBefore/SpaceAfter existed as Style fields long before this but
+  // were never actually consumed by layout; this proves they now are. ---
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('first');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('second');
+  state = await docState(page);
+  assert(field(state, 'spaceBefore') === '0', 'no space-before override yet, got spaceBefore=' + field(state, 'spaceBefore'));
+  const yBeforeSpacing = parseInt(field(state, 'cursorY'), 10);
+
+  await page.selectOption('#toolbar-spacebefore', '16');
+  await refocus();
+  state = await docState(page);
+  assert(field(state, 'spaceBefore') === '16', 'the Space Before picker set the override on the cursor\'s own block, got spaceBefore=' + field(state, 'spaceBefore'));
+  const yAfterSpacing = parseInt(field(state, 'cursorY'), 10);
+  assert(yAfterSpacing - yBeforeSpacing === 16, '"second" moved down by exactly its own new space-before value, got delta=' + (yAfterSpacing - yBeforeSpacing));
+
+  await page.selectOption('#toolbar-spacebefore', '0');
+  await refocus();
+  state = await docState(page);
+  assert(field(state, 'spaceBefore') === '0', 'the picker\'s "Space before" placeholder entry cleared the override, got spaceBefore=' + field(state, 'spaceBefore'));
+  assert(parseInt(field(state, 'cursorY'), 10) === yBeforeSpacing, 'clearing the override moved "second" back to its original row');
+
+  // First-line indent: a paragraph long enough to wrap onto (at least)
+  // a second visual row, comparing each row's own start-of-line X
+  // (via Home, which snaps to the *visual* line's own start -- see
+  // lineStart/lineEnd's own doc comment) rather than any hand-computed
+  // pixel constant.
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('lorem '.repeat(30));
+  state = await docState(page);
+  assert(field(state, 'firstLineIndent') === '0', 'no first-line-indent override yet, got firstLineIndent=' + field(state, 'firstLineIndent'));
+
+  await clickCanvas(canvas, 150, 100); // somewhere on the paragraph's own first visual row
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  const [row0X, row0Y] = [parseInt(field(state, 'cursorX'), 10), parseInt(field(state, 'cursorY'), 10)];
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  const [row1X, row1Y] = [parseInt(field(state, 'cursorX'), 10), parseInt(field(state, 'cursorY'), 10)];
+  assert(row1Y > row0Y, 'the repeated-word paragraph actually wrapped onto a second visual row, got row0Y=' + row0Y + ' row1Y=' + row1Y);
+  assert(row0X === row1X, 'both visual rows start at the same X with no first-line-indent override, got row0X=' + row0X + ' row1X=' + row1X);
+
+  await page.selectOption('#toolbar-firstlineindent', '24');
+  await refocus();
+  state = await docState(page);
+  assert(field(state, 'firstLineIndent') === '24', 'the First-Line Indent picker set the override, got firstLineIndent=' + field(state, 'firstLineIndent'));
+
+  await clickCanvas(canvas, 150, 100);
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  const row0XIndented = parseInt(field(state, 'cursorX'), 10);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  const row1XIndented = parseInt(field(state, 'cursorX'), 10);
+  assert(row0XIndented - row0X === 24, 'only the first visual row shifted right by exactly the new first-line-indent, got delta=' + (row0XIndented - row0X));
+  assert(row1XIndented === row1X, 'the second visual row is unaffected by first-line-indent, got row1XIndented=' + row1XIndented + ' want ' + row1X);
+
+  // Cleared rather than left at 24 -- clearDoc (used by every section
+  // below) only resets Kind/ColumnCount/ImageSrc on the one surviving
+  // block (resetBlockIfEmptyDoc), not paragraph-format overrides, so a
+  // leftover value here would otherwise silently carry into whatever
+  // section runs next.
+  await page.selectOption('#toolbar-firstlineindent', '0');
+  await refocus();
+
+  // SpaceAfter (a Style field with no BlockMeta override -- Style
+  // Editor only, unlike SpaceBefore/FirstLineIndent above) via a fresh
+  // named style, applied to "first" and confirmed by "second" (which
+  // never itself got any override) moving down by exactly that amount.
+  // Navigated entirely by keyboard (ArrowUp/ArrowDown/End), not
+  // hand-guessed click coordinates -- a residual BlockMeta override
+  // left on block 0 by an earlier section (clearDoc only resets Kind/
+  // ColumnCount/ImageSrc, see resetBlockIfEmptyDoc, so paragraph-format
+  // overrides on the one surviving block persist across it) can change
+  // row heights in ways a fixed pixel guess can't account for, while
+  // keyboard navigation is correct regardless.
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('first');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('second');
+  state = await docState(page);
+  const ySpaceAfterBaseline = parseInt(field(state, 'cursorY'), 10);
+
+  await page.click('#toolbar-styleeditor');
+  page.once('dialog', async d => { await d.accept('Spaced Style'); });
+  await page.click('#style-editor-new');
+  await page.fill('#style-editor-spaceafter', '20');
+  await page.click('#style-editor-save');
+  await page.click('#style-editor-close');
+
+  await refocus();
+  await page.keyboard.press('ArrowUp'); // from the end of "second" into "first"
+  await page.selectOption('#toolbar-style', 'Spaced Style');
+  await refocus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End'); // back to the end of "second"
+  state = await docState(page);
+  assert(field(state, 'blockStyleName') === '', '"second" itself never got the new style (its raw StyleName is still unset), got blockStyleName=' + field(state, 'blockStyleName'));
+  const ySpaceAfterApplied = parseInt(field(state, 'cursorY'), 10);
+  assert(ySpaceAfterApplied - ySpaceAfterBaseline === 20, '"second" moved down by exactly "first"\'s new SpaceAfter (a Style field, not a BlockMeta override), got delta=' + (ySpaceAfterApplied - ySpaceAfterBaseline));
+
+  // --- Settings panel: theme, autosave interval, default page size
+  // (config.go) -- persisted separately from the document itself. ---
+  const isDarkThemeActive = async () => await page.evaluate(() => document.body.classList.contains('dark'));
+  assert(!(await isDarkThemeActive()), 'the app starts in the light theme, got dark=' + (await isDarkThemeActive()));
+
+  await page.click('#toolbar-settings');
+  assert(await page.locator('#settings-theme-dark').isChecked() === false, 'the Dark theme checkbox starts unchecked, matching the light-theme default');
+  assert(await page.locator('#settings-autosave-seconds').inputValue() === '1.5', 'the autosave-interval field reflects the 1.5s default, got ' + await page.locator('#settings-autosave-seconds').inputValue());
+  assert(await page.locator('#settings-default-pagesize').inputValue() === 'letter', 'the default-page-size field reflects the Letter default');
+
+  await page.check('#settings-theme-dark');
+  await page.fill('#settings-autosave-seconds', '0.5');
+  await page.selectOption('#settings-default-pagesize', 'a4');
+  await page.click('#settings-save');
+  assert(await isDarkThemeActive(), 'Save applied the dark theme immediately, got dark=' + (await isDarkThemeActive()));
+
+  // The new (shorter) autosave interval takes effect immediately, no
+  // reload required: typing now settles back to "Saved" well under the
+  // old 1.5s default, comfortably above the new 0.5s one.
+  await refocus();
+  await page.keyboard.type('x');
+  await page.waitForTimeout(900);
+  assert(await page.locator('#save-status').textContent() === 'Saved', 'the new 0.5s autosave interval already settled well under the old 1.5s default, got ' + await page.locator('#save-status').textContent());
+
+  // Reopening still shows the just-saved values, not the panel's own
+  // stale prior state or the defaults.
+  await page.click('#toolbar-settings');
+  assert(await page.locator('#settings-theme-dark').isChecked() === true, 'reopening Settings shows the just-saved Dark theme checked');
+  assert(await page.locator('#settings-autosave-seconds').inputValue() === '0.5', 'reopening Settings shows the just-saved 0.5s autosave interval');
+  assert(await page.locator('#settings-default-pagesize').inputValue() === 'a4', 'reopening Settings shows the just-saved A4 default page size');
+  await page.click('#settings-close');
+  assert(await page.locator('#settings-panel').isHidden(), 'Close hid the settings panel');
+
+  // Default page size only ever applies to a genuinely *new* document
+  // (loadDocument's own doc comment) -- proven here by clearing the
+  // document's own LocalStorage key (simulating a first-ever visit,
+  // distinct from the settings config key) and reloading. Cleared via
+  // an init script, not a plain page.evaluate before reload: reloading
+  // fires the app's own beforeunload handler first (task 68's autosave
+  // safety net), which unconditionally re-flushes the *current*
+  // document right back into that same key -- a plain evaluate()
+  // immediately before reload() would just get overwritten by that
+  // flush moments later. An init script instead runs on the *new*
+  // page, after the old page's beforeunload has already landed but
+  // before the new page's own loadDocument reads the key.
+  await page.addInitScript(() => localStorage.removeItem('ondesign-editor-doc'));
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(800);
+  state = await docState(page);
+  assert(field(state, 'pageSize') === 'a4', 'a brand new document (no saved content) picked up the configured A4 default, got pageSize=' + field(state, 'pageSize'));
+  assert(await isDarkThemeActive(), 'the dark theme setting also survived the reload, got dark=' + (await isDarkThemeActive()));
+
+  // Reset back to defaults so a human re-running this file by hand
+  // (or a future section appended after this one) starts from the
+  // same light/letter/1.5s baseline every other section assumes.
+  await page.click('#toolbar-settings');
+  await page.uncheck('#settings-theme-dark');
+  await page.fill('#settings-autosave-seconds', '1.5');
+  await page.selectOption('#settings-default-pagesize', 'letter');
+  await page.click('#settings-save');
+  assert(!(await isDarkThemeActive()), 'settings reset back to the light theme for cleanliness');
+
+  // --- Plugins: a sandboxed Worker running plain JS, reachable only
+  // through the fixed OnDesign.* API (plugin.go) -- proven here both
+  // by real API round trips (insertText/findReplace/an invalid-kind
+  // error) and by the plugin's own script confirming it has no
+  // window/document at all (real Worker isolation, not just
+  // convention). ---
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('start hi hi');
+
+  await page.click('#toolbar-plugins');
+  await page.fill('#plugins-source', `
+OnDesign.registerCommand('sandboxCheck', 'Check Sandbox');
+self.sandboxCheck = async function () {
+  OnDesign.log('sandbox: window=' + (typeof window !== 'undefined') + ' document=' + (typeof document !== 'undefined'));
+};
+
+OnDesign.registerCommand('greet', 'Insert Greeting');
+self.greet = async function () {
+  await OnDesign.insertText(' greeting');
+};
+
+OnDesign.registerCommand('shout', 'Replace hi with hey');
+self.shout = async function () {
+  const n = await OnDesign.findReplace('hi', 'hey');
+  OnDesign.log('replaced ' + n);
+};
+
+OnDesign.registerCommand('badKind', 'Try an invalid format kind');
+self.badKind = async function () {
+  try {
+    await OnDesign.toggleFormat('not-a-real-kind');
+  } catch (e) {
+    OnDesign.log('caught: ' + e.message);
+  }
+};
+`);
+  await page.click('#plugins-load');
+  await page.waitForFunction(
+    () => document.querySelector('#plugins-log').textContent.includes('plugin loaded'),
+    { timeout: 4000 }
+  );
+  const commandLabels = await page.locator('#plugins-commands button').allTextContents();
+  assert(
+    JSON.stringify(commandLabels.sort()) === JSON.stringify(['Run: Check Sandbox', 'Run: Insert Greeting', 'Run: Replace hi with hey', 'Run: Try an invalid format kind'].sort()),
+    'all four registered commands appeared as Run buttons, got: ' + JSON.stringify(commandLabels)
+  );
+
+  await page.click('#plugins-commands button:text-is("Run: Check Sandbox")');
+  await page.waitForFunction(
+    () => document.querySelector('#plugins-log').textContent.includes('sandbox:'),
+    { timeout: 4000 }
+  );
+  let log = await page.locator('#plugins-log').textContent();
+  assert(log.includes('window=false') && log.includes('document=false'), 'the plugin\'s own Worker has no window/document at all (real isolation, not just an unused API), got log: ' + log);
+
+  await page.click('#plugins-commands button:text-is("Run: Insert Greeting")');
+  await page.waitForFunction(
+    () => { const t = document.querySelector('#doc-state').textContent.match(/^text=([\s\S]*) cursor=/); return t && t[1] === 'start hi hi greeting'; },
+    { timeout: 4000 }
+  );
+  console.log('ok: the "Insert Greeting" plugin command inserted text through the real OnDesign.insertText API round trip');
+
+  await page.click('#plugins-commands button:text-is("Run: Replace hi with hey")');
+  await page.waitForFunction(
+    () => document.querySelector('#plugins-log').textContent.includes('replaced 2'),
+    { timeout: 4000 }
+  );
+  let state2 = await docState(page);
+  assert(field(state2, 'text') === 'start hey hey greeting', 'the plugin\'s findReplace call replaced both "hi" occurrences through the real API round trip, got: ' + JSON.stringify(field(state2, 'text')));
+
+  await page.click('#plugins-commands button:text-is("Run: Try an invalid format kind")');
+  await page.waitForFunction(
+    () => document.querySelector('#plugins-log').textContent.includes('caught:'),
+    { timeout: 4000 }
+  );
+  log = await page.locator('#plugins-log').textContent();
+  assert(log.includes('caught: toggleFormat: unknown kind'), 'an invalid kind argument came back as a rejected Promise (apiError), not a silent no-op or a host-side crash, got log: ' + log);
+
+  await page.click('#plugins-unload');
+  assert((await page.locator('#plugins-commands button').count()) === 0, 'Unload cleared every registered command from the panel');
+
+  await page.click('#plugins-close');
+  assert(await page.locator('#plugins-panel').isHidden(), 'Close hid the Plugins panel');
 
   // Resource-load failures (a 404'd favicon, the Google Fonts link
   // unreachable in a sandboxed test environment) are not application

@@ -81,6 +81,42 @@ func TestFontForStyleBoldItalicSizeCascade(t *testing.T) {
 	}
 }
 
+func TestResolveZoomFixedLeavesCurrentUnchanged(t *testing.T) {
+	if got := resolveZoom(zoomFixed, 0.5, 900, 700, 816, 1056); got != 0.5 {
+		t.Fatalf("resolveZoom(zoomFixed, 0.5, ...) = %v, want 0.5 unchanged", got)
+	}
+}
+
+func TestResolveZoomFitWidthDividesAvailableByPageWidth(t *testing.T) {
+	if got, want := resolveZoom(zoomFitWidth, 1, 408, 700, 816, 1056), 0.5; got != want {
+		t.Fatalf("resolveZoom(zoomFitWidth, avail=408, pageW=816) = %v, want %v", got, want)
+	}
+}
+
+func TestResolveZoomFitHeightDividesAvailableByPageHeight(t *testing.T) {
+	if got, want := resolveZoom(zoomFitHeight, 1, 900, 528, 816, 1056), 0.5; got != want {
+		t.Fatalf("resolveZoom(zoomFitHeight, avail=528, pageH=1056) = %v, want %v", got, want)
+	}
+}
+
+func TestResolveZoomFitWidthFallsBackToCurrentWithNoAvailableWidth(t *testing.T) {
+	// Before the DOM has laid out at all, Body().ClientWidth() can
+	// report 0 -- resolveZoom must not divide by (or into) that and
+	// produce a zero/degenerate zoom.
+	if got := resolveZoom(zoomFitWidth, 1, 0, 700, 816, 1056); got != 1 {
+		t.Fatalf("resolveZoom(zoomFitWidth, avail=0) = %v, want current (1) unchanged", got)
+	}
+}
+
+func TestResolveZoomIgnoresPageDimensionOfZero(t *testing.T) {
+	if got := resolveZoom(zoomFitWidth, 1, 900, 700, 0, 1056); got != 1 {
+		t.Fatalf("resolveZoom(zoomFitWidth, pageW=0) = %v, want current unchanged, not a divide-by-zero result", got)
+	}
+	if got := resolveZoom(zoomFitHeight, 1, 900, 700, 816, 0); got != 1 {
+		t.Fatalf("resolveZoom(zoomFitHeight, pageH=0) = %v, want current unchanged, not a divide-by-zero result", got)
+	}
+}
+
 func TestFontForStyleFontFamilyCascade(t *testing.T) {
 	// A style's own FontFamily wins over the plain sans-serif default
 	// and BlockCode's monospace, but a character's explicit override

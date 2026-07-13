@@ -1,0 +1,54 @@
+// configmodel.go holds the settings panel's pure data model --
+// appConfig itself, its defaults, and JSON parsing -- with no js/wasm
+// build tag, the same "pure logic gets a plain native unit test" split
+// layoutmodel.go's own doc comment establishes for layout.go/main.gox.
+// config.go (wasm-only) is the thin LocalStorage/DOM wiring on top.
+package main
+
+import "encoding/json"
+
+// appConfig is the settings panel's own persisted state: Theme
+// ("light"/"dark", config.go's applyConfig toggles a <body> class off
+// it), AutosaveDelayMs (main.gox's save() debounce, milliseconds), and
+// DefaultPageSize ("letter"/"a4", applied only at new-document
+// creation -- see loadDocument's own doc comment). Its Go zero value
+// is never actually used on its own -- defaultConfig fills in real
+// defaults, and parseConfig falls back to them wholesale whenever
+// nothing's saved yet or a saved value fails to parse.
+type appConfig struct {
+	Theme           string `json:"theme"`
+	AutosaveDelayMs int    `json:"autosaveDelayMs"`
+	DefaultPageSize string `json:"defaultPageSize"`
+}
+
+// defaultAutosaveDelayMs is how long save() waits, after the most
+// recent call, before actually persisting to LocalStorage -- long
+// enough that a fast typist's whole burst coalesces into one write
+// instead of one per keystroke, short enough that "autosave" still
+// feels instant. defaultConfig's own starting value; the settings
+// panel's autosave-interval field overwrites appConfig.AutosaveDelayMs
+// directly from then on.
+const defaultAutosaveDelayMs = 1500
+
+func defaultConfig() appConfig {
+	return appConfig{Theme: "light", AutosaveDelayMs: defaultAutosaveDelayMs, DefaultPageSize: "letter"}
+}
+
+// parseConfig decodes raw (whatever config.go's saveConfig last wrote
+// to LocalStorage) on top of defaultConfig's own values, so a saved
+// object missing a field (an older save, from before that field
+// existed) still gets a sane value for it rather than Go's own zero.
+// Empty or invalid JSON (nothing saved yet, or a corrupt/truncated
+// write) degrades to defaultConfig wholesale rather than erroring --
+// the same "don't crash startup over a bad save" posture
+// unmarshalDocument's own error handling uses.
+func parseConfig(raw string) appConfig {
+	cfg := defaultConfig()
+	if raw == "" {
+		return cfg
+	}
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		return defaultConfig()
+	}
+	return cfg
+}

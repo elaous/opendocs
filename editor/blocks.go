@@ -198,6 +198,27 @@ type BlockMeta struct {
 	ImageH      float64
 	ImageFloat  imageFloat
 	WrapContour bool
+	// LineHeightMultiplier/IndentExtra/SpaceBefore/FirstLineIndent are
+	// direct per-block overrides of the same-named Style fields -- the
+	// paragraph-formatting cascade's most specific layer
+	// (document.styleForBlock merges them on top of whatever Style the
+	// block resolves to), on the same 0-means-inherit footing
+	// charFormat.FontSize already uses. This is what lets a selection
+	// get its own line spacing/indent/space-before/first-line-indent
+	// directly (SetBlockLineHeightMultiplier, Increase/
+	// DecreaseBlockIndent, SetBlockSpaceBefore, SetBlockFirstLineIndent
+	// -- the toolbar's Line Spacing/Space Before/First-Line Indent
+	// pickers and Indent buttons) without needing a whole new named
+	// Style just for one block -- the Style Editor's own matching
+	// fields are a different, reusable target, not a replacement for
+	// this. SpaceAfter has no BlockMeta override: not asked for, and
+	// "space after paragraph" is inherently more of a style-level,
+	// document-consistency knob than something you'd reach for on one
+	// selection at a time the way the others are.
+	LineHeightMultiplier float64
+	IndentExtra          float64
+	SpaceBefore          float64
+	FirstLineIndent      float64
 }
 
 // markdownShortcut maps a line's exact text so far (not including the
@@ -429,6 +450,170 @@ func (d *document) SetBlockStyle(name string) {
 	}
 	for li := first; li <= last; li++ {
 		d.Blocks[li].StyleName = name
+	}
+}
+
+// spannedBlocks resolves which blocks a paragraph-format command
+// applies to -- the current selection's own blocks, or just the
+// primary cursor's, with no selection -- the same span SetBlockStyle
+// resolves, factored out since SetBlockLineHeightMultiplier and
+// Increase/DecreaseBlockIndent below all need it identically.
+// Collapses any active multi-cursor state first, same reasoning as
+// SetBlockStyle: which blocks a selection spans is a single,
+// primary-cursor-specific notion. currentBlockFormat needs the same
+// span but must not mutate state on every redraw, so it calls
+// spannedBlockRange directly instead.
+func (d *document) spannedBlocks() (first, last int) {
+	d.collapseCursors()
+	return d.spannedBlockRange()
+}
+
+// spannedBlockRange is spannedBlocks without the collapseCursors call
+// -- safe to call from a read-only query (currentBlockFormat) that
+// runs on every redraw and must not discard extra cursors as a side
+// effect.
+func (d *document) spannedBlockRange() (first, last int) {
+	lines := d.logicalLines()
+	lo, hi := d.selection()
+	first = lineContaining(lines, lo)
+	last = first
+	if d.hasSelection() {
+		last = lineContaining(lines, hi)
+	}
+	return first, last
+}
+
+// SetBlockLineHeightMultiplier sets BlockMeta.LineHeightMultiplier
+// directly on every block the selection spans -- 0 clears the
+// override back to "inherit from the block's own Style" (see
+// BlockMeta's own doc comment), the toolbar's Line Spacing picker's
+// effect.
+func (d *document) SetBlockLineHeightMultiplier(v float64) {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		d.Blocks[li].LineHeightMultiplier = v
+	}
+}
+
+// SetBlockSpaceBefore sets BlockMeta.SpaceBefore directly on every
+// block the selection spans -- 0 clears the override back to "inherit
+// from the block's own Style", the toolbar's Space Before picker's
+// effect. A set, like SetBlockLineHeightMultiplier, not a step: a
+// picker names a target amount of space, not a relative nudge.
+func (d *document) SetBlockSpaceBefore(v float64) {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		d.Blocks[li].SpaceBefore = v
+	}
+}
+
+// SetBlockFirstLineIndent sets BlockMeta.FirstLineIndent directly on
+// every block the selection spans -- 0 clears the override back to
+// "the first line matches the rest of the paragraph" (see
+// Style.FirstLineIndent's own doc comment for the positive/negative
+// meaning), the toolbar's First-Line Indent picker's effect.
+func (d *document) SetBlockFirstLineIndent(v float64) {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		d.Blocks[li].FirstLineIndent = v
+	}
+}
+
+// indentStepPx is how far one Increase/Decrease Indent click moves a
+// block's indent -- matching gutterIndentFor's own list-item gutter
+// width (20px), so an indent step visually lines up with where a
+// bullet/numbered item's own text already starts.
+const indentStepPx = 20.0
+
+// IncreaseBlockIndent adds indentStepPx to every spanned block's own
+// *current effective* indent -- styleForBlock(li).IndentExtra, which
+// already merges any prior override on top of whatever the block's
+// own Style contributes, so stepping compounds correctly whether the
+// starting indent came from a style or an earlier click of this same
+// button -- and stores the result as a direct BlockMeta.IndentExtra
+// override. The toolbar's Increase Indent button.
+func (d *document) IncreaseBlockIndent() {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		d.Blocks[li].IndentExtra = d.styleForBlock(li).IndentExtra + indentStepPx
+	}
+}
+
+// DecreaseBlockIndent subtracts indentStepPx the same way, clamped to
+// never go negative (a "less indented than none" state makes no
+// sense). The toolbar's Decrease Indent button.
+func (d *document) DecreaseBlockIndent() {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		v := d.styleForBlock(li).IndentExtra - indentStepPx
+		if v < 0 {
+			v = 0
+		}
+		d.Blocks[li].IndentExtra = v
+	}
+}
+
+// blockUniform reports whether get returns the same value for every
+// block in [first, last], returning that shared value (OK=true), or a
+// "mixed" result (OK=false) if it differs anywhere in the span or the
+// span is out of range -- spannedBlockRange/blockUniform's block-level
+// counterpart to model.go's selectionUniform.
+func blockUniform[T comparable](d *document, first, last int, get func(li int) T) uniform[T] {
+	if first < 0 || last >= len(d.Blocks) || first > last {
+		return uniform[T]{}
+	}
+	firstVal := get(first)
+	for li := first + 1; li <= last; li++ {
+		if get(li) != firstVal {
+			return uniform[T]{}
+		}
+	}
+	return uniform[T]{Value: firstVal, OK: true}
+}
+
+// blockFormatState summarizes the paragraph formatting the toolbar
+// should reflect across the blocks the primary cursor's selection
+// spans (or just its own block, with none) -- StyleName is the
+// *resolved* name (defaultStyleNameForKind's fallback applied), since
+// that's the concrete option the Style picker itself offers, and
+// LineHeightMultiplier/IndentExtra/SpaceBefore/FirstLineIndent are
+// styleForBlock's own resolved values (override-or-style), matching
+// updateDebugState's existing "resolved, not raw" convention for
+// LineHeightMultiplier/IndentExtra.
+type blockFormatState struct {
+	StyleName            uniform[string]
+	LineHeightMultiplier uniform[float64]
+	IndentExtra          uniform[float64]
+	SpaceBefore          uniform[float64]
+	FirstLineIndent      uniform[float64]
+}
+
+// currentBlockFormat computes blockFormatState for d's primary
+// cursor. Uses spannedBlockRange, not spannedBlocks, since this runs
+// on every redraw and must not collapse extra cursors as a side
+// effect of merely querying state.
+func (d *document) currentBlockFormat() blockFormatState {
+	first, last := d.spannedBlockRange()
+	return blockFormatState{
+		StyleName: blockUniform(d, first, last, func(li int) string {
+			name := d.Blocks[li].StyleName
+			if name == "" {
+				name = defaultStyleNameForKind(d.Blocks[li].Kind)
+			}
+			return name
+		}),
+		LineHeightMultiplier: blockUniform(d, first, last, func(li int) float64 {
+			return d.styleForBlock(li).LineHeightMultiplier
+		}),
+		IndentExtra: blockUniform(d, first, last, func(li int) float64 {
+			return d.styleForBlock(li).IndentExtra
+		}),
+		SpaceBefore: blockUniform(d, first, last, func(li int) float64 {
+			return d.styleForBlock(li).SpaceBefore
+		}),
+		FirstLineIndent: blockUniform(d, first, last, func(li int) float64 {
+			return d.styleForBlock(li).FirstLineIndent
+		}),
 	}
 }
 

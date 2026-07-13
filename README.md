@@ -38,16 +38,38 @@ external consumers.
   in a large document, one or more simultaneous cursors (a primary
   `Cursor`/`Anchor` plus `ExtraCursors`), and one `BlockMeta` per
   logical line (see `blocks.go`). `charFormat` carries `Bold`/`Italic`/
-  `Underline`/`Superscript`; `toggleSelectionFormat(AllCursors)` flips
-  whichever one a `formatKind` selects via `fieldOf`, a pointer-to-field
-  lookup instead of an if/else chain repeated per kind. `charFormat`
-  also carries the typography overrides, the cascade's most specific
-  layer: `FontSize` (absolute CSS px; 0 = inherit the block style's
-  own multiplier-derived size) and `FontFamily` ("" = inherit
-  sans-serif, or code's monospace), applied by
-  `setSelectionFontSize/FontFamily(AllCursors)` — *sets*, not toggles,
-  since a size picker names a target state ("24" twice still means
-  24), with the zero value clearing back to inherit. `caseKind`
+  `Underline`/`Strikethrough`/`Superscript`; `toggleSelectionFormat
+  (AllCursors)` flips whichever one a `formatKind` selects via
+  `fieldOf`, a pointer-to-field lookup instead of an if/else chain
+  repeated per kind. `charFormat` also carries the typography
+  overrides, the cascade's most specific layer: `FontSize` (absolute
+  CSS px; 0 = inherit the block style's own multiplier-derived size),
+  `FontFamily` ("" = inherit sans-serif, or code's monospace), and
+  `Color`/`Highlight` (CSS color strings — in practice always an
+  `<input type="color">`'s `#rrggbb`; "" = the default text fill / no
+  highlight background), applied by `setSelectionFontSize/FontFamily/
+  Color/Highlight(AllCursors)` — *sets*, not toggles, since a size or
+  color picker names a target state ("24" twice still means 24), with
+  the zero/empty value clearing back to inherit. Unlike Bold/Italic/
+  size/family, Underline/Strikethrough/Highlight never touch `fontFor`'s
+  CSS font string at all -- canvas text has no native text-decoration
+  or background paint, so `main.gox`'s draw pass renders all three by
+  hand: a manual stroke under (Underline) or through (Strikethrough)
+  each run in the run's own resolved text color, and a filled rect
+  painted before the glyph (Highlight), sized to that row's own height
+  the same way the selection-highlight pass already is. `uniform[T
+  comparable]` (`Value`/`OK`) plus `selectionUniform` report whether a
+  given `charFormat` field is the same across every character in a
+  range, or "mixed" (`OK=false`, the zero value) if it differs
+  anywhere -- Google Docs' own convention for a toolbar control that
+  spans more than one value. `document.currentFormat` builds one
+  `formatState` (Bold/Italic/Underline/Strikethrough/Superscript/
+  StyleName/FontSize/FontFamily/Color/Highlight, each a `uniform[T]`)
+  for the primary cursor's own selection, or -- with none -- for the
+  single character immediately to its left, the same "typing here
+  inherits from the left" rule `insert` itself applies at `pos-1`, so
+  an empty cursor position still reports the format that would apply
+  if you started typing. `caseKind`
   generalizes upper/lowercase into four transforms
   (`transformCaseRange`): `caseUpper`/`caseLower` (flat per-character),
   `caseTitle` (capitalize each word), `caseSentence` (capitalize after
@@ -252,6 +274,32 @@ external consumers.
   "the next `Line` index" can legitimately belong to a different column
   entirely; failing that check clamps in place instead of jumping the
   cursor sideways.
+
+  **Paragraph spacing/first-line indent** (`Style.SpaceBefore`/
+  `SpaceAfter`/`FirstLineIndent`) needed two small pieces of pending
+  state inside `layoutDocument` itself, both consumed the instant a row
+  is actually committed rather than eagerly, so a candidate row
+  `advanceRow`'s own float-retry loop ends up discarding never burns
+  either: `pendingBlockGap` (the outgoing block's `SpaceAfter` plus the
+  incoming block's `SpaceBefore`, `+=`'d rather than `=`'d at each `\n`
+  transition so a floating image's own line -- which commits no row of
+  its own -- can't silently swallow an earlier block's `SpaceAfter`) is
+  added into exactly one `advanceRow` call's `nextY`, then dropped;
+  landing on a fresh frame/column/page always discards it outright (no
+  orphaned gap at the top of a new page). `firstLineIndentPending` (set
+  whenever `ind`/`firstLineExtra` are recomputed for a new block) makes
+  `rowIntervalsHere` add `firstLineExtra` on top of `ind` for exactly
+  the next row actually established by `startRow`/`advanceRow` -- a
+  read-only check inside `rowIntervalsHere` itself, cleared only once a
+  row is genuinely committed, not on every candidate `advanceRow`'s
+  retry loop considers. Both default to zero-effect (no gap, first line
+  matches the rest of the paragraph) for every built-in `Style` and a
+  document's very first block never gets `SpaceBefore` applied at all
+  (there's nothing above the page's own top margin to space away from,
+  and dozens of `e2e/verify.js`'s own hand-computed "content starts at
+  96, 96" assertions depend on that staying true) -- so this is a
+  purely additive change with no effect on any document that's never
+  touched these fields.
 - **`frames.go`** — multi-column layout phase 2's data model: a `Frame`
   (`X, Y, W, H`, absolute document coordinates, the same space
   `charLayout.Y` uses) is what a column becomes once Design mode
@@ -293,9 +341,11 @@ external consumers.
   raw font/size/weight/indent directly, the way real word processors
   and InDesign separate "what role does this text play" from "what
   does that role look like". `Style` carries paragraph-level fields
-  (`IndentExtra`, `LineHeightMultiplier`, `SpaceBefore`/`SpaceAfter` —
-  the last two not yet consumed by `layoutDocument`, still just data)
-  and character-level ones (`Bold`/`Italic`/`Underline`,
+  (`IndentExtra`, `LineHeightMultiplier`, `SpaceBefore`/`SpaceAfter`,
+  and `FirstLineIndent` -- extra indent for just a block's own first
+  visual row, on top of `IndentExtra`, which applies to every row;
+  positive is the traditional "indent the first line" look, negative a
+  hanging indent) and character-level ones (`Bold`/`Italic`/`Underline`,
   `CharacterStyle: true` for a style like Link that applies to a run
   of characters rather than a whole block, and `FontFamily`, a
   style-level font override `fontFor` falls back to after the block
@@ -319,7 +369,16 @@ external consumers.
   exist: a block's `Kind` can stay `BlockParagraph` while its `Style`
   is "Heading 5", the same way a real word processor lets any
   paragraph style apply regardless of how the paragraph is
-  structured). `effectiveStyle` cascades a character style's own
+  structured) — with `BlockMeta`'s own direct
+  `LineHeightMultiplier`/`IndentExtra`/`SpaceBefore`/`FirstLineIndent`
+  overrides (0 = inherit, same footing as `charFormat.FontSize` --
+  `SpaceAfter` has no `BlockMeta` override, Style Editor-only) merged
+  on top, the
+  paragraph-formatting cascade's most specific layer: every caller of
+  `styleForBlock` (`indentFor`/`lineHeightFor`/`rowHeightForLine` via
+  `layoutDocument`, `drawBlockDecorations`, `effectiveStyle`, ...)
+  picks this up for free, the same way they already pick up a
+  `StyleName` change with no changes of their own. `effectiveStyle` cascades a character style's own
   Bold/Italic/Underline onto the block style's ("more specific wins",
   the same rule CSS's own cascade uses) for the specific character a
   caller's asking about. `layoutmodel.go`'s `fontFor`/`indentFor`/
@@ -335,7 +394,40 @@ external consumers.
   on every block a selection spans (or just the cursor's own block with
   none) — direct and bounded, unlike `SetColumnCount`'s open-ended
   "from here on" default, since a paragraph style is a per-block
-  property, not a page-wide mode. `toggleCharacterStyle(AllCursors)`
+  property, not a page-wide mode. `spannedBlocks` factors that same
+  span resolution out for `SetBlockLineHeightMultiplier`/
+  `SetBlockSpaceBefore`/`SetBlockFirstLineIndent` (the toolbar's Line
+  Spacing/Space Before/First-Line Indent pickers, each set-not-toggle
+  like the Size picker: "0" is every one's own placeholder entry,
+  clearing back to inherit -- `SetBlockFirstLineIndent` is the one
+  exception where a *negative* value, a hanging indent, is a real,
+  intentionally supported setting rather than something to clamp away)
+  and `IncreaseBlockIndent`/`DecreaseBlockIndent` (the Indent buttons) --
+  the latter two step every spanned block's own *current effective*
+  indent (`styleForBlock(li).IndentExtra`, already merging any prior
+  override with whatever the block's `Style` contributes) by
+  `indentStepPx` (20px, matching `gutterIndentFor`'s own list-item
+  gutter width), clamped to never go negative, rather than setting one
+  uniform value across the whole span -- a selection spanning blocks at
+  different indents should each step from *their own* starting point,
+  the same way Word/Docs' own indent buttons behave. This is what lets
+  a selection get its own line spacing/indent/space-before/first-line-
+  indent directly, without a named `Style` at all -- the Style Editor's
+  own matching fields remain a different, reusable target, not a
+  replacement for this.
+  `spannedBlocks` collapses extra cursors first (a paragraph-format
+  command is inherently primary-cursor-only), which makes it unsafe to
+  call from a read-only query that runs on every redraw; `currentBlockFormat`
+  (the toolbar's paragraph-side reflection, alongside `model.go`'s
+  `currentFormat`) instead calls `spannedBlockRange`, `spannedBlocks`
+  minus that mutation, and `blockUniform` (the block-level counterpart
+  to `selectionUniform`) to report a `blockFormatState` -- the spanned
+  blocks' *resolved* `StyleName` (`defaultStyleNameForKind`'s fallback
+  already applied, since that's the concrete option the Style picker
+  itself offers) and `styleForBlock`'s own resolved
+  `LineHeightMultiplier`/`IndentExtra`/`SpaceBefore`/`FirstLineIndent`,
+  each "mixed" if it differs across the span.
+  `toggleCharacterStyle(AllCursors)`
   (the toolbar Link button's effect) mirrors `toggleSelectionFormat`'s
   own first-character-decides toggle rule, just writing a `Style` name
   instead of flipping one bool field. `SetStyle`/`DeleteStyle` are the
@@ -396,6 +488,74 @@ external consumers.
   the style editor's full-viewport modal backdrop specifically so this
   works -- opened from inside the modal, it would otherwise render
   underneath it.
+- **`configmodel.go`**/**`config.go`** — the settings panel
+  (`#settings-panel`): theme (light/dark), the autosave debounce
+  interval (`main.gox`'s `save()`), and the default page size a brand
+  new document starts with. Split the same way `layout.go`/
+  `layoutmodel.go` are: `configmodel.go` carries `appConfig` itself,
+  `defaultConfig`, and `parseConfig` (JSON decoded on top of
+  `defaultConfig`'s own values, so a saved object missing a field --
+  an older save, from before that field existed -- still gets a sane
+  value for it instead of Go's own zero; empty or corrupt JSON
+  degrades to `defaultConfig` wholesale) with no js/wasm dependency of
+  its own, so it gets a plain native unit test; `config.go`
+  (wasm-only) is the thin `LocalStorage`/DOM layer on top --
+  `loadConfig`/`saveConfig` read/write a *separate* key
+  (`configStorageKey`) from the document's own `storageKey`, since
+  these are browser/user preferences that outlive any one document,
+  not part of a document's own content. `applyConfig` pushes the
+  current config onto the running editor: `ed.autosaveDelayMs` and a
+  `dark` class toggled on `<body>` that `index.html`'s CSS variables
+  key off of -- deliberately only the app's own *chrome* (toolbar,
+  panels, backdrop, debug text), never the canvas/page itself, which
+  stays white paper regardless of theme the same way Google Docs'/
+  Word's own dark modes leave the document alone. `DefaultPageSize`
+  only ever reaches `loadDocument` at the moment a *genuinely new*
+  document is created (nothing saved yet, or collaboration is pulling
+  a shared one) -- opening an already-saved document keeps whatever
+  page size it was saved with, the same way a preference change
+  doesn't retroactively resize a file you already have open.
+- **`pluginapi.go`**/**`plugin.go`** — the scripting/plugin system
+  (`#plugins-panel`): a user pastes plain JavaScript, which runs in a
+  real, isolated dedicated Worker (`domrt/browser.Worker`), not eval'd
+  in the main thread. This is what makes "only the exposed API,
+  nothing else" an actual property of the browser's own process/thread
+  isolation rather than just a convention a plugin is expected to
+  follow -- a Worker has no access to this page's DOM, `window`, or
+  WASM memory at all; the *only* way it can affect the document is by
+  posting one of a small, fixed set of API calls across the
+  `postMessage` boundary. `pluginShimJS` (a Go string constant,
+  prepended to whatever the user pastes before it becomes the Worker's
+  own script) wraps the raw `postMessage` protocol in an async,
+  Promise-based `OnDesign.*` API a plugin author calls directly --
+  `await OnDesign.insertText("hi")` -- without needing to know
+  `postMessage` exists; `self.<name> = async function () {...}` is how
+  a plugin defines a runnable command, announced to the host via
+  `OnDesign.registerCommand(name, label)` (rendered as a "Run: label"
+  button in the panel) and invoked by a `{type: "run", command: name}`
+  message when clicked. `pluginAPIDispatch` (`plugin.go`) is the
+  whitelist itself: `toggleFormat`/`transformCase`/`applyStyle`/
+  `insertText`/`getText` each just reuse a toolbar command that already
+  existed (`toggleSelectionFormatAllCursors`, ...); `findReplace` is
+  the one document-level primitive that didn't exist before this
+  (`pluginapi.go`, pure and natively tested like every other model
+  file) -- literal, case-sensitive, whole-document (not
+  selection-scoped, since a plugin's call has no cursor of its own),
+  matches found once against an immutable text snapshot then applied
+  highest-position-first with every live cursor rebased
+  (`rebasePosition`) against each match, the same descending-order
+  reasoning `forEachCursorDescending`'s own doc comment gives.
+  `old`/`new` may not contain `'\n'` -- a match can then never span
+  more than one logical line, so there's no `BlockMeta` bookkeeping to
+  do at all, a deliberate scope limit rather than teaching this
+  function to split/merge blocks the way `newlineSmart`/`deleteRange`
+  already have to. An unrecognized method or kind name comes back as a
+  rejected Promise (`apiError`) on the plugin's own side, not a silent
+  no-op -- a plugin author sees their own mistake immediately, the same
+  way a bad number field in the Style Editor is reported rather than
+  swallowed. One plugin loaded at a time is a deliberate, documented UI
+  scope limit, not a technical ceiling -- nothing here prevents running
+  several Workers, there's just one slot's worth of panel today.
 - **`main.gox`** — wires it all to a real canvas, a hidden `<input>`
   for real keyboard/IME/paste capture, mouse for click/drag-select
   (Alt+Click adds another simultaneous cursor; Escape collapses back to
@@ -416,10 +576,17 @@ external consumers.
   static HTML `<option>` set for -- a custom style created through the
   Style Editor (below) becomes choosable here immediately, a deleted
   one stops being. A Link button (`document.toggleCharacterStyleAllCursors`)
-  applies that one built-in character-scoped style to the selection. A
-  Size picker (`setSelectionFontSizeAllCursors`, a Default entry
-  clearing the override back to inherit) sits next to the Font button,
-  which opens the font picker (below) targeting the selection.
+  applies that one built-in character-scoped style to the selection, a
+  Strike button (`formatStrikethrough`) toggles Strikethrough the same
+  way the Bold/Italic/Underline buttons do, and Color/Highlight are two
+  `<input type="color">` pickers plus their own Clear buttons
+  (`setSelectionColor/HighlightAllCursors`) -- Clear rather than a
+  blank placeholder entry, since a color input always has *some*
+  swatch value and can't itself represent "no override" the way the
+  Size picker's own "0" entry does. A Size picker
+  (`setSelectionFontSizeAllCursors`, a Default entry clearing the
+  override back to inherit) sits next to the Font button, which opens
+  the font picker (below) targeting the selection.
   A Pageless
   toggle (`document.Pageless` — see the paged-vs-pageless discussion in
   the layout section above), and a Page Size picker (Letter/A4/Custom
@@ -443,15 +610,101 @@ external consumers.
   because a non-zero canvas-vs-page offset is a problem that never
   needs solving anywhere else in the codebase. Because the canvas IS
   the page (no extra width for a gray backdrop or an offset to
-  reconcile), `canvasLocal` stays the trivial
-  `x - rect.Left, y - rect.Top` it always was, with `BoundingRect()`
-  already reflecting wherever the browser's CSS centering put the
-  element. It's also the right foundation for zoom: scaling the canvas
-  later (its backing-store size, or a CSS `transform`) is a
-  self-contained change here, with nothing elsewhere needing to learn
-  about a coordinate offset. `resizeCanvas` re-runs on startup, on
-  every window `resize` event, and whenever the page size itself
-  changes (both branches of the `#toolbar-pagesize` change handler).
+  reconcile), `canvasLocal` stays almost the trivial
+  `x - rect.Left, y - rect.Top` it always was — divided by `ed.zoom`,
+  the one addition zoom (below) needed. `resizeCanvas` re-runs on
+  startup, on every window `resize` event, whenever the page size
+  itself changes (both branches of the `#toolbar-pagesize` change
+  handler), and whenever the zoom picker itself changes.
+
+  **Zoom** (`#toolbar-zoom`: Fit Width/Fit Height/100%/50%) turned out
+  to need only two things, exactly as anticipated above: `resizeCanvas`
+  sizes the canvas's backing store to `pageWidth * ed.zoom` (the actual
+  "what should the zoom number be" decision is `resolveZoom` in
+  `layoutmodel.go`, split out the same way every other sizing helper in
+  that file is, purely so it has a plain native unit test: Fit
+  Width/Fit Height divide the space actually available — the page
+  body's own content width, or `resizeCanvas`'s own just-computed
+  available height, respectively — by the page's matching dimension;
+  100%/50% leave `ed.zoom` exactly as picked; an unlaid-out `0` width
+  or a `0` page dimension leaves it unchanged rather than dividing by
+  zero), and `redrawImpl` applies one
+  `ctx.SetTransform(zoom, 0, 0, zoom, 0, 0)` (set fresh each frame, not
+  compounded via `Scale`) before its very first draw call.
+  `layoutDocument` and everything it measures through
+  (`Context2D.MeasureTextWidth`) needs to know nothing about zoom at
+  all: a canvas's text-measurement API reports widths for the font
+  size as configured (`ctx.font`), unaffected by the current
+  transform — only where subsequent `fillText`/`fillRect`/etc. calls
+  actually land on the physical pixel grid is. So layout, `drawPages`,
+  `drawBlockDecorations`, and `drawDesignOverlay` all stay entirely in
+  *document* space, oblivious to zoom, exactly like `resizeCanvas`'s
+  own doc comment predicted; the handful of places already computing a
+  document-space viewport height from `ed.canvas.Height()` directly
+  (`scrollToCursor`/`clampScroll`'s callers, the Design-mode hit-test
+  setup, `drawBlockDecorations`'s own off-screen-row cull) divide by
+  `ed.zoom` for the same reason `canvasLocal` does — a raw backing-store
+  pixel count is no longer the same thing as a document-space
+  viewport height once zoom isn't 1. `OnWheel`'s own `scrollY +=
+  evt.DeltaY` gained the same division, since `DeltaY` arrives in
+  screen pixels but `scrollY` is document units — without it, the same
+  physical wheel motion would scroll a zoomed-in page faster than its
+  content visually moves.
+
+  **The toolbar reflects live selection/cursor state**, the same way
+  Google Docs' own does: `updateToolbarState`, called every redraw
+  right alongside `updateDebugState`, reads `document.currentFormat`/
+  `currentBlockFormat` (`model.go`/`blocks.go`) and applies them to the
+  controls. A toggle button (Bold/Italic/Underline/Strikethrough/
+  Superscript/Link) gets an `active` CSS class (`#toolbar button.active`
+  in `index.html`, the same look `style-editor-item.active` already
+  used) only when its property is uniformly on across the current
+  selection (or the character to the cursor's left, with none); it's
+  removed the instant the selection spans both on and off. A `<select>`
+  picker (Style/Size/Line spacing) is set to the uniform value via
+  `SetValue`, or to `""` when mixed — which a native `<select>` with no
+  matching `<option>` renders as no option highlighted (`selectedIndex
+  -1`), so "blank" needs no placeholder option of its own beyond the
+  ones the Size/Line-spacing pickers already had for "clear the
+  override". The Font button (not a `<select>`, since its panel is a
+  searchable list) shows the family name as its own text label when
+  uniform, or resets to the default "Font" label when mixed or unset.
+  Color/Highlight are the one deliberate exception: a native `<input
+  type="color">` always has *some* swatch value and can't represent
+  "mixed" or "no override" the way a `<select>` can, so
+  `updateToolbarState` only ever writes a new swatch value when the
+  property *is* uniform and non-empty, leaving it showing whatever it
+  last did otherwise — a documented, practical compromise rather than
+  an attempt to fake a blank color. Indent has no "current value"
+  widget (Increase/Decrease are relative-step buttons, not a picker), so
+  it's the one paragraph property this deliberately doesn't reflect.
+  `document.currentFormat` and `blocks.go`'s `currentBlockFormat` are
+  built on a small shared primitive, `uniform[T comparable]`
+  (`Value`/`OK`) plus `selectionUniform`/`blockUniform`: scan a range
+  (characters or blocks) through a `get` closure, return the shared
+  value if every element agrees, or the zero value with `OK=false`
+  ("mixed") the moment one differs — the exact "if more than one
+  formatting option or style is present, show empty" rule stated
+  outright. `currentBlockFormat` calls `spannedBlockRange`, not
+  `spannedBlocks`, specifically because the latter's
+  `collapseCursors()` call would silently discard multi-cursor state on
+  every single redraw if a read-only query used it.
+
+  **Autosave** is a debounce, not a per-keystroke write: `save()` --
+  still called after every mutating action, no call site changed --
+  now just marks the document dirty (`#save-status` flips to
+  "Saving…") and (re)starts a `window.SetTimeout(ed.autosaveDelayMs)`
+  timer via `window.ClearTimeout`/`SetTimeout`, so a fast typist's
+  whole burst coalesces into one `LocalStorage.Set` (`flushSave`,
+  which also flips the indicator back to "Saved") instead of one per
+  character. `ed.autosaveDelayMs` defaults to `defaultAutosaveDelayMs`
+  (1.5s) and is the one field a future autosave-interval config
+  control needs to overwrite. A `beforeunload` listener calls
+  `flushSave` directly as a last-few-keystrokes safety net for a tab
+  closing mid-debounce -- `flushSave` re-marshals and re-writes
+  unconditionally, so calling it with nothing actually pending is just
+  a harmless redundant write, not a state check it can get wrong.
+
   `drawBlockDecorations` paints each line's gutter (a bullet/number, a
   quote bar) or background (a code block's tint) before its text, using
   that *specific line's* own effective column count
@@ -850,12 +1103,12 @@ that landed.
   design depends on). `fontFor`/`indentFor`/`lineHeightFor`'s
   hardcoded `BlockKind` switches are now a data-driven lookup into that
   style sheet instead (see `styles.go`'s own doc comment above), and
-  the toolbar carries a style picker plus a Link toggle button. Still
-  open: a UI for *defining/editing* a custom style (today `document.
-  Styles` can only be populated programmatically/via a saved
-  document), and `Style.SpaceBefore`/`SpaceAfter` exist as fields but
-  aren't consumed by `layoutDocument` yet (see Paragraph formatting
-  below).
+  the toolbar carries a style picker plus a Link toggle button, and a
+  Style Editor panel (`styleeditor.go`) for *defining/editing* a custom
+  style directly, rather than only programmatically/via a saved
+  document. `Style.SpaceBefore`/`SpaceAfter` are consumed by
+  `layoutDocument` now too (see Paragraph formatting below) -- Still
+  open: nothing left in this item.
 - **Typography.** **Done** for the browser: font size and font family
   as per-character/selection properties (`charFormat.FontSize`/
   `FontFamily`, the formatting cascade's most specific layer — an
@@ -874,16 +1127,23 @@ that landed.
   local machine fonts once an Electron desktop build exists (a browser
   tab can't read the filesystem for this; Electron's main process
   can).
-- **Paragraph formatting**: partially landed as part of the named
-  styles migration above — `Style.IndentExtra` (left-margin indent,
-  additive on top of `gutterIndentFor`'s fixed per-kind gutter
-  reservation) and `Style.LineHeightMultiplier` are real fields
-  `indentFor`/`lineHeightFor` already resolve through. Still open:
-  first-line indent (no field yet), and `Style.SpaceBefore`/
-  `SpaceAfter` exist as fields but `layoutDocument`'s row-advance
-  doesn't add that extra vertical space between blocks yet — both are
-  per-block properties (like `Kind`/`ColumnCount` already), not
-  per-character ones.
+- **Paragraph formatting**: **Done**. `Style.IndentExtra` (left-margin
+  indent, additive on top of `gutterIndentFor`'s fixed per-kind gutter
+  reservation), `LineHeightMultiplier`, `SpaceBefore`/`SpaceAfter`
+  (extra vertical space `layoutDocument` now adds before/after a
+  block's own flow -- see `layout.go`'s `pendingBlockGap`), and
+  `FirstLineIndent` (extra indent for just a block's own first visual
+  row, positive for the traditional "indent the first line" look or
+  negative for a hanging indent -- `layout.go`'s
+  `firstLineIndentPending`) are all real `Style` fields `indentFor`/
+  `lineHeightFor`/`layoutDocument` resolve through, editable via the
+  Style Editor. `IndentExtra`/`LineHeightMultiplier`/`SpaceBefore`/
+  `FirstLineIndent` additionally have `BlockMeta` overrides
+  (`styleForBlock` merges them on top of the resolved `Style`, see the
+  `blocks.go` bullet above) so they're also settable directly on a
+  selection with no named `Style` involved -- `SpaceAfter` is the one
+  exception, Style Editor-only, since "space after paragraph" reads
+  more like a style-level consistency knob than a per-selection one.
 - **Page size picker**: **Done** — `document.PageSize` ("letter"/"a4"/
   "custom", serialized like `Pageless`) plus `PageW`/`PageH` for the
   custom case, resolved by `pageDimensions()` (falling back to Letter
@@ -1010,4 +1270,9 @@ that landed.
   generalizing to the rest — designing the full template system against
   nothing real would be a lot of upfront speculation.
 - **The sandboxed scripting engine** from the original product brief is
-  intentionally still ahead of this milestone, not forgotten.
+  **Done** -- a real Worker-isolated plugin system (see
+  `pluginapi.go`/`plugin.go` above), not just eval'd code in the main
+  thread. Still open: more than one plugin loaded at a time, and a
+  richer exposed API surface than the six methods it ships with today
+  (both straightforward extensions of the same design, not open
+  questions about the approach itself).

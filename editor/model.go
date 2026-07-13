@@ -58,13 +58,24 @@ const softLineBreak = ' '
 // paragraph style the run sits in, matching what every word
 // processor's size picker does.
 type charFormat struct {
-	Bold        bool
-	Italic      bool
-	Underline   bool
-	Superscript bool
-	StyleName   string
-	FontSize    float64
-	FontFamily  string
+	Bold          bool
+	Italic        bool
+	Underline     bool
+	Strikethrough bool
+	Superscript   bool
+	StyleName     string
+	FontSize      float64
+	FontFamily    string
+	// Color/Highlight are per-character overrides on the same
+	// set-not-toggle, ""-means-inherit footing as FontSize/FontFamily:
+	// Color replaces the default text fill, Highlight paints a
+	// background behind the glyph (a text highlighter, not a code
+	// block's fixed tint). Both are CSS color strings -- in practice
+	// always what an <input type="color"> produces (#rrggbb), so
+	// neither can ever contain a space, unlike an arbitrary CSS color
+	// name.
+	Color     string
+	Highlight string
 }
 
 // char pairs a rune with its own format in a single buffer.GapBuffer
@@ -605,6 +616,7 @@ const (
 	formatItalic
 	formatUnderline
 	formatSuperscript
+	formatStrikethrough
 )
 
 // fieldOf returns a pointer to the field kind selects within f, so
@@ -618,6 +630,8 @@ func (kind formatKind) fieldOf(f *charFormat) *bool {
 		return &f.Italic
 	case formatUnderline:
 		return &f.Underline
+	case formatStrikethrough:
+		return &f.Strikethrough
 	default:
 		return &f.Superscript
 	}
@@ -748,6 +762,60 @@ func (d *document) setSelectionFontFamilyAllCursors(family string) {
 	}
 }
 
+// setSelectionColor sets charFormat.Color across every character in
+// [lo, hi) -- color "" clears the override back to the default text
+// fill. Same set-not-toggle reasoning as setSelectionFontSize.
+func (d *document) setSelectionColor(lo, hi int, color string) {
+	if hi <= lo || lo < 0 || hi > d.Len() {
+		return
+	}
+	for i := lo; i < hi; i++ {
+		f := d.fmtAt(i)
+		f.Color = color
+		d.setFmtAt(i, f)
+	}
+}
+
+// setSelectionColorAllCursors applies setSelectionColor across every
+// live cursor's own selection -- the toolbar text-color picker's
+// effect.
+func (d *document) setSelectionColorAllCursors(color string) {
+	for _, c := range d.cursors() {
+		lo, hi := c.Pos, c.Anchor
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		d.setSelectionColor(lo, hi, color)
+	}
+}
+
+// setSelectionHighlight sets charFormat.Highlight across every
+// character in [lo, hi) -- color "" clears the override back to no
+// highlight. Same set-not-toggle reasoning as setSelectionFontSize.
+func (d *document) setSelectionHighlight(lo, hi int, color string) {
+	if hi <= lo || lo < 0 || hi > d.Len() {
+		return
+	}
+	for i := lo; i < hi; i++ {
+		f := d.fmtAt(i)
+		f.Highlight = color
+		d.setFmtAt(i, f)
+	}
+}
+
+// setSelectionHighlightAllCursors applies setSelectionHighlight across
+// every live cursor's own selection -- the toolbar highlight-color
+// picker's effect.
+func (d *document) setSelectionHighlightAllCursors(color string) {
+	for _, c := range d.cursors() {
+		lo, hi := c.Pos, c.Anchor
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		d.setSelectionHighlight(lo, hi, color)
+	}
+}
+
 // caseKind selects which text-case transform transformCaseRange
 // applies.
 type caseKind int
@@ -833,14 +901,17 @@ func (d *document) transformSelectionCaseAllCursors(kind caseKind) {
 // layout.go measures/draws in one font-switch instead of
 // per-character.
 type run struct {
-	Text        string  `json:"text"`
-	Bold        bool    `json:"bold"`
-	Italic      bool    `json:"italic"`
-	Underline   bool    `json:"underline"`
-	Superscript bool    `json:"superscript"`
-	StyleName   string  `json:"styleName,omitempty"`
-	FontSize    float64 `json:"fontSize,omitempty"`
-	FontFamily  string  `json:"fontFamily,omitempty"`
+	Text          string  `json:"text"`
+	Bold          bool    `json:"bold"`
+	Italic        bool    `json:"italic"`
+	Underline     bool    `json:"underline"`
+	Strikethrough bool    `json:"strikethrough,omitempty"`
+	Superscript   bool    `json:"superscript"`
+	StyleName     string  `json:"styleName,omitempty"`
+	FontSize      float64 `json:"fontSize,omitempty"`
+	FontFamily    string  `json:"fontFamily,omitempty"`
+	Color         string  `json:"color,omitempty"`
+	Highlight     string  `json:"highlight,omitempty"`
 }
 
 // serializedDocument is marshalDocument/unmarshalDocument's wire
@@ -886,17 +957,20 @@ func (d *document) runs() []run {
 		c := d.buf.At(i)
 		if m := len(out); m > 0 &&
 			out[m-1].Bold == c.Fmt.Bold && out[m-1].Italic == c.Fmt.Italic &&
-			out[m-1].Underline == c.Fmt.Underline && out[m-1].Superscript == c.Fmt.Superscript &&
+			out[m-1].Underline == c.Fmt.Underline && out[m-1].Strikethrough == c.Fmt.Strikethrough &&
+			out[m-1].Superscript == c.Fmt.Superscript &&
 			out[m-1].StyleName == c.Fmt.StyleName &&
-			out[m-1].FontSize == c.Fmt.FontSize && out[m-1].FontFamily == c.Fmt.FontFamily {
+			out[m-1].FontSize == c.Fmt.FontSize && out[m-1].FontFamily == c.Fmt.FontFamily &&
+			out[m-1].Color == c.Fmt.Color && out[m-1].Highlight == c.Fmt.Highlight {
 			out[m-1].Text += string(c.Rune)
 			continue
 		}
 		out = append(out, run{
 			Text: string(c.Rune), Bold: c.Fmt.Bold, Italic: c.Fmt.Italic,
-			Underline: c.Fmt.Underline, Superscript: c.Fmt.Superscript,
+			Underline: c.Fmt.Underline, Strikethrough: c.Fmt.Strikethrough, Superscript: c.Fmt.Superscript,
 			StyleName: c.Fmt.StyleName,
 			FontSize:  c.Fmt.FontSize, FontFamily: c.Fmt.FontFamily,
+			Color: c.Fmt.Color, Highlight: c.Fmt.Highlight,
 		})
 	}
 	return out
@@ -937,8 +1011,9 @@ func unmarshalDocument(data, replica string) (*document, error) {
 	for _, r := range sd.Runs {
 		for _, ch := range r.Text {
 			items = append(items, char{Rune: ch, Fmt: charFormat{
-				Bold: r.Bold, Italic: r.Italic, Underline: r.Underline, Superscript: r.Superscript,
+				Bold: r.Bold, Italic: r.Italic, Underline: r.Underline, Strikethrough: r.Strikethrough, Superscript: r.Superscript,
 				StyleName: r.StyleName, FontSize: r.FontSize, FontFamily: r.FontFamily,
+				Color: r.Color, Highlight: r.Highlight,
 			}})
 		}
 	}
@@ -970,4 +1045,76 @@ func unmarshalDocument(data, replica string) (*document, error) {
 		d.Blocks = d.Blocks[:want]
 	}
 	return d, nil
+}
+
+// uniform is selectionUniform/blockUniform's result: Value is only
+// meaningful when OK is true. OK false is "mixed" -- Google Docs' own
+// convention for a selection/span where the property differs
+// somewhere within it, at which point a toolbar control shows blank/
+// unpressed rather than any one of the differing values.
+type uniform[T comparable] struct {
+	Value T
+	OK    bool
+}
+
+// selectionUniform reports whether get returns the same value for
+// every character in [lo, hi), returning that shared value (OK=true),
+// or a "mixed" result (the zero value, OK=false) if it differs
+// anywhere in the range or the range is empty.
+func selectionUniform[T comparable](d *document, lo, hi int, get func(charFormat) T) uniform[T] {
+	if hi <= lo || lo < 0 || hi > d.Len() {
+		return uniform[T]{}
+	}
+	first := get(d.fmtAt(lo))
+	for i := lo + 1; i < hi; i++ {
+		if get(d.fmtAt(i)) != first {
+			return uniform[T]{}
+		}
+	}
+	return uniform[T]{Value: first, OK: true}
+}
+
+// formatState summarizes the character formatting the toolbar should
+// reflect: the primary cursor's own selection, or -- with no selection
+// -- the character immediately to its left (the same "typing inherits
+// from the left" rule insert() itself applies at pos-1), matching what
+// typing right now would produce. Each field is "mixed" (OK=false)
+// when the selection spans more than one value, the same way Google
+// Docs blanks a toolbar control rather than showing an arbitrary pick.
+type formatState struct {
+	Bold          uniform[bool]
+	Italic        uniform[bool]
+	Underline     uniform[bool]
+	Strikethrough uniform[bool]
+	Superscript   uniform[bool]
+	StyleName     uniform[string]
+	FontSize      uniform[float64]
+	FontFamily    uniform[string]
+	Color         uniform[string]
+	Highlight     uniform[string]
+}
+
+// currentFormat computes formatState for d's primary cursor. See
+// formatState's own doc comment for the no-selection fallback.
+func (d *document) currentFormat() formatState {
+	lo, hi := d.selection()
+	if hi <= lo {
+		pos := d.Cursor - 1
+		if pos < 0 || pos >= d.Len() {
+			return formatState{}
+		}
+		lo, hi = pos, pos+1
+	}
+	return formatState{
+		Bold:          selectionUniform(d, lo, hi, func(f charFormat) bool { return f.Bold }),
+		Italic:        selectionUniform(d, lo, hi, func(f charFormat) bool { return f.Italic }),
+		Underline:     selectionUniform(d, lo, hi, func(f charFormat) bool { return f.Underline }),
+		Strikethrough: selectionUniform(d, lo, hi, func(f charFormat) bool { return f.Strikethrough }),
+		Superscript:   selectionUniform(d, lo, hi, func(f charFormat) bool { return f.Superscript }),
+		StyleName:     selectionUniform(d, lo, hi, func(f charFormat) string { return f.StyleName }),
+		FontSize:      selectionUniform(d, lo, hi, func(f charFormat) float64 { return f.FontSize }),
+		FontFamily:    selectionUniform(d, lo, hi, func(f charFormat) string { return f.FontFamily }),
+		Color:         selectionUniform(d, lo, hi, func(f charFormat) string { return f.Color }),
+		Highlight:     selectionUniform(d, lo, hi, func(f charFormat) string { return f.Highlight }),
+	}
 }

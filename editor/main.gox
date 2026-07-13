@@ -141,6 +141,31 @@ type editor struct {
 	// has.
 	styleEditorName string
 	styleEditorForm Style
+
+	// zoom/zoomMode drive the canvas's backing-store scale -- see
+	// zoomMode's own doc comment (layoutmodel.go) for how the two
+	// relate, resizeCanvas for what sets the backing store's pixel
+	// size, and redrawImpl for the matching Context2D transform.
+	zoom     float64
+	zoomMode zoomMode
+
+	// autosaveDelayMs/saveTimerID/saveTimerActive back save()'s
+	// debounce -- see save's own doc comment. Seeded from config's own
+	// AutosaveDelayMs at startup; the settings panel (config.go)
+	// overwrites it directly the moment its own field is saved.
+	autosaveDelayMs int
+	saveTimerID     int
+	saveTimerActive bool
+
+	// config is the settings panel's own persisted state (theme,
+	// autosave interval, default page size for a new document) -- see
+	// config.go's own doc comment.
+	config appConfig
+
+	// plugin is the currently-loaded scripting plugin (nil with none
+	// loaded) -- see plugin.go's own doc comment for the sandboxed
+	// Worker/exposed-API design.
+	plugin *editorPlugin
 }
 
 // dragFrameState is one Design-mode drag in progress: which frame
@@ -166,17 +191,22 @@ func newEditor(doc *html.Document) *editor {
 	canvas := doc.GetElementByID("editor-canvas").AsCanvas()
 	replica := newReplicaID()
 	syncURL := syncServerURL()
+	cfg := loadConfig()
 	ed := &editor{
 		document:   doc,
 		canvas:     canvas,
 		canvasElem: doc.GetElementByID("editor-canvas"),
 		ctx:        canvas.GetContext2D(),
 		hidden:     doc.GetElementByID("editor-hidden-input"),
-		doc:        loadDocument(replica, syncURL != ""),
+		doc:        loadDocument(replica, syncURL != "", cfg.DefaultPageSize),
 		images:     map[string]*html.ImageElement{},
 
 		localVariants:   map[string][]fontVariant{},
 		fontFacesLoaded: map[string]bool{},
+
+		zoom:            1,
+		autosaveDelayMs: cfg.AutosaveDelayMs,
+		config:          cfg,
 	}
 	if syncURL != "" {
 		ed.docSync = newDocSync(replica)
@@ -214,6 +244,11 @@ func syncServerURL() string {
 // (see newDocumentWithReplica) -- a fresh one every load, not
 // persisted and restored, since reusing a prior session's isn't
 // required for correctness (see unmarshalDocument's doc comment).
+// defaultPageSize (the settings panel's own config, config.go) only
+// ever applies to a genuinely new document -- one already restored
+// from LocalStorage keeps whatever page size it was saved with, the
+// same way opening an existing file doesn't retroactively resize it
+// just because your own default preference changed since.
 //
 // syncing skips the welcome message even with nothing saved locally:
 // when collaboration is enabled, this document is about to pull
@@ -223,7 +258,7 @@ func syncServerURL() string {
 // would genuinely corrupt a shared document, not just look untidy --
 // unlike the solo case, there's no such thing as "nothing saved yet"
 // once other replicas might already hold real content.
-func loadDocument(replica string, syncing bool) *document {
+func loadDocument(replica string, syncing bool, defaultPageSize string) *document {
 	if saved, ok := browser.LocalStorage.Get(storageKey); ok && saved != "" {
 		if d, err := unmarshalDocument(saved, replica); err == nil {
 			d.Cursor = d.Len()
@@ -232,9 +267,12 @@ func loadDocument(replica string, syncing bool) *document {
 		}
 	}
 	if syncing {
-		return newDocumentWithReplica(replica)
+		d := newDocumentWithReplica(replica)
+		d.PageSize = defaultPageSize
+		return d
 	}
 	d := newDocumentWithReplica(replica)
+	d.PageSize = defaultPageSize
 	d.insert("Welcome to OnDesign")
 	d.Blocks[0].Kind = BlockHeading1
 	d.newlineSmart()
@@ -258,10 +296,50 @@ func loadDocument(replica string, syncing bool) *document {
 	return d
 }
 
+const (
+	saveStatusPending = "Saving…"
+	saveStatusSaved   = "Saved"
+)
+
+// save marks the document dirty and (re)starts the autosave debounce
+// timer, called after every mutating action exactly as before -- but
+// no longer writes to LocalStorage synchronously. Restarting the
+// timer on every call (rather than letting an already-pending one run
+// its course) is what makes this a true debounce: a burst of
+// keystrokes keeps pushing the actual write ed.autosaveDelayMs further
+// out until typing actually stops. flushSave (called here once the
+// timer fires, and directly from the beforeunload handler wire sets
+// up) is the one place that actually touches LocalStorage.
 func (ed *editor) save() {
+	ed.setSaveStatus(saveStatusPending)
+	window := browser.Window()
+	if ed.saveTimerActive {
+		window.ClearTimeout(ed.saveTimerID)
+	}
+	ed.saveTimerActive = true
+	ed.saveTimerID = window.SetTimeout(func() {
+		ed.saveTimerActive = false
+		ed.flushSave()
+	}, ed.autosaveDelayMs)
+}
+
+// flushSave writes the document to LocalStorage immediately, bypassing
+// whatever's left of save()'s debounce delay -- used once the debounce
+// timer itself fires, and again by the beforeunload handler as a
+// last-few-keystrokes safety net for a tab closing mid-debounce.
+func (ed *editor) flushSave() {
 	if s, err := marshalDocument(ed.doc); err == nil {
 		browser.LocalStorage.Set(storageKey, s)
 	}
+	ed.setSaveStatus(saveStatusSaved)
+}
+
+// setSaveStatus writes status into the toolbar's #save-status
+// indicator -- autosave's one visible affordance, since the write
+// itself (a debounced LocalStorage.Set) has nothing else to show for
+// it otherwise.
+func (ed *editor) setSaveStatus(status string) {
+	ed.document.GetElementByID("save-status").SetTextContent(status)
 }
 
 // redraw recomputes layout, scrolls just enough to keep the cursor
@@ -281,8 +359,19 @@ func (ed *editor) redrawPreservingScroll() {
 	ed.redrawImpl(false)
 }
 
+// redrawImpl measures and draws entirely in *document* space (w, h
+// below, and every X/Y layoutDocument produces): Context2D.
+// MeasureTextWidth -- what layoutDocument's own font metrics come
+// from -- is unaffected by the current transform, only where
+// subsequent fill/stroke calls actually land on the physical pixel
+// grid is. So the one ctx.SetTransform(zoom, ...) call below is
+// sufficient to make every draw call in this pass, drawPages,
+// drawBlockDecorations, and drawDesignOverlay render at the current
+// zoom -- none of that code, or layoutDocument, needs to know zoom
+// exists at all. Set fresh (not compounded via Scale) each redraw so
+// repeated calls can't accumulate.
 func (ed *editor) redrawImpl(followCursor bool) {
-	w, h := float64(ed.canvas.Width()), float64(ed.canvas.Height())
+	w, h := float64(ed.canvas.Width())/ed.zoom, float64(ed.canvas.Height())/ed.zoom
 
 	lay := layoutDocument(ed.ctx, ed.doc)
 	ed.lastLayout = lay
@@ -291,6 +380,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	}
 	ed.clampScroll(lay, h)
 
+	ed.ctx.SetTransform(ed.zoom, 0, 0, ed.zoom, 0, 0)
 	ed.ctx.ClearRect(0, 0, w, h)
 	ed.ctx.SetFillStyle("rgb(229, 231, 235)") // gray backdrop visible in the vertical gap between pages
 	ed.ctx.FillRect(0, 0, w, h)
@@ -362,7 +452,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	// itself uses, needed for the same reason: doing it per-character
 	// instead would make one redraw O(n^2) in document length.
 	lineOfChar := 0
-	ed.ctx.SetFillStyle("rgb(17, 24, 39)")
+	const defaultTextColor = "rgb(17, 24, 39)"
 	n := ed.doc.Len()
 	for i := 0; i < n; i++ {
 		ch := ed.doc.runeAt(i)
@@ -378,6 +468,27 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			continue // outside the viewport -- skip the paint, not just clip it
 		}
 		charFmt := ed.doc.fmtAt(i)
+		cl, next := lay.Chars[i], lay.Chars[i+1]
+		width := next.X - cl.X
+		if next.Line != cl.Line || width <= 0 {
+			width = 8
+		}
+		if charFmt.Highlight != "" {
+			// A text highlighter's background, not a code block's own
+			// fixed tint (drawBlockDecorations) -- painted first so the
+			// glyph itself draws on top of it, sized to this row's own
+			// height (a heading's row is taller than a plain
+			// paragraph's) the same way the selection-highlight loop
+			// above already sizes its own rects.
+			rh := rowHeightOfLine(lineOfChar)
+			ed.ctx.SetFillStyle(charFmt.Highlight)
+			ed.ctx.FillRect(cl.X, rowBoxTop(y, rh), width, rh)
+		}
+		textColor := charFmt.Color
+		if textColor == "" {
+			textColor = defaultTextColor
+		}
+		ed.ctx.SetFillStyle(textColor)
 		ed.ctx.SetFont(fontFor(ed.doc.Blocks[lineOfChar].Kind, ed.doc.effectiveStyle(lineOfChar, i), charFmt))
 		// Superscript raises the glyph visually (smaller font, already
 		// baked into fontFor/layoutDocument so measurement and drawing
@@ -388,18 +499,27 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		if charFmt.Superscript {
 			glyphY -= fontSize * 0.35
 		}
-		ed.ctx.FillText(string(ch), lay.Chars[i].X, glyphY)
+		ed.ctx.FillText(string(ch), cl.X, glyphY)
+		// Underline/Strikethrough are drawn manually (canvas text has
+		// no native text-decoration) as a short stroke in the run's own
+		// text color, matching what every real text-decoration
+		// rendering does by default -- at y+2 (just under the
+		// baseline) for Underline, y-fontSize*0.3 (roughly through a
+		// lowercase glyph's own middle) for Strikethrough.
 		if charFmt.Underline {
-			cl, next := lay.Chars[i], lay.Chars[i+1]
-			width := next.X - cl.X
-			if next.Line != cl.Line || width <= 0 {
-				width = 8
-			}
-			ed.ctx.SetStrokeStyle("rgb(17, 24, 39)")
+			ed.ctx.SetStrokeStyle(textColor)
 			ed.ctx.SetLineWidth(1)
 			ed.ctx.BeginPath()
 			ed.ctx.MoveTo(cl.X, y+2)
 			ed.ctx.LineTo(cl.X+width, y+2)
+			ed.ctx.Stroke()
+		}
+		if charFmt.Strikethrough {
+			ed.ctx.SetStrokeStyle(textColor)
+			ed.ctx.SetLineWidth(1)
+			ed.ctx.BeginPath()
+			ed.ctx.MoveTo(cl.X, y-fontSize*0.3)
+			ed.ctx.LineTo(cl.X+width, y-fontSize*0.3)
 			ed.ctx.Stroke()
 		}
 	}
@@ -423,6 +543,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	ed.drawDesignOverlay(lay, h)
 
 	ed.updateDebugState()
+	ed.updateToolbarState()
 }
 
 // drawPages paints a white, bordered rectangle for every page at
@@ -776,7 +897,7 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 		if kind == BlockImage {
 			rh = imageRowHeight(ed.doc.Blocks[li], ed.doc.columnContentWidth(lineCols[li]))
 		}
-		if y < topMargin-rh*2 || y > float64(ed.canvas.Height())+rh*2 {
+		if y < topMargin-rh*2 || y > float64(ed.canvas.Height())/ed.zoom+rh*2 {
 			continue
 		}
 		n := lineCols[li]
@@ -841,14 +962,16 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 // own #*-result spans play elsewhere in gojiberry.
 func (ed *editor) updateDebugState() {
 	lo, hi := ed.doc.selection()
-	bold, italic, underline, superscript := false, false, false, false
-	charStyleName, selFontFamily := "", ""
+	bold, italic, underline, strikethrough, superscript := false, false, false, false, false
+	charStyleName, selFontFamily, selColor, selHighlight := "", "", "", ""
 	selFontSize := 0.0
 	if ed.doc.hasSelection() {
 		f := ed.doc.fmtAt(lo)
 		bold, italic, underline, superscript = f.Bold, f.Italic, f.Underline, f.Superscript
+		strikethrough = f.Strikethrough
 		charStyleName = f.StyleName
 		selFontSize, selFontFamily = f.FontSize, f.FontFamily
+		selColor, selHighlight = f.Color, f.Highlight
 	}
 	cursorBlock := ed.doc.Blocks[ed.doc.lineOf(ed.doc.Cursor)]
 	blockStyleName := cursorBlock.StyleName
@@ -881,10 +1004,13 @@ func (ed *editor) updateDebugState() {
 			" selBold=" + boolstr(bold) +
 			" selItalic=" + boolstr(italic) +
 			" selUnderline=" + boolstr(underline) +
+			" selStrikethrough=" + boolstr(strikethrough) +
 			" selSuperscript=" + boolstr(superscript) +
 			" selStyleName=" + charStyleName +
 			" selFontSize=" + itoa(int(selFontSize)) +
 			" selFontFamily=" + selFontFamily +
+			" selColor=" + selColor +
+			" selHighlight=" + selHighlight +
 			" blockStyleName=" + blockStyleName +
 			" scrollY=" + itoa(int(ed.scrollY)) +
 			" blocks=" + kinds +
@@ -904,6 +1030,17 @@ func (ed *editor) updateDebugState() {
 			" frameY=" + itoa(int(f.Y)) +
 			" frameW=" + itoa(int(f.W)) +
 			" frameH=" + itoa(int(f.H)) +
+			" zoom=" + formatNumber(ed.zoom) +
+			// The cursor block's own *resolved* (override-or-style)
+			// paragraph-format values -- styleForBlock already merges
+			// BlockMeta.LineHeightMultiplier/IndentExtra on top of
+			// whatever Style the block resolves to, so these reflect
+			// whichever actually applies, matching styleFontFamily's own
+			// resolved-not-raw convention below.
+			" lineHeightMultiplier=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).LineHeightMultiplier) +
+			" indentExtra=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).IndentExtra) +
+			" spaceBefore=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).SpaceBefore) +
+			" firstLineIndent=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).FirstLineIndent) +
 			// The cursor block's own resolved *style-level* font family
 			// (styleeditor.go's Style.FontFamily), distinct from
 			// selFontFamily above (a *character*-level override) -- the
@@ -914,6 +1051,87 @@ func (ed *editor) updateDebugState() {
 			// name/family can itself contain a space, which this
 			// debug-state format has no escaping for.
 			" styleFontFamily=" + ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).FontFamily)
+}
+
+// updateToolbarState mirrors document.currentFormat/currentBlockFormat
+// onto the toolbar controls, the same "selected text and current
+// cursor(s) need to show the style" behavior Google Docs' own toolbar
+// has: a toggle button (Bold/Italic/Underline/Strikethrough/
+// Superscript/Link) shows pressed only when that property is
+// uniformly on across the primary cursor's selection (or the
+// character to its left, with none); a picker (Style/Size/Font/Line
+// spacing) shows the uniform value, or resets to blank when the
+// selection spans more than one differing value ("mixed" -- see
+// uniform's own doc comment in model.go). Color/Highlight are the one
+// exception: a native <input type="color"> always requires some
+// value, so a mixed or unset color leaves the swatch showing whatever
+// it last did rather than faking a blank. Called every redraw
+// alongside updateDebugState, for the same reason that function is:
+// cheap enough to just always recompute rather than track dirtiness.
+func (ed *editor) updateToolbarState() {
+	setActive := func(id string, on bool) {
+		el := ed.document.GetElementByID(id)
+		if on {
+			el.ClassListAdd("active")
+		} else {
+			el.ClassListRemove("active")
+		}
+	}
+
+	f := ed.doc.currentFormat()
+	setActive("toolbar-bold", f.Bold.OK && f.Bold.Value)
+	setActive("toolbar-italic", f.Italic.OK && f.Italic.Value)
+	setActive("toolbar-underline", f.Underline.OK && f.Underline.Value)
+	setActive("toolbar-strikethrough", f.Strikethrough.OK && f.Strikethrough.Value)
+	setActive("toolbar-superscript", f.Superscript.OK && f.Superscript.Value)
+	setActive("toolbar-link", f.StyleName.OK && f.StyleName.Value == "Link")
+
+	sizeSelect := ed.document.GetElementByID("toolbar-fontsize")
+	if f.FontSize.OK {
+		sizeSelect.SetValue(itoa(int(f.FontSize.Value)))
+	} else {
+		sizeSelect.SetValue("")
+	}
+
+	fontBtn := ed.document.GetElementByID("toolbar-fontfamily-btn")
+	if f.FontFamily.OK && f.FontFamily.Value != "" {
+		fontBtn.SetTextContent(f.FontFamily.Value)
+	} else {
+		fontBtn.SetTextContent("Font")
+	}
+
+	if f.Color.OK && f.Color.Value != "" {
+		ed.document.GetElementByID("toolbar-color").SetValue(f.Color.Value)
+	}
+	if f.Highlight.OK && f.Highlight.Value != "" {
+		ed.document.GetElementByID("toolbar-highlight").SetValue(f.Highlight.Value)
+	}
+
+	bf := ed.doc.currentBlockFormat()
+	styleSelect := ed.document.GetElementByID("toolbar-style")
+	if bf.StyleName.OK {
+		styleSelect.SetValue(bf.StyleName.Value)
+	} else {
+		styleSelect.SetValue("")
+	}
+	lineHeightSelect := ed.document.GetElementByID("toolbar-lineheight")
+	if bf.LineHeightMultiplier.OK {
+		lineHeightSelect.SetValue(formatNumber(bf.LineHeightMultiplier.Value))
+	} else {
+		lineHeightSelect.SetValue("")
+	}
+	spaceBeforeSelect := ed.document.GetElementByID("toolbar-spacebefore")
+	if bf.SpaceBefore.OK {
+		spaceBeforeSelect.SetValue(formatNumber(bf.SpaceBefore.Value))
+	} else {
+		spaceBeforeSelect.SetValue("")
+	}
+	firstLineIndentSelect := ed.document.GetElementByID("toolbar-firstlineindent")
+	if bf.FirstLineIndent.OK {
+		firstLineIndentSelect.SetValue(formatNumber(bf.FirstLineIndent.Value))
+	} else {
+		firstLineIndentSelect.SetValue("")
+	}
 }
 
 // wrapModeName names a WrapContour flag the way #doc-state (and the
@@ -982,43 +1200,67 @@ func boolstr(b bool) string {
 // separate centering offset to undo here: index.html centers the
 // canvas *element* itself via CSS, and BoundingRect().Left already
 // reflects wherever that puts it on screen.
+// canvasLocal converts viewport-relative (x, y) -- what
+// OnMouseDown/OnMouseMove report -- into *document*-space coordinates
+// (what layoutDocument/hitTest work in): first into the canvas
+// element's own local space (BoundingRect().Left/Top, unaffected by
+// zoom -- CSS centering places the element the same way regardless of
+// its backing-store size), then out of *zoomed* pixels into document
+// units by dividing by ed.zoom, undoing the ctx.SetTransform(zoom,
+// ...) redrawImpl applies before every draw call.
 func (ed *editor) canvasLocal(x, y float64) (float64, float64) {
 	rect := ed.canvasElem.BoundingRect()
-	return x - rect.Left, y - rect.Top
+	return (x - rect.Left) / ed.zoom, (y - rect.Top) / ed.zoom
 }
 
-// resizeCanvas sizes the canvas's backing store to exactly the
-// current page's own width (see document.pageDimensions) and to fill
+// resizeCanvas sizes the canvas's backing store to the current page's
+// own width times ed.zoom (see document.pageDimensions), and to fill
 // the browser window's remaining height below the toolbar (with a
 // small breathing margin) -- replacing the fixed 720x640 the page's
 // own markup starts with, which could never show a full US Letter
-// page width at all. Canvas width tracking the page exactly (rather
-// than stretching to fill the window) is what makes centering the
-// *page* just index.html's plain CSS `margin: 0 auto` on the canvas
-// element: the canvas IS the page, with no extra internal width for a
-// gray backdrop or an offset to reconcile between screen and document
-// coordinates in canvasLocal -- the browser centers the element, and
-// BoundingRect() already reflects wherever that puts it. It's also
-// the right foundation for zoom later: scaling the canvas (its
-// backing-store size, or a CSS transform) is a self-contained change
-// here, with nothing elsewhere needing to learn about an offset.
-// Runs at startup, again on every window resize (see wire), and
-// whenever the page size itself changes (the toolbar Page Size
-// picker's handlers).
+// page width at all. At zoom 1 the canvas IS the page, with no extra
+// internal width for a gray backdrop or an offset to reconcile
+// between screen and document coordinates in canvasLocal -- the
+// browser's own CSS centering (index.html's `margin: 0 auto`) places
+// the element, and BoundingRect() already reflects wherever that
+// puts it; at any other zoom, canvasLocal's own division by ed.zoom
+// is the one place that reconciles the two spaces, not anything
+// resizeCanvas itself needs to know about.
+//
+// zoomFitWidth/zoomFitHeight (see zoomMode's doc comment) recompute
+// ed.zoom here (resolveZoom), against the space actually available:
+// the page body's own content width for Fit Width (the same width CSS
+// already centers the canvas within), or this function's own
+// just-computed available height for Fit Height (so the page's whole
+// height lines up with the visible, scrollable viewport -- not one
+// page height *per redraw frame*, just the ratio zoom is computed
+// from). zoomFixed (100%/50%) leaves ed.zoom exactly as the toolbar
+// picked it.
+//
+// Runs at startup, again on every window resize (see wire), whenever
+// the page size itself changes (the toolbar Page Size picker's
+// handlers), and whenever the zoom picker itself changes.
 func (ed *editor) resizeCanvas() {
 	win := browser.Window()
-	pw, _ := ed.doc.pageDimensions()
+	pw, ph := ed.doc.pageDimensions()
 	rect := ed.canvasElem.BoundingRect()
 	top := rect.Top
 	if top < 0 {
 		top = 0
 	}
-	h := float64(win.InnerHeight()) - top - 16
-	if h < 240 {
-		h = 240
+	availH := float64(win.InnerHeight()) - top - 16
+	if availH < 240 {
+		availH = 240
 	}
-	ed.canvas.SetWidth(int(pw))
-	ed.canvas.SetHeight(int(h))
+	availW := float64(ed.document.Body().ClientWidth())
+
+	ed.zoom = resolveZoom(ed.zoomMode, ed.zoom, availW, availH, pw, ph)
+	if ed.zoom <= 0 {
+		ed.zoom = 1
+	}
+
+	ed.canvas.SetWidth(int(pw * ed.zoom))
+	ed.canvas.SetHeight(int(availH))
 }
 
 // scrollToCursor adjusts scrollY (if needed) so the cursor's current
@@ -1114,7 +1356,7 @@ func (ed *editor) wire() {
 		docY := ly + ed.scrollY
 
 		if ed.designMode {
-			viewportH := float64(ed.canvas.Height())
+			viewportH := float64(ed.canvas.Height()) / ed.zoom
 			fi, frameIdx, handle, ok := ed.designHitTest(ed.lastLayout, viewportH, lx, docY)
 			if !ok {
 				return // clicked empty space -- nothing to move/resize/explode
@@ -1156,7 +1398,7 @@ func (ed *editor) wire() {
 				// Not dragging -- just update the hover cursor so a
 				// frame's body/edges/corners are distinguishable before
 				// the user commits to a drag at all.
-				viewportH := float64(ed.canvas.Height())
+				viewportH := float64(ed.canvas.Height()) / ed.zoom
 				if _, _, handle, ok := ed.designHitTest(ed.lastLayout, viewportH, lx, docY); ok {
 					ed.canvasElem.Style().Set("cursor", cursorForHandle(handle))
 				} else {
@@ -1194,7 +1436,12 @@ func (ed *editor) wire() {
 	})
 	ed.canvasElem.OnWheel(func(evt html.WheelEvent) {
 		evt.PreventDefault()
-		ed.scrollY += evt.DeltaY
+		// DeltaY arrives in screen/CSS pixels; scrollY is document
+		// units (see redrawImpl's own doc comment) -- without dividing
+		// by zoom, the same physical wheel motion would scroll a
+		// zoomed-in page faster than its content visually moves, and a
+		// zoomed-out one slower.
+		ed.scrollY += evt.DeltaY / ed.zoom
 		ed.redrawPreservingScroll()
 	})
 
@@ -1427,6 +1674,33 @@ func (ed *editor) wire() {
 		ed.redraw()
 		ed.save()
 	}))
+	ed.document.GetElementByID("toolbar-strikethrough").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.toggleSelectionFormatAllCursors(formatStrikethrough)
+		ed.redraw()
+		ed.save()
+	}))
+	colorInput := ed.document.GetElementByID("toolbar-color")
+	colorInput.AddEventListener("change", jsFuncOf(func() {
+		ed.doc.setSelectionColorAllCursors(colorInput.GetValue())
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-color-clear").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.setSelectionColorAllCursors("")
+		ed.redraw()
+		ed.save()
+	}))
+	highlightInput := ed.document.GetElementByID("toolbar-highlight")
+	highlightInput.AddEventListener("change", jsFuncOf(func() {
+		ed.doc.setSelectionHighlightAllCursors(highlightInput.GetValue())
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-highlight-clear").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.setSelectionHighlightAllCursors("")
+		ed.redraw()
+		ed.save()
+	}))
 	ed.document.GetElementByID("toolbar-superscript").AddEventListener("click", jsFuncOf(func() {
 		ed.doc.toggleSelectionFormatAllCursors(formatSuperscript)
 		ed.redraw()
@@ -1449,6 +1723,56 @@ func (ed *editor) wire() {
 	}))
 	ed.document.GetElementByID("toolbar-numbered").AddEventListener("click", jsFuncOf(func() {
 		ed.doc.toggleListKind(BlockNumberedItem)
+		ed.redraw()
+		ed.save()
+	}))
+	lineHeightSelect := ed.document.GetElementByID("toolbar-lineheight")
+	lineHeightSelect.AddEventListener("change", jsFuncOf(func() {
+		// "0" is the picker's "Line spacing" placeholder/default entry --
+		// SetBlockLineHeightMultiplier treats 0 as "clear the override",
+		// same convention the Size picker's own "0" entry uses.
+		v, err := strconv.ParseFloat(lineHeightSelect.GetValue(), 64)
+		if err != nil {
+			return
+		}
+		ed.doc.SetBlockLineHeightMultiplier(v)
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-indent-increase").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.IncreaseBlockIndent()
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-indent-decrease").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.DecreaseBlockIndent()
+		ed.redraw()
+		ed.save()
+	}))
+	spaceBeforeSelect := ed.document.GetElementByID("toolbar-spacebefore")
+	spaceBeforeSelect.AddEventListener("change", jsFuncOf(func() {
+		// "0" is the picker's "Space before" placeholder/default entry --
+		// SetBlockSpaceBefore treats 0 as "clear the override", same
+		// convention the Line Spacing/Size pickers' own "0" entries use.
+		v, err := strconv.ParseFloat(spaceBeforeSelect.GetValue(), 64)
+		if err != nil {
+			return
+		}
+		ed.doc.SetBlockSpaceBefore(v)
+		ed.redraw()
+		ed.save()
+	}))
+	firstLineIndentSelect := ed.document.GetElementByID("toolbar-firstlineindent")
+	firstLineIndentSelect.AddEventListener("change", jsFuncOf(func() {
+		// "0" is the picker's "First-line indent" placeholder/default
+		// entry -- SetBlockFirstLineIndent treats 0 as "the first line
+		// matches the rest of the paragraph", same 0-means-inherit
+		// convention every other paragraph-format picker here uses.
+		v, err := strconv.ParseFloat(firstLineIndentSelect.GetValue(), 64)
+		if err != nil {
+			return
+		}
+		ed.doc.SetBlockFirstLineIndent(v)
 		ed.redraw()
 		ed.save()
 	}))
@@ -1527,6 +1851,29 @@ func (ed *editor) wire() {
 		ed.save()
 	}))
 
+	zoomSelect := ed.document.GetElementByID("toolbar-zoom")
+	zoomSelect.AddEventListener("change", jsFuncOf(func() {
+		switch value := zoomSelect.GetValue(); value {
+		case "fit-width":
+			ed.zoomMode = zoomFitWidth
+		case "fit-height":
+			ed.zoomMode = zoomFitHeight
+		default:
+			// "1"/"0.5" -- a fixed factor the toolbar itself offers.
+			// Falling back to 1 on a bad/empty value can't actually
+			// happen from this <select>'s own fixed option list, but
+			// keeps the zoom picker as blindly trusting of GetValue()
+			// as the page-size one's own numeric parses are guarded.
+			ed.zoomMode = zoomFixed
+			if z, err := strconv.ParseFloat(value, 64); err == nil {
+				ed.zoom = z
+			}
+		}
+		ed.resizeCanvas()
+		ed.redraw()
+		ed.save()
+	}))
+
 	window := browser.Window()
 	window.AddEventListener("resize", func() {
 		ed.resizeCanvas()
@@ -1536,6 +1883,13 @@ func (ed *editor) wire() {
 		ed.caretOn = !ed.caretOn
 		ed.redrawPreservingScroll()
 	}, 500)
+	// A tab closing mid-debounce would otherwise lose whatever's typed
+	// since the last flush -- flushSave is idempotent (a no-op re-write
+	// of the same content) when nothing's actually pending, so this
+	// never needs to check ed.saveTimerActive first.
+	window.AddEventListener("beforeunload", func() {
+		ed.flushSave()
+	})
 
 	ed.wireSync()
 }
@@ -1629,6 +1983,9 @@ func main() {
 	ed.caretOn = true
 	ed.wire()
 	ed.wireStyleEditor()
+	ed.wireConfig()
+	ed.applyConfig()
+	ed.wirePlugins()
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.resizeCanvas()
