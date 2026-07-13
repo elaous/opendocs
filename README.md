@@ -1276,3 +1276,101 @@ that landed.
   richer exposed API surface than the six methods it ships with today
   (both straightforward extensions of the same design, not open
   questions about the approach itself).
+
+The rest of this section is a wider backlog assembled during PR #18's
+own review -- none of it started yet, grouped by what naturally
+depends on what:
+
+- **Editing fundamentals.** Undo/redo (surprisingly, doesn't exist at
+  all yet); a dedicated Find & Replace UI (Ctrl+F, distinct from the
+  scripting API's own `findReplace` -- both would share the same
+  document-level primitive); word/character/page count, live in the
+  toolbar area near `#save-status`.
+- **Lists.** A default bullet symbol (today's marker is hardcoded in
+  `drawBlockDecorations`); a bullet list editor for nested levels --
+  per-level text indent, per-level bullet indent, and a "bullet symbol
+  tree" (level 1 disc, level 2 circle, level 3 square, the way Word's
+  own multilevel lists work) -- which needs a nesting-level concept on
+  `BlockBulletItem` blocks that doesn't exist yet (today's lists are
+  flat).
+- **Structural content that doesn't fit today's block model.** Tables
+  (a full editor -- insert/delete rows/columns, cell merge, per-cell
+  formatting) and formulas are both part of the "tables, formulas, hr"
+  gap flagged earlier in this section; snippets (dictionary,
+  bibliography, reference, and quote entries, among others) are
+  smaller, reusable pre-formatted block templates, closer in spirit to
+  the document-templates item below than to tables/formulas.
+- **Language.** A spell checker (the hidden capture `<input>` could get
+  native `spellcheck`, but the canvas itself has no browser spellcheck
+  hook of its own -- likely needs an explicit dictionary check per word
+  plus a red-squiggle draw pass) plus the language packs it would need
+  beyond one built-in dictionary; hyphenization (a language-dependent
+  algorithm feeding into `layout.go`'s own word-wrap); translation
+  through a configurable external backend (DeepL, Google Translate,
+  etc.) -- an API-key config slot plus a translate action that posts
+  text out and replaces/inserts the result, similar in shape to how the
+  font picker already talks to an external `?fonts=` server.
+- **Collaboration beyond live sync.** Inline comments anchored to a
+  text range, a track-changes mode (insertions/deletions shown, not
+  applied, until accepted/rejected), and revision history/restore --
+  all building on the CRDT sync `sync.go` already has. Collaborator
+  presence (live cursors/names for other replicas) needs per-replica
+  cursor broadcast over the sync relay plus a rendered label/color per
+  remote cursor. Share (a link with view/edit permission levels) is the
+  one item here that needs a real backend -- today's storage is
+  browser-local `LocalStorage`, so this is a hosting question first, an
+  editor feature second.
+- **Document lifecycle.** A real document manager -- today's storage is
+  a single document per browser (one `LocalStorage` key); a manager
+  needs a keyed store, a list/switcher UI, and duplicate/delete/upload/
+  download/convert/"New Document" actions. Document templates (start
+  from pre-filled content+styles rather than a blank page, plus saving
+  the current document as one) feed the manager's own "New Document
+  from Template."
+- **Forms.** Insertable form fields (text, number, checkbox, select,
+  number range), each with their own properties (text: min/max length,
+  autocomplete; number: min/max/step) -- a new content kind, the same
+  "doesn't fit a single formatted-line `BlockKind`" situation tables/
+  formulas are in. A fill-out mode for actually entering/collecting
+  data into those fields, distinct from editing them, follows once the
+  fields themselves exist.
+- **Links.** Today's Link toolbar button only toggles a visual
+  character style (underline) -- there's no `href` stored anywhere at
+  all. This needs a real `href` field on the Link style/`charFormat`,
+  an insert-link dialog (label + href directly), a search-assisted flow
+  for finding a target (in-document heading anchors, or a web search),
+  and -- once links actually point somewhere -- a hover preview of the
+  target.
+- **Page/document structure.** Page numbers, running headers/footers,
+  and footnotes (the "page elements" gap flagged earlier in this
+  section) all depend on pagination (done) but need their own per-page
+  rendering pass on top of it; a margins editor (today's 1in/96px
+  margin is a fixed constant regardless of page size); background
+  images (a single fixed image, one chosen randomly from a list, or
+  selected by a page's own tag); a tag system on pages/blocks/
+  documents, which background-images-by-tag and a future document
+  manager filter would both build on; a table of contents
+  (auto-generated from headings) and a back-of-book index
+  (page-number references collected across the document) -- two
+  distinct generated-content features, both closer to a build step than
+  a block kind, the index half already flagged earlier in this section.
+- **Signing.** Digital signatures via both a web-standard signing path
+  and regional signature systems reached through the plugin API (not
+  baked into the core app, since those systems vary a lot by
+  jurisdiction).
+- **Platform and polish.** Accessibility (a canvas-rendered document has
+  no screen-reader story at all today -- needs an ARIA-live/shadow-DOM
+  text mirror or similar on top of the existing rendering); an in-app
+  keyboard shortcut reference panel (there's real shortcut coverage now
+  -- Ctrl+B/I/U, Alt+Up/Down, Shift+Alt+Down, Ctrl+Shift+U/L, Ctrl+. --
+  with zero in-app discoverability); paste/drag-drop image insertion
+  (today's `InsertImage` is file-picker-only); a special-character/
+  symbol picker (em dash, non-breaking space, etc.); print/print-preview
+  styling (`@media print`/`window.print()`, distinct from PDF export --
+  a canvas doesn't print natively at the right resolution/pagination); a
+  native mobile backend eventually, alongside (not replacing) today's
+  browser/WASM one.
+- **Later, explicitly lower priority:** full user-facing app
+  documentation with screenshots (distinct from this file's own
+  developer-oriented architecture notes), and a handful of real example
+  plugins built on the scripting API to show it off in practice.
