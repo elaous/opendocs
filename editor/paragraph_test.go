@@ -99,6 +99,7 @@ func TestBlockParagraphOverridesRoundTripThroughMarshalUnmarshal(t *testing.T) {
 	d := newTestDoc("one\ntwo")
 	d.Blocks[0].LineHeightMultiplier = 1.5
 	d.Blocks[0].IndentExtra = 40
+	d.Blocks[0].IndentRight = 30
 	d.Blocks[0].SpaceBefore = 16
 	d.Blocks[0].FirstLineIndent = 24
 
@@ -110,13 +111,71 @@ func TestBlockParagraphOverridesRoundTripThroughMarshalUnmarshal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unmarshalDocument: %v", err)
 	}
-	if got.Blocks[0].LineHeightMultiplier != 1.5 || got.Blocks[0].IndentExtra != 40 ||
+	if got.Blocks[0].LineHeightMultiplier != 1.5 || got.Blocks[0].IndentExtra != 40 || got.Blocks[0].IndentRight != 30 ||
 		got.Blocks[0].SpaceBefore != 16 || got.Blocks[0].FirstLineIndent != 24 {
-		t.Fatalf("Blocks[0] after round trip = %+v, want LineHeightMultiplier 1.5, IndentExtra 40, SpaceBefore 16, FirstLineIndent 24", got.Blocks[0])
+		t.Fatalf("Blocks[0] after round trip = %+v, want LineHeightMultiplier 1.5, IndentExtra 40, IndentRight 30, SpaceBefore 16, FirstLineIndent 24", got.Blocks[0])
 	}
-	if got.Blocks[1].LineHeightMultiplier != 0 || got.Blocks[1].IndentExtra != 0 ||
+	if got.Blocks[1].LineHeightMultiplier != 0 || got.Blocks[1].IndentExtra != 0 || got.Blocks[1].IndentRight != 0 ||
 		got.Blocks[1].SpaceBefore != 0 || got.Blocks[1].FirstLineIndent != 0 {
 		t.Fatalf("Blocks[1] after round trip = %+v, want every override at its zero value", got.Blocks[1])
+	}
+}
+
+func TestStyleForBlockMergesIndentRightOverride(t *testing.T) {
+	d := newTestDoc("one")
+	if got := d.styleForBlock(0).IndentRight; got != 0 {
+		t.Fatalf("styleForBlock(0).IndentRight = %v, want 0 (Normal has none)", got)
+	}
+	d.Blocks[0].IndentRight = 40
+	if got := d.styleForBlock(0).IndentRight; got != 40 {
+		t.Fatalf("styleForBlock(0).IndentRight = %v, want the block's own override (40)", got)
+	}
+}
+
+func TestIncreaseDecreaseBlockIndentRightStepFromCurrentEffectiveValue(t *testing.T) {
+	d := newTestDoc("one\ntwo")
+	d.Cursor, d.Anchor = 0, 0 // inside "one"
+
+	d.IncreaseBlockIndentRight()
+	if got := d.Blocks[0].IndentRight; got != indentStepPx {
+		t.Fatalf("Blocks[0].IndentRight after one Increase = %v, want %v", got, indentStepPx)
+	}
+	d.IncreaseBlockIndentRight()
+	if got := d.Blocks[0].IndentRight; got != 2*indentStepPx {
+		t.Fatalf("Blocks[0].IndentRight after two Increases = %v, want %v (stepping compounds)", got, 2*indentStepPx)
+	}
+	if got := d.Blocks[1].IndentRight; got != 0 {
+		t.Fatalf("Blocks[1].IndentRight = %v, want 0 (untouched, cursor was in block 0)", got)
+	}
+
+	d.DecreaseBlockIndentRight()
+	if got := d.Blocks[0].IndentRight; got != indentStepPx {
+		t.Fatalf("Blocks[0].IndentRight after Decrease = %v, want %v", got, indentStepPx)
+	}
+}
+
+func TestDecreaseBlockIndentRightClampsAtZero(t *testing.T) {
+	d := newTestDoc("one")
+	d.DecreaseBlockIndentRight()
+	if got := d.Blocks[0].IndentRight; got != 0 {
+		t.Fatalf("Blocks[0].IndentRight after Decrease from 0 = %v, want 0 (clamped, not negative)", got)
+	}
+}
+
+func TestCurrentBlockFormatReflectsIndentRight(t *testing.T) {
+	d := newTestDoc("one\ntwo")
+	d.Anchor, d.Cursor = 0, 0
+	d.IncreaseBlockIndentRight()
+
+	got := d.currentBlockFormat()
+	if !got.IndentRight.OK || got.IndentRight.Value != indentStepPx {
+		t.Fatalf("currentBlockFormat().IndentRight = %+v, want OK true Value %v", got.IndentRight, indentStepPx)
+	}
+
+	d.Anchor, d.Cursor = 0, d.Len() // spans both blocks -- block 1 never got the override
+	got = d.currentBlockFormat()
+	if got.IndentRight.OK {
+		t.Fatalf("currentBlockFormat().IndentRight across differing blocks = %+v, want OK false (mixed)", got.IndentRight)
 	}
 }
 

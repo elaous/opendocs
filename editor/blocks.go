@@ -217,8 +217,20 @@ type BlockMeta struct {
 	// selection at a time the way the others are.
 	LineHeightMultiplier float64
 	IndentExtra          float64
-	SpaceBefore          float64
-	FirstLineIndent      float64
+	// IndentRight directly overrides Style.IndentRight, on the same
+	// 0-means-inherit footing as IndentExtra -- IncreaseBlockIndentRight/
+	// DecreaseBlockIndentRight (the toolbar's own Right Indent buttons,
+	// mirroring the existing Indent buttons for the left side).
+	IndentRight     float64
+	SpaceBefore     float64
+	FirstLineIndent float64
+	// Alignment is a direct per-block override of Style.Alignment, on
+	// the same ""-means-inherit footing as StyleName itself (not
+	// LineHeightMultiplier/IndentExtra/SpaceBefore/FirstLineIndent's
+	// 0-means-inherit, since "left" -- the meaningful zero-ish default
+	// -- isn't Go's own zero value for a string) -- SetBlockAlignment,
+	// the toolbar's Left/Center/Right/Justify buttons' effect.
+	Alignment string
 }
 
 // markdownShortcut maps a line's exact text so far (not including the
@@ -553,6 +565,42 @@ func (d *document) DecreaseBlockIndent() {
 	}
 }
 
+// IncreaseBlockIndentRight/DecreaseBlockIndentRight are
+// IncreaseBlockIndent/DecreaseBlockIndent's mirror image for the right
+// side (BlockMeta.IndentRight) -- the toolbar's own Right Indent
+// buttons, stepping every spanned block's own current effective right
+// indent by indentStepPx, clamped to never go negative.
+func (d *document) IncreaseBlockIndentRight() {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		d.Blocks[li].IndentRight = d.styleForBlock(li).IndentRight + indentStepPx
+	}
+}
+
+func (d *document) DecreaseBlockIndentRight() {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		v := d.styleForBlock(li).IndentRight - indentStepPx
+		if v < 0 {
+			v = 0
+		}
+		d.Blocks[li].IndentRight = v
+	}
+}
+
+// SetBlockAlignment sets BlockMeta.Alignment directly on every block
+// the selection spans -- "" clears the override back to "inherit from
+// the block's own Style" (see BlockMeta's own doc comment), the
+// toolbar's Left/Center/Right/Justify buttons' effect. A set, like
+// SetBlockLineHeightMultiplier, not a toggle: each button names its
+// own target alignment rather than flipping one bool.
+func (d *document) SetBlockAlignment(align string) {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		d.Blocks[li].Alignment = align
+	}
+}
+
 // blockUniform reports whether get returns the same value for every
 // block in [first, last], returning that shared value (OK=true), or a
 // "mixed" result (OK=false) if it differs anywhere in the span or the
@@ -584,8 +632,10 @@ type blockFormatState struct {
 	StyleName            uniform[string]
 	LineHeightMultiplier uniform[float64]
 	IndentExtra          uniform[float64]
+	IndentRight          uniform[float64]
 	SpaceBefore          uniform[float64]
 	FirstLineIndent      uniform[float64]
+	Alignment            uniform[string]
 }
 
 // currentBlockFormat computes blockFormatState for d's primary
@@ -608,11 +658,17 @@ func (d *document) currentBlockFormat() blockFormatState {
 		IndentExtra: blockUniform(d, first, last, func(li int) float64 {
 			return d.styleForBlock(li).IndentExtra
 		}),
+		IndentRight: blockUniform(d, first, last, func(li int) float64 {
+			return d.styleForBlock(li).IndentRight
+		}),
 		SpaceBefore: blockUniform(d, first, last, func(li int) float64 {
 			return d.styleForBlock(li).SpaceBefore
 		}),
 		FirstLineIndent: blockUniform(d, first, last, func(li int) float64 {
 			return d.styleForBlock(li).FirstLineIndent
+		}),
+		Alignment: blockUniform(d, first, last, func(li int) string {
+			return normalizeAlignment(d.styleForBlock(li).Alignment)
 		}),
 	}
 }

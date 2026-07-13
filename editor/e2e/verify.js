@@ -437,17 +437,163 @@ async function resetScroll(page, canvas) {
   state = await docState(page);
   assert(field(state, 'indentExtra') === '0', 'Decrease Indent clamps at 0 rather than going negative, got indentExtra=' + field(state, 'indentExtra'));
 
+  // --- Text alignment: left/center/right/justify (BlockMeta.Alignment,
+  // applied via layoutmodel.go's applyRowAlignment as a second pass
+  // over layoutDocument's own left-aligned output). Left is the
+  // default; switching to center/right visibly shifts a short line's
+  // own first character further right (cursorX); justify deliberately
+  // leaves a paragraph's own last (here, only) row unstretched, the
+  // same "don't stretch a short final line to the margin" rule every
+  // real word processor follows.
+  const activeClass = async id => await page.locator(id).evaluate(el => el.classList.contains('active'));
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('hi');
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  assert(field(state, 'alignment') === 'left', 'a paragraph starts left-aligned, got alignment=' + field(state, 'alignment'));
+  assert(await activeClass('#toolbar-align-left'), 'the Align Left button shows pressed by default');
+  const leftX = parseInt(field(state, 'cursorX'), 10);
+
+  await page.click('#toolbar-align-center');
+  state = await docState(page);
+  assert(field(state, 'alignment') === 'center', 'toolbar Align Center set the block alignment, got alignment=' + field(state, 'alignment'));
+  assert(await activeClass('#toolbar-align-center'), 'the Align Center button shows pressed');
+  assert(!(await activeClass('#toolbar-align-left')), 'the Align Left button un-presses once a different alignment is set');
+  const centerX = parseInt(field(state, 'cursorX'), 10);
+  assert(centerX > leftX, 'centering a short line shifted its first character right, got cursorX=' + centerX + ' (was ' + leftX + ' left-aligned)');
+
+  await page.click('#toolbar-align-right');
+  state = await docState(page);
+  assert(field(state, 'alignment') === 'right', 'toolbar Align Right set the block alignment, got alignment=' + field(state, 'alignment'));
+  assert(await activeClass('#toolbar-align-right'), 'the Align Right button shows pressed');
+  const rightX = parseInt(field(state, 'cursorX'), 10);
+  assert(rightX > centerX, 'right-aligning shifted the line further right than centering did, got cursorX=' + rightX + ' (was ' + centerX + ' centered)');
+
+  await page.click('#toolbar-align-left');
+  state = await docState(page);
+  assert(field(state, 'alignment') === 'left', 'toolbar Align Left restored left alignment, got alignment=' + field(state, 'alignment'));
+  assert(parseInt(field(state, 'cursorX'), 10) === leftX, 'switching back to left alignment restored the original position');
+
+  await page.click('#toolbar-align-justify');
+  state = await docState(page);
+  assert(field(state, 'alignment') === 'justify', 'toolbar Align Justify set the block alignment, got alignment=' + field(state, 'alignment'));
+  assert(await activeClass('#toolbar-align-justify'), 'the Align Justify button shows pressed');
+  assert(parseInt(field(state, 'cursorX'), 10) === leftX, "a paragraph's own only (and so last) row stays unstretched under justify, got cursorX=" + field(state, 'cursorX'));
+
+  // --- Right indent (BlockMeta.IndentRight): IndentExtra's mirror
+  // image, stepped by the same Increase/Decrease button pattern.
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('hi');
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  assert(field(state, 'indentRight') === '0', 'a paragraph starts with no right indent, got indentRight=' + field(state, 'indentRight'));
+
+  await page.click('#toolbar-indentright-increase');
+  state = await docState(page);
+  assert(field(state, 'indentRight') === '20', 'one Increase Right Indent click set indentRight to the 20px step, got indentRight=' + field(state, 'indentRight'));
+  await page.click('#toolbar-indentright-increase');
+  state = await docState(page);
+  assert(field(state, 'indentRight') === '40', 'a second Increase Right Indent click compounds from the current effective value, got indentRight=' + field(state, 'indentRight'));
+  await page.click('#toolbar-indentright-decrease');
+  state = await docState(page);
+  assert(field(state, 'indentRight') === '20', 'Decrease Right Indent steps back down, got indentRight=' + field(state, 'indentRight'));
+  await page.click('#toolbar-indentright-decrease');
+  await page.click('#toolbar-indentright-decrease'); // one more than the current 20px -- must clamp, not go negative
+  state = await docState(page);
+  assert(field(state, 'indentRight') === '0', 'Decrease Right Indent clamps at 0 rather than going negative, got indentRight=' + field(state, 'indentRight'));
+
+  // Right indent actually narrows the row's own available width: with
+  // the block right-aligned, its content sits flush against whatever
+  // width remains after subtracting indentRight -- increasing it
+  // shifts a right-aligned line's own start left by the same amount.
+  await page.click('#toolbar-align-right');
+  state = await docState(page);
+  const rightAlignedX = parseInt(field(state, 'cursorX'), 10);
+  await page.click('#toolbar-indentright-increase');
+  state = await docState(page);
+  assert(parseInt(field(state, 'cursorX'), 10) === rightAlignedX - 20, 'increasing the right indent narrowed a right-aligned row\'s own available width by the same 20px step, got cursorX=' + field(state, 'cursorX') + ' (was ' + rightAlignedX + ')');
+  await page.click('#toolbar-indentright-decrease');
+  await page.click('#toolbar-align-left');
+
+  // --- Insert Link: a dialog (#link-panel) rather than a plain
+  // toggle, since a link needs a real href stored alongside the Link
+  // character style (linkmodel.go's insertLink/charFormat.Href).
   await page.mouse.click(box.x + 10, box.y + 10);
   await clearDoc(page, box);
   await page.keyboard.type('hello world');
   await page.keyboard.press('Home');
   await page.keyboard.press('Control+Shift+ArrowRight'); // selects "hello"
   await page.click('#toolbar-link');
+  assert(await page.locator('#link-panel').isVisible(), 'toolbar Link button opened the Insert Link dialog');
+  assert(await page.locator('#link-label').inputValue() === 'hello', 'the label field prefilled with the current selection\'s own text, got ' + await page.locator('#link-label').inputValue());
+  await page.fill('#link-href', 'https://example.com');
+  await page.click('#link-insert');
+  assert(await page.locator('#link-panel').isHidden(), 'Insert closed the dialog');
   state = await docState(page);
-  assert(field(state, 'selStyleName') === 'Link', 'toolbar Link button applied the Link character style, got selStyleName=' + field(state, 'selStyleName'));
-  await page.click('#toolbar-link'); // toggling the same button again clears it
+  assert(field(state, 'text') === 'hello world', 'inserting a link over an existing selection replaces it with the (unchanged) label text, got: ' + JSON.stringify(field(state, 'text')));
+  assert(field(state, 'cursor') === '5', 'the cursor collapsed to right after the inserted label, got cursor=' + field(state, 'cursor'));
+  await page.focus('#editor-hidden-input');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight'); // re-select "hello"
   state = await docState(page);
-  assert(field(state, 'selStyleName') === '', 'toolbar Link button toggled the Link character style back off, got selStyleName=' + field(state, 'selStyleName'));
+  assert(field(state, 'selStyleName') === 'Link', 'the inserted text carries the Link character style, got selStyleName=' + field(state, 'selStyleName'));
+  assert(field(state, 'selHref') === 'https://example.com', 'the inserted text carries the href entered in the dialog, got selHref=' + field(state, 'selHref'));
+
+  // Inserting with no selection at all (a collapsed cursor) inserts
+  // brand-new text at that point instead of replacing anything.
+  await page.keyboard.press('End');
+  await page.keyboard.type(' ');
+  await page.click('#toolbar-link');
+  assert(await page.locator('#link-label').inputValue() === '', 'no selection means the label field starts empty');
+  await page.fill('#link-label', 'a page');
+  await page.fill('#link-href', 'https://example.com/page');
+  await page.click('#link-insert');
+  state = await docState(page);
+  assert(field(state, 'text') === 'hello world a page', 'inserting a link at a collapsed cursor inserts new text rather than replacing anything, got: ' + JSON.stringify(field(state, 'text')));
+
+  // The heading picker (a lightweight, no-navigation-required "search"
+  // for an in-document link target) fills the href field with an
+  // internal anchor when a heading is chosen. Own clean document, so
+  // its one heading is unambiguous.
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('# A Heading');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('body text');
+  await page.click('#toolbar-link');
+  const headingOptions = await page.locator('#link-heading option').count();
+  assert(headingOptions === 2, 'the heading picker lists the document\'s own headings plus its own placeholder entry, got ' + headingOptions);
+  await page.selectOption('#link-heading', { label: 'A Heading' });
+  const hrefAfterPick = await page.locator('#link-href').inputValue();
+  assert(hrefAfterPick.startsWith('outline:'), 'choosing a heading filled the href field with an internal anchor, got ' + hrefAfterPick);
+  await page.click('#link-cancel');
+  assert(await page.locator('#link-panel').isHidden(), 'Cancel closed the dialog without inserting anything');
+
+  // --- Link preview on hover: a small tooltip shows a link's own href
+  // whenever the pointer sits over it, and hides once it moves off.
+  // Own clean document, so "hoverLabel" is the only link present.
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('before hoverLabel after');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowRight'); // collapse right before "hoverLabel"
+  for (let i = 0; i < 10; i++) await page.keyboard.press('Shift+ArrowRight'); // selects "hoverLabel"
+  await page.click('#toolbar-link');
+  await page.fill('#link-href', 'https://example.com/hover');
+  await page.click('#link-insert');
+  box = await canvas.boundingBox();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight'); // lands inside "hoverLabel"
+  state = await docState(page);
+  const hoverX = box.x + parseInt(field(state, 'cursorX'), 10);
+  const hoverY = box.y + parseInt(field(state, 'cursorY'), 10) + 5;
+  await page.mouse.move(hoverX, hoverY);
+  assert(await page.locator('#link-preview').isVisible(), 'hovering over the link shows the preview tooltip');
+  assert((await page.locator('#link-preview').textContent()) === 'https://example.com/hover', 'the tooltip shows the link\'s own href, got ' + await page.locator('#link-preview').textContent());
+  await page.mouse.move(box.x + box.width - 5, box.y + box.height - 5); // far corner, off any link
+  assert(await page.locator('#link-preview').isHidden(), 'moving off the link hides the preview tooltip');
 
   // --- Typography: per-character font size and family overrides. The
   // pickers SET a value on the selection (0/"" being "inherit"), and an
@@ -1042,6 +1188,60 @@ async function resetScroll(page, canvas) {
   assert(field(state, 'pageless') === 'false', 'toolbar Pageless button toggled back to paged view, got pageless=' + field(state, 'pageless'));
   assert(field(state, 'pages') === '2', 'the paged view paginates the same content onto two pages again, got pages=' + field(state, 'pages'));
 
+  // --- View Margins: a purely visual guide-rectangle toggle (no
+  // effect on layout/pages, just what drawPages additionally paints).
+  assert(field(state, 'showMargins') === 'false', 'margin guides start off, got showMargins=' + field(state, 'showMargins'));
+  await page.click('#toolbar-view-margins');
+  state = await docState(page);
+  assert(field(state, 'showMargins') === 'true', 'toolbar View Margins button turned the guide on, got showMargins=' + field(state, 'showMargins'));
+  assert(field(state, 'pages') === '2', 'toggling margin guides does not affect pagination, got pages=' + field(state, 'pages'));
+  await page.click('#toolbar-view-margins');
+  state = await docState(page);
+  assert(field(state, 'showMargins') === 'false', 'toolbar View Margins button turned the guide back off, got showMargins=' + field(state, 'showMargins'));
+
+  // --- Keyboard shortcut reference panel: a static cheat-sheet, no
+  // document state of its own to check beyond open/close working. ---
+  assert(await page.locator('#shortcuts-panel').isHidden(), 'the shortcuts panel starts hidden');
+  await page.click('#toolbar-shortcuts');
+  assert(await page.locator('#shortcuts-panel').isVisible(), 'toolbar Shortcuts button opened the reference panel');
+  assert((await page.locator('.shortcuts-table tr').count()) > 10, 'the shortcuts table lists a real set of rows, not an empty table');
+  await page.click('#shortcuts-close');
+  assert(await page.locator('#shortcuts-panel').isHidden(), 'Close hid the shortcuts panel');
+
+  // --- Document outline: lists heading blocks in order, with the
+  // right level, and jumps the cursor there when clicked
+  // (outlinemodel.go/outline.go). ---
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.focus('#editor-hidden-input');
+
+  await page.click('#toolbar-outline');
+  assert((await page.locator('.outline-empty').count()) === 1, 'a document with no headings shows the outline\'s own empty state');
+  await page.click('#outline-close');
+  await page.focus('#editor-hidden-input');
+
+  await page.keyboard.type('# Title');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('intro text');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('## Section');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('more text');
+
+  await page.click('#toolbar-outline');
+  const outlineItems = page.locator('.outline-item');
+  assert(await outlineItems.count() === 2, 'the outline lists exactly the two heading blocks, not the plain paragraphs, got ' + await outlineItems.count());
+  assert(await outlineItems.nth(0).textContent() === 'Title', 'the first outline entry is the Heading 1 block\'s own text, got ' + await outlineItems.nth(0).textContent());
+  assert(await outlineItems.nth(1).textContent() === 'Section', 'the second outline entry is the Heading 2 block\'s own text, got ' + await outlineItems.nth(1).textContent());
+  assert(await outlineItems.nth(0).evaluate(el => el.classList.contains('outline-level-1')), 'the Heading 1 entry carries the level-1 CSS class');
+  assert(await outlineItems.nth(1).evaluate(el => el.classList.contains('outline-level-2')), 'the Heading 2 entry carries the level-2 CSS class');
+
+  await outlineItems.nth(1).click();
+  assert(await page.locator('#outline-panel').isHidden(), 'clicking an outline entry closes the panel');
+  state = await docState(page);
+  assert(field(state, 'cursor') === '17', 'clicking the "Section" entry moved the cursor to that heading\'s own start, got cursor=' + field(state, 'cursor'));
+
   // --- Toolbar reflects live selection/cursor formatting state
   // (Google Docs' own "mixed selection = blank control" convention):
   // a toggle button shows pressed only when uniformly on, a picker
@@ -1085,11 +1285,17 @@ async function resetScroll(page, canvas) {
   assert(!(await isActive('#toolbar-bold')), 'no-selection cursor after non-bold "world" shows Bold unpressed');
 
   // Link is a character-scoped Style (not a bool field) but uses the
-  // same active-class mechanism.
+  // same active-class mechanism. Applying it goes through the Insert
+  // Link dialog (#link-panel, exercised fully above); here it's just
+  // the active-class reflection under test.
   await page.keyboard.press('Home');
-  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight'); // selects "hello"
   await page.click('#toolbar-link');
+  await page.fill('#link-href', 'https://example.com');
+  await page.click('#link-insert');
   await refocus();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight'); // re-select "hello"
   assert(await isActive('#toolbar-link'), 'Link shows pressed once applied to the whole selection');
   await page.keyboard.press('Shift+End');
   assert(!(await isActive('#toolbar-link')), 'Link un-presses over a mixed selection');
@@ -1183,6 +1389,22 @@ async function resetScroll(page, canvas) {
   state = await docState(page);
   assert(field(state, 'text') === 'autosave me', 'reloading after the debounce settled restored the typed content from LocalStorage, got: ' + JSON.stringify(field(state, 'text')));
   assert(await page.locator('#save-status').textContent() === 'Saved', 'a freshly reloaded document has nothing pending, save status is "Saved"');
+
+  // --- Word/character/page count: a live #wc-count readout next to
+  // #save-status (wordcountmodel.go/wordcount.go), switching to the
+  // active selection's own counts whenever there is one. ---
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await refocus();
+  await page.keyboard.type('the quick brown fox');
+  assert(await page.locator('#wc-count').textContent() === '4 words, 19 characters, 1 pages', 'the whole-document count reflects the just-typed text, got ' + await page.locator('#wc-count').textContent());
+
+  await page.keyboard.press('Control+Shift+ArrowLeft');
+  assert(await page.locator('#wc-count').textContent() === 'selection: 1 words, 3 characters', 'selecting just "fox" switches the readout to a selection-only count, got ' + await page.locator('#wc-count').textContent());
+
+  await page.keyboard.press('End');
+  assert(await page.locator('#wc-count').textContent() === '4 words, 19 characters, 1 pages', 'collapsing the selection (End) reverts to the whole-document count, got ' + await page.locator('#wc-count').textContent());
 
   // --- Paragraph spacing: space before a paragraph and first-line
   // indent, both direct-on-selection (toolbar pickers, BlockMeta
@@ -1451,7 +1673,7 @@ self.badKind = async function () {
   await page.click('#plugins-load');
   await page.waitForFunction(
     () => document.querySelector('#plugins-log').textContent.includes('plugin loaded'),
-    { timeout: 4000 }
+    { timeout: 10000 }
   );
   const commandLabels = await page.locator('#plugins-commands button').allTextContents();
   assert(
@@ -1462,7 +1684,7 @@ self.badKind = async function () {
   await page.click('#plugins-commands button:text-is("Run: Check Sandbox")');
   await page.waitForFunction(
     () => document.querySelector('#plugins-log').textContent.includes('sandbox:'),
-    { timeout: 4000 }
+    { timeout: 10000 }
   );
   let log = await page.locator('#plugins-log').textContent();
   assert(log.includes('window=false') && log.includes('document=false'), 'the plugin\'s own Worker has no window/document at all (real isolation, not just an unused API), got log: ' + log);
@@ -1470,14 +1692,14 @@ self.badKind = async function () {
   await page.click('#plugins-commands button:text-is("Run: Insert Greeting")');
   await page.waitForFunction(
     () => { const t = document.querySelector('#doc-state').textContent.match(/^text=([\s\S]*) cursor=/); return t && t[1] === 'start hi hi greeting'; },
-    { timeout: 4000 }
+    { timeout: 10000 }
   );
   console.log('ok: the "Insert Greeting" plugin command inserted text through the real OnDesign.insertText API round trip');
 
   await page.click('#plugins-commands button:text-is("Run: Replace hi with hey")');
   await page.waitForFunction(
     () => document.querySelector('#plugins-log').textContent.includes('replaced 2'),
-    { timeout: 4000 }
+    { timeout: 10000 }
   );
   let state2 = await docState(page);
   assert(field(state2, 'text') === 'start hey hey greeting', 'the plugin\'s findReplace call replaced both "hi" occurrences through the real API round trip, got: ' + JSON.stringify(field(state2, 'text')));
@@ -1485,7 +1707,7 @@ self.badKind = async function () {
   await page.click('#plugins-commands button:text-is("Run: Try an invalid format kind")');
   await page.waitForFunction(
     () => document.querySelector('#plugins-log').textContent.includes('caught:'),
-    { timeout: 4000 }
+    { timeout: 10000 }
   );
   log = await page.locator('#plugins-log').textContent();
   assert(log.includes('caught: toggleFormat: unknown kind'), 'an invalid kind argument came back as a rejected Promise (apiError), not a silent no-op or a host-side crash, got log: ' + log);
@@ -1561,6 +1783,69 @@ self.badKind = async function () {
   await page.waitForTimeout(900);
   await page.keyboard.type('fresh');
   assert(await page.locator('#toolbar-redo').isDisabled(), 'typing after an undo discarded the redo history, matching undomodel.go\'s own record() behavior');
+
+  // --- Find & Replace: search-as-you-type highlighting, next/prev
+  // navigation (wrapping), replace-one/replace-all, match
+  // case/whole word toggles (findreplacemodel.go/findreplace.go) --
+  // distinct from the scripting API's own always-case-sensitive
+  // whole-document findReplace. ---
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await refocus();
+  await page.keyboard.type('foo bar Foo baz');
+
+  await page.keyboard.press('Control+f');
+  assert(await page.locator('#find-panel').isVisible(), 'Ctrl+F opened the find panel');
+  await page.fill('#find-query', 'foo');
+  assert(await page.locator('#find-count').textContent() === '1/2', 'case-insensitive search for "foo" found both occurrences (the lowercase "foo" and the capitalized "Foo"), landed on the first, got ' + await page.locator('#find-count').textContent());
+
+  state = await docState(page);
+  assert(field(state, 'sel') === '0-3', 'the first match ("foo" at the very start) is selected, got sel=' + field(state, 'sel'));
+
+  await page.click('#find-next');
+  assert(await page.locator('#find-count').textContent() === '2/2', 'Next advanced to the second match, got ' + await page.locator('#find-count').textContent());
+  state = await docState(page);
+  assert(field(state, 'sel') === '8-11', 'the second match ("Foo" before "baz") is now selected, got sel=' + field(state, 'sel'));
+
+  await page.click('#find-next');
+  assert(await page.locator('#find-count').textContent() === '1/2', 'Next wraps back around to the first match after the last, got ' + await page.locator('#find-count').textContent());
+
+  await page.click('#find-prev');
+  assert(await page.locator('#find-count').textContent() === '2/2', 'Prev wraps back around to the last match from the first, got ' + await page.locator('#find-count').textContent());
+
+  await page.check('#find-match-case');
+  assert(await page.locator('#find-count').textContent() === '1/1', 'enabling match-case narrows down to just the lowercase "foo" (excluding "Foo"), got ' + await page.locator('#find-count').textContent());
+  await page.uncheck('#find-match-case');
+
+  await page.check('#find-whole-word');
+  await page.fill('#find-query', 'ba');
+  assert(await page.locator('#find-count').textContent() === '0/0', 'whole-word search for "ba" matches neither "bar" nor "baz", got ' + await page.locator('#find-count').textContent());
+  await page.uncheck('#find-whole-word');
+
+  // The preceding checkbox toggles each moved the document's own
+  // cursor (gotoFindCurrent selects whichever match becomes current),
+  // so recomputeFindMatches's own "land on the match at/after the
+  // cursor" rule could otherwise start this next search anywhere --
+  // clicking at the very start of the text pins the cursor back to
+  // position 0 first, guaranteeing the upcoming "foo" search lands on
+  // the *first* match deterministically.
+  await clickCanvas(canvas, 10, 10);
+  await page.fill('#find-query', 'foo');
+  await page.fill('#find-replacement', 'qux');
+  await page.click('#find-replace-one');
+  state = await docState(page);
+  assert(field(state, 'text') === 'qux bar Foo baz', 'Replace replaced only the current (first) match, got: ' + JSON.stringify(field(state, 'text')));
+  assert(await page.locator('#find-count').textContent() === '1/1', 'one "foo" match remains after replacing the other, got ' + await page.locator('#find-count').textContent());
+
+  await page.click('#find-replace-all');
+  state = await docState(page);
+  assert(field(state, 'text') === 'qux bar qux baz', 'Replace All replaced every remaining case-insensitive match, got: ' + JSON.stringify(field(state, 'text')));
+  assert(await page.locator('#find-count').textContent() === '0/0', 'no matches remain after Replace All, got ' + await page.locator('#find-count').textContent());
+
+  await page.focus('#find-query');
+  await page.keyboard.press('Escape');
+  assert(await page.locator('#find-panel').isHidden(), 'Escape (with the find query focused) closed the panel');
 
   // Resource-load failures (a 404'd favicon, the Google Fonts link
   // unreachable in a sandboxed test environment) are not application

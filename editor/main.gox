@@ -90,6 +90,13 @@ type editor struct {
 	// draws, and designHitTest/wire's mouse handlers for the actual
 	// drag-to-move/resize/reshape interactions.
 	designMode bool
+	// showMargins toggles a light guide rectangle at each visible
+	// page's margin boundary (drawPages) -- purely a rendering aid for
+	// seeing where the fixed 1in margin actually falls, distinct from
+	// the (not yet built) Margins Editor that would let it be changed.
+	// Pageless view has no page rectangles to draw a per-page guide
+	// against, so drawPages skips it there regardless of this flag.
+	showMargins bool
 	// dragFrame tracks an in-progress Design-mode drag (see
 	// dragFrameState's own doc comment) from OnMouseDown to OnMouseUp;
 	// nil whenever no such drag is active -- an ordinary text click/
@@ -179,6 +186,13 @@ type editor struct {
 	// new backend choice, so switching backends takes effect on the
 	// very next autosave without a reload.
 	storage StorageAdapter
+
+	// findMatches/findCurrent back the Find & Replace panel
+	// (findreplace.go): findMatches is recomputed on every query/option
+	// change, findCurrent indexes into it (-1 when there are no matches
+	// or the panel has never been opened this session).
+	findMatches []findMatch
+	findCurrent int
 }
 
 // dragFrameState is one Design-mode drag in progress: which frame
@@ -222,6 +236,7 @@ func newEditor(doc *html.Document) *editor {
 		autosaveDelayMs: cfg.AutosaveDelayMs,
 		config:          cfg,
 		storage:         storage,
+		findCurrent:     -1,
 	}
 	if syncURL != "" {
 		ed.docSync = newDocSync(replica)
@@ -452,6 +467,8 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		return rowHeightForLine(ed.doc.styleForBlock(li), maxSize)
 	}
 
+	ed.drawFindHighlights(lay, rowHeightOfLine)
+
 	// Each cursor's own selection (if any) gets its own lineOf lookup --
 	// an O(n) search, same cost rowHeightAt already documents as
 	// acceptable per cursor, since the number of live cursors stays
@@ -583,6 +600,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 
 	ed.updateDebugState()
 	ed.updateToolbarState()
+	ed.updateWordCount()
 }
 
 // drawPages paints a white, bordered rectangle for every page at
@@ -616,6 +634,11 @@ func (ed *editor) drawPages(viewportH float64) {
 		ed.ctx.SetStrokeStyle("rgb(209, 213, 219)")
 		ed.ctx.SetLineWidth(1)
 		ed.ctx.StrokeRect(0, y, w, h)
+		if ed.showMargins {
+			ed.ctx.SetStrokeStyle("rgb(191, 219, 254)")
+			ed.ctx.SetLineWidth(1)
+			ed.ctx.StrokeRect(leftMargin, y+topMargin, w-leftMargin-pageMarginRight, h-topMargin-pageMarginBottom)
+		}
 	}
 }
 
@@ -1002,7 +1025,7 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 func (ed *editor) updateDebugState() {
 	lo, hi := ed.doc.selection()
 	bold, italic, underline, strikethrough, superscript := false, false, false, false, false
-	charStyleName, selFontFamily, selColor, selHighlight := "", "", "", ""
+	charStyleName, selFontFamily, selColor, selHighlight, selHref := "", "", "", "", ""
 	selFontSize := 0.0
 	if ed.doc.hasSelection() {
 		f := ed.doc.fmtAt(lo)
@@ -1011,6 +1034,7 @@ func (ed *editor) updateDebugState() {
 		charStyleName = f.StyleName
 		selFontSize, selFontFamily = f.FontSize, f.FontFamily
 		selColor, selHighlight = f.Color, f.Highlight
+		selHref = f.Href
 	}
 	cursorBlock := ed.doc.Blocks[ed.doc.lineOf(ed.doc.Cursor)]
 	blockStyleName := cursorBlock.StyleName
@@ -1050,6 +1074,7 @@ func (ed *editor) updateDebugState() {
 			" selFontFamily=" + selFontFamily +
 			" selColor=" + selColor +
 			" selHighlight=" + selHighlight +
+			" selHref=" + selHref +
 			" blockStyleName=" + blockStyleName +
 			" scrollY=" + itoa(int(ed.scrollY)) +
 			" blocks=" + kinds +
@@ -1060,6 +1085,7 @@ func (ed *editor) updateDebugState() {
 			" cursorCol=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Column) +
 			" designMode=" + boolstr(ed.designMode) +
 			" pageless=" + boolstr(ed.doc.Pageless) +
+			" showMargins=" + boolstr(ed.showMargins) +
 			" pageSize=" + string(parsePageSizeName(ed.doc.PageSize)) +
 			" imageFloat=" + cursorBlock.ImageFloat.String() +
 			" imageWrap=" + wrapModeName(cursorBlock.WrapContour) +
@@ -1078,6 +1104,8 @@ func (ed *editor) updateDebugState() {
 			// resolved-not-raw convention below.
 			" lineHeightMultiplier=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).LineHeightMultiplier) +
 			" indentExtra=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).IndentExtra) +
+			" indentRight=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).IndentRight) +
+			" alignment=" + normalizeAlignment(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).Alignment) +
 			" spaceBefore=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).SpaceBefore) +
 			" firstLineIndent=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).FirstLineIndent) +
 			// The cursor block's own resolved *style-level* font family
@@ -1147,6 +1175,10 @@ func (ed *editor) updateToolbarState() {
 	}
 
 	bf := ed.doc.currentBlockFormat()
+	setActive("toolbar-align-left", bf.Alignment.OK && bf.Alignment.Value == alignLeft)
+	setActive("toolbar-align-center", bf.Alignment.OK && bf.Alignment.Value == alignCenter)
+	setActive("toolbar-align-right", bf.Alignment.OK && bf.Alignment.Value == alignRight)
+	setActive("toolbar-align-justify", bf.Alignment.OK && bf.Alignment.Value == alignJustify)
 	styleSelect := ed.document.GetElementByID("toolbar-style")
 	if bf.StyleName.OK {
 		styleSelect.SetValue(bf.StyleName.Value)
@@ -1457,14 +1489,23 @@ func (ed *editor) wire() {
 			return
 		}
 
-		if !ed.dragging {
-			return
-		}
 		p := ed.doc.pageAt(docY)
 		idx := hitTest(ed.lastLayout, p, lx, docY)
+
+		if !ed.dragging {
+			if href, ok := ed.doc.linkAt(idx); ok {
+				ed.showLinkPreview(href, evt.X, evt.Y)
+			} else {
+				ed.hideLinkPreview()
+			}
+			return
+		}
 		ed.doc.moveCursor(idx, true)
 		ed.redraw()
 	})
+	ed.canvasElem.AddEventListener("mouseleave", jsFuncOf(func() {
+		ed.hideLinkPreview()
+	}))
 	ed.canvasElem.OnMouseUp(func(evt html.MouseEvent) {
 		if ed.designMode {
 			if ed.dragFrame != nil {
@@ -1625,6 +1666,13 @@ func (ed *editor) wire() {
 			} else {
 				return
 			}
+		case "f", "F":
+			if e.CtrlKey || e.MetaKey {
+				e.PreventDefault()
+				ed.openFindPanel()
+			} else {
+				return
+			}
 		default:
 			return
 		}
@@ -1647,9 +1695,20 @@ func (ed *editor) wire() {
 		ed.save()
 	}))
 	ed.document.GetElementByID("toolbar-link").AddEventListener("click", jsFuncOf(func() {
-		ed.doc.toggleCharacterStyleAllCursors("Link")
-		ed.redraw()
-		ed.save()
+		ed.openLinkPanel()
+	}))
+	ed.document.GetElementByID("link-insert").AddEventListener("click", jsFuncOf(func() {
+		ed.commitLinkPanel()
+	}))
+	ed.document.GetElementByID("link-cancel").AddEventListener("click", jsFuncOf(func() {
+		ed.document.GetElementByID("link-panel").ClassListAdd("hidden")
+		ed.hidden.Focus()
+	}))
+	ed.document.GetElementByID("link-heading").AddEventListener("change", jsFuncOf(func() {
+		v := ed.document.GetElementByID("link-heading").GetValue()
+		if v != "" {
+			ed.document.GetElementByID("link-href").SetValue(v)
+		}
 	}))
 	sizeSelect := ed.document.GetElementByID("toolbar-fontsize")
 	sizeSelect.AddEventListener("change", jsFuncOf(func() {
@@ -1816,6 +1875,24 @@ func (ed *editor) wire() {
 		ed.redraw()
 		ed.save()
 	}))
+	ed.document.GetElementByID("toolbar-indentright-increase").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.IncreaseBlockIndentRight()
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-indentright-decrease").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.DecreaseBlockIndentRight()
+		ed.redraw()
+		ed.save()
+	}))
+	for _, align := range []string{alignLeft, alignCenter, alignRight, alignJustify} {
+		align := align
+		ed.document.GetElementByID("toolbar-align-"+align).AddEventListener("click", jsFuncOf(func() {
+			ed.doc.SetBlockAlignment(align)
+			ed.redraw()
+			ed.save()
+		}))
+	}
 	spaceBeforeSelect := ed.document.GetElementByID("toolbar-spacebefore")
 	spaceBeforeSelect.AddEventListener("change", jsFuncOf(func() {
 		// "0" is the picker's "Space before" placeholder/default entry --
@@ -1878,6 +1955,22 @@ func (ed *editor) wire() {
 		}
 		ed.redraw()
 		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-view-margins").AddEventListener("click", jsFuncOf(func() {
+		ed.showMargins = !ed.showMargins
+		ed.redrawPreservingScroll()
+	}))
+	ed.document.GetElementByID("toolbar-shortcuts").AddEventListener("click", jsFuncOf(func() {
+		ed.document.GetElementByID("shortcuts-panel").ClassListRemove("hidden")
+	}))
+	ed.document.GetElementByID("shortcuts-close").AddEventListener("click", jsFuncOf(func() {
+		ed.document.GetElementByID("shortcuts-panel").ClassListAdd("hidden")
+	}))
+	ed.document.GetElementByID("toolbar-outline").AddEventListener("click", jsFuncOf(func() {
+		ed.openOutlinePanel()
+	}))
+	ed.document.GetElementByID("outline-close").AddEventListener("click", jsFuncOf(func() {
+		ed.document.GetElementByID("outline-panel").ClassListAdd("hidden")
 	}))
 	ed.document.GetElementByID("toolbar-explode").AddEventListener("click", jsFuncOf(func() {
 		if !ed.designMode {
@@ -2054,6 +2147,7 @@ func main() {
 	ed.wireConfig()
 	ed.applyConfig()
 	ed.wirePlugins()
+	ed.wireFindReplace()
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.resizeCanvas()

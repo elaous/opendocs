@@ -46,11 +46,19 @@ type Style struct {
 	// style ships with this empty, so a document that's never touched
 	// the style editor renders identically to before this field
 	// existed.
-	FontFamily           string
-	Bold                 bool
-	Italic               bool
-	Underline            bool
-	IndentExtra          float64 // extra left margin, added on top of gutterIndentFor's own per-Kind gutter reservation
+	FontFamily  string
+	Bold        bool
+	Italic      bool
+	Underline   bool
+	IndentExtra float64 // extra left margin, added on top of gutterIndentFor's own per-Kind gutter reservation
+	// IndentRight is IndentExtra's mirror image: extra *right* margin, a
+	// paragraph indented from the right edge independently of its own
+	// left indent (a block quote nested within another, say) -- unlike
+	// IndentExtra, it has no gutterIndentFor-style intrinsic-per-Kind
+	// component to add on top of, since no BlockKind reserves its own
+	// gutter on the right side the way a bullet/numbered/quote/code
+	// block's marker does on the left.
+	IndentRight          float64
 	LineHeightMultiplier float64
 	SpaceBefore          float64
 	SpaceAfter           float64
@@ -62,6 +70,13 @@ type Style struct {
 	// sticks out *left* of the body, as a bibliography/definition-list
 	// entry does).
 	FirstLineIndent float64
+	// Alignment is a paragraph's own text alignment: "" (the zero
+	// value, matching StyleName's own "not set" convention) means
+	// alignLeft, so a style that's never touched this renders exactly
+	// as before this field existed -- see layoutmodel.go's
+	// normalizeAlignment/applyRowAlignment for how it actually shifts
+	// a row's own laid-out characters.
+	Alignment string
 }
 
 // builtinStyles seeds every document's style sheet: Normal (the
@@ -252,11 +267,17 @@ func (d *document) styleForBlock(li int) Style {
 	if b.IndentExtra != 0 {
 		style.IndentExtra = b.IndentExtra
 	}
+	if b.IndentRight != 0 {
+		style.IndentRight = b.IndentRight
+	}
 	if b.SpaceBefore != 0 {
 		style.SpaceBefore = b.SpaceBefore
 	}
 	if b.FirstLineIndent != 0 {
 		style.FirstLineIndent = b.FirstLineIndent
+	}
+	if b.Alignment != "" {
+		style.Alignment = b.Alignment
 	}
 	return style
 }

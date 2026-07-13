@@ -361,3 +361,113 @@ func TestParsePageSizeNameDegradesUnrecognizedToLetter(t *testing.T) {
 		t.Fatalf("parsePageSizeName(bogus) = %v, want the Letter fallback", got)
 	}
 }
+
+func TestNormalizeAlignmentDegradesUnrecognizedToLeft(t *testing.T) {
+	for _, s := range []string{"", "bogus"} {
+		if got := normalizeAlignment(s); got != alignLeft {
+			t.Fatalf("normalizeAlignment(%q) = %v, want left", s, got)
+		}
+	}
+	for _, s := range []string{alignCenter, alignRight, alignJustify} {
+		if got := normalizeAlignment(s); got != s {
+			t.Fatalf("normalizeAlignment(%q) = %v, want unchanged", s, got)
+		}
+	}
+}
+
+func TestApplyRowAlignmentLeftIsANoOp(t *testing.T) {
+	chars := []charLayout{{X: 100, Line: 0}, {X: 110, Line: 0}}
+	got := applyRowAlignment(chars, []rune("ab"), []int{0}, []string{alignLeft}, []float64{100}, []float64{120}, []float64{200})
+	if got[0].X != 100 || got[1].X != 110 {
+		t.Fatalf("left alignment changed positions: %+v", got)
+	}
+}
+
+func TestApplyRowAlignmentCenterShiftsByHalfTheExtraSpace(t *testing.T) {
+	chars := []charLayout{{X: 100, Line: 0}, {X: 110, Line: 0}}
+	// Content spans [100,120), available width 200 -- 180px of slack,
+	// so center shifts everything by half of that, 90.
+	got := applyRowAlignment(chars, []rune("ab"), []int{0}, []string{alignCenter}, []float64{100}, []float64{120}, []float64{200})
+	if got[0].X != 190 || got[1].X != 200 {
+		t.Fatalf("center alignment = %+v, want X shifted by 90", got)
+	}
+}
+
+func TestApplyRowAlignmentRightShiftsByTheFullExtraSpace(t *testing.T) {
+	chars := []charLayout{{X: 100, Line: 0}, {X: 110, Line: 0}}
+	got := applyRowAlignment(chars, []rune("ab"), []int{0}, []string{alignRight}, []float64{100}, []float64{120}, []float64{200})
+	if got[0].X != 280 || got[1].X != 290 {
+		t.Fatalf("right alignment = %+v, want X shifted by 180", got)
+	}
+}
+
+func TestApplyRowAlignmentAlreadyFullWidthRowIsANoOp(t *testing.T) {
+	// Content already fills (here, exactly matches) the available
+	// width -- no slack to redistribute, regardless of alignment.
+	chars := []charLayout{{X: 100, Line: 0}, {X: 110, Line: 0}}
+	got := applyRowAlignment(chars, []rune("ab"), []int{0}, []string{alignCenter}, []float64{100}, []float64{300}, []float64{200})
+	if got[0].X != 100 || got[1].X != 110 {
+		t.Fatalf("a full-width row was still shifted: %+v", got)
+	}
+}
+
+func TestApplyRowAlignmentJustifyStretchesInteriorSpacesOnANonLastRow(t *testing.T) {
+	// Two visual rows of the same paragraph (logical line 0): row 0 is
+	// "a bc" (one interior space, index 1) -- not the paragraph's last
+	// row (row 1, "d", also belongs to logical line 0) -- so it gets
+	// justified; row 1 doesn't (see the sibling "leaves the last row"
+	// test below).
+	runes := []rune("a bcd")
+	chars := []charLayout{
+		{X: 100, Line: 0}, // 'a'
+		{X: 110, Line: 0}, // ' '
+		{X: 120, Line: 0}, // 'b'
+		{X: 130, Line: 0}, // 'c'
+		{X: 200, Line: 1}, // 'd'
+	}
+	got := applyRowAlignment(chars, runes, []int{0, 0}, []string{alignJustify},
+		[]float64{100, 200}, []float64{140, 210}, []float64{220, 50})
+	// Row 0: content spans [100,140), available width 220 -- 180px of
+	// slack, one interior space (index 1) to absorb it. A space's own
+	// stretch pushes what comes *after* it, not its own glyph position
+	// (invisible either way) -- 'a' and the space itself stay put,
+	// 'b'/'c' shift by the full 180.
+	if got[0].X != 100 || got[1].X != 110 {
+		t.Fatalf("justify moved a character at or before the stretched space: %+v", got)
+	}
+	if got[2].X != 300 || got[3].X != 310 {
+		t.Fatalf("justify = %+v, want 'b'/'c' shifted by the full 180px slack", got)
+	}
+	if got[4].X != 200 {
+		t.Fatalf("row 1 changed even though only row 0 had slack to redistribute: %+v", got)
+	}
+}
+
+func TestApplyRowAlignmentJustifyLeavesTheLastRowOfAParagraphUnstretched(t *testing.T) {
+	runes := []rune("a b")
+	chars := []charLayout{
+		{X: 100, Line: 0}, {X: 110, Line: 0}, {X: 120, Line: 0},
+	}
+	// A single row that is also the (only, so also last) row of
+	// logical line 0.
+	got := applyRowAlignment(chars, runes, []int{0}, []string{alignJustify}, []float64{100}, []float64{130}, []float64{200})
+	if got[0].X != 100 || got[1].X != 110 || got[2].X != 120 {
+		t.Fatalf("justify stretched the paragraph's own last row: %+v", got)
+	}
+}
+
+func TestApplyRowAlignmentJustifyWithNoInteriorSpaceIsANoOp(t *testing.T) {
+	// Row 0 ("abc", no space at all) isn't the paragraph's last row --
+	// confirming "nothing to stretch" is a distinct code path from
+	// "this is the paragraph's last row" above.
+	runes := []rune("abcX")
+	chars := []charLayout{
+		{X: 100, Line: 0}, {X: 110, Line: 0}, {X: 120, Line: 0},
+		{X: 200, Line: 1},
+	}
+	got := applyRowAlignment(chars, runes, []int{0, 0}, []string{alignJustify},
+		[]float64{100, 200}, []float64{130, 210}, []float64{200, 50})
+	if got[0].X != 100 || got[1].X != 110 || got[2].X != 120 {
+		t.Fatalf("justify with no interior space changed positions: %+v", got)
+	}
+}

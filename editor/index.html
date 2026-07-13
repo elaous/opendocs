@@ -55,6 +55,7 @@
        already uses for its own currently-loaded-style highlight. */
     #toolbar button.active { background: var(--active-bg); font-weight: bold; }
     #save-status { color: var(--muted); font-size: 0.85em; margin-left: 0.3em; }
+    #wc-count { color: var(--muted); font-size: 0.85em; margin-left: 0.6em; }
     /* The canvas's own backing-store width always matches the current
        page width exactly (see resizeCanvas's doc comment) -- centering
        is this one plain CSS rule, not anything the app computes: no
@@ -92,6 +93,22 @@
     .font-picker-item { padding: 0.35em 0.5em; cursor: pointer; border-radius: 3px; font-size: 1.05em; }
     .font-picker-item:hover { background: var(--hover-bg); }
     .font-picker-empty { padding: 0.35em 0.5em; color: var(--muted); font-style: italic; }
+    /* Unlike the style editor/settings/plugins panels, Find & Replace
+       is a floating bar with no full-viewport backdrop: the whole
+       point of search-as-you-type highlighting is seeing it land on
+       the document underneath, which a modal's dark overlay would
+       hide. */
+    .find-panel { position: fixed; top: 0.6em; right: 1em; z-index: 25; background: var(--panel-bg); color: var(--text); border: 1px solid var(--panel-border); border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); padding: 0.5em 0.6em; display: flex; align-items: center; gap: 0.4em; flex-wrap: wrap; max-width: 90vw; }
+    .find-panel.hidden { display: none; }
+    .find-panel input[type=text] { padding: 0.3em 0.5em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); }
+    #find-count { font-size: 0.85em; color: var(--muted); min-width: 3.5em; text-align: center; }
+    .find-panel label { font-size: 0.85em; display: flex; align-items: center; gap: 0.15em; }
+    #link-panel select { padding: 0.3em 0.5em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); max-width: 14em; }
+    /* A small, non-interactive tooltip following the pointer -- shown/
+       hidden per mousemove by link.go's showLinkPreview/hideLinkPreview,
+       not a panel the user opens/closes themselves. */
+    #link-preview { position: fixed; z-index: 30; background: var(--panel-bg); color: var(--text); border: 1px solid var(--panel-border); border-radius: 4px; padding: 0.25em 0.5em; font-size: 0.8em; pointer-events: none; max-width: 24em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #link-preview.hidden { display: none; }
     /* A centered overlay modal, unlike the font picker's button-anchored
        dropdown -- editing a style's several fields needs real room, and
        isn't naturally "under" any one toolbar control the way a font
@@ -105,6 +122,18 @@
        as-is. */
     .settings-inner { display: block; padding: 1em; width: 360px; }
     .settings-inner label { display: block; margin-bottom: 0.8em; }
+    .shortcuts-inner { width: 460px; max-height: 80vh; overflow-y: auto; }
+    .shortcuts-table { width: 100%; border-collapse: collapse; font-size: 0.9em; }
+    .shortcuts-table th { text-align: left; border-bottom: 1px solid var(--panel-divider); padding: 0.3em 0.5em; }
+    .shortcuts-table td { padding: 0.3em 0.5em; border-bottom: 1px solid var(--panel-divider); }
+    .shortcuts-table td:first-child { font-family: monospace; white-space: nowrap; }
+    .outline-inner { width: 360px; max-height: 80vh; overflow-y: auto; }
+    .outline-item { padding: 0.35em 0.5em; cursor: pointer; border-radius: 3px; }
+    .outline-item:hover { background: var(--hover-bg); }
+    .outline-level-1 { font-weight: bold; }
+    .outline-level-2 { margin-left: 1em; }
+    .outline-level-3 { margin-left: 2em; font-size: 0.9em; }
+    .outline-empty { padding: 0.35em 0.5em; color: var(--muted); font-style: italic; }
     /* Plugins reuses .settings-inner's single-column block layout but
        needs real width for the source textarea. */
     .plugins-inner { width: 480px; max-height: 80vh; overflow-y: auto; }
@@ -196,8 +225,14 @@
       <option value="1.5">1.5</option>
       <option value="2">2</option>
     </select>
-    <button id="toolbar-indent-decrease" title="Decrease indent">&larr; Indent</button>
-    <button id="toolbar-indent-increase" title="Increase indent">Indent &rarr;</button>
+    <button id="toolbar-indent-decrease" title="Decrease left indent">&larr; Indent</button>
+    <button id="toolbar-indent-increase" title="Increase left indent">Indent &rarr;</button>
+    <button id="toolbar-indentright-decrease" title="Decrease right indent">Indent &larr;</button>
+    <button id="toolbar-indentright-increase" title="Increase right indent">&rarr; Indent</button>
+    <button id="toolbar-align-left" title="Align left">&#8676;</button>
+    <button id="toolbar-align-center" title="Align center">&#8646;</button>
+    <button id="toolbar-align-right" title="Align right">&#8677;</button>
+    <button id="toolbar-align-justify" title="Justify">&#9776;</button>
     <select id="toolbar-spacebefore" title="Space before paragraph">
       <option value="0">Space before</option>
       <option value="8">8</option>
@@ -219,6 +254,9 @@
     <button id="toolbar-design">Design mode</button>
     <button id="toolbar-explode">Explode</button>
     <button id="toolbar-pageless">Pageless</button>
+    <button id="toolbar-view-margins" title="Show a light guide line at each page's margin boundary">View Margins</button>
+    <button id="toolbar-shortcuts" title="Keyboard shortcut reference">Shortcuts</button>
+    <button id="toolbar-outline" title="Document outline -- jump to a heading">Outline</button>
     <select id="toolbar-pagesize" title="Page size">
       <option value="letter">Letter</option>
       <option value="a4">A4</option>
@@ -242,9 +280,72 @@
       <option value="contour">Wrap: Contour</option>
     </select>
     <input id="image-file-input" class="hidden-input" type="file" accept="image/*">
+    <button id="toolbar-find" title="Find &amp; Replace (Ctrl+F)">Find</button>
     <button id="toolbar-settings" title="Theme, autosave interval, default page size">Settings</button>
     <button id="toolbar-plugins" title="Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OnDesign.* API">Plugins</button>
     <span id="save-status" title="Autosaves to this browser's local storage a short pause after your last edit">Saved</span>
+    <span id="wc-count" title="Word/character/page count -- switches to the active selection's own counts whenever there is one"></span>
+  </div>
+
+  <div id="find-panel" class="find-panel hidden">
+    <input type="text" id="find-query" placeholder="Find" size="14">
+    <span id="find-count">0/0</span>
+    <button id="find-prev" title="Previous match (Shift+Enter)">&uarr;</button>
+    <button id="find-next" title="Next match (Enter)">&darr;</button>
+    <label><input type="checkbox" id="find-match-case"> Aa</label>
+    <label><input type="checkbox" id="find-whole-word"> Word</label>
+    <input type="text" id="find-replacement" placeholder="Replace">
+    <button id="find-replace-one">Replace</button>
+    <button id="find-replace-all">Replace All</button>
+    <button id="find-close" title="Close (Esc)">&times;</button>
+  </div>
+
+  <div id="link-panel" class="find-panel hidden">
+    <label>Text <input type="text" id="link-label" placeholder="Link text" size="14"></label>
+    <label>URL <input type="text" id="link-href" placeholder="https://..." size="20"></label>
+    <select id="link-heading"><option value="">Link to a heading in this document…</option></select>
+    <button id="link-insert">Insert</button>
+    <button id="link-cancel" title="Close">&times;</button>
+  </div>
+  <div id="link-preview" class="hidden"></div>
+
+  <div id="shortcuts-panel" class="style-editor hidden">
+    <div class="style-editor-inner settings-inner shortcuts-inner">
+      <button id="shortcuts-close" class="style-editor-closebtn" title="Close">&times;</button>
+      <h3>Keyboard Shortcuts</h3>
+      <table class="shortcuts-table">
+        <tr><th>Shortcut</th><th>Action</th></tr>
+        <tr><td>Ctrl/Cmd+B</td><td>Bold</td></tr>
+        <tr><td>Ctrl/Cmd+I</td><td>Italic</td></tr>
+        <tr><td>Ctrl/Cmd+U</td><td>Underline</td></tr>
+        <tr><td>Ctrl/Cmd+.</td><td>Superscript</td></tr>
+        <tr><td>Ctrl/Cmd+Shift+U</td><td>UPPERCASE selection</td></tr>
+        <tr><td>Ctrl/Cmd+Shift+L</td><td>lowercase selection</td></tr>
+        <tr><td>Ctrl/Cmd+A</td><td>Select all</td></tr>
+        <tr><td>Ctrl/Cmd+Z</td><td>Undo</td></tr>
+        <tr><td>Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y</td><td>Redo</td></tr>
+        <tr><td>Ctrl/Cmd+F</td><td>Find &amp; Replace</td></tr>
+        <tr><td>Ctrl/Cmd+Left/Right</td><td>Jump by word (hold Shift to select)</td></tr>
+        <tr><td>Alt+Up/Down</td><td>Move the current line up/down</td></tr>
+        <tr><td>Shift+Alt+Down</td><td>Duplicate the current line</td></tr>
+        <tr><td>Alt+Click</td><td>Add another cursor</td></tr>
+        <tr><td>Escape</td><td>Collapse to one cursor, or close an open panel</td></tr>
+        <tr><td>Shift+Enter</td><td>Soft line break within a paragraph</td></tr>
+        <tr><td># / ## / ### then space</td><td>Heading 1 / 2 / 3</td></tr>
+        <tr><td>- or * then space</td><td>Bullet list item</td></tr>
+        <tr><td>1. then space</td><td>Numbered list item</td></tr>
+        <tr><td>&gt; then space</td><td>Quote block</td></tr>
+        <tr><td>``` </td><td>Code block</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div id="outline-panel" class="style-editor hidden">
+    <div class="style-editor-inner settings-inner outline-inner">
+      <button id="outline-close" class="style-editor-closebtn" title="Close">&times;</button>
+      <h3>Outline</h3>
+      <div id="outline-list"></div>
+    </div>
   </div>
 
   <div id="settings-panel" class="style-editor hidden">

@@ -121,8 +121,20 @@ func (ed *editor) wirePlugins() {
 func (ed *editor) loadPlugin(source string) {
 	ed.unloadPlugin()
 
+	// pluginReadyJS runs after the user's own top-level code (which is
+	// what actually calls OnDesign.registerCommand), not before it, so
+	// its "ready" message is guaranteed to arrive after every
+	// registerCommand message the plugin's own script posts
+	// synchronously at load time -- postMessage preserves order within
+	// one Worker, so appendPluginLog("plugin loaded") only ever runs
+	// (handlePluginMessage's own "ready" case) once every initial
+	// command is already registered. Logging it synchronously here
+	// instead raced the Worker's own (necessarily asynchronous) first
+	// message: "plugin loaded" could appear in the log before a single
+	// registerCommand call had been processed, which the Plugins panel
+	// e2e test would only sometimes catch depending on scheduling.
 	blob := js.Global().Get("Blob").New(
-		[]any{pluginShimJS + "\n" + source},
+		[]any{pluginShimJS + "\n" + source + "\nself.postMessage({type:'ready'});\n"},
 		map[string]any{"type": "application/javascript"},
 	)
 	url := browser.CreateObjectURL(browser.WrapFile(blob))
@@ -134,7 +146,6 @@ func (ed *editor) loadPlugin(source string) {
 
 	ed.renderPluginCommands()
 	ed.document.GetElementByID("plugins-log").SetInnerHTML("")
-	ed.appendPluginLog("plugin loaded")
 }
 
 // unloadPlugin terminates the current plugin's Worker (if any) and
@@ -167,6 +178,12 @@ func (ed *editor) handlePluginMessage(data js.Value) {
 		ed.registerPluginCommand(name, label)
 	case "log":
 		ed.appendPluginLog(data.Get("message").String())
+	case "ready":
+		// Posted after the plugin's own top-level code runs (see
+		// loadPlugin's own doc comment) -- every registerCommand call
+		// the plugin makes at load time is guaranteed to have already
+		// been processed by the time this fires.
+		ed.appendPluginLog("plugin loaded")
 	case "api":
 		id := data.Get("id").Int()
 		method := data.Get("method").String()

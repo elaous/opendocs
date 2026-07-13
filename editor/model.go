@@ -76,6 +76,12 @@ type charFormat struct {
 	// name.
 	Color     string
 	Highlight string
+	// Href is the destination a Link-styled run points at (see
+	// linkmodel.go's insertLink) -- "" alongside StyleName == "Link"
+	// is reachable (the pre-existing toolbar Link button only ever
+	// toggled StyleName, with no href of its own) but a hover preview
+	// has nothing to show in that case.
+	Href string
 }
 
 // char pairs a rune with its own format in a single buffer.GapBuffer
@@ -912,6 +918,7 @@ type run struct {
 	FontFamily    string  `json:"fontFamily,omitempty"`
 	Color         string  `json:"color,omitempty"`
 	Highlight     string  `json:"highlight,omitempty"`
+	Href          string  `json:"href,omitempty"`
 }
 
 // serializedDocument is marshalDocument/unmarshalDocument's wire
@@ -961,7 +968,8 @@ func (d *document) runs() []run {
 			out[m-1].Superscript == c.Fmt.Superscript &&
 			out[m-1].StyleName == c.Fmt.StyleName &&
 			out[m-1].FontSize == c.Fmt.FontSize && out[m-1].FontFamily == c.Fmt.FontFamily &&
-			out[m-1].Color == c.Fmt.Color && out[m-1].Highlight == c.Fmt.Highlight {
+			out[m-1].Color == c.Fmt.Color && out[m-1].Highlight == c.Fmt.Highlight &&
+			out[m-1].Href == c.Fmt.Href {
 			out[m-1].Text += string(c.Rune)
 			continue
 		}
@@ -970,7 +978,7 @@ func (d *document) runs() []run {
 			Underline: c.Fmt.Underline, Strikethrough: c.Fmt.Strikethrough, Superscript: c.Fmt.Superscript,
 			StyleName: c.Fmt.StyleName,
 			FontSize:  c.Fmt.FontSize, FontFamily: c.Fmt.FontFamily,
-			Color: c.Fmt.Color, Highlight: c.Fmt.Highlight,
+			Color: c.Fmt.Color, Highlight: c.Fmt.Highlight, Href: c.Fmt.Href,
 		})
 	}
 	return out
@@ -1013,7 +1021,7 @@ func unmarshalDocument(data, replica string) (*document, error) {
 			items = append(items, char{Rune: ch, Fmt: charFormat{
 				Bold: r.Bold, Italic: r.Italic, Underline: r.Underline, Strikethrough: r.Strikethrough, Superscript: r.Superscript,
 				StyleName: r.StyleName, FontSize: r.FontSize, FontFamily: r.FontFamily,
-				Color: r.Color, Highlight: r.Highlight,
+				Color: r.Color, Highlight: r.Highlight, Href: r.Href,
 			}})
 		}
 	}

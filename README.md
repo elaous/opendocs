@@ -414,7 +414,24 @@ external consumers.
   a selection get its own line spacing/indent/space-before/first-line-
   indent directly, without a named `Style` at all -- the Style Editor's
   own matching fields remain a different, reusable target, not a
-  replacement for this.
+  replacement for this. `IncreaseBlockIndentRight`/
+  `DecreaseBlockIndentRight` (the toolbar's own Right Indent buttons)
+  are `IncreaseBlockIndent`/`DecreaseBlockIndent`'s mirror image for a
+  new, independent `Style`/`BlockMeta.IndentRight` field -- a
+  paragraph indented from the right edge separately from its own left
+  indent, the same stepping/clamping behavior, just narrowing a row's
+  *right* edge instead of pushing its left one in. Unlike
+  `IndentExtra`, `IndentRight` has no `gutterIndentFor`-style
+  intrinsic-per-`Kind` component to add on top of (no `BlockKind`
+  reserves a gutter on the right side), so `indentFor` stays untouched
+  -- `layoutDocument` (`layout.go`) instead tracks the current block's
+  own resolved `IndentRight` (`indR`, alongside `ind`, refreshed at
+  every block transition the same way) and subtracts it everywhere a
+  row's right bound feeds into word-wrap (`rowIntervalsHere`'s own
+  span, `startRow`'s empty-interval fallback) and into
+  `applyRowAlignment`'s own row width (`openRow`) -- so right indent
+  correctly narrows what a centered/right/justified row has to work
+  with, not just what a plain left-aligned one wraps against.
   `spannedBlocks` collapses extra cursors first (a paragraph-format
   command is inherently primary-cursor-only), which makes it unsafe to
   call from a read-only query that runs on every redraw; `currentBlockFormat`
@@ -565,6 +582,110 @@ external consumers.
   autosave without a reload) instead of calling `browser.LocalStorage`
   directly -- the only change to either function beyond the interface
   indirection itself.
+- **`findreplacemodel.go`**/**`findreplace.go`** — Find & Replace
+  (`#find-panel`, opened by the toolbar's Find button or Ctrl+F), split
+  the same way `undomodel.go`/`undo.go` are: `findreplacemodel.go` (no
+  js/wasm dependency) carries `findMatch`/`findMatches` (a plain
+  substring scan honoring `matchCase`/`wholeWord`, non-overlapping the
+  same way `pluginapi.go`'s own `findReplace` already is) and the
+  document methods built on it (`findAll`, `selectMatch`,
+  `replaceMatch`, `replaceAllMatches`) -- all natively unit tested.
+  This is a distinct code path from `pluginapi.go`'s `findReplace`:
+  that one is an always-case-sensitive whole-document replace-all with
+  no notion of individual match positions, built for a plugin script
+  with no cursor of its own; the panel needs to highlight and step
+  between individual matches, so it needs their positions kept around
+  between redraws. `findreplace.go` (wasm-only) is the panel wiring:
+  search-as-you-type (an `input` listener recomputes matches on every
+  keystroke, the same pattern the font picker's own search field
+  already uses) with a live "current/total" counter, Enter/Shift+Enter
+  or the panel's own arrow buttons stepping between matches
+  (wrapping at either end), match-case/whole-word checkboxes, and
+  Replace/Replace All (the latter reusing `replaceAllMatches`'s
+  highest-position-first application so an earlier replace's length
+  change never invalidates a later one's still-pending position).
+  Every match is highlighted directly on the canvas (`
+  drawFindHighlights`, called from `redrawImpl`) using the same
+  per-character rect-painting technique the selection-highlight loop
+  already does, with the current match in a stronger color than the
+  rest. Unlike the style editor/settings/plugins panels, `#find-panel`
+  is a floating bar with no full-viewport backdrop -- the whole point
+  of live highlighting is seeing it land on the document underneath,
+  which a modal's dark overlay would hide.
+- **`linkmodel.go`**/**`link.go`** — Insert Link (`#link-panel`, opened
+  by the toolbar's Link button) and its hover-preview tooltip
+  (`#link-preview`), split the same way `undomodel.go`/`undo.go` are.
+  `charFormat` gained a real `Href` field alongside the pre-existing
+  `StyleName == "Link"` character style (round-tripped through
+  `run`/`marshalDocument`/`unmarshalDocument` like every other
+  per-character field) -- before this, the toolbar Link button only
+  ever toggled the visual style with nowhere for a destination to
+  live at all. `linkmodel.go` (no js/wasm dependency, natively tested)
+  carries `document.insertLink(label, href)`, which replaces the
+  primary cursor's own selection (or inserts fresh text at its
+  collapsed position) with `label`, styled `Link` with `Href` set to
+  `href`, then collapses to a single cursor right after it -- a
+  single-target dialog action, the same collapse-to-primary posture
+  `findreplacemodel.go`'s own `selectMatch` takes, not a per-cursor
+  multi-cursor one; and `document.linkAt(pos)`, which reports the href
+  of the character immediately before `pos` if it's a non-empty Link
+  run, the same "character immediately before" convention `insert`'s
+  own formatting-inheritance already uses. `link.go` (wasm-only) is
+  the panel wiring: `openLinkPanel` prefills the label field from the
+  current selection's own text (empty for a collapsed cursor) and
+  rebuilds a "link to a heading in this document" dropdown from
+  `outlinemodel.go`'s `document.outline()` -- a lightweight,
+  no-navigation-required stand-in for a real cross-document link
+  search, since picking a heading just fills the href field with an
+  internal anchor (`outline:<pos>`) a hover preview shows like any
+  other href, with no actual jump-on-click wired up. The hover
+  preview itself hooks into the canvas's existing `OnMouseMove`
+  handler: whenever the pointer sits over a `linkAt`-positive
+  position and no drag/selection is in progress, `showLinkPreview`
+  positions a small `position: fixed` tooltip just below-right of the
+  pointer with the href as its text; moving off the link (or off the
+  canvas entirely, via a `mouseleave` listener) hides it again.
+- **Text alignment** (`Style`/`BlockMeta.Alignment`, the toolbar's
+  Align Left/Center/Right/Justify buttons) — left/center/right/justify,
+  on the same `""`-means-inherit footing `StyleName` itself uses (not
+  `IndentExtra`'s 0-means-inherit, since `"left"` -- the meaningful
+  default -- isn't Go's own zero value for a string); `normalizeAlignment`
+  (`layoutmodel.go`) degrades an unset or unrecognized value to `alignLeft`
+  the same way `parsePageSizeName` degrades an unrecognized page size.
+  `SetBlockAlignment` (`blocks.go`) sets it across every block a
+  selection spans, the same `spannedBlocks`-based pattern
+  `SetBlockLineHeightMultiplier`/`IncreaseBlockIndent` already use.
+  Actually shifting a row's characters is a genuinely separate second
+  pass, `applyRowAlignment` (`layoutmodel.go`, pure and natively
+  tested): `layoutDocument` (`layout.go`) itself only ever produces a
+  left-aligned position (text starting flush at a row's own available
+  left edge) in its single character-by-character streaming pass, so
+  rather than teach that already-dense loop to redistribute space
+  mid-stream (before a row's own full width is even known), it threads
+  through a small amount of *extra* per-row bookkeeping alongside the
+  existing left-aligned `charLayout` output -- each row's own actual
+  start X, the X immediately past its own last character, and the
+  frame's full available width -- and a `rowOpen`-guarded open/close
+  pair (`openRow`/`closeRow`) at every point a row genuinely begins or
+  ends (a `\n`, a soft break, a mid-word wrap, a column-region
+  transition, or the document's own end), so a floating image's own
+  row-less line contributes neither a stray open nor an unmatched
+  close. `applyRowAlignment` then runs once as a clean second pass
+  over the finished `lay.Chars`: center/right shift a whole row by a
+  fixed offset; justify (`justifyRange`) stretches only the row's own
+  *interior space characters* (InDesign/Word's own convention --
+  stretching the letters themselves, not just the gaps between words,
+  would visibly distort them), skipping a row with no interior space
+  at all (one long word -- nothing to stretch) and, deliberately,
+  every paragraph's own last row (a short final line stretched flush
+  to the margin reads as a mistake in every real word processor, not a
+  deliberate choice). Known, documented scope limit: the available
+  width used is always a row's full frame width, never narrowed for a
+  row a floating image's exclusion rect actually split into more than
+  one horizontal interval -- floats combined with non-left alignment
+  is a rare enough combination that this is an accepted gap rather
+  than a reason to thread interval-level tracking through
+  `applyRowAlignment` too.
 - **`pluginapi.go`**/**`plugin.go`** — the scripting/plugin system
   (`#plugins-panel`): a user pastes plain JavaScript, which runs in a
   real, isolated dedicated Worker (`domrt/browser.Worker`), not eval'd
@@ -606,6 +727,71 @@ external consumers.
   swallowed. One plugin loaded at a time is a deliberate, documented UI
   scope limit, not a technical ceiling -- nothing here prevents running
   several Workers, there's just one slot's worth of panel today.
+  `loadPlugin` appends a trailing `self.postMessage({type:'ready'})` to
+  the Worker's own script, after the user's own top-level code (where
+  `OnDesign.registerCommand` calls actually happen) -- `"plugin
+  loaded"` is only logged once that `"ready"` message arrives
+  (`handlePluginMessage`'s own case for it), not synchronously inside
+  `loadPlugin` itself. `postMessage` preserves delivery order within
+  one Worker, so this guarantees every `registerCommand` message a
+  plugin posts at load time is already processed by the time the log
+  says so; logging it synchronously instead raced the Worker's own
+  necessarily-asynchronous first message, intermittently showing
+  `"plugin loaded"` before a single command had actually registered.
+- **`wordcountmodel.go`**/**`wordcount.go`** — the word/character/page
+  count readout (`#wc-count`, next to `#save-status`), split the same
+  way `undomodel.go`/`undo.go` are: `wordcountmodel.go` (no js/wasm
+  dependency) carries `countWords`/`countCharacters`, both natively
+  tested; `wordcount.go` (wasm-only) decides *what* text gets counted
+  and writes the result, called once per redraw so it never needs its
+  own dirty-tracking. `countWords` counts maximal runs of non-
+  whitespace runes, treating `'\n'` (a block boundary) and
+  `softLineBreak` (Shift+Enter's own forced line wrap) as word breaks
+  too, even though neither is ordinary whitespace; `countCharacters`
+  counts every rune except those same two structural separators
+  (plain spaces still count, matching Google Docs'/Word's own
+  "characters," not "characters, no spaces"). With an active
+  selection, the readout switches to that selection's own word/
+  character counts (dropping the page count, which has no
+  per-selection meaning) instead of the whole document's --
+  `document.hasSelection()`/`textRange` already existed for exactly
+  this kind of selection-scoped read.
+- **View Margins** (`main.gox`'s `showMargins` field, toggled by the
+  toolbar's View Margins button) — a light guide rectangle drawn at
+  each visible page's fixed 1in margin boundary (`drawPages`), purely
+  a rendering aid for seeing where the margin actually falls. It's
+  intentionally not the (not yet built) Margins Editor that would let
+  the margin itself be changed -- just a way to see the existing
+  fixed `leftMargin`/`topMargin`/`pageMarginRight`/`pageMarginBottom`
+  constants (`layoutmodel.go`) at a glance. Pageless view has no page
+  rectangles to draw a per-page guide against, so `drawPages` skips
+  the guide there regardless of the flag; toggling it never affects
+  pagination itself, only what gets painted on top.
+- **Keyboard shortcut reference panel** (`#shortcuts-panel`, opened by
+  the toolbar's Shortcuts button) — a static, modal cheat-sheet
+  listing the editor's actual bound shortcuts (formatting, undo/redo,
+  Find & Replace, cursor/selection movement, multi-cursor, the
+  Markdown block shortcuts) in a plain table. No document state of
+  its own -- open/close (`#shortcuts-close`) is the whole feature.
+- **`outlinemodel.go`**/**`outline.go`** — the document outline/
+  navigator (`#outline-panel`, opened by the toolbar's Outline
+  button), split the same way `undomodel.go`/`undo.go` are:
+  `outlinemodel.go` (no js/wasm dependency) carries `document.outline()`,
+  natively tested, which walks `d.Blocks` for heading blocks
+  (`BlockHeading1`/`2`/`3`) and returns one `outlineEntry` per heading
+  (its level, its own text via `logicalLines()`/`textRange`, and the
+  position its first character starts at) in document order.
+  `outline.go` (wasm-only) is the panel wiring: `renderOutline`
+  rebuilds `#outline-list` from scratch against the current
+  `outline()` (an empty-state message when there are no headings yet,
+  the same "don't just show a blank panel" posture the font picker's
+  own "No matching fonts" empty state takes), and clicking an entry
+  moves the cursor (and collapses any selection/multi-cursor state) to
+  that heading's own start, then closes the panel. This is editor
+  chrome for navigating an already-written document by its heading
+  structure, distinct from a generated table of contents (real
+  document content inserted into the document itself, task #87,
+  still pending) -- closer to an IDE's own outline view.
 - **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
   `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
   are. Snapshot-based, not command/operation-based: rather than
@@ -1375,11 +1561,17 @@ own review -- none of it started yet, grouped by what naturally
 depends on what:
 
 - **Editing fundamentals.** Undo/redo is **Done** (see
-  `undomodel.go`/`undo.go` above). Still open: a dedicated Find &
-  Replace UI (Ctrl+F, distinct from the scripting API's own
-  `findReplace` -- both would share the same document-level
-  primitive); word/character/page count, live in the toolbar area near
-  `#save-status`.
+  `undomodel.go`/`undo.go` above). Find & Replace is also **Done**
+  (see `findreplacemodel.go`/`findreplace.go` above) -- Ctrl+F,
+  search-as-you-type highlighting, next/prev (wrapping),
+  Replace/Replace All, match-case/whole-word toggles. Still open on
+  that front: a regex mode (today's search is a plain substring scan
+  only) and scoping a search to just the current selection rather than
+  always the whole document -- both natural follow-ons, not open
+  questions about the approach itself. Word/character/page count is
+  also **Done** (see `wordcountmodel.go`/`wordcount.go` above) --
+  `#wc-count`, live in the toolbar area near `#save-status`, switching
+  to a selection-only count whenever there is one.
 - **Lists.** A default bullet symbol (today's marker is hardcoded in
   `drawBlockDecorations`); a bullet list editor for nested levels --
   per-level text indent, per-level bullet indent, and a "bullet symbol
@@ -1438,26 +1630,37 @@ depends on what:
   formulas are in. A fill-out mode for actually entering/collecting
   data into those fields, distinct from editing them, follows once the
   fields themselves exist.
-- **Links.** Today's Link toolbar button only toggles a visual
-  character style (underline) -- there's no `href` stored anywhere at
-  all. This needs a real `href` field on the Link style/`charFormat`,
-  an insert-link dialog (label + href directly), a search-assisted flow
-  for finding a target (in-document heading anchors, or a web search),
-  and -- once links actually point somewhere -- a hover preview of the
-  target.
+- **Links** are **Done** (see the `linkmodel.go`/`link.go` entry
+  above): a real `href` field on `charFormat`, an Insert Link dialog
+  (label + href directly, `#link-panel`), a search-assisted flow for
+  an in-document heading target (the dialog's own heading dropdown,
+  built from `outlinemodel.go`'s `document.outline()`), and a hover
+  preview of the target (`#link-preview`). Still open: a *web* search
+  flow for an external target (today's dialog only searches this
+  document's own headings) and any actual jump-on-click navigation
+  (an in-document heading anchor doesn't yet move the cursor there
+  when clicked -- the dialog's own anchor scheme is stored and shown
+  by the hover preview, not acted on).
 - **Page/document structure.** Page numbers, running headers/footers,
   and footnotes (the "page elements" gap flagged earlier in this
   section) all depend on pagination (done) but need their own per-page
   rendering pass on top of it; a margins editor (today's 1in/96px
-  margin is a fixed constant regardless of page size); background
-  images (a single fixed image, one chosen randomly from a list, or
-  selected by a page's own tag); a tag system on pages/blocks/
-  documents, which background-images-by-tag and a future document
-  manager filter would both build on; a table of contents
-  (auto-generated from headings) and a back-of-book index
-  (page-number references collected across the document) -- two
-  distinct generated-content features, both closer to a build step than
-  a block kind, the index half already flagged earlier in this section.
+  margin is still a fixed constant regardless of page size -- **View
+  Margins**, a toggleable guide rectangle showing where that fixed
+  margin falls, is **Done**, see the entry above, but changing the
+  margin itself is not yet built); background images (a single fixed
+  image, one chosen randomly from a list, or selected by a page's own
+  tag); a tag system on pages/blocks/documents, which
+  background-images-by-tag and a future document manager filter would
+  both build on; a table of contents (auto-generated from headings) is
+  still open, though a **document outline/navigator** covering the
+  in-app "jump to a heading" need is **Done** (see
+  `outlinemodel.go`/`outline.go` above) -- that's editor chrome, not
+  real document content, so a generated table of contents inserted
+  into the document itself remains a distinct, separate gap; a
+  back-of-book index (page-number references collected across the
+  document) is also still open -- both closer to a build step than a
+  block kind, the index half already flagged earlier in this section.
 - **Signing.** Digital signatures via both a web-standard signing path
   and regional signature systems reached through the plugin API (not
   baked into the core app, since those systems vary a lot by
@@ -1465,9 +1668,9 @@ depends on what:
 - **Platform and polish.** Accessibility (a canvas-rendered document has
   no screen-reader story at all today -- needs an ARIA-live/shadow-DOM
   text mirror or similar on top of the existing rendering); an in-app
-  keyboard shortcut reference panel (there's real shortcut coverage now
-  -- Ctrl+B/I/U, Alt+Up/Down, Shift+Alt+Down, Ctrl+Shift+U/L, Ctrl+. --
-  with zero in-app discoverability); paste/drag-drop image insertion
+  keyboard shortcut reference panel is **Done** (see the "Keyboard
+  shortcut reference panel" entry above -- `#shortcuts-panel`, opened
+  by the toolbar's Shortcuts button); paste/drag-drop image insertion
   (today's `InsertImage` is file-picker-only); a special-character/
   symbol picker (em dash, non-breaking space, etc.); print/print-preview
   styling (`@media print`/`window.print()`, distinct from PDF export --
