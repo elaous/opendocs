@@ -481,6 +481,42 @@ async function resetScroll(page, canvas) {
   assert(await activeClass('#toolbar-align-justify'), 'the Align Justify button shows pressed');
   assert(parseInt(field(state, 'cursorX'), 10) === leftX, "a paragraph's own only (and so last) row stays unstretched under justify, got cursorX=" + field(state, 'cursorX'));
 
+  // --- Right indent (BlockMeta.IndentRight): IndentExtra's mirror
+  // image, stepped by the same Increase/Decrease button pattern.
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('hi');
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  assert(field(state, 'indentRight') === '0', 'a paragraph starts with no right indent, got indentRight=' + field(state, 'indentRight'));
+
+  await page.click('#toolbar-indentright-increase');
+  state = await docState(page);
+  assert(field(state, 'indentRight') === '20', 'one Increase Right Indent click set indentRight to the 20px step, got indentRight=' + field(state, 'indentRight'));
+  await page.click('#toolbar-indentright-increase');
+  state = await docState(page);
+  assert(field(state, 'indentRight') === '40', 'a second Increase Right Indent click compounds from the current effective value, got indentRight=' + field(state, 'indentRight'));
+  await page.click('#toolbar-indentright-decrease');
+  state = await docState(page);
+  assert(field(state, 'indentRight') === '20', 'Decrease Right Indent steps back down, got indentRight=' + field(state, 'indentRight'));
+  await page.click('#toolbar-indentright-decrease');
+  await page.click('#toolbar-indentright-decrease'); // one more than the current 20px -- must clamp, not go negative
+  state = await docState(page);
+  assert(field(state, 'indentRight') === '0', 'Decrease Right Indent clamps at 0 rather than going negative, got indentRight=' + field(state, 'indentRight'));
+
+  // Right indent actually narrows the row's own available width: with
+  // the block right-aligned, its content sits flush against whatever
+  // width remains after subtracting indentRight -- increasing it
+  // shifts a right-aligned line's own start left by the same amount.
+  await page.click('#toolbar-align-right');
+  state = await docState(page);
+  const rightAlignedX = parseInt(field(state, 'cursorX'), 10);
+  await page.click('#toolbar-indentright-increase');
+  state = await docState(page);
+  assert(parseInt(field(state, 'cursorX'), 10) === rightAlignedX - 20, 'increasing the right indent narrowed a right-aligned row\'s own available width by the same 20px step, got cursorX=' + field(state, 'cursorX') + ' (was ' + rightAlignedX + ')');
+  await page.click('#toolbar-indentright-decrease');
+  await page.click('#toolbar-align-left');
+
   // --- Insert Link: a dialog (#link-panel) rather than a plain
   // toggle, since a link needs a real href stored alongside the Link
   // character style (linkmodel.go's insertLink/charFormat.Href).

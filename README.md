@@ -414,7 +414,24 @@ external consumers.
   a selection get its own line spacing/indent/space-before/first-line-
   indent directly, without a named `Style` at all -- the Style Editor's
   own matching fields remain a different, reusable target, not a
-  replacement for this.
+  replacement for this. `IncreaseBlockIndentRight`/
+  `DecreaseBlockIndentRight` (the toolbar's own Right Indent buttons)
+  are `IncreaseBlockIndent`/`DecreaseBlockIndent`'s mirror image for a
+  new, independent `Style`/`BlockMeta.IndentRight` field -- a
+  paragraph indented from the right edge separately from its own left
+  indent, the same stepping/clamping behavior, just narrowing a row's
+  *right* edge instead of pushing its left one in. Unlike
+  `IndentExtra`, `IndentRight` has no `gutterIndentFor`-style
+  intrinsic-per-`Kind` component to add on top of (no `BlockKind`
+  reserves a gutter on the right side), so `indentFor` stays untouched
+  -- `layoutDocument` (`layout.go`) instead tracks the current block's
+  own resolved `IndentRight` (`indR`, alongside `ind`, refreshed at
+  every block transition the same way) and subtracts it everywhere a
+  row's right bound feeds into word-wrap (`rowIntervalsHere`'s own
+  span, `startRow`'s empty-interval fallback) and into
+  `applyRowAlignment`'s own row width (`openRow`) -- so right indent
+  correctly narrows what a centered/right/justified row has to work
+  with, not just what a plain left-aligned one wraps against.
   `spannedBlocks` collapses extra cursors first (a paragraph-format
   command is inherently primary-cursor-only), which makes it unsafe to
   call from a read-only query that runs on every redraw; `currentBlockFormat`

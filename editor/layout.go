@@ -151,7 +151,13 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	frameIdx := 0
 
 	ind := indentFor(kindOf(0), d.styleForBlock(0))
-	rowHeight := rowHeightAtLine(0, frames[frameIdx].W-ind)
+	// indR is the current block's own extra right margin
+	// (Style.IndentRight), IndentExtra's mirror image -- unlike ind,
+	// it has no gutterIndentFor-style intrinsic component, so it's
+	// just the resolved Style value directly, updated alongside ind at
+	// every block transition (see the '\n' branch below).
+	indR := d.styleForBlock(0).IndentRight
+	rowHeight := rowHeightAtLine(0, frames[frameIdx].W-ind-indR)
 	x, y, line := frames[frameIdx].X+ind, frames[frameIdx].Y, 0
 
 	// rowLeft/rowContentRight/rowWidth/rowLogicalLine are per-visual-row
@@ -172,7 +178,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	rowOpen := false
 	openRow := func() {
 		rowLeft = append(rowLeft, x)
-		rowWidth = append(rowWidth, frames[frameIdx].X+frames[frameIdx].W-x)
+		rowWidth = append(rowWidth, frames[frameIdx].X+frames[frameIdx].W-indR-x)
 		rowLogicalLine = append(rowLogicalLine, logicalLine)
 		rowOpen = true
 	}
@@ -259,7 +265,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	}
 	rowIntervalsHere := func(baseline float64) [][2]float64 {
 		top := rowBoxTop(baseline, rowHeight)
-		return rowIntervals(frames[frameIdx].X+curInd(), frames[frameIdx].X+frames[frameIdx].W,
+		return rowIntervals(frames[frameIdx].X+curInd(), frames[frameIdx].X+frames[frameIdx].W-indR,
 			top, top+rowHeight, exclusions)
 	}
 	// startRow resets the interval state for a row at baseline; the
@@ -275,7 +281,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	startRow := func(baseline float64) {
 		intervals = rowIntervalsHere(baseline)
 		if len(intervals) == 0 {
-			intervals = [][2]float64{{frames[frameIdx].X + curInd(), frames[frameIdx].X + frames[frameIdx].W}}
+			intervals = [][2]float64{{frames[frameIdx].X + curInd(), frames[frameIdx].X + frames[frameIdx].W - indR}}
 		}
 		iv = 0
 		x = intervals[0][0]
@@ -360,6 +366,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 			logicalLine++
 			incoming := d.styleForBlock(logicalLine)
 			ind = indentFor(kindOf(logicalLine), incoming)
+			indR = incoming.IndentRight
 			firstLineExtra = incoming.FirstLineIndent
 			firstLineIndentPending = true
 			// += , not =: a floating image's own line (below) commits no
@@ -373,7 +380,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 			// close approximation from the previous frame's width, not
 			// re-derived; acceptable for a transition row, documented
 			// rather than special-cased.
-			rowHeight = rowHeightAtLine(logicalLine, frames[frameIdx].W-ind)
+			rowHeight = rowHeightAtLine(logicalLine, frames[frameIdx].W-ind-indR)
 
 			if newCols := colsAt(logicalLine); newCols != cols {
 				// The upcoming block's own column count differs from the

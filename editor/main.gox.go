@@ -1106,6 +1106,7 @@ func (ed *editor) updateDebugState() {
 			// resolved-not-raw convention below.
 			" lineHeightMultiplier=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).LineHeightMultiplier) +
 			" indentExtra=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).IndentExtra) +
+			" indentRight=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).IndentRight) +
 			" alignment=" + normalizeAlignment(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).Alignment) +
 			" spaceBefore=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).SpaceBefore) +
 			" firstLineIndent=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).FirstLineIndent) +
@@ -1873,6 +1874,16 @@ func (ed *editor) wire() {
 	}))
 	ed.document.GetElementByID("toolbar-indent-decrease").AddEventListener("click", jsFuncOf(func() {
 		ed.doc.DecreaseBlockIndent()
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-indentright-increase").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.IncreaseBlockIndentRight()
+		ed.redraw()
+		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-indentright-decrease").AddEventListener("click", jsFuncOf(func() {
+		ed.doc.DecreaseBlockIndentRight()
 		ed.redraw()
 		ed.save()
 	}))

@@ -217,8 +217,13 @@ type BlockMeta struct {
 	// selection at a time the way the others are.
 	LineHeightMultiplier float64
 	IndentExtra          float64
-	SpaceBefore          float64
-	FirstLineIndent      float64
+	// IndentRight directly overrides Style.IndentRight, on the same
+	// 0-means-inherit footing as IndentExtra -- IncreaseBlockIndentRight/
+	// DecreaseBlockIndentRight (the toolbar's own Right Indent buttons,
+	// mirroring the existing Indent buttons for the left side).
+	IndentRight     float64
+	SpaceBefore     float64
+	FirstLineIndent float64
 	// Alignment is a direct per-block override of Style.Alignment, on
 	// the same ""-means-inherit footing as StyleName itself (not
 	// LineHeightMultiplier/IndentExtra/SpaceBefore/FirstLineIndent's
@@ -560,6 +565,29 @@ func (d *document) DecreaseBlockIndent() {
 	}
 }
 
+// IncreaseBlockIndentRight/DecreaseBlockIndentRight are
+// IncreaseBlockIndent/DecreaseBlockIndent's mirror image for the right
+// side (BlockMeta.IndentRight) -- the toolbar's own Right Indent
+// buttons, stepping every spanned block's own current effective right
+// indent by indentStepPx, clamped to never go negative.
+func (d *document) IncreaseBlockIndentRight() {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		d.Blocks[li].IndentRight = d.styleForBlock(li).IndentRight + indentStepPx
+	}
+}
+
+func (d *document) DecreaseBlockIndentRight() {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		v := d.styleForBlock(li).IndentRight - indentStepPx
+		if v < 0 {
+			v = 0
+		}
+		d.Blocks[li].IndentRight = v
+	}
+}
+
 // SetBlockAlignment sets BlockMeta.Alignment directly on every block
 // the selection spans -- "" clears the override back to "inherit from
 // the block's own Style" (see BlockMeta's own doc comment), the
@@ -604,6 +632,7 @@ type blockFormatState struct {
 	StyleName            uniform[string]
 	LineHeightMultiplier uniform[float64]
 	IndentExtra          uniform[float64]
+	IndentRight          uniform[float64]
 	SpaceBefore          uniform[float64]
 	FirstLineIndent      uniform[float64]
 	Alignment            uniform[string]
@@ -628,6 +657,9 @@ func (d *document) currentBlockFormat() blockFormatState {
 		}),
 		IndentExtra: blockUniform(d, first, last, func(li int) float64 {
 			return d.styleForBlock(li).IndentExtra
+		}),
+		IndentRight: blockUniform(d, first, last, func(li int) float64 {
+			return d.styleForBlock(li).IndentRight
 		}),
 		SpaceBefore: blockUniform(d, first, last, func(li int) float64 {
 			return d.styleForBlock(li).SpaceBefore
