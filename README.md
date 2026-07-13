@@ -1661,10 +1661,15 @@ depends on what:
   document-info features flagged earlier in this section, and a
   document-manager-level "default adapter" setting (today it lives in
   the general settings panel, `appConfig.StorageBackend`, since no
-  manager exists yet to own it). Document templates (start from
-  pre-filled content+styles rather than a blank page, plus saving the
-  current document as one) feed the manager's own "New Document from
-  Template."
+  manager exists yet to own it). "Upload"/"convert" specifically means
+  *importing* plain TXT, Markdown, RTF, and DOCX into OnDesign's own
+  block model (parsing each format's own structure back into
+  `Blocks`/`charFormat`, the reverse direction of task #72's Export --
+  that task covers OnDesign -> those formats, not the way back), not
+  yet broken out as its own line item anywhere in this file. Document
+  templates (start from pre-filled content+styles rather than a blank
+  page, plus saving the current document as one) feed the manager's
+  own "New Document from Template."
 - **Forms.** Insertable form fields (text, number, checkbox, select,
   number range), each with their own properties (text: min/max length,
   autocomplete; number: min/max/step) -- a new content kind, the same
@@ -1726,3 +1731,15 @@ depends on what:
   including one just-for-fun idea, a Clippy-style helper offering
   unsolicited tips through the same `OnDesign.*` API any other plugin
   uses.
+- **Maintenance/tooling debt, not a user-facing feature:** this file
+  has grown large enough (1700+ lines) that some readers/tools
+  reportedly see it truncated -- splitting it into multiple docs (a
+  short top-level README plus per-area architecture notes it links
+  out to, rather than one ever-growing file) would fix that and make
+  any one section easier to find. `editor/e2e/verify.js` has a
+  parallel problem from the opposite direction: one single ~2000-line
+  Playwright script that every native `go test ./...` run drives
+  serially end to end, covering the whole app's worth of features in
+  one long linear pass -- splitting it into several smaller per-feature
+  files that a test runner could execute in parallel would cut real
+  wall-clock time on every run, not just improve readability.
