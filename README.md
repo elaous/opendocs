@@ -1229,6 +1229,13 @@ that landed.
      rather than a second layout engine. Text flows around the
      circle's curve: wider spans beside its narrow top and bottom,
      narrower beside the bulge, in one column or several.
+  5. **Still open — Clip/rotate**: crop-to-region and rotation, shown
+     as toolbar tools whenever the cursor is on an image (the same
+     "context-sensitive toolbar section" the Float/Wrap pickers already
+     are). Would extend `BlockMeta`'s existing image fields with clip
+     bounds and a rotation angle, with matching changes to
+     `imageDisplaySize`/the draw pass and, for a rotated float, to
+     `floatExclusion`'s own rectangle math.
 - **Other text elements**: tables, formulas, and a horizontal rule
   (`<hr>`-equivalent) — like images, none of these fit the current
   `BlockKind` model (a single formatted-rune line) as-is; each needs
@@ -1373,4 +1380,7 @@ depends on what:
 - **Later, explicitly lower priority:** full user-facing app
   documentation with screenshots (distinct from this file's own
   developer-oriented architecture notes), and a handful of real example
-  plugins built on the scripting API to show it off in practice.
+  plugins built on the scripting API to show it off in practice --
+  including one just-for-fun idea, a Clippy-style helper offering
+  unsolicited tips through the same `OnDesign.*` API any other plugin
+  uses.
