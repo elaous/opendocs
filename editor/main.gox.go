@@ -168,6 +168,11 @@ type editor struct {
 	// loaded) -- see plugin.go's own doc comment for the sandboxed
 	// Worker/exposed-API design.
 	plugin *editorPlugin
+
+	// history is undo/redo's own state -- see undomodel.go's own doc
+	// comment for why this is whole-document JSON snapshots rather
+	// than an inverse recorded per mutating method.
+	history *undoState
 }
 
 // dragFrameState is one Design-mode drag in progress: which frame
@@ -313,6 +318,7 @@ const (
 // timer fires, and directly from the beforeunload handler wire sets
 // up) is the one place that actually touches LocalStorage.
 func (ed *editor) save() {
+	ed.recordUndoPoint()
 	ed.setSaveStatus(saveStatusPending)
 	window := browser.Window()
 	if ed.saveTimerActive {
@@ -1134,6 +1140,9 @@ func (ed *editor) updateToolbarState() {
 	} else {
 		firstLineIndentSelect.SetValue("")
 	}
+
+	ed.document.GetElementByID("toolbar-undo").AsButton().SetDisabled(ed.history == nil || len(ed.history.stack) == 0)
+	ed.document.GetElementByID("toolbar-redo").AsButton().SetDisabled(ed.history == nil || len(ed.history.redoStack) == 0)
 }
 
 // wrapModeName names a WrapContour flag the way #doc-state (and the
@@ -1567,6 +1576,24 @@ func (ed *editor) wire() {
 			} else {
 				return
 			}
+		case "z", "Z":
+			switch {
+			case (e.CtrlKey || e.MetaKey) && e.ShiftKey:
+				e.PreventDefault()
+				ed.redo()
+			case e.CtrlKey || e.MetaKey:
+				e.PreventDefault()
+				ed.undo()
+			default:
+				return
+			}
+		case "y", "Y":
+			if e.CtrlKey || e.MetaKey {
+				e.PreventDefault()
+				ed.redo()
+			} else {
+				return
+			}
 		default:
 			return
 		}
@@ -1574,6 +1601,13 @@ func (ed *editor) wire() {
 		ed.redraw()
 		ed.save()
 	})
+
+	ed.document.GetElementByID("toolbar-undo").AddEventListener("click", jsFuncOf(func() {
+		ed.undo()
+	}))
+	ed.document.GetElementByID("toolbar-redo").AddEventListener("click", jsFuncOf(func() {
+		ed.redo()
+	}))
 
 	styleSelect := ed.document.GetElementByID("toolbar-style")
 	styleSelect.AddEventListener("change", jsFuncOf(func() {
@@ -1983,6 +2017,7 @@ func main() {
 	doc := browser.Document()
 	ed := newEditor(doc)
 	ed.caretOn = true
+	ed.initUndo()
 	ed.wire()
 	ed.wireStyleEditor()
 	ed.wireConfig()

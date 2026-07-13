@@ -556,6 +556,42 @@ external consumers.
   swallowed. One plugin loaded at a time is a deliberate, documented UI
   scope limit, not a technical ceiling -- nothing here prevents running
   several Workers, there's just one slot's worth of panel today.
+- **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
+  `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
+  are. Snapshot-based, not command/operation-based: rather than
+  teaching every one of this package's dozens of mutating methods to
+  record its own inverse, undo works off whole-document JSON snapshots
+  -- the same serialization autosave already uses -- taken after each
+  meaningful edit. That trades a little memory (one serialized copy of
+  the document per undo step, `maxUndoDepth` capping how many
+  accumulate) for touching zero existing call sites: `main.gox`'s
+  `save()` -- already called after every mutating action in this
+  package, no exception -- is the *one* place that calls
+  `recordUndoPoint`, so every edit gets undo coverage automatically
+  rather than requiring each mutating method to remember to wire
+  itself in. `undoState.record` (`undomodel.go`, pure, natively
+  tested) decides, given a fresh snapshot and the current time, whether
+  it coalesces into the in-progress edit group (within
+  `undoCoalesceWindow`, 700ms, of the last edit -- a fast typist's
+  whole burst undoes in one step, not one keystroke at a time) or
+  starts a fresh checkpoint (pushing the prior state onto the undo
+  stack and clearing the redo stack, since a new edit branches away
+  from whatever redo history existed). Deliberately time-based only,
+  not aware of *what* kind of edit each one is -- an Enter press within
+  the window coalesces with the typing around it same as any other
+  character, a documented simplification rather than Word/Docs' own
+  more elaborate boundary rules. `undo.go`'s `restoreSnapshot` swaps
+  `ed.doc` wholesale for the popped snapshot (reusing the current
+  document's own `replica` identity, so CRDT sync isn't disturbed),
+  then flushes to `LocalStorage` immediately (`flushSave`, not `save`'s
+  own debounce -- undo/redo is a single decisive action, not a typing
+  burst that benefits from coalescing writes) and clears
+  `lastEditAt` so the very next edit after an undo always starts a
+  fresh group rather than silently merging into whatever was happening
+  before the undo. Toolbar Undo/Redo buttons (disabled with nothing to
+  undo/redo, `updateToolbarState`) and Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, and
+  Ctrl/Cmd+Y (both spellings for redo, covering both common
+  conventions) are the toolbar/keyboard surface.
 - **`main.gox`** — wires it all to a real canvas, a hidden `<input>`
   for real keyboard/IME/paste capture, mouse for click/drag-select
   (Alt+Click adds another simultaneous cursor; Escape collapses back to
@@ -1288,11 +1324,12 @@ The rest of this section is a wider backlog assembled during PR #18's
 own review -- none of it started yet, grouped by what naturally
 depends on what:
 
-- **Editing fundamentals.** Undo/redo (surprisingly, doesn't exist at
-  all yet); a dedicated Find & Replace UI (Ctrl+F, distinct from the
-  scripting API's own `findReplace` -- both would share the same
-  document-level primitive); word/character/page count, live in the
-  toolbar area near `#save-status`.
+- **Editing fundamentals.** Undo/redo is **Done** (see
+  `undomodel.go`/`undo.go` above). Still open: a dedicated Find &
+  Replace UI (Ctrl+F, distinct from the scripting API's own
+  `findReplace` -- both would share the same document-level
+  primitive); word/character/page count, live in the toolbar area near
+  `#save-status`.
 - **Lists.** A default bullet symbol (today's marker is hardcoded in
   `drawBlockDecorations`); a bullet list editor for nested levels --
   per-level text indent, per-level bullet indent, and a "bullet symbol
