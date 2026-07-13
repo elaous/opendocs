@@ -437,17 +437,83 @@ async function resetScroll(page, canvas) {
   state = await docState(page);
   assert(field(state, 'indentExtra') === '0', 'Decrease Indent clamps at 0 rather than going negative, got indentExtra=' + field(state, 'indentExtra'));
 
+  // --- Insert Link: a dialog (#link-panel) rather than a plain
+  // toggle, since a link needs a real href stored alongside the Link
+  // character style (linkmodel.go's insertLink/charFormat.Href).
   await page.mouse.click(box.x + 10, box.y + 10);
   await clearDoc(page, box);
   await page.keyboard.type('hello world');
   await page.keyboard.press('Home');
   await page.keyboard.press('Control+Shift+ArrowRight'); // selects "hello"
   await page.click('#toolbar-link');
+  assert(await page.locator('#link-panel').isVisible(), 'toolbar Link button opened the Insert Link dialog');
+  assert(await page.locator('#link-label').inputValue() === 'hello', 'the label field prefilled with the current selection\'s own text, got ' + await page.locator('#link-label').inputValue());
+  await page.fill('#link-href', 'https://example.com');
+  await page.click('#link-insert');
+  assert(await page.locator('#link-panel').isHidden(), 'Insert closed the dialog');
   state = await docState(page);
-  assert(field(state, 'selStyleName') === 'Link', 'toolbar Link button applied the Link character style, got selStyleName=' + field(state, 'selStyleName'));
-  await page.click('#toolbar-link'); // toggling the same button again clears it
+  assert(field(state, 'text') === 'hello world', 'inserting a link over an existing selection replaces it with the (unchanged) label text, got: ' + JSON.stringify(field(state, 'text')));
+  assert(field(state, 'cursor') === '5', 'the cursor collapsed to right after the inserted label, got cursor=' + field(state, 'cursor'));
+  await page.focus('#editor-hidden-input');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight'); // re-select "hello"
   state = await docState(page);
-  assert(field(state, 'selStyleName') === '', 'toolbar Link button toggled the Link character style back off, got selStyleName=' + field(state, 'selStyleName'));
+  assert(field(state, 'selStyleName') === 'Link', 'the inserted text carries the Link character style, got selStyleName=' + field(state, 'selStyleName'));
+  assert(field(state, 'selHref') === 'https://example.com', 'the inserted text carries the href entered in the dialog, got selHref=' + field(state, 'selHref'));
+
+  // Inserting with no selection at all (a collapsed cursor) inserts
+  // brand-new text at that point instead of replacing anything.
+  await page.keyboard.press('End');
+  await page.keyboard.type(' ');
+  await page.click('#toolbar-link');
+  assert(await page.locator('#link-label').inputValue() === '', 'no selection means the label field starts empty');
+  await page.fill('#link-label', 'a page');
+  await page.fill('#link-href', 'https://example.com/page');
+  await page.click('#link-insert');
+  state = await docState(page);
+  assert(field(state, 'text') === 'hello world a page', 'inserting a link at a collapsed cursor inserts new text rather than replacing anything, got: ' + JSON.stringify(field(state, 'text')));
+
+  // The heading picker (a lightweight, no-navigation-required "search"
+  // for an in-document link target) fills the href field with an
+  // internal anchor when a heading is chosen. Own clean document, so
+  // its one heading is unambiguous.
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('# A Heading');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('body text');
+  await page.click('#toolbar-link');
+  const headingOptions = await page.locator('#link-heading option').count();
+  assert(headingOptions === 2, 'the heading picker lists the document\'s own headings plus its own placeholder entry, got ' + headingOptions);
+  await page.selectOption('#link-heading', { label: 'A Heading' });
+  const hrefAfterPick = await page.locator('#link-href').inputValue();
+  assert(hrefAfterPick.startsWith('outline:'), 'choosing a heading filled the href field with an internal anchor, got ' + hrefAfterPick);
+  await page.click('#link-cancel');
+  assert(await page.locator('#link-panel').isHidden(), 'Cancel closed the dialog without inserting anything');
+
+  // --- Link preview on hover: a small tooltip shows a link's own href
+  // whenever the pointer sits over it, and hides once it moves off.
+  // Own clean document, so "hoverLabel" is the only link present.
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('before hoverLabel after');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowRight'); // collapse right before "hoverLabel"
+  for (let i = 0; i < 10; i++) await page.keyboard.press('Shift+ArrowRight'); // selects "hoverLabel"
+  await page.click('#toolbar-link');
+  await page.fill('#link-href', 'https://example.com/hover');
+  await page.click('#link-insert');
+  box = await canvas.boundingBox();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight'); // lands inside "hoverLabel"
+  state = await docState(page);
+  const hoverX = box.x + parseInt(field(state, 'cursorX'), 10);
+  const hoverY = box.y + parseInt(field(state, 'cursorY'), 10) + 5;
+  await page.mouse.move(hoverX, hoverY);
+  assert(await page.locator('#link-preview').isVisible(), 'hovering over the link shows the preview tooltip');
+  assert((await page.locator('#link-preview').textContent()) === 'https://example.com/hover', 'the tooltip shows the link\'s own href, got ' + await page.locator('#link-preview').textContent());
+  await page.mouse.move(box.x + box.width - 5, box.y + box.height - 5); // far corner, off any link
+  assert(await page.locator('#link-preview').isHidden(), 'moving off the link hides the preview tooltip');
 
   // --- Typography: per-character font size and family overrides. The
   // pickers SET a value on the selection (0/"" being "inherit"), and an
@@ -1139,11 +1205,17 @@ async function resetScroll(page, canvas) {
   assert(!(await isActive('#toolbar-bold')), 'no-selection cursor after non-bold "world" shows Bold unpressed');
 
   // Link is a character-scoped Style (not a bool field) but uses the
-  // same active-class mechanism.
+  // same active-class mechanism. Applying it goes through the Insert
+  // Link dialog (#link-panel, exercised fully above); here it's just
+  // the active-class reflection under test.
   await page.keyboard.press('Home');
-  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight'); // selects "hello"
   await page.click('#toolbar-link');
+  await page.fill('#link-href', 'https://example.com');
+  await page.click('#link-insert');
   await refocus();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight'); // re-select "hello"
   assert(await isActive('#toolbar-link'), 'Link shows pressed once applied to the whole selection');
   await page.keyboard.press('Shift+End');
   assert(!(await isActive('#toolbar-link')), 'Link un-presses over a mixed selection');

@@ -1027,7 +1027,7 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 func (ed *editor) updateDebugState() {
 	lo, hi := ed.doc.selection()
 	bold, italic, underline, strikethrough, superscript := false, false, false, false, false
-	charStyleName, selFontFamily, selColor, selHighlight := "", "", "", ""
+	charStyleName, selFontFamily, selColor, selHighlight, selHref := "", "", "", "", ""
 	selFontSize := 0.0
 	if ed.doc.hasSelection() {
 		f := ed.doc.fmtAt(lo)
@@ -1036,6 +1036,7 @@ func (ed *editor) updateDebugState() {
 		charStyleName = f.StyleName
 		selFontSize, selFontFamily = f.FontSize, f.FontFamily
 		selColor, selHighlight = f.Color, f.Highlight
+		selHref = f.Href
 	}
 	cursorBlock := ed.doc.Blocks[ed.doc.lineOf(ed.doc.Cursor)]
 	blockStyleName := cursorBlock.StyleName
@@ -1075,6 +1076,7 @@ func (ed *editor) updateDebugState() {
 			" selFontFamily=" + selFontFamily +
 			" selColor=" + selColor +
 			" selHighlight=" + selHighlight +
+			" selHref=" + selHref +
 			" blockStyleName=" + blockStyleName +
 			" scrollY=" + itoa(int(ed.scrollY)) +
 			" blocks=" + kinds +
@@ -1483,14 +1485,23 @@ func (ed *editor) wire() {
 			return
 		}
 
-		if !ed.dragging {
-			return
-		}
 		p := ed.doc.pageAt(docY)
 		idx := hitTest(ed.lastLayout, p, lx, docY)
+
+		if !ed.dragging {
+			if href, ok := ed.doc.linkAt(idx); ok {
+				ed.showLinkPreview(href, evt.X, evt.Y)
+			} else {
+				ed.hideLinkPreview()
+			}
+			return
+		}
 		ed.doc.moveCursor(idx, true)
 		ed.redraw()
 	})
+	ed.canvasElem.AddEventListener("mouseleave", jsFuncOf(func() {
+		ed.hideLinkPreview()
+	}))
 	ed.canvasElem.OnMouseUp(func(evt html.MouseEvent) {
 		if ed.designMode {
 			if ed.dragFrame != nil {
@@ -1680,9 +1691,20 @@ func (ed *editor) wire() {
 		ed.save()
 	}))
 	ed.document.GetElementByID("toolbar-link").AddEventListener("click", jsFuncOf(func() {
-		ed.doc.toggleCharacterStyleAllCursors("Link")
-		ed.redraw()
-		ed.save()
+		ed.openLinkPanel()
+	}))
+	ed.document.GetElementByID("link-insert").AddEventListener("click", jsFuncOf(func() {
+		ed.commitLinkPanel()
+	}))
+	ed.document.GetElementByID("link-cancel").AddEventListener("click", jsFuncOf(func() {
+		ed.document.GetElementByID("link-panel").ClassListAdd("hidden")
+		ed.hidden.Focus()
+	}))
+	ed.document.GetElementByID("link-heading").AddEventListener("change", jsFuncOf(func() {
+		v := ed.document.GetElementByID("link-heading").GetValue()
+		if v != "" {
+			ed.document.GetElementByID("link-href").SetValue(v)
+		}
 	}))
 	sizeSelect := ed.document.GetElementByID("toolbar-fontsize")
 	sizeSelect.AddEventListener("change", jsFuncOf(func() {

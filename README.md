@@ -595,6 +595,39 @@ external consumers.
   is a floating bar with no full-viewport backdrop -- the whole point
   of live highlighting is seeing it land on the document underneath,
   which a modal's dark overlay would hide.
+- **`linkmodel.go`**/**`link.go`** — Insert Link (`#link-panel`, opened
+  by the toolbar's Link button) and its hover-preview tooltip
+  (`#link-preview`), split the same way `undomodel.go`/`undo.go` are.
+  `charFormat` gained a real `Href` field alongside the pre-existing
+  `StyleName == "Link"` character style (round-tripped through
+  `run`/`marshalDocument`/`unmarshalDocument` like every other
+  per-character field) -- before this, the toolbar Link button only
+  ever toggled the visual style with nowhere for a destination to
+  live at all. `linkmodel.go` (no js/wasm dependency, natively tested)
+  carries `document.insertLink(label, href)`, which replaces the
+  primary cursor's own selection (or inserts fresh text at its
+  collapsed position) with `label`, styled `Link` with `Href` set to
+  `href`, then collapses to a single cursor right after it -- a
+  single-target dialog action, the same collapse-to-primary posture
+  `findreplacemodel.go`'s own `selectMatch` takes, not a per-cursor
+  multi-cursor one; and `document.linkAt(pos)`, which reports the href
+  of the character immediately before `pos` if it's a non-empty Link
+  run, the same "character immediately before" convention `insert`'s
+  own formatting-inheritance already uses. `link.go` (wasm-only) is
+  the panel wiring: `openLinkPanel` prefills the label field from the
+  current selection's own text (empty for a collapsed cursor) and
+  rebuilds a "link to a heading in this document" dropdown from
+  `outlinemodel.go`'s `document.outline()` -- a lightweight,
+  no-navigation-required stand-in for a real cross-document link
+  search, since picking a heading just fills the href field with an
+  internal anchor (`outline:<pos>`) a hover preview shows like any
+  other href, with no actual jump-on-click wired up. The hover
+  preview itself hooks into the canvas's existing `OnMouseMove`
+  handler: whenever the pointer sits over a `linkAt`-positive
+  position and no drag/selection is in progress, `showLinkPreview`
+  positions a small `position: fixed` tooltip just below-right of the
+  pointer with the href as its text; moving off the link (or off the
+  canvas entirely, via a `mouseleave` listener) hides it again.
 - **`pluginapi.go`**/**`plugin.go`** — the scripting/plugin system
   (`#plugins-panel`): a user pastes plain JavaScript, which runs in a
   real, isolated dedicated Worker (`domrt/browser.Worker`), not eval'd
@@ -1539,13 +1572,17 @@ depends on what:
   formulas are in. A fill-out mode for actually entering/collecting
   data into those fields, distinct from editing them, follows once the
   fields themselves exist.
-- **Links.** Today's Link toolbar button only toggles a visual
-  character style (underline) -- there's no `href` stored anywhere at
-  all. This needs a real `href` field on the Link style/`charFormat`,
-  an insert-link dialog (label + href directly), a search-assisted flow
-  for finding a target (in-document heading anchors, or a web search),
-  and -- once links actually point somewhere -- a hover preview of the
-  target.
+- **Links** are **Done** (see the `linkmodel.go`/`link.go` entry
+  above): a real `href` field on `charFormat`, an Insert Link dialog
+  (label + href directly, `#link-panel`), a search-assisted flow for
+  an in-document heading target (the dialog's own heading dropdown,
+  built from `outlinemodel.go`'s `document.outline()`), and a hover
+  preview of the target (`#link-preview`). Still open: a *web* search
+  flow for an external target (today's dialog only searches this
+  document's own headings) and any actual jump-on-click navigation
+  (an in-document heading anchor doesn't yet move the cursor there
+  when clicked -- the dialog's own anchor scheme is stored and shown
+  by the hover preview, not acted on).
 - **Page/document structure.** Page numbers, running headers/footers,
   and footnotes (the "page elements" gap flagged earlier in this
   section) all depend on pagination (done) but need their own per-page
