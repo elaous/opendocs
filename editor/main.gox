@@ -593,6 +593,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 
 	ed.updateDebugState()
 	ed.updateToolbarState()
+	ed.updateWordCount()
 }
 
 // drawPages paints a white, bordered rectangle for every page at

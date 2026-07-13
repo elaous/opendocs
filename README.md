@@ -647,6 +647,24 @@ external consumers.
   says so; logging it synchronously instead raced the Worker's own
   necessarily-asynchronous first message, intermittently showing
   `"plugin loaded"` before a single command had actually registered.
+- **`wordcountmodel.go`**/**`wordcount.go`** — the word/character/page
+  count readout (`#wc-count`, next to `#save-status`), split the same
+  way `undomodel.go`/`undo.go` are: `wordcountmodel.go` (no js/wasm
+  dependency) carries `countWords`/`countCharacters`, both natively
+  tested; `wordcount.go` (wasm-only) decides *what* text gets counted
+  and writes the result, called once per redraw so it never needs its
+  own dirty-tracking. `countWords` counts maximal runs of non-
+  whitespace runes, treating `'\n'` (a block boundary) and
+  `softLineBreak` (Shift+Enter's own forced line wrap) as word breaks
+  too, even though neither is ordinary whitespace; `countCharacters`
+  counts every rune except those same two structural separators
+  (plain spaces still count, matching Google Docs'/Word's own
+  "characters," not "characters, no spaces"). With an active
+  selection, the readout switches to that selection's own word/
+  character counts (dropping the page count, which has no
+  per-selection meaning) instead of the whole document's --
+  `document.hasSelection()`/`textRange` already existed for exactly
+  this kind of selection-scoped read.
 - **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
   `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
   are. Snapshot-based, not command/operation-based: rather than
@@ -1423,8 +1441,10 @@ depends on what:
   that front: a regex mode (today's search is a plain substring scan
   only) and scoping a search to just the current selection rather than
   always the whole document -- both natural follow-ons, not open
-  questions about the approach itself. Also still open: word/character/
-  page count, live in the toolbar area near `#save-status`.
+  questions about the approach itself. Word/character/page count is
+  also **Done** (see `wordcountmodel.go`/`wordcount.go` above) --
+  `#wc-count`, live in the toolbar area near `#save-status`, switching
+  to a selection-only count whenever there is one.
 - **Lists.** A default bullet symbol (today's marker is hardcoded in
   `drawBlockDecorations`); a bullet list editor for nested levels --
   per-level text indent, per-level bullet indent, and a "bullet symbol

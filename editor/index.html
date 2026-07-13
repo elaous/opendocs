@@ -55,6 +55,7 @@
        already uses for its own currently-loaded-style highlight. */
     #toolbar button.active { background: var(--active-bg); font-weight: bold; }
     #save-status { color: var(--muted); font-size: 0.85em; margin-left: 0.3em; }
+    #wc-count { color: var(--muted); font-size: 0.85em; margin-left: 0.6em; }
     /* The canvas's own backing-store width always matches the current
        page width exactly (see resizeCanvas's doc comment) -- centering
        is this one plain CSS rule, not anything the app computes: no
@@ -256,6 +257,7 @@
     <button id="toolbar-settings" title="Theme, autosave interval, default page size">Settings</button>
     <button id="toolbar-plugins" title="Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OnDesign.* API">Plugins</button>
     <span id="save-status" title="Autosaves to this browser's local storage a short pause after your last edit">Saved</span>
+    <span id="wc-count" title="Word/character/page count -- switches to the active selection's own counts whenever there is one"></span>
   </div>
 
   <div id="find-panel" class="find-panel hidden">

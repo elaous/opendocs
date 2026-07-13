@@ -1184,6 +1184,22 @@ async function resetScroll(page, canvas) {
   assert(field(state, 'text') === 'autosave me', 'reloading after the debounce settled restored the typed content from LocalStorage, got: ' + JSON.stringify(field(state, 'text')));
   assert(await page.locator('#save-status').textContent() === 'Saved', 'a freshly reloaded document has nothing pending, save status is "Saved"');
 
+  // --- Word/character/page count: a live #wc-count readout next to
+  // #save-status (wordcountmodel.go/wordcount.go), switching to the
+  // active selection's own counts whenever there is one. ---
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await refocus();
+  await page.keyboard.type('the quick brown fox');
+  assert(await page.locator('#wc-count').textContent() === '4 words, 19 characters, 1 pages', 'the whole-document count reflects the just-typed text, got ' + await page.locator('#wc-count').textContent());
+
+  await page.keyboard.press('Control+Shift+ArrowLeft');
+  assert(await page.locator('#wc-count').textContent() === 'selection: 1 words, 3 characters', 'selecting just "fox" switches the readout to a selection-only count, got ' + await page.locator('#wc-count').textContent());
+
+  await page.keyboard.press('End');
+  assert(await page.locator('#wc-count').textContent() === '4 words, 19 characters, 1 pages', 'collapsing the selection (End) reverts to the whole-document count, got ' + await page.locator('#wc-count').textContent());
+
   // --- Paragraph spacing: space before a paragraph and first-line
   // indent, both direct-on-selection (toolbar pickers, BlockMeta
   // overrides) and SpaceAfter via a named Style (the Style Editor) --
