@@ -1,9 +1,11 @@
 //go:build js && wasm
 
 // config.go is the browser-side settings panel: theme (light/dark),
-// the autosave debounce interval (main.gox's save()), and the default
+// the autosave debounce interval (main.gox's save()), the default
 // page size a brand new document starts with (main.gox's
-// loadDocument). Persisted separately from the document itself
+// loadDocument), and the default bullet symbol a BlockBulletItem
+// renders in front of its own text (drawBlockDecorations, main.gox).
+// Persisted separately from the document itself
 // (configStorageKey, not storageKey) since these are user/browser
 // preferences that outlive any one document, the same reasoning
 // draws the line between document.Styles and a document's own text.
@@ -77,6 +79,7 @@ func (ed *editor) openSettingsPanel() {
 	ed.document.GetElementByID("settings-default-pagesize").SetValue(ed.config.DefaultPageSize)
 	ed.document.GetElementByID("settings-storage-backend").SetValue(ed.config.StorageBackend)
 	ed.document.GetElementByID("settings-storage-remote-url").SetValue(ed.config.StorageRemoteURL)
+	ed.document.GetElementByID("settings-default-bullet").SetValue(effectiveBulletSymbol(ed.config))
 	ed.document.GetElementByID("settings-panel").ClassListRemove("hidden")
 }
 
@@ -100,6 +103,7 @@ func (ed *editor) saveSettingsPanel() {
 		ed.config.StorageBackend = backend
 	}
 	ed.config.StorageRemoteURL = ed.document.GetElementByID("settings-storage-remote-url").GetValue()
+	ed.config.DefaultBulletSymbol = ed.document.GetElementByID("settings-default-bullet").GetValue()
 
 	ed.saveConfig()
 	ed.applyConfig()
@@ -108,4 +112,7 @@ func (ed *editor) saveSettingsPanel() {
 	// storageAdapterFor's own doc comment.
 	ed.storage = storageAdapterFor(ed.config)
 	ed.document.GetElementByID("settings-panel").ClassListAdd("hidden")
+	// A bullet-symbol change should show up on any bullet item already
+	// on screen immediately, not just after the next edit/reload.
+	ed.redraw()
 }

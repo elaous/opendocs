@@ -29,6 +29,31 @@ type appConfig struct {
 	// StorageRemoteURL is the gojiberry/docstore server's base URL,
 	// only meaningful when StorageBackend == storageBackendRemote.
 	StorageRemoteURL string `json:"storageRemoteURL"`
+
+	// DefaultBulletSymbol is what a BlockBulletItem renders in front of
+	// its own text (drawBlockDecorations, main.gox) when it has no
+	// per-block override of its own -- a user preference, the same
+	// "outlives any one document" footing Theme/AutosaveDelayMs stand
+	// on, not a per-document property. Falls back to defaultBulletSymbol
+	// ("•", a plain bullet) whenever empty, the same way
+	// StorageBackend falls back to storageBackendLocalStorage.
+	DefaultBulletSymbol string `json:"defaultBulletSymbol"`
+}
+
+// defaultBulletSymbol is defaultConfig's own starting value for
+// DefaultBulletSymbol, and parseConfig/effectiveBulletSymbol's shared
+// fallback for an empty one -- a plain bullet, matching what every
+// BlockBulletItem rendered before this setting existed.
+const defaultBulletSymbol = "•"
+
+// effectiveBulletSymbol is cfg.DefaultBulletSymbol with the
+// empty-string fallback applied -- the one place drawBlockDecorations
+// needs to call, rather than repeating the fallback check itself.
+func effectiveBulletSymbol(cfg appConfig) string {
+	if cfg.DefaultBulletSymbol == "" {
+		return defaultBulletSymbol
+	}
+	return cfg.DefaultBulletSymbol
 }
 
 // defaultAutosaveDelayMs is how long save() waits, after the most
@@ -42,10 +67,11 @@ const defaultAutosaveDelayMs = 1500
 
 func defaultConfig() appConfig {
 	return appConfig{
-		Theme:           "light",
-		AutosaveDelayMs: defaultAutosaveDelayMs,
-		DefaultPageSize: "letter",
-		StorageBackend:  defaultStorageBackend,
+		Theme:               "light",
+		AutosaveDelayMs:     defaultAutosaveDelayMs,
+		DefaultPageSize:     "letter",
+		StorageBackend:      defaultStorageBackend,
+		DefaultBulletSymbol: defaultBulletSymbol,
 	}
 }
 

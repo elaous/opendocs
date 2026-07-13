@@ -532,6 +532,17 @@ external consumers.
   a shared one) -- opening an already-saved document keeps whatever
   page size it was saved with, the same way a preference change
   doesn't retroactively resize a file you already have open.
+  `DefaultBulletSymbol` is the settings panel's own "Default bullet
+  symbol" field: what `drawBlockDecorations` (`main.gox`) paints in
+  front of a `BlockBulletItem`'s own text, resolved through
+  `effectiveBulletSymbol` (empty degrades to `defaultBulletSymbol`,
+  a plain "•", the same fallback shape `isValidStorageBackend`'s own
+  degrade-to-default gives `StorageBackend`) rather than the prior
+  hardcoded literal -- unlike `DefaultPageSize`, this genuinely is a
+  live rendering input, not a creation-time-only default, so
+  `saveSettingsPanel` redraws immediately on Save the same way a
+  theme change already does, rather than waiting for the next edit or
+  reload.
 - **`storagemodel.go`**/**`storage.go`** — the storage-adapter
   abstraction the settings panel's "Storage backend" picker exposes,
   split the same way `configmodel.go`/`config.go` are:
@@ -792,6 +803,37 @@ external consumers.
   structure, distinct from a generated table of contents (real
   document content inserted into the document itself, task #87,
   still pending) -- closer to an IDE's own outline view.
+- **`bulletlistmodel.go`**/**`bulletlist.go`** — nested bullet lists:
+  per-level indent and symbol, split the same way `outlinemodel.go`/
+  `outline.go` are. `BlockMeta` gained a `Level` field (0 = top level,
+  meaningless for every `Kind` but `BlockBulletItem`), stepped by
+  `IncreaseBulletLevel`/`DecreaseBulletLevel` -- Tab/Shift+Tab while
+  the cursor is inside a bullet item, or the toolbar's own Level
+  buttons, clamped to `[0, maxBulletLevel]` and silently skipping any
+  spanned block that isn't a `BlockBulletItem` (a selection spanning a
+  list item and an ordinary paragraph should only ever nest the item).
+  `gutterIndentFor`/`indentFor` (`layoutmodel.go`) gained a `level`
+  parameter: a `BlockBulletItem`'s own gutter reservation now steps by
+  `bulletLevelIndentPx` (20px, matching the existing paragraph-indent
+  step) per level on top of its base 20px, so level 0 -- every bullet
+  item before nesting existed -- renders with exactly the indent it
+  always has. `drawBlockDecorations` (`main.gox`) shifts the bullet
+  glyph itself right by the same per-level amount (so it nests
+  alongside its own text, not just the text past it), and resolves
+  which glyph to paint through `bulletSymbolForLevel`: a document's own
+  `BulletSymbols[level]` override first (customized via the Bullet
+  List Editor panel, `#bulletlist-panel`, `bulletlist.go`'s
+  `openBulletListEditor`/`saveBulletListEditor`), falling back to the
+  app-wide `DefaultBulletSymbol` (task #73) at level 0 and
+  `builtinBulletSymbols` ("•"/"◦"/"▪", cycling via modulo past level 2)
+  for every deeper level with no override of its own. Per-level
+  *indent* is deliberately not itself user-configurable -- only the
+  glyph is -- the same way a numbered list's own numbering scheme
+  isn't configurable either; the Bullet List Editor's own fields are
+  four fixed level-symbol slots (`bulletListEditorLevels`), not an
+  open-ended list, since nesting past that still works (up to
+  `maxBulletLevel`), it just keeps cycling the built-in glyphs with no
+  customization of its own past level 4.
 - **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
   `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
   are. Snapshot-based, not command/operation-based: rather than

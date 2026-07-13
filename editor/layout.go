@@ -150,7 +150,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	frames := framesFor(pageOf(slot), colOf(slot))
 	frameIdx := 0
 
-	ind := indentFor(kindOf(0), d.styleForBlock(0))
+	ind := indentFor(kindOf(0), d.styleForBlock(0), d.Blocks[0].Level)
 	// indR is the current block's own extra right margin
 	// (Style.IndentRight), IndentExtra's mirror image -- unlike ind,
 	// it has no gutterIndentFor-style intrinsic component, so it's
@@ -365,7 +365,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 			outgoingSpaceAfter := d.styleForBlock(logicalLine).SpaceAfter
 			logicalLine++
 			incoming := d.styleForBlock(logicalLine)
-			ind = indentFor(kindOf(logicalLine), incoming)
+			ind = indentFor(kindOf(logicalLine), incoming, d.Blocks[logicalLine].Level)
 			indR = incoming.IndentRight
 			firstLineExtra = incoming.FirstLineIndent
 			firstLineIndentPending = true

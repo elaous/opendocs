@@ -517,6 +517,78 @@ async function resetScroll(page, canvas) {
   await page.click('#toolbar-indentright-decrease');
   await page.click('#toolbar-align-left');
 
+  // --- Bullet list nesting: Tab/Shift+Tab step a bullet item's own
+  // nesting Level (bulletlistmodel.go's BlockMeta.Level), which steps
+  // both its own indent (a fixed per-level 20px, gutterIndentFor) and
+  // its own bullet glyph (builtinBulletSymbols cycling, or a custom
+  // per-level override from the Bullet List Editor below). ---
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('- item');
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  assert(field(state, 'bulletLevel') === '0', 'a bullet item starts at nesting level 0, got bulletLevel=' + field(state, 'bulletLevel'));
+  const bulletLevel0X = parseInt(field(state, 'cursorX'), 10);
+
+  await page.keyboard.press('Tab');
+  state = await docState(page);
+  assert(field(state, 'bulletLevel') === '1', 'Tab nested the bullet item one level deeper, got bulletLevel=' + field(state, 'bulletLevel'));
+  assert(parseInt(field(state, 'cursorX'), 10) === bulletLevel0X + 20, 'nesting one level deeper shifted the text start right by the per-level 20px step, got cursorX=' + field(state, 'cursorX') + ' (was ' + bulletLevel0X + ')');
+  await page.keyboard.press('Tab');
+  state = await docState(page);
+  assert(field(state, 'bulletLevel') === '2', 'a second Tab compounds, got bulletLevel=' + field(state, 'bulletLevel'));
+  await page.keyboard.press('Shift+Tab');
+  state = await docState(page);
+  assert(field(state, 'bulletLevel') === '1', 'Shift+Tab un-nests one level, got bulletLevel=' + field(state, 'bulletLevel'));
+
+  // The toolbar's own Level buttons do the same thing, for anyone who
+  // doesn't reach for Tab.
+  await page.click('#toolbar-bullet-increase');
+  state = await docState(page);
+  assert(field(state, 'bulletLevel') === '2', 'toolbar Level -> increased the nesting level, got bulletLevel=' + field(state, 'bulletLevel'));
+  await page.click('#toolbar-bullet-decrease');
+  await page.click('#toolbar-bullet-decrease');
+  state = await docState(page);
+  assert(field(state, 'bulletLevel') === '0', 'two toolbar Level <- decreases returned to level 0, got bulletLevel=' + field(state, 'bulletLevel'));
+  await page.click('#toolbar-bullet-decrease'); // one more than 0 -- must clamp, not go negative
+  state = await docState(page);
+  assert(field(state, 'bulletLevel') === '0', 'Decrease clamps at 0 rather than going negative, got bulletLevel=' + field(state, 'bulletLevel'));
+
+  // Tab/Shift+Tab is a no-op on a plain paragraph -- nesting only ever
+  // means something for a bullet item. Enter once continues the list
+  // (a new, empty BlockBulletItem); Enter again on that now-empty item
+  // exits the list back to a plain paragraph in place
+  // (newlineSmart's own "empty list item" rule), the same way typing
+  // in a real editor exits a bulleted list.
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('plain paragraph');
+  await page.keyboard.press('Tab');
+  state = await docState(page);
+  assert(field(state, 'bulletLevel') === '0', 'Tab on a plain paragraph is a no-op, got bulletLevel=' + field(state, 'bulletLevel'));
+
+  // --- Bullet List Editor (#bulletlist-panel): per-level symbol
+  // customization, on top of the fixed per-level indent step above. ---
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.click('#toolbar-bulletlist');
+  assert(await page.locator('#bulletlist-level-0').inputValue() === '•', "level 1's field starts on the app-wide default bullet symbol");
+  assert(await page.locator('#bulletlist-level-1').inputValue() === '◦', "level 2's field starts on the built-in hollow-bullet default");
+  assert(await page.locator('#bulletlist-level-2').inputValue() === '▪', "level 3's field starts on the built-in square default");
+
+  await page.fill('#bulletlist-level-0', '1)');
+  await page.fill('#bulletlist-level-1', '>');
+  await page.click('#bulletlist-save');
+  assert(await page.locator('#bulletlist-panel').isHidden(), 'Save closed the Bullet List Editor');
+
+  await page.click('#toolbar-bulletlist');
+  assert(await page.locator('#bulletlist-level-0').inputValue() === '1)', 'reopening shows the just-saved level-1 symbol');
+  assert(await page.locator('#bulletlist-level-1').inputValue() === '>', 'reopening shows the just-saved level-2 symbol');
+  assert(await page.locator('#bulletlist-level-2').inputValue() === '▪', 'level 3 was never touched, still shows its own built-in default');
+  await page.click('#bulletlist-close');
+  assert(await page.locator('#bulletlist-panel').isHidden(), 'Close hid the Bullet List Editor');
+
   // --- Insert Link: a dialog (#link-panel) rather than a plain
   // toggle, since a link needs a real href stored alongside the Link
   // character style (linkmodel.go's insertLink/charFormat.Href).
@@ -1528,10 +1600,12 @@ async function resetScroll(page, canvas) {
   assert(await page.locator('#settings-theme-dark').isChecked() === false, 'the Dark theme checkbox starts unchecked, matching the light-theme default');
   assert(await page.locator('#settings-autosave-seconds').inputValue() === '1.5', 'the autosave-interval field reflects the 1.5s default, got ' + await page.locator('#settings-autosave-seconds').inputValue());
   assert(await page.locator('#settings-default-pagesize').inputValue() === 'letter', 'the default-page-size field reflects the Letter default');
+  assert(await page.locator('#settings-default-bullet').inputValue() === '•', 'the default-bullet-symbol field reflects the • default');
 
   await page.check('#settings-theme-dark');
   await page.fill('#settings-autosave-seconds', '0.5');
   await page.selectOption('#settings-default-pagesize', 'a4');
+  await page.fill('#settings-default-bullet', '-');
   await page.click('#settings-save');
   assert(await isDarkThemeActive(), 'Save applied the dark theme immediately, got dark=' + (await isDarkThemeActive()));
 
@@ -1549,6 +1623,7 @@ async function resetScroll(page, canvas) {
   assert(await page.locator('#settings-theme-dark').isChecked() === true, 'reopening Settings shows the just-saved Dark theme checked');
   assert(await page.locator('#settings-autosave-seconds').inputValue() === '0.5', 'reopening Settings shows the just-saved 0.5s autosave interval');
   assert(await page.locator('#settings-default-pagesize').inputValue() === 'a4', 'reopening Settings shows the just-saved A4 default page size');
+  assert(await page.locator('#settings-default-bullet').inputValue() === '-', 'reopening Settings shows the just-saved custom bullet symbol');
   await page.click('#settings-close');
   assert(await page.locator('#settings-panel').isHidden(), 'Close hid the settings panel');
 
@@ -1629,6 +1704,7 @@ async function resetScroll(page, canvas) {
   await page.uncheck('#settings-theme-dark');
   await page.fill('#settings-autosave-seconds', '1.5');
   await page.selectOption('#settings-default-pagesize', 'letter');
+  await page.fill('#settings-default-bullet', '•');
   await page.click('#settings-save');
   assert(!(await isDarkThemeActive()), 'settings reset back to the light theme for cleanliness');
 
