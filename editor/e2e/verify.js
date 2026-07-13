@@ -1042,6 +1042,60 @@ async function resetScroll(page, canvas) {
   assert(field(state, 'pageless') === 'false', 'toolbar Pageless button toggled back to paged view, got pageless=' + field(state, 'pageless'));
   assert(field(state, 'pages') === '2', 'the paged view paginates the same content onto two pages again, got pages=' + field(state, 'pages'));
 
+  // --- View Margins: a purely visual guide-rectangle toggle (no
+  // effect on layout/pages, just what drawPages additionally paints).
+  assert(field(state, 'showMargins') === 'false', 'margin guides start off, got showMargins=' + field(state, 'showMargins'));
+  await page.click('#toolbar-view-margins');
+  state = await docState(page);
+  assert(field(state, 'showMargins') === 'true', 'toolbar View Margins button turned the guide on, got showMargins=' + field(state, 'showMargins'));
+  assert(field(state, 'pages') === '2', 'toggling margin guides does not affect pagination, got pages=' + field(state, 'pages'));
+  await page.click('#toolbar-view-margins');
+  state = await docState(page);
+  assert(field(state, 'showMargins') === 'false', 'toolbar View Margins button turned the guide back off, got showMargins=' + field(state, 'showMargins'));
+
+  // --- Keyboard shortcut reference panel: a static cheat-sheet, no
+  // document state of its own to check beyond open/close working. ---
+  assert(await page.locator('#shortcuts-panel').isHidden(), 'the shortcuts panel starts hidden');
+  await page.click('#toolbar-shortcuts');
+  assert(await page.locator('#shortcuts-panel').isVisible(), 'toolbar Shortcuts button opened the reference panel');
+  assert((await page.locator('.shortcuts-table tr').count()) > 10, 'the shortcuts table lists a real set of rows, not an empty table');
+  await page.click('#shortcuts-close');
+  assert(await page.locator('#shortcuts-panel').isHidden(), 'Close hid the shortcuts panel');
+
+  // --- Document outline: lists heading blocks in order, with the
+  // right level, and jumps the cursor there when clicked
+  // (outlinemodel.go/outline.go). ---
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.focus('#editor-hidden-input');
+
+  await page.click('#toolbar-outline');
+  assert((await page.locator('.outline-empty').count()) === 1, 'a document with no headings shows the outline\'s own empty state');
+  await page.click('#outline-close');
+  await page.focus('#editor-hidden-input');
+
+  await page.keyboard.type('# Title');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('intro text');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('## Section');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('more text');
+
+  await page.click('#toolbar-outline');
+  const outlineItems = page.locator('.outline-item');
+  assert(await outlineItems.count() === 2, 'the outline lists exactly the two heading blocks, not the plain paragraphs, got ' + await outlineItems.count());
+  assert(await outlineItems.nth(0).textContent() === 'Title', 'the first outline entry is the Heading 1 block\'s own text, got ' + await outlineItems.nth(0).textContent());
+  assert(await outlineItems.nth(1).textContent() === 'Section', 'the second outline entry is the Heading 2 block\'s own text, got ' + await outlineItems.nth(1).textContent());
+  assert(await outlineItems.nth(0).evaluate(el => el.classList.contains('outline-level-1')), 'the Heading 1 entry carries the level-1 CSS class');
+  assert(await outlineItems.nth(1).evaluate(el => el.classList.contains('outline-level-2')), 'the Heading 2 entry carries the level-2 CSS class');
+
+  await outlineItems.nth(1).click();
+  assert(await page.locator('#outline-panel').isHidden(), 'clicking an outline entry closes the panel');
+  state = await docState(page);
+  assert(field(state, 'cursor') === '17', 'clicking the "Section" entry moved the cursor to that heading\'s own start, got cursor=' + field(state, 'cursor'));
+
   // --- Toolbar reflects live selection/cursor formatting state
   // (Google Docs' own "mixed selection = blank control" convention):
   // a toggle button shows pressed only when uniformly on, a picker

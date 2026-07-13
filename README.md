@@ -665,6 +665,42 @@ external consumers.
   per-selection meaning) instead of the whole document's --
   `document.hasSelection()`/`textRange` already existed for exactly
   this kind of selection-scoped read.
+- **View Margins** (`main.gox`'s `showMargins` field, toggled by the
+  toolbar's View Margins button) — a light guide rectangle drawn at
+  each visible page's fixed 1in margin boundary (`drawPages`), purely
+  a rendering aid for seeing where the margin actually falls. It's
+  intentionally not the (not yet built) Margins Editor that would let
+  the margin itself be changed -- just a way to see the existing
+  fixed `leftMargin`/`topMargin`/`pageMarginRight`/`pageMarginBottom`
+  constants (`layoutmodel.go`) at a glance. Pageless view has no page
+  rectangles to draw a per-page guide against, so `drawPages` skips
+  the guide there regardless of the flag; toggling it never affects
+  pagination itself, only what gets painted on top.
+- **Keyboard shortcut reference panel** (`#shortcuts-panel`, opened by
+  the toolbar's Shortcuts button) — a static, modal cheat-sheet
+  listing the editor's actual bound shortcuts (formatting, undo/redo,
+  Find & Replace, cursor/selection movement, multi-cursor, the
+  Markdown block shortcuts) in a plain table. No document state of
+  its own -- open/close (`#shortcuts-close`) is the whole feature.
+- **`outlinemodel.go`**/**`outline.go`** — the document outline/
+  navigator (`#outline-panel`, opened by the toolbar's Outline
+  button), split the same way `undomodel.go`/`undo.go` are:
+  `outlinemodel.go` (no js/wasm dependency) carries `document.outline()`,
+  natively tested, which walks `d.Blocks` for heading blocks
+  (`BlockHeading1`/`2`/`3`) and returns one `outlineEntry` per heading
+  (its level, its own text via `logicalLines()`/`textRange`, and the
+  position its first character starts at) in document order.
+  `outline.go` (wasm-only) is the panel wiring: `renderOutline`
+  rebuilds `#outline-list` from scratch against the current
+  `outline()` (an empty-state message when there are no headings yet,
+  the same "don't just show a blank panel" posture the font picker's
+  own "No matching fonts" empty state takes), and clicking an entry
+  moves the cursor (and collapses any selection/multi-cursor state) to
+  that heading's own start, then closes the panel. This is editor
+  chrome for navigating an already-written document by its heading
+  structure, distinct from a generated table of contents (real
+  document content inserted into the document itself, task #87,
+  still pending) -- closer to an IDE's own outline view.
 - **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
   `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
   are. Snapshot-based, not command/operation-based: rather than
@@ -1514,15 +1550,22 @@ depends on what:
   and footnotes (the "page elements" gap flagged earlier in this
   section) all depend on pagination (done) but need their own per-page
   rendering pass on top of it; a margins editor (today's 1in/96px
-  margin is a fixed constant regardless of page size); background
-  images (a single fixed image, one chosen randomly from a list, or
-  selected by a page's own tag); a tag system on pages/blocks/
-  documents, which background-images-by-tag and a future document
-  manager filter would both build on; a table of contents
-  (auto-generated from headings) and a back-of-book index
-  (page-number references collected across the document) -- two
-  distinct generated-content features, both closer to a build step than
-  a block kind, the index half already flagged earlier in this section.
+  margin is still a fixed constant regardless of page size -- **View
+  Margins**, a toggleable guide rectangle showing where that fixed
+  margin falls, is **Done**, see the entry above, but changing the
+  margin itself is not yet built); background images (a single fixed
+  image, one chosen randomly from a list, or selected by a page's own
+  tag); a tag system on pages/blocks/documents, which
+  background-images-by-tag and a future document manager filter would
+  both build on; a table of contents (auto-generated from headings) is
+  still open, though a **document outline/navigator** covering the
+  in-app "jump to a heading" need is **Done** (see
+  `outlinemodel.go`/`outline.go` above) -- that's editor chrome, not
+  real document content, so a generated table of contents inserted
+  into the document itself remains a distinct, separate gap; a
+  back-of-book index (page-number references collected across the
+  document) is also still open -- both closer to a build step than a
+  block kind, the index half already flagged earlier in this section.
 - **Signing.** Digital signatures via both a web-standard signing path
   and regional signature systems reached through the plugin API (not
   baked into the core app, since those systems vary a lot by
@@ -1530,9 +1573,9 @@ depends on what:
 - **Platform and polish.** Accessibility (a canvas-rendered document has
   no screen-reader story at all today -- needs an ARIA-live/shadow-DOM
   text mirror or similar on top of the existing rendering); an in-app
-  keyboard shortcut reference panel (there's real shortcut coverage now
-  -- Ctrl+B/I/U, Alt+Up/Down, Shift+Alt+Down, Ctrl+Shift+U/L, Ctrl+. --
-  with zero in-app discoverability); paste/drag-drop image insertion
+  keyboard shortcut reference panel is **Done** (see the "Keyboard
+  shortcut reference panel" entry above -- `#shortcuts-panel`, opened
+  by the toolbar's Shortcuts button); paste/drag-drop image insertion
   (today's `InsertImage` is file-picker-only); a special-character/
   symbol picker (em dash, non-breaking space, etc.); print/print-preview
   styling (`@media print`/`window.print()`, distinct from PDF export --

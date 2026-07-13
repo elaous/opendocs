@@ -90,6 +90,13 @@ type editor struct {
 	// draws, and designHitTest/wire's mouse handlers for the actual
 	// drag-to-move/resize/reshape interactions.
 	designMode bool
+	// showMargins toggles a light guide rectangle at each visible
+	// page's margin boundary (drawPages) -- purely a rendering aid for
+	// seeing where the fixed 1in margin actually falls, distinct from
+	// the (not yet built) Margins Editor that would let it be changed.
+	// Pageless view has no page rectangles to draw a per-page guide
+	// against, so drawPages skips it there regardless of this flag.
+	showMargins bool
 	// dragFrame tracks an in-progress Design-mode drag (see
 	// dragFrameState's own doc comment) from OnMouseDown to OnMouseUp;
 	// nil whenever no such drag is active -- an ordinary text click/
@@ -627,6 +634,11 @@ func (ed *editor) drawPages(viewportH float64) {
 		ed.ctx.SetStrokeStyle("rgb(209, 213, 219)")
 		ed.ctx.SetLineWidth(1)
 		ed.ctx.StrokeRect(0, y, w, h)
+		if ed.showMargins {
+			ed.ctx.SetStrokeStyle("rgb(191, 219, 254)")
+			ed.ctx.SetLineWidth(1)
+			ed.ctx.StrokeRect(leftMargin, y+topMargin, w-leftMargin-pageMarginRight, h-topMargin-pageMarginBottom)
+		}
 	}
 }
 
@@ -1071,6 +1083,7 @@ func (ed *editor) updateDebugState() {
 			" cursorCol=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Column) +
 			" designMode=" + boolstr(ed.designMode) +
 			" pageless=" + boolstr(ed.doc.Pageless) +
+			" showMargins=" + boolstr(ed.showMargins) +
 			" pageSize=" + string(parsePageSizeName(ed.doc.PageSize)) +
 			" imageFloat=" + cursorBlock.ImageFloat.String() +
 			" imageWrap=" + wrapModeName(cursorBlock.WrapContour) +
@@ -1896,6 +1909,22 @@ func (ed *editor) wire() {
 		}
 		ed.redraw()
 		ed.save()
+	}))
+	ed.document.GetElementByID("toolbar-view-margins").AddEventListener("click", jsFuncOf(func() {
+		ed.showMargins = !ed.showMargins
+		ed.redrawPreservingScroll()
+	}))
+	ed.document.GetElementByID("toolbar-shortcuts").AddEventListener("click", jsFuncOf(func() {
+		ed.document.GetElementByID("shortcuts-panel").ClassListRemove("hidden")
+	}))
+	ed.document.GetElementByID("shortcuts-close").AddEventListener("click", jsFuncOf(func() {
+		ed.document.GetElementByID("shortcuts-panel").ClassListAdd("hidden")
+	}))
+	ed.document.GetElementByID("toolbar-outline").AddEventListener("click", jsFuncOf(func() {
+		ed.openOutlinePanel()
+	}))
+	ed.document.GetElementByID("outline-close").AddEventListener("click", jsFuncOf(func() {
+		ed.document.GetElementByID("outline-panel").ClassListAdd("hidden")
 	}))
 	ed.document.GetElementByID("toolbar-explode").AddEventListener("click", jsFuncOf(func() {
 		if !ed.designMode {

@@ -116,6 +116,18 @@
        as-is. */
     .settings-inner { display: block; padding: 1em; width: 360px; }
     .settings-inner label { display: block; margin-bottom: 0.8em; }
+    .shortcuts-inner { width: 460px; max-height: 80vh; overflow-y: auto; }
+    .shortcuts-table { width: 100%; border-collapse: collapse; font-size: 0.9em; }
+    .shortcuts-table th { text-align: left; border-bottom: 1px solid var(--panel-divider); padding: 0.3em 0.5em; }
+    .shortcuts-table td { padding: 0.3em 0.5em; border-bottom: 1px solid var(--panel-divider); }
+    .shortcuts-table td:first-child { font-family: monospace; white-space: nowrap; }
+    .outline-inner { width: 360px; max-height: 80vh; overflow-y: auto; }
+    .outline-item { padding: 0.35em 0.5em; cursor: pointer; border-radius: 3px; }
+    .outline-item:hover { background: var(--hover-bg); }
+    .outline-level-1 { font-weight: bold; }
+    .outline-level-2 { margin-left: 1em; }
+    .outline-level-3 { margin-left: 2em; font-size: 0.9em; }
+    .outline-empty { padding: 0.35em 0.5em; color: var(--muted); font-style: italic; }
     /* Plugins reuses .settings-inner's single-column block layout but
        needs real width for the source textarea. */
     .plugins-inner { width: 480px; max-height: 80vh; overflow-y: auto; }
@@ -230,6 +242,9 @@
     <button id="toolbar-design">Design mode</button>
     <button id="toolbar-explode">Explode</button>
     <button id="toolbar-pageless">Pageless</button>
+    <button id="toolbar-view-margins" title="Show a light guide line at each page's margin boundary">View Margins</button>
+    <button id="toolbar-shortcuts" title="Keyboard shortcut reference">Shortcuts</button>
+    <button id="toolbar-outline" title="Document outline -- jump to a heading">Outline</button>
     <select id="toolbar-pagesize" title="Page size">
       <option value="letter">Letter</option>
       <option value="a4">A4</option>
@@ -271,6 +286,45 @@
     <button id="find-replace-one">Replace</button>
     <button id="find-replace-all">Replace All</button>
     <button id="find-close" title="Close (Esc)">&times;</button>
+  </div>
+
+  <div id="shortcuts-panel" class="style-editor hidden">
+    <div class="style-editor-inner settings-inner shortcuts-inner">
+      <button id="shortcuts-close" class="style-editor-closebtn" title="Close">&times;</button>
+      <h3>Keyboard Shortcuts</h3>
+      <table class="shortcuts-table">
+        <tr><th>Shortcut</th><th>Action</th></tr>
+        <tr><td>Ctrl/Cmd+B</td><td>Bold</td></tr>
+        <tr><td>Ctrl/Cmd+I</td><td>Italic</td></tr>
+        <tr><td>Ctrl/Cmd+U</td><td>Underline</td></tr>
+        <tr><td>Ctrl/Cmd+.</td><td>Superscript</td></tr>
+        <tr><td>Ctrl/Cmd+Shift+U</td><td>UPPERCASE selection</td></tr>
+        <tr><td>Ctrl/Cmd+Shift+L</td><td>lowercase selection</td></tr>
+        <tr><td>Ctrl/Cmd+A</td><td>Select all</td></tr>
+        <tr><td>Ctrl/Cmd+Z</td><td>Undo</td></tr>
+        <tr><td>Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y</td><td>Redo</td></tr>
+        <tr><td>Ctrl/Cmd+F</td><td>Find &amp; Replace</td></tr>
+        <tr><td>Ctrl/Cmd+Left/Right</td><td>Jump by word (hold Shift to select)</td></tr>
+        <tr><td>Alt+Up/Down</td><td>Move the current line up/down</td></tr>
+        <tr><td>Shift+Alt+Down</td><td>Duplicate the current line</td></tr>
+        <tr><td>Alt+Click</td><td>Add another cursor</td></tr>
+        <tr><td>Escape</td><td>Collapse to one cursor, or close an open panel</td></tr>
+        <tr><td>Shift+Enter</td><td>Soft line break within a paragraph</td></tr>
+        <tr><td># / ## / ### then space</td><td>Heading 1 / 2 / 3</td></tr>
+        <tr><td>- or * then space</td><td>Bullet list item</td></tr>
+        <tr><td>1. then space</td><td>Numbered list item</td></tr>
+        <tr><td>&gt; then space</td><td>Quote block</td></tr>
+        <tr><td>``` </td><td>Code block</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div id="outline-panel" class="style-editor hidden">
+    <div class="style-editor-inner settings-inner outline-inner">
+      <button id="outline-close" class="style-editor-closebtn" title="Close">&times;</button>
+      <h3>Outline</h3>
+      <div id="outline-list"></div>
+    </div>
   </div>
 
   <div id="settings-panel" class="style-editor hidden">
