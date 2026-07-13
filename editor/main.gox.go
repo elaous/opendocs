@@ -983,7 +983,9 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 		case BlockBulletItem:
 			ed.ctx.SetFillStyle("rgb(55, 65, 81)")
 			ed.ctx.SetFont(fontFor(BlockParagraph, normalStyle(), charFormat{}))
-			ed.ctx.FillText(effectiveBulletSymbol(ed.config), colX, y)
+			level := ed.doc.Blocks[li].Level
+			bulletX := colX + float64(level)*bulletLevelIndentPx
+			ed.ctx.FillText(bulletSymbolForLevel(ed.doc, ed.config, level), bulletX, y)
 		case BlockNumberedItem:
 			ed.ctx.SetFillStyle("rgb(55, 65, 81)")
 			ed.ctx.SetFont(fontFor(BlockParagraph, normalStyle(), charFormat{}))
@@ -1108,6 +1110,10 @@ func (ed *editor) updateDebugState() {
 			" indentExtra=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).IndentExtra) +
 			" indentRight=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).IndentRight) +
 			" alignment=" + normalizeAlignment(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).Alignment) +
+			// bulletLevel is BlockMeta.Level directly (bulletlistmodel.go),
+			// not resolved through styleForBlock -- Level is a raw
+			// per-block nesting depth, not a Style-cascaded property.
+			" bulletLevel=" + itoa(ed.doc.Blocks[ed.doc.lineOf(ed.doc.Cursor)].Level) +
 			" spaceBefore=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).SpaceBefore) +
 			" firstLineIndent=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).FirstLineIndent) +
 			// The cursor block's own resolved *style-level* font family
@@ -1604,6 +1610,13 @@ func (ed *editor) wire() {
 		case "Escape":
 			e.PreventDefault()
 			ed.doc.collapseCursors()
+		case "Tab":
+			e.PreventDefault()
+			if e.ShiftKey {
+				ed.doc.DecreaseBulletLevel()
+			} else {
+				ed.doc.IncreaseBulletLevel()
+			}
 		case "a", "A":
 			if e.CtrlKey || e.MetaKey {
 				e.PreventDefault()
@@ -2150,6 +2163,7 @@ func main() {
 	ed.applyConfig()
 	ed.wirePlugins()
 	ed.wireFindReplace()
+	ed.wireBulletListEditor()
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.resizeCanvas()

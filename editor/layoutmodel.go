@@ -249,10 +249,15 @@ func cssFontFamily(name string) string {
 // own intrinsic gutter decoration (a bullet/number, a quote bar) -- see
 // (*editor).drawBlockDecorations in main.gox. Kind-intrinsic and
 // unrelated to the named-style system; indentFor adds a style's own
-// IndentExtra on top of this.
-func gutterIndentFor(k BlockKind) float64 {
+// IndentExtra on top of this. level is a BlockBulletItem's own nesting
+// depth (bulletlistmodel.go's BlockMeta.Level) -- meaningless, and
+// ignored, for every other Kind; a nested bullet steps in by one
+// bulletLevelIndentPx per level on top of its own base 20px gutter.
+func gutterIndentFor(k BlockKind, level int) float64 {
 	switch k {
-	case BlockBulletItem, BlockNumberedItem:
+	case BlockBulletItem:
+		return 20 + float64(level)*bulletLevelIndentPx
+	case BlockNumberedItem:
 		return 20
 	case BlockQuote:
 		return 16
@@ -268,8 +273,8 @@ func gutterIndentFor(k BlockKind) float64 {
 // IndentExtra (paragraph indentation, from the "paragraph formatting"
 // roadmap item) on top -- the two are independent and additive, one
 // Kind-driven and structural, the other Style-driven and visual.
-func indentFor(k BlockKind, style Style) float64 {
-	return gutterIndentFor(k) + style.IndentExtra
+func indentFor(k BlockKind, style Style, level int) float64 {
+	return gutterIndentFor(k, level) + style.IndentExtra
 }
 
 // lineHeightFor is the vertical space a line needs, driven entirely by

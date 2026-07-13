@@ -153,22 +153,42 @@ func TestGutterIndentForReservesGutterSpaceForListsQuoteCode(t *testing.T) {
 		BlockCode:         8,
 	}
 	for kind, want := range cases {
-		if got := gutterIndentFor(kind); got != want {
-			t.Fatalf("gutterIndentFor(%v) = %v, want %v", kind, got, want)
+		if got := gutterIndentFor(kind, 0); got != want {
+			t.Fatalf("gutterIndentFor(%v, 0) = %v, want %v", kind, got, want)
 		}
 	}
 }
 
+func TestGutterIndentForBulletItemStepsWithLevel(t *testing.T) {
+	if got, want := gutterIndentFor(BlockBulletItem, 0), 20.0; got != want {
+		t.Fatalf("gutterIndentFor(bullet, 0) = %v, want %v", got, want)
+	}
+	if got, want := gutterIndentFor(BlockBulletItem, 1), 40.0; got != want {
+		t.Fatalf("gutterIndentFor(bullet, 1) = %v, want %v (one bulletLevelIndentPx step)", got, want)
+	}
+	if got, want := gutterIndentFor(BlockBulletItem, 2), 60.0; got != want {
+		t.Fatalf("gutterIndentFor(bullet, 2) = %v, want %v (two steps)", got, want)
+	}
+	// A numbered item's own gutter doesn't step with level -- nesting
+	// is a bullet-list-only concept (this file's own doc comment).
+	if got, want := gutterIndentFor(BlockNumberedItem, 2), 20.0; got != want {
+		t.Fatalf("gutterIndentFor(numbered, 2) = %v, want %v (level ignored)", got, want)
+	}
+}
+
 func TestIndentForAddsStyleIndentExtraOnTopOfGutter(t *testing.T) {
-	if got, want := indentFor(BlockParagraph, normalStyle()), 0.0; got != want {
-		t.Fatalf("indentFor(paragraph, Normal) = %v, want %v", got, want)
+	if got, want := indentFor(BlockParagraph, normalStyle(), 0), 0.0; got != want {
+		t.Fatalf("indentFor(paragraph, Normal, 0) = %v, want %v", got, want)
 	}
 	styled := Style{IndentExtra: 30}
-	if got, want := indentFor(BlockParagraph, styled), 30.0; got != want {
-		t.Fatalf("indentFor(paragraph, {IndentExtra: 30}) = %v, want %v (no gutter reservation to add to)", got, want)
+	if got, want := indentFor(BlockParagraph, styled, 0), 30.0; got != want {
+		t.Fatalf("indentFor(paragraph, {IndentExtra: 30}, 0) = %v, want %v (no gutter reservation to add to)", got, want)
 	}
-	if got, want := indentFor(BlockQuote, styled), 16.0+30.0; got != want {
-		t.Fatalf("indentFor(quote, {IndentExtra: 30}) = %v, want %v (quote's own 16 gutter + style's 30)", got, want)
+	if got, want := indentFor(BlockQuote, styled, 0), 16.0+30.0; got != want {
+		t.Fatalf("indentFor(quote, {IndentExtra: 30}, 0) = %v, want %v (quote's own 16 gutter + style's 30)", got, want)
+	}
+	if got, want := indentFor(BlockBulletItem, styled, 1), 40.0+30.0; got != want {
+		t.Fatalf("indentFor(bullet, {IndentExtra: 30}, level 1) = %v, want %v (level-1 gutter 40 + style's 30)", got, want)
 	}
 }
 

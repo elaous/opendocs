@@ -257,6 +257,9 @@
     <button id="toolbar-view-margins" title="Show a light guide line at each page's margin boundary">View Margins</button>
     <button id="toolbar-shortcuts" title="Keyboard shortcut reference">Shortcuts</button>
     <button id="toolbar-outline" title="Document outline -- jump to a heading">Outline</button>
+    <button id="toolbar-bullet-decrease" title="Decrease bullet nesting level (Shift+Tab)">&larr; Level</button>
+    <button id="toolbar-bullet-increase" title="Increase bullet nesting level (Tab)">Level &rarr;</button>
+    <button id="toolbar-bulletlist" title="Bullet list levels -- customize each nesting level's own symbol">Bullet Levels</button>
     <select id="toolbar-pagesize" title="Page size">
       <option value="letter">Letter</option>
       <option value="a4">A4</option>
@@ -331,6 +334,7 @@
         <tr><td>Alt+Click</td><td>Add another cursor</td></tr>
         <tr><td>Escape</td><td>Collapse to one cursor, or close an open panel</td></tr>
         <tr><td>Shift+Enter</td><td>Soft line break within a paragraph</td></tr>
+        <tr><td>Tab / Shift+Tab</td><td>Nest/un-nest a bullet list item</td></tr>
         <tr><td># / ## / ### then space</td><td>Heading 1 / 2 / 3</td></tr>
         <tr><td>- or * then space</td><td>Bullet list item</td></tr>
         <tr><td>1. then space</td><td>Numbered list item</td></tr>
@@ -345,6 +349,22 @@
       <button id="outline-close" class="style-editor-closebtn" title="Close">&times;</button>
       <h3>Outline</h3>
       <div id="outline-list"></div>
+    </div>
+  </div>
+
+  <div id="bulletlist-panel" class="style-editor hidden">
+    <div class="style-editor-inner settings-inner bulletlist-inner">
+      <button id="bulletlist-close" class="style-editor-closebtn" title="Close">&times;</button>
+      <h3>Bullet List Levels</h3>
+      <p class="bulletlist-hint">Tab (or Shift+Tab) while the cursor is in a bullet item nests/un-nests
+      it -- indent steps automatically by 20px per level; customize just each level's own symbol below.</p>
+      <label>Level 1 symbol <input type="text" id="bulletlist-level-0" maxlength="4" size="2"></label>
+      <label>Level 2 symbol <input type="text" id="bulletlist-level-1" maxlength="4" size="2"></label>
+      <label>Level 3 symbol <input type="text" id="bulletlist-level-2" maxlength="4" size="2"></label>
+      <label>Level 4 symbol <input type="text" id="bulletlist-level-3" maxlength="4" size="2"></label>
+      <div class="style-editor-actions">
+        <button id="bulletlist-save">Save</button>
+      </div>
     </div>
   </div>
 

@@ -164,6 +164,15 @@ type document struct {
 	// name correctly.
 	Styles map[string]Style
 
+	// BulletSymbols holds this document's own per-nesting-level bullet
+	// glyph overrides, indexed by BlockMeta.Level (index 0 is level 0,
+	// and so on) -- see bulletlistmodel.go's own doc comment for the
+	// built-in fallback a nil/short slice (or an empty entry within it)
+	// degrades to. Absent entirely for any document that's never
+	// opened the Bullet List Editor, the same "only the override, not
+	// every level" footing Styles takes for named styles.
+	BulletSymbols []string
+
 	// contours caches each distinct ImageSrc's alpha-channel shape (see
 	// alphaBand) for contour text wrap. Runtime render data, not
 	// document content: unexported so it never serializes, rebuilt by
@@ -942,6 +951,10 @@ type serializedDocument struct {
 	// present. Unlike ColumnFrames/PageFrames, this needs no wrapper
 	// type: it's already keyed by a plain string, valid JSON as-is.
 	Styles map[string]Style `json:"styles,omitempty"`
+	// BulletSymbols round-trips document.BulletSymbols -- see its own
+	// doc comment. Omitted entirely for a document that's never opened
+	// the Bullet List Editor, so older saves load unchanged.
+	BulletSymbols []string `json:"bulletSymbols,omitempty"`
 	// Pageless round-trips the paged-vs-continuous view choice (see
 	// document.Pageless) -- omitted entirely for the default paged
 	// view, so older saves (and documents that never touched the
@@ -991,11 +1004,12 @@ func (d *document) runs() []run {
 func marshalDocument(d *document) (string, error) {
 	b, err := json.Marshal(serializedDocument{
 		Runs: d.runs(), Blocks: d.Blocks,
-		ColumnFrames: serializeColumnFrames(d.ColumnFrames),
-		PageFrames:   serializePageFrames(d.PageFrames),
-		Styles:       d.Styles,
-		Pageless:     d.Pageless,
-		PageSize:     d.PageSize, PageW: d.PageW, PageH: d.PageH,
+		ColumnFrames:  serializeColumnFrames(d.ColumnFrames),
+		PageFrames:    serializePageFrames(d.PageFrames),
+		Styles:        d.Styles,
+		BulletSymbols: d.BulletSymbols,
+		Pageless:      d.Pageless,
+		PageSize:      d.PageSize, PageW: d.PageW, PageH: d.PageH,
 	})
 	if err != nil {
 		return "", err
@@ -1027,6 +1041,7 @@ func unmarshalDocument(data, replica string) (*document, error) {
 	}
 	d.buf.InsertAt(0, items...)
 	d.Styles = sd.Styles
+	d.BulletSymbols = sd.BulletSymbols
 	d.Pageless = sd.Pageless
 	d.PageSize, d.PageW, d.PageH = sd.PageSize, sd.PageW, sd.PageH
 	if len(sd.Blocks) > 0 {

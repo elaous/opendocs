@@ -231,6 +231,13 @@ type BlockMeta struct {
 	// -- isn't Go's own zero value for a string) -- SetBlockAlignment,
 	// the toolbar's Left/Center/Right/Justify buttons' effect.
 	Alignment string
+	// Level is a BlockBulletItem's own nesting depth (0 = top level),
+	// meaningless for every other Kind. Tab/Shift+Tab
+	// (IncreaseBulletLevel/DecreaseBulletLevel, bulletlistmodel.go)
+	// step it, clamped to [0, maxBulletLevel] -- see that file's own
+	// doc comment for how Level feeds into a nested bullet's own
+	// indent and symbol.
+	Level int
 }
 
 // markdownShortcut maps a line's exact text so far (not including the
