@@ -1445,6 +1445,72 @@ self.badKind = async function () {
   await page.click('#plugins-close');
   assert(await page.locator('#plugins-panel').isHidden(), 'Close hid the Plugins panel');
 
+  // --- Undo/redo: whole-document snapshots (undomodel.go), coalesced
+  // by how close together in time edits land, not by what kind of edit
+  // each one is. A fast burst of typing (Playwright's own default,
+  // comfortably under the 700ms coalesce window) undoes in one step;
+  // a click-driven action (Bold) separated by a deliberate pause
+  // starts its own group. No assumption is made about undo/redo being
+  // "empty" at the start of this section -- earlier sections' own
+  // edits are still real history -- except that redoStack starts
+  // empty, since nothing before this section ever calls undo() at all.
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await refocus();
+  assert(await page.locator('#toolbar-redo').isDisabled(), 'Redo starts disabled -- nothing has been undone yet anywhere in this run');
+
+  // A deliberate pause separates clearDoc's own edit from the typing
+  // below into two distinct groups, so undoing the typing lands
+  // exactly on "" (right after clearDoc), not further back.
+  await page.waitForTimeout(900);
+  await page.keyboard.type('hello');
+  assert(!(await page.locator('#toolbar-undo').isDisabled()), 'Undo is enabled once a real edit has happened');
+  state = await docState(page);
+  assert(field(state, 'text') === 'hello', 'sanity: typing "hello" landed in the document');
+
+  await page.keyboard.press('Control+z');
+  state = await docState(page);
+  assert(field(state, 'text') === '', 'undo reverted the whole fast-typed "hello" burst in one step (coalesced), not one character at a time, got: ' + JSON.stringify(field(state, 'text')));
+  assert(!(await page.locator('#toolbar-redo').isDisabled()), 'Redo is enabled immediately after an undo');
+
+  await page.keyboard.press('Control+Shift+z');
+  state = await docState(page);
+  assert(field(state, 'text') === 'hello', 'redo restored "hello", got: ' + JSON.stringify(field(state, 'text')));
+
+  // A deliberate pause past the coalesce window, then a distinct
+  // (non-typing) action -- Bold -- starts its own undo group rather
+  // than merging with the typing before it. Content starts at the
+  // page's 1in margins (96, 96), not the canvas's own top-left corner
+  // -- the drag has to land on the text itself (see the very first
+  // drag-select test in this file for the same reasoning).
+  await page.waitForTimeout(900);
+  await page.mouse.move(box.x + 100, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 130, box.y + 100);
+  await page.mouse.up();
+  await page.click('#toolbar-bold');
+  await refocus();
+  state = await docState(page);
+  assert(field(state, 'selBold') === 'true', 'sanity: the drag-selected text is now bold');
+
+  await page.keyboard.press('Control+z');
+  state = await docState(page);
+  assert(field(state, 'text') === 'hello', 'undoing the Bold toggle left the text itself untouched, got: ' + JSON.stringify(field(state, 'text')));
+  assert(field(state, 'selBold') === 'false', 'undo reverted just the Bold toggle, its own separate group from the earlier typing');
+
+  await page.keyboard.press('Control+z');
+  state = await docState(page);
+  assert(field(state, 'text') === '', 'a second undo reverted the earlier typing group too (back to right after clearDoc), got: ' + JSON.stringify(field(state, 'text')));
+  assert(!(await page.locator('#toolbar-redo').isDisabled()), 'Redo is available with two undos\' worth of history to restore');
+
+  // Typing after an undo (rather than redoing) discards the redo
+  // history that undo had built up -- the same "a new edit branches
+  // away from redo" rule real editors use.
+  await page.waitForTimeout(900);
+  await page.keyboard.type('fresh');
+  assert(await page.locator('#toolbar-redo').isDisabled(), 'typing after an undo discarded the redo history, matching undomodel.go\'s own record() behavior');
+
   // Resource-load failures (a 404'd favicon, the Google Fonts link
   // unreachable in a sandboxed test environment) are not application
   // errors -- the app is built to degrade to fallback fonts. Real app
