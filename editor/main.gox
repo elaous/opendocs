@@ -179,6 +179,13 @@ type editor struct {
 	// new backend choice, so switching backends takes effect on the
 	// very next autosave without a reload.
 	storage StorageAdapter
+
+	// findMatches/findCurrent back the Find & Replace panel
+	// (findreplace.go): findMatches is recomputed on every query/option
+	// change, findCurrent indexes into it (-1 when there are no matches
+	// or the panel has never been opened this session).
+	findMatches []findMatch
+	findCurrent int
 }
 
 // dragFrameState is one Design-mode drag in progress: which frame
@@ -222,6 +229,7 @@ func newEditor(doc *html.Document) *editor {
 		autosaveDelayMs: cfg.AutosaveDelayMs,
 		config:          cfg,
 		storage:         storage,
+		findCurrent:     -1,
 	}
 	if syncURL != "" {
 		ed.docSync = newDocSync(replica)
@@ -451,6 +459,8 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		}
 		return rowHeightForLine(ed.doc.styleForBlock(li), maxSize)
 	}
+
+	ed.drawFindHighlights(lay, rowHeightOfLine)
 
 	// Each cursor's own selection (if any) gets its own lineOf lookup --
 	// an O(n) search, same cost rowHeightAt already documents as
@@ -1625,6 +1635,13 @@ func (ed *editor) wire() {
 			} else {
 				return
 			}
+		case "f", "F":
+			if e.CtrlKey || e.MetaKey {
+				e.PreventDefault()
+				ed.openFindPanel()
+			} else {
+				return
+			}
 		default:
 			return
 		}
@@ -2054,6 +2071,7 @@ func main() {
 	ed.wireConfig()
 	ed.applyConfig()
 	ed.wirePlugins()
+	ed.wireFindReplace()
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.resizeCanvas()

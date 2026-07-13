@@ -565,6 +565,36 @@ external consumers.
   autosave without a reload) instead of calling `browser.LocalStorage`
   directly -- the only change to either function beyond the interface
   indirection itself.
+- **`findreplacemodel.go`**/**`findreplace.go`** — Find & Replace
+  (`#find-panel`, opened by the toolbar's Find button or Ctrl+F), split
+  the same way `undomodel.go`/`undo.go` are: `findreplacemodel.go` (no
+  js/wasm dependency) carries `findMatch`/`findMatches` (a plain
+  substring scan honoring `matchCase`/`wholeWord`, non-overlapping the
+  same way `pluginapi.go`'s own `findReplace` already is) and the
+  document methods built on it (`findAll`, `selectMatch`,
+  `replaceMatch`, `replaceAllMatches`) -- all natively unit tested.
+  This is a distinct code path from `pluginapi.go`'s `findReplace`:
+  that one is an always-case-sensitive whole-document replace-all with
+  no notion of individual match positions, built for a plugin script
+  with no cursor of its own; the panel needs to highlight and step
+  between individual matches, so it needs their positions kept around
+  between redraws. `findreplace.go` (wasm-only) is the panel wiring:
+  search-as-you-type (an `input` listener recomputes matches on every
+  keystroke, the same pattern the font picker's own search field
+  already uses) with a live "current/total" counter, Enter/Shift+Enter
+  or the panel's own arrow buttons stepping between matches
+  (wrapping at either end), match-case/whole-word checkboxes, and
+  Replace/Replace All (the latter reusing `replaceAllMatches`'s
+  highest-position-first application so an earlier replace's length
+  change never invalidates a later one's still-pending position).
+  Every match is highlighted directly on the canvas (`
+  drawFindHighlights`, called from `redrawImpl`) using the same
+  per-character rect-painting technique the selection-highlight loop
+  already does, with the current match in a stronger color than the
+  rest. Unlike the style editor/settings/plugins panels, `#find-panel`
+  is a floating bar with no full-viewport backdrop -- the whole point
+  of live highlighting is seeing it land on the document underneath,
+  which a modal's dark overlay would hide.
 - **`pluginapi.go`**/**`plugin.go`** — the scripting/plugin system
   (`#plugins-panel`): a user pastes plain JavaScript, which runs in a
   real, isolated dedicated Worker (`domrt/browser.Worker`), not eval'd
@@ -606,6 +636,17 @@ external consumers.
   swallowed. One plugin loaded at a time is a deliberate, documented UI
   scope limit, not a technical ceiling -- nothing here prevents running
   several Workers, there's just one slot's worth of panel today.
+  `loadPlugin` appends a trailing `self.postMessage({type:'ready'})` to
+  the Worker's own script, after the user's own top-level code (where
+  `OnDesign.registerCommand` calls actually happen) -- `"plugin
+  loaded"` is only logged once that `"ready"` message arrives
+  (`handlePluginMessage`'s own case for it), not synchronously inside
+  `loadPlugin` itself. `postMessage` preserves delivery order within
+  one Worker, so this guarantees every `registerCommand` message a
+  plugin posts at load time is already processed by the time the log
+  says so; logging it synchronously instead raced the Worker's own
+  necessarily-asynchronous first message, intermittently showing
+  `"plugin loaded"` before a single command had actually registered.
 - **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
   `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
   are. Snapshot-based, not command/operation-based: rather than
@@ -1375,11 +1416,15 @@ own review -- none of it started yet, grouped by what naturally
 depends on what:
 
 - **Editing fundamentals.** Undo/redo is **Done** (see
-  `undomodel.go`/`undo.go` above). Still open: a dedicated Find &
-  Replace UI (Ctrl+F, distinct from the scripting API's own
-  `findReplace` -- both would share the same document-level
-  primitive); word/character/page count, live in the toolbar area near
-  `#save-status`.
+  `undomodel.go`/`undo.go` above). Find & Replace is also **Done**
+  (see `findreplacemodel.go`/`findreplace.go` above) -- Ctrl+F,
+  search-as-you-type highlighting, next/prev (wrapping),
+  Replace/Replace All, match-case/whole-word toggles. Still open on
+  that front: a regex mode (today's search is a plain substring scan
+  only) and scoping a search to just the current selection rather than
+  always the whole document -- both natural follow-ons, not open
+  questions about the approach itself. Also still open: word/character/
+  page count, live in the toolbar area near `#save-status`.
 - **Lists.** A default bullet symbol (today's marker is hardcoded in
   `drawBlockDecorations`); a bullet list editor for nested levels --
   per-level text indent, per-level bullet indent, and a "bullet symbol

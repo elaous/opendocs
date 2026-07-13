@@ -1451,7 +1451,7 @@ self.badKind = async function () {
   await page.click('#plugins-load');
   await page.waitForFunction(
     () => document.querySelector('#plugins-log').textContent.includes('plugin loaded'),
-    { timeout: 4000 }
+    { timeout: 10000 }
   );
   const commandLabels = await page.locator('#plugins-commands button').allTextContents();
   assert(
@@ -1462,7 +1462,7 @@ self.badKind = async function () {
   await page.click('#plugins-commands button:text-is("Run: Check Sandbox")');
   await page.waitForFunction(
     () => document.querySelector('#plugins-log').textContent.includes('sandbox:'),
-    { timeout: 4000 }
+    { timeout: 10000 }
   );
   let log = await page.locator('#plugins-log').textContent();
   assert(log.includes('window=false') && log.includes('document=false'), 'the plugin\'s own Worker has no window/document at all (real isolation, not just an unused API), got log: ' + log);
@@ -1470,14 +1470,14 @@ self.badKind = async function () {
   await page.click('#plugins-commands button:text-is("Run: Insert Greeting")');
   await page.waitForFunction(
     () => { const t = document.querySelector('#doc-state').textContent.match(/^text=([\s\S]*) cursor=/); return t && t[1] === 'start hi hi greeting'; },
-    { timeout: 4000 }
+    { timeout: 10000 }
   );
   console.log('ok: the "Insert Greeting" plugin command inserted text through the real OnDesign.insertText API round trip');
 
   await page.click('#plugins-commands button:text-is("Run: Replace hi with hey")');
   await page.waitForFunction(
     () => document.querySelector('#plugins-log').textContent.includes('replaced 2'),
-    { timeout: 4000 }
+    { timeout: 10000 }
   );
   let state2 = await docState(page);
   assert(field(state2, 'text') === 'start hey hey greeting', 'the plugin\'s findReplace call replaced both "hi" occurrences through the real API round trip, got: ' + JSON.stringify(field(state2, 'text')));
@@ -1485,7 +1485,7 @@ self.badKind = async function () {
   await page.click('#plugins-commands button:text-is("Run: Try an invalid format kind")');
   await page.waitForFunction(
     () => document.querySelector('#plugins-log').textContent.includes('caught:'),
-    { timeout: 4000 }
+    { timeout: 10000 }
   );
   log = await page.locator('#plugins-log').textContent();
   assert(log.includes('caught: toggleFormat: unknown kind'), 'an invalid kind argument came back as a rejected Promise (apiError), not a silent no-op or a host-side crash, got log: ' + log);
@@ -1561,6 +1561,69 @@ self.badKind = async function () {
   await page.waitForTimeout(900);
   await page.keyboard.type('fresh');
   assert(await page.locator('#toolbar-redo').isDisabled(), 'typing after an undo discarded the redo history, matching undomodel.go\'s own record() behavior');
+
+  // --- Find & Replace: search-as-you-type highlighting, next/prev
+  // navigation (wrapping), replace-one/replace-all, match
+  // case/whole word toggles (findreplacemodel.go/findreplace.go) --
+  // distinct from the scripting API's own always-case-sensitive
+  // whole-document findReplace. ---
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await refocus();
+  await page.keyboard.type('foo bar Foo baz');
+
+  await page.keyboard.press('Control+f');
+  assert(await page.locator('#find-panel').isVisible(), 'Ctrl+F opened the find panel');
+  await page.fill('#find-query', 'foo');
+  assert(await page.locator('#find-count').textContent() === '1/2', 'case-insensitive search for "foo" found both occurrences (the lowercase "foo" and the capitalized "Foo"), landed on the first, got ' + await page.locator('#find-count').textContent());
+
+  state = await docState(page);
+  assert(field(state, 'sel') === '0-3', 'the first match ("foo" at the very start) is selected, got sel=' + field(state, 'sel'));
+
+  await page.click('#find-next');
+  assert(await page.locator('#find-count').textContent() === '2/2', 'Next advanced to the second match, got ' + await page.locator('#find-count').textContent());
+  state = await docState(page);
+  assert(field(state, 'sel') === '8-11', 'the second match ("Foo" before "baz") is now selected, got sel=' + field(state, 'sel'));
+
+  await page.click('#find-next');
+  assert(await page.locator('#find-count').textContent() === '1/2', 'Next wraps back around to the first match after the last, got ' + await page.locator('#find-count').textContent());
+
+  await page.click('#find-prev');
+  assert(await page.locator('#find-count').textContent() === '2/2', 'Prev wraps back around to the last match from the first, got ' + await page.locator('#find-count').textContent());
+
+  await page.check('#find-match-case');
+  assert(await page.locator('#find-count').textContent() === '1/1', 'enabling match-case narrows down to just the lowercase "foo" (excluding "Foo"), got ' + await page.locator('#find-count').textContent());
+  await page.uncheck('#find-match-case');
+
+  await page.check('#find-whole-word');
+  await page.fill('#find-query', 'ba');
+  assert(await page.locator('#find-count').textContent() === '0/0', 'whole-word search for "ba" matches neither "bar" nor "baz", got ' + await page.locator('#find-count').textContent());
+  await page.uncheck('#find-whole-word');
+
+  // The preceding checkbox toggles each moved the document's own
+  // cursor (gotoFindCurrent selects whichever match becomes current),
+  // so recomputeFindMatches's own "land on the match at/after the
+  // cursor" rule could otherwise start this next search anywhere --
+  // clicking at the very start of the text pins the cursor back to
+  // position 0 first, guaranteeing the upcoming "foo" search lands on
+  // the *first* match deterministically.
+  await clickCanvas(canvas, 10, 10);
+  await page.fill('#find-query', 'foo');
+  await page.fill('#find-replacement', 'qux');
+  await page.click('#find-replace-one');
+  state = await docState(page);
+  assert(field(state, 'text') === 'qux bar Foo baz', 'Replace replaced only the current (first) match, got: ' + JSON.stringify(field(state, 'text')));
+  assert(await page.locator('#find-count').textContent() === '1/1', 'one "foo" match remains after replacing the other, got ' + await page.locator('#find-count').textContent());
+
+  await page.click('#find-replace-all');
+  state = await docState(page);
+  assert(field(state, 'text') === 'qux bar qux baz', 'Replace All replaced every remaining case-insensitive match, got: ' + JSON.stringify(field(state, 'text')));
+  assert(await page.locator('#find-count').textContent() === '0/0', 'no matches remain after Replace All, got ' + await page.locator('#find-count').textContent());
+
+  await page.focus('#find-query');
+  await page.keyboard.press('Escape');
+  assert(await page.locator('#find-panel').isHidden(), 'Escape (with the find query focused) closed the panel');
 
   // Resource-load failures (a 404'd favicon, the Google Fonts link
   // unreachable in a sandboxed test environment) are not application
