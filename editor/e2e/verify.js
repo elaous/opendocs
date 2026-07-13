@@ -1359,6 +1359,92 @@ async function resetScroll(page, canvas) {
   await page.click('#settings-save');
   assert(!(await isDarkThemeActive()), 'settings reset back to the light theme for cleanliness');
 
+  // --- Plugins: a sandboxed Worker running plain JS, reachable only
+  // through the fixed OnDesign.* API (plugin.go) -- proven here both
+  // by real API round trips (insertText/findReplace/an invalid-kind
+  // error) and by the plugin's own script confirming it has no
+  // window/document at all (real Worker isolation, not just
+  // convention). ---
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('start hi hi');
+
+  await page.click('#toolbar-plugins');
+  await page.fill('#plugins-source', `
+OnDesign.registerCommand('sandboxCheck', 'Check Sandbox');
+self.sandboxCheck = async function () {
+  OnDesign.log('sandbox: window=' + (typeof window !== 'undefined') + ' document=' + (typeof document !== 'undefined'));
+};
+
+OnDesign.registerCommand('greet', 'Insert Greeting');
+self.greet = async function () {
+  await OnDesign.insertText(' greeting');
+};
+
+OnDesign.registerCommand('shout', 'Replace hi with hey');
+self.shout = async function () {
+  const n = await OnDesign.findReplace('hi', 'hey');
+  OnDesign.log('replaced ' + n);
+};
+
+OnDesign.registerCommand('badKind', 'Try an invalid format kind');
+self.badKind = async function () {
+  try {
+    await OnDesign.toggleFormat('not-a-real-kind');
+  } catch (e) {
+    OnDesign.log('caught: ' + e.message);
+  }
+};
+`);
+  await page.click('#plugins-load');
+  await page.waitForFunction(
+    () => document.querySelector('#plugins-log').textContent.includes('plugin loaded'),
+    { timeout: 4000 }
+  );
+  const commandLabels = await page.locator('#plugins-commands button').allTextContents();
+  assert(
+    JSON.stringify(commandLabels.sort()) === JSON.stringify(['Run: Check Sandbox', 'Run: Insert Greeting', 'Run: Replace hi with hey', 'Run: Try an invalid format kind'].sort()),
+    'all four registered commands appeared as Run buttons, got: ' + JSON.stringify(commandLabels)
+  );
+
+  await page.click('#plugins-commands button:text-is("Run: Check Sandbox")');
+  await page.waitForFunction(
+    () => document.querySelector('#plugins-log').textContent.includes('sandbox:'),
+    { timeout: 4000 }
+  );
+  let log = await page.locator('#plugins-log').textContent();
+  assert(log.includes('window=false') && log.includes('document=false'), 'the plugin\'s own Worker has no window/document at all (real isolation, not just an unused API), got log: ' + log);
+
+  await page.click('#plugins-commands button:text-is("Run: Insert Greeting")');
+  await page.waitForFunction(
+    () => { const t = document.querySelector('#doc-state').textContent.match(/^text=([\s\S]*) cursor=/); return t && t[1] === 'start hi hi greeting'; },
+    { timeout: 4000 }
+  );
+  console.log('ok: the "Insert Greeting" plugin command inserted text through the real OnDesign.insertText API round trip');
+
+  await page.click('#plugins-commands button:text-is("Run: Replace hi with hey")');
+  await page.waitForFunction(
+    () => document.querySelector('#plugins-log').textContent.includes('replaced 2'),
+    { timeout: 4000 }
+  );
+  let state2 = await docState(page);
+  assert(field(state2, 'text') === 'start hey hey greeting', 'the plugin\'s findReplace call replaced both "hi" occurrences through the real API round trip, got: ' + JSON.stringify(field(state2, 'text')));
+
+  await page.click('#plugins-commands button:text-is("Run: Try an invalid format kind")');
+  await page.waitForFunction(
+    () => document.querySelector('#plugins-log').textContent.includes('caught:'),
+    { timeout: 4000 }
+  );
+  log = await page.locator('#plugins-log').textContent();
+  assert(log.includes('caught: toggleFormat: unknown kind'), 'an invalid kind argument came back as a rejected Promise (apiError), not a silent no-op or a host-side crash, got log: ' + log);
+
+  await page.click('#plugins-unload');
+  assert((await page.locator('#plugins-commands button').count()) === 0, 'Unload cleared every registered command from the panel');
+
+  await page.click('#plugins-close');
+  assert(await page.locator('#plugins-panel').isHidden(), 'Close hid the Plugins panel');
+
   // Resource-load failures (a 404'd favicon, the Google Fonts link
   // unreachable in a sandboxed test environment) are not application
   // errors -- the app is built to degrade to fallback fonts. Real app

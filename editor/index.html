@@ -105,6 +105,14 @@
        as-is. */
     .settings-inner { display: block; padding: 1em; width: 360px; }
     .settings-inner label { display: block; margin-bottom: 0.8em; }
+    /* Plugins reuses .settings-inner's single-column block layout but
+       needs real width for the source textarea. */
+    .plugins-inner { width: 480px; max-height: 80vh; overflow-y: auto; }
+    .plugins-hint { font-size: 0.85em; color: var(--muted); margin: 0.5em 0; }
+    .plugins-hint code { background: var(--hover-bg); padding: 0.1em 0.3em; border-radius: 3px; }
+    #plugins-source { width: 100%; box-sizing: border-box; font-family: monospace; font-size: 0.9em; padding: 0.5em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); resize: vertical; }
+    .plugins-commands { margin-top: 0.8em; display: flex; flex-wrap: wrap; gap: 0.4em; }
+    .plugins-log { margin-top: 0.8em; max-height: 8em; overflow-y: auto; font-family: monospace; font-size: 0.85em; color: var(--muted); border-top: 1px solid var(--panel-divider); padding-top: 0.5em; }
     .style-editor-closebtn { position: absolute; top: 0.4em; right: 0.5em; border: none; background: none; font-size: 1.3em; line-height: 1; cursor: pointer; color: var(--muted); padding: 0.2em 0.4em; }
     .style-editor-closebtn:hover { color: var(--text); }
     .style-editor-list-col { width: 160px; border-right: 1px solid var(--panel-divider); display: flex; flex-direction: column; padding: 0.5em; }
@@ -233,6 +241,7 @@
     </select>
     <input id="image-file-input" class="hidden-input" type="file" accept="image/*">
     <button id="toolbar-settings" title="Theme, autosave interval, default page size">Settings</button>
+    <button id="toolbar-plugins" title="Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OnDesign.* API">Plugins</button>
     <span id="save-status" title="Autosaves to this browser's local storage a short pause after your last edit">Saved</span>
   </div>
 
@@ -251,6 +260,28 @@
       <div class="style-editor-actions">
         <button id="settings-save">Save</button>
       </div>
+    </div>
+  </div>
+
+  <div id="plugins-panel" class="style-editor hidden">
+    <div class="style-editor-inner settings-inner plugins-inner">
+      <button id="plugins-close" class="style-editor-closebtn" title="Close">&times;</button>
+      <h3>Plugins</h3>
+      <p class="plugins-hint">Runs in a sandboxed Worker -- no DOM/window access, only
+      <code>OnDesign.*</code>: <code>toggleFormat</code>, <code>transformCase</code>,
+      <code>applyStyle</code>, <code>findReplace</code>, <code>insertText</code>,
+      <code>getText</code>, <code>registerCommand</code>, <code>log</code>.</p>
+      <textarea id="plugins-source" rows="8" placeholder="OnDesign.registerCommand('shout', 'Uppercase selection');
+self.shout = async function () {
+  await OnDesign.transformCase('upper');
+  OnDesign.log('done');
+};"></textarea>
+      <div class="style-editor-actions">
+        <button id="plugins-load">Load Plugin</button>
+        <button id="plugins-unload">Unload</button>
+      </div>
+      <div id="plugins-commands" class="plugins-commands"></div>
+      <div id="plugins-log" class="plugins-log"></div>
     </div>
   </div>
 

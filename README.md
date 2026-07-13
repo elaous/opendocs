@@ -515,6 +515,47 @@ external consumers.
   a shared one) -- opening an already-saved document keeps whatever
   page size it was saved with, the same way a preference change
   doesn't retroactively resize a file you already have open.
+- **`pluginapi.go`**/**`plugin.go`** — the scripting/plugin system
+  (`#plugins-panel`): a user pastes plain JavaScript, which runs in a
+  real, isolated dedicated Worker (`domrt/browser.Worker`), not eval'd
+  in the main thread. This is what makes "only the exposed API,
+  nothing else" an actual property of the browser's own process/thread
+  isolation rather than just a convention a plugin is expected to
+  follow -- a Worker has no access to this page's DOM, `window`, or
+  WASM memory at all; the *only* way it can affect the document is by
+  posting one of a small, fixed set of API calls across the
+  `postMessage` boundary. `pluginShimJS` (a Go string constant,
+  prepended to whatever the user pastes before it becomes the Worker's
+  own script) wraps the raw `postMessage` protocol in an async,
+  Promise-based `OnDesign.*` API a plugin author calls directly --
+  `await OnDesign.insertText("hi")` -- without needing to know
+  `postMessage` exists; `self.<name> = async function () {...}` is how
+  a plugin defines a runnable command, announced to the host via
+  `OnDesign.registerCommand(name, label)` (rendered as a "Run: label"
+  button in the panel) and invoked by a `{type: "run", command: name}`
+  message when clicked. `pluginAPIDispatch` (`plugin.go`) is the
+  whitelist itself: `toggleFormat`/`transformCase`/`applyStyle`/
+  `insertText`/`getText` each just reuse a toolbar command that already
+  existed (`toggleSelectionFormatAllCursors`, ...); `findReplace` is
+  the one document-level primitive that didn't exist before this
+  (`pluginapi.go`, pure and natively tested like every other model
+  file) -- literal, case-sensitive, whole-document (not
+  selection-scoped, since a plugin's call has no cursor of its own),
+  matches found once against an immutable text snapshot then applied
+  highest-position-first with every live cursor rebased
+  (`rebasePosition`) against each match, the same descending-order
+  reasoning `forEachCursorDescending`'s own doc comment gives.
+  `old`/`new` may not contain `'\n'` -- a match can then never span
+  more than one logical line, so there's no `BlockMeta` bookkeeping to
+  do at all, a deliberate scope limit rather than teaching this
+  function to split/merge blocks the way `newlineSmart`/`deleteRange`
+  already have to. An unrecognized method or kind name comes back as a
+  rejected Promise (`apiError`) on the plugin's own side, not a silent
+  no-op -- a plugin author sees their own mistake immediately, the same
+  way a bad number field in the Style Editor is reported rather than
+  swallowed. One plugin loaded at a time is a deliberate, documented UI
+  scope limit, not a technical ceiling -- nothing here prevents running
+  several Workers, there's just one slot's worth of panel today.
 - **`main.gox`** — wires it all to a real canvas, a hidden `<input>`
   for real keyboard/IME/paste capture, mouse for click/drag-select
   (Alt+Click adds another simultaneous cursor; Escape collapses back to
@@ -1229,4 +1270,9 @@ that landed.
   generalizing to the rest — designing the full template system against
   nothing real would be a lot of upfront speculation.
 - **The sandboxed scripting engine** from the original product brief is
-  intentionally still ahead of this milestone, not forgotten.
+  **Done** -- a real Worker-isolated plugin system (see
+  `pluginapi.go`/`plugin.go` above), not just eval'd code in the main
+  thread. Still open: more than one plugin loaded at a time, and a
+  richer exposed API surface than the six methods it ships with today
+  (both straightforward extensions of the same design, not open
+  questions about the approach itself).

@@ -163,6 +163,11 @@ type editor struct {
 	// autosave interval, default page size for a new document) -- see
 	// config.go's own doc comment.
 	config appConfig
+
+	// plugin is the currently-loaded scripting plugin (nil with none
+	// loaded) -- see plugin.go's own doc comment for the sandboxed
+	// Worker/exposed-API design.
+	plugin *editorPlugin
 }
 
 // dragFrameState is one Design-mode drag in progress: which frame
@@ -1982,6 +1987,7 @@ func main() {
 	ed.wireStyleEditor()
 	ed.wireConfig()
 	ed.applyConfig()
+	ed.wirePlugins()
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.resizeCanvas()
