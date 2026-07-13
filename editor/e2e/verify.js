@@ -437,6 +437,50 @@ async function resetScroll(page, canvas) {
   state = await docState(page);
   assert(field(state, 'indentExtra') === '0', 'Decrease Indent clamps at 0 rather than going negative, got indentExtra=' + field(state, 'indentExtra'));
 
+  // --- Text alignment: left/center/right/justify (BlockMeta.Alignment,
+  // applied via layoutmodel.go's applyRowAlignment as a second pass
+  // over layoutDocument's own left-aligned output). Left is the
+  // default; switching to center/right visibly shifts a short line's
+  // own first character further right (cursorX); justify deliberately
+  // leaves a paragraph's own last (here, only) row unstretched, the
+  // same "don't stretch a short final line to the margin" rule every
+  // real word processor follows.
+  const activeClass = async id => await page.locator(id).evaluate(el => el.classList.contains('active'));
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('hi');
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  assert(field(state, 'alignment') === 'left', 'a paragraph starts left-aligned, got alignment=' + field(state, 'alignment'));
+  assert(await activeClass('#toolbar-align-left'), 'the Align Left button shows pressed by default');
+  const leftX = parseInt(field(state, 'cursorX'), 10);
+
+  await page.click('#toolbar-align-center');
+  state = await docState(page);
+  assert(field(state, 'alignment') === 'center', 'toolbar Align Center set the block alignment, got alignment=' + field(state, 'alignment'));
+  assert(await activeClass('#toolbar-align-center'), 'the Align Center button shows pressed');
+  assert(!(await activeClass('#toolbar-align-left')), 'the Align Left button un-presses once a different alignment is set');
+  const centerX = parseInt(field(state, 'cursorX'), 10);
+  assert(centerX > leftX, 'centering a short line shifted its first character right, got cursorX=' + centerX + ' (was ' + leftX + ' left-aligned)');
+
+  await page.click('#toolbar-align-right');
+  state = await docState(page);
+  assert(field(state, 'alignment') === 'right', 'toolbar Align Right set the block alignment, got alignment=' + field(state, 'alignment'));
+  assert(await activeClass('#toolbar-align-right'), 'the Align Right button shows pressed');
+  const rightX = parseInt(field(state, 'cursorX'), 10);
+  assert(rightX > centerX, 'right-aligning shifted the line further right than centering did, got cursorX=' + rightX + ' (was ' + centerX + ' centered)');
+
+  await page.click('#toolbar-align-left');
+  state = await docState(page);
+  assert(field(state, 'alignment') === 'left', 'toolbar Align Left restored left alignment, got alignment=' + field(state, 'alignment'));
+  assert(parseInt(field(state, 'cursorX'), 10) === leftX, 'switching back to left alignment restored the original position');
+
+  await page.click('#toolbar-align-justify');
+  state = await docState(page);
+  assert(field(state, 'alignment') === 'justify', 'toolbar Align Justify set the block alignment, got alignment=' + field(state, 'alignment'));
+  assert(await activeClass('#toolbar-align-justify'), 'the Align Justify button shows pressed');
+  assert(parseInt(field(state, 'cursorX'), 10) === leftX, "a paragraph's own only (and so last) row stays unstretched under justify, got cursorX=" + field(state, 'cursorX'));
+
   // --- Insert Link: a dialog (#link-panel) rather than a plain
   // toggle, since a link needs a real href stored alongside the Link
   // character style (linkmodel.go's insertLink/charFormat.Href).

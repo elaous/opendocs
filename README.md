@@ -628,6 +628,47 @@ external consumers.
   positions a small `position: fixed` tooltip just below-right of the
   pointer with the href as its text; moving off the link (or off the
   canvas entirely, via a `mouseleave` listener) hides it again.
+- **Text alignment** (`Style`/`BlockMeta.Alignment`, the toolbar's
+  Align Left/Center/Right/Justify buttons) — left/center/right/justify,
+  on the same `""`-means-inherit footing `StyleName` itself uses (not
+  `IndentExtra`'s 0-means-inherit, since `"left"` -- the meaningful
+  default -- isn't Go's own zero value for a string); `normalizeAlignment`
+  (`layoutmodel.go`) degrades an unset or unrecognized value to `alignLeft`
+  the same way `parsePageSizeName` degrades an unrecognized page size.
+  `SetBlockAlignment` (`blocks.go`) sets it across every block a
+  selection spans, the same `spannedBlocks`-based pattern
+  `SetBlockLineHeightMultiplier`/`IncreaseBlockIndent` already use.
+  Actually shifting a row's characters is a genuinely separate second
+  pass, `applyRowAlignment` (`layoutmodel.go`, pure and natively
+  tested): `layoutDocument` (`layout.go`) itself only ever produces a
+  left-aligned position (text starting flush at a row's own available
+  left edge) in its single character-by-character streaming pass, so
+  rather than teach that already-dense loop to redistribute space
+  mid-stream (before a row's own full width is even known), it threads
+  through a small amount of *extra* per-row bookkeeping alongside the
+  existing left-aligned `charLayout` output -- each row's own actual
+  start X, the X immediately past its own last character, and the
+  frame's full available width -- and a `rowOpen`-guarded open/close
+  pair (`openRow`/`closeRow`) at every point a row genuinely begins or
+  ends (a `\n`, a soft break, a mid-word wrap, a column-region
+  transition, or the document's own end), so a floating image's own
+  row-less line contributes neither a stray open nor an unmatched
+  close. `applyRowAlignment` then runs once as a clean second pass
+  over the finished `lay.Chars`: center/right shift a whole row by a
+  fixed offset; justify (`justifyRange`) stretches only the row's own
+  *interior space characters* (InDesign/Word's own convention --
+  stretching the letters themselves, not just the gaps between words,
+  would visibly distort them), skipping a row with no interior space
+  at all (one long word -- nothing to stretch) and, deliberately,
+  every paragraph's own last row (a short final line stretched flush
+  to the margin reads as a mistake in every real word processor, not a
+  deliberate choice). Known, documented scope limit: the available
+  width used is always a row's full frame width, never narrowed for a
+  row a floating image's exclusion rect actually split into more than
+  one horizontal interval -- floats combined with non-left alignment
+  is a rare enough combination that this is an accepted gap rather
+  than a reason to thread interval-level tracking through
+  `applyRowAlignment` too.
 - **`pluginapi.go`**/**`plugin.go`** — the scripting/plugin system
   (`#plugins-panel`): a user pastes plain JavaScript, which runs in a
   real, isolated dedicated Worker (`domrt/browser.Worker`), not eval'd

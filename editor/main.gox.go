@@ -1106,6 +1106,7 @@ func (ed *editor) updateDebugState() {
 			// resolved-not-raw convention below.
 			" lineHeightMultiplier=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).LineHeightMultiplier) +
 			" indentExtra=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).IndentExtra) +
+			" alignment=" + normalizeAlignment(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).Alignment) +
 			" spaceBefore=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).SpaceBefore) +
 			" firstLineIndent=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).FirstLineIndent) +
 			// The cursor block's own resolved *style-level* font family
@@ -1175,6 +1176,10 @@ func (ed *editor) updateToolbarState() {
 	}
 
 	bf := ed.doc.currentBlockFormat()
+	setActive("toolbar-align-left", bf.Alignment.OK && bf.Alignment.Value == alignLeft)
+	setActive("toolbar-align-center", bf.Alignment.OK && bf.Alignment.Value == alignCenter)
+	setActive("toolbar-align-right", bf.Alignment.OK && bf.Alignment.Value == alignRight)
+	setActive("toolbar-align-justify", bf.Alignment.OK && bf.Alignment.Value == alignJustify)
 	styleSelect := ed.document.GetElementByID("toolbar-style")
 	if bf.StyleName.OK {
 		styleSelect.SetValue(bf.StyleName.Value)
@@ -1871,6 +1876,14 @@ func (ed *editor) wire() {
 		ed.redraw()
 		ed.save()
 	}))
+	for _, align := range []string{alignLeft, alignCenter, alignRight, alignJustify} {
+		align := align
+		ed.document.GetElementByID("toolbar-align-"+align).AddEventListener("click", jsFuncOf(func() {
+			ed.doc.SetBlockAlignment(align)
+			ed.redraw()
+			ed.save()
+		}))
+	}
 	spaceBeforeSelect := ed.document.GetElementByID("toolbar-spacebefore")
 	spaceBeforeSelect.AddEventListener("change", jsFuncOf(func() {
 		// "0" is the picker's "Space before" placeholder/default entry --

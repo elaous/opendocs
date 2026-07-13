@@ -154,6 +154,35 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	rowHeight := rowHeightAtLine(0, frames[frameIdx].W-ind)
 	x, y, line := frames[frameIdx].X+ind, frames[frameIdx].Y, 0
 
+	// rowLeft/rowContentRight/rowWidth/rowLogicalLine are per-visual-row
+	// bookkeeping for applyRowAlignment (layoutmodel.go), the second
+	// pass that shifts a non-left-aligned row's characters: rowLeft is
+	// each row's own actual left-aligned start X (already reflecting
+	// indent/first-line-indent), rowContentRight is the X immediately
+	// past that row's own last character, rowWidth is the frame's full
+	// available width from rowLeft to its own right edge (see
+	// applyRowAlignment's own doc comment for why this ignores any
+	// float-carved interval), and rowLogicalLine maps the row back to
+	// the BlockMeta/Style it resolves Alignment from. rowOpen tracks
+	// whether a row is currently open: a floating image's own line
+	// commits no row of its own (see isFloatLine below), so without
+	// this guard its bracketing '\n's would produce an unmatched close.
+	var rowLeft, rowContentRight, rowWidth []float64
+	var rowLogicalLine []int
+	rowOpen := false
+	openRow := func() {
+		rowLeft = append(rowLeft, x)
+		rowWidth = append(rowWidth, frames[frameIdx].X+frames[frameIdx].W-x)
+		rowLogicalLine = append(rowLogicalLine, logicalLine)
+		rowOpen = true
+	}
+	closeRow := func() {
+		if rowOpen {
+			rowContentRight = append(rowContentRight, x)
+			rowOpen = false
+		}
+	}
+
 	// firstLineExtra/firstLineIndentPending back Style.FirstLineIndent:
 	// firstLineExtra is the current block's own value, recomputed
 	// alongside ind at every block transition; firstLineIndentPending
@@ -301,8 +330,10 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 		iv = 0
 		x, line = intervals[0][0], line+1
 		firstLineIndentPending = false
+		openRow()
 	}
 	startRow(y)
+	openRow()
 
 	if isFloatLine(0) {
 		// A document that *starts* with a floating image: anchor it at
@@ -314,6 +345,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 		ch := d.runeAt(i)
 		if ch == '\n' {
 			cx, cy := x, y
+			closeRow()
 			if p, ok := floatCharPos[logicalLine]; ok {
 				// A float line's own '\n' sits at the image rect's
 				// top-left, not wherever the surrounding flow happens to
@@ -371,6 +403,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 					frameIdx = 0
 					y, line = frames[0].Y, line+1
 					startRow(y)
+					openRow()
 					continue
 				}
 				slot = page * cols
@@ -413,6 +446,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 			// logicalLine/ind/rowHeight stay put, since it's still the
 			// same BlockMeta.
 			lay.Chars[i] = charLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
+			closeRow()
 			advanceRow()
 			continue
 		}
@@ -428,6 +462,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 				iv++
 				x = intervals[iv][0]
 			} else {
+				closeRow()
 				advanceRow()
 			}
 		}
@@ -435,7 +470,13 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 		x += w
 	}
 	lay.Chars[n] = charLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
+	closeRow()
 	lay.Lines = line + 1
 	lay.Pages = pageOf(slot) + 1
+	alignmentByLine := make([]string, len(d.Blocks))
+	for li := range d.Blocks {
+		alignmentByLine[li] = normalizeAlignment(d.styleForBlock(li).Alignment)
+	}
+	applyRowAlignment(lay.Chars, []rune(d.String()), rowLogicalLine, alignmentByLine, rowLeft, rowContentRight, rowWidth)
 	return lay
 }

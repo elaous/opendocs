@@ -219,6 +219,13 @@ type BlockMeta struct {
 	IndentExtra          float64
 	SpaceBefore          float64
 	FirstLineIndent      float64
+	// Alignment is a direct per-block override of Style.Alignment, on
+	// the same ""-means-inherit footing as StyleName itself (not
+	// LineHeightMultiplier/IndentExtra/SpaceBefore/FirstLineIndent's
+	// 0-means-inherit, since "left" -- the meaningful zero-ish default
+	// -- isn't Go's own zero value for a string) -- SetBlockAlignment,
+	// the toolbar's Left/Center/Right/Justify buttons' effect.
+	Alignment string
 }
 
 // markdownShortcut maps a line's exact text so far (not including the
@@ -553,6 +560,19 @@ func (d *document) DecreaseBlockIndent() {
 	}
 }
 
+// SetBlockAlignment sets BlockMeta.Alignment directly on every block
+// the selection spans -- "" clears the override back to "inherit from
+// the block's own Style" (see BlockMeta's own doc comment), the
+// toolbar's Left/Center/Right/Justify buttons' effect. A set, like
+// SetBlockLineHeightMultiplier, not a toggle: each button names its
+// own target alignment rather than flipping one bool.
+func (d *document) SetBlockAlignment(align string) {
+	first, last := d.spannedBlocks()
+	for li := first; li <= last; li++ {
+		d.Blocks[li].Alignment = align
+	}
+}
+
 // blockUniform reports whether get returns the same value for every
 // block in [first, last], returning that shared value (OK=true), or a
 // "mixed" result (OK=false) if it differs anywhere in the span or the
@@ -586,6 +606,7 @@ type blockFormatState struct {
 	IndentExtra          uniform[float64]
 	SpaceBefore          uniform[float64]
 	FirstLineIndent      uniform[float64]
+	Alignment            uniform[string]
 }
 
 // currentBlockFormat computes blockFormatState for d's primary
@@ -613,6 +634,9 @@ func (d *document) currentBlockFormat() blockFormatState {
 		}),
 		FirstLineIndent: blockUniform(d, first, last, func(li int) float64 {
 			return d.styleForBlock(li).FirstLineIndent
+		}),
+		Alignment: blockUniform(d, first, last, func(li int) string {
+			return normalizeAlignment(d.styleForBlock(li).Alignment)
 		}),
 	}
 }

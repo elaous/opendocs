@@ -62,6 +62,13 @@ type Style struct {
 	// sticks out *left* of the body, as a bibliography/definition-list
 	// entry does).
 	FirstLineIndent float64
+	// Alignment is a paragraph's own text alignment: "" (the zero
+	// value, matching StyleName's own "not set" convention) means
+	// alignLeft, so a style that's never touched this renders exactly
+	// as before this field existed -- see layoutmodel.go's
+	// normalizeAlignment/applyRowAlignment for how it actually shifts
+	// a row's own laid-out characters.
+	Alignment string
 }
 
 // builtinStyles seeds every document's style sheet: Normal (the
@@ -257,6 +264,9 @@ func (d *document) styleForBlock(li int) Style {
 	}
 	if b.FirstLineIndent != 0 {
 		style.FirstLineIndent = b.FirstLineIndent
+	}
+	if b.Alignment != "" {
+		style.Alignment = b.Alignment
 	}
 	return style
 }
