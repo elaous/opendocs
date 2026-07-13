@@ -532,6 +532,17 @@ external consumers.
   a shared one) -- opening an already-saved document keeps whatever
   page size it was saved with, the same way a preference change
   doesn't retroactively resize a file you already have open.
+  `DefaultBulletSymbol` is the settings panel's own "Default bullet
+  symbol" field: what `drawBlockDecorations` (`main.gox`) paints in
+  front of a `BlockBulletItem`'s own text, resolved through
+  `effectiveBulletSymbol` (empty degrades to `defaultBulletSymbol`,
+  a plain "•", the same fallback shape `isValidStorageBackend`'s own
+  degrade-to-default gives `StorageBackend`) rather than the prior
+  hardcoded literal -- unlike `DefaultPageSize`, this genuinely is a
+  live rendering input, not a creation-time-only default, so
+  `saveSettingsPanel` redraws immediately on Save the same way a
+  theme change already does, rather than waiting for the next edit or
+  reload.
 - **`storagemodel.go`**/**`storage.go`** — the storage-adapter
   abstraction the settings panel's "Storage backend" picker exposes,
   split the same way `configmodel.go`/`config.go` are:

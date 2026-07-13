@@ -1528,10 +1528,12 @@ async function resetScroll(page, canvas) {
   assert(await page.locator('#settings-theme-dark').isChecked() === false, 'the Dark theme checkbox starts unchecked, matching the light-theme default');
   assert(await page.locator('#settings-autosave-seconds').inputValue() === '1.5', 'the autosave-interval field reflects the 1.5s default, got ' + await page.locator('#settings-autosave-seconds').inputValue());
   assert(await page.locator('#settings-default-pagesize').inputValue() === 'letter', 'the default-page-size field reflects the Letter default');
+  assert(await page.locator('#settings-default-bullet').inputValue() === '•', 'the default-bullet-symbol field reflects the • default');
 
   await page.check('#settings-theme-dark');
   await page.fill('#settings-autosave-seconds', '0.5');
   await page.selectOption('#settings-default-pagesize', 'a4');
+  await page.fill('#settings-default-bullet', '-');
   await page.click('#settings-save');
   assert(await isDarkThemeActive(), 'Save applied the dark theme immediately, got dark=' + (await isDarkThemeActive()));
 
@@ -1549,6 +1551,7 @@ async function resetScroll(page, canvas) {
   assert(await page.locator('#settings-theme-dark').isChecked() === true, 'reopening Settings shows the just-saved Dark theme checked');
   assert(await page.locator('#settings-autosave-seconds').inputValue() === '0.5', 'reopening Settings shows the just-saved 0.5s autosave interval');
   assert(await page.locator('#settings-default-pagesize').inputValue() === 'a4', 'reopening Settings shows the just-saved A4 default page size');
+  assert(await page.locator('#settings-default-bullet').inputValue() === '-', 'reopening Settings shows the just-saved custom bullet symbol');
   await page.click('#settings-close');
   assert(await page.locator('#settings-panel').isHidden(), 'Close hid the settings panel');
 
@@ -1629,6 +1632,7 @@ async function resetScroll(page, canvas) {
   await page.uncheck('#settings-theme-dark');
   await page.fill('#settings-autosave-seconds', '1.5');
   await page.selectOption('#settings-default-pagesize', 'letter');
+  await page.fill('#settings-default-bullet', '•');
   await page.click('#settings-save');
   assert(!(await isDarkThemeActive()), 'settings reset back to the light theme for cleanliness');
 

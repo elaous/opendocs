@@ -983,7 +983,7 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 		case BlockBulletItem:
 			ed.ctx.SetFillStyle("rgb(55, 65, 81)")
 			ed.ctx.SetFont(fontFor(BlockParagraph, normalStyle(), charFormat{}))
-			ed.ctx.FillText("•", colX, y)
+			ed.ctx.FillText(effectiveBulletSymbol(ed.config), colX, y)
 		case BlockNumberedItem:
 			ed.ctx.SetFillStyle("rgb(55, 65, 81)")
 			ed.ctx.SetFont(fontFor(BlockParagraph, normalStyle(), charFormat{}))

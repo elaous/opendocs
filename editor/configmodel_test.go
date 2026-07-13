@@ -19,8 +19,8 @@ func TestParseConfigInvalidJSONReturnsDefaults(t *testing.T) {
 }
 
 func TestParseConfigDecodesEveryField(t *testing.T) {
-	got := parseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com"}`)
-	want := appConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com"}
+	got := parseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com","defaultBulletSymbol":"-"}`)
+	want := appConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com", DefaultBulletSymbol: "-"}
 	if got != want {
 		t.Fatalf("parseConfig(full) = %+v, want %+v", got, want)
 	}
@@ -46,6 +46,9 @@ func TestParseConfigMissingFieldFallsBackToDefault(t *testing.T) {
 	if got.DefaultPageSize != defaultConfig().DefaultPageSize {
 		t.Fatalf("parseConfig(partial).DefaultPageSize = %q, want defaultConfig()'s own %q for the missing field", got.DefaultPageSize, defaultConfig().DefaultPageSize)
 	}
+	if got.DefaultBulletSymbol != defaultBulletSymbol {
+		t.Fatalf("parseConfig(partial).DefaultBulletSymbol = %q, want defaultBulletSymbol (%q) for the missing field", got.DefaultBulletSymbol, defaultBulletSymbol)
+	}
 }
 
 func TestDefaultConfigValues(t *testing.T) {
@@ -61,6 +64,18 @@ func TestDefaultConfigValues(t *testing.T) {
 	}
 	if got.StorageBackend != storageBackendLocalStorage {
 		t.Fatalf("defaultConfig().StorageBackend = %q, want storageBackendLocalStorage (%q)", got.StorageBackend, storageBackendLocalStorage)
+	}
+	if got.DefaultBulletSymbol != defaultBulletSymbol {
+		t.Fatalf("defaultConfig().DefaultBulletSymbol = %q, want defaultBulletSymbol (%q)", got.DefaultBulletSymbol, defaultBulletSymbol)
+	}
+}
+
+func TestEffectiveBulletSymbol(t *testing.T) {
+	if got := effectiveBulletSymbol(appConfig{DefaultBulletSymbol: "-"}); got != "-" {
+		t.Fatalf("effectiveBulletSymbol(custom) = %q, want %q", got, "-")
+	}
+	if got := effectiveBulletSymbol(appConfig{}); got != defaultBulletSymbol {
+		t.Fatalf("effectiveBulletSymbol(empty) = %q, want defaultBulletSymbol (%q)", got, defaultBulletSymbol)
 	}
 }
 
