@@ -1349,6 +1349,57 @@ async function resetScroll(page, canvas) {
   assert(field(state, 'pageSize') === 'a4', 'a brand new document (no saved content) picked up the configured A4 default, got pageSize=' + field(state, 'pageSize'));
   assert(await isDarkThemeActive(), 'the dark theme setting also survived the reload, got dark=' + (await isDarkThemeActive()));
 
+  // --- Settings panel: storage backend picker (storagemodel.go/
+  // storage.go) -- LocalStorage is the default; switching to
+  // IndexedDB actually persists through a real browser IndexedDB
+  // database, not just a config flag, and takes effect on the very
+  // next autosave with no reload required. ---
+  await page.click('#toolbar-settings');
+  assert(await page.locator('#settings-storage-backend').inputValue() === 'localstorage', 'the storage backend field starts on LocalStorage, the default');
+  assert(await page.locator('#settings-storage-remote-url').inputValue() === '', 'the remote server URL field starts empty');
+
+  await page.selectOption('#settings-storage-backend', 'indexeddb');
+  await page.click('#settings-save');
+
+  await clickCanvas(canvas, 10, 10);
+  box = await canvas.boundingBox();
+  await clearDoc(page, box);
+  await page.keyboard.type('stored in indexeddb');
+  // A real IndexedDB round trip (opening the database for the first
+  // time, including its "upgradeneeded" object-store creation) is
+  // slower than a synchronous LocalStorage.Set, so poll for "Saved"
+  // instead of a fixed sleep the way the debounce-only LocalStorage
+  // assertions above can get away with.
+  await page.waitForFunction(
+    () => document.getElementById('save-status').textContent === 'Saved',
+    { timeout: 5000 }
+  );
+
+  const idbHasDoc = await page.evaluate(() => new Promise((resolve) => {
+    const req = indexedDB.open('ondesign', 1);
+    req.onsuccess = () => {
+      const tx = req.result.transaction(['documents'], 'readonly');
+      const getReq = tx.objectStore('documents').get('default');
+      getReq.onsuccess = () => resolve(!!getReq.result && getReq.result.data.includes('stored in indexeddb'));
+      getReq.onerror = () => resolve(false);
+    };
+    req.onerror = () => resolve(false);
+  }));
+  assert(idbHasDoc, 'the document actually landed in a real IndexedDB database (documents object store), not just LocalStorage');
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(800);
+  state = await docState(page);
+  assert(field(state, 'text').includes('stored in indexeddb'), 'reloading with IndexedDB as the configured backend restored the typed content from IndexedDB, got: ' + JSON.stringify(field(state, 'text')));
+
+  // Switch back to LocalStorage so the rest of this file (and a human
+  // re-running it by hand) sees the LocalStorage-backed document/state
+  // every other section assumes.
+  await page.click('#toolbar-settings');
+  await page.selectOption('#settings-storage-backend', 'localstorage');
+  await page.click('#settings-save');
+  assert(await page.locator('#settings-storage-backend').inputValue() === 'localstorage', 'storage backend reset back to LocalStorage for cleanliness');
+
   // Reset back to defaults so a human re-running this file by hand
   // (or a future section appended after this one) starts from the
   // same light/letter/1.5s baseline every other section assumes.

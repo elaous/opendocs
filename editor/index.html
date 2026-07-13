@@ -259,6 +259,14 @@
           <option value="a4">A4</option>
         </select>
       </label>
+      <label>Storage backend
+        <select id="settings-storage-backend">
+          <option value="localstorage">Browser (LocalStorage)</option>
+          <option value="indexeddb">Browser (IndexedDB)</option>
+          <option value="remote">Remote server</option>
+        </select>
+      </label>
+      <label>Remote server URL <input type="text" id="settings-storage-remote-url" placeholder="https://example.com"></label>
       <div class="style-editor-actions">
         <button id="settings-save">Save</button>
       </div>

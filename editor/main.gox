@@ -171,6 +171,14 @@ type editor struct {
 	// comment for why this is whole-document JSON snapshots rather
 	// than an inverse recorded per mutating method.
 	history *undoState
+
+	// storage is the currently-configured StorageAdapter (config's
+	// StorageBackend -- see storagemodel.go/storage.go's own doc
+	// comments) that flushSave/loadDocument persist the document
+	// through. Rebuilt (storageAdapterFor) whenever Settings saves a
+	// new backend choice, so switching backends takes effect on the
+	// very next autosave without a reload.
+	storage StorageAdapter
 }
 
 // dragFrameState is one Design-mode drag in progress: which frame
@@ -197,13 +205,14 @@ func newEditor(doc *html.Document) *editor {
 	replica := newReplicaID()
 	syncURL := syncServerURL()
 	cfg := loadConfig()
+	storage := storageAdapterFor(cfg)
 	ed := &editor{
 		document:   doc,
 		canvas:     canvas,
 		canvasElem: doc.GetElementByID("editor-canvas"),
 		ctx:        canvas.GetContext2D(),
 		hidden:     doc.GetElementByID("editor-hidden-input"),
-		doc:        loadDocument(replica, syncURL != "", cfg.DefaultPageSize),
+		doc:        loadDocument(storage, replica, syncURL != "", cfg.DefaultPageSize),
 		images:     map[string]*html.ImageElement{},
 
 		localVariants:   map[string][]fontVariant{},
@@ -212,6 +221,7 @@ func newEditor(doc *html.Document) *editor {
 		zoom:            1,
 		autosaveDelayMs: cfg.AutosaveDelayMs,
 		config:          cfg,
+		storage:         storage,
 	}
 	if syncURL != "" {
 		ed.docSync = newDocSync(replica)
@@ -243,17 +253,18 @@ func syncServerURL() string {
 	return u.Query().Get("sync")
 }
 
-// loadDocument restores autosaved content, or (syncing false) a short
-// welcome message demonstrating a few block kinds if there's nothing
-// saved yet. replica becomes the document's block-ID/sync identity
-// (see newDocumentWithReplica) -- a fresh one every load, not
-// persisted and restored, since reusing a prior session's isn't
-// required for correctness (see unmarshalDocument's doc comment).
-// defaultPageSize (the settings panel's own config, config.go) only
-// ever applies to a genuinely new document -- one already restored
-// from LocalStorage keeps whatever page size it was saved with, the
-// same way opening an existing file doesn't retroactively resize it
-// just because your own default preference changed since.
+// loadDocument restores autosaved content from storage (whichever
+// StorageAdapter cfg.StorageBackend selected -- see storage.go), or
+// (syncing false) a short welcome message demonstrating a few block
+// kinds if there's nothing saved yet. replica becomes the document's
+// block-ID/sync identity (see newDocumentWithReplica) -- a fresh one
+// every load, not persisted and restored, since reusing a prior
+// session's isn't required for correctness (see unmarshalDocument's
+// doc comment). defaultPageSize (the settings panel's own config,
+// config.go) only ever applies to a genuinely new document -- one
+// already restored from storage keeps whatever page size it was saved
+// with, the same way opening an existing file doesn't retroactively
+// resize it just because your own default preference changed since.
 //
 // syncing skips the welcome message even with nothing saved locally:
 // when collaboration is enabled, this document is about to pull
@@ -263,9 +274,9 @@ func syncServerURL() string {
 // would genuinely corrupt a shared document, not just look untidy --
 // unlike the solo case, there's no such thing as "nothing saved yet"
 // once other replicas might already hold real content.
-func loadDocument(replica string, syncing bool, defaultPageSize string) *document {
-	if saved, ok := browser.LocalStorage.Get(storageKey); ok && saved != "" {
-		if d, err := unmarshalDocument(saved, replica); err == nil {
+func loadDocument(storage StorageAdapter, replica string, syncing bool, defaultPageSize string) *document {
+	if data, ok, err := storage.Load(storageDefaultDocID); err == nil && ok && len(data) > 0 {
+		if d, err := unmarshalDocument(string(data), replica); err == nil {
 			d.Cursor = d.Len()
 			d.Anchor = d.Cursor
 			return d
@@ -329,15 +340,37 @@ func (ed *editor) save() {
 	}, ed.autosaveDelayMs)
 }
 
-// flushSave writes the document to LocalStorage immediately, bypassing
-// whatever's left of save()'s debounce delay -- used once the debounce
-// timer itself fires, and again by the beforeunload handler as a
-// last-few-keystrokes safety net for a tab closing mid-debounce.
+// flushSave writes the document through the configured storage
+// adapter immediately, bypassing whatever's left of save()'s debounce
+// delay -- used once the debounce timer itself fires, and again by the
+// beforeunload handler as a last-few-keystrokes safety net for a tab
+// closing mid-debounce.
+//
+// The actual Save call runs in its own goroutine rather than blocking
+// this one directly: flushSave is always reached from a JS-callback
+// goroutine (window.SetTimeout's, or beforeunload's), and a backend
+// whose Save blocks on a real channel (IndexedDB, Remote -- unlike
+// LocalStorage's genuinely synchronous Set) deadlocks the whole WASM
+// runtime if that blocking happens directly in the callback goroutine
+// itself, once main's own goroutine has already reached its terminal
+// select{} -- confirmed by reproducing "fatal error: all goroutines
+// are asleep" with browser.OpenDatabase called directly from a
+// SetTimeout/click callback, and confirmed fixed by moving the
+// blocking call into its own goroutine instead (matching the pattern
+// the image-insert file-read handler already uses). A plain function
+// call, not a method value, so the marshaled bytes are captured once
+// up front rather than racing a later edit to ed.doc.
 func (ed *editor) flushSave() {
-	if s, err := marshalDocument(ed.doc); err == nil {
-		browser.LocalStorage.Set(storageKey, s)
+	s, err := marshalDocument(ed.doc)
+	if err != nil {
+		ed.setSaveStatus(saveStatusSaved)
+		return
 	}
-	ed.setSaveStatus(saveStatusSaved)
+	storage := ed.storage
+	go func() {
+		storage.Save(storageDefaultDocID, []byte(s))
+		ed.setSaveStatus(saveStatusSaved)
+	}()
 }
 
 // setSaveStatus writes status into the toolbar's #save-status
