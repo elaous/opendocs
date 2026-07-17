@@ -105,17 +105,17 @@ func writeTestFontWithCmapTable(t *testing.T, path, family, subfamily string) {
 	storage.Write(subfamilyBytes)
 
 	var nameTable bytes.Buffer
-	binary.Write(&nameTable, binary.BigEndian, uint16(0)) // format
-	binary.Write(&nameTable, binary.BigEndian, uint16(2)) // count
+	_ = binary.Write(&nameTable, binary.BigEndian, uint16(0)) // format
+	_ = binary.Write(&nameTable, binary.BigEndian, uint16(2)) // count
 	headerLen := uint16(6 + 2*12)
-	binary.Write(&nameTable, binary.BigEndian, headerLen) // stringOffset
+	_ = binary.Write(&nameTable, binary.BigEndian, headerLen) // stringOffset
 	writeRecord := func(nameID uint16, off, length int) {
-		binary.Write(&nameTable, binary.BigEndian, uint16(platformWindows))
-		binary.Write(&nameTable, binary.BigEndian, uint16(encodingWindowsBMP))
-		binary.Write(&nameTable, binary.BigEndian, uint16(langWindowsEnUS))
-		binary.Write(&nameTable, binary.BigEndian, nameID)
-		binary.Write(&nameTable, binary.BigEndian, uint16(length))
-		binary.Write(&nameTable, binary.BigEndian, uint16(off))
+		_ = binary.Write(&nameTable, binary.BigEndian, uint16(platformWindows))
+		_ = binary.Write(&nameTable, binary.BigEndian, uint16(encodingWindowsBMP))
+		_ = binary.Write(&nameTable, binary.BigEndian, uint16(langWindowsEnUS))
+		_ = binary.Write(&nameTable, binary.BigEndian, nameID)
+		_ = binary.Write(&nameTable, binary.BigEndian, uint16(length))
+		_ = binary.Write(&nameTable, binary.BigEndian, uint16(off))
 	}
 	writeRecord(nameFamily, familyOff, len(familyBytes))
 	writeRecord(nameSubfamily, subfamilyOff, len(subfamilyBytes))
@@ -126,47 +126,47 @@ func writeTestFontWithCmapTable(t *testing.T, path, family, subfamily string) {
 	// (startCode==endCode==0xFFFF).
 	const segCount = 2
 	var cmapSubtable bytes.Buffer
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(4))               // format
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(14+segCount*2*4)) // length
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // language
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(segCount*2))      // segCountX2
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // searchRange
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // entrySelector
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // rangeShift
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(0x5A))            // endCode[0] = 'Z'
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(0xFFFF))          // endCode[1] = terminal sentinel
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // reservedPad
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(0x41))            // startCode[0] = 'A'
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(0xFFFF))          // startCode[1] = terminal sentinel
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // idDelta[0], unused for coverage
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(1))               // idDelta[1] = 1, the terminal segment's own required value
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // idRangeOffset[0] -- direct
-	binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // idRangeOffset[1] -- direct (unused, terminal)
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(4))               // format
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(14+segCount*2*4)) // length
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // language
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(segCount*2))      // segCountX2
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // searchRange
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // entrySelector
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // rangeShift
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(0x5A))            // endCode[0] = 'Z'
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(0xFFFF))          // endCode[1] = terminal sentinel
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // reservedPad
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(0x41))            // startCode[0] = 'A'
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(0xFFFF))          // startCode[1] = terminal sentinel
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // idDelta[0], unused for coverage
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(1))               // idDelta[1] = 1, the terminal segment's own required value
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // idRangeOffset[0] -- direct
+	_ = binary.Write(&cmapSubtable, binary.BigEndian, uint16(0))               // idRangeOffset[1] -- direct (unused, terminal)
 
 	var cmapTable bytes.Buffer
-	binary.Write(&cmapTable, binary.BigEndian, uint16(0)) // version
-	binary.Write(&cmapTable, binary.BigEndian, uint16(1)) // numTables
-	binary.Write(&cmapTable, binary.BigEndian, uint16(platformWindows))
-	binary.Write(&cmapTable, binary.BigEndian, uint16(encodingWindowsBMP))
-	binary.Write(&cmapTable, binary.BigEndian, uint32(4+8)) // offset: right after this one subtable record
+	_ = binary.Write(&cmapTable, binary.BigEndian, uint16(0)) // version
+	_ = binary.Write(&cmapTable, binary.BigEndian, uint16(1)) // numTables
+	_ = binary.Write(&cmapTable, binary.BigEndian, uint16(platformWindows))
+	_ = binary.Write(&cmapTable, binary.BigEndian, uint16(encodingWindowsBMP))
+	_ = binary.Write(&cmapTable, binary.BigEndian, uint32(4+8)) // offset: right after this one subtable record
 	cmapTable.Write(cmapSubtable.Bytes())
 
 	var buf bytes.Buffer
-	binary.Write(&buf, binary.BigEndian, uint32(0x00010000)) // sfntVersion
-	binary.Write(&buf, binary.BigEndian, uint16(2))          // numTables
-	binary.Write(&buf, binary.BigEndian, uint16(0))
-	binary.Write(&buf, binary.BigEndian, uint16(0))
-	binary.Write(&buf, binary.BigEndian, uint16(0))
+	_ = binary.Write(&buf, binary.BigEndian, uint32(0x00010000)) // sfntVersion
+	_ = binary.Write(&buf, binary.BigEndian, uint16(2))          // numTables
+	_ = binary.Write(&buf, binary.BigEndian, uint16(0))
+	_ = binary.Write(&buf, binary.BigEndian, uint16(0))
+	_ = binary.Write(&buf, binary.BigEndian, uint16(0))
 	nameOffset := uint32(12 + 2*16)
 	cmapOffset := nameOffset + uint32(nameTable.Len())
 	buf.WriteString("name")
-	binary.Write(&buf, binary.BigEndian, uint32(0)) // checksum, unchecked by our reader
-	binary.Write(&buf, binary.BigEndian, nameOffset)
-	binary.Write(&buf, binary.BigEndian, uint32(nameTable.Len()))
+	_ = binary.Write(&buf, binary.BigEndian, uint32(0)) // checksum, unchecked by our reader
+	_ = binary.Write(&buf, binary.BigEndian, nameOffset)
+	_ = binary.Write(&buf, binary.BigEndian, uint32(nameTable.Len()))
 	buf.WriteString("cmap")
-	binary.Write(&buf, binary.BigEndian, uint32(0)) // checksum, unchecked
-	binary.Write(&buf, binary.BigEndian, cmapOffset)
-	binary.Write(&buf, binary.BigEndian, uint32(cmapTable.Len()))
+	_ = binary.Write(&buf, binary.BigEndian, uint32(0)) // checksum, unchecked
+	_ = binary.Write(&buf, binary.BigEndian, cmapOffset)
+	_ = binary.Write(&buf, binary.BigEndian, uint32(cmapTable.Len()))
 	buf.Write(nameTable.Bytes())
 	buf.Write(cmapTable.Bytes())
 

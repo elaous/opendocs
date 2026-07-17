@@ -117,11 +117,11 @@ func (ed *editor) loadFonts() {
 	go func() {
 		var local localFontsResponse
 		if resp, err := browser.Fetch(ed.fontsBase + "/local/fonts"); err == nil && resp.OK {
-			resp.JSON(&local)
+			_ = resp.JSON(&local) // a decode failure leaves local zero-valued -- same degrade as an unreachable fontserver
 		}
 		var g googleFontsResponse
 		if resp, err := browser.Fetch(ed.fontsBase + "/google/fonts"); err == nil && resp.OK {
-			resp.JSON(&g)
+			_ = resp.JSON(&g) // same degrade as above
 		}
 
 		seen := make(map[string]bool, len(ed.fonts))
@@ -155,16 +155,13 @@ func (ed *editor) loadFonts() {
 // search input (live-filtering on every keystroke, closing on
 // Escape), and each rendered item's click (see appendFontPickerItem).
 func (ed *editor) wireFontPicker() {
-	btn := ed.document.GetElementByID("toolbar-fontfamily-btn")
-	btn.AddEventListener("click", jsFuncOf(func() {
-		ed.toggleFontPicker()
-	}))
+	ed.on("toolbar-fontfamily-btn", "click", ed.toggleFontPicker)
 
-	search := ed.document.GetElementByID("font-picker-search")
-	search.AddEventListener("input", jsFuncOf(func() {
+	search := ed.element("font-picker-search")
+	ed.on("font-picker-search", "input", func() {
 		ed.fontPickerQuery = search.GetValue()
 		ed.renderFontPickerList(ed.fontPickerQuery)
-	}))
+	})
 	search.OnKeyDown(func(evt html.KeyEvent) {
 		if evt.Key == "Escape" {
 			ed.closeFontPicker()
@@ -182,7 +179,7 @@ func (ed *editor) applyFontToSelection(family string) {
 }
 
 func (ed *editor) toggleFontPicker() {
-	panel := ed.document.GetElementByID("font-picker")
+	panel := ed.element("font-picker")
 	if panel.ClassListContains("hidden") {
 		ed.openFontPicker()
 	} else {
@@ -197,9 +194,9 @@ func (ed *editor) toggleFontPicker() {
 // which caller's onFontPicked destination is about to receive the
 // pick.
 func (ed *editor) openFontPicker() {
-	panel := ed.document.GetElementByID("font-picker")
+	panel := ed.element("font-picker")
 	panel.ClassListRemove("hidden")
-	search := ed.document.GetElementByID("font-picker-search")
+	search := ed.element("font-picker-search")
 	search.SetValue("")
 	ed.fontPickerQuery = ""
 	ed.renderFontPickerList("")
@@ -207,7 +204,7 @@ func (ed *editor) openFontPicker() {
 }
 
 func (ed *editor) closeFontPicker() {
-	ed.document.GetElementByID("font-picker").ClassListAdd("hidden")
+	ed.element("font-picker").ClassListAdd("hidden")
 }
 
 // renderFontPickerList rebuilds #font-picker-list from ed.fonts,
@@ -216,7 +213,7 @@ func (ed *editor) closeFontPicker() {
 // why). A no-op on the DOM beyond clearing it if fonts hasn't loaded
 // yet -- loadFonts calls this again once it has.
 func (ed *editor) renderFontPickerList(query string) {
-	list := ed.document.GetElementByID("font-picker-list")
+	list := ed.element("font-picker-list")
 	if list == nil {
 		return
 	}

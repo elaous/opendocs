@@ -95,18 +95,16 @@ type editorPlugin struct {
 // wirePlugins hooks up the toolbar's Plugins button and the panel's
 // own Load/Unload buttons.
 func (ed *editor) wirePlugins() {
-	ed.document.GetElementByID("toolbar-plugins").AddEventListener("click", jsFuncOf(func() {
-		ed.document.GetElementByID("plugins-panel").ClassListRemove("hidden")
-	}))
-	ed.document.GetElementByID("plugins-close").AddEventListener("click", jsFuncOf(func() {
-		ed.document.GetElementByID("plugins-panel").ClassListAdd("hidden")
-	}))
-	ed.document.GetElementByID("plugins-load").AddEventListener("click", jsFuncOf(func() {
-		ed.loadPlugin(ed.document.GetElementByID("plugins-source").GetValue())
-	}))
-	ed.document.GetElementByID("plugins-unload").AddEventListener("click", jsFuncOf(func() {
-		ed.unloadPlugin()
-	}))
+	ed.on("toolbar-plugins", "click", func() {
+		ed.element("plugins-panel").ClassListRemove("hidden")
+	})
+	ed.on("plugins-close", "click", func() {
+		ed.element("plugins-panel").ClassListAdd("hidden")
+	})
+	ed.on("plugins-load", "click", func() {
+		ed.loadPlugin(ed.element("plugins-source").GetValue())
+	})
+	ed.on("plugins-unload", "click", ed.unloadPlugin)
 }
 
 // loadPlugin replaces any currently-loaded plugin with a fresh Worker
@@ -145,7 +143,7 @@ func (ed *editor) loadPlugin(source string) {
 	w.OnError(func(err *html.JSError) { ed.appendPluginLog("plugin error: " + err.Message) })
 
 	ed.renderPluginCommands()
-	ed.document.GetElementByID("plugins-log").SetInnerHTML("")
+	ed.element("plugins-log").SetInnerHTML("")
 }
 
 // unloadPlugin terminates the current plugin's Worker (if any) and
@@ -267,7 +265,7 @@ func (ed *editor) runPluginCommand(name string) {
 // the currently loaded plugin's own command list (empty -- and so
 // cleared -- with none loaded).
 func (ed *editor) renderPluginCommands() {
-	list := ed.document.GetElementByID("plugins-commands")
+	list := ed.element("plugins-commands")
 	list.SetInnerHTML("")
 	if ed.plugin == nil {
 		return
@@ -289,5 +287,5 @@ func (ed *editor) renderPluginCommands() {
 func (ed *editor) appendPluginLog(message string) {
 	line := ed.document.CreateElement("div")
 	line.SetTextContent(message)
-	ed.document.GetElementByID("plugins-log").AppendChild(line)
+	ed.element("plugins-log").AppendChild(line)
 }

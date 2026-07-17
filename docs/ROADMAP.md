@@ -468,7 +468,52 @@ depends on what:
   (most already take `*editor` as a receiver-shaped parameter, so this
   is closer to a move than a rewrite), leaving `main.gox` with just
   `wire()`'s own top-level dispatch, the canvas draw loop, and
-  `editor`'s struct definition.
+  `editor`'s struct definition. The actual file-split above is still
+  open, but the repetition that made it worth flagging in the first
+  place -- `ed.document.GetElementByID(id).AddEventListener(event,
+  jsFuncOf(fn))` repeated at some 90 call sites across `main.gox` and
+  every `wireX`-style feature file (`fontpicker.go`, `styleeditor.go`,
+  `config.go`, `findreplace.go`, `plugin.go`, `outline.go`,
+  `bulletlist.go`, `specialchar.go`, `link.go`, `wordcount.go`) -- is
+  **Done**: two new `*editor` methods, `element(id)` (a short alias
+  for the `GetElementByID` chain) and `on(id, event, fn)` (wraps
+  `element(id).AddEventListener(event, jsFuncOf(fn))`), collapse
+  `ed.document.GetElementByID("toolbar-undo").AddEventListener("click",
+  jsFuncOf(func() { ed.undo() }))` to `ed.on("toolbar-undo", "click",
+  ed.undo)` everywhere that pattern occurred. Dynamically created
+  elements with no id of their own (a font-picker list item, a style
+  list entry) still use `AddEventListener`/`jsFuncOf` directly, since
+  `on`'s whole point is the id lookup `element` does internally --
+  there's nothing to alias for an element that was just built in
+  memory. `element` also caches by id now: every id it looks up names
+  a fixed node that's never re-created, only ever cleared and
+  rebuilt from the inside (the font/style/special-char lists' own
+  `SetInnerHTML("")` calls), so a cached reference never goes stale.
+- **Go toolchain: `go 1.25.0` kept deliberately, dev tools tracked via
+  `go get -tool`, a linter adopted.** **Done**, both here and in
+  gojiberry: `go.mod`'s `go 1.25.0` directive stays as-is (not pinned
+  down to whatever the base image happens to ship, e.g. 1.24 --
+  `GOTOOLCHAIN=auto`'s on-demand download is an accepted, deliberate
+  trade for staying current rather than an accident to fix); a `tool
+  github.com/golangci/golangci-lint/v2/cmd/golangci-lint` line, added
+  via `go get -tool`, is now `go.mod`'s first tracked dev-tool
+  dependency, resolved and version-locked the same way a regular
+  import is rather than needing a separate global `go install` every
+  contributor has to remember; and `.golangci.yml` (`standard` preset)
+  plus `editor/Makefile`'s new `lint`/`wasm-lint` targets give this
+  repo an actual clean lint baseline for the first time -- both a
+  native pass and a `GOOS=js GOARCH=wasm` one (`main.gox` and anything
+  only it references is invisible to a native-only pass; a host-
+  native `golangci-lint` binary with `GOOS`/`GOARCH` set in its own
+  environment covers the wasm half, since `go tool` itself would try
+  to cross-compile the linter into wasm and then fail to execute it).
+  The three genuine wasm-only-visibility false positives this
+  surfaced (`selectMatch`, `frameInstance`, `rowBoxTop`) are marked
+  `//nolint:unused` with an explanation rather than worked around by
+  restructuring anything. Still open: no CI to actually run `make
+  lint`/`wasm-lint` automatically (see the bullet above); `govulncheck`
+  and `gofumpt` remain reasonable next additions, tracked the same
+  `go get -tool` way.
 - **TypeScript for the e2e suite.** `e2e/testkit.js` and every
   `verify_*.js` script are plain Node/Playwright JavaScript today --
   no type checking on `page.evaluate`/`docState`/`field`'s own return
@@ -500,3 +545,59 @@ depends on what:
   `canvas-editor-app` precedent), so adopting it would be a real
   trade-off (a new devDependency, a different assertion style) rather
   than a pure win, worth weighing explicitly rather than assumed.
+- **Go toolchain/tooling debt.** Both `go.mod`s (root and `legacy/`,
+  and gojiberry's own) already declare `go 1.25.0`, and every build
+  this session has resolved cleanly -- but only because `GOTOOLCHAIN=
+  auto` (the default) transparently downloads and caches a matching
+  toolchain on demand; the actually-*installed* `go` binary in this
+  environment is 1.24.7. That's a real, if usually invisible,
+  network-at-build-time dependency for any environment that isn't
+  already carrying a cached 1.25.x toolchain -- worth deciding
+  deliberately (pin the `go` directive to a version the base image
+  actually ships, e.g. 1.24, so a cold environment never needs the
+  auto-download at all; or keep 1.25.0 and accept the dependency,
+  documenting it) rather than leaving it as an accident of whichever
+  toolchain happened to write the file. Separately, and regardless of
+  which `go` version is pinned: neither repo tracks its dev-tool
+  dependencies (a linter, and whatever else gets added below) in
+  `go.mod` at all today -- Go 1.24 added exactly this via the `tool`
+  directive and `go get -tool` (a `require`-like entry for a binary
+  dependency, resolved and version-locked the same way a regular
+  import is, run via `go tool <name>` with no separate global
+  `go install` step every contributor has to remember and keep in
+  sync) -- adopting it once a first tool is chosen keeps "what do I
+  need installed to work on this repo" answerable from `go.mod` alone.
+- **No linter, in either repo.** `golangci-lint` (already available in
+  this environment, unconfigured) found a handful of real, if minor,
+  issues on a first trial run against `editor/` with no config at all
+  -- three unchecked `binary.Write` return values in a test helper
+  (`fontpicker_e2e_test.go`), and three false-positive "unused" flags
+  on `selectMatch`/`frameInstance`/`rowBoxTop` (all three are real,
+  used, but only from `main.gox`'s own `js`/`wasm`-tagged code, which
+  a plain `golangci-lint run` doesn't build against by default) --
+  concretely, adding this needs an actual `.golangci.yml` pinning
+  `GOOS=js GOARCH=wasm` build tags for `editor/` (alongside the
+  ordinary native build every other package here already gets) rather
+  than trusting the tool's own defaults, or every wasm-only helper in
+  the codebase will misreport as dead code. Worth landing as a `go
+  tool`-tracked dependency (see above) once adopted, not a machine-
+  global install.
+- **No CI at all, in either repo** -- there's no `.github/workflows`
+  (or any other CI config) anywhere in this session's two repos, so
+  `go test ./...`, `go vet`, and any future linter only ever run when
+  a person (or this session) remembers to run them locally before
+  pushing; nothing currently blocks a broken PR from merging on that
+  basis alone. A minimal GitHub Actions workflow (checkout, set up Go,
+  `go build ./...`, `go vet ./...`, `go test ./...`, plus the linter
+  once it exists) would close that gap directly, and is the natural
+  place to actually *run* the linter above rather than just have it
+  configured.
+- **Other tools worth considering** once the above lands: `go vet`
+  already runs as part of `go test` implicitly and is already clean
+  across both repos (confirmed repeatedly this session); `govulncheck`
+  (official Go vulnerability scanner against the module's actual
+  dependency graph -- meaningful here given gojiberry's `hcl`/AWS
+  SDK/MongoDB driver/Postgres driver dependency surface) is a natural
+  next addition alongside a linter; `gofumpt` (a stricter superset of
+  `gofmt`, already the formatting baseline both repos hold to) would
+  be a purely mechanical style tightening, not urgent on its own.

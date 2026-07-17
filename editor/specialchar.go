@@ -36,19 +36,17 @@ const specialCharFontBrowseCap = 300
 // only), and the font <select>'s own change event (switching in and
 // out of font-browse mode).
 func (ed *editor) wireSpecialCharPicker() {
-	ed.document.GetElementByID("toolbar-specialchar").AddEventListener("click", jsFuncOf(func() {
-		ed.openSpecialCharPicker()
-	}))
-	ed.document.GetElementByID("specialchar-close").AddEventListener("click", jsFuncOf(func() {
-		ed.document.GetElementByID("specialchar-panel").ClassListAdd("hidden")
-	}))
-	search := ed.document.GetElementByID("specialchar-search")
-	search.AddEventListener("input", jsFuncOf(func() {
+	ed.on("toolbar-specialchar", "click", ed.openSpecialCharPicker)
+	ed.on("specialchar-close", "click", func() {
+		ed.element("specialchar-panel").ClassListAdd("hidden")
+	})
+	search := ed.element("specialchar-search")
+	ed.on("specialchar-search", "input", func() {
 		ed.renderSpecialCharGrid(search.GetValue())
-	}))
-	ed.document.GetElementByID("specialchar-font").AddEventListener("change", jsFuncOf(func() {
+	})
+	ed.on("specialchar-font", "change", func() {
 		ed.renderSpecialCharGrid(search.GetValue())
-	}))
+	})
 }
 
 // openSpecialCharPicker clears any leftover search text, refreshes the
@@ -57,11 +55,11 @@ func (ed *editor) wireSpecialCharPicker() {
 // fresh every time it opens -- the same "never show a stale form"
 // posture openSettingsPanel/openBulletListEditor take.
 func (ed *editor) openSpecialCharPicker() {
-	ed.document.GetElementByID("specialchar-search").SetValue("")
+	ed.element("specialchar-search").SetValue("")
 	ed.populateSpecialCharFontOptions()
 	ed.renderSpecialCharGrid("")
-	ed.document.GetElementByID("specialchar-panel").ClassListRemove("hidden")
-	ed.document.GetElementByID("specialchar-search").Focus()
+	ed.element("specialchar-panel").ClassListRemove("hidden")
+	ed.element("specialchar-search").Focus()
 }
 
 // populateSpecialCharFontOptions rebuilds #specialchar-font's own
@@ -72,7 +70,7 @@ func (ed *editor) openSpecialCharPicker() {
 // silently kick a user back to Common Symbols while they're browsing
 // a font.
 func (ed *editor) populateSpecialCharFontOptions() {
-	sel := ed.document.GetElementByID("specialchar-font")
+	sel := ed.element("specialchar-font")
 	prev := sel.GetValue()
 	sel.SetInnerHTML("")
 
@@ -100,8 +98,8 @@ func (ed *editor) populateSpecialCharFontOptions() {
 // only "name" is its U+XXXX codepoint label, not worth search-
 // filtering by).
 func (ed *editor) renderSpecialCharGrid(query string) {
-	family := ed.document.GetElementByID("specialchar-font").GetValue()
-	search := ed.document.GetElementByID("specialchar-search")
+	family := ed.element("specialchar-font").GetValue()
+	search := ed.element("specialchar-search")
 	if family == "" {
 		search.AsInput().SetDisabled(false)
 		ed.renderSpecialCharEntries(filterSpecialChars(query), "No matching characters")
@@ -126,7 +124,7 @@ func (ed *editor) renderFontSymbols(family string) {
 		ed.showSymbolRanges(ranges)
 		return
 	}
-	grid := ed.document.GetElementByID("specialchar-grid")
+	grid := ed.element("specialchar-grid")
 	grid.SetInnerHTML("")
 	loading := ed.document.CreateElement("div")
 	loading.SetTextContent("Loading " + family + "'s symbols...")
@@ -138,10 +136,10 @@ func (ed *editor) renderFontSymbols(family string) {
 			Ranges []symbolRange `json:"ranges"`
 		}
 		if resp, err := browser.Fetch(ed.fontsBase + "/local/symbols?family=" + url.QueryEscape(family)); err == nil && resp.OK {
-			resp.JSON(&body)
+			_ = resp.JSON(&body) // a decode failure leaves body zero-valued -- showSymbolRanges' own empty-state message covers it
 		}
 		ed.symbolCache[family] = body.Ranges
-		if ed.document.GetElementByID("specialchar-font").GetValue() == family {
+		if ed.element("specialchar-font").GetValue() == family {
 			ed.showSymbolRanges(body.Ranges)
 		}
 	}()
@@ -159,7 +157,7 @@ func (ed *editor) showSymbolRanges(ranges []symbolRange) {
 	note := ed.document.CreateElement("div")
 	note.SetTextContent(itoa(truncated) + " more not shown -- narrow your search or pick a different font")
 	note.ClassListAdd("specialchar-empty")
-	ed.document.GetElementByID("specialchar-grid").AppendChild(note)
+	ed.element("specialchar-grid").AppendChild(note)
 }
 
 // renderSpecialCharEntries rebuilds #specialchar-grid from entries --
@@ -168,7 +166,7 @@ func (ed *editor) showSymbolRanges(ranges []symbolRange) {
 // matching fonts" empty state takes. Shared by both Common Symbols
 // and font-browse mode; only the empty-state wording differs.
 func (ed *editor) renderSpecialCharEntries(entries []specialChar, emptyText string) {
-	grid := ed.document.GetElementByID("specialchar-grid")
+	grid := ed.element("specialchar-grid")
 	grid.SetInnerHTML("")
 	if len(entries) == 0 {
 		empty := ed.document.CreateElement("div")

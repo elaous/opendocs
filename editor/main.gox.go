@@ -48,6 +48,37 @@ import (
 	"github.com/elaous/gojiberry/domrt/html"
 )
 
+// element looks up an element by id against this editor's own
+// document -- a short alias for ed.document.GetElementByID(id), used
+// throughout this file (and every other wasm-only *.go file in this
+// package) instead of repeating that chain at every call site.
+// Caches by id: every id here names a fixed node index.html's own
+// markup (or editor/ui's generated equivalent) declares once at load
+// and never re-creates -- clearing a container's own children via
+// SetInnerHTML (the font/style/special-char lists, e.g.) replaces
+// what's *inside* the container, not the container node itself, so a
+// cached reference is never left pointing at a removed element.
+func (ed *editor) element(id string) *html.Element {
+	if el, ok := ed.elementCache[id]; ok {
+		return el
+	}
+	el := ed.document.GetElementByID(id)
+	ed.elementCache[id] = el
+	return el
+}
+
+// on wires a plain, argument-less Go closure to element id's named
+// DOM event (e.g. ed.on("toolbar-undo", "click", ed.undo)) -- the
+// GetElementByID/AddEventListener/jsFuncOf chain wire() and every
+// other feature's own wireX method would otherwise repeat at every
+// one of their own dozens of simple listeners. Handlers that need the
+// raw event (mouse position, key, modifiers) still use the typed
+// OnMouseDown/OnKeyDown/etc. methods directly -- this is only for the
+// common "something happened, no event detail needed" case.
+func (ed *editor) on(id, event string, fn func()) {
+	ed.element(id).AddEventListener(event, jsFuncOf(fn))
+}
+
 // jsFuncOf adapts a plain, argument-less Go closure to the
 // js.FuncOf(func(js.Value, []js.Value) any) shape AddEventListener
 // expects, for the handlers here that don't need the raw event.
@@ -66,6 +97,10 @@ type editor struct {
 	canvasElem *html.Element
 	ctx        *html.Context2D
 	hidden     *html.Element
+
+	// elementCache backs element's own by-id lookup cache -- see its
+	// doc comment for why caching is safe here.
+	elementCache map[string]*html.Element
 
 	doc        *document
 	lastLayout *layout
@@ -246,13 +281,14 @@ func newEditor(doc *html.Document) *editor {
 	cfg := loadConfig()
 	storage := storageAdapterFor(cfg)
 	ed := &editor{
-		document:   doc,
-		canvas:     canvas,
-		canvasElem: doc.GetElementByID("editor-canvas"),
-		ctx:        canvas.GetContext2D(),
-		hidden:     doc.GetElementByID("editor-hidden-input"),
-		doc:        loadDocument(storage, replica, syncURL != "", cfg.DefaultPageSize),
-		images:     map[string]*html.ImageElement{},
+		document:     doc,
+		canvas:       canvas,
+		canvasElem:   doc.GetElementByID("editor-canvas"),
+		ctx:          canvas.GetContext2D(),
+		hidden:       doc.GetElementByID("editor-hidden-input"),
+		elementCache: map[string]*html.Element{},
+		doc:          loadDocument(storage, replica, syncURL != "", cfg.DefaultPageSize),
+		images:       map[string]*html.ImageElement{},
 
 		localVariants:   map[string][]fontVariant{},
 		fontFacesLoaded: map[string]bool{},
@@ -419,7 +455,7 @@ func (ed *editor) flushSave() {
 // itself (a debounced LocalStorage.Set) has nothing else to show for
 // it otherwise.
 func (ed *editor) setSaveStatus(status string) {
-	ed.document.GetElementByID("save-status").SetTextContent(status)
+	ed.element("save-status").SetTextContent(status)
 }
 
 // redraw recomputes layout, scrolls just enough to keep the cursor
@@ -1088,7 +1124,7 @@ func (ed *editor) updateDebugState() {
 	}
 
 	f := ed.frameAtCursor()
-	ed.document.GetElementByID("doc-state").SetTextContent(
+	ed.element("doc-state").SetTextContent(
 		"text=" + text +
 			" cursor=" + itoa(ed.doc.Cursor) +
 			" sel=" + itoa(lo) + "-" + itoa(hi) +
@@ -1169,7 +1205,7 @@ func (ed *editor) updateDebugState() {
 // cheap enough to just always recompute rather than track dirtiness.
 func (ed *editor) updateToolbarState() {
 	setActive := func(id string, on bool) {
-		el := ed.document.GetElementByID(id)
+		el := ed.element(id)
 		if on {
 			el.ClassListAdd("active")
 		} else {
@@ -1185,14 +1221,14 @@ func (ed *editor) updateToolbarState() {
 	setActive("toolbar-superscript", f.Superscript.OK && f.Superscript.Value)
 	setActive("toolbar-link", f.StyleName.OK && f.StyleName.Value == "Link")
 
-	sizeSelect := ed.document.GetElementByID("toolbar-fontsize")
+	sizeSelect := ed.element("toolbar-fontsize")
 	if f.FontSize.OK {
 		sizeSelect.SetValue(itoa(int(f.FontSize.Value)))
 	} else {
 		sizeSelect.SetValue("")
 	}
 
-	fontBtn := ed.document.GetElementByID("toolbar-fontfamily-btn")
+	fontBtn := ed.element("toolbar-fontfamily-btn")
 	if f.FontFamily.OK && f.FontFamily.Value != "" {
 		fontBtn.SetTextContent(f.FontFamily.Value)
 	} else {
@@ -1200,10 +1236,10 @@ func (ed *editor) updateToolbarState() {
 	}
 
 	if f.Color.OK && f.Color.Value != "" {
-		ed.document.GetElementByID("toolbar-color").SetValue(f.Color.Value)
+		ed.element("toolbar-color").SetValue(f.Color.Value)
 	}
 	if f.Highlight.OK && f.Highlight.Value != "" {
-		ed.document.GetElementByID("toolbar-highlight").SetValue(f.Highlight.Value)
+		ed.element("toolbar-highlight").SetValue(f.Highlight.Value)
 	}
 
 	bf := ed.doc.currentBlockFormat()
@@ -1211,33 +1247,33 @@ func (ed *editor) updateToolbarState() {
 	setActive("toolbar-align-center", bf.Alignment.OK && bf.Alignment.Value == alignCenter)
 	setActive("toolbar-align-right", bf.Alignment.OK && bf.Alignment.Value == alignRight)
 	setActive("toolbar-align-justify", bf.Alignment.OK && bf.Alignment.Value == alignJustify)
-	styleSelect := ed.document.GetElementByID("toolbar-style")
+	styleSelect := ed.element("toolbar-style")
 	if bf.StyleName.OK {
 		styleSelect.SetValue(bf.StyleName.Value)
 	} else {
 		styleSelect.SetValue("")
 	}
-	lineHeightSelect := ed.document.GetElementByID("toolbar-lineheight")
+	lineHeightSelect := ed.element("toolbar-lineheight")
 	if bf.LineHeightMultiplier.OK {
 		lineHeightSelect.SetValue(formatNumber(bf.LineHeightMultiplier.Value))
 	} else {
 		lineHeightSelect.SetValue("")
 	}
-	spaceBeforeSelect := ed.document.GetElementByID("toolbar-spacebefore")
+	spaceBeforeSelect := ed.element("toolbar-spacebefore")
 	if bf.SpaceBefore.OK {
 		spaceBeforeSelect.SetValue(formatNumber(bf.SpaceBefore.Value))
 	} else {
 		spaceBeforeSelect.SetValue("")
 	}
-	firstLineIndentSelect := ed.document.GetElementByID("toolbar-firstlineindent")
+	firstLineIndentSelect := ed.element("toolbar-firstlineindent")
 	if bf.FirstLineIndent.OK {
 		firstLineIndentSelect.SetValue(formatNumber(bf.FirstLineIndent.Value))
 	} else {
 		firstLineIndentSelect.SetValue("")
 	}
 
-	ed.document.GetElementByID("toolbar-undo").AsButton().SetDisabled(ed.history == nil || len(ed.history.stack) == 0)
-	ed.document.GetElementByID("toolbar-redo").AsButton().SetDisabled(ed.history == nil || len(ed.history.redoStack) == 0)
+	ed.element("toolbar-undo").AsButton().SetDisabled(ed.history == nil || len(ed.history.stack) == 0)
+	ed.element("toolbar-redo").AsButton().SetDisabled(ed.history == nil || len(ed.history.redoStack) == 0)
 }
 
 // wrapModeName names a WrapContour flag the way #doc-state (and the
@@ -1720,37 +1756,29 @@ func (ed *editor) wire() {
 		ed.save()
 	})
 
-	ed.document.GetElementByID("toolbar-undo").AddEventListener("click", jsFuncOf(func() {
-		ed.undo()
-	}))
-	ed.document.GetElementByID("toolbar-redo").AddEventListener("click", jsFuncOf(func() {
-		ed.redo()
-	}))
+	ed.on("toolbar-undo", "click", ed.undo)
+	ed.on("toolbar-redo", "click", ed.redo)
 
-	styleSelect := ed.document.GetElementByID("toolbar-style")
-	styleSelect.AddEventListener("change", jsFuncOf(func() {
+	styleSelect := ed.element("toolbar-style")
+	ed.on("toolbar-style", "change", func() {
 		ed.doc.SetBlockStyle(styleSelect.GetValue())
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-link").AddEventListener("click", jsFuncOf(func() {
-		ed.openLinkPanel()
-	}))
-	ed.document.GetElementByID("link-insert").AddEventListener("click", jsFuncOf(func() {
-		ed.commitLinkPanel()
-	}))
-	ed.document.GetElementByID("link-cancel").AddEventListener("click", jsFuncOf(func() {
-		ed.document.GetElementByID("link-panel").ClassListAdd("hidden")
+	})
+	ed.on("toolbar-link", "click", ed.openLinkPanel)
+	ed.on("link-insert", "click", ed.commitLinkPanel)
+	ed.on("link-cancel", "click", func() {
+		ed.element("link-panel").ClassListAdd("hidden")
 		ed.hidden.Focus()
-	}))
-	ed.document.GetElementByID("link-heading").AddEventListener("change", jsFuncOf(func() {
-		v := ed.document.GetElementByID("link-heading").GetValue()
+	})
+	ed.on("link-heading", "change", func() {
+		v := ed.element("link-heading").GetValue()
 		if v != "" {
-			ed.document.GetElementByID("link-href").SetValue(v)
+			ed.element("link-href").SetValue(v)
 		}
-	}))
-	sizeSelect := ed.document.GetElementByID("toolbar-fontsize")
-	sizeSelect.AddEventListener("change", jsFuncOf(func() {
+	})
+	sizeSelect := ed.element("toolbar-fontsize")
+	ed.on("toolbar-fontsize", "change", func() {
 		// "0" is the picker's "Size" placeholder/default entry --
 		// setSelectionFontSize treats 0 as "clear the override", so
 		// re-picking it restores the style-driven size.
@@ -1761,7 +1789,7 @@ func (ed *editor) wire() {
 		ed.doc.setSelectionFontSizeAllCursors(px)
 		ed.redraw()
 		ed.save()
-	}))
+	})
 	ed.onFontPicked = ed.applyFontToSelection
 	ed.wireFontPicker()
 
@@ -1772,23 +1800,23 @@ func (ed *editor) wire() {
 	// stores those on the BlockMeta so layout stays pure math), then
 	// inserts. Reading happens off the main goroutine -- ReadAsDataURL
 	// blocks on a FileReader round trip.
-	floatSelect := ed.document.GetElementByID("toolbar-float")
-	floatSelect.AddEventListener("change", jsFuncOf(func() {
+	floatSelect := ed.element("toolbar-float")
+	ed.on("toolbar-float", "change", func() {
 		ed.doc.SetImageFloat(parseImageFloat(floatSelect.GetValue()))
 		ed.redraw()
 		ed.save()
-	}))
-	wrapSelect := ed.document.GetElementByID("toolbar-wrap")
-	wrapSelect.AddEventListener("change", jsFuncOf(func() {
+	})
+	wrapSelect := ed.element("toolbar-wrap")
+	ed.on("toolbar-wrap", "change", func() {
 		ed.doc.SetImageWrapContour(wrapSelect.GetValue() == "contour")
 		ed.redraw()
 		ed.save()
-	}))
-	imageInput := ed.document.GetElementByID("image-file-input")
-	ed.document.GetElementByID("toolbar-insert-image").AddEventListener("click", jsFuncOf(func() {
+	})
+	imageInput := ed.element("image-file-input")
+	ed.on("toolbar-insert-image", "click", func() {
 		imageInput.Click()
-	}))
-	imageInput.AddEventListener("change", jsFuncOf(func() {
+	})
+	ed.on("image-file-input", "change", func() {
 		files := imageInput.AsInput().Files()
 		if len(files) == 0 {
 			return
@@ -1823,76 +1851,76 @@ func (ed *editor) wire() {
 				insertOnce()
 			}
 		}()
-	}))
-	ed.document.GetElementByID("toolbar-bold").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-bold", "click", func() {
 		ed.doc.toggleSelectionFormatAllCursors(formatBold)
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-italic").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-italic", "click", func() {
 		ed.doc.toggleSelectionFormatAllCursors(formatItalic)
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-underline").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-underline", "click", func() {
 		ed.doc.toggleSelectionFormatAllCursors(formatUnderline)
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-strikethrough").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-strikethrough", "click", func() {
 		ed.doc.toggleSelectionFormatAllCursors(formatStrikethrough)
 		ed.redraw()
 		ed.save()
-	}))
-	colorInput := ed.document.GetElementByID("toolbar-color")
-	colorInput.AddEventListener("change", jsFuncOf(func() {
+	})
+	colorInput := ed.element("toolbar-color")
+	ed.on("toolbar-color", "change", func() {
 		ed.doc.setSelectionColorAllCursors(colorInput.GetValue())
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-color-clear").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-color-clear", "click", func() {
 		ed.doc.setSelectionColorAllCursors("")
 		ed.redraw()
 		ed.save()
-	}))
-	highlightInput := ed.document.GetElementByID("toolbar-highlight")
-	highlightInput.AddEventListener("change", jsFuncOf(func() {
+	})
+	highlightInput := ed.element("toolbar-highlight")
+	ed.on("toolbar-highlight", "change", func() {
 		ed.doc.setSelectionHighlightAllCursors(highlightInput.GetValue())
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-highlight-clear").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-highlight-clear", "click", func() {
 		ed.doc.setSelectionHighlightAllCursors("")
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-superscript").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-superscript", "click", func() {
 		ed.doc.toggleSelectionFormatAllCursors(formatSuperscript)
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-titlecase").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-titlecase", "click", func() {
 		ed.doc.transformSelectionCaseAllCursors(caseTitle)
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-sentencecase").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-sentencecase", "click", func() {
 		ed.doc.transformSelectionCaseAllCursors(caseSentence)
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-bullet").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-bullet", "click", func() {
 		ed.doc.toggleListKind(BlockBulletItem)
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-numbered").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-numbered", "click", func() {
 		ed.doc.toggleListKind(BlockNumberedItem)
 		ed.redraw()
 		ed.save()
-	}))
-	lineHeightSelect := ed.document.GetElementByID("toolbar-lineheight")
-	lineHeightSelect.AddEventListener("change", jsFuncOf(func() {
+	})
+	lineHeightSelect := ed.element("toolbar-lineheight")
+	ed.on("toolbar-lineheight", "change", func() {
 		// "0" is the picker's "Line spacing" placeholder/default entry --
 		// SetBlockLineHeightMultiplier treats 0 as "clear the override",
 		// same convention the Size picker's own "0" entry uses.
@@ -1903,37 +1931,37 @@ func (ed *editor) wire() {
 		ed.doc.SetBlockLineHeightMultiplier(v)
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-indent-increase").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-indent-increase", "click", func() {
 		ed.doc.IncreaseBlockIndent()
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-indent-decrease").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-indent-decrease", "click", func() {
 		ed.doc.DecreaseBlockIndent()
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-indentright-increase").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-indentright-increase", "click", func() {
 		ed.doc.IncreaseBlockIndentRight()
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-indentright-decrease").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-indentright-decrease", "click", func() {
 		ed.doc.DecreaseBlockIndentRight()
 		ed.redraw()
 		ed.save()
-	}))
+	})
 	for _, align := range []string{alignLeft, alignCenter, alignRight, alignJustify} {
 		align := align
-		ed.document.GetElementByID("toolbar-align-"+align).AddEventListener("click", jsFuncOf(func() {
+		ed.on("toolbar-align-"+align, "click", func() {
 			ed.doc.SetBlockAlignment(align)
 			ed.redraw()
 			ed.save()
-		}))
+		})
 	}
-	spaceBeforeSelect := ed.document.GetElementByID("toolbar-spacebefore")
-	spaceBeforeSelect.AddEventListener("change", jsFuncOf(func() {
+	spaceBeforeSelect := ed.element("toolbar-spacebefore")
+	ed.on("toolbar-spacebefore", "change", func() {
 		// "0" is the picker's "Space before" placeholder/default entry --
 		// SetBlockSpaceBefore treats 0 as "clear the override", same
 		// convention the Line Spacing/Size pickers' own "0" entries use.
@@ -1944,9 +1972,9 @@ func (ed *editor) wire() {
 		ed.doc.SetBlockSpaceBefore(v)
 		ed.redraw()
 		ed.save()
-	}))
-	firstLineIndentSelect := ed.document.GetElementByID("toolbar-firstlineindent")
-	firstLineIndentSelect.AddEventListener("change", jsFuncOf(func() {
+	})
+	firstLineIndentSelect := ed.element("toolbar-firstlineindent")
+	ed.on("toolbar-firstlineindent", "change", func() {
 		// "0" is the picker's "First-line indent" placeholder/default
 		// entry -- SetBlockFirstLineIndent treats 0 as "the first line
 		// matches the rest of the paragraph", same 0-means-inherit
@@ -1958,18 +1986,18 @@ func (ed *editor) wire() {
 		ed.doc.SetBlockFirstLineIndent(v)
 		ed.redraw()
 		ed.save()
-	}))
+	})
 
 	for n := 1; n <= 4; n++ {
 		count := n
-		ed.document.GetElementByID("toolbar-columns-"+itoa(count)).AddEventListener("click", jsFuncOf(func() {
+		ed.on("toolbar-columns-"+itoa(count), "click", func() {
 			ed.doc.SetColumnCount(count)
 			ed.redraw()
 			ed.save()
-		}))
+		})
 	}
 
-	ed.document.GetElementByID("toolbar-design").AddEventListener("click", jsFuncOf(func() {
+	ed.on("toolbar-design", "click", func() {
 		if ed.doc.Pageless {
 			return // frames are page geometry -- nothing to design against in the continuous view
 		}
@@ -1980,8 +2008,8 @@ func (ed *editor) wire() {
 			ed.canvasElem.Style().Set("cursor", "text")
 		}
 		ed.redrawPreservingScroll()
-	}))
-	ed.document.GetElementByID("toolbar-pageless").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-pageless", "click", func() {
 		ed.doc.Pageless = !ed.doc.Pageless
 		if ed.doc.Pageless && ed.designMode {
 			// Design mode positions frames against page geometry the
@@ -1994,31 +2022,29 @@ func (ed *editor) wire() {
 		}
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-view-margins").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-view-margins", "click", func() {
 		ed.showMargins = !ed.showMargins
 		ed.redrawPreservingScroll()
-	}))
-	ed.document.GetElementByID("toolbar-shortcuts").AddEventListener("click", jsFuncOf(func() {
-		ed.document.GetElementByID("shortcuts-panel").ClassListRemove("hidden")
-	}))
-	ed.document.GetElementByID("shortcuts-close").AddEventListener("click", jsFuncOf(func() {
-		ed.document.GetElementByID("shortcuts-panel").ClassListAdd("hidden")
-	}))
-	ed.document.GetElementByID("toolbar-outline").AddEventListener("click", jsFuncOf(func() {
-		ed.openOutlinePanel()
-	}))
-	ed.document.GetElementByID("outline-close").AddEventListener("click", jsFuncOf(func() {
-		ed.document.GetElementByID("outline-panel").ClassListAdd("hidden")
-	}))
-	ed.document.GetElementByID("toolbar-explode").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-shortcuts", "click", func() {
+		ed.element("shortcuts-panel").ClassListRemove("hidden")
+	})
+	ed.on("shortcuts-close", "click", func() {
+		ed.element("shortcuts-panel").ClassListAdd("hidden")
+	})
+	ed.on("toolbar-outline", "click", ed.openOutlinePanel)
+	ed.on("outline-close", "click", func() {
+		ed.element("outline-panel").ClassListAdd("hidden")
+	})
+	ed.on("toolbar-explode", "click", func() {
 		if !ed.designMode {
 			return // the Explode tool only makes sense once frames are visible
 		}
 		ed.explodeMode = !ed.explodeMode
-	}))
-	pageSizeSelect := ed.document.GetElementByID("toolbar-pagesize")
-	pageSizeSelect.AddEventListener("change", jsFuncOf(func() {
+	})
+	pageSizeSelect := ed.element("toolbar-pagesize")
+	ed.on("toolbar-pagesize", "change", func() {
 		value := pageSizeSelect.GetValue()
 		if value != "custom" {
 			ed.doc.SetPageSize(value)
@@ -2048,10 +2074,10 @@ func (ed *editor) wire() {
 		ed.resizeCanvas()
 		ed.redraw()
 		ed.save()
-	}))
+	})
 
-	zoomSelect := ed.document.GetElementByID("toolbar-zoom")
-	zoomSelect.AddEventListener("change", jsFuncOf(func() {
+	zoomSelect := ed.element("toolbar-zoom")
+	ed.on("toolbar-zoom", "change", func() {
 		switch value := zoomSelect.GetValue(); value {
 		case "fit-width":
 			ed.zoomMode = zoomFitWidth
@@ -2071,7 +2097,7 @@ func (ed *editor) wire() {
 		ed.resizeCanvas()
 		ed.redraw()
 		ed.save()
-	}))
+	})
 
 	window := browser.Window()
 	window.AddEventListener("resize", func() {

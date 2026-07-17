@@ -59,28 +59,24 @@ func (ed *editor) applyConfig() {
 // wireConfig hooks up the toolbar's Settings button and the panel's
 // own Save/Close buttons.
 func (ed *editor) wireConfig() {
-	ed.document.GetElementByID("toolbar-settings").AddEventListener("click", jsFuncOf(func() {
-		ed.openSettingsPanel()
-	}))
-	ed.document.GetElementByID("settings-close").AddEventListener("click", jsFuncOf(func() {
-		ed.document.GetElementByID("settings-panel").ClassListAdd("hidden")
-	}))
-	ed.document.GetElementByID("settings-save").AddEventListener("click", jsFuncOf(func() {
-		ed.saveSettingsPanel()
-	}))
+	ed.on("toolbar-settings", "click", ed.openSettingsPanel)
+	ed.on("settings-close", "click", func() {
+		ed.element("settings-panel").ClassListAdd("hidden")
+	})
+	ed.on("settings-save", "click", ed.saveSettingsPanel)
 }
 
 // openSettingsPanel loads the panel's fields fresh from ed.config
 // every time it opens (rather than trusting whatever the form still
 // holds from a previous open) so it can never show a stale value.
 func (ed *editor) openSettingsPanel() {
-	ed.document.GetElementByID("settings-theme-dark").AsInput().SetChecked(ed.config.Theme == "dark")
-	ed.document.GetElementByID("settings-autosave-seconds").SetValue(formatNumber(float64(ed.config.AutosaveDelayMs) / 1000))
-	ed.document.GetElementByID("settings-default-pagesize").SetValue(ed.config.DefaultPageSize)
-	ed.document.GetElementByID("settings-storage-backend").SetValue(ed.config.StorageBackend)
-	ed.document.GetElementByID("settings-storage-remote-url").SetValue(ed.config.StorageRemoteURL)
-	ed.document.GetElementByID("settings-default-bullet").SetValue(effectiveBulletSymbol(ed.config))
-	ed.document.GetElementByID("settings-panel").ClassListRemove("hidden")
+	ed.element("settings-theme-dark").AsInput().SetChecked(ed.config.Theme == "dark")
+	ed.element("settings-autosave-seconds").SetValue(formatNumber(float64(ed.config.AutosaveDelayMs) / 1000))
+	ed.element("settings-default-pagesize").SetValue(ed.config.DefaultPageSize)
+	ed.element("settings-storage-backend").SetValue(ed.config.StorageBackend)
+	ed.element("settings-storage-remote-url").SetValue(ed.config.StorageRemoteURL)
+	ed.element("settings-default-bullet").SetValue(effectiveBulletSymbol(ed.config))
+	ed.element("settings-panel").ClassListRemove("hidden")
 }
 
 // saveSettingsPanel reads the form back into ed.config, persists it,
@@ -91,19 +87,19 @@ func (ed *editor) openSettingsPanel() {
 // styleeditor.go's own readStyleEditorForm follows.
 func (ed *editor) saveSettingsPanel() {
 	ed.config.Theme = "light"
-	if ed.document.GetElementByID("settings-theme-dark").AsInput().Checked() {
+	if ed.element("settings-theme-dark").AsInput().Checked() {
 		ed.config.Theme = "dark"
 	}
-	secsStr := ed.document.GetElementByID("settings-autosave-seconds").GetValue()
+	secsStr := ed.element("settings-autosave-seconds").GetValue()
 	if secs, err := strconv.ParseFloat(secsStr, 64); err == nil && secs > 0 {
 		ed.config.AutosaveDelayMs = int(secs * 1000)
 	}
-	ed.config.DefaultPageSize = ed.document.GetElementByID("settings-default-pagesize").GetValue()
-	if backend := ed.document.GetElementByID("settings-storage-backend").GetValue(); isValidStorageBackend(backend) {
+	ed.config.DefaultPageSize = ed.element("settings-default-pagesize").GetValue()
+	if backend := ed.element("settings-storage-backend").GetValue(); isValidStorageBackend(backend) {
 		ed.config.StorageBackend = backend
 	}
-	ed.config.StorageRemoteURL = ed.document.GetElementByID("settings-storage-remote-url").GetValue()
-	ed.config.DefaultBulletSymbol = ed.document.GetElementByID("settings-default-bullet").GetValue()
+	ed.config.StorageRemoteURL = ed.element("settings-storage-remote-url").GetValue()
+	ed.config.DefaultBulletSymbol = ed.element("settings-default-bullet").GetValue()
 
 	ed.saveConfig()
 	ed.applyConfig()
@@ -111,7 +107,7 @@ func (ed *editor) saveSettingsPanel() {
 	// the very next autosave, not just after a reload -- storage.go's
 	// storageAdapterFor's own doc comment.
 	ed.storage = storageAdapterFor(ed.config)
-	ed.document.GetElementByID("settings-panel").ClassListAdd("hidden")
+	ed.element("settings-panel").ClassListAdd("hidden")
 	// A bullet-symbol change should show up on any bullet item already
 	// on screen immediately, not just after the next edit/reload.
 	ed.redraw()

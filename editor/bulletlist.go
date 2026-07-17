@@ -22,25 +22,21 @@ import "strconv"
 const bulletListEditorLevels = 4
 
 func (ed *editor) wireBulletListEditor() {
-	ed.document.GetElementByID("toolbar-bulletlist").AddEventListener("click", jsFuncOf(func() {
-		ed.openBulletListEditor()
-	}))
-	ed.document.GetElementByID("bulletlist-close").AddEventListener("click", jsFuncOf(func() {
-		ed.document.GetElementByID("bulletlist-panel").ClassListAdd("hidden")
-	}))
-	ed.document.GetElementByID("bulletlist-save").AddEventListener("click", jsFuncOf(func() {
-		ed.saveBulletListEditor()
-	}))
-	ed.document.GetElementByID("toolbar-bullet-increase").AddEventListener("click", jsFuncOf(func() {
+	ed.on("toolbar-bulletlist", "click", ed.openBulletListEditor)
+	ed.on("bulletlist-close", "click", func() {
+		ed.element("bulletlist-panel").ClassListAdd("hidden")
+	})
+	ed.on("bulletlist-save", "click", ed.saveBulletListEditor)
+	ed.on("toolbar-bullet-increase", "click", func() {
 		ed.doc.IncreaseBulletLevel()
 		ed.redraw()
 		ed.save()
-	}))
-	ed.document.GetElementByID("toolbar-bullet-decrease").AddEventListener("click", jsFuncOf(func() {
+	})
+	ed.on("toolbar-bullet-decrease", "click", func() {
 		ed.doc.DecreaseBulletLevel()
 		ed.redraw()
 		ed.save()
-	}))
+	})
 }
 
 // openBulletListEditor loads every field fresh from
@@ -51,9 +47,9 @@ func (ed *editor) wireBulletListEditor() {
 // level 0), not a blank field.
 func (ed *editor) openBulletListEditor() {
 	for level := 0; level < bulletListEditorLevels; level++ {
-		ed.document.GetElementByID("bulletlist-level-" + strconv.Itoa(level)).SetValue(bulletSymbolForLevel(ed.doc, ed.config, level))
+		ed.element("bulletlist-level-" + strconv.Itoa(level)).SetValue(bulletSymbolForLevel(ed.doc, ed.config, level))
 	}
-	ed.document.GetElementByID("bulletlist-panel").ClassListRemove("hidden")
+	ed.element("bulletlist-panel").ClassListRemove("hidden")
 }
 
 // saveBulletListEditor reads every level's field back into
@@ -68,9 +64,9 @@ func (ed *editor) saveBulletListEditor() {
 		ed.doc.BulletSymbols = append(ed.doc.BulletSymbols, "")
 	}
 	for level := 0; level < bulletListEditorLevels; level++ {
-		ed.doc.BulletSymbols[level] = ed.document.GetElementByID("bulletlist-level-" + strconv.Itoa(level)).GetValue()
+		ed.doc.BulletSymbols[level] = ed.element("bulletlist-level-" + strconv.Itoa(level)).GetValue()
 	}
-	ed.document.GetElementByID("bulletlist-panel").ClassListAdd("hidden")
+	ed.element("bulletlist-panel").ClassListAdd("hidden")
 	ed.redraw()
 	ed.save()
 }

@@ -32,9 +32,9 @@ import "github.com/elaous/gojiberry/domrt/html"
 // simpler and safer than re-deriving matches from a narrowed
 // substring.
 func (ed *editor) recomputeFindMatches() {
-	query := ed.document.GetElementByID("find-query").GetValue()
-	matchCase := ed.document.GetElementByID("find-match-case").ClassListContains("active")
-	regex := ed.document.GetElementByID("find-regex").ClassListContains("active")
+	query := ed.element("find-query").GetValue()
+	matchCase := ed.element("find-match-case").ClassListContains("active")
+	regex := ed.element("find-regex").ClassListContains("active")
 
 	var matches []findMatch
 	if regex {
@@ -42,7 +42,7 @@ func (ed *editor) recomputeFindMatches() {
 		ed.findRegexErr = err
 		matches = m
 	} else {
-		wholeWord := ed.document.GetElementByID("find-whole-word").ClassListContains("active")
+		wholeWord := ed.element("find-whole-word").ClassListContains("active")
 		ed.findRegexErr = nil
 		matches = ed.doc.findAll(query, matchCase, wholeWord)
 	}
@@ -72,17 +72,17 @@ func (ed *editor) recomputeFindMatches() {
 // fine but genuinely matched nothing).
 func (ed *editor) updateFindCount() {
 	if ed.findRegexErr != nil {
-		ed.document.GetElementByID("find-count").SetTextContent("--")
-		ed.document.GetElementByID("find-error").SetTextContent(ed.findRegexErr.Error())
+		ed.element("find-count").SetTextContent("--")
+		ed.element("find-error").SetTextContent(ed.findRegexErr.Error())
 		return
 	}
-	ed.document.GetElementByID("find-error").SetTextContent("")
+	ed.element("find-error").SetTextContent("")
 	total := len(ed.findMatches)
 	current := 0
 	if ed.findCurrent >= 0 {
 		current = ed.findCurrent + 1
 	}
-	ed.document.GetElementByID("find-count").SetTextContent(itoa(current) + "/" + itoa(total))
+	ed.element("find-count").SetTextContent(itoa(current) + "/" + itoa(total))
 }
 
 // toggleFindToggle flips the on/off ("active" class) state of a plain
@@ -92,7 +92,7 @@ func (ed *editor) updateFindCount() {
 // two options), so clicking and pressing the shortcut behave
 // identically.
 func (ed *editor) toggleFindToggle(id string) {
-	ed.document.GetElementByID(id).ClassListToggle("active")
+	ed.element(id).ClassListToggle("active")
 	ed.recomputeFindMatches()
 	ed.gotoFindCurrent()
 }
@@ -103,9 +103,9 @@ func (ed *editor) toggleFindToggle(id string) {
 // findMatchesRegex's own doc comment for why there's no automatic
 // composition of the two.
 func (ed *editor) toggleFindRegex() {
-	el := ed.document.GetElementByID("find-regex")
+	el := ed.element("find-regex")
 	nowActive := el.ClassListToggle("active")
-	wholeWordBtn := ed.document.GetElementByID("find-whole-word")
+	wholeWordBtn := ed.element("find-whole-word")
 	wholeWordBtn.AsButton().SetDisabled(nowActive)
 	if nowActive {
 		wholeWordBtn.ClassListRemove("active")
@@ -122,7 +122,7 @@ func (ed *editor) toggleFindRegex() {
 // there's no selection to capture (there's nothing meaningful to
 // scope to).
 func (ed *editor) toggleFindScope() {
-	el := ed.document.GetElementByID("find-scope-selection")
+	el := ed.element("find-scope-selection")
 	if el.ClassListContains("active") {
 		el.ClassListRemove("active")
 		ed.findScoped = false
@@ -183,7 +183,7 @@ func (ed *editor) replaceCurrentMatch() {
 		return
 	}
 	m := ed.findMatches[ed.findCurrent]
-	newText := ed.document.GetElementByID("find-replacement").GetValue()
+	newText := ed.element("find-replacement").GetValue()
 	ed.doc.replaceMatch(m, newText)
 	ed.doc.Cursor = m.Start + len([]rune(newText))
 	ed.doc.Anchor = ed.doc.Cursor
@@ -200,7 +200,7 @@ func (ed *editor) replaceAll() {
 	if len(ed.findMatches) == 0 {
 		return
 	}
-	newText := ed.document.GetElementByID("find-replacement").GetValue()
+	newText := ed.element("find-replacement").GetValue()
 	ed.doc.replaceAllMatches(ed.findMatches, newText)
 	ed.recomputeFindMatches()
 	ed.redraw()
@@ -211,8 +211,8 @@ func (ed *editor) replaceAll() {
 // recomputes fresh in case the document changed since it was last
 // open (or this is the first time).
 func (ed *editor) openFindPanel() {
-	ed.document.GetElementByID("find-panel").ClassListRemove("hidden")
-	ed.document.GetElementByID("find-query").Focus()
+	ed.element("find-panel").ClassListRemove("hidden")
+	ed.element("find-query").Focus()
 	ed.recomputeFindMatches()
 	ed.gotoFindCurrent()
 }
@@ -226,11 +226,11 @@ func (ed *editor) openFindPanel() {
 // longer even exist by the next time the panel opens would silently
 // search the wrong text with no visible reason why.
 func (ed *editor) closeFindPanel() {
-	ed.document.GetElementByID("find-panel").ClassListAdd("hidden")
+	ed.element("find-panel").ClassListAdd("hidden")
 	ed.findMatches = nil
 	ed.findCurrent = -1
 	ed.findScoped = false
-	ed.document.GetElementByID("find-scope-selection").ClassListRemove("active")
+	ed.element("find-scope-selection").ClassListRemove("active")
 	ed.hidden.Focus()
 	ed.redraw()
 }
@@ -240,18 +240,14 @@ func (ed *editor) closeFindPanel() {
 // central OnKeyDown switch (the hidden input owns keyboard capture
 // while editing), not here.
 func (ed *editor) wireFindReplace() {
-	ed.document.GetElementByID("toolbar-find").AddEventListener("click", jsFuncOf(func() {
-		ed.openFindPanel()
-	}))
-	ed.document.GetElementByID("find-close").AddEventListener("click", jsFuncOf(func() {
-		ed.closeFindPanel()
-	}))
+	ed.on("toolbar-find", "click", ed.openFindPanel)
+	ed.on("find-close", "click", ed.closeFindPanel)
 
-	query := ed.document.GetElementByID("find-query")
-	query.AddEventListener("input", jsFuncOf(func() {
+	query := ed.element("find-query")
+	ed.on("find-query", "input", func() {
 		ed.recomputeFindMatches()
 		ed.gotoFindCurrent()
-	}))
+	})
 	query.OnKeyDown(func(e html.KeyEvent) {
 		switch e.Key {
 		case "Enter":
@@ -290,30 +286,14 @@ func (ed *editor) wireFindReplace() {
 		}
 	})
 
-	ed.document.GetElementByID("find-match-case").AddEventListener("click", jsFuncOf(func() {
-		ed.toggleFindToggle("find-match-case")
-	}))
-	ed.document.GetElementByID("find-whole-word").AddEventListener("click", jsFuncOf(func() {
-		ed.toggleFindToggle("find-whole-word")
-	}))
-	ed.document.GetElementByID("find-regex").AddEventListener("click", jsFuncOf(func() {
-		ed.toggleFindRegex()
-	}))
-	ed.document.GetElementByID("find-scope-selection").AddEventListener("click", jsFuncOf(func() {
-		ed.toggleFindScope()
-	}))
-	ed.document.GetElementByID("find-next").AddEventListener("click", jsFuncOf(func() {
-		ed.findNext()
-	}))
-	ed.document.GetElementByID("find-prev").AddEventListener("click", jsFuncOf(func() {
-		ed.findPrev()
-	}))
-	ed.document.GetElementByID("find-replace-one").AddEventListener("click", jsFuncOf(func() {
-		ed.replaceCurrentMatch()
-	}))
-	ed.document.GetElementByID("find-replace-all").AddEventListener("click", jsFuncOf(func() {
-		ed.replaceAll()
-	}))
+	ed.on("find-match-case", "click", func() { ed.toggleFindToggle("find-match-case") })
+	ed.on("find-whole-word", "click", func() { ed.toggleFindToggle("find-whole-word") })
+	ed.on("find-regex", "click", ed.toggleFindRegex)
+	ed.on("find-scope-selection", "click", ed.toggleFindScope)
+	ed.on("find-next", "click", ed.findNext)
+	ed.on("find-prev", "click", ed.findPrev)
+	ed.on("find-replace-one", "click", ed.replaceCurrentMatch)
+	ed.on("find-replace-all", "click", ed.replaceAll)
 }
 
 // drawFindHighlights paints a translucent rectangle behind every live

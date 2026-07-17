@@ -227,6 +227,8 @@ func applyHandleDelta(orig Frame, handle frameHandle, dx, dy float64) Frame {
 // were in effect for whatever block(s) landed in this column, needed
 // to synthesize a default Frame (via defaultFrame) when Frames has
 // never been explicitly overridden.
+//
+//nolint:unused // used from main.gox (js/wasm-only); invisible to a native-only lint pass, see ../.golangci.yml
 type frameInstance struct {
 	Page, Column, Cols int
 	Frames             []Frame
