@@ -419,6 +419,45 @@ depends on what:
   and regional signature systems reached through the plugin API (not
   baked into the core app, since those systems vary a lot by
   jurisdiction).
+- **Configurable key bindings.** Today every shortcut is a hardcoded
+  `switch e.Key` (`main.gox`'s `OnKeyDown` handler, ~25 cases keyed on
+  `e.Key` -- e.g. `case "b", "B":` -- each with its own inline
+  `e.CtrlKey`/`e.MetaKey`/`e.ShiftKey`/`e.AltKey` checks) -- the
+  **Done** Keyboard Shortcut Reference panel (`#shortcuts-panel`, see
+  that entry above) is only a static table
+  describing those hardcoded cases, not connected to them, so there's
+  no way today to see a binding and actually change it. Needed:
+  1. A key-binding table -- `[]keyBinding{Command, Key, Ctrl, Meta,
+     Shift, Alt}` -- loaded from a dedicated LocalStorage JSON key
+     *before* `wire()` sets up `OnKeyDown`, the same load/parse/
+     fallback-to-defaults shape `loadConfig`/`parseConfig`
+     (config.go/configmodel.go) already establish for settings: a
+     missing or corrupt save falls back to the built-in defaults
+     rather than crashing startup, and an unrecognized/removed
+     `Command` name in an old save is just skipped rather than failing
+     the whole load.
+  2. The `OnKeyDown` handler itself needs to change shape to use it:
+     rather than matching `e.Key` directly in a hardcoded `switch`,
+     it'd look up the pressed combination in the loaded table to get a
+     `Command` name, then dispatch that name against a
+     `map[string]func(*editor){...}` command registry -- the existing
+     `switch` cases become that registry's own values almost
+     unchanged, just addressed by name instead of matched inline.
+  3. A key-binding editor panel (alongside, or replacing, the static
+     Shortcuts reference table): one row per command, showing its
+     current binding and a "click to record a new one" control that
+     captures the next keydown as the replacement (with the obvious
+     conflict check -- warn, don't silently let two commands share one
+     binding), plus a "Reset to defaults" action. Saves through the
+     same LocalStorage key the startup load above reads.
+  4. Worth designing alongside (not necessarily building at the same
+     time as) the scripting API's own `OnDesign.registerCommand`
+     (`plugin.go`) -- a plugin-registered command is already a named,
+     runnable action with no keyboard binding of its own today; once a
+     general command-name-keyed binding table exists, giving a
+     plugin's own commands a slot in it (not just the built-in ones
+     above) is a natural, small extension rather than a second,
+     separate binding system.
 - **Platform and polish.** Accessibility (a canvas-rendered document has
   no screen-reader story at all today -- needs an ARIA-live/shadow-DOM
   text mirror or similar on top of the existing rendering); an in-app
