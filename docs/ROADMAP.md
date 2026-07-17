@@ -1,0 +1,412 @@
+# Roadmap
+
+Known gaps, not oversights — see the top-level
+[README](../README.md) for the project overview,
+[ARCHITECTURE.md](ARCHITECTURE.md) for the file-by-file
+breakdown, and [TESTING.md](TESTING.md) for how it's verified.
+
+- **CRDT collaboration's own known limits.** `crdt.Block.Content` has
+  no concept of per-character formatting, so a remotely-touched line's
+  Bold/Italic resets to plain (untouched lines keep theirs exactly —
+  see `sync.go`'s own doc comment). Block `Order` is recomputed as a
+  plain line index on every push rather than preserved via
+  `crdt.OrderBetween`, so inserting or removing a line looks like an
+  `Order` change (and therefore a `Put`) for every line after it, not
+  just the one that moved — correct, but chattier than a real
+  gap-preserving scheme would be over a metered connection.
+- **Multi-column layout**, staged in three phases (part of the
+  layout/design "InDesign" layer below):
+  1. **Done.** Connected vertical text columns side by side on a page
+     (the user picks a count, up to 4) — text flows from column 1 into
+     column 2, ..., into column *N*, then continues onto the next page
+     once it overflows the last column, the same reading order a
+     newspaper/magazine layout uses. Column count is a per-block
+     property (`BlockMeta.ColumnCount`), not a page-wide setting, so a
+     single page can mix a two-column region with a one-column one —
+     see `blocks.go`/`layout.go`'s own doc comments above for the data
+     model and the region-transition rule that keeps mixed regions from
+     overlapping.
+  2. **Done.** Breaking a column into multiple stacked-but-linked text
+     frames a layout designer can independently move, resize, or
+     reshape by its corners (still one continuous text flow, split
+     across several repositionable rectangles) — the toolbar's Design
+     mode button makes every visible frame's border/corner handles
+     appear, and drag interactions move/resize/corner-resize a frame
+     exactly like a real drawing app's selection handles, with a
+     separate Explode tool to divide one frame into *N* equal stacked
+     boxes via a prompt. See `frames.go`'s own doc comment for the
+     `Frame`/`ColumnFrames`/`PageFrames` data model, and `main.gox`'s
+     `designHitTest`/`applyHandleDelta`/`explodeColumn` for the
+     interactions themselves. Holding Ctrl during any of these scopes
+     the change to just the current page (`PageFrames`, a one-off
+     override) instead of every page that uses this column
+     (`ColumnFrames`, the default: a template, the same way editing a
+     paragraph style changes every paragraph using it). Corner-dragging
+     here still only produces rectangles (the actual arbitrary-polygon
+     reshaping phase 3 below describes is a further step).
+  3. Deliberately paused (not abandoned): reshaping a column/text box's
+     frame into an arbitrary polygon (not just the rectangle phase 2's
+     corner-drag produces), appliable to all columns at once or only a
+     selected subset. Frame manipulation (drag/resize/reshape/explode)
+     is a *design*-layer feature; text-editing features (styles,
+     typography, scrolling/pagination correctness) are the higher
+     priority right now, so this and any further frame-feature work is
+     on hold until those catch up.
+- **Named paragraph/character styles.** **Done**: Title, Subtitle,
+  Heading 1-6, Normal, Link out of the box, plus user-defined ones — a
+  document-level style sheet (`document.Styles`) a block/selection
+  references instead of picking raw font/size/weight directly, the way
+  real word processors and InDesign itself separate "what role does
+  this text play" from "what does that role look like". The schema is
+  a cascade — document default → named style → character-level direct
+  override, the same resolution CSS or Word's own paragraph-then-
+  character formatting uses — not literal inline markers threaded
+  through the character buffer (an ANSI-escape-code-style stream of
+  "start bold, start style X, reset" directives was considered and
+  rejected: it would fight the same per-character CRDT merge and O(1)
+  cursor-edit math `charFormat`'s current flat, resolved-per-character
+  design depends on). `fontFor`/`indentFor`/`lineHeightFor`'s
+  hardcoded `BlockKind` switches are now a data-driven lookup into that
+  style sheet instead (see `styles.go`'s own doc comment above), and
+  the toolbar carries a style picker plus a Link toggle button, and a
+  Style Editor panel (`styleeditor.go`) for *defining/editing* a custom
+  style directly, rather than only programmatically/via a saved
+  document. `Style.SpaceBefore`/`SpaceAfter` are consumed by
+  `layoutDocument` now too (see Paragraph formatting below) -- Still
+  open: nothing left in this item.
+- **Typography.** **Done** for the browser: font size and font family
+  as per-character/selection properties (`charFormat.FontSize`/
+  `FontFamily`, the formatting cascade's most specific layer — an
+  explicit size replaces the style-derived one outright, an explicit
+  family wins over both the sans-serif default and code's monospace),
+  toolbar Size/Font pickers, a real Google Font (Lora) loaded the same
+  way any page loads a web font (a `<link>` plus a hidden preloader
+  span, since a `@font-face` is only fetched once rendered text uses
+  it and canvas text doesn't count; offline, the browser falls back to
+  the next family and the blink-timer repaint re-measures once the
+  font arrives), and rows that grow to fit the largest run on the line
+  (`rowHeightForLine`/`maxFontSizeByLine` — the "tallest thing on the
+  line sets the line's height" rule every text engine uses; a smaller
+  run never shrinks a row below its style's own height). Still open: a
+  fuller font *catalog* (today's picker is a fixed short list), and
+  local machine fonts once an Electron desktop build exists (a browser
+  tab can't read the filesystem for this; Electron's main process
+  can).
+- **Paragraph formatting**: **Done**. `Style.IndentExtra` (left-margin
+  indent, additive on top of `gutterIndentFor`'s fixed per-kind gutter
+  reservation), `LineHeightMultiplier`, `SpaceBefore`/`SpaceAfter`
+  (extra vertical space `layoutDocument` now adds before/after a
+  block's own flow -- see `layout.go`'s `pendingBlockGap`), and
+  `FirstLineIndent` (extra indent for just a block's own first visual
+  row, positive for the traditional "indent the first line" look or
+  negative for a hanging indent -- `layout.go`'s
+  `firstLineIndentPending`) are all real `Style` fields `indentFor`/
+  `lineHeightFor`/`layoutDocument` resolve through, editable via the
+  Style Editor. `IndentExtra`/`LineHeightMultiplier`/`SpaceBefore`/
+  `FirstLineIndent` additionally have `BlockMeta` overrides
+  (`styleForBlock` merges them on top of the resolved `Style`, see the
+  `blocks.go` bullet above) so they're also settable directly on a
+  selection with no named `Style` involved -- `SpaceAfter` is the one
+  exception, Style Editor-only, since "space after paragraph" reads
+  more like a style-level consistency knob than a per-selection one.
+- **Page size picker**: **Done** — `document.PageSize` ("letter"/"a4"/
+  "custom", serialized like `Pageless`) plus `PageW`/`PageH` for the
+  custom case, resolved by `pageDimensions()` (falling back to Letter
+  for an empty/unrecognized choice or an unset custom size, the same
+  "never a degenerate page" guarantee `resolveStyle`'s Normal fallback
+  gives styles). `pageWidth`/`pageHeight` are gone as package
+  constants: every page-geometry function that read them
+  (`columnContentWidth`, `columnLeft`, `pageForY`, `pageTop`,
+  `pageContentBottom`, `pagesSpanning`, `defaultFrame`) is now a
+  `document` method that resolves the document's own size instead,
+  so two documents open side by side can genuinely use different page
+  sizes. Margins stay fixed at 1in regardless of size (a page-size
+  picker changes the sheet, not the margin convention). The toolbar
+  Page Size picker offers Letter/A4 directly and a Custom entry that
+  prompts for width/height in inches (`SetPageSize`/
+  `SetCustomPageSize`, the same prompt-then-parse-then-clamp shape the
+  Explode tool's own dialog uses).
+- **Custom style editing UI**: `document.Styles` (the override half of
+  the named-styles cascade above) can only be populated
+  programmatically or via a saved document today — a dialog for
+  defining a new named style or redefining a built-in (pick base
+  style, size multiplier, bold/italic, indent, line height,
+  space before/after) is what makes the cascade a user-facing feature
+  rather than an internal one. Everything below the dialog already
+  exists: `resolveStyle` checks the override map first, and edits to
+  it re-render every block referencing that name on the next redraw.
+- **Images**, staged the way the rest of layout has been:
+  1. **Done — Insert image**: `BlockImage`, a block whose logical line
+     stays empty (so every text command degrades sanely) while its
+     `BlockMeta` carries `ImageSrc` (a data URL — self-contained in
+     the saved document; real asset management later) plus the natural
+     pixel dimensions, captured once at insert so layout stays pure
+     math with no decode needed. `InsertImage` converts an empty
+     paragraph in place or splits the current line around a fresh
+     image line (cursor landing on the paragraph after); the row takes
+     the image's height, scaled down to fit its column
+     (`imageRowHeight`/`imageDisplaySize`), and the renderer draws the
+     cached decoded `<img>` via `DrawImageScaled` (repainting once an
+     async decode completes). Getting tall rows right surfaced a
+     latent inconsistency whose fix also covers oversized text runs:
+     layout reserves a row's space *above* its baseline, so every
+     row-box computation (selection, caret, decorations, image,
+     scroll-into-view) now goes through `rowBoxTop` instead of the old
+     downward-from-`baseline-fontSize` rule — identical for default
+     rows, correct for tall ones.
+  2. **Done — Float placement**: `BlockMeta.ImageFloat`
+     (none/left/right/center, the toolbar Float picker +
+     `SetImageFloat` with the cursor on an image). A floating image
+     contributes no row of its own: layout anchors an exclusion rect
+     (`floatExclusion`) at the flow position its line would have
+     occupied — against the frame's left or right edge, or centered —
+     and the flow continues as if the line weren't there, its `'\n'`
+     laid out at the rect's top-left so clicking the image still puts
+     the cursor on its line.
+  3. **Done — Wrap around the bounding box**: rows flow through a
+     per-row *list of horizontal intervals* (`rowIntervals`: the frame
+     span minus every exclusion overlapping the row's band, padded by
+     `floatStandoff`, slivers under `minWrapSpan` dropped) instead of
+     a single `x`/`rightEdge` pair — text overflows span to span
+     before moving to the next row, so a centered float gets text down
+     BOTH sides, and a row band a float swallows entirely is skipped
+     band by band. A float-free row gets exactly one interval, the
+     full span, so ordinary documents lay out identically to before
+     intervals existed; and the subtraction happens against whatever
+     frame band a row is already flowing through, so it composes with
+     columns and pagination for free.
+  4. **Done — Wrap around the image's actual shape (alpha channel)**:
+     for a PNG with transparency — a circle on a transparent
+     background, say — the wrap contour hugs the *opaque pixels*, not
+     the rectangular bounds: InDesign's "wrap around object shape,
+     contour: alpha channel". `BlockMeta.WrapContour` (the toolbar
+     Wrap picker, `SetImageWrapContour`) switches a float's wrap from
+     the bounding box to per-band rects: the image is drawn once to an
+     offscreen canvas and read back (`scanAlphaBands` in main.gox —
+     `GetImageData`, up to 64 horizontal bands, each recording its
+     opaque min/max X above an alpha threshold; a fully transparent
+     band contributes nothing, so text flows straight through it),
+     cached per `ImageSrc` on `document.contours` (runtime render
+     data, unexported, never serialized — rebuilt on decode), and
+     `contourExclusions` scales the bands to display size — exactly
+     the tighter per-band rects step 3's `rowIntervals` was built to
+     consume unchanged, making contour wrap the promised data upgrade
+     rather than a second layout engine. Text flows around the
+     circle's curve: wider spans beside its narrow top and bottom,
+     narrower beside the bulge, in one column or several.
+  5. **Still open — Clip/rotate**: crop-to-region and rotation, shown
+     as toolbar tools whenever the cursor is on an image (the same
+     "context-sensitive toolbar section" the Float/Wrap pickers already
+     are). Would extend `BlockMeta`'s existing image fields with clip
+     bounds and a rotation angle, with matching changes to
+     `imageDisplaySize`/the draw pass and, for a rotated float, to
+     `floatExclusion`'s own rectangle math.
+- **Other text elements**: tables, formulas, and a horizontal rule
+  (`<hr>`-equivalent) — like images, none of these fit the current
+  `BlockKind` model (a single formatted-rune line) as-is; each needs
+  its own kind of content (a grid of cells, a math expression) with
+  its own layout rules, not just another font/case transform.
+- **Page elements**: running headers/footers, page numbers, and
+  footnotes — none of these are part of the document's own linear text
+  flow (a footnote's *marker* sits inline, but its *content* renders
+  elsewhere, on the same page it's referenced from); they depend on
+  pagination (done) but need their own per-page rendering pass on top
+  of it.
+- **Document elements**: an index (and, per the fuller structural list
+  below, a glossary, appendices, and similar reference sections) —
+  structural content generated *from* the rest of the document (an
+  index's entries are page-number references collected across every
+  page) rather than typed in at one place, closer to a build step than
+  a block kind.
+- **The layout/design ("InDesign") layer** — the other major piece from
+  the original product brief, sketched out in more detail after
+  discussing it directly: a layer *on top of* the text editor, the same
+  way 3D software separates a build/modeling phase from a render phase.
+  "Build" is authoring content against the semantic structure below;
+  "render" is producing the actual paginated, styled output for a
+  chosen template — the same separation a LaTeX document class or
+  InDesign's own book/template tooling makes between content and the
+  rules that lay it out. Print-design-aware specifically: it should
+  know what a real book/magazine/zine/comic/RPG document actually needs
+  (front matter — introduction, dedication, a letter to the reader;
+  structural sections — index, glossary, appendices; chapter openings;
+  page numbers; images; footnotes; headers/footers; RPG-specific
+  content like stat blocks/character sheets) and guide the user toward
+  filling those in — a wizard mode where the user checks off which
+  structure templates apply (book, magazine, zine, comic book, RPG,
+  ...) rather than starting from a blank page and having to know what a
+  finished book needs. Templates themselves configurable the same way
+  text styles already are in the editor, not hardcoded. Given the size
+  of this, the plan is to validate the build/render split on a single
+  minimal template (front matter + chapters + page numbers) before
+  generalizing to the rest — designing the full template system against
+  nothing real would be a lot of upfront speculation.
+- **The sandboxed scripting engine** from the original product brief is
+  **Done** -- a real Worker-isolated plugin system (see
+  `pluginapi.go`/`plugin.go` above), not just eval'd code in the main
+  thread. Still open: more than one plugin loaded at a time, and a
+  richer exposed API surface than the six methods it ships with today
+  (both straightforward extensions of the same design, not open
+  questions about the approach itself).
+
+The rest of this section is a wider backlog assembled during PR #18's
+own review -- none of it started yet, grouped by what naturally
+depends on what:
+
+- **Editing fundamentals.** Undo/redo is **Done** (see
+  `undomodel.go`/`undo.go` above). Find & Replace is also **Done**
+  (see `findreplacemodel.go`/`findreplace.go` above) -- Ctrl+F,
+  search-as-you-type highlighting, next/prev (wrapping),
+  Replace/Replace All, and Match Case/Whole Word/Regex/Find in
+  Selection VSCode-style toggle buttons (Alt+C/Alt+W/Alt+R). Regex
+  mode and scoping a search to the current selection are both also
+  **Done** now (see `findreplacemodel.go`/`findreplace.go` above) --
+  the two natural follow-ons flagged when Find & Replace first
+  shipped. Word/character/page count is
+  also **Done** (see `wordcountmodel.go`/`wordcount.go` above) --
+  `#wc-count`, live in the toolbar area near `#save-status`, switching
+  to a selection-only count whenever there is one.
+- **Lists.** A default bullet symbol (today's marker is hardcoded in
+  `drawBlockDecorations`); a bullet list editor for nested levels --
+  per-level text indent, per-level bullet indent, and a "bullet symbol
+  tree" (level 1 disc, level 2 circle, level 3 square, the way Word's
+  own multilevel lists work) -- which needs a nesting-level concept on
+  `BlockBulletItem` blocks that doesn't exist yet (today's lists are
+  flat).
+- **Structural content that doesn't fit today's block model.** Tables
+  (a full editor -- insert/delete rows/columns, cell merge, per-cell
+  formatting) and formulas are both part of the "tables, formulas, hr"
+  gap flagged earlier in this section; snippets (dictionary,
+  bibliography, reference, and quote entries, among others) are
+  smaller, reusable pre-formatted block templates, closer in spirit to
+  the document-templates item below than to tables/formulas.
+- **Language.** A spell checker (the hidden capture `<input>` could get
+  native `spellcheck`, but the canvas itself has no browser spellcheck
+  hook of its own -- likely needs an explicit dictionary check per word
+  plus a red-squiggle draw pass) plus the language packs it would need
+  beyond one built-in dictionary; hyphenization (a language-dependent
+  algorithm feeding into `layout.go`'s own word-wrap); translation
+  through a configurable external backend (DeepL, Google Translate,
+  etc.) -- an API-key config slot plus a translate action that posts
+  text out and replaces/inserts the result, similar in shape to how the
+  font picker already talks to an external `?fonts=` server.
+- **Collaboration beyond live sync.** Inline comments anchored to a
+  text range, a track-changes mode (insertions/deletions shown, not
+  applied, until accepted/rejected), and revision history/restore --
+  all building on the CRDT sync `sync.go` already has. Collaborator
+  presence (live cursors/names for other replicas) needs per-replica
+  cursor broadcast over the sync relay plus a rendered label/color per
+  remote cursor. Share (a link with view/edit permission levels) needs
+  a real backend to mint/check that link against -- storage no longer
+  blocks this the way it used to (the `Remote` adapter/`docstore`
+  server, `storagemodel.go`/`storage.go`, gives every document a
+  server-reachable home), but the permission model and the link/access
+  flow itself are still unbuilt.
+- **Document lifecycle.** A real document manager -- storage itself is
+  no longer the blocker (`StorageAdapter`'s `List`/`Save`/`Load`/
+  `Delete` are already keyed by document ID, and every backend --
+  `LocalStorage`, `IndexedDB`, or `Remote` talking to `docstore`'s
+  Postgres/MongoDB/S3/LocalFS -- already implements them); what's
+  missing is the manager UI itself: a list/switcher, and duplicate/
+  delete/upload/download/convert/"New Document" actions, plus the
+  activity/sort/filter/star/tag/rename/offline-mode/trash-view/
+  document-info features flagged earlier in this section, and a
+  document-manager-level "default adapter" setting (today it lives in
+  the general settings panel, `appConfig.StorageBackend`, since no
+  manager exists yet to own it). "Upload"/"convert" specifically means
+  *importing* plain TXT, Markdown, RTF, and DOCX into OnDesign's own
+  block model (parsing each format's own structure back into
+  `Blocks`/`charFormat`, the reverse direction of task #72's Export --
+  that task covers OnDesign -> those formats, not the way back), not
+  yet broken out as its own line item anywhere in this file. Document
+  templates (start from pre-filled content+styles rather than a blank
+  page, plus saving the current document as one) feed the manager's
+  own "New Document from Template."
+- **Forms.** Insertable form fields (text, number, checkbox, select,
+  number range), each with their own properties (text: min/max length,
+  autocomplete; number: min/max/step) -- a new content kind, the same
+  "doesn't fit a single formatted-line `BlockKind`" situation tables/
+  formulas are in. A fill-out mode for actually entering/collecting
+  data into those fields, distinct from editing them, follows once the
+  fields themselves exist.
+- **Links** are **Done** (see the `linkmodel.go`/`link.go` entry
+  above): a real `href` field on `charFormat`, an Insert Link dialog
+  (label + href directly, `#link-panel`), a search-assisted flow for
+  an in-document heading target (the dialog's own heading dropdown,
+  built from `outlinemodel.go`'s `document.outline()`), and a hover
+  preview of the target (`#link-preview`). Still open: a *web* search
+  flow for an external target (today's dialog only searches this
+  document's own headings) and any actual jump-on-click navigation
+  (an in-document heading anchor doesn't yet move the cursor there
+  when clicked -- the dialog's own anchor scheme is stored and shown
+  by the hover preview, not acted on).
+- **Page/document structure.** Page numbers, running headers/footers,
+  and footnotes (the "page elements" gap flagged earlier in this
+  section) all depend on pagination (done) but need their own per-page
+  rendering pass on top of it; a margins editor (today's 1in/96px
+  margin is still a fixed constant regardless of page size -- **View
+  Margins**, a toggleable guide rectangle showing where that fixed
+  margin falls, is **Done**, see the entry above, but changing the
+  margin itself is not yet built); background images (a single fixed
+  image, one chosen randomly from a list, or selected by a page's own
+  tag); a tag system on pages/blocks/documents, which
+  background-images-by-tag and a future document manager filter would
+  both build on; a table of contents (auto-generated from headings) is
+  still open, though a **document outline/navigator** covering the
+  in-app "jump to a heading" need is **Done** (see
+  `outlinemodel.go`/`outline.go` above) -- that's editor chrome, not
+  real document content, so a generated table of contents inserted
+  into the document itself remains a distinct, separate gap; a
+  back-of-book index (page-number references collected across the
+  document) is also still open -- both closer to a build step than a
+  block kind, the index half already flagged earlier in this section.
+- **Signing.** Digital signatures via both a web-standard signing path
+  and regional signature systems reached through the plugin API (not
+  baked into the core app, since those systems vary a lot by
+  jurisdiction).
+- **Platform and polish.** Accessibility (a canvas-rendered document has
+  no screen-reader story at all today -- needs an ARIA-live/shadow-DOM
+  text mirror or similar on top of the existing rendering); an in-app
+  keyboard shortcut reference panel is **Done** (see the "Keyboard
+  shortcut reference panel" entry above -- `#shortcuts-panel`, opened
+  by the toolbar's Shortcuts button); paste/drag-drop image insertion
+  (today's `InsertImage` is file-picker-only); a special-character/
+  symbol picker is **Done** (see the `specialcharmodel.go`/
+  `specialchar.go` entry above -- a curated table plus browsing a
+  locally-registered font's own real symbols; browsing a *remote*
+  registry's fonts this way remains open, tracked in gojiberry's own
+  README, whose fontserver already treats "Google Fonts" as just one
+  registry implementation among others it could support). The same
+  remote-registry idea applies to the font picker itself, not just the
+  symbol picker: today both selectors only ever see gojiberry's own
+  configured registries, with no way for a user to add their own --
+  an eventual "[add web fonts]" option in the font/symbol selector UI,
+  prompting for a registry URL/config and adding it to a per-user list
+  gojiberry's fontserver then queries alongside its built-in ones, is
+  the planned shape once the backend side of pluggable registries
+  above is built; print/print-preview
+  styling (`@media print`/`window.print()`, distinct from PDF export --
+  a canvas doesn't print natively at the right resolution/pagination); a
+  native mobile backend eventually, alongside (not replacing) today's
+  browser/WASM one.
+- **Later, explicitly lower priority:** full user-facing app
+  documentation with screenshots (distinct from this file's own
+  developer-oriented architecture notes), and a handful of real example
+  plugins built on the scripting API to show it off in practice --
+  including one just-for-fun idea, a Clippy-style helper offering
+  unsolicited tips through the same `OnDesign.*` API any other plugin
+  uses.
+- **Maintenance/tooling debt, not a user-facing feature:** the
+  top-level README had grown large enough (1870+ lines) that some
+  readers/tools reportedly saw it truncated -- **Done**: split into a
+  short top-level `README.md` plus `docs/ARCHITECTURE.md` (the
+  file-by-file editor/ walkthrough), `docs/TESTING.md` (what's
+  verified and how), and this `docs/ROADMAP.md`, each linking back to
+  the others. The parallel problem on the test side -- one single
+  ~2000-line `e2e/verify.js` Playwright script that every native
+  `go test ./...` run drove serially end to end -- is also **Done**:
+  it's now `e2e/testkit.js` (shared helpers) plus
+  `verify_editing.js`/`verify_layout.js`/`verify_toolbar_state.js`
+  (and the pre-existing `verify_fontpicker.js`/`verify_specialchar.js`/
+  `verify_sync.js`), each running as its own `t.Parallel()` subtest --
+  see [TESTING.md](TESTING.md).
