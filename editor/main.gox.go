@@ -2215,6 +2215,7 @@ func main() {
 	ed.wireFindReplace()
 	ed.wireBulletListEditor()
 	ed.wireSpecialCharPicker()
+	ed.wireExport()
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.resizeCanvas()

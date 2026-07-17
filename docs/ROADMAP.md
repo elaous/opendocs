@@ -302,6 +302,39 @@ depends on what:
   server, `storagemodel.go`/`storage.go`, gives every document a
   server-reachable home), but the permission model and the link/access
   flow itself are still unbuilt.
+- **Export**, staged one format at a time (task #72: PDF, MD, TXT,
+  RTF, DOCX, HTML, EPUB):
+  1. **Done — Markdown.** `ExportMarkdown` (`exportmodel.go`, pure/
+     native, no `js`/`wasm` dependency) walks `d.Blocks` paired with
+     `d.logicalLines()` -- the same index-for-index pattern
+     `outline()` already established -- emitting each block's own
+     Markdown prefix (`#`/`##`/`###` for headings, `-`/nested `  -`
+     for bullets by `Level`, numbered via `numberedItemIndex`, `> `
+     for quotes with the marker repeated after each soft break, a
+     fenced ` ``` ` block verbatim for code, `![](ImageSrc)` for
+     images since `ImageSrc` is already a self-contained `data:` URL).
+     Inline formatting (`exportInlineMarkdown`) groups each block's
+     text into maximal runs of identical `charFormat` -- `runs()`'s
+     own whole-document idea, scoped to one block's `[lo,hi)` range --
+     wrapping each run in `**bold**`/`*italic*`/`~~strikethrough~~`/
+     `<u>underline</u>`/`<sup>superscript</sup>`/`[text](href)` (for
+     `StyleName == "Link"`) as needed, with `escapeMarkdownText`
+     backslash-escaping Markdown's own special characters in plain
+     runs and a soft line break becoming `"  \n"`. `export.go` (`js`/
+     `wasm`-only) wires the toolbar's Export button
+     (`ed.wireExport`/`#toolbar-export`) to a `downloadFile` helper
+     that turns the exported string into a real browser download via
+     a `Blob` + object URL + a momentarily-created `<a download>`
+     element -- `editor/e2e/verify_export.js` drives the button
+     through a real browser and inspects the downloaded file's own
+     content, not just that clicking it didn't throw.
+  2. Still open: PDF, TXT, RTF, DOCX, HTML, EPUB. TXT is the simplest
+     remaining step (strip formatting entirely, closest to
+     `logicalLines()` joined with blank lines); HTML can likely reuse
+     `exportInlineMarkdown`'s run-grouping approach with HTML tags
+     instead of Markdown syntax; PDF/RTF/DOCX are real binary/XML
+     container formats with no existing OnDesign or gojiberry library
+     support and are the biggest remaining lift.
 - **Document lifecycle.** A real document manager -- storage itself is
   no longer the blocker (`StorageAdapter`'s `List`/`Save`/`Load`/
   `Delete` are already keyed by document ID, and every backend --

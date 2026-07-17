@@ -457,6 +457,31 @@ wired to a real canvas.
   that repo's own README for the fuller reasoning, including "Google
   Fonts" itself being just the one remote registry this server happens
   to speak today, not the only one that could exist).
+- **`exportmodel.go`**/**`export.go`** — exporting the document to an
+  external file format (task #72), split the same way
+  `outlinemodel.go`/`outline.go` are; today's first format is
+  Markdown, with PDF/TXT/RTF/DOCX/HTML/EPUB still open (see
+  `docs/ROADMAP.md`'s own Export entry for the staged plan).
+  `exportmodel.go` (no js/wasm dependency) carries `ExportMarkdown`,
+  which walks `d.Blocks` paired with `d.logicalLines()` -- the same
+  index-for-index pairing `outline()` already established -- emitting
+  each block's own Markdown prefix by `BlockKind` and delegating each
+  block's own text to `exportInlineMarkdown`, which groups a block's
+  `[lo,hi)` range into maximal runs of identical `charFormat` (`runs()`'s
+  own whole-document idea, scoped to one block) and wraps each run in
+  the matching Markdown/HTML syntax (bold/italic/strikethrough/
+  underline/superscript/link), escaping Markdown's own special
+  characters in plain runs via `escapeMarkdownText`. `export.go`
+  (wasm-only) wires the toolbar's Export button
+  (`ed.wireExport`/`#toolbar-export`) to `ed.exportMarkdown`, which
+  hands the exported string to `downloadFile` -- a `Blob` + object URL
+  + a momentarily-created, immediately-clicked `<a download>` element,
+  the same download idiom `plugin.go` already uses for its own Blob
+  creation, revoking the object URL right after. `e2e/verify_export.js`
+  drives the button through a real browser (Playwright intercepts the
+  actual `download` event) and reads the downloaded file's own content
+  back off disk, rather than only checking that clicking the button
+  didn't throw.
 - **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
   `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
   are. Snapshot-based, not command/operation-based: rather than
