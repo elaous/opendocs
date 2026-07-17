@@ -517,3 +517,59 @@ depends on what:
   `canvas-editor-app` precedent), so adopting it would be a real
   trade-off (a new devDependency, a different assertion style) rather
   than a pure win, worth weighing explicitly rather than assumed.
+- **Go toolchain/tooling debt.** Both `go.mod`s (root and `legacy/`,
+  and gojiberry's own) already declare `go 1.25.0`, and every build
+  this session has resolved cleanly -- but only because `GOTOOLCHAIN=
+  auto` (the default) transparently downloads and caches a matching
+  toolchain on demand; the actually-*installed* `go` binary in this
+  environment is 1.24.7. That's a real, if usually invisible,
+  network-at-build-time dependency for any environment that isn't
+  already carrying a cached 1.25.x toolchain -- worth deciding
+  deliberately (pin the `go` directive to a version the base image
+  actually ships, e.g. 1.24, so a cold environment never needs the
+  auto-download at all; or keep 1.25.0 and accept the dependency,
+  documenting it) rather than leaving it as an accident of whichever
+  toolchain happened to write the file. Separately, and regardless of
+  which `go` version is pinned: neither repo tracks its dev-tool
+  dependencies (a linter, and whatever else gets added below) in
+  `go.mod` at all today -- Go 1.24 added exactly this via the `tool`
+  directive and `go get -tool` (a `require`-like entry for a binary
+  dependency, resolved and version-locked the same way a regular
+  import is, run via `go tool <name>` with no separate global
+  `go install` step every contributor has to remember and keep in
+  sync) -- adopting it once a first tool is chosen keeps "what do I
+  need installed to work on this repo" answerable from `go.mod` alone.
+- **No linter, in either repo.** `golangci-lint` (already available in
+  this environment, unconfigured) found a handful of real, if minor,
+  issues on a first trial run against `editor/` with no config at all
+  -- three unchecked `binary.Write` return values in a test helper
+  (`fontpicker_e2e_test.go`), and three false-positive "unused" flags
+  on `selectMatch`/`frameInstance`/`rowBoxTop` (all three are real,
+  used, but only from `main.gox`'s own `js`/`wasm`-tagged code, which
+  a plain `golangci-lint run` doesn't build against by default) --
+  concretely, adding this needs an actual `.golangci.yml` pinning
+  `GOOS=js GOARCH=wasm` build tags for `editor/` (alongside the
+  ordinary native build every other package here already gets) rather
+  than trusting the tool's own defaults, or every wasm-only helper in
+  the codebase will misreport as dead code. Worth landing as a `go
+  tool`-tracked dependency (see above) once adopted, not a machine-
+  global install.
+- **No CI at all, in either repo** -- there's no `.github/workflows`
+  (or any other CI config) anywhere in this session's two repos, so
+  `go test ./...`, `go vet`, and any future linter only ever run when
+  a person (or this session) remembers to run them locally before
+  pushing; nothing currently blocks a broken PR from merging on that
+  basis alone. A minimal GitHub Actions workflow (checkout, set up Go,
+  `go build ./...`, `go vet ./...`, `go test ./...`, plus the linter
+  once it exists) would close that gap directly, and is the natural
+  place to actually *run* the linter above rather than just have it
+  configured.
+- **Other tools worth considering** once the above lands: `go vet`
+  already runs as part of `go test` implicitly and is already clean
+  across both repos (confirmed repeatedly this session); `govulncheck`
+  (official Go vulnerability scanner against the module's actual
+  dependency graph -- meaningful here given gojiberry's `hcl`/AWS
+  SDK/MongoDB driver/Postgres driver dependency surface) is a natural
+  next addition alongside a linter; `gofumpt` (a stricter superset of
+  `gofmt`, already the formatting baseline both repos hold to) would
+  be a purely mechanical style tightening, not urgent on its own.

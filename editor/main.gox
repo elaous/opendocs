@@ -50,8 +50,19 @@ import (
 // document -- a short alias for ed.document.GetElementByID(id), used
 // throughout this file (and every other wasm-only *.go file in this
 // package) instead of repeating that chain at every call site.
+// Caches by id: every id here names a fixed node index.html's own
+// markup (or editor/ui's generated equivalent) declares once at load
+// and never re-creates -- clearing a container's own children via
+// SetInnerHTML (the font/style/special-char lists, e.g.) replaces
+// what's *inside* the container, not the container node itself, so a
+// cached reference is never left pointing at a removed element.
 func (ed *editor) element(id string) *html.Element {
-	return ed.document.GetElementByID(id)
+	if el, ok := ed.elementCache[id]; ok {
+		return el
+	}
+	el := ed.document.GetElementByID(id)
+	ed.elementCache[id] = el
+	return el
 }
 
 // on wires a plain, argument-less Go closure to element id's named
@@ -84,6 +95,10 @@ type editor struct {
 	canvasElem *html.Element
 	ctx        *html.Context2D
 	hidden     *html.Element
+
+	// elementCache backs element's own by-id lookup cache -- see its
+	// doc comment for why caching is safe here.
+	elementCache map[string]*html.Element
 
 	doc        *document
 	lastLayout *layout
@@ -264,13 +279,14 @@ func newEditor(doc *html.Document) *editor {
 	cfg := loadConfig()
 	storage := storageAdapterFor(cfg)
 	ed := &editor{
-		document:   doc,
-		canvas:     canvas,
-		canvasElem: doc.GetElementByID("editor-canvas"),
-		ctx:        canvas.GetContext2D(),
-		hidden:     doc.GetElementByID("editor-hidden-input"),
-		doc:        loadDocument(storage, replica, syncURL != "", cfg.DefaultPageSize),
-		images:     map[string]*html.ImageElement{},
+		document:     doc,
+		canvas:       canvas,
+		canvasElem:   doc.GetElementByID("editor-canvas"),
+		ctx:          canvas.GetContext2D(),
+		hidden:       doc.GetElementByID("editor-hidden-input"),
+		elementCache: map[string]*html.Element{},
+		doc:          loadDocument(storage, replica, syncURL != "", cfg.DefaultPageSize),
+		images:       map[string]*html.ImageElement{},
 
 		localVariants:   map[string][]fontVariant{},
 		fontFacesLoaded: map[string]bool{},
