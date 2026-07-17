@@ -1,12 +1,14 @@
 //go:build js && wasm
 
 // export.go is the browser-side half of document export: turning
-// exportmodel.go's pure ExportMarkdown into an actual file the user's
-// browser saves to disk, with no server round trip. More formats
-// (PDF, TXT, RTF, DOCX, HTML, EPUB -- see the roadmap) can follow the
-// same downloadFile shape once they have their own ExportX serializer
-// in exportmodel.go; only the toolbar wiring below and one new call
-// need to grow.
+// exportmodel.go's pure ExportX serializers into an actual file the
+// user's browser saves to disk, with no server round trip. The
+// toolbar's own format <select> (#toolbar-export-format) picks which
+// one the Export button's own click triggers. More formats (PDF, RTF,
+// DOCX, HTML, EPUB -- see the roadmap) can follow the same shape once
+// they have their own ExportX serializer in exportmodel.go: one new
+// case in exportCurrentDocument's own switch, one new <option> in
+// toolbar.gox.
 package main
 
 import (
@@ -17,13 +19,22 @@ import (
 
 // wireExport hooks up the toolbar's Export button.
 func (ed *editor) wireExport() {
-	ed.on("toolbar-export", "click", ed.exportMarkdown)
+	ed.on("toolbar-export", "click", ed.exportCurrentDocument)
 }
 
-// exportMarkdown triggers a browser download of the current document
-// as document.md.
-func (ed *editor) exportMarkdown() {
-	ed.downloadFile("document.md", "text/markdown", ed.doc.ExportMarkdown())
+// exportCurrentDocument triggers a browser download of the current
+// document in whichever format the toolbar's own format picker
+// currently has selected -- "md" (the default) when the select's own
+// value is empty or unrecognized, the same "don't fail outright over
+// a surprising value" posture parseConfig's own doc comment takes for
+// a corrupt saved setting.
+func (ed *editor) exportCurrentDocument() {
+	switch ed.element("toolbar-export-format").GetValue() {
+	case "txt":
+		ed.downloadFile("document.txt", "text/plain", ed.doc.ExportText())
+	default:
+		ed.downloadFile("document.md", "text/markdown", ed.doc.ExportMarkdown())
+	}
 }
 
 // downloadFile triggers a save-to-disk of content as a file named

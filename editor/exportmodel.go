@@ -149,3 +149,33 @@ func escapeMarkdownText(s string) string {
 	}
 	return sb.String()
 }
+
+// ExportText serializes d's entire content to plain text -- task #72's
+// second export format, and the simplest by design: TXT has no
+// concept of headings, lists, quotes, code fences, or inline
+// formatting (bold/italic/links/...), so every one of those is
+// dropped outright rather than approximated with some plain-text
+// stand-in syntax, leaving just each block's own characters and a
+// blank line between blocks -- closer to logicalLines() joined by
+// blank lines than a real serialization format, the same "content
+// over presentation" tradeoff ExportMarkdown's own doc comment
+// describes taken one step further. A soft line break stays a plain
+// newline (TXT has no separate "hard break" concept the way
+// Markdown's own two-trailing-spaces convention needs), and an image
+// block's always-empty line (see BlockImage's own doc comment)
+// becomes a "[Image]" placeholder rather than silently vanishing into
+// a blank line.
+func (d *document) ExportText() string {
+	lines := d.logicalLines()
+	var sb strings.Builder
+	for li, b := range d.Blocks {
+		line := lines[li]
+		if b.Kind == BlockImage {
+			sb.WriteString("[Image]\n\n")
+			continue
+		}
+		text := strings.ReplaceAll(d.textRange(line.Start, line.End), string(softLineBreak), "\n")
+		sb.WriteString(text + "\n\n")
+	}
+	return strings.TrimRight(sb.String(), "\n") + "\n"
+}

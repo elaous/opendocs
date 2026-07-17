@@ -128,3 +128,75 @@ func TestExportMarkdownEscapesSpecialCharacters(t *testing.T) {
 		t.Fatalf("ExportMarkdown() = %q, want %q", got, want)
 	}
 }
+
+func TestExportTextPlainParagraph(t *testing.T) {
+	d := newTestDoc("hello world")
+	got := d.ExportText()
+	want := "hello world\n"
+	if got != want {
+		t.Fatalf("ExportText() = %q, want %q", got, want)
+	}
+}
+
+func TestExportTextDropsAllBlockAndInlineFormatting(t *testing.T) {
+	d := newDocument()
+	d.insert("Title")
+	d.Blocks[0].Kind = BlockHeading1
+	d.Anchor, d.Cursor = 0, 5
+	d.toggleSelectionFormatAllCursors(formatBold)
+	d.Cursor, d.Anchor = 5, 5
+	d.newlineSmart()
+	d.insert("bullet item")
+	d.Blocks[1].Kind = BlockBulletItem
+	d.newlineSmart()
+	d.insert("func f() {}")
+	d.Blocks[2].Kind = BlockCode
+
+	got := d.ExportText()
+	want := "Title\n\nbullet item\n\nfunc f() {}\n"
+	if got != want {
+		t.Fatalf("ExportText() = %q, want %q", got, want)
+	}
+}
+
+func TestExportTextSoftLineBreakBecomesPlainNewline(t *testing.T) {
+	d := newDocument()
+	d.insert("line one")
+	d.insert(string(softLineBreak))
+	d.insert("line two")
+
+	got := d.ExportText()
+	want := "line one\nline two\n"
+	if got != want {
+		t.Fatalf("ExportText() = %q, want %q", got, want)
+	}
+}
+
+func TestExportTextImageBlockBecomesPlaceholder(t *testing.T) {
+	d := newDocument()
+	d.insert("before")
+	d.InsertImage("data:image/png;base64,AAAA", 10, 10)
+	// InsertImage's own cursor already lands on a fresh empty paragraph
+	// right after the image -- no newlineSmart needed before inserting
+	// "after" (see InsertImage's own doc comment).
+	d.insert("after")
+
+	got := d.ExportText()
+	want := "before\n\n[Image]\n\nafter\n"
+	if got != want {
+		t.Fatalf("ExportText() = %q, want %q", got, want)
+	}
+}
+
+func TestExportTextMultipleBlocksSeparatedByBlankLine(t *testing.T) {
+	d := newDocument()
+	d.insert("first")
+	d.newlineSmart()
+	d.insert("second")
+
+	got := d.ExportText()
+	want := "first\n\nsecond\n"
+	if got != want {
+		t.Fatalf("ExportText() = %q, want %q", got, want)
+	}
+}

@@ -327,10 +327,20 @@ depends on what:
      a `Blob` + object URL + a momentarily-created `<a download>`
      element -- `editor/e2e/verify_export.js` drives the button
      through a real browser and inspects the downloaded file's own
-     content, not just that clicking it didn't throw.
-  2. Still open: PDF, TXT, RTF, DOCX, HTML, EPUB. TXT is the simplest
-     remaining step (strip formatting entirely, closest to
-     `logicalLines()` joined with blank lines); HTML can likely reuse
+     content, not just that clicking it didn't throw. A toolbar format
+     `<select>` (`#toolbar-export-format`) alongside the Export button
+     picks which `ExportX` serializer `exportCurrentDocument` calls;
+     adding a further format is one new `case` there plus one new
+     `<option>` in `toolbar.gox`, nothing else in the wiring changes.
+  2. **Done — Text.** `ExportText` (`exportmodel.go`) is the simplest
+     format by design: TXT has no concept of headings, lists, quotes,
+     code fences, or inline formatting at all, so every one of those
+     is dropped outright (no plain-text stand-in syntax attempted)
+     rather than approximated -- just each block's own characters,
+     `logicalLines()` joined by blank lines, a soft line break staying
+     a plain newline, and an image block's always-empty line becoming
+     a `"[Image]"` placeholder.
+  3. Still open: PDF, RTF, DOCX, HTML, EPUB. HTML can likely reuse
      `exportInlineMarkdown`'s run-grouping approach with HTML tags
      instead of Markdown syntax; PDF/RTF/DOCX are real binary/XML
      container formats with no existing OnDesign or gojiberry library
