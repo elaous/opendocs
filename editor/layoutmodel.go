@@ -316,6 +316,8 @@ func rowHeightForLine(style Style, maxCharSize float64) float64 {
 // the space was actually reserved -- boxing it downward from
 // baseline-fontSize (the old hardcoded rule) would paint into rows
 // below.
+//
+//nolint:unused // called from main.gox (js/wasm-only); invisible to a native-only lint pass, see ../.golangci.yml
 func rowBoxTop(baselineY, rh float64) float64 {
 	return baselineY - rh + (lineHeight - fontSize)
 }

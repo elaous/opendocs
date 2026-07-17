@@ -105,33 +105,33 @@ func writeMinimalTestFont(t *testing.T, path, family, subfamily string) {
 	storage.Write(subfamilyBytes)
 
 	var nameTable bytes.Buffer
-	binary.Write(&nameTable, binary.BigEndian, uint16(0)) // format
-	binary.Write(&nameTable, binary.BigEndian, uint16(2)) // count
+	_ = binary.Write(&nameTable, binary.BigEndian, uint16(0)) // format
+	_ = binary.Write(&nameTable, binary.BigEndian, uint16(2)) // count
 	headerLen := uint16(6 + 2*12)
-	binary.Write(&nameTable, binary.BigEndian, headerLen) // stringOffset
+	_ = binary.Write(&nameTable, binary.BigEndian, headerLen) // stringOffset
 	writeRecord := func(nameID uint16, off, length int) {
-		binary.Write(&nameTable, binary.BigEndian, uint16(platformWindows))
-		binary.Write(&nameTable, binary.BigEndian, uint16(encodingWindowsBMP))
-		binary.Write(&nameTable, binary.BigEndian, uint16(langWindowsEnUS))
-		binary.Write(&nameTable, binary.BigEndian, nameID)
-		binary.Write(&nameTable, binary.BigEndian, uint16(length))
-		binary.Write(&nameTable, binary.BigEndian, uint16(off))
+		_ = binary.Write(&nameTable, binary.BigEndian, uint16(platformWindows))
+		_ = binary.Write(&nameTable, binary.BigEndian, uint16(encodingWindowsBMP))
+		_ = binary.Write(&nameTable, binary.BigEndian, uint16(langWindowsEnUS))
+		_ = binary.Write(&nameTable, binary.BigEndian, nameID)
+		_ = binary.Write(&nameTable, binary.BigEndian, uint16(length))
+		_ = binary.Write(&nameTable, binary.BigEndian, uint16(off))
 	}
 	writeRecord(nameFamily, familyOff, len(familyBytes))
 	writeRecord(nameSubfamily, subfamilyOff, len(subfamilyBytes))
 	nameTable.Write(storage.Bytes())
 
 	var buf bytes.Buffer
-	binary.Write(&buf, binary.BigEndian, uint32(0x00010000)) // sfntVersion
-	binary.Write(&buf, binary.BigEndian, uint16(1))          // numTables
-	binary.Write(&buf, binary.BigEndian, uint16(0))
-	binary.Write(&buf, binary.BigEndian, uint16(0))
-	binary.Write(&buf, binary.BigEndian, uint16(0))
+	_ = binary.Write(&buf, binary.BigEndian, uint32(0x00010000)) // sfntVersion
+	_ = binary.Write(&buf, binary.BigEndian, uint16(1))          // numTables
+	_ = binary.Write(&buf, binary.BigEndian, uint16(0))
+	_ = binary.Write(&buf, binary.BigEndian, uint16(0))
+	_ = binary.Write(&buf, binary.BigEndian, uint16(0))
 	nameOffset := uint32(12 + 16)
 	buf.WriteString("name")
-	binary.Write(&buf, binary.BigEndian, uint32(0)) // checksum, unchecked by our reader
-	binary.Write(&buf, binary.BigEndian, nameOffset)
-	binary.Write(&buf, binary.BigEndian, uint32(nameTable.Len()))
+	_ = binary.Write(&buf, binary.BigEndian, uint32(0)) // checksum, unchecked by our reader
+	_ = binary.Write(&buf, binary.BigEndian, nameOffset)
+	_ = binary.Write(&buf, binary.BigEndian, uint32(nameTable.Len()))
 	buf.Write(nameTable.Bytes())
 
 	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {

@@ -117,11 +117,11 @@ func (ed *editor) loadFonts() {
 	go func() {
 		var local localFontsResponse
 		if resp, err := browser.Fetch(ed.fontsBase + "/local/fonts"); err == nil && resp.OK {
-			resp.JSON(&local)
+			_ = resp.JSON(&local) // a decode failure leaves local zero-valued -- same degrade as an unreachable fontserver
 		}
 		var g googleFontsResponse
 		if resp, err := browser.Fetch(ed.fontsBase + "/google/fonts"); err == nil && resp.OK {
-			resp.JSON(&g)
+			_ = resp.JSON(&g) // same degrade as above
 		}
 
 		seen := make(map[string]bool, len(ed.fonts))

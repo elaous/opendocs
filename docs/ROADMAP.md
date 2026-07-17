@@ -485,7 +485,35 @@ depends on what:
   list entry) still use `AddEventListener`/`jsFuncOf` directly, since
   `on`'s whole point is the id lookup `element` does internally --
   there's nothing to alias for an element that was just built in
-  memory.
+  memory. `element` also caches by id now: every id it looks up names
+  a fixed node that's never re-created, only ever cleared and
+  rebuilt from the inside (the font/style/special-char lists' own
+  `SetInnerHTML("")` calls), so a cached reference never goes stale.
+- **Go toolchain: `go 1.25.0` kept deliberately, dev tools tracked via
+  `go get -tool`, a linter adopted.** **Done**, both here and in
+  gojiberry: `go.mod`'s `go 1.25.0` directive stays as-is (not pinned
+  down to whatever the base image happens to ship, e.g. 1.24 --
+  `GOTOOLCHAIN=auto`'s on-demand download is an accepted, deliberate
+  trade for staying current rather than an accident to fix); a `tool
+  github.com/golangci/golangci-lint/v2/cmd/golangci-lint` line, added
+  via `go get -tool`, is now `go.mod`'s first tracked dev-tool
+  dependency, resolved and version-locked the same way a regular
+  import is rather than needing a separate global `go install` every
+  contributor has to remember; and `.golangci.yml` (`standard` preset)
+  plus `editor/Makefile`'s new `lint`/`wasm-lint` targets give this
+  repo an actual clean lint baseline for the first time -- both a
+  native pass and a `GOOS=js GOARCH=wasm` one (`main.gox` and anything
+  only it references is invisible to a native-only pass; a host-
+  native `golangci-lint` binary with `GOOS`/`GOARCH` set in its own
+  environment covers the wasm half, since `go tool` itself would try
+  to cross-compile the linter into wasm and then fail to execute it).
+  The three genuine wasm-only-visibility false positives this
+  surfaced (`selectMatch`, `frameInstance`, `rowBoxTop`) are marked
+  `//nolint:unused` with an explanation rather than worked around by
+  restructuring anything. Still open: no CI to actually run `make
+  lint`/`wasm-lint` automatically (see the bullet above); `govulncheck`
+  and `gofumpt` remain reasonable next additions, tracked the same
+  `go get -tool` way.
 - **TypeScript for the e2e suite.** `e2e/testkit.js` and every
   `verify_*.js` script are plain Node/Playwright JavaScript today --
   no type checking on `page.evaluate`/`docState`/`field`'s own return

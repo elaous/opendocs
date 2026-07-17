@@ -262,7 +262,7 @@ func (a *remoteAdapter) List() ([]StorageMeta, error) {
 	}
 	metas := make([]StorageMeta, len(raw))
 	for i, m := range raw {
-		metas[i] = StorageMeta{ID: m.ID, UpdatedAt: m.UpdatedAt, Size: m.Size}
+		metas[i] = StorageMeta(m)
 	}
 	return metas, nil
 }

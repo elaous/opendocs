@@ -181,6 +181,8 @@ func (d *document) replaceMatch(m findMatch, newText string) {
 // find panel's navigation/replace always act on one unambiguous
 // target regardless of how many cursors happened to be live when the
 // panel opened.
+//
+//nolint:unused // called from main.gox (js/wasm-only); invisible to a native-only lint pass, see ../.golangci.yml
 func (d *document) selectMatch(m findMatch) {
 	d.Anchor, d.Cursor = m.Start, m.End
 	d.ExtraCursors = nil

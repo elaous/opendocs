@@ -28,6 +28,23 @@ serve:
 test: generate
 	go test ./...
 
+# lint runs golangci-lint (tracked as a go.mod tool dependency -- see
+# ../go.mod's own `tool` line, added via `go get -tool`) twice: once
+# against the native build, once against GOOS=js GOARCH=wasm --
+# ../.golangci.yml's own doc comment explains why one pass alone can't
+# see both (main.gox, and anything only it references, is invisible
+# to a plain native-build type-check). The wasm pass needs a host-
+# native golangci-lint binary with GOOS/GOARCH set in its own
+# environment, not `go tool` directly -- `go tool` would try to
+# cross-compile the linter itself into wasm and then fail to execute
+# it (wasm isn't directly runnable on the host OS).
+.PHONY: lint
+lint:
+	go tool golangci-lint run ./...
+	go build -o /tmp/ondesign-golangci-lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint
+	GOOS=js GOARCH=wasm /tmp/ondesign-golangci-lint run .
+	rm -f /tmp/ondesign-golangci-lint
+
 .PHONY: clean
 clean:
 	rm -f main.wasm wasm_exec.js
