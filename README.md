@@ -598,23 +598,53 @@ external consumers.
   the same way `undomodel.go`/`undo.go` are: `findreplacemodel.go` (no
   js/wasm dependency) carries `findMatch`/`findMatches` (a plain
   substring scan honoring `matchCase`/`wholeWord`, non-overlapping the
-  same way `pluginapi.go`'s own `findReplace` already is) and the
-  document methods built on it (`findAll`, `selectMatch`,
-  `replaceMatch`, `replaceAllMatches`) -- all natively unit tested.
-  This is a distinct code path from `pluginapi.go`'s `findReplace`:
-  that one is an always-case-sensitive whole-document replace-all with
-  no notion of individual match positions, built for a plugin script
-  with no cursor of its own; the panel needs to highlight and step
-  between individual matches, so it needs their positions kept around
-  between redraws. `findreplace.go` (wasm-only) is the panel wiring:
-  search-as-you-type (an `input` listener recomputes matches on every
-  keystroke, the same pattern the font picker's own search field
-  already uses) with a live "current/total" counter, Enter/Shift+Enter
-  or the panel's own arrow buttons stepping between matches
-  (wrapping at either end), match-case/whole-word checkboxes, and
-  Replace/Replace All (the latter reusing `replaceAllMatches`'s
-  highest-position-first application so an earlier replace's length
-  change never invalidates a later one's still-pending position).
+  same way `pluginapi.go`'s own `findReplace` already is), its
+  regex-mode counterpart `findMatchesRegex` (a Go `regexp` pattern
+  instead of a literal substring, `(?i)` prepended for
+  case-insensitivity rather than lowercasing text/pattern the way
+  `findMatches` does -- a lowercase transform doesn't survive
+  character classes/quantifiers the way a literal string does; byte
+  offsets from Go's own `regexp` are converted to rune offsets since
+  `findMatch` indexes by rune everywhere else), `scopeMatches` ("search
+  within selection": a plain filter to matches entirely within
+  `[lo, hi)`, applied over the otherwise-identical whole-document match
+  list rather than re-deriving matches from a narrowed substring, so
+  every surviving match's own `Start`/`End` needs no rebasing), and the
+  document methods built on all three (`findAll`/`findAllRegex`,
+  `selectMatch`, `replaceMatch`, `replaceAllMatches`) -- all natively
+  unit tested. This is a distinct code path from `pluginapi.go`'s
+  `findReplace`: that one is an always-case-sensitive whole-document
+  replace-all with no notion of individual match positions, built for a
+  plugin script with no cursor of its own; the panel needs to highlight
+  and step between individual matches, so it needs their positions kept
+  around between redraws. `findreplace.go` (wasm-only) is the panel
+  wiring: search-as-you-type (an `input` listener recomputes matches on
+  every keystroke, the same pattern the font picker's own search field
+  already uses) with a live "current/total" counter (or a regex compile
+  error in `#find-error`, `"--"` standing in for the count while one's
+  showing), Enter/Shift+Enter or the panel's own arrow buttons stepping
+  between matches (wrapping at either end), and Replace/Replace All
+  (the latter reusing `replaceAllMatches`'s highest-position-first
+  application so an earlier replace's length change never invalidates a
+  later one's still-pending position). Match Case/Whole Word/Regex/Find
+  in Selection are VSCode-style icon *toggle buttons* (`.active` class,
+  the same convention the toolbar's own alignment buttons use), not
+  checkboxes -- `toggleFindToggle`/`toggleFindRegex`/`toggleFindScope`
+  each flip one, shared between the button's own click handler and a
+  matching keyboard shortcut on the query field (Alt+C/Alt+W/Alt+R,
+  VSCode's own bindings for the same three; Find in Selection is
+  mouse-only, matching VSCode). Turning Regex on disables (and
+  un-presses) Whole Word -- a regex author writes their own `\b`
+  boundary rather than composing the two automatically. Find in
+  Selection captures the current selection's own bounds once, at the
+  moment it's switched on (not re-read live on every recompute, which
+  would silently move the scope out from under a search already in
+  progress as the panel stays open and the document keeps changing) --
+  and does nothing if there's no selection to capture; it resets when
+  the panel closes (unlike the other three toggles, which persist
+  between opens the way VSCode's own find widget does), since a frozen
+  range tied to a selection that may no longer exist by the next open
+  would silently search the wrong text with no visible reason why.
   Every match is highlighted directly on the canvas (`
   drawFindHighlights`, called from `redrawImpl`) using the same
   per-character rect-painting technique the selection-highlight loop
@@ -834,6 +864,24 @@ external consumers.
   open-ended list, since nesting past that still works (up to
   `maxBulletLevel`), it just keeps cycling the built-in glyphs with no
   customization of its own past level 4.
+- **`specialcharmodel.go`**/**`specialchar.go`** — the special-
+  character/symbol picker (`#specialchar-panel`), split the same way
+  `outlinemodel.go`/`outline.go` are. `specialcharmodel.go` carries a
+  fixed, curated `specialChars` table (typographic punctuation, common
+  symbols/currency/arrows/math, and the Greek alphabet -- deliberately
+  not an exhaustive Unicode browser, the same "reasonable UI surface"
+  tradeoff the Bullet List Editor's own four-level cap takes) and
+  `filterSpecialChars` (a case-insensitive substring match against each
+  entry's own human-readable `Name`, natively tested), both with no
+  js/wasm dependency. `specialchar.go` (wasm-only) renders the grid via
+  `renderSpecialCharGrid`, re-run on every keystroke in the search box
+  (the font picker's own search-as-you-type pattern) -- clicking an
+  entry inserts its `Char` at every live cursor (`document.insert`
+  already fans out across all of them) and, deliberately unlike Insert
+  Link or the Outline panel, leaves the panel open afterward: inserting
+  several special characters in a row without reopening each time is
+  the point, the same way a real word processor's own symbol dialog
+  behaves.
 - **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
   `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
   are. Snapshot-based, not command/operation-based: rather than
@@ -1606,11 +1654,12 @@ depends on what:
   `undomodel.go`/`undo.go` above). Find & Replace is also **Done**
   (see `findreplacemodel.go`/`findreplace.go` above) -- Ctrl+F,
   search-as-you-type highlighting, next/prev (wrapping),
-  Replace/Replace All, match-case/whole-word toggles. Still open on
-  that front: a regex mode (today's search is a plain substring scan
-  only) and scoping a search to just the current selection rather than
-  always the whole document -- both natural follow-ons, not open
-  questions about the approach itself. Word/character/page count is
+  Replace/Replace All, and Match Case/Whole Word/Regex/Find in
+  Selection VSCode-style toggle buttons (Alt+C/Alt+W/Alt+R). Regex
+  mode and scoping a search to the current selection are both also
+  **Done** now (see `findreplacemodel.go`/`findreplace.go` above) --
+  the two natural follow-ons flagged when Find & Replace first
+  shipped. Word/character/page count is
   also **Done** (see `wordcountmodel.go`/`wordcount.go` above) --
   `#wc-count`, live in the toolbar area near `#save-status`, switching
   to a selection-only count whenever there is one.
@@ -1661,10 +1710,15 @@ depends on what:
   document-info features flagged earlier in this section, and a
   document-manager-level "default adapter" setting (today it lives in
   the general settings panel, `appConfig.StorageBackend`, since no
-  manager exists yet to own it). Document templates (start from
-  pre-filled content+styles rather than a blank page, plus saving the
-  current document as one) feed the manager's own "New Document from
-  Template."
+  manager exists yet to own it). "Upload"/"convert" specifically means
+  *importing* plain TXT, Markdown, RTF, and DOCX into OnDesign's own
+  block model (parsing each format's own structure back into
+  `Blocks`/`charFormat`, the reverse direction of task #72's Export --
+  that task covers OnDesign -> those formats, not the way back), not
+  yet broken out as its own line item anywhere in this file. Document
+  templates (start from pre-filled content+styles rather than a blank
+  page, plus saving the current document as one) feed the manager's
+  own "New Document from Template."
 - **Forms.** Insertable form fields (text, number, checkbox, select,
   number range), each with their own properties (text: min/max length,
   autocomplete; number: min/max/step) -- a new content kind, the same
@@ -1726,3 +1780,15 @@ depends on what:
   including one just-for-fun idea, a Clippy-style helper offering
   unsolicited tips through the same `OnDesign.*` API any other plugin
   uses.
+- **Maintenance/tooling debt, not a user-facing feature:** this file
+  has grown large enough (1700+ lines) that some readers/tools
+  reportedly see it truncated -- splitting it into multiple docs (a
+  short top-level README plus per-area architecture notes it links
+  out to, rather than one ever-growing file) would fix that and make
+  any one section easier to find. `editor/e2e/verify.js` has a
+  parallel problem from the opposite direction: one single ~2000-line
+  Playwright script that every native `go test ./...` run drives
+  serially end to end, covering the whole app's worth of features in
+  one long linear pass -- splitting it into several smaller per-feature
+  files that a test runner could execute in parallel would cut real
+  wall-clock time on every run, not just improve readability.

@@ -103,6 +103,14 @@
     .find-panel input[type=text] { padding: 0.3em 0.5em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); }
     #find-count { font-size: 0.85em; color: var(--muted); min-width: 3.5em; text-align: center; }
     .find-panel label { font-size: 0.85em; display: flex; align-items: center; gap: 0.15em; }
+    /* Match Case/Whole Word/Regex/In Selection -- VSCode's own find-
+       widget icon-toggle convention, not checkboxes: a pressed look
+       (matching #toolbar button.active's own "active" styling) rather
+       than an adjacent checkbox+label pair. */
+    .find-toggle { padding: 0.25em 0.45em; font-size: 0.8em; font-weight: bold; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); cursor: pointer; }
+    .find-toggle.active { background: var(--active-bg); }
+    .find-toggle:disabled { opacity: 0.4; cursor: not-allowed; }
+    #find-error { font-size: 0.85em; color: #dc2626; }
     #link-panel select { padding: 0.3em 0.5em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); max-width: 14em; }
     /* A small, non-interactive tooltip following the pointer -- shown/
        hidden per mousemove by link.go's showLinkPreview/hideLinkPreview,
@@ -134,6 +142,12 @@
     .outline-level-2 { margin-left: 1em; }
     .outline-level-3 { margin-left: 2em; font-size: 0.9em; }
     .outline-empty { padding: 0.35em 0.5em; color: var(--muted); font-style: italic; }
+    .specialchar-inner { width: 360px; max-height: 80vh; overflow-y: auto; }
+    #specialchar-search { width: 100%; box-sizing: border-box; padding: 0.3em 0.5em; margin-bottom: 0.6em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); }
+    .specialchar-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.3em; }
+    .specialchar-item { font-size: 1.3em; padding: 0.4em 0; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); cursor: pointer; }
+    .specialchar-item:hover { background: var(--hover-bg); }
+    .specialchar-empty { padding: 0.35em 0.5em; color: var(--muted); font-style: italic; grid-column: 1 / -1; }
     /* Plugins reuses .settings-inner's single-column block layout but
        needs real width for the source textarea. */
     .plugins-inner { width: 480px; max-height: 80vh; overflow-y: auto; }
@@ -260,6 +274,7 @@
     <button id="toolbar-bullet-decrease" title="Decrease bullet nesting level (Shift+Tab)">&larr; Level</button>
     <button id="toolbar-bullet-increase" title="Increase bullet nesting level (Tab)">Level &rarr;</button>
     <button id="toolbar-bulletlist" title="Bullet list levels -- customize each nesting level's own symbol">Bullet Levels</button>
+    <button id="toolbar-specialchar" title="Insert a special character or symbol">&Omega;</button>
     <select id="toolbar-pagesize" title="Page size">
       <option value="letter">Letter</option>
       <option value="a4">A4</option>
@@ -292,11 +307,14 @@
 
   <div id="find-panel" class="find-panel hidden">
     <input type="text" id="find-query" placeholder="Find" size="14">
+    <button id="find-match-case" class="find-toggle" title="Match Case (Alt+C)">Aa</button>
+    <button id="find-whole-word" class="find-toggle" title="Match Whole Word (Alt+W)">ab</button>
+    <button id="find-regex" class="find-toggle" title="Use Regular Expression (Alt+R)">.*</button>
+    <button id="find-scope-selection" class="find-toggle" title="Find in Selection">Sel</button>
     <span id="find-count">0/0</span>
+    <span id="find-error"></span>
     <button id="find-prev" title="Previous match (Shift+Enter)">&uarr;</button>
     <button id="find-next" title="Next match (Enter)">&darr;</button>
-    <label><input type="checkbox" id="find-match-case"> Aa</label>
-    <label><input type="checkbox" id="find-whole-word"> Word</label>
     <input type="text" id="find-replacement" placeholder="Replace">
     <button id="find-replace-one">Replace</button>
     <button id="find-replace-all">Replace All</button>
@@ -328,6 +346,7 @@
         <tr><td>Ctrl/Cmd+Z</td><td>Undo</td></tr>
         <tr><td>Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y</td><td>Redo</td></tr>
         <tr><td>Ctrl/Cmd+F</td><td>Find &amp; Replace</td></tr>
+        <tr><td>Alt+C / Alt+W / Alt+R (in the Find field)</td><td>Toggle Match Case / Whole Word / Regex</td></tr>
         <tr><td>Ctrl/Cmd+Left/Right</td><td>Jump by word (hold Shift to select)</td></tr>
         <tr><td>Alt+Up/Down</td><td>Move the current line up/down</td></tr>
         <tr><td>Shift+Alt+Down</td><td>Duplicate the current line</td></tr>
@@ -349,6 +368,15 @@
       <button id="outline-close" class="style-editor-closebtn" title="Close">&times;</button>
       <h3>Outline</h3>
       <div id="outline-list"></div>
+    </div>
+  </div>
+
+  <div id="specialchar-panel" class="style-editor hidden">
+    <div class="style-editor-inner settings-inner specialchar-inner">
+      <button id="specialchar-close" class="style-editor-closebtn" title="Close">&times;</button>
+      <h3>Special Characters</h3>
+      <input type="text" id="specialchar-search" placeholder="Search by name (e.g. arrow, euro)">
+      <div id="specialchar-grid" class="specialchar-grid"></div>
     </div>
   </div>
 

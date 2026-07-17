@@ -589,6 +589,39 @@ async function resetScroll(page, canvas) {
   await page.click('#bulletlist-close');
   assert(await page.locator('#bulletlist-panel').isHidden(), 'Close hid the Bullet List Editor');
 
+  // --- Special Character/Symbol Picker (#specialchar-panel): a
+  // curated, searchable table (specialcharmodel.go's specialChars/
+  // filterSpecialChars), inserting at the cursor and staying open
+  // afterward so several characters can be inserted in a row. ---
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('price: ');
+  await page.click('#toolbar-specialchar');
+  assert(await page.locator('#specialchar-panel').isVisible(), 'toolbar button opened the Special Characters panel');
+  const specialCharCount = await page.locator('.specialchar-item').count();
+  assert(specialCharCount > 20, 'the panel starts showing its full curated table, got ' + specialCharCount + ' entries');
+
+  await page.fill('#specialchar-search', 'euro');
+  assert(await page.locator('.specialchar-item').count() === 1, 'searching "euro" narrows the grid to just the Euro sign entry');
+  await page.click('.specialchar-item');
+  state = await docState(page);
+  assert(field(state, 'text') === 'price: €', 'clicking the Euro sign entry inserted it at the cursor, got: ' + JSON.stringify(field(state, 'text')));
+  assert(await page.locator('#specialchar-panel').isVisible(), 'the panel stays open after inserting, so more characters can be inserted in a row');
+
+  await page.fill('#specialchar-search', 'ellipsis');
+  await page.click('.specialchar-item');
+  state = await docState(page);
+  assert(field(state, 'text') === 'price: €…', 'a second insert (Ellipsis) appended after the first, got: ' + JSON.stringify(field(state, 'text')));
+
+  await page.fill('#specialchar-search', 'not-a-real-symbol-xyzzy');
+  assert(await page.locator('.specialchar-empty').count() === 1, 'a search with no matches shows the grid\'s own empty state');
+
+  await page.click('#specialchar-close');
+  assert(await page.locator('#specialchar-panel').isHidden(), 'Close hid the Special Characters panel');
+  await page.click('#toolbar-specialchar');
+  assert(await page.locator('#specialchar-search').inputValue() === '', 'reopening clears the previous search back to the full table');
+  await page.click('#specialchar-close');
+
   // --- Insert Link: a dialog (#link-panel) rather than a plain
   // toggle, since a link needs a real href stored alongside the Link
   // character style (linkmodel.go's insertLink/charFormat.Href).
@@ -1861,10 +1894,12 @@ self.badKind = async function () {
   assert(await page.locator('#toolbar-redo').isDisabled(), 'typing after an undo discarded the redo history, matching undomodel.go\'s own record() behavior');
 
   // --- Find & Replace: search-as-you-type highlighting, next/prev
-  // navigation (wrapping), replace-one/replace-all, match
-  // case/whole word toggles (findreplacemodel.go/findreplace.go) --
-  // distinct from the scripting API's own always-case-sensitive
-  // whole-document findReplace. ---
+  // navigation (wrapping), replace-one/replace-all, and VSCode-style
+  // Match Case/Whole Word/Regex/In Selection icon-toggle buttons
+  // (findreplacemodel.go/findreplace.go) -- distinct from the
+  // scripting API's own always-case-sensitive whole-document
+  // findReplace. ---
+  const findToggleActive = async id => await page.locator(id).evaluate(el => el.classList.contains('active'));
   await clickCanvas(canvas, 10, 10);
   box = await canvas.boundingBox();
   await clearDoc(page, box);
@@ -1890,24 +1925,85 @@ self.badKind = async function () {
   await page.click('#find-prev');
   assert(await page.locator('#find-count').textContent() === '2/2', 'Prev wraps back around to the last match from the first, got ' + await page.locator('#find-count').textContent());
 
-  await page.check('#find-match-case');
+  assert(!(await findToggleActive('#find-match-case')), 'Match Case starts un-pressed');
+  await page.click('#find-match-case');
+  assert(await findToggleActive('#find-match-case'), 'clicking Match Case shows it pressed');
   assert(await page.locator('#find-count').textContent() === '1/1', 'enabling match-case narrows down to just the lowercase "foo" (excluding "Foo"), got ' + await page.locator('#find-count').textContent());
-  await page.uncheck('#find-match-case');
+  await page.click('#find-match-case');
+  assert(!(await findToggleActive('#find-match-case')), 'clicking Match Case again un-presses it');
 
-  await page.check('#find-whole-word');
+  await page.click('#find-whole-word');
   await page.fill('#find-query', 'ba');
   assert(await page.locator('#find-count').textContent() === '0/0', 'whole-word search for "ba" matches neither "bar" nor "baz", got ' + await page.locator('#find-count').textContent());
-  await page.uncheck('#find-whole-word');
+  await page.click('#find-whole-word');
 
-  // The preceding checkbox toggles each moved the document's own
-  // cursor (gotoFindCurrent selects whichever match becomes current),
-  // so recomputeFindMatches's own "land on the match at/after the
+  // Alt+C/Alt+W toggle the same two buttons from the query field,
+  // VSCode's own keybindings for them.
+  await page.focus('#find-query');
+  await page.keyboard.press('Alt+C');
+  assert(await findToggleActive('#find-match-case'), 'Alt+C toggled Match Case on');
+  await page.keyboard.press('Alt+C');
+  assert(!(await findToggleActive('#find-match-case')), 'Alt+C toggled Match Case back off');
+
+  // Regex mode: Alt+R toggles it, and turning it on disables (and
+  // un-presses) Whole Word, since a pattern expresses its own
+  // boundary via \b rather than composing with a separate toggle.
+  await page.fill('#find-query', 'ba');
+  await page.click('#find-whole-word');
+  assert(await findToggleActive('#find-whole-word'), 'Whole Word is pressed before Regex is enabled');
+  await page.focus('#find-query');
+  await page.keyboard.press('Alt+R');
+  assert(await findToggleActive('#find-regex'), 'Alt+R toggled Regex mode on');
+  assert(!(await findToggleActive('#find-whole-word')), 'enabling Regex un-pressed Whole Word');
+  assert(await page.locator('#find-whole-word').isDisabled(), 'enabling Regex disabled the Whole Word button');
+
+  await page.fill('#find-query', 'ba[rz]');
+  assert(await page.locator('#find-count').textContent() === '2/2', 'the regex ba[rz] matched both "bar" and "baz", got ' + await page.locator('#find-count').textContent());
+
+  await page.fill('#find-query', '(unclosed');
+  assert(await page.locator('#find-error').textContent() !== '', 'an invalid regex pattern shows a compile error in #find-error');
+  assert(await page.locator('#find-count').textContent() === '--', 'an invalid regex pattern shows -- in place of a match count');
+
+  await page.keyboard.press('Alt+R');
+  assert(!(await findToggleActive('#find-regex')), 'Alt+R toggled Regex mode back off');
+  assert(!(await page.locator('#find-whole-word').isDisabled()), 'disabling Regex re-enabled the Whole Word button');
+  assert(await page.locator('#find-error').textContent() === '', 'leaving regex mode cleared the error message');
+
+  // The preceding toggles each moved the document's own cursor
+  // (gotoFindCurrent selects whichever match becomes current), so
+  // recomputeFindMatches's own "land on the match at/after the
   // cursor" rule could otherwise start this next search anywhere --
   // clicking at the very start of the text pins the cursor back to
   // position 0 first, guaranteeing the upcoming "foo" search lands on
   // the *first* match deterministically.
   await clickCanvas(canvas, 10, 10);
   await page.fill('#find-query', 'foo');
+
+  // Find in Selection: with "Foo baz" selected (positions 8-15 of "foo
+  // bar Foo baz"), only the "Foo" inside that selection is in scope --
+  // the earlier lowercase "foo" (positions 0-3, outside the selection)
+  // is excluded even though it matches the same query. Establishing
+  // the selection needs keyboard focus back on the hidden capture
+  // input (fill() above left it on #find-query), not the find panel.
+  await refocus();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Shift+End');
+  await page.click('#find-scope-selection');
+  assert(await findToggleActive('#find-scope-selection'), 'clicking Find in Selection shows it pressed (a selection existed to capture)');
+  assert(await page.locator('#find-count').textContent() === '1/1', 'Find in Selection narrowed the search to just the selected range, got ' + await page.locator('#find-count').textContent());
+  await page.click('#find-scope-selection');
+  assert(!(await findToggleActive('#find-scope-selection')), 'clicking Find in Selection again turns it back off');
+  assert(await page.locator('#find-count').textContent() === '1/2', 'turning Find in Selection back off restores the whole-document search, got ' + await page.locator('#find-count').textContent());
+
+  // With no selection, clicking Find in Selection is a no-op -- there
+  // is nothing meaningful to scope to. Home (with no Shift) collapses
+  // the still-live "Foo baz" selection left over from above.
+  await refocus();
+  await page.keyboard.press('Home');
+  await page.click('#find-scope-selection');
+  assert(!(await findToggleActive('#find-scope-selection')), "Find in Selection stays un-pressed with no selection to capture");
+
   await page.fill('#find-replacement', 'qux');
   await page.click('#find-replace-one');
   state = await docState(page);

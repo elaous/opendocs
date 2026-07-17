@@ -19,18 +19,38 @@ package main
 
 import "github.com/elaous/gojiberry/domrt/html"
 
-// recomputeFindMatches re-runs findMatches against the document's
-// current text and the panel's current query/options, then lands
-// findCurrent on whichever match is at or after the cursor's own
-// position (0 if none is, i.e. every match is behind the cursor) --
-// so opening the panel with the cursor already inside or just before
-// a match starts there, rather than always jumping back to the first
-// match in the whole document.
+// recomputeFindMatches re-runs findMatches (or, in regex mode,
+// findMatchesRegex) against the document's current text and the
+// panel's current query/options, then lands findCurrent on whichever
+// match is at or after the cursor's own position (0 if none is, i.e.
+// every match is behind the cursor) -- so opening the panel with the
+// cursor already inside or just before a match starts there, rather
+// than always jumping back to the first match in the whole document.
+// "Search within selection" (findScoped) is applied last, as a plain
+// filter (scopeMatches) over the otherwise-identical whole-document
+// match list -- see that function's own doc comment for why that's
+// simpler and safer than re-deriving matches from a narrowed
+// substring.
 func (ed *editor) recomputeFindMatches() {
 	query := ed.document.GetElementByID("find-query").GetValue()
-	matchCase := ed.document.GetElementByID("find-match-case").AsInput().Checked()
-	wholeWord := ed.document.GetElementByID("find-whole-word").AsInput().Checked()
-	ed.findMatches = ed.doc.findAll(query, matchCase, wholeWord)
+	matchCase := ed.document.GetElementByID("find-match-case").ClassListContains("active")
+	regex := ed.document.GetElementByID("find-regex").ClassListContains("active")
+
+	var matches []findMatch
+	if regex {
+		m, err := ed.doc.findAllRegex(query, matchCase)
+		ed.findRegexErr = err
+		matches = m
+	} else {
+		wholeWord := ed.document.GetElementByID("find-whole-word").ClassListContains("active")
+		ed.findRegexErr = nil
+		matches = ed.doc.findAll(query, matchCase, wholeWord)
+	}
+	if ed.findScoped {
+		matches = scopeMatches(matches, ed.findScopeLo, ed.findScopeHi)
+	}
+
+	ed.findMatches = matches
 	ed.findCurrent = -1
 	if len(ed.findMatches) > 0 {
 		ed.findCurrent = 0
@@ -45,14 +65,75 @@ func (ed *editor) recomputeFindMatches() {
 }
 
 // updateFindCount writes "current/total" (1-based) into #find-count,
-// "0/0" with nothing to search for.
+// "0/0" with nothing to search for -- or, when the current query
+// fails to compile as a regex, the compile error into #find-error in
+// place of a count, "--" standing in for "no meaningful count exists
+// right now" (distinct from "0/0", which means the pattern compiled
+// fine but genuinely matched nothing).
 func (ed *editor) updateFindCount() {
+	if ed.findRegexErr != nil {
+		ed.document.GetElementByID("find-count").SetTextContent("--")
+		ed.document.GetElementByID("find-error").SetTextContent(ed.findRegexErr.Error())
+		return
+	}
+	ed.document.GetElementByID("find-error").SetTextContent("")
 	total := len(ed.findMatches)
 	current := 0
 	if ed.findCurrent >= 0 {
 		current = ed.findCurrent + 1
 	}
 	ed.document.GetElementByID("find-count").SetTextContent(itoa(current) + "/" + itoa(total))
+}
+
+// toggleFindToggle flips the on/off ("active" class) state of a plain
+// find option button (Match Case, Whole Word) and recomputes -- shared
+// by both that button's own click handler and the query field's
+// Alt+C/Alt+W keyboard shortcuts (VSCode's own bindings for the same
+// two options), so clicking and pressing the shortcut behave
+// identically.
+func (ed *editor) toggleFindToggle(id string) {
+	ed.document.GetElementByID(id).ClassListToggle("active")
+	ed.recomputeFindMatches()
+	ed.gotoFindCurrent()
+}
+
+// toggleFindRegex flips regex mode specifically: turning it on also
+// disables (and deactivates) the Whole Word button, since a regex
+// pattern's own \b is how a user expresses that in regex mode -- see
+// findMatchesRegex's own doc comment for why there's no automatic
+// composition of the two.
+func (ed *editor) toggleFindRegex() {
+	el := ed.document.GetElementByID("find-regex")
+	nowActive := el.ClassListToggle("active")
+	wholeWordBtn := ed.document.GetElementByID("find-whole-word")
+	wholeWordBtn.AsButton().SetDisabled(nowActive)
+	if nowActive {
+		wholeWordBtn.ClassListRemove("active")
+	}
+	ed.recomputeFindMatches()
+	ed.gotoFindCurrent()
+}
+
+// toggleFindScope flips "search within selection" specifically:
+// turning it on captures the current selection's own bounds once --
+// not re-read live on every recompute, since editing/navigating while
+// the panel stays open would otherwise silently move the scope out
+// from under a search the user already started -- and does nothing if
+// there's no selection to capture (there's nothing meaningful to
+// scope to).
+func (ed *editor) toggleFindScope() {
+	el := ed.document.GetElementByID("find-scope-selection")
+	if el.ClassListContains("active") {
+		el.ClassListRemove("active")
+		ed.findScoped = false
+	} else if ed.doc.hasSelection() {
+		lo, hi := ed.doc.selection()
+		ed.findScopeLo, ed.findScopeHi = lo, hi
+		ed.findScoped = true
+		el.ClassListAdd("active")
+	}
+	ed.recomputeFindMatches()
+	ed.gotoFindCurrent()
 }
 
 // gotoFindCurrent selects findMatches[findCurrent] (document.
@@ -139,10 +220,17 @@ func (ed *editor) openFindPanel() {
 // closeFindPanel hides the panel, clears its matches (so
 // drawFindHighlights has nothing left to paint), and returns focus to
 // the hidden capture input so typing resumes editing immediately.
+// "Search within selection" is reset here too (unlike Match Case/
+// Whole Word/Regex, which persist between opens, matching VSCode's own
+// find widget): a frozen scope range tied to a selection that may no
+// longer even exist by the next time the panel opens would silently
+// search the wrong text with no visible reason why.
 func (ed *editor) closeFindPanel() {
 	ed.document.GetElementByID("find-panel").ClassListAdd("hidden")
 	ed.findMatches = nil
 	ed.findCurrent = -1
+	ed.findScoped = false
+	ed.document.GetElementByID("find-scope-selection").ClassListRemove("active")
 	ed.hidden.Focus()
 	ed.redraw()
 }
@@ -176,18 +264,43 @@ func (ed *editor) wireFindReplace() {
 		case "Escape":
 			e.PreventDefault()
 			ed.closeFindPanel()
+		case "c", "C":
+			if e.AltKey {
+				e.PreventDefault()
+				ed.toggleFindToggle("find-match-case")
+			} else {
+				return
+			}
+		case "w", "W":
+			if e.AltKey {
+				e.PreventDefault()
+				ed.toggleFindToggle("find-whole-word")
+			} else {
+				return
+			}
+		case "r", "R":
+			if e.AltKey {
+				e.PreventDefault()
+				ed.toggleFindRegex()
+			} else {
+				return
+			}
 		default:
 			return
 		}
 	})
 
-	ed.document.GetElementByID("find-match-case").AddEventListener("change", jsFuncOf(func() {
-		ed.recomputeFindMatches()
-		ed.gotoFindCurrent()
+	ed.document.GetElementByID("find-match-case").AddEventListener("click", jsFuncOf(func() {
+		ed.toggleFindToggle("find-match-case")
 	}))
-	ed.document.GetElementByID("find-whole-word").AddEventListener("change", jsFuncOf(func() {
-		ed.recomputeFindMatches()
-		ed.gotoFindCurrent()
+	ed.document.GetElementByID("find-whole-word").AddEventListener("click", jsFuncOf(func() {
+		ed.toggleFindToggle("find-whole-word")
+	}))
+	ed.document.GetElementByID("find-regex").AddEventListener("click", jsFuncOf(func() {
+		ed.toggleFindRegex()
+	}))
+	ed.document.GetElementByID("find-scope-selection").AddEventListener("click", jsFuncOf(func() {
+		ed.toggleFindScope()
 	}))
 	ed.document.GetElementByID("find-next").AddEventListener("click", jsFuncOf(func() {
 		ed.findNext()

@@ -195,6 +195,18 @@ type editor struct {
 	// or the panel has never been opened this session).
 	findMatches []findMatch
 	findCurrent int
+	// findRegexErr holds the last regex-mode compile error (nil in
+	// literal mode, or once a pattern compiles cleanly) -- the find
+	// panel shows this in #find-error in place of a "N matches" count,
+	// findMatches left empty rather than stale.
+	findRegexErr error
+	// findScoped/findScopeLo/findScopeHi back "search within selection"
+	// (#find-scope-selection): the selection's own bounds, captured
+	// once when the toggle is switched on (not re-read live every
+	// recompute -- see toggleFindScope's own doc comment for why).
+	findScoped  bool
+	findScopeLo int
+	findScopeHi int
 }
 
 // dragFrameState is one Design-mode drag in progress: which frame
@@ -2164,6 +2176,7 @@ func main() {
 	ed.wirePlugins()
 	ed.wireFindReplace()
 	ed.wireBulletListEditor()
+	ed.wireSpecialCharPicker()
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.resizeCanvas()
