@@ -1,0 +1,495 @@
+# Feature panels
+
+Part of [ARCHITECTURE.md](../ARCHITECTURE.md)'s file-by-file
+walkthrough of `editor/`: every toolbar/panel feature built on
+top of the [document model & layout](document-model.md) engine.
+See [rendering-shell.md](rendering-shell.md) for how it all gets
+wired to a real canvas.
+
+- **`fontpicker.go`** (wasm-only) — a searchable panel (`#font-picker`
+  in `index.html`, opened from the toolbar's Font button) that renders
+  each candidate family in its own face, live-preview style: the four
+  always-available builtins (Default/serif/monospace/Lora) plus,
+  opt-in via a `?fonts=<url>` page-URL param (the same convention
+  `?sync=` already uses for `gojiberry/syncserver`), whatever a
+  [`gojiberry/fontserver`](https://github.com/elaous/gojiberry)
+  instance at that URL reports for its local font directory and the
+  Google Fonts catalog (`loadFonts`, fetched in a goroutine since
+  `browser.Fetch` blocks on `domrt.Await`). `renderFontPickerList`
+  search-filters and caps what's actually rendered
+  (`fontPickerPreviewCap = 50`) so a large Google catalog doesn't try
+  to load hundreds of font files just because the panel opened --
+  narrowing the search reaches anything past the cap.
+  `ensureFontFaceLoaded` lazily injects, once per family: one
+  `@font-face` rule per local variant for a local-repo font (so the
+  browser picks the matching weight/style face the same way it would
+  for any ordinarily-declared font, preserving Bold/Italic fidelity),
+  or a Google `css2` `<link>` (the same convention `index.html`'s own
+  Lora `<link>` already uses, no API key needed) for a Google font.
+  `onFontPicked` decouples "a font was picked" from "where it goes" --
+  `wire` points it at `applyFontToSelection` by default;
+  `styleeditor.go`'s own font field retargets it for the duration of
+  one pick instead of needing a second picker implementation.
+- **`styleeditor.go`** (wasm-only) — a modal panel (`#style-editor`)
+  listing every name `document.AllStyleNames()` returns; clicking one
+  loads its current properties (`loadStyleIntoEditor`) into a form the
+  user can edit and `saveStyleEditorStyle` writes back via
+  `document.SetStyle`, redrawing immediately since every block/
+  character referencing that style needs to reflect the edit right
+  away. `newStyleEditorStyle` prompts for a name (the same
+  prompt-then-parse shape the Explode tool's own dialog and the custom
+  page-size dialog already use) and seeds Normal-like defaults; it
+  does not apply itself to the current selection, the same way
+  creating a paragraph style in a real word processor doesn't
+  retroactively reformat whatever you were typing. The form's own Font
+  field opens the shared font picker with `onFontPicked` repointed at
+  `pickFontForStyleEditor`, which writes into the in-progress edit
+  instead of the selection and restores the default destination
+  immediately after. The font picker's own CSS `z-index` sits above
+  the style editor's full-viewport modal backdrop specifically so this
+  works -- opened from inside the modal, it would otherwise render
+  underneath it.
+- **`configmodel.go`**/**`config.go`** — the settings panel
+  (`#settings-panel`): theme (light/dark), the autosave debounce
+  interval (`main.gox`'s `save()`), and the default page size a brand
+  new document starts with. Split the same way `layout.go`/
+  `layoutmodel.go` are: `configmodel.go` carries `appConfig` itself,
+  `defaultConfig`, and `parseConfig` (JSON decoded on top of
+  `defaultConfig`'s own values, so a saved object missing a field --
+  an older save, from before that field existed -- still gets a sane
+  value for it instead of Go's own zero; empty or corrupt JSON
+  degrades to `defaultConfig` wholesale) with no js/wasm dependency of
+  its own, so it gets a plain native unit test; `config.go`
+  (wasm-only) is the thin `LocalStorage`/DOM layer on top --
+  `loadConfig`/`saveConfig` read/write a *separate* key
+  (`configStorageKey`) from the document's own `storageKey`, since
+  these are browser/user preferences that outlive any one document,
+  not part of a document's own content. `applyConfig` pushes the
+  current config onto the running editor: `ed.autosaveDelayMs` and a
+  `dark` class toggled on `<body>` that `index.html`'s CSS variables
+  key off of -- deliberately only the app's own *chrome* (toolbar,
+  panels, backdrop, debug text), never the canvas/page itself, which
+  stays white paper regardless of theme the same way Google Docs'/
+  Word's own dark modes leave the document alone. `DefaultPageSize`
+  only ever reaches `loadDocument` at the moment a *genuinely new*
+  document is created (nothing saved yet, or collaboration is pulling
+  a shared one) -- opening an already-saved document keeps whatever
+  page size it was saved with, the same way a preference change
+  doesn't retroactively resize a file you already have open.
+  `DefaultBulletSymbol` is the settings panel's own "Default bullet
+  symbol" field: what `drawBlockDecorations` (`main.gox`) paints in
+  front of a `BlockBulletItem`'s own text, resolved through
+  `effectiveBulletSymbol` (empty degrades to `defaultBulletSymbol`,
+  a plain "•", the same fallback shape `isValidStorageBackend`'s own
+  degrade-to-default gives `StorageBackend`) rather than the prior
+  hardcoded literal -- unlike `DefaultPageSize`, this genuinely is a
+  live rendering input, not a creation-time-only default, so
+  `saveSettingsPanel` redraws immediately on Save the same way a
+  theme change already does, rather than waiting for the next edit or
+  reload.
+- **`storagemodel.go`**/**`storage.go`** — the storage-adapter
+  abstraction the settings panel's "Storage backend" picker exposes,
+  split the same way `configmodel.go`/`config.go` are:
+  `storagemodel.go` (no js/wasm dependency) carries the `StorageAdapter`
+  interface (`Save`/`Load`/`Delete`/`List`, all keyed by document ID),
+  `StorageMeta`, and the three backend-name constants
+  (`storageBackendLocalStorage`/`IndexedDB`/`Remote`) plus
+  `isValidStorageBackend`, the same "a corrupt or outdated saved value
+  degrades to a safe default rather than erroring" posture
+  `parseConfig` already has for the rest of `appConfig`.
+  `configmodel.go`'s `appConfig` gained two fields for this --
+  `StorageBackend` (the "default adapter" a document manager's own
+  config would otherwise carry, until task 81 exists to hold it) and
+  `StorageRemoteURL` -- both surfaced in `#settings-panel` next to the
+  existing theme/autosave/page-size fields. `storage.go` (wasm-only)
+  implements the three backends `storageAdapterFor(cfg)` chooses
+  between:
+  - **LocalStorage** (`localStorageAdapter`, still the default --
+    upgrading this editor never silently switches an existing user's
+    storage) -- `storageDefaultDocID` (today's one and only document
+    ID) maps onto `storageKey`, the exact same unprefixed key this
+    editor always saved under, so nothing needs migrating; any other
+    ID gets its own `"ondesign-doc-"`-prefixed key instead, ready for a
+    future document manager to use without a redesign.
+  - **IndexedDB** (`indexedDBAdapter`) -- built directly on
+    `gojiberry/domrt/browser`'s existing `OpenDatabase`/`Database`/
+    `Transaction`/`ObjectStore` wrapper (a single `documents` object
+    store, keyed by `id`), opened lazily on first use so picking this
+    backend in Settings without ever saving never prompts the browser
+    for anything. `ObjectStore.GetAll` (added to `gojiberry` alongside
+    this) backs `List`.
+  - **Remote** (`remoteAdapter`) -- a plain `fetch`-based HTTP client
+    (`browser.Fetch`/`FetchOpts`, the same blocking-via-channel
+    convention `awaitIDBRequest` already uses) for a
+    `gojiberry/docstore` server's API (`PUT`/`GET`/`DELETE /docs/{id}`,
+    `GET /docs`). This is the adapter that makes Postgres/MongoDB/S3/
+    local-filesystem storage reachable at all: a browser can't speak
+    any of those wire protocols directly, so `docstore`'s own
+    `Adapter` (Memory/LocalFS/Postgres/MongoDB/S3, see
+    `gojiberry`'s own README) lives entirely server-side, chosen by
+    the server operator's `GOJIBERRY_DOCSTORE_BACKEND`, completely
+    independent of which client-side adapter (`LocalStorage`/
+    `IndexedDB`/`Remote`) any given browser picks. Switching *either*
+    side's backend is a config change, never a rebuild.
+  `main.gox`'s `flushSave`/`loadDocument` now go through `ed.storage`
+  (an interface field, rebuilt by `saveSettingsPanel` the moment a
+  backend switch is saved, so it takes effect on the very next
+  autosave without a reload) instead of calling `browser.LocalStorage`
+  directly -- the only change to either function beyond the interface
+  indirection itself.
+- **`findreplacemodel.go`**/**`findreplace.go`** — Find & Replace
+  (`#find-panel`, opened by the toolbar's Find button or Ctrl+F), split
+  the same way `undomodel.go`/`undo.go` are: `findreplacemodel.go` (no
+  js/wasm dependency) carries `findMatch`/`findMatches` (a plain
+  substring scan honoring `matchCase`/`wholeWord`, non-overlapping the
+  same way `pluginapi.go`'s own `findReplace` already is), its
+  regex-mode counterpart `findMatchesRegex` (a Go `regexp` pattern
+  instead of a literal substring, `(?i)` prepended for
+  case-insensitivity rather than lowercasing text/pattern the way
+  `findMatches` does -- a lowercase transform doesn't survive
+  character classes/quantifiers the way a literal string does; byte
+  offsets from Go's own `regexp` are converted to rune offsets since
+  `findMatch` indexes by rune everywhere else), `scopeMatches` ("search
+  within selection": a plain filter to matches entirely within
+  `[lo, hi)`, applied over the otherwise-identical whole-document match
+  list rather than re-deriving matches from a narrowed substring, so
+  every surviving match's own `Start`/`End` needs no rebasing), and the
+  document methods built on all three (`findAll`/`findAllRegex`,
+  `selectMatch`, `replaceMatch`, `replaceAllMatches`) -- all natively
+  unit tested. This is a distinct code path from `pluginapi.go`'s
+  `findReplace`: that one is an always-case-sensitive whole-document
+  replace-all with no notion of individual match positions, built for a
+  plugin script with no cursor of its own; the panel needs to highlight
+  and step between individual matches, so it needs their positions kept
+  around between redraws. `findreplace.go` (wasm-only) is the panel
+  wiring: search-as-you-type (an `input` listener recomputes matches on
+  every keystroke, the same pattern the font picker's own search field
+  already uses) with a live "current/total" counter (or a regex compile
+  error in `#find-error`, `"--"` standing in for the count while one's
+  showing), Enter/Shift+Enter or the panel's own arrow buttons stepping
+  between matches (wrapping at either end), and Replace/Replace All
+  (the latter reusing `replaceAllMatches`'s highest-position-first
+  application so an earlier replace's length change never invalidates a
+  later one's still-pending position). Match Case/Whole Word/Regex/Find
+  in Selection are VSCode-style icon *toggle buttons* (`.active` class,
+  the same convention the toolbar's own alignment buttons use), not
+  checkboxes -- `toggleFindToggle`/`toggleFindRegex`/`toggleFindScope`
+  each flip one, shared between the button's own click handler and a
+  matching keyboard shortcut on the query field (Alt+C/Alt+W/Alt+R,
+  VSCode's own bindings for the same three; Find in Selection is
+  mouse-only, matching VSCode). Turning Regex on disables (and
+  un-presses) Whole Word -- a regex author writes their own `\b`
+  boundary rather than composing the two automatically. Find in
+  Selection captures the current selection's own bounds once, at the
+  moment it's switched on (not re-read live on every recompute, which
+  would silently move the scope out from under a search already in
+  progress as the panel stays open and the document keeps changing) --
+  and does nothing if there's no selection to capture; it resets when
+  the panel closes (unlike the other three toggles, which persist
+  between opens the way VSCode's own find widget does), since a frozen
+  range tied to a selection that may no longer exist by the next open
+  would silently search the wrong text with no visible reason why.
+  Every match is highlighted directly on the canvas (`
+  drawFindHighlights`, called from `redrawImpl`) using the same
+  per-character rect-painting technique the selection-highlight loop
+  already does, with the current match in a stronger color than the
+  rest. Unlike the style editor/settings/plugins panels, `#find-panel`
+  is a floating bar with no full-viewport backdrop -- the whole point
+  of live highlighting is seeing it land on the document underneath,
+  which a modal's dark overlay would hide.
+- **`linkmodel.go`**/**`link.go`** — Insert Link (`#link-panel`, opened
+  by the toolbar's Link button) and its hover-preview tooltip
+  (`#link-preview`), split the same way `undomodel.go`/`undo.go` are.
+  `charFormat` gained a real `Href` field alongside the pre-existing
+  `StyleName == "Link"` character style (round-tripped through
+  `run`/`marshalDocument`/`unmarshalDocument` like every other
+  per-character field) -- before this, the toolbar Link button only
+  ever toggled the visual style with nowhere for a destination to
+  live at all. `linkmodel.go` (no js/wasm dependency, natively tested)
+  carries `document.insertLink(label, href)`, which replaces the
+  primary cursor's own selection (or inserts fresh text at its
+  collapsed position) with `label`, styled `Link` with `Href` set to
+  `href`, then collapses to a single cursor right after it -- a
+  single-target dialog action, the same collapse-to-primary posture
+  `findreplacemodel.go`'s own `selectMatch` takes, not a per-cursor
+  multi-cursor one; and `document.linkAt(pos)`, which reports the href
+  of the character immediately before `pos` if it's a non-empty Link
+  run, the same "character immediately before" convention `insert`'s
+  own formatting-inheritance already uses. `link.go` (wasm-only) is
+  the panel wiring: `openLinkPanel` prefills the label field from the
+  current selection's own text (empty for a collapsed cursor) and
+  rebuilds a "link to a heading in this document" dropdown from
+  `outlinemodel.go`'s `document.outline()` -- a lightweight,
+  no-navigation-required stand-in for a real cross-document link
+  search, since picking a heading just fills the href field with an
+  internal anchor (`outline:<pos>`) a hover preview shows like any
+  other href, with no actual jump-on-click wired up. The hover
+  preview itself hooks into the canvas's existing `OnMouseMove`
+  handler: whenever the pointer sits over a `linkAt`-positive
+  position and no drag/selection is in progress, `showLinkPreview`
+  positions a small `position: fixed` tooltip just below-right of the
+  pointer with the href as its text; moving off the link (or off the
+  canvas entirely, via a `mouseleave` listener) hides it again.
+- **Text alignment** (`Style`/`BlockMeta.Alignment`, the toolbar's
+  Align Left/Center/Right/Justify buttons) — left/center/right/justify,
+  on the same `""`-means-inherit footing `StyleName` itself uses (not
+  `IndentExtra`'s 0-means-inherit, since `"left"` -- the meaningful
+  default -- isn't Go's own zero value for a string); `normalizeAlignment`
+  (`layoutmodel.go`) degrades an unset or unrecognized value to `alignLeft`
+  the same way `parsePageSizeName` degrades an unrecognized page size.
+  `SetBlockAlignment` (`blocks.go`) sets it across every block a
+  selection spans, the same `spannedBlocks`-based pattern
+  `SetBlockLineHeightMultiplier`/`IncreaseBlockIndent` already use.
+  Actually shifting a row's characters is a genuinely separate second
+  pass, `applyRowAlignment` (`layoutmodel.go`, pure and natively
+  tested): `layoutDocument` (`layout.go`) itself only ever produces a
+  left-aligned position (text starting flush at a row's own available
+  left edge) in its single character-by-character streaming pass, so
+  rather than teach that already-dense loop to redistribute space
+  mid-stream (before a row's own full width is even known), it threads
+  through a small amount of *extra* per-row bookkeeping alongside the
+  existing left-aligned `charLayout` output -- each row's own actual
+  start X, the X immediately past its own last character, and the
+  frame's full available width -- and a `rowOpen`-guarded open/close
+  pair (`openRow`/`closeRow`) at every point a row genuinely begins or
+  ends (a `\n`, a soft break, a mid-word wrap, a column-region
+  transition, or the document's own end), so a floating image's own
+  row-less line contributes neither a stray open nor an unmatched
+  close. `applyRowAlignment` then runs once as a clean second pass
+  over the finished `lay.Chars`: center/right shift a whole row by a
+  fixed offset; justify (`justifyRange`) stretches only the row's own
+  *interior space characters* (InDesign/Word's own convention --
+  stretching the letters themselves, not just the gaps between words,
+  would visibly distort them), skipping a row with no interior space
+  at all (one long word -- nothing to stretch) and, deliberately,
+  every paragraph's own last row (a short final line stretched flush
+  to the margin reads as a mistake in every real word processor, not a
+  deliberate choice). Known, documented scope limit: the available
+  width used is always a row's full frame width, never narrowed for a
+  row a floating image's exclusion rect actually split into more than
+  one horizontal interval -- floats combined with non-left alignment
+  is a rare enough combination that this is an accepted gap rather
+  than a reason to thread interval-level tracking through
+  `applyRowAlignment` too.
+- **`pluginapi.go`**/**`plugin.go`** — the scripting/plugin system
+  (`#plugins-panel`): a user pastes plain JavaScript, which runs in a
+  real, isolated dedicated Worker (`domrt/browser.Worker`), not eval'd
+  in the main thread. This is what makes "only the exposed API,
+  nothing else" an actual property of the browser's own process/thread
+  isolation rather than just a convention a plugin is expected to
+  follow -- a Worker has no access to this page's DOM, `window`, or
+  WASM memory at all; the *only* way it can affect the document is by
+  posting one of a small, fixed set of API calls across the
+  `postMessage` boundary. `pluginShimJS` (a Go string constant,
+  prepended to whatever the user pastes before it becomes the Worker's
+  own script) wraps the raw `postMessage` protocol in an async,
+  Promise-based `OnDesign.*` API a plugin author calls directly --
+  `await OnDesign.insertText("hi")` -- without needing to know
+  `postMessage` exists; `self.<name> = async function () {...}` is how
+  a plugin defines a runnable command, announced to the host via
+  `OnDesign.registerCommand(name, label)` (rendered as a "Run: label"
+  button in the panel) and invoked by a `{type: "run", command: name}`
+  message when clicked. `pluginAPIDispatch` (`plugin.go`) is the
+  whitelist itself: `toggleFormat`/`transformCase`/`applyStyle`/
+  `insertText`/`getText` each just reuse a toolbar command that already
+  existed (`toggleSelectionFormatAllCursors`, ...); `findReplace` is
+  the one document-level primitive that didn't exist before this
+  (`pluginapi.go`, pure and natively tested like every other model
+  file) -- literal, case-sensitive, whole-document (not
+  selection-scoped, since a plugin's call has no cursor of its own),
+  matches found once against an immutable text snapshot then applied
+  highest-position-first with every live cursor rebased
+  (`rebasePosition`) against each match, the same descending-order
+  reasoning `forEachCursorDescending`'s own doc comment gives.
+  `old`/`new` may not contain `'\n'` -- a match can then never span
+  more than one logical line, so there's no `BlockMeta` bookkeeping to
+  do at all, a deliberate scope limit rather than teaching this
+  function to split/merge blocks the way `newlineSmart`/`deleteRange`
+  already have to. An unrecognized method or kind name comes back as a
+  rejected Promise (`apiError`) on the plugin's own side, not a silent
+  no-op -- a plugin author sees their own mistake immediately, the same
+  way a bad number field in the Style Editor is reported rather than
+  swallowed. One plugin loaded at a time is a deliberate, documented UI
+  scope limit, not a technical ceiling -- nothing here prevents running
+  several Workers, there's just one slot's worth of panel today.
+  `loadPlugin` appends a trailing `self.postMessage({type:'ready'})` to
+  the Worker's own script, after the user's own top-level code (where
+  `OnDesign.registerCommand` calls actually happen) -- `"plugin
+  loaded"` is only logged once that `"ready"` message arrives
+  (`handlePluginMessage`'s own case for it), not synchronously inside
+  `loadPlugin` itself. `postMessage` preserves delivery order within
+  one Worker, so this guarantees every `registerCommand` message a
+  plugin posts at load time is already processed by the time the log
+  says so; logging it synchronously instead raced the Worker's own
+  necessarily-asynchronous first message, intermittently showing
+  `"plugin loaded"` before a single command had actually registered.
+- **`wordcountmodel.go`**/**`wordcount.go`** — the word/character/page
+  count readout (`#wc-count`, next to `#save-status`), split the same
+  way `undomodel.go`/`undo.go` are: `wordcountmodel.go` (no js/wasm
+  dependency) carries `countWords`/`countCharacters`, both natively
+  tested; `wordcount.go` (wasm-only) decides *what* text gets counted
+  and writes the result, called once per redraw so it never needs its
+  own dirty-tracking. `countWords` counts maximal runs of non-
+  whitespace runes, treating `'\n'` (a block boundary) and
+  `softLineBreak` (Shift+Enter's own forced line wrap) as word breaks
+  too, even though neither is ordinary whitespace; `countCharacters`
+  counts every rune except those same two structural separators
+  (plain spaces still count, matching Google Docs'/Word's own
+  "characters," not "characters, no spaces"). With an active
+  selection, the readout switches to that selection's own word/
+  character counts (dropping the page count, which has no
+  per-selection meaning) instead of the whole document's --
+  `document.hasSelection()`/`textRange` already existed for exactly
+  this kind of selection-scoped read.
+- **View Margins** (`main.gox`'s `showMargins` field, toggled by the
+  toolbar's View Margins button) — a light guide rectangle drawn at
+  each visible page's fixed 1in margin boundary (`drawPages`), purely
+  a rendering aid for seeing where the margin actually falls. It's
+  intentionally not the (not yet built) Margins Editor that would let
+  the margin itself be changed -- just a way to see the existing
+  fixed `leftMargin`/`topMargin`/`pageMarginRight`/`pageMarginBottom`
+  constants (`layoutmodel.go`) at a glance. Pageless view has no page
+  rectangles to draw a per-page guide against, so `drawPages` skips
+  the guide there regardless of the flag; toggling it never affects
+  pagination itself, only what gets painted on top.
+- **Keyboard shortcut reference panel** (`#shortcuts-panel`, opened by
+  the toolbar's Shortcuts button) — a static, modal cheat-sheet
+  listing the editor's actual bound shortcuts (formatting, undo/redo,
+  Find & Replace, cursor/selection movement, multi-cursor, the
+  Markdown block shortcuts) in a plain table. No document state of
+  its own -- open/close (`#shortcuts-close`) is the whole feature.
+- **`outlinemodel.go`**/**`outline.go`** — the document outline/
+  navigator (`#outline-panel`, opened by the toolbar's Outline
+  button), split the same way `undomodel.go`/`undo.go` are:
+  `outlinemodel.go` (no js/wasm dependency) carries `document.outline()`,
+  natively tested, which walks `d.Blocks` for heading blocks
+  (`BlockHeading1`/`2`/`3`) and returns one `outlineEntry` per heading
+  (its level, its own text via `logicalLines()`/`textRange`, and the
+  position its first character starts at) in document order.
+  `outline.go` (wasm-only) is the panel wiring: `renderOutline`
+  rebuilds `#outline-list` from scratch against the current
+  `outline()` (an empty-state message when there are no headings yet,
+  the same "don't just show a blank panel" posture the font picker's
+  own "No matching fonts" empty state takes), and clicking an entry
+  moves the cursor (and collapses any selection/multi-cursor state) to
+  that heading's own start, then closes the panel. This is editor
+  chrome for navigating an already-written document by its heading
+  structure, distinct from a generated table of contents (real
+  document content inserted into the document itself, task #87,
+  still pending) -- closer to an IDE's own outline view.
+- **`bulletlistmodel.go`**/**`bulletlist.go`** — nested bullet lists:
+  per-level indent and symbol, split the same way `outlinemodel.go`/
+  `outline.go` are. `BlockMeta` gained a `Level` field (0 = top level,
+  meaningless for every `Kind` but `BlockBulletItem`), stepped by
+  `IncreaseBulletLevel`/`DecreaseBulletLevel` -- Tab/Shift+Tab while
+  the cursor is inside a bullet item, or the toolbar's own Level
+  buttons, clamped to `[0, maxBulletLevel]` and silently skipping any
+  spanned block that isn't a `BlockBulletItem` (a selection spanning a
+  list item and an ordinary paragraph should only ever nest the item).
+  `gutterIndentFor`/`indentFor` (`layoutmodel.go`) gained a `level`
+  parameter: a `BlockBulletItem`'s own gutter reservation now steps by
+  `bulletLevelIndentPx` (20px, matching the existing paragraph-indent
+  step) per level on top of its base 20px, so level 0 -- every bullet
+  item before nesting existed -- renders with exactly the indent it
+  always has. `drawBlockDecorations` (`main.gox`) shifts the bullet
+  glyph itself right by the same per-level amount (so it nests
+  alongside its own text, not just the text past it), and resolves
+  which glyph to paint through `bulletSymbolForLevel`: a document's own
+  `BulletSymbols[level]` override first (customized via the Bullet
+  List Editor panel, `#bulletlist-panel`, `bulletlist.go`'s
+  `openBulletListEditor`/`saveBulletListEditor`), falling back to the
+  app-wide `DefaultBulletSymbol` (task #73) at level 0 and
+  `builtinBulletSymbols` ("•"/"◦"/"▪", cycling via modulo past level 2)
+  for every deeper level with no override of its own. Per-level
+  *indent* is deliberately not itself user-configurable -- only the
+  glyph is -- the same way a numbered list's own numbering scheme
+  isn't configurable either; the Bullet List Editor's own fields are
+  four fixed level-symbol slots (`bulletListEditorLevels`), not an
+  open-ended list, since nesting past that still works (up to
+  `maxBulletLevel`), it just keeps cycling the built-in glyphs with no
+  customization of its own past level 4.
+- **`specialcharmodel.go`**/**`specialchar.go`** — the special-
+  character/symbol picker (`#specialchar-panel`), split the same way
+  `outlinemodel.go`/`outline.go` are. `specialcharmodel.go` carries a
+  fixed, curated `specialChars` table (typographic punctuation, common
+  symbols/currency/arrows/math, and the Greek alphabet -- deliberately
+  not an exhaustive Unicode browser, the same "reasonable UI surface"
+  tradeoff the Bullet List Editor's own four-level cap takes) and
+  `filterSpecialChars` (a case-insensitive substring match against each
+  entry's own human-readable `Name`, natively tested), both with no
+  js/wasm dependency. `specialchar.go` (wasm-only) renders the grid via
+  `renderSpecialCharGrid`, re-run on every keystroke in the search box
+  (the font picker's own search-as-you-type pattern) -- clicking an
+  entry inserts its `Char` at every live cursor (`document.insert`
+  already fans out across all of them) and, deliberately unlike Insert
+  Link or the Outline panel, leaves the panel open afterward: inserting
+  several special characters in a row without reopening each time is
+  the point, the same way a real word processor's own symbol dialog
+  behaves.
+  A second mode sits alongside the curated table: the panel's own
+  `#specialchar-font` picker (populated from the same `ed.fonts` list
+  `fontpicker.go` already loads, filtered to `Source == "local"` --
+  only a font gojiberry/fontserver actually has a file for locally has
+  anything for this to fetch) lets a user browse one specific font's
+  own *real* character repertoire instead of the fixed curated list,
+  fetched from fontserver's new `GET /local/symbols?family=` endpoint
+  (`renderFontSymbols`) and cached per family for the rest of the
+  session (`ed.symbolCache`, a plain in-memory map -- not persisted
+  across reloads; re-fetching once per session is cheap enough not to
+  need LocalStorage/IndexedDB involved). `symbolRange`
+  (`specialcharmodel.go`) mirrors fontserver's own `{"lo":N,"hi":N}`
+  wire format, and `expandSymbolRanges` flattens the returned ranges
+  into individual grid entries -- capped (`specialCharFontBrowseCap`,
+  300) so browsing a CJK font with tens of thousands of glyphs doesn't
+  try to render them all at once, the same tradeoff
+  `fontPickerPreviewCap` already makes for the font picker's own list
+  -- with each entry's own "name" falling back to a `U+XXXX` codepoint
+  label, since a font-derived symbol has no human-readable name the
+  way the curated table's own entries do (the search box disables
+  itself in this mode as a result -- nothing meaningful to filter by).
+  Switching back to "Common Symbols" restores the original
+  search-filtered curated grid unchanged. See gojiberry's own README
+  for the server-side half (`cmap.go`'s `sfntCmapRanges`) -- scoped to
+  locally scanned fonts only for now; browsing a *remote* registry's
+  own fonts (Google Fonts, or any other) this way is known future
+  work, since fontserver has no local file to read a `cmap` from
+  without fetching and decompressing the actual font binary first (see
+  that repo's own README for the fuller reasoning, including "Google
+  Fonts" itself being just the one remote registry this server happens
+  to speak today, not the only one that could exist).
+- **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
+  `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
+  are. Snapshot-based, not command/operation-based: rather than
+  teaching every one of this package's dozens of mutating methods to
+  record its own inverse, undo works off whole-document JSON snapshots
+  -- the same serialization autosave already uses -- taken after each
+  meaningful edit. That trades a little memory (one serialized copy of
+  the document per undo step, `maxUndoDepth` capping how many
+  accumulate) for touching zero existing call sites: `main.gox`'s
+  `save()` -- already called after every mutating action in this
+  package, no exception -- is the *one* place that calls
+  `recordUndoPoint`, so every edit gets undo coverage automatically
+  rather than requiring each mutating method to remember to wire
+  itself in. `undoState.record` (`undomodel.go`, pure, natively
+  tested) decides, given a fresh snapshot and the current time, whether
+  it coalesces into the in-progress edit group (within
+  `undoCoalesceWindow`, 700ms, of the last edit -- a fast typist's
+  whole burst undoes in one step, not one keystroke at a time) or
+  starts a fresh checkpoint (pushing the prior state onto the undo
+  stack and clearing the redo stack, since a new edit branches away
+  from whatever redo history existed). Deliberately time-based only,
+  not aware of *what* kind of edit each one is -- an Enter press within
+  the window coalesces with the typing around it same as any other
+  character, a documented simplification rather than Word/Docs' own
+  more elaborate boundary rules. `undo.go`'s `restoreSnapshot` swaps
+  `ed.doc` wholesale for the popped snapshot (reusing the current
+  document's own `replica` identity, so CRDT sync isn't disturbed),
+  then flushes to `LocalStorage` immediately (`flushSave`, not `save`'s
+  own debounce -- undo/redo is a single decisive action, not a typing
+  burst that benefits from coalescing writes) and clears
+  `lastEditAt` so the very next edit after an undo always starts a
+  fresh group rather than silently merging into whatever was happening
+  before the undo. Toolbar Undo/Redo buttons (disabled with nothing to
+  undo/redo, `updateToolbarState`) and Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, and
+  Ctrl/Cmd+Y (both spellings for redo, covering both common
+  conventions) are the toolbar/keyboard surface.

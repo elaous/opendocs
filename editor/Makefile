@@ -7,10 +7,12 @@ run: generate wasm
 
 # generate assumes gojiberry is checked out as a sibling directory of
 # this repo (../gojiberry) -- the same assumption go.mod's replace
-# directive makes.
+# directive makes. Runs goxc first (editor/ui/*.gox -> *.gox.go) so
+# genindex, which imports editor/ui, has something to build against.
 .PHONY: generate
 generate:
 	cd ../../gojiberry && go run ./cmd/goxc ../OnDesign/editor
+	go run ./cmd/genindex
 
 .PHONY: wasm
 wasm:

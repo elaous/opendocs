@@ -8,37 +8,15 @@
 // e2e/verify.js's own font-picker checks read, but here the family
 // comes from a real network round trip through fontserver's
 // /local/fonts endpoint rather than the four always-present builtins.
-const { chromium } = require('playwright');
+const { assert, docState, field, launchEditor, report } = require('./testkit');
 
 const port = process.env.PORT;
 const fontsURL = process.env.FONTS_URL;
 const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 const testFamily = 'E2ETestSans';
 
-function assert(cond, msg) {
-  if (!cond) throw new Error('FAIL: ' + msg);
-  console.log('ok:', msg);
-}
-
-async function docState(page) {
-  return await page.locator('#doc-state').textContent();
-}
-
-function field(state, name) {
-  const m = state.match(new RegExp(name + '=([^ ]*)'));
-  return m ? m[1] : undefined;
-}
-
 (async () => {
-  const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
-  const errors = [];
-  const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
-  const page = await context.newPage();
-  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
-  page.on('pageerror', err => errors.push(String(err)));
-
-  const url = `http://localhost:${port}/index.html?fonts=${encodeURIComponent(fontsURL)}`;
-  await page.goto(url, { waitUntil: 'networkidle' });
+  const { browser, page, errors } = await launchEditor(port, chromiumPath, '?fonts=' + encodeURIComponent(fontsURL));
   await page.waitForTimeout(500); // loadFonts' background fetch to /local/fonts
 
   const box = await page.locator('#editor-canvas').boundingBox();
@@ -61,12 +39,6 @@ function field(state, name) {
   assert(field(state, 'selFontFamily') === testFamily,
     `clicking the fontserver family applied it to the selection, got selFontFamily=${field(state, 'selFontFamily')}`);
 
-  const realErrors = errors.filter(e => !e.includes('Failed to load resource'));
-  if (realErrors.length) {
-    console.error('console/page errors encountered:', realErrors);
-    process.exitCode = 1;
-  } else {
-    console.log('\nALL CHECKS PASSED');
-  }
+  report(errors);
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

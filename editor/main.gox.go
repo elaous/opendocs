@@ -139,6 +139,17 @@ type editor struct {
 	// implementation serving two destinations instead of two.
 	onFontPicked func(family string)
 
+	// symbolCache backs the special-character picker's own "browse a
+	// font's real symbols" mode (specialchar.go): fontserver's
+	// /local/symbols response for a family, fetched at most once per
+	// session and kept here so re-selecting an already-browsed family
+	// doesn't re-fetch. Nil (not just empty) for a family that's never
+	// been requested -- distinct from an empty-but-present entry (a
+	// font whose cmap genuinely has nothing, or a fetch that failed),
+	// which renderFontSymbols's own cache check treats as "already
+	// have the answer, don't fetch again."
+	symbolCache map[string][]symbolRange
+
 	// styleEditorName/styleEditorForm are the style editor's own
 	// in-progress edit (styleeditor.go): styleEditorName is "" when the
 	// panel is closed or no style has been selected into the form yet,
@@ -245,6 +256,7 @@ func newEditor(doc *html.Document) *editor {
 
 		localVariants:   map[string][]fontVariant{},
 		fontFacesLoaded: map[string]bool{},
+		symbolCache:     map[string][]symbolRange{},
 
 		zoom:            1,
 		autosaveDelayMs: cfg.AutosaveDelayMs,
