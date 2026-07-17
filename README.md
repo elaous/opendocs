@@ -598,23 +598,53 @@ external consumers.
   the same way `undomodel.go`/`undo.go` are: `findreplacemodel.go` (no
   js/wasm dependency) carries `findMatch`/`findMatches` (a plain
   substring scan honoring `matchCase`/`wholeWord`, non-overlapping the
-  same way `pluginapi.go`'s own `findReplace` already is) and the
-  document methods built on it (`findAll`, `selectMatch`,
-  `replaceMatch`, `replaceAllMatches`) -- all natively unit tested.
-  This is a distinct code path from `pluginapi.go`'s `findReplace`:
-  that one is an always-case-sensitive whole-document replace-all with
-  no notion of individual match positions, built for a plugin script
-  with no cursor of its own; the panel needs to highlight and step
-  between individual matches, so it needs their positions kept around
-  between redraws. `findreplace.go` (wasm-only) is the panel wiring:
-  search-as-you-type (an `input` listener recomputes matches on every
-  keystroke, the same pattern the font picker's own search field
-  already uses) with a live "current/total" counter, Enter/Shift+Enter
-  or the panel's own arrow buttons stepping between matches
-  (wrapping at either end), match-case/whole-word checkboxes, and
-  Replace/Replace All (the latter reusing `replaceAllMatches`'s
-  highest-position-first application so an earlier replace's length
-  change never invalidates a later one's still-pending position).
+  same way `pluginapi.go`'s own `findReplace` already is), its
+  regex-mode counterpart `findMatchesRegex` (a Go `regexp` pattern
+  instead of a literal substring, `(?i)` prepended for
+  case-insensitivity rather than lowercasing text/pattern the way
+  `findMatches` does -- a lowercase transform doesn't survive
+  character classes/quantifiers the way a literal string does; byte
+  offsets from Go's own `regexp` are converted to rune offsets since
+  `findMatch` indexes by rune everywhere else), `scopeMatches` ("search
+  within selection": a plain filter to matches entirely within
+  `[lo, hi)`, applied over the otherwise-identical whole-document match
+  list rather than re-deriving matches from a narrowed substring, so
+  every surviving match's own `Start`/`End` needs no rebasing), and the
+  document methods built on all three (`findAll`/`findAllRegex`,
+  `selectMatch`, `replaceMatch`, `replaceAllMatches`) -- all natively
+  unit tested. This is a distinct code path from `pluginapi.go`'s
+  `findReplace`: that one is an always-case-sensitive whole-document
+  replace-all with no notion of individual match positions, built for a
+  plugin script with no cursor of its own; the panel needs to highlight
+  and step between individual matches, so it needs their positions kept
+  around between redraws. `findreplace.go` (wasm-only) is the panel
+  wiring: search-as-you-type (an `input` listener recomputes matches on
+  every keystroke, the same pattern the font picker's own search field
+  already uses) with a live "current/total" counter (or a regex compile
+  error in `#find-error`, `"--"` standing in for the count while one's
+  showing), Enter/Shift+Enter or the panel's own arrow buttons stepping
+  between matches (wrapping at either end), and Replace/Replace All
+  (the latter reusing `replaceAllMatches`'s highest-position-first
+  application so an earlier replace's length change never invalidates a
+  later one's still-pending position). Match Case/Whole Word/Regex/Find
+  in Selection are VSCode-style icon *toggle buttons* (`.active` class,
+  the same convention the toolbar's own alignment buttons use), not
+  checkboxes -- `toggleFindToggle`/`toggleFindRegex`/`toggleFindScope`
+  each flip one, shared between the button's own click handler and a
+  matching keyboard shortcut on the query field (Alt+C/Alt+W/Alt+R,
+  VSCode's own bindings for the same three; Find in Selection is
+  mouse-only, matching VSCode). Turning Regex on disables (and
+  un-presses) Whole Word -- a regex author writes their own `\b`
+  boundary rather than composing the two automatically. Find in
+  Selection captures the current selection's own bounds once, at the
+  moment it's switched on (not re-read live on every recompute, which
+  would silently move the scope out from under a search already in
+  progress as the panel stays open and the document keeps changing) --
+  and does nothing if there's no selection to capture; it resets when
+  the panel closes (unlike the other three toggles, which persist
+  between opens the way VSCode's own find widget does), since a frozen
+  range tied to a selection that may no longer exist by the next open
+  would silently search the wrong text with no visible reason why.
   Every match is highlighted directly on the canvas (`
   drawFindHighlights`, called from `redrawImpl`) using the same
   per-character rect-painting technique the selection-highlight loop
@@ -1606,11 +1636,12 @@ depends on what:
   `undomodel.go`/`undo.go` above). Find & Replace is also **Done**
   (see `findreplacemodel.go`/`findreplace.go` above) -- Ctrl+F,
   search-as-you-type highlighting, next/prev (wrapping),
-  Replace/Replace All, match-case/whole-word toggles. Still open on
-  that front: a regex mode (today's search is a plain substring scan
-  only) and scoping a search to just the current selection rather than
-  always the whole document -- both natural follow-ons, not open
-  questions about the approach itself. Word/character/page count is
+  Replace/Replace All, and Match Case/Whole Word/Regex/Find in
+  Selection VSCode-style toggle buttons (Alt+C/Alt+W/Alt+R). Regex
+  mode and scoping a search to the current selection are both also
+  **Done** now (see `findreplacemodel.go`/`findreplace.go` above) --
+  the two natural follow-ons flagged when Find & Replace first
+  shipped. Word/character/page count is
   also **Done** (see `wordcountmodel.go`/`wordcount.go` above) --
   `#wc-count`, live in the toolbar area near `#save-status`, switching
   to a selection-only count whenever there is one.

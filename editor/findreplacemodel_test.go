@@ -79,6 +79,93 @@ func equalRanges(got, want [][2]int) bool {
 	return true
 }
 
+func TestFindMatchesRegexEmptyPatternMatchesNothing(t *testing.T) {
+	got, err := findMatchesRegex([]rune("hello world"), "", false)
+	if err != nil {
+		t.Fatalf("findMatchesRegex(empty pattern) error = %v, want nil", err)
+	}
+	if got != nil {
+		t.Fatalf("findMatchesRegex(empty pattern) = %v, want nil", got)
+	}
+}
+
+func TestFindMatchesRegexBasicPattern(t *testing.T) {
+	got, err := findMatchesRegex([]rune("cat1 cat22 cat"), `cat\d*`, true)
+	if err != nil {
+		t.Fatalf("findMatchesRegex: unexpected error %v", err)
+	}
+	want := [][2]int{{0, 4}, {5, 10}, {11, 14}}
+	if got2 := matchRanges(got); !equalRanges(got2, want) {
+		t.Fatalf("findMatchesRegex(cat\\d*) = %v, want %v", got2, want)
+	}
+}
+
+func TestFindMatchesRegexCaseInsensitiveByDefault(t *testing.T) {
+	got, err := findMatchesRegex([]rune("Hello hello HELLO"), "hello", false)
+	if err != nil {
+		t.Fatalf("findMatchesRegex: unexpected error %v", err)
+	}
+	want := [][2]int{{0, 5}, {6, 11}, {12, 17}}
+	if got2 := matchRanges(got); !equalRanges(got2, want) {
+		t.Fatalf("findMatchesRegex(case-insensitive) = %v, want %v", got2, want)
+	}
+}
+
+func TestFindMatchesRegexCaseSensitive(t *testing.T) {
+	got, err := findMatchesRegex([]rune("Hello hello HELLO"), "hello", true)
+	if err != nil {
+		t.Fatalf("findMatchesRegex: unexpected error %v", err)
+	}
+	want := [][2]int{{6, 11}}
+	if got2 := matchRanges(got); !equalRanges(got2, want) {
+		t.Fatalf("findMatchesRegex(case-sensitive) = %v, want %v", got2, want)
+	}
+}
+
+func TestFindMatchesRegexInvalidPatternReturnsError(t *testing.T) {
+	got, err := findMatchesRegex([]rune("hello"), "(unclosed", false)
+	if err == nil {
+		t.Fatalf("findMatchesRegex(invalid pattern) error = nil, want a compile error")
+	}
+	if got != nil {
+		t.Fatalf("findMatchesRegex(invalid pattern) = %v, want nil", got)
+	}
+}
+
+func TestFindMatchesRegexConvertsByteOffsetsToRuneOffsets(t *testing.T) {
+	// "café" has a multi-byte 'é' -- a byte offset used directly (Go's
+	// own regexp.FindAllStringIndex return value) would land one past
+	// where the rune offset actually should, since 'é' is 2 bytes but
+	// 1 rune. "bar" starts at rune index 5 ("café "), not byte index 6.
+	got, err := findMatchesRegex([]rune("café bar"), "bar", true)
+	if err != nil {
+		t.Fatalf("findMatchesRegex: unexpected error %v", err)
+	}
+	want := [][2]int{{5, 8}}
+	if got2 := matchRanges(got); !equalRanges(got2, want) {
+		t.Fatalf("findMatchesRegex(multi-byte prefix) = %v, want %v (rune offsets, not byte offsets)", got2, want)
+	}
+}
+
+func TestScopeMatchesKeepsOnlyFullyContainedMatches(t *testing.T) {
+	matches := []findMatch{{Start: 0, End: 3}, {Start: 5, End: 8}, {Start: 10, End: 13}}
+	got := scopeMatches(matches, 4, 9)
+	want := [][2]int{{5, 8}}
+	if got2 := matchRanges(got); !equalRanges(got2, want) {
+		t.Fatalf("scopeMatches([4,9)) = %v, want %v", got2, want)
+	}
+}
+
+func TestScopeMatchesExcludesStraddlingMatches(t *testing.T) {
+	// A match starting inside the scope but ending past it (or vice
+	// versa) is excluded entirely, not clipped -- scopeMatches' own
+	// doc comment.
+	matches := []findMatch{{Start: 2, End: 6}}
+	if got := scopeMatches(matches, 4, 10); len(got) != 0 {
+		t.Fatalf("scopeMatches(straddling match) = %v, want empty", got)
+	}
+}
+
 func TestDocumentFindAllUsesCurrentText(t *testing.T) {
 	d := newDocumentWithReplica("r1")
 	d.insert("foo bar foo")
@@ -86,6 +173,19 @@ func TestDocumentFindAllUsesCurrentText(t *testing.T) {
 	want := [][2]int{{0, 3}, {8, 11}}
 	if !equalRanges(got, want) {
 		t.Fatalf("d.findAll(\"foo\") = %v, want %v", got, want)
+	}
+}
+
+func TestDocumentFindAllRegexUsesCurrentText(t *testing.T) {
+	d := newDocumentWithReplica("r1")
+	d.insert("foo1 bar foo22")
+	got, err := d.findAllRegex(`foo\d+`, true)
+	if err != nil {
+		t.Fatalf("d.findAllRegex: unexpected error %v", err)
+	}
+	want := [][2]int{{0, 4}, {9, 14}}
+	if got2 := matchRanges(got); !equalRanges(got2, want) {
+		t.Fatalf("d.findAllRegex(\"foo\\\\d+\") = %v, want %v", got2, want)
 	}
 }
 

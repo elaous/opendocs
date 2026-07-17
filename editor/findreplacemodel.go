@@ -14,7 +14,11 @@
 // findMatch/findMatches pair here rather than reusing that function.
 package main
 
-import "unicode"
+import (
+	"regexp"
+	"unicode"
+	"unicode/utf8"
+)
 
 // findMatch is one match's rune-index range in the document's flat
 // text (document.String()), half-open like every other range in this
@@ -83,6 +87,69 @@ func isWordRune(r rune) bool {
 // findAll returns every match of query against d's current text.
 func (d *document) findAll(query string, matchCase, wholeWord bool) []findMatch {
 	return findMatches([]rune(d.String()), []rune(query), matchCase, wholeWord)
+}
+
+// findMatchesRegex is findMatches' regex-mode counterpart: pattern is
+// a Go regular expression (RE2 syntax) rather than a literal
+// substring, matched against text's own string form. matchCase off
+// prepends "(?i)", Go's own inline case-insensitivity flag, rather
+// than lowercasing text/pattern the way findMatches does -- regexp
+// character classes and quantifiers don't survive a plain lowercase
+// transform the way a literal string does. There's no wholeWord
+// parameter: a regex author writes their own boundary with `\b`
+// directly, so the find panel disables that checkbox in regex mode
+// rather than trying to compose it automatically. regexp.Compile, not
+// MustCompile: an invalid pattern is an expected state while a user is
+// still mid-edit of it, not a programmer error -- the returned error
+// is what the find panel shows in place of a match count. Byte
+// offsets from Go's own regexp package are converted to rune offsets
+// since every other range in this file (and findMatch itself) indexes
+// by rune, not byte.
+func findMatchesRegex(text []rune, pattern string, matchCase bool) ([]findMatch, error) {
+	if pattern == "" {
+		return nil, nil
+	}
+	if !matchCase {
+		pattern = "(?i)" + pattern
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, err
+	}
+	s := string(text)
+	pairs := re.FindAllStringIndex(s, -1)
+	matches := make([]findMatch, 0, len(pairs))
+	for _, p := range pairs {
+		start := utf8.RuneCountInString(s[:p[0]])
+		matches = append(matches, findMatch{Start: start, End: start + utf8.RuneCountInString(s[p[0]:p[1]])})
+	}
+	return matches, nil
+}
+
+// findAllRegex is findMatchesRegex applied to d's current text, the
+// regex-mode counterpart to findAll.
+func (d *document) findAllRegex(pattern string, matchCase bool) ([]findMatch, error) {
+	return findMatchesRegex([]rune(d.String()), pattern, matchCase)
+}
+
+// scopeMatches filters matches down to just those entirely within
+// [lo, hi) -- the find panel's own "search within selection" toggle,
+// applied as a plain filter over whole-document matches rather than
+// re-deriving them against a narrowed substring, so every surviving
+// match's Start/End stays in whole-document coordinates exactly as
+// replaceMatch/selectMatch already expect, with no rebasing needed. A
+// match straddling the boundary (starting inside the scope but ending
+// past it, or vice versa) is excluded entirely rather than clipped --
+// a partial match is not a match a user searching "within this
+// selection" asked for.
+func scopeMatches(matches []findMatch, lo, hi int) []findMatch {
+	var out []findMatch
+	for _, m := range matches {
+		if m.Start >= lo && m.End <= hi {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // replaceMatch replaces exactly the text at m with newText, rebasing
