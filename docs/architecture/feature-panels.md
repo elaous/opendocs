@@ -483,23 +483,31 @@ wired to a real canvas.
   back off disk, rather than only checking that clicking the button
   didn't throw.
 - **`documentmanagermodel.go`**/**`documentmanager.go`** — the document
-  manager panel (`#docmanager-panel`, task #81), split the same way
-  `outlinemodel.go`/`outline.go` are. `documentmanagermodel.go` (no
-  js/wasm dependency) carries `documentTitle` (a display title derived
-  from a document's own first non-empty line of text -- documents have
-  no title field of their own), `summarizeDocument`/
-  `sortDocumentSummaries` (turning a `StorageAdapter.List` result plus
-  each entry's own loaded bytes into a newest-first `documentSummary`
-  list), `newDocumentID`, and `formatByteSize`/
-  `documentManagerMetaText` for each row's own caption.
-  `documentmanager.go` (wasm-only) is the panel wiring:
-  `renderDocumentManagerList` shows a loading placeholder synchronously
-  then does the real `List`/`Load` round trip in its own goroutine
-  (the same deadlock-avoidance flushSave's own doc comment describes
-  for a blocking IndexedDB/Remote call reached directly from a
-  JS-callback goroutine), `renderDocumentManagerRows` paints one row
-  per entry with Open/Duplicate/Delete buttons (the current document
-  gets no Open button of its own), and `openDocument`/
+  manager panel (`#docmanager-panel`, task #81): a Google-Drive-style
+  card grid, split the same way `outlinemodel.go`/`outline.go` are.
+  `documentmanagermodel.go` (no js/wasm dependency) carries
+  `documentTitle`/`documentPreview` (a display title and a longer
+  multi-line snippet, both derived from a document's own text --
+  documents have no title field of their own; an image block's own
+  empty line becomes a `"[Image]"` placeholder in the preview rather
+  than a blank one), `summarizeDocument` (turning a `StorageAdapter.List`
+  result plus each entry's own loaded bytes into a `documentSummary`),
+  `filterDocumentSummaries` (case-insensitive title substring match,
+  the search box), `sortDocumentSummariesByModified`/
+  `sortDocumentSummariesByName` (the sort control's two modes),
+  `newDocumentID`, and `formatByteSize`/`documentManagerMetaText` for
+  each card's own caption. `documentmanager.go` (wasm-only) is the
+  panel wiring: `renderDocumentManagerList` shows a loading placeholder
+  synchronously then does the real `List`/`Load` round trip in its own
+  goroutine (the same deadlock-avoidance flushSave's own doc comment
+  describes for a blocking IndexedDB/Remote call reached directly from
+  a JS-callback goroutine), caching the result as `ed.docManagerSummaries`
+  so `applyDocumentManagerFilter` (wired to the search box's `input`
+  event and the sort `<select>`'s `change` event) can re-filter/re-sort
+  in memory on every keystroke with no further storage round trip;
+  `renderDocumentManagerCards` paints one card per entry -- a preview,
+  title, meta caption, and Open/Duplicate/Delete buttons (the current
+  document gets no Open button of its own) -- and `openDocument`/
   `duplicateDocument`/`deleteDocument`/`newDocumentFromManager` are the
   actions themselves -- `openDocument` flushes whatever's currently
   open first, then loads and swaps in the other document wholesale,

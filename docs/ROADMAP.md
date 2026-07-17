@@ -335,40 +335,54 @@ depends on what:
      instead of Markdown syntax; PDF/RTF/DOCX are real binary/XML
      container formats with no existing OnDesign or gojiberry library
      support and are the biggest remaining lift.
-- **Document lifecycle (task #81).** **Done, core**:
-  `documentmanagermodel.go`/`documentmanager.go` add a real document
-  manager panel (`#docmanager-panel`, opened by the toolbar's
-  Documents button) on top of the multi-backend storage that already
-  existed -- `StorageAdapter`'s `List`/`Save`/`Load`/`Delete` were
-  already keyed by document ID (`LocalStorage`, `IndexedDB`, and
-  `Remote` talking to `docstore`'s Postgres/MongoDB/S3/LocalFS all
-  already implemented them; `storagemodel.go`'s own doc comment had
-  anticipated exactly this feature reusing that interface unchanged).
-  The editor's own `docID` field (`main.gox`) replaces the old fixed
+- **Document lifecycle (task #81).** **Done, core** -- a
+  Google-Drive-style document manager, not just a plain list:
+  `documentmanagermodel.go`/`documentmanager.go` add a real panel
+  (`#docmanager-panel`, opened by the toolbar's Documents button) on
+  top of the multi-backend storage that already existed --
+  `StorageAdapter`'s `List`/`Save`/`Load`/`Delete` were already keyed
+  by document ID (`LocalStorage`, `IndexedDB`, and `Remote` talking to
+  `docstore`'s Postgres/MongoDB/S3/LocalFS all already implemented
+  them; `storagemodel.go`'s own doc comment had anticipated exactly
+  this feature reusing that interface unchanged). The editor's own
+  `docID` field (`main.gox`) replaces the old fixed
   `storageDefaultDocID` constant as *the* document a session has open,
   persisted across reloads via a dedicated LocalStorage key
   (`docManagerStorageKey`, deliberately separate from the document's
   own storage backend -- the same "outlives any one document" split
   `configStorageKey` already draws for settings) rather than a
-  migration step. The panel lists every document the configured
-  backend holds -- each entry's own display Title derived from its
-  first non-empty line of text (`documentTitle`, since documents have
-  no title field of their own), a size/last-updated caption
-  (`documentManagerMetaText`), sorted newest-first
-  (`sortDocumentSummaries`) -- with Open/Duplicate/Delete per entry
-  (the current document shows no Open button, and Delete asks for
-  confirmation first) and a New Document button that starts a genuinely
-  blank document (no welcome text -- that's only for a first-ever
-  install) under a freshly generated ID (`newDocumentID`), saved
-  immediately rather than waiting for the autosave debounce so it
-  shows up in the list right away.
-  Still open: upload/download/convert actions, the
-  activity/sort/filter/star/tag/rename/offline-mode/trash-view/
-  document-info features flagged earlier in this section, and a
+  migration step.
+  The panel itself is a card grid, not a row list: each card shows a
+  text preview of the document's own content (`documentPreview`,
+  styled to look like a small page -- real layout/rendering is tied to
+  a live *editor's* own canvas/scroll/cursor state, not something a
+  document manager listing documents nothing is open on can reuse
+  as-is, so this is a DOM/CSS approximation rather than a pixel-
+  accurate canvas thumbnail), a display Title derived from the same
+  content (`documentTitle`, since documents have no title field of
+  their own), and a size/last-updated caption
+  (`documentManagerMetaText`); a search box filters the grid by title
+  live (`filterDocumentSummaries`) and a sort control switches between
+  most-recently-updated (`sortDocumentSummariesByModified`, the
+  default) and alphabetical (`sortDocumentSummariesByName`) -- all
+  three re-run against the already-loaded list in memory, no extra
+  storage round trip per keystroke. Each card carries its own
+  Open/Duplicate/Delete (the current document shows no Open button,
+  and Delete asks for confirmation first), plus a New Document button
+  that starts a genuinely blank document (no welcome text -- that's
+  only for a first-ever install) under a freshly generated ID
+  (`newDocumentID`), saved immediately rather than waiting for the
+  autosave debounce so it shows up in the grid right away.
+  Still open, the more structural Drive-like pieces: folders (grouping
+  documents instead of one flat grid -- deliberately deferred, the
+  biggest single change of anything in this list), inline rename (the
+  title is derived from content today, not a separate editable field),
+  star/tag, a trash/recently-deleted view (Delete is immediate and
+  permanent today), activity history, an offline-mode indicator, and a
   document-manager-level "default adapter" setting (today it lives in
   the general settings panel, `appConfig.StorageBackend`, since the
-  manager itself has no per-document backend override yet).
-  "Upload"/"convert" specifically means *importing* plain TXT,
+  manager itself has no per-document backend override yet). Upload/
+  download/convert actions specifically mean *importing* plain TXT,
   Markdown, RTF, and DOCX into OnDesign's own block model (parsing
   each format's own structure back into `Blocks`/`charFormat`, the
   reverse direction of task #72's Export -- that task covers

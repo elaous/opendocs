@@ -16,13 +16,15 @@ import (
 	"strings"
 )
 
-// documentSummary is one entry in the document manager's own list:
-// StorageMeta's identity/bookkeeping plus a human-readable Title
-// derived from the document's own content -- documents have no
-// separate title field of their own (see documentTitle).
+// documentSummary is one entry in the document manager's own grid:
+// StorageMeta's identity/bookkeeping plus a human-readable Title and a
+// longer Preview snippet, both derived from the document's own content
+// -- documents have no separate title field of their own (see
+// documentTitle/documentPreview).
 type documentSummary struct {
 	ID        string
 	Title     string
+	Preview   string
 	UpdatedAt string
 	Size      int
 }
@@ -55,29 +57,110 @@ func documentTitle(d *document) string {
 	return "Untitled"
 }
 
+// documentPreviewMaxRunes caps documentPreview's own output -- long
+// enough to fill a grid card's preview area with a few real lines,
+// short enough that one huge document's summary doesn't dominate the
+// bytes a document manager list keeps in memory at once.
+const documentPreviewMaxRunes = 240
+
+// documentPreviewMaxLines caps how many of a document's own logical
+// lines documentPreview pulls from -- a card's preview area only has
+// room for a handful of lines regardless of documentPreviewMaxRunes,
+// and stopping early avoids walking a very long document just to
+// throw most of it away.
+const documentPreviewMaxLines = 8
+
+// documentPreview renders a short, multi-line plain-text snippet of a
+// document's own content for the document manager's grid card preview
+// -- Google Drive's own card thumbnails for a plain-text file are this
+// same idea (a peek at real content, not just a filename), scaled down
+// to what this app can cheaply produce: real layout/rendering
+// (layoutDocument, main.gox's redrawImpl) is tied to a live *editor's*
+// own canvas/scroll/cursor state, not something a document manager
+// list -- listing documents nothing is even open on -- can reuse
+// as-is, so this walks the same logicalLines/textRange plumbing
+// documentTitle does instead of drawing a pixel-accurate thumbnail.
+// An image block's own line is empty (see BlockImage's own doc
+// comment), so it gets a plain "[Image]" placeholder rather than a
+// blank line in the preview.
+func documentPreview(d *document) string {
+	var lines []string
+	for i, lr := range d.logicalLines() {
+		if i >= len(d.Blocks) {
+			break
+		}
+		var text string
+		if d.Blocks[i].Kind == BlockImage {
+			text = "[Image]"
+		} else {
+			text = strings.TrimSpace(d.textRange(lr.Start, lr.End))
+		}
+		if text == "" {
+			continue
+		}
+		lines = append(lines, text)
+		if len(lines) >= documentPreviewMaxLines {
+			break
+		}
+	}
+	preview := strings.Join(lines, "\n")
+	r := []rune(preview)
+	if len(r) > documentPreviewMaxRunes {
+		return string(r[:documentPreviewMaxRunes]) + "…"
+	}
+	return preview
+}
+
 // summarizeDocument derives a documentSummary from one storage entry's
 // own metadata plus its raw saved bytes. Data unparseable by
 // unmarshalDocument (a corrupt save) still gets a summary, just with
-// Title "Untitled" rather than failing the whole list over one bad
-// entry -- the same "don't let one bad save block everything else"
-// posture parseConfig's own doc comment takes for settings.
+// Title "Untitled" and an empty Preview rather than failing the whole
+// list over one bad entry -- the same "don't let one bad save block
+// everything else" posture parseConfig's own doc comment takes for
+// settings.
 func summarizeDocument(meta StorageMeta, data []byte) documentSummary {
 	title := "Untitled"
+	preview := ""
 	if d, err := unmarshalDocument(string(data), "docmanager-summary"); err == nil {
 		title = documentTitle(d)
+		preview = documentPreview(d)
 	}
-	return documentSummary{ID: meta.ID, Title: title, UpdatedAt: meta.UpdatedAt, Size: meta.Size}
+	return documentSummary{ID: meta.ID, Title: title, Preview: preview, UpdatedAt: meta.UpdatedAt, Size: meta.Size}
 }
 
-// sortDocumentSummaries orders a document manager's own list most-
-// recently-updated first. UpdatedAt is an RFC3339 string, which sorts
-// correctly as plain text; empty (LocalStorage tracks no timestamp of
-// its own -- see StorageMeta's own doc comment) sorts last rather than
-// first, so a backend with real timestamps still shows its newest
-// documents up top. Ties -- including every entry on a backend with no
-// timestamps at all -- fall back to ID, for a stable, deterministic
-// order rather than whatever List happened to return them in.
-func sortDocumentSummaries(summaries []documentSummary) {
+// filterDocumentSummaries returns the entries whose own Title contains
+// query, case-insensitively -- the document manager's own search box,
+// re-run against the already-loaded list on every keystroke rather
+// than a fresh List/Load round trip each time (the same "filter what's
+// already in memory" approach the font/special-character pickers'
+// own search boxes already take). An empty/whitespace-only query
+// matches everything, so clearing the box restores the full list
+// rather than showing nothing.
+func filterDocumentSummaries(summaries []documentSummary, query string) []documentSummary {
+	query = strings.TrimSpace(strings.ToLower(query))
+	if query == "" {
+		return summaries
+	}
+	var out []documentSummary
+	for _, s := range summaries {
+		if strings.Contains(strings.ToLower(s.Title), query) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// sortDocumentSummariesByModified orders a document manager's own list
+// most-recently-updated first -- the default order, matching Google
+// Drive's own default "Last modified" sort. UpdatedAt is an RFC3339
+// string, which sorts correctly as plain text; empty (LocalStorage
+// tracks no timestamp of its own -- see StorageMeta's own doc comment)
+// sorts last rather than first, so a backend with real timestamps
+// still shows its newest documents up top. Ties -- including every
+// entry on a backend with no timestamps at all -- fall back to ID,
+// for a stable, deterministic order rather than whatever List happened
+// to return them in.
+func sortDocumentSummariesByModified(summaries []documentSummary) {
 	sort.SliceStable(summaries, func(i, j int) bool {
 		a, b := summaries[i], summaries[j]
 		if a.UpdatedAt != b.UpdatedAt {
@@ -88,6 +171,23 @@ func sortDocumentSummaries(summaries []documentSummary) {
 				return true
 			}
 			return a.UpdatedAt > b.UpdatedAt
+		}
+		return a.ID < b.ID
+	})
+}
+
+// sortDocumentSummariesByName orders a document manager's own list
+// alphabetically by Title (case-insensitive, so "apple" and "Banana"
+// interleave the way a user expects rather than every capital letter
+// sorting before every lowercase one) -- the document manager's other
+// sort option, alongside sortDocumentSummariesByModified. Ties fall
+// back to ID for a stable, deterministic order.
+func sortDocumentSummariesByName(summaries []documentSummary) {
+	sort.SliceStable(summaries, func(i, j int) bool {
+		a, b := summaries[i], summaries[j]
+		al, bl := strings.ToLower(a.Title), strings.ToLower(b.Title)
+		if al != bl {
+			return al < bl
 		}
 		return a.ID < b.ID
 	})
