@@ -864,6 +864,24 @@ external consumers.
   open-ended list, since nesting past that still works (up to
   `maxBulletLevel`), it just keeps cycling the built-in glyphs with no
   customization of its own past level 4.
+- **`specialcharmodel.go`**/**`specialchar.go`** — the special-
+  character/symbol picker (`#specialchar-panel`), split the same way
+  `outlinemodel.go`/`outline.go` are. `specialcharmodel.go` carries a
+  fixed, curated `specialChars` table (typographic punctuation, common
+  symbols/currency/arrows/math, and the Greek alphabet -- deliberately
+  not an exhaustive Unicode browser, the same "reasonable UI surface"
+  tradeoff the Bullet List Editor's own four-level cap takes) and
+  `filterSpecialChars` (a case-insensitive substring match against each
+  entry's own human-readable `Name`, natively tested), both with no
+  js/wasm dependency. `specialchar.go` (wasm-only) renders the grid via
+  `renderSpecialCharGrid`, re-run on every keystroke in the search box
+  (the font picker's own search-as-you-type pattern) -- clicking an
+  entry inserts its `Char` at every live cursor (`document.insert`
+  already fans out across all of them) and, deliberately unlike Insert
+  Link or the Outline panel, leaves the panel open afterward: inserting
+  several special characters in a row without reopening each time is
+  the point, the same way a real word processor's own symbol dialog
+  behaves.
 - **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
   `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
   are. Snapshot-based, not command/operation-based: rather than

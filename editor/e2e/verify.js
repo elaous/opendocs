@@ -589,6 +589,39 @@ async function resetScroll(page, canvas) {
   await page.click('#bulletlist-close');
   assert(await page.locator('#bulletlist-panel').isHidden(), 'Close hid the Bullet List Editor');
 
+  // --- Special Character/Symbol Picker (#specialchar-panel): a
+  // curated, searchable table (specialcharmodel.go's specialChars/
+  // filterSpecialChars), inserting at the cursor and staying open
+  // afterward so several characters can be inserted in a row. ---
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('price: ');
+  await page.click('#toolbar-specialchar');
+  assert(await page.locator('#specialchar-panel').isVisible(), 'toolbar button opened the Special Characters panel');
+  const specialCharCount = await page.locator('.specialchar-item').count();
+  assert(specialCharCount > 20, 'the panel starts showing its full curated table, got ' + specialCharCount + ' entries');
+
+  await page.fill('#specialchar-search', 'euro');
+  assert(await page.locator('.specialchar-item').count() === 1, 'searching "euro" narrows the grid to just the Euro sign entry');
+  await page.click('.specialchar-item');
+  state = await docState(page);
+  assert(field(state, 'text') === 'price: €', 'clicking the Euro sign entry inserted it at the cursor, got: ' + JSON.stringify(field(state, 'text')));
+  assert(await page.locator('#specialchar-panel').isVisible(), 'the panel stays open after inserting, so more characters can be inserted in a row');
+
+  await page.fill('#specialchar-search', 'ellipsis');
+  await page.click('.specialchar-item');
+  state = await docState(page);
+  assert(field(state, 'text') === 'price: €…', 'a second insert (Ellipsis) appended after the first, got: ' + JSON.stringify(field(state, 'text')));
+
+  await page.fill('#specialchar-search', 'not-a-real-symbol-xyzzy');
+  assert(await page.locator('.specialchar-empty').count() === 1, 'a search with no matches shows the grid\'s own empty state');
+
+  await page.click('#specialchar-close');
+  assert(await page.locator('#specialchar-panel').isHidden(), 'Close hid the Special Characters panel');
+  await page.click('#toolbar-specialchar');
+  assert(await page.locator('#specialchar-search').inputValue() === '', 'reopening clears the previous search back to the full table');
+  await page.click('#specialchar-close');
+
   // --- Insert Link: a dialog (#link-panel) rather than a plain
   // toggle, since a link needs a real href stored alongside the Link
   // character style (linkmodel.go's insertLink/charFormat.Href).
