@@ -34,6 +34,7 @@ import (
 // specialcharmodel_test.go covers expandSymbolRanges in isolation).
 // Skips under the same conditions as TestEditorEndToEnd.
 func TestSpecialCharPickerFontBrowseEndToEnd(t *testing.T) {
+	t.Parallel()
 	nodePath, nodePathEnv, chromiumPath := requirePlaywright(t)
 
 	if err := buildWASM(t); err != nil {

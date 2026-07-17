@@ -296,8 +296,8 @@ external consumers.
   matches the rest of the paragraph) for every built-in `Style` and a
   document's very first block never gets `SpaceBefore` applied at all
   (there's nothing above the page's own top margin to space away from,
-  and dozens of `e2e/verify.js`'s own hand-computed "content starts at
-  96, 96" assertions depend on that staying true) -- so this is a
+  and dozens of `e2e/verify_layout.js`'s own hand-computed "content
+  starts at 96, 96" assertions depend on that staying true) -- so this is a
   purely additive change with no effect on any document that's never
   touched these fields.
 - **`frames.go`** — multi-column layout phase 2's data model: a `Frame`
@@ -997,8 +997,8 @@ external consumers.
   offset the app computes and then has to thread through hit-testing.
   An earlier attempt centered the page by translating the Context2D
   draw pass and subtracting the same offset in `canvasLocal`, which
-  worked but broke the assumption — relied on throughout `e2e/verify.js`
-  — that canvas-local pixel positions are already document-space
+  worked but broke the assumption — relied on throughout the `e2e/`
+  Playwright scripts — that canvas-local pixel positions are already document-space
   positions; it was dropped in favor of the CSS approach specifically
   because a non-zero canvas-vs-page offset is a problem that never
   needs solving anywhere else in the codebase. Because the canvas IS
@@ -1175,8 +1175,9 @@ external consumers.
 ```
 cd editor
 go test .          # builds main.wasm, runs it through a real headless
-                    # Chromium via Playwright, asserts on every block
-                    # kind, shortcut, and regression -- see e2e/verify.js
+                    # Chromium via Playwright (in parallel across
+                    # several scripts), asserting on every block kind,
+                    # shortcut, and regression -- see e2e/testkit.js
 ```
 
 Or in a browser:
@@ -1203,8 +1204,38 @@ GOJIBERRY_SYNC_ADDR=:8081 go run ./cmd/syncserver   # from gojiberry's root, onc
 
 ### What's verified, and how
 
-`editor/editor_test.go` + `editor/e2e/verify.js` (skips gracefully
-without node/playwright/chromium): every Markdown shortcut actually
+`editor/editor_test.go` + `editor/e2e/verify_editing.js`/
+`verify_layout.js`/`verify_toolbar_state.js` (skips gracefully without
+node/playwright/chromium): what one ~2000-line `verify.js` used to
+cover in a single serial script is now three independent files (core
+editing/formatting, layout/pagination, toolbar-state/persistence),
+each launching its own headless Chromium instance and run as a
+`t.Parallel()` subtest of `TestEditorEndToEnd` -- cutting this
+package's own full `go test ./...` wall-clock roughly in half, since
+every top-level e2e `Test...EndToEnd` function (`TestFontPickerEndToEnd`,
+`TestSpecialCharPickerFontBrowseEndToEnd`, `TestSyncEndToEnd`) is
+`t.Parallel()` too now. `e2e/testkit.js` carries the helpers every one
+of those files (plus `verify_fontpicker.js`/`verify_specialchar.js`/
+`verify_sync.js`) shares -- `assert`/`docState`/`field` (the last with
+real special-casing for the `text`/`selStyleName`/`blockStyleName`
+fields, whose own values can contain the space that otherwise
+delimits `#doc-state`'s "key=value ..." pairs -- a bug class that had
+already crept into two of these files' own independent, simpler
+copies of `field` before this consolidation), `clearDoc`/`clickCanvas`/
+`pickFont`/`resetScroll`/`hasActiveClass`/`refocus`, and
+`launchEditor`/`report` for the standard browser-launch and final
+pass/fail-summary boilerplate. `buildWASM`/`ensureWasmExecJS`
+(`editor_test.go`) are `sync.Once`-guarded so the one shared
+`main.wasm`/`wasm_exec.js` is only actually built/staged once
+regardless of how many of these now-parallel top-level tests call
+them -- and `TestEditorEndToEnd`'s own httptest server is closed via
+`t.Cleanup`, not a plain `defer`: a `t.Parallel()` subtest pauses and
+hands control straight back to the parent function, which then
+immediately reaches its own end, so a plain `defer` there would close
+the server before any paused subtest actually resumed and tried to
+connect to it.
+
+Every Markdown shortcut actually
 converting the right block kind and consuming its own trigger text,
 Enter continuing a list item's kind and exiting an empty one back to
 paragraph, Alt+Up/Down carrying a line's block kind along with its
@@ -1803,7 +1834,16 @@ depends on what:
   `specialchar.go` entry above -- a curated table plus browsing a
   locally-registered font's own real symbols; browsing a *remote*
   registry's fonts this way remains open, tracked in gojiberry's own
-  README); print/print-preview
+  README, whose fontserver already treats "Google Fonts" as just one
+  registry implementation among others it could support). The same
+  remote-registry idea applies to the font picker itself, not just the
+  symbol picker: today both selectors only ever see gojiberry's own
+  configured registries, with no way for a user to add their own --
+  an eventual "[add web fonts]" option in the font/symbol selector UI,
+  prompting for a registry URL/config and adding it to a per-user list
+  gojiberry's fontserver then queries alongside its built-in ones, is
+  the planned shape once the backend side of pluggable registries
+  above is built; print/print-preview
   styling (`@media print`/`window.print()`, distinct from PDF export --
   a canvas doesn't print natively at the right resolution/pagination); a
   native mobile backend eventually, alongside (not replacing) today's
@@ -1820,10 +1860,11 @@ depends on what:
   reportedly see it truncated -- splitting it into multiple docs (a
   short top-level README plus per-area architecture notes it links
   out to, rather than one ever-growing file) would fix that and make
-  any one section easier to find. `editor/e2e/verify.js` has a
-  parallel problem from the opposite direction: one single ~2000-line
-  Playwright script that every native `go test ./...` run drives
-  serially end to end, covering the whole app's worth of features in
-  one long linear pass -- splitting it into several smaller per-feature
-  files that a test runner could execute in parallel would cut real
-  wall-clock time on every run, not just improve readability.
+  any one section easier to find. The parallel problem on the test
+  side -- one single ~2000-line `e2e/verify.js` Playwright script that
+  every native `go test ./...` run drove serially end to end -- is
+  **Done**: it's now `e2e/testkit.js` (shared helpers) plus
+  `verify_editing.js`/`verify_layout.js`/`verify_toolbar_state.js`
+  (and the pre-existing `verify_fontpicker.js`/`verify_specialchar.js`/
+  `verify_sync.js`), each running as its own `t.Parallel()` subtest --
+  see "What's verified, and how" above.

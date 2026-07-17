@@ -26,11 +26,12 @@ import (
 // the current selection -- proving the whole
 // loadFonts/renderFontPickerList/ensureFontFaceLoaded/onFontPicked
 // chain against a real server, not just each half in isolation (the
-// fontserver package's own tests cover the HTTP API; e2e/verify.js's
-// pickFont helper covers the built-in-only picker UI without a
-// fontserver at all). Skips under the same conditions as
-// TestEditorEndToEnd.
+// fontserver package's own tests cover the HTTP API;
+// e2e/verify_editing.js's own use of testkit.js's pickFont helper
+// covers the built-in-only picker UI without a fontserver at all).
+// Skips under the same conditions as TestEditorEndToEnd.
 func TestFontPickerEndToEnd(t *testing.T) {
+	t.Parallel()
 	nodePath, nodePathEnv, chromiumPath := requirePlaywright(t)
 
 	if err := buildWASM(t); err != nil {

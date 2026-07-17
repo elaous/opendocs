@@ -23,6 +23,7 @@ import (
 // shared browser storage. Skips (doesn't fail) under the same
 // conditions as TestEditorEndToEnd.
 func TestSyncEndToEnd(t *testing.T) {
+	t.Parallel()
 	nodePath, nodePathEnv, chromiumPath := requirePlaywright(t)
 
 	if err := buildWASM(t); err != nil {

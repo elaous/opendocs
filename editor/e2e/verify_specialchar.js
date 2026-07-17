@@ -9,51 +9,21 @@
 // synthetic byte layout), and that clicking one inserts it -- then
 // switches back to Common Symbols and confirms the curated table
 // (specialcharmodel.go's own specialChars) reappears unchanged.
-const { chromium } = require('playwright');
+const { assert, docState, field, launchEditor, report } = require('./testkit');
 
 const port = process.env.PORT;
 const fontsURL = process.env.FONTS_URL;
 const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 const testFamily = 'E2ESymbolFont';
 
-function assert(cond, msg) {
-  if (!cond) throw new Error('FAIL: ' + msg);
-  console.log('ok:', msg);
-}
-
-async function docState(page) {
-  return await page.locator('#doc-state').textContent();
-}
-
-function field(state, name) {
-  const m = state.match(new RegExp(name + '=([^ ]*)'));
-  return m ? m[1] : undefined;
-}
-
 (async () => {
-  const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
-  const errors = [];
-  const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
-  const page = await context.newPage();
-  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
-  page.on('pageerror', err => errors.push(String(err)));
-
-  const url = `http://localhost:${port}/index.html?fonts=${encodeURIComponent(fontsURL)}`;
-  await page.goto(url, { waitUntil: 'networkidle' });
+  const { browser, page, errors } = await launchEditor(port, chromiumPath, '?fonts=' + encodeURIComponent(fontsURL));
   await page.waitForTimeout(500); // loadFonts' background fetch to /local/fonts
 
   const box = await page.locator('#editor-canvas').boundingBox();
   await page.mouse.click(box.x + 10, box.y + 10);
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Backspace');
-  // Left empty (not, say, "symbols: ") deliberately: #doc-state's own
-  // text= field is a plain space-delimited "key=value ..." string
-  // (updateDebugState) with no escaping, so a value containing a
-  // literal space truncates at the first one when read back via this
-  // file's own field() helper -- the same pre-existing debug-format
-  // limitation fontpicker_e2e_test.go's own writeMinimalTestFont doc
-  // comment flags, not something worth touching product code to work
-  // around here either.
   await page.click('#toolbar-specialchar');
   assert(await page.locator('#specialchar-panel').isVisible(), 'toolbar button opened the Special Characters panel');
 
@@ -94,12 +64,6 @@ function field(state, name) {
   await page.click('#specialchar-close');
   assert(await page.locator('#specialchar-panel').isHidden(), 'Close hid the Special Characters panel');
 
-  const realErrors = errors.filter(e => !e.includes('Failed to load resource'));
-  if (realErrors.length) {
-    console.error('console/page errors encountered:', realErrors);
-    process.exitCode = 1;
-  } else {
-    console.log('\nALL CHECKS PASSED');
-  }
+  report(errors);
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

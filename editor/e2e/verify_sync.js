@@ -9,28 +9,11 @@
 // addresses in PORT/SYNC_URL; see that file for how this gets invoked
 // and skipped when node/playwright/chromium aren't available.
 const { chromium } = require('playwright');
+const { assert, docState, field, report } = require('./testkit');
 
 const port = process.env.PORT;
 const syncURL = process.env.SYNC_URL;
 const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
-
-function assert(cond, msg) {
-  if (!cond) throw new Error('FAIL: ' + msg);
-  console.log('ok:', msg);
-}
-
-async function docState(page) {
-  return await page.locator('#doc-state').textContent();
-}
-
-function field(state, name) {
-  if (name === 'text') {
-    const m = state.match(/^text=([\s\S]*) cursor=/);
-    return m ? m[1] : undefined;
-  }
-  const m = state.match(new RegExp(name + '=([^ ]*)'));
-  return m ? m[1] : undefined;
-}
 
 // waitForField polls page's #doc-state (the sync tick runs on its own
 // 1.2s timer inside the page, not something a test action can force to
@@ -107,16 +90,6 @@ async function waitForField(page, name, want, timeoutMs = 8000) {
   const bText2 = await waitForField(pageB, 'text', v => v === 'Shared Heading');
   assert(bText2 === 'Shared Heading', 'B saw the heading\'s text (trigger consumed), got: ' + JSON.stringify(bText2));
 
-  // Resource-load failures (a 404'd favicon, the Google Fonts link
-  // unreachable in a sandboxed test environment) are not application
-  // errors -- the app is built to degrade to fallback fonts. Real app
-  // failures surface as pageerror/console.error with their own text.
-  const realErrors = errors.filter(e => !e.includes('Failed to load resource'));
-  if (realErrors.length) {
-    console.error('console/page errors encountered:', realErrors);
-    process.exitCode = 1;
-  } else {
-    console.log('\nALL CHECKS PASSED');
-  }
+  report(errors);
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });
