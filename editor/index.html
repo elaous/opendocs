@@ -143,7 +143,9 @@
     .outline-level-3 { margin-left: 2em; font-size: 0.9em; }
     .outline-empty { padding: 0.35em 0.5em; color: var(--muted); font-style: italic; }
     .specialchar-inner { width: 360px; max-height: 80vh; overflow-y: auto; }
+    #specialchar-font { width: 100%; box-sizing: border-box; padding: 0.3em 0.5em; margin-bottom: 0.5em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); }
     #specialchar-search { width: 100%; box-sizing: border-box; padding: 0.3em 0.5em; margin-bottom: 0.6em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); }
+    #specialchar-search:disabled { opacity: 0.5; }
     .specialchar-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.3em; }
     .specialchar-item { font-size: 1.3em; padding: 0.4em 0; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); cursor: pointer; }
     .specialchar-item:hover { background: var(--hover-bg); }
@@ -375,6 +377,9 @@
     <div class="style-editor-inner settings-inner specialchar-inner">
       <button id="specialchar-close" class="style-editor-closebtn" title="Close">&times;</button>
       <h3>Special Characters</h3>
+      <select id="specialchar-font" title="Browse a specific font's own real symbols, instead of the curated list">
+        <option value="">Common Symbols</option>
+      </select>
       <input type="text" id="specialchar-search" placeholder="Search by name (e.g. arrow, euro)">
       <div id="specialchar-grid" class="specialchar-grid"></div>
     </div>

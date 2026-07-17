@@ -882,6 +882,37 @@ external consumers.
   several special characters in a row without reopening each time is
   the point, the same way a real word processor's own symbol dialog
   behaves.
+  A second mode sits alongside the curated table: the panel's own
+  `#specialchar-font` picker (populated from the same `ed.fonts` list
+  `fontpicker.go` already loads, filtered to `Source == "local"` --
+  only a font gojiberry/fontserver actually has a file for locally has
+  anything for this to fetch) lets a user browse one specific font's
+  own *real* character repertoire instead of the fixed curated list,
+  fetched from fontserver's new `GET /local/symbols?family=` endpoint
+  (`renderFontSymbols`) and cached per family for the rest of the
+  session (`ed.symbolCache`, a plain in-memory map -- not persisted
+  across reloads; re-fetching once per session is cheap enough not to
+  need LocalStorage/IndexedDB involved). `symbolRange`
+  (`specialcharmodel.go`) mirrors fontserver's own `{"lo":N,"hi":N}`
+  wire format, and `expandSymbolRanges` flattens the returned ranges
+  into individual grid entries -- capped (`specialCharFontBrowseCap`,
+  300) so browsing a CJK font with tens of thousands of glyphs doesn't
+  try to render them all at once, the same tradeoff
+  `fontPickerPreviewCap` already makes for the font picker's own list
+  -- with each entry's own "name" falling back to a `U+XXXX` codepoint
+  label, since a font-derived symbol has no human-readable name the
+  way the curated table's own entries do (the search box disables
+  itself in this mode as a result -- nothing meaningful to filter by).
+  Switching back to "Common Symbols" restores the original
+  search-filtered curated grid unchanged. See gojiberry's own README
+  for the server-side half (`cmap.go`'s `sfntCmapRanges`) -- scoped to
+  locally scanned fonts only for now; browsing a *remote* registry's
+  own fonts (Google Fonts, or any other) this way is known future
+  work, since fontserver has no local file to read a `cmap` from
+  without fetching and decompressing the actual font binary first (see
+  that repo's own README for the fuller reasoning, including "Google
+  Fonts" itself being just the one remote registry this server happens
+  to speak today, not the only one that could exist).
 - **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
   `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
   are. Snapshot-based, not command/operation-based: rather than
@@ -1768,7 +1799,11 @@ depends on what:
   shortcut reference panel" entry above -- `#shortcuts-panel`, opened
   by the toolbar's Shortcuts button); paste/drag-drop image insertion
   (today's `InsertImage` is file-picker-only); a special-character/
-  symbol picker (em dash, non-breaking space, etc.); print/print-preview
+  symbol picker is **Done** (see the `specialcharmodel.go`/
+  `specialchar.go` entry above -- a curated table plus browsing a
+  locally-registered font's own real symbols; browsing a *remote*
+  registry's fonts this way remains open, tracked in gojiberry's own
+  README); print/print-preview
   styling (`@media print`/`window.print()`, distinct from PDF export --
   a canvas doesn't print natively at the right resolution/pagination); a
   native mobile backend eventually, alongside (not replacing) today's
