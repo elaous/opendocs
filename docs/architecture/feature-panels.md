@@ -457,6 +457,65 @@ wired to a real canvas.
   that repo's own README for the fuller reasoning, including "Google
   Fonts" itself being just the one remote registry this server happens
   to speak today, not the only one that could exist).
+- **`exportmodel.go`**/**`export.go`** — exporting the document to an
+  external file format (task #72), split the same way
+  `outlinemodel.go`/`outline.go` are; today's first format is
+  Markdown, with PDF/TXT/RTF/DOCX/HTML/EPUB still open (see
+  `docs/ROADMAP.md`'s own Export entry for the staged plan).
+  `exportmodel.go` (no js/wasm dependency) carries `ExportMarkdown`,
+  which walks `d.Blocks` paired with `d.logicalLines()` -- the same
+  index-for-index pairing `outline()` already established -- emitting
+  each block's own Markdown prefix by `BlockKind` and delegating each
+  block's own text to `exportInlineMarkdown`, which groups a block's
+  `[lo,hi)` range into maximal runs of identical `charFormat` (`runs()`'s
+  own whole-document idea, scoped to one block) and wraps each run in
+  the matching Markdown/HTML syntax (bold/italic/strikethrough/
+  underline/superscript/link), escaping Markdown's own special
+  characters in plain runs via `escapeMarkdownText`. `export.go`
+  (wasm-only) wires the toolbar's Export button
+  (`ed.wireExport`/`#toolbar-export`) to `ed.exportMarkdown`, which
+  hands the exported string to `downloadFile` -- a `Blob` + object URL
+  + a momentarily-created, immediately-clicked `<a download>` element,
+  the same download idiom `plugin.go` already uses for its own Blob
+  creation, revoking the object URL right after. `e2e/verify_export.js`
+  drives the button through a real browser (Playwright intercepts the
+  actual `download` event) and reads the downloaded file's own content
+  back off disk, rather than only checking that clicking the button
+  didn't throw.
+- **`documentmanagermodel.go`**/**`documentmanager.go`** — the document
+  manager panel (`#docmanager-panel`, task #81), split the same way
+  `outlinemodel.go`/`outline.go` are. `documentmanagermodel.go` (no
+  js/wasm dependency) carries `documentTitle` (a display title derived
+  from a document's own first non-empty line of text -- documents have
+  no title field of their own), `summarizeDocument`/
+  `sortDocumentSummaries` (turning a `StorageAdapter.List` result plus
+  each entry's own loaded bytes into a newest-first `documentSummary`
+  list), `newDocumentID`, and `formatByteSize`/
+  `documentManagerMetaText` for each row's own caption.
+  `documentmanager.go` (wasm-only) is the panel wiring:
+  `renderDocumentManagerList` shows a loading placeholder synchronously
+  then does the real `List`/`Load` round trip in its own goroutine
+  (the same deadlock-avoidance flushSave's own doc comment describes
+  for a blocking IndexedDB/Remote call reached directly from a
+  JS-callback goroutine), `renderDocumentManagerRows` paints one row
+  per entry with Open/Duplicate/Delete buttons (the current document
+  gets no Open button of its own), and `openDocument`/
+  `duplicateDocument`/`deleteDocument`/`newDocumentFromManager` are the
+  actions themselves -- `openDocument` flushes whatever's currently
+  open first, then loads and swaps in the other document wholesale,
+  resetting undo history and persisting the switch via
+  `saveCurrentDocID`; `duplicateDocument` marshals the live in-memory
+  document directly instead of racing a re-`Load` when duplicating the
+  document that's currently open (flushSave's own write is async and
+  debounced, so a `Load` right after it could still pick up stale
+  content); `deleteDocument` confirms first (`browser.Window().Confirm`)
+  since it's unrecoverable. `docID` (`main.gox`'s own `editor` struct)
+  replaced the old fixed `storageDefaultDocID` as *the* document a
+  session has open, restored via `loadCurrentDocID` and persisted via
+  `saveCurrentDocID` under `docManagerStorageKey` -- a dedicated
+  LocalStorage key kept separate from the document's own configured
+  storage backend, the same "outlives any one document" split
+  `configStorageKey` already draws for settings.
 - **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
   `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
   are. Snapshot-based, not command/operation-based: rather than

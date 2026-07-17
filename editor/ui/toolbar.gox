@@ -170,6 +170,8 @@ func Toolbar() gox.Node {
 			gox.A("type", "file"),
 			gox.A("accept", "image/*"),
 		}),
+		btn("toolbar-export", "Export the document as Markdown", "Export"),
+		btn("toolbar-docmanager", "Open, duplicate, or delete saved documents", "Documents"),
 		btn("toolbar-find", "Find & Replace (Ctrl+F)", "Find"),
 		btn("toolbar-settings", "Theme, autosave interval, default page size", "Settings"),
 		btn("toolbar-plugins", "Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OnDesign.* API", "Plugins"),

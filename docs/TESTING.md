@@ -10,12 +10,14 @@ what's next.
 ## What's verified, and how
 
 `editor/editor_test.go` + `editor/e2e/verify_editing.js`/
-`verify_layout.js`/`verify_toolbar_state.js` (skips gracefully without
+`verify_layout.js`/`verify_toolbar_state.js`/`verify_export.js`/
+`verify_docmanager.js` (skips gracefully without
 node/playwright/chromium): what one ~2000-line `verify.js` used to
-cover in a single serial script is now three independent files (core
-editing/formatting, layout/pagination, toolbar-state/persistence),
-each launching its own headless Chromium instance and run as a
-`t.Parallel()` subtest of `TestEditorEndToEnd` -- cutting this
+cover in a single serial script is now independent files (core
+editing/formatting, layout/pagination, toolbar-state/persistence,
+Markdown export, and the document manager panel), each launching its
+own headless Chromium instance and run as a `t.Parallel()` subtest of
+`TestEditorEndToEnd` -- cutting this
 package's own full `go test ./...` wall-clock roughly in half, since
 every top-level e2e `Test...EndToEnd` function (`TestFontPickerEndToEnd`,
 `TestSpecialCharPickerFontBrowseEndToEnd`, `TestSyncEndToEnd`) is

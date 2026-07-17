@@ -302,26 +302,81 @@ depends on what:
   server, `storagemodel.go`/`storage.go`, gives every document a
   server-reachable home), but the permission model and the link/access
   flow itself are still unbuilt.
-- **Document lifecycle.** A real document manager -- storage itself is
-  no longer the blocker (`StorageAdapter`'s `List`/`Save`/`Load`/
-  `Delete` are already keyed by document ID, and every backend --
-  `LocalStorage`, `IndexedDB`, or `Remote` talking to `docstore`'s
-  Postgres/MongoDB/S3/LocalFS -- already implements them); what's
-  missing is the manager UI itself: a list/switcher, and duplicate/
-  delete/upload/download/convert/"New Document" actions, plus the
+- **Export**, staged one format at a time (task #72: PDF, MD, TXT,
+  RTF, DOCX, HTML, EPUB):
+  1. **Done — Markdown.** `ExportMarkdown` (`exportmodel.go`, pure/
+     native, no `js`/`wasm` dependency) walks `d.Blocks` paired with
+     `d.logicalLines()` -- the same index-for-index pattern
+     `outline()` already established -- emitting each block's own
+     Markdown prefix (`#`/`##`/`###` for headings, `-`/nested `  -`
+     for bullets by `Level`, numbered via `numberedItemIndex`, `> `
+     for quotes with the marker repeated after each soft break, a
+     fenced ` ``` ` block verbatim for code, `![](ImageSrc)` for
+     images since `ImageSrc` is already a self-contained `data:` URL).
+     Inline formatting (`exportInlineMarkdown`) groups each block's
+     text into maximal runs of identical `charFormat` -- `runs()`'s
+     own whole-document idea, scoped to one block's `[lo,hi)` range --
+     wrapping each run in `**bold**`/`*italic*`/`~~strikethrough~~`/
+     `<u>underline</u>`/`<sup>superscript</sup>`/`[text](href)` (for
+     `StyleName == "Link"`) as needed, with `escapeMarkdownText`
+     backslash-escaping Markdown's own special characters in plain
+     runs and a soft line break becoming `"  \n"`. `export.go` (`js`/
+     `wasm`-only) wires the toolbar's Export button
+     (`ed.wireExport`/`#toolbar-export`) to a `downloadFile` helper
+     that turns the exported string into a real browser download via
+     a `Blob` + object URL + a momentarily-created `<a download>`
+     element -- `editor/e2e/verify_export.js` drives the button
+     through a real browser and inspects the downloaded file's own
+     content, not just that clicking it didn't throw.
+  2. Still open: PDF, TXT, RTF, DOCX, HTML, EPUB. TXT is the simplest
+     remaining step (strip formatting entirely, closest to
+     `logicalLines()` joined with blank lines); HTML can likely reuse
+     `exportInlineMarkdown`'s run-grouping approach with HTML tags
+     instead of Markdown syntax; PDF/RTF/DOCX are real binary/XML
+     container formats with no existing OnDesign or gojiberry library
+     support and are the biggest remaining lift.
+- **Document lifecycle (task #81).** **Done, core**:
+  `documentmanagermodel.go`/`documentmanager.go` add a real document
+  manager panel (`#docmanager-panel`, opened by the toolbar's
+  Documents button) on top of the multi-backend storage that already
+  existed -- `StorageAdapter`'s `List`/`Save`/`Load`/`Delete` were
+  already keyed by document ID (`LocalStorage`, `IndexedDB`, and
+  `Remote` talking to `docstore`'s Postgres/MongoDB/S3/LocalFS all
+  already implemented them; `storagemodel.go`'s own doc comment had
+  anticipated exactly this feature reusing that interface unchanged).
+  The editor's own `docID` field (`main.gox`) replaces the old fixed
+  `storageDefaultDocID` constant as *the* document a session has open,
+  persisted across reloads via a dedicated LocalStorage key
+  (`docManagerStorageKey`, deliberately separate from the document's
+  own storage backend -- the same "outlives any one document" split
+  `configStorageKey` already draws for settings) rather than a
+  migration step. The panel lists every document the configured
+  backend holds -- each entry's own display Title derived from its
+  first non-empty line of text (`documentTitle`, since documents have
+  no title field of their own), a size/last-updated caption
+  (`documentManagerMetaText`), sorted newest-first
+  (`sortDocumentSummaries`) -- with Open/Duplicate/Delete per entry
+  (the current document shows no Open button, and Delete asks for
+  confirmation first) and a New Document button that starts a genuinely
+  blank document (no welcome text -- that's only for a first-ever
+  install) under a freshly generated ID (`newDocumentID`), saved
+  immediately rather than waiting for the autosave debounce so it
+  shows up in the list right away.
+  Still open: upload/download/convert actions, the
   activity/sort/filter/star/tag/rename/offline-mode/trash-view/
   document-info features flagged earlier in this section, and a
   document-manager-level "default adapter" setting (today it lives in
-  the general settings panel, `appConfig.StorageBackend`, since no
-  manager exists yet to own it). "Upload"/"convert" specifically means
-  *importing* plain TXT, Markdown, RTF, and DOCX into OnDesign's own
-  block model (parsing each format's own structure back into
-  `Blocks`/`charFormat`, the reverse direction of task #72's Export --
-  that task covers OnDesign -> those formats, not the way back), not
-  yet broken out as its own line item anywhere in this file. Document
-  templates (start from pre-filled content+styles rather than a blank
-  page, plus saving the current document as one) feed the manager's
-  own "New Document from Template."
+  the general settings panel, `appConfig.StorageBackend`, since the
+  manager itself has no per-document backend override yet).
+  "Upload"/"convert" specifically means *importing* plain TXT,
+  Markdown, RTF, and DOCX into OnDesign's own block model (parsing
+  each format's own structure back into `Blocks`/`charFormat`, the
+  reverse direction of task #72's Export -- that task covers
+  OnDesign -> those formats, not the way back), not yet broken out as
+  its own line item anywhere in this file. Document templates (start
+  from pre-filled content+styles rather than a blank page, plus saving
+  the current document as one) feed the manager's own "New Document
+  from Template."
 - **Forms.** Insertable form fields (text, number, checkbox, select,
   number range), each with their own properties (text: min/max length,
   autocomplete; number: min/max/step) -- a new content kind, the same
@@ -364,6 +419,45 @@ depends on what:
   and regional signature systems reached through the plugin API (not
   baked into the core app, since those systems vary a lot by
   jurisdiction).
+- **Configurable key bindings.** Today every shortcut is a hardcoded
+  `switch e.Key` (`main.gox`'s `OnKeyDown` handler, ~25 cases keyed on
+  `e.Key` -- e.g. `case "b", "B":` -- each with its own inline
+  `e.CtrlKey`/`e.MetaKey`/`e.ShiftKey`/`e.AltKey` checks) -- the
+  **Done** Keyboard Shortcut Reference panel (`#shortcuts-panel`, see
+  that entry above) is only a static table
+  describing those hardcoded cases, not connected to them, so there's
+  no way today to see a binding and actually change it. Needed:
+  1. A key-binding table -- `[]keyBinding{Command, Key, Ctrl, Meta,
+     Shift, Alt}` -- loaded from a dedicated LocalStorage JSON key
+     *before* `wire()` sets up `OnKeyDown`, the same load/parse/
+     fallback-to-defaults shape `loadConfig`/`parseConfig`
+     (config.go/configmodel.go) already establish for settings: a
+     missing or corrupt save falls back to the built-in defaults
+     rather than crashing startup, and an unrecognized/removed
+     `Command` name in an old save is just skipped rather than failing
+     the whole load.
+  2. The `OnKeyDown` handler itself needs to change shape to use it:
+     rather than matching `e.Key` directly in a hardcoded `switch`,
+     it'd look up the pressed combination in the loaded table to get a
+     `Command` name, then dispatch that name against a
+     `map[string]func(*editor){...}` command registry -- the existing
+     `switch` cases become that registry's own values almost
+     unchanged, just addressed by name instead of matched inline.
+  3. A key-binding editor panel (alongside, or replacing, the static
+     Shortcuts reference table): one row per command, showing its
+     current binding and a "click to record a new one" control that
+     captures the next keydown as the replacement (with the obvious
+     conflict check -- warn, don't silently let two commands share one
+     binding), plus a "Reset to defaults" action. Saves through the
+     same LocalStorage key the startup load above reads.
+  4. Worth designing alongside (not necessarily building at the same
+     time as) the scripting API's own `OnDesign.registerCommand`
+     (`plugin.go`) -- a plugin-registered command is already a named,
+     runnable action with no keyboard binding of its own today; once a
+     general command-name-keyed binding table exists, giving a
+     plugin's own commands a slot in it (not just the built-in ones
+     above) is a natural, small extension rather than a second,
+     separate binding system.
 - **Platform and polish.** Accessibility (a canvas-rendered document has
   no screen-reader story at all today -- needs an ARIA-live/shadow-DOM
   text mirror or similar on top of the existing rendering); an in-app
