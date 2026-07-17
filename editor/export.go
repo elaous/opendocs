@@ -5,9 +5,9 @@
 // user's browser saves to disk, with no server round trip. The
 // toolbar's own format <select> (#toolbar-export-format) picks which
 // one the Export button's own click triggers. More formats (PDF, RTF,
-// DOCX, HTML, EPUB -- see the roadmap) can follow the same shape once
-// they have their own ExportX serializer in exportmodel.go: one new
-// case in exportCurrentDocument's own switch, one new <option> in
+// DOCX, EPUB -- see the roadmap) can follow the same shape once they
+// have their own ExportX serializer in exportmodel.go: one new case
+// in exportCurrentDocument's own switch, one new <option> in
 // toolbar.gox.
 package main
 
@@ -32,6 +32,8 @@ func (ed *editor) exportCurrentDocument() {
 	switch ed.element("toolbar-export-format").GetValue() {
 	case "txt":
 		ed.downloadFile("document.txt", "text/plain", ed.doc.ExportText())
+	case "html":
+		ed.downloadFile("document.html", "text/html", ed.doc.ExportHTML())
 	default:
 		ed.downloadFile("document.md", "text/markdown", ed.doc.ExportMarkdown())
 	}

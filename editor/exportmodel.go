@@ -1,12 +1,14 @@
-// exportmodel.go holds Export's pure data-model logic -- producing a
-// Markdown serialization of the document, with no js/wasm dependency
-// (export.go, wasm-only, is the toolbar button and browser download
-// trigger on top of this). Markdown is a natural first export format:
-// this editor's own Markdown-shortcut input (blocks.go's
+// exportmodel.go holds Export's pure data-model logic -- producing
+// Markdown/Text/HTML serializations of the document, with no js/wasm
+// dependency (export.go, wasm-only, is the toolbar button and browser
+// download trigger on top of this). Markdown was a natural first
+// export format: this editor's own Markdown-shortcut input (blocks.go's
 // tryMarkdownShortcut) already establishes headings/bullets/numbered
 // items/quotes/code blocks as "#"/"-"/"1."/">"/"```", so exporting is
 // close to the inverse of that existing parse, not a new format to
-// design from scratch.
+// design from scratch. Text and HTML each reuse Markdown's own
+// buffer-walking shape (see ExportMarkdown's own doc comment) with
+// their own tradeoffs -- see each ExportX function's own doc comment.
 package main
 
 import (
@@ -178,4 +180,200 @@ func (d *document) ExportText() string {
 		sb.WriteString(text + "\n\n")
 	}
 	return strings.TrimRight(sb.String(), "\n") + "\n"
+}
+
+// ExportHTML serializes d's entire content to a standalone HTML
+// document -- task #72's third export format. Unlike Markdown/TXT,
+// bullet/numbered lists need *real* nested <ul>/<ol> markup (a browser
+// or any other HTML consumer expects valid nesting, not Markdown's
+// flat "  - " indent convention), so this walks blocks with a stack of
+// currently-open list tags -- one entry per nesting depth -- instead
+// of Markdown's simple per-line prefix: openList/closeList/closeItem
+// below are the standard flat-leveled-items-to-nested-list machinery.
+// Inline formatting reuses the same maximal-run-grouping idea
+// exportInlineMarkdown already establishes (exportInlineHTML), just
+// wrapping each run in HTML tags and HTML-escaping instead.
+func (d *document) ExportHTML() string {
+	lines := d.logicalLines()
+	var body strings.Builder
+	var stack []BlockKind // stack[i] = the list kind (Bullet/Numbered) open at nesting depth i
+
+	closeItem := func() { body.WriteString("</li>") }
+	closeList := func() {
+		kind := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if kind == BlockNumberedItem {
+			body.WriteString("</ol>\n")
+		} else {
+			body.WriteString("</ul>\n")
+		}
+	}
+	openList := func(kind BlockKind) {
+		if kind == BlockNumberedItem {
+			body.WriteString("<ol>\n")
+		} else {
+			body.WriteString("<ul>\n")
+		}
+		stack = append(stack, kind)
+	}
+	closeAllLists := func() {
+		for len(stack) > 0 {
+			closeItem()
+			closeList()
+		}
+	}
+
+	for li, b := range d.Blocks {
+		line := lines[li]
+		if b.Kind != BlockBulletItem && b.Kind != BlockNumberedItem {
+			closeAllLists()
+			switch b.Kind {
+			case BlockHeading1:
+				body.WriteString("<h1>" + exportInlineHTML(d, line.Start, line.End) + "</h1>\n")
+			case BlockHeading2:
+				body.WriteString("<h2>" + exportInlineHTML(d, line.Start, line.End) + "</h2>\n")
+			case BlockHeading3:
+				body.WriteString("<h3>" + exportInlineHTML(d, line.Start, line.End) + "</h3>\n")
+			case BlockQuote:
+				body.WriteString("<blockquote><p>" + exportInlineHTML(d, line.Start, line.End) + "</p></blockquote>\n")
+			case BlockCode:
+				// No inline formatting/escaping-of-syntax inside a code
+				// block -- just HTML-escape the literal characters (a
+				// stray "<" must not become a tag), the same "verbatim"
+				// treatment ExportMarkdown's own fenced block takes.
+				body.WriteString("<pre><code>" + escapeHTMLText(d.textRange(line.Start, line.End)) + "</code></pre>\n")
+			case BlockImage:
+				body.WriteString("<img src=\"" + escapeHTMLAttr(b.ImageSrc) + "\" alt=\"\">\n")
+			default:
+				body.WriteString("<p>" + exportInlineHTML(d, line.Start, line.End) + "</p>\n")
+			}
+			continue
+		}
+
+		// A list block: depth/level comparison decides whether this
+		// item goes deeper (a new nested list, inside the still-open
+		// parent <li>), stays a sibling at the current depth (close the
+		// previous <li>, start a new one), or dedents (close lists back
+		// up to the target depth first). See this func's own doc
+		// comment for why Markdown's flat-prefix approach can't just be
+		// reused here.
+		depth := len(stack)
+		level := b.Level
+		if level >= depth {
+			for len(stack) <= level {
+				openList(b.Kind)
+			}
+		} else {
+			for len(stack)-1 > level {
+				closeItem()
+				closeList()
+			}
+			closeItem()
+			if stack[len(stack)-1] != b.Kind {
+				// The same nesting depth switched from a bullet to a
+				// numbered list (or back) -- close and reopen the list
+				// tag itself so it matches this item's own kind, or a
+				// numbered item would render inside a <ul> claiming to
+				// be a bullet.
+				closeList()
+				openList(b.Kind)
+			}
+		}
+		body.WriteString("<li>" + exportInlineHTML(d, line.Start, line.End))
+	}
+	closeAllLists()
+
+	return "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>" +
+		escapeHTMLText(documentTitle(d)) + "</title>\n</head>\n<body>\n" +
+		body.String() + "</body>\n</html>\n"
+}
+
+// exportInlineHTML renders d's characters in [lo, hi) as HTML inline
+// content -- the same maximal-charFormat-run grouping
+// exportInlineMarkdown already establishes, just wrapping each run in
+// HTML tags (wrapHTMLRun) and HTML-escaping plain text
+// (escapeHTMLText) instead of Markdown's own syntax/escaping. A soft
+// line break becomes a literal <br>, HTML's own inline-break element,
+// rather than Markdown's two-trailing-spaces convention.
+func exportInlineHTML(d *document, lo, hi int) string {
+	var sb strings.Builder
+	i := lo
+	for i < hi {
+		if d.runeAt(i) == softLineBreak {
+			sb.WriteString("<br>\n")
+			i++
+			continue
+		}
+		f := d.fmtAt(i)
+		j := i + 1
+		for j < hi && d.runeAt(j) != softLineBreak && d.fmtAt(j) == f {
+			j++
+		}
+		sb.WriteString(wrapHTMLRun(escapeHTMLText(d.textRange(i, j)), f))
+		i = j
+	}
+	return sb.String()
+}
+
+// wrapHTMLRun wraps text in f's own formatting tags, nested in the
+// same outermost-in order wrapMarkdownRun already uses for its own
+// syntax (bold outermost, the link innermost) -- not semantically
+// required for independent HTML tags the way Markdown's own
+// ***bold italic*** convention needs a fixed order, but keeping the
+// two exporters' nesting order identical is one less thing to hold in
+// your head reading them side by side.
+func wrapHTMLRun(text string, f charFormat) string {
+	if text == "" {
+		return text
+	}
+	if f.StyleName == "Link" && f.Href != "" {
+		text = "<a href=\"" + escapeHTMLAttr(f.Href) + "\">" + text + "</a>"
+	}
+	if f.Underline {
+		text = "<u>" + text + "</u>"
+	}
+	if f.Superscript {
+		text = "<sup>" + text + "</sup>"
+	}
+	if f.Strikethrough {
+		text = "<s>" + text + "</s>"
+	}
+	if f.Italic {
+		text = "<em>" + text + "</em>"
+	}
+	if f.Bold {
+		text = "<strong>" + text + "</strong>"
+	}
+	return text
+}
+
+// escapeHTMLText escapes the three characters that would otherwise
+// change HTML's own parse (an unescaped "<" starting a tag, "&"
+// starting an entity) so the user's own typed content -- including a
+// literal "<" or "&" -- round-trips as plain text rather than
+// silently vanishing or breaking the exported document's markup.
+func escapeHTMLText(s string) string {
+	var sb strings.Builder
+	for _, r := range s {
+		switch r {
+		case '&':
+			sb.WriteString("&amp;")
+		case '<':
+			sb.WriteString("&lt;")
+		case '>':
+			sb.WriteString("&gt;")
+		default:
+			sb.WriteRune(r)
+		}
+	}
+	return sb.String()
+}
+
+// escapeHTMLAttr escapes the characters that matter inside a
+// double-quoted HTML attribute value (an href or an image src) --
+// narrower than escapeHTMLText since attribute text is never parsed
+// as markup, only ever terminated early by an unescaped '"'.
+func escapeHTMLAttr(s string) string {
+	s = strings.ReplaceAll(s, "&", "&amp;")
+	return strings.ReplaceAll(s, "\"", "&quot;")
 }

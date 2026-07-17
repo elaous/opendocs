@@ -340,11 +340,23 @@ depends on what:
      `logicalLines()` joined by blank lines, a soft line break staying
      a plain newline, and an image block's always-empty line becoming
      a `"[Image]"` placeholder.
-  3. Still open: PDF, RTF, DOCX, HTML, EPUB. HTML can likely reuse
-     `exportInlineMarkdown`'s run-grouping approach with HTML tags
-     instead of Markdown syntax; PDF/RTF/DOCX are real binary/XML
-     container formats with no existing OnDesign or gojiberry library
-     support and are the biggest remaining lift.
+  3. **Done — HTML.** `ExportHTML` (`exportmodel.go`) produces a
+     standalone `<!doctype html>` document (`<title>` from
+     `documentTitle`), reusing `exportInlineMarkdown`'s own
+     maximal-charFormat-run-grouping approach for inline content
+     (`exportInlineHTML`) with HTML tags (`<strong>`/`<em>`/`<s>`/
+     `<sup>`/`<u>`/`<a href>`) and `escapeHTMLText`/`escapeHTMLAttr`
+     in place of Markdown's own syntax/escaping. Unlike Markdown/TXT,
+     bullet/numbered lists need *real* nested `<ul>`/`<ol>` markup
+     (not Markdown's flat `"  - "` indent convention), so block-level
+     emission walks a stack of currently-open list tags -- one entry
+     per nesting depth -- opening a deeper list inside the still-open
+     parent `<li>`, closing back up on dedent, and swapping the tag
+     itself if a bullet list turns numbered (or back) at the same
+     depth with no dedent in between.
+  4. Still open: PDF, RTF, DOCX, EPUB -- all real binary/XML container
+     formats with no existing OnDesign or gojiberry library support,
+     the biggest remaining lift of what's left.
 - **Document lifecycle (task #81).** **Done, core** -- a
   Google-Drive-style document manager, not just a plain list:
   `documentmanagermodel.go`/`documentmanager.go` add a real panel

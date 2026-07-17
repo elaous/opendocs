@@ -175,6 +175,7 @@ func Toolbar() gox.Node {
 		selectEl("toolbar-export-format", "Export format",
 			optSelected("md", "Markdown (.md)"),
 			opt("txt", "Text (.txt)"),
+			opt("html", "HTML (.html)"),
 		),
 		btn("toolbar-export", "Export the document as the selected format", "Export"),
 		btn("toolbar-docmanager", "Open, duplicate, or delete saved documents", "Documents"),
