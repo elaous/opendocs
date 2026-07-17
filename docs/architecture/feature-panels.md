@@ -482,6 +482,40 @@ wired to a real canvas.
   actual `download` event) and reads the downloaded file's own content
   back off disk, rather than only checking that clicking the button
   didn't throw.
+- **`documentmanagermodel.go`**/**`documentmanager.go`** — the document
+  manager panel (`#docmanager-panel`, task #81), split the same way
+  `outlinemodel.go`/`outline.go` are. `documentmanagermodel.go` (no
+  js/wasm dependency) carries `documentTitle` (a display title derived
+  from a document's own first non-empty line of text -- documents have
+  no title field of their own), `summarizeDocument`/
+  `sortDocumentSummaries` (turning a `StorageAdapter.List` result plus
+  each entry's own loaded bytes into a newest-first `documentSummary`
+  list), `newDocumentID`, and `formatByteSize`/
+  `documentManagerMetaText` for each row's own caption.
+  `documentmanager.go` (wasm-only) is the panel wiring:
+  `renderDocumentManagerList` shows a loading placeholder synchronously
+  then does the real `List`/`Load` round trip in its own goroutine
+  (the same deadlock-avoidance flushSave's own doc comment describes
+  for a blocking IndexedDB/Remote call reached directly from a
+  JS-callback goroutine), `renderDocumentManagerRows` paints one row
+  per entry with Open/Duplicate/Delete buttons (the current document
+  gets no Open button of its own), and `openDocument`/
+  `duplicateDocument`/`deleteDocument`/`newDocumentFromManager` are the
+  actions themselves -- `openDocument` flushes whatever's currently
+  open first, then loads and swaps in the other document wholesale,
+  resetting undo history and persisting the switch via
+  `saveCurrentDocID`; `duplicateDocument` marshals the live in-memory
+  document directly instead of racing a re-`Load` when duplicating the
+  document that's currently open (flushSave's own write is async and
+  debounced, so a `Load` right after it could still pick up stale
+  content); `deleteDocument` confirms first (`browser.Window().Confirm`)
+  since it's unrecoverable. `docID` (`main.gox`'s own `editor` struct)
+  replaced the old fixed `storageDefaultDocID` as *the* document a
+  session has open, restored via `loadCurrentDocID` and persisted via
+  `saveCurrentDocID` under `docManagerStorageKey` -- a dedicated
+  LocalStorage key kept separate from the document's own configured
+  storage backend, the same "outlives any one document" split
+  `configStorageKey` already draws for settings.
 - **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
   `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
   are. Snapshot-based, not command/operation-based: rather than

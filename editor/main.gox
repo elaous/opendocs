@@ -233,6 +233,14 @@ type editor struct {
 	// very next autosave without a reload.
 	storage StorageAdapter
 
+	// docID is the currently-open document's own storage identity --
+	// storageDefaultDocID until the document manager panel
+	// (documentmanager.go, task #81) opens or creates a different one.
+	// Persisted separately from the document's own content (see
+	// docManagerStorageKey's doc comment) so a reload resumes on the
+	// same document rather than snapping back to the default.
+	docID string
+
 	// findMatches/findCurrent back the Find & Replace panel
 	// (findreplace.go): findMatches is recomputed on every query/option
 	// change, findCurrent indexes into it (-1 when there are no matches
@@ -278,6 +286,7 @@ func newEditor(doc *html.Document) *editor {
 	syncURL := syncServerURL()
 	cfg := loadConfig()
 	storage := storageAdapterFor(cfg)
+	docID := loadCurrentDocID()
 	ed := &editor{
 		document:     doc,
 		canvas:       canvas,
@@ -285,7 +294,8 @@ func newEditor(doc *html.Document) *editor {
 		ctx:          canvas.GetContext2D(),
 		hidden:       doc.GetElementByID("editor-hidden-input"),
 		elementCache: map[string]*html.Element{},
-		doc:          loadDocument(storage, replica, syncURL != "", cfg.DefaultPageSize),
+		doc:          loadDocument(storage, docID, replica, syncURL != "", cfg.DefaultPageSize),
+		docID:        docID,
 		images:       map[string]*html.ImageElement{},
 
 		localVariants:   map[string][]fontVariant{},
@@ -329,17 +339,20 @@ func syncServerURL() string {
 }
 
 // loadDocument restores autosaved content from storage (whichever
-// StorageAdapter cfg.StorageBackend selected -- see storage.go), or
-// (syncing false) a short welcome message demonstrating a few block
-// kinds if there's nothing saved yet. replica becomes the document's
-// block-ID/sync identity (see newDocumentWithReplica) -- a fresh one
-// every load, not persisted and restored, since reusing a prior
-// session's isn't required for correctness (see unmarshalDocument's
-// doc comment). defaultPageSize (the settings panel's own config,
-// config.go) only ever applies to a genuinely new document -- one
-// already restored from storage keeps whatever page size it was saved
-// with, the same way opening an existing file doesn't retroactively
-// resize it just because your own default preference changed since.
+// StorageAdapter cfg.StorageBackend selected -- see storage.go) under
+// docID (the document manager's own "which document is open" pointer,
+// storageDefaultDocID until a different one is ever opened/created --
+// see docManagerStorageKey's doc comment), or (syncing false) a short
+// welcome message demonstrating a few block kinds if there's nothing
+// saved yet. replica becomes the document's block-ID/sync identity
+// (see newDocumentWithReplica) -- a fresh one every load, not
+// persisted and restored, since reusing a prior session's isn't
+// required for correctness (see unmarshalDocument's doc comment).
+// defaultPageSize (the settings panel's own config, config.go) only
+// ever applies to a genuinely new document -- one already restored
+// from storage keeps whatever page size it was saved with, the same
+// way opening an existing file doesn't retroactively resize it just
+// because your own default preference changed since.
 //
 // syncing skips the welcome message even with nothing saved locally:
 // when collaboration is enabled, this document is about to pull
@@ -349,8 +362,8 @@ func syncServerURL() string {
 // would genuinely corrupt a shared document, not just look untidy --
 // unlike the solo case, there's no such thing as "nothing saved yet"
 // once other replicas might already hold real content.
-func loadDocument(storage StorageAdapter, replica string, syncing bool, defaultPageSize string) *document {
-	if data, ok, err := storage.Load(storageDefaultDocID); err == nil && ok && len(data) > 0 {
+func loadDocument(storage StorageAdapter, docID, replica string, syncing bool, defaultPageSize string) *document {
+	if data, ok, err := storage.Load(docID); err == nil && ok && len(data) > 0 {
 		if d, err := unmarshalDocument(string(data), replica); err == nil {
 			d.Cursor = d.Len()
 			d.Anchor = d.Cursor
@@ -442,8 +455,9 @@ func (ed *editor) flushSave() {
 		return
 	}
 	storage := ed.storage
+	docID := ed.docID
 	go func() {
-		storage.Save(storageDefaultDocID, []byte(s))
+		storage.Save(docID, []byte(s))
 		ed.setSaveStatus(saveStatusSaved)
 	}()
 }
@@ -2214,6 +2228,7 @@ func main() {
 	ed.wireBulletListEditor()
 	ed.wireSpecialCharPicker()
 	ed.wireExport()
+	ed.wireDocumentManager()
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.resizeCanvas()

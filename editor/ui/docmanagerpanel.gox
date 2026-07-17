@@ -1,0 +1,17 @@
+package ui
+
+import "github.com/elaous/gojiberry/gox"
+
+// DocManagerPanel renders #docmanager-panel: the document manager
+// (documentmanagermodel.go/documentmanager.go, task #81) -- every
+// document the configured StorageAdapter holds, each with its own
+// Open/Duplicate/Delete actions, plus a New Document button that
+// starts a blank one. #docmanager-list is populated live by
+// main.gox's own renderDocumentManagerList/Rows.
+func DocManagerPanel() gox.Node {
+	children := append(panelHeading("docmanager-close", "Documents"),
+		gox.El("button", []gox.Attr{gox.A("id", "docmanager-new")}, gox.Text("New Document")),
+		gox.El("div", []gox.Attr{gox.A("id", "docmanager-list")}),
+	)
+	return modalPanel("docmanager-panel", "docmanager-inner", children...)
+}

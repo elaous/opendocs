@@ -335,26 +335,48 @@ depends on what:
      instead of Markdown syntax; PDF/RTF/DOCX are real binary/XML
      container formats with no existing OnDesign or gojiberry library
      support and are the biggest remaining lift.
-- **Document lifecycle.** A real document manager -- storage itself is
-  no longer the blocker (`StorageAdapter`'s `List`/`Save`/`Load`/
-  `Delete` are already keyed by document ID, and every backend --
-  `LocalStorage`, `IndexedDB`, or `Remote` talking to `docstore`'s
-  Postgres/MongoDB/S3/LocalFS -- already implements them); what's
-  missing is the manager UI itself: a list/switcher, and duplicate/
-  delete/upload/download/convert/"New Document" actions, plus the
+- **Document lifecycle (task #81).** **Done, core**:
+  `documentmanagermodel.go`/`documentmanager.go` add a real document
+  manager panel (`#docmanager-panel`, opened by the toolbar's
+  Documents button) on top of the multi-backend storage that already
+  existed -- `StorageAdapter`'s `List`/`Save`/`Load`/`Delete` were
+  already keyed by document ID (`LocalStorage`, `IndexedDB`, and
+  `Remote` talking to `docstore`'s Postgres/MongoDB/S3/LocalFS all
+  already implemented them; `storagemodel.go`'s own doc comment had
+  anticipated exactly this feature reusing that interface unchanged).
+  The editor's own `docID` field (`main.gox`) replaces the old fixed
+  `storageDefaultDocID` constant as *the* document a session has open,
+  persisted across reloads via a dedicated LocalStorage key
+  (`docManagerStorageKey`, deliberately separate from the document's
+  own storage backend -- the same "outlives any one document" split
+  `configStorageKey` already draws for settings) rather than a
+  migration step. The panel lists every document the configured
+  backend holds -- each entry's own display Title derived from its
+  first non-empty line of text (`documentTitle`, since documents have
+  no title field of their own), a size/last-updated caption
+  (`documentManagerMetaText`), sorted newest-first
+  (`sortDocumentSummaries`) -- with Open/Duplicate/Delete per entry
+  (the current document shows no Open button, and Delete asks for
+  confirmation first) and a New Document button that starts a genuinely
+  blank document (no welcome text -- that's only for a first-ever
+  install) under a freshly generated ID (`newDocumentID`), saved
+  immediately rather than waiting for the autosave debounce so it
+  shows up in the list right away.
+  Still open: upload/download/convert actions, the
   activity/sort/filter/star/tag/rename/offline-mode/trash-view/
   document-info features flagged earlier in this section, and a
   document-manager-level "default adapter" setting (today it lives in
-  the general settings panel, `appConfig.StorageBackend`, since no
-  manager exists yet to own it). "Upload"/"convert" specifically means
-  *importing* plain TXT, Markdown, RTF, and DOCX into OnDesign's own
-  block model (parsing each format's own structure back into
-  `Blocks`/`charFormat`, the reverse direction of task #72's Export --
-  that task covers OnDesign -> those formats, not the way back), not
-  yet broken out as its own line item anywhere in this file. Document
-  templates (start from pre-filled content+styles rather than a blank
-  page, plus saving the current document as one) feed the manager's
-  own "New Document from Template."
+  the general settings panel, `appConfig.StorageBackend`, since the
+  manager itself has no per-document backend override yet).
+  "Upload"/"convert" specifically means *importing* plain TXT,
+  Markdown, RTF, and DOCX into OnDesign's own block model (parsing
+  each format's own structure back into `Blocks`/`charFormat`, the
+  reverse direction of task #72's Export -- that task covers
+  OnDesign -> those formats, not the way back), not yet broken out as
+  its own line item anywhere in this file. Document templates (start
+  from pre-filled content+styles rather than a blank page, plus saving
+  the current document as one) feed the manager's own "New Document
+  from Template."
 - **Forms.** Insertable form fields (text, number, checkbox, select,
   number range), each with their own properties (text: min/max length,
   autocomplete; number: min/max/step) -- a new content kind, the same
