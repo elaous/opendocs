@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestDocumentTitleUsesFirstNonEmptyLine(t *testing.T) {
 	d := newDocument()
@@ -50,7 +53,7 @@ func TestSummarizeDocumentParsesTitleFromSavedBytes(t *testing.T) {
 	}
 	meta := StorageMeta{ID: "abc", UpdatedAt: "2026-01-01T00:00:00Z", Size: len(data)}
 	got := summarizeDocument(meta, []byte(data))
-	want := documentSummary{ID: "abc", Title: "My Document", UpdatedAt: "2026-01-01T00:00:00Z", Size: len(data)}
+	want := documentSummary{ID: "abc", Title: "My Document", Preview: "My Document", UpdatedAt: "2026-01-01T00:00:00Z", Size: len(data)}
 	if got != want {
 		t.Fatalf("summarizeDocument() = %+v, want %+v", got, want)
 	}
@@ -67,33 +70,59 @@ func TestSummarizeDocumentCorruptDataFallsBackToUntitled(t *testing.T) {
 	}
 }
 
-func TestSortDocumentSummariesOrdersNewestFirst(t *testing.T) {
+func TestSortDocumentSummariesByModifiedOrdersNewestFirst(t *testing.T) {
 	summaries := []documentSummary{
 		{ID: "b", UpdatedAt: "2026-01-01T00:00:00Z"},
 		{ID: "a", UpdatedAt: "2026-06-01T00:00:00Z"},
 		{ID: "c", UpdatedAt: ""},
 	}
-	sortDocumentSummaries(summaries)
+	sortDocumentSummariesByModified(summaries)
 	want := []string{"a", "b", "c"}
 	for i, id := range want {
 		if summaries[i].ID != id {
-			t.Fatalf("sortDocumentSummaries()[%d].ID = %q, want %q (full: %+v)", i, summaries[i].ID, id, summaries)
+			t.Fatalf("sortDocumentSummariesByModified()[%d].ID = %q, want %q (full: %+v)", i, summaries[i].ID, id, summaries)
 		}
 	}
 }
 
-func TestSortDocumentSummariesTiesFallBackToID(t *testing.T) {
+func TestSortDocumentSummariesByModifiedTiesFallBackToID(t *testing.T) {
 	summaries := []documentSummary{
 		{ID: "z", UpdatedAt: ""},
 		{ID: "a", UpdatedAt: ""},
 		{ID: "m", UpdatedAt: ""},
 	}
-	sortDocumentSummaries(summaries)
+	sortDocumentSummariesByModified(summaries)
 	want := []string{"a", "m", "z"}
 	for i, id := range want {
 		if summaries[i].ID != id {
-			t.Fatalf("sortDocumentSummaries()[%d].ID = %q, want %q", i, summaries[i].ID, id)
+			t.Fatalf("sortDocumentSummariesByModified()[%d].ID = %q, want %q", i, summaries[i].ID, id)
 		}
+	}
+}
+
+func TestSortDocumentSummariesByNameIsCaseInsensitive(t *testing.T) {
+	summaries := []documentSummary{
+		{ID: "1", Title: "Banana"},
+		{ID: "2", Title: "apple"},
+		{ID: "3", Title: "Cherry"},
+	}
+	sortDocumentSummariesByName(summaries)
+	want := []string{"apple", "Banana", "Cherry"}
+	for i, title := range want {
+		if summaries[i].Title != title {
+			t.Fatalf("sortDocumentSummariesByName()[%d].Title = %q, want %q (full: %+v)", i, summaries[i].Title, title, summaries)
+		}
+	}
+}
+
+func TestSortDocumentSummariesByNameTiesFallBackToID(t *testing.T) {
+	summaries := []documentSummary{
+		{ID: "z", Title: "Same"},
+		{ID: "a", Title: "Same"},
+	}
+	sortDocumentSummariesByName(summaries)
+	if summaries[0].ID != "a" || summaries[1].ID != "z" {
+		t.Fatalf("sortDocumentSummariesByName() = %+v, want ID a before z", summaries)
 	}
 }
 
@@ -134,5 +163,84 @@ func TestDocumentManagerMetaText(t *testing.T) {
 	s := documentSummary{Size: 2048, UpdatedAt: "2026-01-01T00:00:00Z"}
 	if got, want := documentManagerMetaText(s), "2026-01-01T00:00:00Z · 2.0 KB"; got != want {
 		t.Fatalf("documentManagerMetaText() = %q, want %q", got, want)
+	}
+}
+
+func TestDocumentPreviewJoinsMultipleLines(t *testing.T) {
+	d := newDocument()
+	d.insert("first line")
+	d.newlineSmart()
+	d.insert("second line")
+	if got, want := documentPreview(d), "first line\nsecond line"; got != want {
+		t.Fatalf("documentPreview() = %q, want %q", got, want)
+	}
+}
+
+func TestDocumentPreviewSkipsBlankLinesAndMarksImages(t *testing.T) {
+	d := newDocument()
+	d.insert("first line")
+	d.newlineSmart()
+	d.newlineSmart() // a blank paragraph in between
+	d.InsertImage("data:image/png;base64,AAAA", 10, 10)
+	if got, want := documentPreview(d), "first line\n[Image]"; got != want {
+		t.Fatalf("documentPreview() = %q, want %q", got, want)
+	}
+}
+
+func TestDocumentPreviewCapsLineCount(t *testing.T) {
+	d := newDocument()
+	for i := 0; i < documentPreviewMaxLines+5; i++ {
+		if i > 0 {
+			d.newlineSmart()
+		}
+		d.insert("line")
+	}
+	got := documentPreview(d)
+	if got := len(strings.Split(got, "\n")); got != documentPreviewMaxLines {
+		t.Fatalf("documentPreview() has %d lines, want %d", got, documentPreviewMaxLines)
+	}
+}
+
+func TestDocumentPreviewTruncatesLongContent(t *testing.T) {
+	long := ""
+	for i := 0; i < documentPreviewMaxRunes+50; i++ {
+		long += "a"
+	}
+	d := newTestDoc(long)
+	got := documentPreview(d)
+	gotRunes := []rune(got)
+	if len(gotRunes) != documentPreviewMaxRunes+1 { // +1 for the trailing ellipsis
+		t.Fatalf("documentPreview() length = %d, want %d", len(gotRunes), documentPreviewMaxRunes+1)
+	}
+	if gotRunes[len(gotRunes)-1] != '…' {
+		t.Fatalf("documentPreview() = %q, want it to end with an ellipsis", got)
+	}
+}
+
+func TestFilterDocumentSummariesMatchesCaseInsensitiveSubstring(t *testing.T) {
+	summaries := []documentSummary{
+		{ID: "1", Title: "Quarterly Report"},
+		{ID: "2", Title: "Grocery List"},
+		{ID: "3", Title: "Meeting notes"},
+	}
+	got := filterDocumentSummaries(summaries, "REPORT")
+	if len(got) != 1 || got[0].ID != "1" {
+		t.Fatalf("filterDocumentSummaries() = %+v, want just the Quarterly Report entry", got)
+	}
+}
+
+func TestFilterDocumentSummariesEmptyQueryReturnsEverything(t *testing.T) {
+	summaries := []documentSummary{{ID: "1", Title: "A"}, {ID: "2", Title: "B"}}
+	got := filterDocumentSummaries(summaries, "   ")
+	if len(got) != 2 {
+		t.Fatalf("filterDocumentSummaries() with a blank query = %+v, want both entries", got)
+	}
+}
+
+func TestFilterDocumentSummariesNoMatchReturnsEmpty(t *testing.T) {
+	summaries := []documentSummary{{ID: "1", Title: "A"}}
+	got := filterDocumentSummaries(summaries, "zzz")
+	if len(got) != 0 {
+		t.Fatalf("filterDocumentSummaries() = %+v, want no matches", got)
 	}
 }

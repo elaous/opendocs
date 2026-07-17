@@ -46,48 +46,63 @@ func saveCurrentDocID(id string) {
 }
 
 // wireDocumentManager hooks up the toolbar's Documents button, the
-// panel's own close/New Document buttons -- every row's own
-// Open/Duplicate/Delete buttons are added fresh each render by
-// renderDocumentManagerRows instead, since the set of documents (and
-// therefore of rows/ids) changes over time.
+// panel's own close/New Document/search/sort controls -- every card's
+// own Open/Duplicate/Delete buttons are added fresh each render by
+// renderDocumentManagerCards instead, since the set of documents (and
+// therefore of cards/ids) changes over time.
 func (ed *editor) wireDocumentManager() {
 	ed.on("toolbar-docmanager", "click", ed.openDocumentManager)
 	ed.on("docmanager-close", "click", func() {
 		ed.element("docmanager-panel").ClassListAdd("hidden")
 	})
 	ed.on("docmanager-new", "click", ed.newDocumentFromManager)
+
+	search := ed.element("docmanager-search")
+	ed.on("docmanager-search", "input", func() {
+		ed.docManagerQuery = search.GetValue()
+		ed.applyDocumentManagerFilter()
+	})
+	sortSelect := ed.element("docmanager-sort")
+	ed.on("docmanager-sort", "change", func() {
+		ed.docManagerSortByName = sortSelect.GetValue() == "name"
+		ed.applyDocumentManagerFilter()
+	})
 }
 
-// openDocumentManager shows the panel and (re)renders its list fresh
-// every time it opens, in case documents were saved/deleted since it
-// was last open.
+// openDocumentManager shows the panel, resets its search box to empty
+// (the same "never reopens a panel showing a stale filter from last
+// time" posture toggleFontPicker/openSpecialCharPicker already take
+// for their own search boxes), and (re)loads its list fresh -- in
+// case documents were saved/deleted since it was last open.
 func (ed *editor) openDocumentManager() {
 	ed.element("docmanager-panel").ClassListRemove("hidden")
+	ed.docManagerQuery = ""
+	ed.element("docmanager-search").SetValue("")
 	ed.renderDocumentManagerList()
 }
 
 // renderDocumentManagerList shows a loading placeholder synchronously
 // (List/Load can take a real network/IndexedDB round trip -- unlike
 // LocalStorage's genuinely synchronous calls, see flushSave's own doc
-// comment), then rebuilds #docmanager-list for real once every
-// document's own metadata and content have loaded. The blocking
+// comment), then caches every document's own metadata/content as
+// ed.docManagerSummaries once loaded and renders it. The blocking
 // storage calls run in their own goroutine, not directly in this
 // click-handler callback -- the same deadlock flushSave's own doc
 // comment describes for a blocking IndexedDB/Remote call reached
 // directly from a JS-callback goroutine.
 func (ed *editor) renderDocumentManagerList() {
-	list := ed.element("docmanager-list")
-	list.SetInnerHTML("")
+	grid := ed.element("docmanager-list")
+	grid.SetInnerHTML("")
 	loading := ed.document.CreateElement("div")
 	loading.SetTextContent("Loading…")
 	loading.ClassListAdd("docmanager-empty")
-	list.AppendChild(loading)
+	grid.AppendChild(loading)
 
 	storage := ed.storage
-	currentID := ed.docID
 	go func() {
 		metas, err := storage.List()
 		if err != nil {
+			ed.docManagerSummaries = nil
 			ed.renderDocumentManagerMessage("Couldn't list saved documents: " + err.Error())
 			return
 		}
@@ -99,44 +114,79 @@ func (ed *editor) renderDocumentManagerList() {
 			}
 			summaries = append(summaries, summarizeDocument(meta, data))
 		}
-		sortDocumentSummaries(summaries)
-		ed.renderDocumentManagerRows(summaries, currentID)
+		ed.docManagerSummaries = summaries
+		ed.applyDocumentManagerFilter()
 	}()
+}
+
+// applyDocumentManagerFilter re-filters/re-sorts ed.docManagerSummaries
+// (already loaded -- see renderDocumentManagerList) against the
+// search box's current query and the sort control's current mode, and
+// re-renders. No storage round trip -- see filterDocumentSummaries's
+// own doc comment for why re-filtering what's already in memory, not
+// a fresh List/Load, is what runs on every keystroke/change here.
+func (ed *editor) applyDocumentManagerFilter() {
+	filtered := filterDocumentSummaries(ed.docManagerSummaries, ed.docManagerQuery)
+	// filterDocumentSummaries returns its input slice as-is (same
+	// backing array as ed.docManagerSummaries) when the query is
+	// empty -- sort a copy instead of filtered directly, so sorting
+	// the visible list in place never reorders the cached one
+	// underneath it.
+	sorted := append([]documentSummary(nil), filtered...)
+	if ed.docManagerSortByName {
+		sortDocumentSummariesByName(sorted)
+	} else {
+		sortDocumentSummariesByModified(sorted)
+	}
+	ed.renderDocumentManagerCards(sorted)
 }
 
 // renderDocumentManagerMessage replaces #docmanager-list's contents
 // with a single plain message -- used for both the "nothing saved
-// yet" and the "List itself failed" cases, the same "don't just show
-// a blank panel" posture the outline panel's own empty state takes.
+// yet"/"no matches" and the "List itself failed" cases, the same
+// "don't just show a blank panel" posture the outline panel's own
+// empty state takes.
 func (ed *editor) renderDocumentManagerMessage(text string) {
-	list := ed.element("docmanager-list")
-	list.SetInnerHTML("")
+	grid := ed.element("docmanager-list")
+	grid.SetInnerHTML("")
 	empty := ed.document.CreateElement("div")
 	empty.SetTextContent(text)
 	empty.ClassListAdd("docmanager-empty")
-	list.AppendChild(empty)
+	grid.AppendChild(empty)
 }
 
-// renderDocumentManagerRows paints one row per summary -- title, a
-// meta caption (documentManagerMetaText), and Open/Duplicate/Delete
-// buttons, the current document marked and given no Open button of
-// its own (opening the document that's already open is a no-op the
-// UI shouldn't offer). Called back from renderDocumentManagerList's
-// own goroutine once its List/Load round trip finishes.
-func (ed *editor) renderDocumentManagerRows(summaries []documentSummary, currentID string) {
+// renderDocumentManagerCards paints one card per summary in a grid --
+// a text preview (documentSummary.Preview, styled to look like a small
+// page), title, a meta caption (documentManagerMetaText), and
+// Open/Duplicate/Delete buttons, the current document marked and given
+// no Open button of its own (opening the document that's already open
+// is a no-op the UI shouldn't offer). Called from
+// applyDocumentManagerFilter every time the loaded list, search query,
+// or sort mode changes.
+func (ed *editor) renderDocumentManagerCards(summaries []documentSummary) {
 	if len(summaries) == 0 {
-		ed.renderDocumentManagerMessage("No saved documents yet")
+		if ed.docManagerQuery != "" {
+			ed.renderDocumentManagerMessage("No documents match \"" + ed.docManagerQuery + "\"")
+		} else {
+			ed.renderDocumentManagerMessage("No saved documents yet")
+		}
 		return
 	}
-	list := ed.element("docmanager-list")
-	list.SetInnerHTML("")
+	currentID := ed.docID
+	grid := ed.element("docmanager-list")
+	grid.SetInnerHTML("")
 	for _, s := range summaries {
 		id := s.ID
-		row := ed.document.CreateElement("div")
-		row.ClassListAdd("docmanager-item")
+		card := ed.document.CreateElement("div")
+		card.ClassListAdd("docmanager-card")
 		if id == currentID {
-			row.ClassListAdd("docmanager-current")
+			card.ClassListAdd("docmanager-current")
 		}
+
+		preview := ed.document.CreateElement("div")
+		preview.ClassListAdd("docmanager-preview")
+		preview.SetTextContent(s.Preview)
+		card.AppendChild(preview)
 
 		info := ed.document.CreateElement("div")
 		info.ClassListAdd("docmanager-info")
@@ -148,7 +198,7 @@ func (ed *editor) renderDocumentManagerRows(summaries []documentSummary, current
 		meta.ClassListAdd("docmanager-meta")
 		meta.SetTextContent(documentManagerMetaText(s))
 		info.AppendChild(meta)
-		row.AppendChild(info)
+		card.AppendChild(info)
 
 		actions := ed.document.CreateElement("div")
 		actions.ClassListAdd("docmanager-actions")
@@ -166,9 +216,9 @@ func (ed *editor) renderDocumentManagerRows(summaries []documentSummary, current
 		delBtn.SetTextContent("Delete")
 		delBtn.AddEventListener("click", jsFuncOf(func() { ed.deleteDocument(id) }))
 		actions.AppendChild(delBtn)
-		row.AppendChild(actions)
+		card.AppendChild(actions)
 
-		list.AppendChild(row)
+		grid.AppendChild(card)
 	}
 }
 

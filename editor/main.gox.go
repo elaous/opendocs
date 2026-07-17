@@ -243,6 +243,23 @@ type editor struct {
 	// same document rather than snapping back to the default.
 	docID string
 
+	// docManagerSummaries is the document manager panel's own last
+	// List/Load round trip, cached so its search box and sort control
+	// (docManagerQuery/docManagerSortByName) can re-filter/re-sort
+	// in place on every keystroke/change instead of re-hitting storage
+	// each time -- the same "filter what's already in memory" approach
+	// the font/special-character pickers' own search boxes take. Reset
+	// to a fresh load every time the panel opens (renderDocumentManagerList).
+	docManagerSummaries []documentSummary
+	// docManagerQuery is the search box's own live value; "" matches
+	// every document (see filterDocumentSummaries).
+	docManagerQuery string
+	// docManagerSortByName selects the document manager's sort order:
+	// false (the default) is most-recently-updated first
+	// (sortDocumentSummariesByModified), true is alphabetical by title
+	// (sortDocumentSummariesByName).
+	docManagerSortByName bool
+
 	// findMatches/findCurrent back the Find & Replace panel
 	// (findreplace.go): findMatches is recomputed on every query/option
 	// change, findCurrent indexes into it (-1 when there are no matches

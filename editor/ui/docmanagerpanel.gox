@@ -3,15 +3,30 @@ package ui
 import "github.com/elaous/gojiberry/gox"
 
 // DocManagerPanel renders #docmanager-panel: the document manager
-// (documentmanagermodel.go/documentmanager.go, task #81) -- every
-// document the configured StorageAdapter holds, each with its own
-// Open/Duplicate/Delete actions, plus a New Document button that
+// (documentmanagermodel.go/documentmanager.go, task #81) -- a
+// Google-Drive-style grid of every document the configured
+// StorageAdapter holds (a text preview, title, and size/last-modified
+// caption per card), a search box, a sort-order picker, each card's
+// own Open/Duplicate/Delete actions, and a New Document button that
 // starts a blank one. #docmanager-list is populated live by
-// main.gox's own renderDocumentManagerList/Rows.
+// main.gox's own renderDocumentManagerList/applyDocumentManagerFilter/
+// renderDocumentManagerCards.
 func DocManagerPanel() gox.Node {
-	children := append(panelHeading("docmanager-close", "Documents"),
+	toolbar := gox.El("div", []gox.Attr{gox.A("class", "docmanager-toolbar")},
 		gox.El("button", []gox.Attr{gox.A("id", "docmanager-new")}, gox.Text("New Document")),
-		gox.El("div", []gox.Attr{gox.A("id", "docmanager-list")}),
+		gox.El("input", []gox.Attr{
+			gox.A("id", "docmanager-search"),
+			gox.A("type", "text"),
+			gox.A("placeholder", "Search documents..."),
+		}),
+		selectEl("docmanager-sort", "Sort by",
+			optSelected("modified", "Last modified"),
+			opt("name", "Name"),
+		),
+	)
+	children := append(panelHeading("docmanager-close", "Documents"),
+		toolbar,
+		gox.El("div", []gox.Attr{gox.A("id", "docmanager-list"), gox.A("class", "docmanager-grid")}),
 	)
 	return modalPanel("docmanager-panel", "docmanager-inner", children...)
 }
