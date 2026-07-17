@@ -1,0 +1,32 @@
+package ui
+
+import "github.com/elaous/gojiberry/gox"
+
+func bulletLevelField(id, label string) gox.Node {
+	return gox.El("label", nil,
+		gox.Text(label+" "),
+		gox.El("input", []gox.Attr{
+			gox.A("type", "text"), gox.A("id", id),
+			gox.A("maxlength", "4"), gox.A("size", "2"),
+		}),
+	)
+}
+
+// BulletListPanel renders #bulletlist-panel: per-level bullet symbol
+// customization (bulletlistmodel.go/bulletlist.go).
+func BulletListPanel() gox.Node {
+	children := append(panelHeading("bulletlist-close", "Bullet List Levels"),
+		gox.El("p", []gox.Attr{gox.A("class", "bulletlist-hint")}, gox.Text(
+			"Tab (or Shift+Tab) while the cursor is in a bullet item nests/un-nests "+
+				"it -- indent steps automatically by 20px per level; customize just each level's own symbol below.",
+		)),
+		bulletLevelField("bulletlist-level-0", "Level 1 symbol"),
+		bulletLevelField("bulletlist-level-1", "Level 2 symbol"),
+		bulletLevelField("bulletlist-level-2", "Level 3 symbol"),
+		bulletLevelField("bulletlist-level-3", "Level 4 symbol"),
+		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
+			btn("bulletlist-save", "", "Save"),
+		),
+	)
+	return modalPanel("bulletlist-panel", "bulletlist-inner", children...)
+}

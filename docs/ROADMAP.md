@@ -402,11 +402,101 @@ depends on what:
   short top-level `README.md` plus `docs/ARCHITECTURE.md` (the
   file-by-file editor/ walkthrough), `docs/TESTING.md` (what's
   verified and how), and this `docs/ROADMAP.md`, each linking back to
-  the others. The parallel problem on the test side -- one single
-  ~2000-line `e2e/verify.js` Playwright script that every native
-  `go test ./...` run drove serially end to end -- is also **Done**:
-  it's now `e2e/testkit.js` (shared helpers) plus
+  the others. `docs/ARCHITECTURE.md` itself then grew to 1150+ lines
+  covering ~20 files in one flat bullet list -- also **Done**: it's
+  now a short index page linking to
+  `docs/architecture/document-model.md`,
+  `docs/architecture/feature-panels.md`, and
+  `docs/architecture/rendering-shell.md`, split at the same "data in,
+  features on top, rendered to the screen" boundaries the app itself
+  has. The parallel problem on the test side -- one single ~2000-line
+  `e2e/verify.js` Playwright script that every native `go test ./...`
+  run drove serially end to end -- is also **Done**: it's now
+  `e2e/testkit.js` (shared helpers) plus
   `verify_editing.js`/`verify_layout.js`/`verify_toolbar_state.js`
   (and the pre-existing `verify_fontpicker.js`/`verify_specialchar.js`/
   `verify_sync.js`), each running as its own `t.Parallel()` subtest --
   see [TESTING.md](TESTING.md).
+- **`index.html` growing into a second ever-growing flat file** (the
+  same shape the README/ARCHITECTURE.md problem above had, just in
+  markup instead of prose): its `<body>` was 502 lines of hand-written
+  toolbar/panel HTML with no per-feature boundaries at all. **Done**:
+  moved into `editor/ui/` as gox component functions -- one file per
+  panel (`toolbar.gox`, `findpanel.gox`, `linkpanel.gox`,
+  `shortcutspanel.gox`, `outlinepanel.gox`, `specialcharpanel.gox`,
+  `bulletlistpanel.gox`, `settingspanel.gox`, `pluginspanel.gox`,
+  `styleeditorpanel.gox`), matching the same feature boundaries
+  `docs/architecture/feature-panels.md` already documents, plus a
+  small `editor/cmd/genindex` generator that renders and splices the
+  result into `index.html` between `GENERATED:BEGIN`/`GENERATED:END`
+  markers (wired into `make generate`/`go generate ./...`) -- see
+  `docs/architecture/rendering-shell.md` for the full design and why
+  `index.html` still has to exist as a checked-in file either way.
+  Verified id-for-id/class-for-class against the file it replaced, and
+  by the full e2e suite (which exercises nearly every element in it)
+  passing unchanged.
+- **`package main` everywhere.** Every file in `editor/` -- roughly 60
+  of them, `model.go`/`layoutmodel.go`/`main.gox` among the largest --
+  declares `package main`, required only for the *one* file that
+  defines a real entry point (`main.gox`'s `func main`, `js`/`wasm`-
+  only; `native_stub.go`'s no-op stand-in on every other platform).
+  That's Go-legal -- every file in a directory must share one package,
+  and a WASM binary needs exactly one `main` -- but it's not the usual
+  shape: idiomatic Go keeps `package main` to a thin entry point and
+  puts real logic in importable subpackages a directory each (compare
+  gojiberry's own `crdt`/`domrt`/`fontserver`/`gox` split, or this PR's
+  own new `editor/ui`). Decomposing `editor/`'s ~60 files into
+  subpackages (`editor/model`, `editor/layout`, `editor/styles`, and
+  so on, mirroring the very groupings
+  `docs/architecture/document-model.md`/`feature-panels.md` already
+  use) would let `go doc`/`go vet`/IDE navigation reason about each
+  area's public surface independently, and make circular-dependency
+  mistakes a compile error instead of just bad file organization --
+  but it's a large, mechanical, high-risk-of-import-cycle rewrite
+  touching every file, not attempted yet.
+- **`main.gox` itself, 2196 lines, is the single largest refactor
+  candidate in the codebase** (`editor/model.go` is next at 1143, then
+  a steep drop to `blocks.go` at 810) -- every other feature already
+  has its own `featurename.go` (DOM wiring) +
+  `featurenamemodel.go` (pure logic) pair kept small by construction;
+  `main.gox` is the one file that never got that split, since it also
+  owns cross-feature concerns no single feature file can (element
+  lookups/`wire()`, the keyboard/mouse/wheel event dispatch, canvas
+  drawing/`drawDesignOverlay`, and `editor` struct's own fields). A
+  natural split mirrors what's already true in spirit: pull each
+  feature's own event-wiring block out into that feature's `.go` file
+  (most already take `*editor` as a receiver-shaped parameter, so this
+  is closer to a move than a rewrite), leaving `main.gox` with just
+  `wire()`'s own top-level dispatch, the canvas draw loop, and
+  `editor`'s struct definition.
+- **TypeScript for the e2e suite.** `e2e/testkit.js` and every
+  `verify_*.js` script are plain Node/Playwright JavaScript today --
+  no type checking on `page.evaluate`/`docState`/`field`'s own return
+  shapes, so a typo in a field name (the exact
+  duplication-drift bug the testkit consolidation above fixed once
+  already) only surfaces at runtime, mid-suite. Moving the e2e suite
+  to TypeScript would catch that class of mistake at edit time
+  instead. Worth revisiting once TypeScript's own tooling story
+  simplifies -- compiling to JavaScript is how every TS toolchain
+  works today, but a native TypeScript runtime (no separate compile-
+  to-JS step) is reportedly coming, which would make this a strictly
+  simpler adoption than today's added build step for a ~10-file test
+  suite.
+- **Further test-runtime improvements**, beyond the `t.Parallel()`
+  split already **Done** above: each of the now-parallel subtests
+  still launches its own cold headless Chromium process (the dominant
+  per-script cost, well above the actual assertions running in it) --
+  reusing one already-launched Chromium instance across subtests (a
+  separate `BrowserContext`/page per subtest, closed after, rather
+  than a whole new process) would cut that overhead without losing
+  test isolation. Native (non-e2e) tests could also run as a fast
+  first stage that fails the build before ever paying for a WASM
+  build + browser launch, rather than interleaved with the slow e2e
+  ones in one `go test ./...` invocation. And Playwright ships its own
+  parallel test runner (`@playwright/test`) with built-in worker
+  pooling and browser reuse across a whole suite -- today's suite is
+  hand-rolled Node scripts driven through `exec.Command` specifically
+  to avoid that dependency (matching gojiberry's own
+  `canvas-editor-app` precedent), so adopting it would be a real
+  trade-off (a new devDependency, a different assertion style) rather
+  than a pure win, worth weighing explicitly rather than assumed.

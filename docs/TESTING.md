@@ -267,3 +267,15 @@ path (not a false positive): it failed with the browser's own CORS
 error before gojiberry/syncserver gained CORS headers, and passed once
 that landed.
 
+`editor/cmd/genindex` (which renders `editor/ui`'s components into
+`index.html`) has its own native tests: `TestSpliceGeneratedReplacesOnlyMarkedRegion`/
+`TestSpliceGeneratedMissingMarkers` cover the marker-splicing logic in
+isolation from the real filesystem, and `TestUIBodyRendersKnownElements`
+is a fast sanity check that `ui.Body()` renders without error and
+still contains an id from each panel it composes -- not a substitute
+for the real e2e suite (every one of those ids is also exercised
+through a real browser by the suites above), just a much cheaper first
+failure signal for an obviously broken change (a typo'd id, a panel
+dropped from `Body`'s own call list) than waiting on a full WASM build
+plus Chromium launch to find out.
+
