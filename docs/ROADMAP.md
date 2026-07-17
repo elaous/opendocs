@@ -468,7 +468,24 @@ depends on what:
   (most already take `*editor` as a receiver-shaped parameter, so this
   is closer to a move than a rewrite), leaving `main.gox` with just
   `wire()`'s own top-level dispatch, the canvas draw loop, and
-  `editor`'s struct definition.
+  `editor`'s struct definition. The actual file-split above is still
+  open, but the repetition that made it worth flagging in the first
+  place -- `ed.document.GetElementByID(id).AddEventListener(event,
+  jsFuncOf(fn))` repeated at some 90 call sites across `main.gox` and
+  every `wireX`-style feature file (`fontpicker.go`, `styleeditor.go`,
+  `config.go`, `findreplace.go`, `plugin.go`, `outline.go`,
+  `bulletlist.go`, `specialchar.go`, `link.go`, `wordcount.go`) -- is
+  **Done**: two new `*editor` methods, `element(id)` (a short alias
+  for the `GetElementByID` chain) and `on(id, event, fn)` (wraps
+  `element(id).AddEventListener(event, jsFuncOf(fn))`), collapse
+  `ed.document.GetElementByID("toolbar-undo").AddEventListener("click",
+  jsFuncOf(func() { ed.undo() }))` to `ed.on("toolbar-undo", "click",
+  ed.undo)` everywhere that pattern occurred. Dynamically created
+  elements with no id of their own (a font-picker list item, a style
+  list entry) still use `AddEventListener`/`jsFuncOf` directly, since
+  `on`'s whole point is the id lookup `element` does internally --
+  there's nothing to alias for an element that was just built in
+  memory.
 - **TypeScript for the e2e suite.** `e2e/testkit.js` and every
   `verify_*.js` script are plain Node/Playwright JavaScript today --
   no type checking on `page.evaluate`/`docState`/`field`'s own return

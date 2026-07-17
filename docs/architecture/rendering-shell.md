@@ -6,6 +6,22 @@ walkthrough of `editor/`: how the
 [feature panels](feature-panels.md) above get wired to a real
 canvas and a real page.
 
+- **`(*editor).element`/`(*editor).on`** (`main.gox`) — two small
+  helpers every `wireX`-style function in this file and every feature
+  file (`fontpicker.go`, `styleeditor.go`, `config.go`,
+  `findreplace.go`, `plugin.go`, `outline.go`, `bulletlist.go`,
+  `specialchar.go`, `link.go`, `wordcount.go`) builds its DOM wiring
+  from: `element(id)` aliases `ed.document.GetElementByID(id)`, and
+  `on(id, event, fn)` wraps `element(id).AddEventListener(event,
+  jsFuncOf(fn))` -- collapsing the
+  `ed.document.GetElementByID("toolbar-undo").AddEventListener("click",
+  jsFuncOf(func() { ed.undo() }))` shape that used to repeat at
+  roughly 90 call sites down to `ed.on("toolbar-undo", "click",
+  ed.undo)`. A dynamically created element with no id of its own (a
+  font-picker list item, a style-editor list entry) still wires up via
+  plain `AddEventListener`/`jsFuncOf` -- `on`'s whole value is the id
+  lookup `element` does, and there's no id to look up for something
+  just built in memory.
 - **`main.gox`** — wires it all to a real canvas, a hidden `<input>`
   for real keyboard/IME/paste capture, mouse for click/drag-select
   (Alt+Click adds another simultaneous cursor; Escape collapses back to

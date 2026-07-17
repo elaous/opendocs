@@ -25,29 +25,19 @@ import (
 // (which retargets the shared font picker at pickFontForStyleEditor
 // for the duration of one pick).
 func (ed *editor) wireStyleEditor() {
-	ed.document.GetElementByID("toolbar-styleeditor").AddEventListener("click", jsFuncOf(func() {
-		ed.toggleStyleEditor()
-	}))
-	ed.document.GetElementByID("style-editor-close").AddEventListener("click", jsFuncOf(func() {
-		ed.closeStyleEditor()
-	}))
-	ed.document.GetElementByID("style-editor-new").AddEventListener("click", jsFuncOf(func() {
-		ed.newStyleEditorStyle()
-	}))
-	ed.document.GetElementByID("style-editor-save").AddEventListener("click", jsFuncOf(func() {
-		ed.saveStyleEditorStyle()
-	}))
-	ed.document.GetElementByID("style-editor-delete").AddEventListener("click", jsFuncOf(func() {
-		ed.deleteStyleEditorStyle()
-	}))
-	ed.document.GetElementByID("style-editor-font-btn").AddEventListener("click", jsFuncOf(func() {
+	ed.on("toolbar-styleeditor", "click", ed.toggleStyleEditor)
+	ed.on("style-editor-close", "click", ed.closeStyleEditor)
+	ed.on("style-editor-new", "click", ed.newStyleEditorStyle)
+	ed.on("style-editor-save", "click", ed.saveStyleEditorStyle)
+	ed.on("style-editor-delete", "click", ed.deleteStyleEditorStyle)
+	ed.on("style-editor-font-btn", "click", func() {
 		ed.onFontPicked = ed.pickFontForStyleEditor
 		ed.openFontPicker()
-	}))
+	})
 }
 
 func (ed *editor) toggleStyleEditor() {
-	panel := ed.document.GetElementByID("style-editor")
+	panel := ed.element("style-editor")
 	if panel.ClassListContains("hidden") {
 		ed.openStyleEditor()
 	} else {
@@ -56,7 +46,7 @@ func (ed *editor) toggleStyleEditor() {
 }
 
 func (ed *editor) openStyleEditor() {
-	ed.document.GetElementByID("style-editor").ClassListRemove("hidden")
+	ed.element("style-editor").ClassListRemove("hidden")
 	ed.renderStyleEditorList()
 }
 
@@ -66,7 +56,7 @@ func (ed *editor) openStyleEditor() {
 // *next* time the toolbar's own Font button is used it would silently
 // write into a style edit nobody can see instead of the selection.
 func (ed *editor) closeStyleEditor() {
-	ed.document.GetElementByID("style-editor").ClassListAdd("hidden")
+	ed.element("style-editor").ClassListAdd("hidden")
 	ed.onFontPicked = ed.applyFontToSelection
 }
 
@@ -74,7 +64,7 @@ func (ed *editor) closeStyleEditor() {
 // document.AllStyleNames(), highlighting whichever name is currently
 // loaded into the form (styleEditorName).
 func (ed *editor) renderStyleEditorList() {
-	list := ed.document.GetElementByID("style-editor-list")
+	list := ed.element("style-editor-list")
 	list.SetInnerHTML("")
 	for _, name := range ed.doc.AllStyleNames() {
 		item := ed.document.CreateElement("div")
@@ -100,12 +90,12 @@ func (ed *editor) loadStyleIntoEditor(name string) {
 	ed.styleEditorName = name
 	ed.styleEditorForm = ed.doc.resolveStyle(name)
 
-	ed.document.GetElementByID("style-editor-name").SetTextContent(name)
+	ed.element("style-editor-name").SetTextContent(name)
 	ed.populateStyleEditorForm(ed.styleEditorForm)
-	ed.document.GetElementByID("style-editor-empty").ClassListAdd("hidden")
-	ed.document.GetElementByID("style-editor-form").ClassListRemove("hidden")
+	ed.element("style-editor-empty").ClassListAdd("hidden")
+	ed.element("style-editor-form").ClassListRemove("hidden")
 
-	deleteBtn := ed.document.GetElementByID("style-editor-delete")
+	deleteBtn := ed.element("style-editor-delete")
 	if isBuiltinStyleName(name) {
 		deleteBtn.SetTextContent("Reset to Default")
 	} else {
@@ -115,16 +105,16 @@ func (ed *editor) loadStyleIntoEditor(name string) {
 }
 
 func (ed *editor) populateStyleEditorForm(s Style) {
-	ed.document.GetElementByID("style-editor-charstyle").AsInput().SetChecked(s.CharacterStyle)
-	ed.document.GetElementByID("style-editor-bold").AsInput().SetChecked(s.Bold)
-	ed.document.GetElementByID("style-editor-italic").AsInput().SetChecked(s.Italic)
-	ed.document.GetElementByID("style-editor-underline").AsInput().SetChecked(s.Underline)
-	ed.document.GetElementByID("style-editor-sizemult").SetValue(formatNumber(s.FontSizeMultiplier))
-	ed.document.GetElementByID("style-editor-lineheight").SetValue(formatNumber(s.LineHeightMultiplier))
-	ed.document.GetElementByID("style-editor-indent").SetValue(formatNumber(s.IndentExtra))
-	ed.document.GetElementByID("style-editor-spacebefore").SetValue(formatNumber(s.SpaceBefore))
-	ed.document.GetElementByID("style-editor-spaceafter").SetValue(formatNumber(s.SpaceAfter))
-	ed.document.GetElementByID("style-editor-firstlineindent").SetValue(formatNumber(s.FirstLineIndent))
+	ed.element("style-editor-charstyle").AsInput().SetChecked(s.CharacterStyle)
+	ed.element("style-editor-bold").AsInput().SetChecked(s.Bold)
+	ed.element("style-editor-italic").AsInput().SetChecked(s.Italic)
+	ed.element("style-editor-underline").AsInput().SetChecked(s.Underline)
+	ed.element("style-editor-sizemult").SetValue(formatNumber(s.FontSizeMultiplier))
+	ed.element("style-editor-lineheight").SetValue(formatNumber(s.LineHeightMultiplier))
+	ed.element("style-editor-indent").SetValue(formatNumber(s.IndentExtra))
+	ed.element("style-editor-spacebefore").SetValue(formatNumber(s.SpaceBefore))
+	ed.element("style-editor-spaceafter").SetValue(formatNumber(s.SpaceAfter))
+	ed.element("style-editor-firstlineindent").SetValue(formatNumber(s.FirstLineIndent))
 	ed.updateStyleEditorFontButtonLabel()
 }
 
@@ -137,7 +127,7 @@ func (ed *editor) updateStyleEditorFontButtonLabel() {
 	if label == "" {
 		label = "Default"
 	}
-	ed.document.GetElementByID("style-editor-font-btn").SetTextContent(label)
+	ed.element("style-editor-font-btn").SetTextContent(label)
 }
 
 // readStyleEditorForm reads every field back out of the form into a
@@ -147,10 +137,10 @@ func (ed *editor) updateStyleEditorFontButtonLabel() {
 // value rather than silently zeroing that property out.
 func (ed *editor) readStyleEditorForm() Style {
 	s := ed.styleEditorForm
-	s.CharacterStyle = ed.document.GetElementByID("style-editor-charstyle").AsInput().Checked()
-	s.Bold = ed.document.GetElementByID("style-editor-bold").AsInput().Checked()
-	s.Italic = ed.document.GetElementByID("style-editor-italic").AsInput().Checked()
-	s.Underline = ed.document.GetElementByID("style-editor-underline").AsInput().Checked()
+	s.CharacterStyle = ed.element("style-editor-charstyle").AsInput().Checked()
+	s.Bold = ed.element("style-editor-bold").AsInput().Checked()
+	s.Italic = ed.element("style-editor-italic").AsInput().Checked()
+	s.Underline = ed.element("style-editor-underline").AsInput().Checked()
 	s.FontSizeMultiplier = parseStyleNumberOr("style-editor-sizemult", ed, s.FontSizeMultiplier)
 	s.LineHeightMultiplier = parseStyleNumberOr("style-editor-lineheight", ed, s.LineHeightMultiplier)
 	s.IndentExtra = parseStyleNumberOr("style-editor-indent", ed, s.IndentExtra)
@@ -161,7 +151,7 @@ func (ed *editor) readStyleEditorForm() Style {
 }
 
 func parseStyleNumberOr(id string, ed *editor, fallback float64) float64 {
-	v, err := strconv.ParseFloat(ed.document.GetElementByID(id).GetValue(), 64)
+	v, err := strconv.ParseFloat(ed.element(id).GetValue(), 64)
 	if err != nil {
 		return fallback
 	}
@@ -218,8 +208,8 @@ func (ed *editor) deleteStyleEditorStyle() {
 	}
 	ed.doc.DeleteStyle(ed.styleEditorName)
 	ed.styleEditorName = ""
-	ed.document.GetElementByID("style-editor-form").ClassListAdd("hidden")
-	ed.document.GetElementByID("style-editor-empty").ClassListRemove("hidden")
+	ed.element("style-editor-form").ClassListAdd("hidden")
+	ed.element("style-editor-empty").ClassListRemove("hidden")
 	ed.refreshStyleOptions()
 	ed.renderStyleEditorList()
 	ed.redraw()
@@ -248,7 +238,7 @@ func (ed *editor) pickFontForStyleEditor(family string) {
 // falls back to the cursor's own block's effective style name
 // otherwise (e.g. right after that exact style was just deleted).
 func (ed *editor) refreshStyleOptions() {
-	sel := ed.document.GetElementByID("toolbar-style")
+	sel := ed.element("toolbar-style")
 	prev := sel.GetValue()
 	sel.SetInnerHTML("")
 	stillExists := false

@@ -21,11 +21,11 @@ func (ed *editor) openLinkPanel() {
 		lo, hi := ed.doc.selection()
 		label = ed.doc.textRange(lo, hi)
 	}
-	ed.document.GetElementByID("link-label").SetValue(label)
-	ed.document.GetElementByID("link-href").SetValue("")
+	ed.element("link-label").SetValue(label)
+	ed.element("link-href").SetValue("")
 	ed.renderLinkHeadingPicker()
-	ed.document.GetElementByID("link-panel").ClassListRemove("hidden")
-	ed.document.GetElementByID("link-href").Focus()
+	ed.element("link-panel").ClassListRemove("hidden")
+	ed.element("link-href").Focus()
 }
 
 // renderLinkHeadingPicker rebuilds the "link to a heading" dropdown
@@ -37,7 +37,7 @@ func (ed *editor) openLinkPanel() {
 // (that would need real link-following, which this feature doesn't
 // add).
 func (ed *editor) renderLinkHeadingPicker() {
-	sel := ed.document.GetElementByID("link-heading")
+	sel := ed.element("link-heading")
 	sel.SetInnerHTML(`<option value="">Link to a heading in this document…</option>`)
 	for _, e := range ed.doc.outline() {
 		opt := ed.document.CreateElement("option")
@@ -52,13 +52,13 @@ func (ed *editor) renderLinkHeadingPicker() {
 // field is still empty, so a stray Enter/click can't insert a
 // half-filled link.
 func (ed *editor) commitLinkPanel() {
-	label := ed.document.GetElementByID("link-label").GetValue()
-	href := ed.document.GetElementByID("link-href").GetValue()
+	label := ed.element("link-label").GetValue()
+	href := ed.element("link-href").GetValue()
 	if label == "" || href == "" {
 		return
 	}
 	ed.doc.insertLink(label, href)
-	ed.document.GetElementByID("link-panel").ClassListAdd("hidden")
+	ed.element("link-panel").ClassListAdd("hidden")
 	ed.hidden.Focus()
 	ed.redraw()
 	ed.save()
@@ -68,7 +68,7 @@ func (ed *editor) commitLinkPanel() {
 // pointer (clientX/clientY, matching the tooltip's own `position:
 // fixed`) and shows it with href as its text.
 func (ed *editor) showLinkPreview(href string, x, y float64) {
-	el := ed.document.GetElementByID("link-preview")
+	el := ed.element("link-preview")
 	el.SetTextContent(href)
 	el.Style().Set("left", itoa(int(x))+"px")
 	el.Style().Set("top", itoa(int(y)+16)+"px")
@@ -78,5 +78,5 @@ func (ed *editor) showLinkPreview(href string, x, y float64) {
 // hideLinkPreview hides the hover tooltip -- called whenever the
 // pointer moves off a link, or off the canvas entirely.
 func (ed *editor) hideLinkPreview() {
-	ed.document.GetElementByID("link-preview").ClassListAdd("hidden")
+	ed.element("link-preview").ClassListAdd("hidden")
 }

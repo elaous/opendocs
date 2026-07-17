@@ -18,7 +18,7 @@ func (ed *editor) updateWordCount() {
 	if ed.doc.hasSelection() {
 		lo, hi := ed.doc.selection()
 		text := ed.doc.textRange(lo, hi)
-		ed.document.GetElementByID("wc-count").SetTextContent(
+		ed.element("wc-count").SetTextContent(
 			"selection: " + itoa(countWords(text)) + " words, " + itoa(countCharacters(text)) + " characters")
 		return
 	}
@@ -27,6 +27,6 @@ func (ed *editor) updateWordCount() {
 	if ed.lastLayout != nil {
 		pages = ed.lastLayout.Pages
 	}
-	ed.document.GetElementByID("wc-count").SetTextContent(
+	ed.element("wc-count").SetTextContent(
 		itoa(countWords(text)) + " words, " + itoa(countCharacters(text)) + " characters, " + itoa(pages) + " pages")
 }

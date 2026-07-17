@@ -10,7 +10,7 @@ package main
 // changed since it was last open) and shows the panel.
 func (ed *editor) openOutlinePanel() {
 	ed.renderOutline()
-	ed.document.GetElementByID("outline-panel").ClassListRemove("hidden")
+	ed.element("outline-panel").ClassListRemove("hidden")
 }
 
 // renderOutline rebuilds #outline-list from scratch against
@@ -18,7 +18,7 @@ func (ed *editor) openOutlinePanel() {
 // the same "don't just show a blank panel" posture the font picker's
 // own "No matching fonts" empty state takes.
 func (ed *editor) renderOutline() {
-	list := ed.document.GetElementByID("outline-list")
+	list := ed.element("outline-list")
 	list.SetInnerHTML("")
 	entries := ed.doc.outline()
 	if len(entries) == 0 {
@@ -38,7 +38,7 @@ func (ed *editor) renderOutline() {
 			ed.doc.Cursor = pos
 			ed.doc.Anchor = pos
 			ed.doc.ExtraCursors = nil
-			ed.document.GetElementByID("outline-panel").ClassListAdd("hidden")
+			ed.element("outline-panel").ClassListAdd("hidden")
 			ed.redraw()
 		}))
 		list.AppendChild(item)
