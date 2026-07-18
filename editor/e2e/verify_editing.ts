@@ -1,4 +1,4 @@
-// verify_editing.js drives the OnDesign editor through a real headless
+// verify_editing.ts drives the OnDesign editor through a real headless
 // Chromium (via Playwright) and asserts on #doc-state -- the
 // core editing/formatting slice of what was once one ~2000-line
 // verify.js: regression basics, Markdown shortcuts, multi-cursor,
@@ -9,20 +9,19 @@
 // its hover preview, and typography (font size/family). Run via
 // editor_test.go (`go test`), which starts the HTTP server and passes
 // its port in PORT; see that file for how this gets invoked, skipped
-// when node/playwright/chromium aren't available, and run in parallel
-// with its sibling verify_layout.js/verify_toolbar_state.js files.
-'use strict';
-const {
+// when bun/playwright/chromium aren't available, and run in parallel
+// with its sibling verify_layout.ts/verify_toolbar_state.ts files.
+import {
   assert, docState, field, clearDoc, clickCanvas, pickFont, resetScroll,
   hasActiveClass, refocus, launchEditor, report,
-} = require('./testkit');
+} from './testkit';
 
-const port = process.env.PORT;
+const port = process.env.PORT!;
 const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 (async () => {
-  const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath);
-  let box = await canvas.boundingBox();
+  const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath, '');
+  let box = (await canvas.boundingBox())!;
 
   // --- Regression: click positions the cursor, typing inserts there ---
   await clearDoc(page, box);
@@ -136,11 +135,11 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
 
   // --- Regression: scrolling ---
   await clearDoc(page, box);
-  const longLines = [];
+  const longLines: string[] = [];
   for (let i = 0; i < 60; i++) longLines.push('line number ' + i);
   await page.keyboard.type(longLines.join('\n'));
   state = await docState(page);
-  const scrollAfterTyping = parseInt(field(state, 'scrollY'), 10);
+  const scrollAfterTyping = parseInt(field(state, 'scrollY')!, 10);
   assert(scrollAfterTyping > 0, 'typing past the viewport auto-scrolled (scrollY=' + scrollAfterTyping + ' > 0)');
   await canvas.hover();
   await page.mouse.wheel(0, -100000);
@@ -154,30 +153,30 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
 
   await page.mouse.click(box.x + 10, box.y + 10);
   state = await docState(page);
-  assert(field(state, 'cursors').split(',').length === 1, 'plain click leaves a single cursor, got cursors=' + field(state, 'cursors'));
+  assert(field(state, 'cursors')!.split(',').length === 1, 'plain click leaves a single cursor, got cursors=' + field(state, 'cursors'));
 
   await page.keyboard.down('Alt');
   await page.mouse.click(box.x + 140, box.y + 10); // ~5 characters in from the 96px left margin
   await page.keyboard.up('Alt');
   state = await docState(page);
-  assert(field(state, 'cursors').split(',').length === 2, 'Alt+Click added a second cursor, got cursors=' + field(state, 'cursors'));
+  assert(field(state, 'cursors')!.split(',').length === 2, 'Alt+Click added a second cursor, got cursors=' + field(state, 'cursors'));
 
-  let lenBefore = field(state, 'text').length;
+  let lenBefore = field(state, 'text')!.length;
   await page.keyboard.type('X');
   state = await docState(page);
-  let text = field(state, 'text');
+  let text = field(state, 'text')!;
   assert(text.length === lenBefore + 2, 'typing "X" inserted at both cursors, got: ' + JSON.stringify(text));
   assert((text.match(/X/g) || []).length === 2, 'exactly two X characters were inserted, got: ' + JSON.stringify(text));
   assert(field(state, 'blocks') === 'paragraph', 'multi-cursor typing on plain text stays a single paragraph block, got blocks=' + field(state, 'blocks'));
 
   await page.keyboard.press('Escape');
   state = await docState(page);
-  assert(field(state, 'cursors').split(',').length === 1, 'Escape collapsed back to a single cursor, got cursors=' + field(state, 'cursors'));
+  assert(field(state, 'cursors')!.split(',').length === 1, 'Escape collapsed back to a single cursor, got cursors=' + field(state, 'cursors'));
 
-  lenBefore = field(state, 'text').length;
+  lenBefore = field(state, 'text')!.length;
   await page.keyboard.type('Y');
   state = await docState(page);
-  text = field(state, 'text');
+  text = field(state, 'text')!;
   assert(text.length === lenBefore + 1, 'typing "Y" after Escape inserted only once, got: ' + JSON.stringify(text));
   assert((text.match(/Y/g) || []).length === 1, 'exactly one Y character was inserted, got: ' + JSON.stringify(text));
 
@@ -223,10 +222,10 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // the value is set directly and a real "change" event dispatched --
   // the same event the browser fires once a user actually picks a
   // color, which is what toolbar-color's own listener is wired to. ---
-  await page.$eval('#toolbar-color', el => { el.value = '#ff0000'; el.dispatchEvent(new Event('change')); });
+  await page.$eval('#toolbar-color', el => { (el as HTMLInputElement).value = '#ff0000'; el.dispatchEvent(new Event('change')); });
   state = await docState(page);
   assert(field(state, 'selColor') === '#ff0000', 'the text color picker set #ff0000 on the selection, got selColor=' + field(state, 'selColor'));
-  await page.$eval('#toolbar-highlight', el => { el.value = '#fff59d'; el.dispatchEvent(new Event('change')); });
+  await page.$eval('#toolbar-highlight', el => { (el as HTMLInputElement).value = '#fff59d'; el.dispatchEvent(new Event('change')); });
   state = await docState(page);
   assert(field(state, 'selHighlight') === '#fff59d', 'the highlight picker set #fff59d on the selection, got selHighlight=' + field(state, 'selHighlight'));
   await page.click('#toolbar-color-clear');
@@ -368,33 +367,33 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   state = await docState(page);
   assert(field(state, 'alignment') === 'left', 'a paragraph starts left-aligned, got alignment=' + field(state, 'alignment'));
   assert(await hasActiveClass(page, '#toolbar-align-left'), 'the Align Left button shows pressed by default');
-  const leftX = parseInt(field(state, 'cursorX'), 10);
+  const leftX = parseInt(field(state, 'cursorX')!, 10);
 
   await page.click('#toolbar-align-center');
   state = await docState(page);
   assert(field(state, 'alignment') === 'center', 'toolbar Align Center set the block alignment, got alignment=' + field(state, 'alignment'));
   assert(await hasActiveClass(page, '#toolbar-align-center'), 'the Align Center button shows pressed');
   assert(!(await hasActiveClass(page, '#toolbar-align-left')), 'the Align Left button un-presses once a different alignment is set');
-  const centerX = parseInt(field(state, 'cursorX'), 10);
+  const centerX = parseInt(field(state, 'cursorX')!, 10);
   assert(centerX > leftX, 'centering a short line shifted its first character right, got cursorX=' + centerX + ' (was ' + leftX + ' left-aligned)');
 
   await page.click('#toolbar-align-right');
   state = await docState(page);
   assert(field(state, 'alignment') === 'right', 'toolbar Align Right set the block alignment, got alignment=' + field(state, 'alignment'));
   assert(await hasActiveClass(page, '#toolbar-align-right'), 'the Align Right button shows pressed');
-  const rightX = parseInt(field(state, 'cursorX'), 10);
+  const rightX = parseInt(field(state, 'cursorX')!, 10);
   assert(rightX > centerX, 'right-aligning shifted the line further right than centering did, got cursorX=' + rightX + ' (was ' + centerX + ' centered)');
 
   await page.click('#toolbar-align-left');
   state = await docState(page);
   assert(field(state, 'alignment') === 'left', 'toolbar Align Left restored left alignment, got alignment=' + field(state, 'alignment'));
-  assert(parseInt(field(state, 'cursorX'), 10) === leftX, 'switching back to left alignment restored the original position');
+  assert(parseInt(field(state, 'cursorX')!, 10) === leftX, 'switching back to left alignment restored the original position');
 
   await page.click('#toolbar-align-justify');
   state = await docState(page);
   assert(field(state, 'alignment') === 'justify', 'toolbar Align Justify set the block alignment, got alignment=' + field(state, 'alignment'));
   assert(await hasActiveClass(page, '#toolbar-align-justify'), 'the Align Justify button shows pressed');
-  assert(parseInt(field(state, 'cursorX'), 10) === leftX, "a paragraph's own only (and so last) row stays unstretched under justify, got cursorX=" + field(state, 'cursorX'));
+  assert(parseInt(field(state, 'cursorX')!, 10) === leftX, "a paragraph's own only (and so last) row stays unstretched under justify, got cursorX=" + field(state, 'cursorX'));
 
   // --- Right indent (BlockMeta.IndentRight): IndentExtra's mirror
   // image, stepped by the same Increase/Decrease button pattern.
@@ -425,10 +424,10 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // shifts a right-aligned line's own start left by the same amount.
   await page.click('#toolbar-align-right');
   state = await docState(page);
-  const rightAlignedX = parseInt(field(state, 'cursorX'), 10);
+  const rightAlignedX = parseInt(field(state, 'cursorX')!, 10);
   await page.click('#toolbar-indentright-increase');
   state = await docState(page);
-  assert(parseInt(field(state, 'cursorX'), 10) === rightAlignedX - 20, 'increasing the right indent narrowed a right-aligned row\'s own available width by the same 20px step, got cursorX=' + field(state, 'cursorX') + ' (was ' + rightAlignedX + ')');
+  assert(parseInt(field(state, 'cursorX')!, 10) === rightAlignedX - 20, 'increasing the right indent narrowed a right-aligned row\'s own available width by the same 20px step, got cursorX=' + field(state, 'cursorX') + ' (was ' + rightAlignedX + ')');
   await page.click('#toolbar-indentright-decrease');
   await page.click('#toolbar-align-left');
 
@@ -443,12 +442,12 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await page.keyboard.press('Home');
   state = await docState(page);
   assert(field(state, 'bulletLevel') === '0', 'a bullet item starts at nesting level 0, got bulletLevel=' + field(state, 'bulletLevel'));
-  const bulletLevel0X = parseInt(field(state, 'cursorX'), 10);
+  const bulletLevel0X = parseInt(field(state, 'cursorX')!, 10);
 
   await page.keyboard.press('Tab');
   state = await docState(page);
   assert(field(state, 'bulletLevel') === '1', 'Tab nested the bullet item one level deeper, got bulletLevel=' + field(state, 'bulletLevel'));
-  assert(parseInt(field(state, 'cursorX'), 10) === bulletLevel0X + 20, 'nesting one level deeper shifted the text start right by the per-level 20px step, got cursorX=' + field(state, 'cursorX') + ' (was ' + bulletLevel0X + ')');
+  assert(parseInt(field(state, 'cursorX')!, 10) === bulletLevel0X + 20, 'nesting one level deeper shifted the text start right by the per-level 20px step, got cursorX=' + field(state, 'cursorX') + ' (was ' + bulletLevel0X + ')');
   await page.keyboard.press('Tab');
   state = await docState(page);
   assert(field(state, 'bulletLevel') === '2', 'a second Tab compounds, got bulletLevel=' + field(state, 'bulletLevel'));
@@ -603,12 +602,12 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await page.click('#toolbar-link');
   await page.fill('#link-href', 'https://example.com/hover');
   await page.click('#link-insert');
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await page.keyboard.press('Home');
   for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight'); // lands inside "hoverLabel"
   state = await docState(page);
-  const hoverX = box.x + parseInt(field(state, 'cursorX'), 10);
-  const hoverY = box.y + parseInt(field(state, 'cursorY'), 10) + 5;
+  const hoverX = box.x + parseInt(field(state, 'cursorX')!, 10);
+  const hoverY = box.y + parseInt(field(state, 'cursorY')!, 10) + 5;
   await page.mouse.move(hoverX, hoverY);
   assert(await page.locator('#link-preview').isVisible(), 'hovering over the link shows the preview tooltip');
   assert((await page.locator('#link-preview').textContent()) === 'https://example.com/hover', 'the tooltip shows the link\'s own href, got ' + await page.locator('#link-preview').textContent());

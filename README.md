@@ -49,7 +49,7 @@ cd editor
 go test .          # builds main.wasm, runs it through a real headless
                     # Chromium via Playwright (in parallel across
                     # several scripts), asserting on every block kind,
-                    # shortcut, and regression -- see e2e/testkit.js
+                    # shortcut, and regression -- see e2e/testkit.ts
 ```
 
 Or in a browser:

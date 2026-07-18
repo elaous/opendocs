@@ -1,4 +1,4 @@
-// verify_sync.js drives OnDesign's CRDT collaboration end to end: two
+// verify_sync.ts drives OnDesign's CRDT collaboration end to end: two
 // separate, storage-isolated browser contexts (so the *only* channel
 // between them is the sync relay, never shared localStorage) open the
 // same editor URL with the same ?sync= param, and an edit in one
@@ -7,21 +7,21 @@
 // via sync_e2e_test.go (`go test`), which starts both the editor's
 // HTTP file server and a real syncserver.Server, passing their
 // addresses in PORT/SYNC_URL; see that file for how this gets invoked
-// and skipped when node/playwright/chromium aren't available.
-const { chromium } = require('playwright');
-const { assert, docState, field, report } = require('./testkit');
+// and skipped when bun/playwright/chromium aren't available.
+import { chromium, type Page } from 'playwright';
+import { assert, docState, field, report } from './testkit';
 
-const port = process.env.PORT;
-const syncURL = process.env.SYNC_URL;
+const port = process.env.PORT!;
+const syncURL = process.env.SYNC_URL!;
 const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 // waitForField polls page's #doc-state (the sync tick runs on its own
 // 1.2s timer inside the page, not something a test action can force to
 // completion the way a click/keypress can) until field(state, name)
 // satisfies want, or fails the whole run once timeoutMs elapses.
-async function waitForField(page, name, want, timeoutMs = 8000) {
+async function waitForField(page: Page, name: string, want: (v: string | undefined) => boolean, timeoutMs = 8000): Promise<string | undefined> {
   const start = Date.now();
-  let last;
+  let last: string | undefined;
   while (Date.now() - start < timeoutMs) {
     const state = await docState(page);
     last = field(state, name);
@@ -33,7 +33,7 @@ async function waitForField(page, name, want, timeoutMs = 8000) {
 
 (async () => {
   const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
-  const errors = [];
+  const errors: string[] = [];
 
   // Separate contexts, not just separate pages/tabs: newPage() alone
   // would still share the same origin's localStorage, letting the
@@ -63,7 +63,7 @@ async function waitForField(page, name, want, timeoutMs = 8000) {
   assert(field(stateB, 'text') === '', 'page B starts blank (no welcome text) with sync enabled');
 
   // --- An edit in A appears in B, purely via the relay ---
-  const boxA = await pageA.locator('#editor-canvas').boundingBox();
+  const boxA = (await pageA.locator('#editor-canvas').boundingBox())!;
   await pageA.mouse.click(boxA.x + 10, boxA.y + 10);
   await pageA.keyboard.type('hello from A');
 
@@ -71,7 +71,7 @@ async function waitForField(page, name, want, timeoutMs = 8000) {
   assert(bText === 'hello from A', 'B received A\'s edit through the sync relay, got: ' + JSON.stringify(bText));
 
   // --- B's own edit (a new line) merges in alongside A's, not over it ---
-  const boxB = await pageB.locator('#editor-canvas').boundingBox();
+  const boxB = (await pageB.locator('#editor-canvas').boundingBox())!;
   await pageB.mouse.click(boxB.x + 10, boxB.y + 10);
   await pageB.keyboard.press('End');
   await pageB.keyboard.press('Enter');

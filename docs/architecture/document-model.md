@@ -272,7 +272,7 @@ wired to a real canvas.
   matches the rest of the paragraph) for every built-in `Style` and a
   document's very first block never gets `SpaceBefore` applied at all
   (there's nothing above the page's own top margin to space away from,
-  and dozens of `e2e/verify_layout.js`'s own hand-computed "content
+  and dozens of `e2e/verify_layout.ts`'s own hand-computed "content
   starts at 96, 96" assertions depend on that staying true) -- so this is a
   purely additive change with no effect on any document that's never
   touched these fields.

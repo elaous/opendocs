@@ -1,37 +1,52 @@
-// verify_docmanager.js drives the document manager panel end to end
+// verify_docmanager.ts drives the document manager panel end to end
 // (task #81, documentmanagermodel.go/documentmanager.go): the panel
 // lists the currently-open document, "New Document" starts a real
-// blank document that becomes the new current one, "Open" switches
-// back to a different saved document (and its own text really comes
-// back), "Duplicate" adds a real copy, "Delete" (after confirming the
-// browser dialog it raises) really removes one, the search box really
-// filters the grid by title, and the sort control really reorders it
-// -- not just that clicking each control didn't throw.
-'use strict';
-
-const { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } = require('./testkit');
+// blank document that becomes the new current one, clicking a card
+// opens it (its own text really comes back), a right-click's own
+// context menu Duplicate adds a real copy, that same menu's Delete
+// (after confirming the browser dialog it raises) really removes one,
+// the search box really filters the grid by title, and the sort
+// control really reorders it -- not just that clicking each control
+// didn't throw. Task #126 moved Duplicate/Delete off an always-visible
+// button row into that context menu and made the card itself the open
+// affordance -- this file exercises the same right-click path
+// (Element.OnContextMenu) real desktop use would; the long-press touch
+// path shares openDocManagerMenu underneath, not separately covered
+// here.
+import type { Locator, Page } from 'playwright';
+import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } from './testkit';
 
 // docCard locates the one .docmanager-card whose own title matches
-// text exactly -- every card's Duplicate/Delete buttons share the same
-// class across cards with no id of their own, so each card's own
-// button is only reachable scoped to that card.
-function docCard(page, text) {
+// text exactly -- context-menu items share the same class across
+// cards with no id of their own, so each card's own menu is only
+// reachable scoped to that card's own right-click.
+function docCard(page: Page, text: string): Locator {
   return page.locator('.docmanager-card', { has: page.locator('.docmanager-title', { hasText: text }) });
 }
 
 // cardTitles reads every currently-rendered card's own title, in DOM
 // order -- used to assert the sort control's actual effect on
 // rendering order, not just which cards exist.
-async function cardTitles(page) {
+async function cardTitles(page: Page): Promise<string[]> {
   return await page.locator('.docmanager-title').allTextContents();
 }
 
+// openCardMenu right-clicks card and waits for its own context menu
+// to render into #docmanager-contextmenu (openDocManagerMenu rebuilds
+// that container fresh each time, so waiting for the Duplicate button
+// specifically confirms this card's own menu, not a stale one from a
+// previous right-click).
+async function openCardMenu(page: Page, card: Locator): Promise<void> {
+  await card.click({ button: 'right' });
+  await page.waitForSelector('#docmanager-contextmenu button:text("Duplicate")');
+}
+
 (async () => {
-  const port = process.env.PORT;
-  const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM;
+  const port = process.env.PORT!;
+  const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM!;
   const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath, '');
 
-  const box = await canvas.boundingBox();
+  const box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await clickCanvas(canvas, 10, 10);
   await page.keyboard.type('Original document');
@@ -45,10 +60,17 @@ async function cardTitles(page) {
   assert(await cards.count() === 1, `expected 1 listed document before New Document, got ${await cards.count()}`);
   assert(await docCard(page, 'Original document').evaluate(el => el.classList.contains('docmanager-current')),
     'the only document should be marked current');
-  assert(await docCard(page, 'Original document').locator('button:text("Open")').count() === 0,
-    'the current document should show no Open button');
-  assert((await docCard(page, 'Original document').locator('.docmanager-preview').textContent()).includes('Original document'),
+  assert((await docCard(page, 'Original document').locator('.docmanager-preview').textContent())!.includes('Original document'),
     'the card preview should show a snippet of the document\'s own text');
+
+  // A right-click on the current document's own card still offers a
+  // context menu (Duplicate/Delete both already support acting on the
+  // currently-open document -- see duplicateDocument/deleteDocument's
+  // own doc comments) -- close it again via the backdrop without
+  // acting, so it doesn't affect the assertions below.
+  await openCardMenu(page, docCard(page, 'Original document'));
+  await page.click('.docmanager-contextmenu-backdrop');
+  await page.waitForSelector('#docmanager-contextmenu button', { state: 'hidden' });
 
   await page.click('#docmanager-new');
   // state: 'hidden' (not the default 'visible') -- the panel matches
@@ -68,8 +90,6 @@ async function cardTitles(page) {
   assert(await cards.count() === 2, `expected 2 listed documents, got ${await cards.count()}`);
   assert(await docCard(page, 'Second document').evaluate(el => el.classList.contains('docmanager-current')),
     'the new document should be marked current');
-  assert(await docCard(page, 'Original document').locator('button:text("Open")').count() === 1,
-    'the non-current document should offer an Open button');
 
   // Search filters the grid by title, live, and clearing it restores
   // the full list.
@@ -80,7 +100,7 @@ async function cardTitles(page) {
 
   await page.fill('#docmanager-search', 'zzz-no-match');
   await page.waitForSelector('.docmanager-empty');
-  assert((await page.locator('.docmanager-empty').textContent()).includes('No documents match'),
+  assert((await page.locator('.docmanager-empty').textContent())!.includes('No documents match'),
     'a query with no matches should show a "no matches" message, not an empty grid');
 
   await page.fill('#docmanager-search', '');
@@ -103,27 +123,31 @@ async function cardTitles(page) {
   assert(titles.length === 2 && titles.includes('Original document') && titles.includes('Second document'),
     `sort by Last modified should still show both documents, got ${JSON.stringify(titles)}`);
 
-  // Open switches back to the original document -- its own text
+  // Clicking a non-current card opens it directly -- its own text
   // really comes back, not just #doc-state going blank/erroring.
-  await docCard(page, 'Original document').locator('button:text("Open")').click();
+  await docCard(page, 'Original document').click();
   await page.waitForSelector('#docmanager-panel.hidden', { state: 'hidden' });
   await page.waitForTimeout(300);
   state = await docState(page);
   assert(field(state, 'text') === 'Original document',
     `expected to be back on the original document, got text=${JSON.stringify(field(state, 'text'))}`);
 
-  // Duplicate adds a real, independent copy.
+  // Duplicate (from the context menu) adds a real, independent copy.
   await page.click('#toolbar-docmanager');
   await page.waitForSelector('.docmanager-card');
-  await docCard(page, 'Original document').locator('button:text("Duplicate")').click();
+  await openCardMenu(page, docCard(page, 'Original document'));
+  await page.click('#docmanager-contextmenu button:text("Duplicate")');
   await page.waitForFunction(() => document.querySelectorAll('.docmanager-card').length === 3);
   cards = page.locator('.docmanager-card');
   assert(await cards.count() === 3, `expected 3 listed documents after Duplicate, got ${await cards.count()}`);
+  assert(await page.locator('#docmanager-contextmenu button').count() === 0,
+    'the context menu should close itself after an action, not stay open');
 
   // Delete (after accepting the confirmation dialog it raises) removes
   // the second document entirely.
   page.once('dialog', async d => { await d.accept(); });
-  await docCard(page, 'Second document').locator('button:text("Delete")').click();
+  await openCardMenu(page, docCard(page, 'Second document'));
+  await page.click('#docmanager-contextmenu button:text("Delete")');
   await page.waitForFunction(() => document.querySelectorAll('.docmanager-card').length === 2);
   cards = page.locator('.docmanager-card');
   assert(await cards.count() === 2, `expected 2 listed documents after Delete, got ${await cards.count()}`);

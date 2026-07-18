@@ -1,0 +1,100 @@
+//go:build js && wasm
+
+// filemenu.go is the browser-side half of the toolbar's File menu
+// (task #127, ui/filemenu.gox): a small anchored dropdown --
+// #file-menu, positioned under its own #toolbar-file-btn the same way
+// #font-picker sits under #toolbar-fontfamily-btn (see fontpicker.go's
+// own doc comment) -- rather than the heavier full-viewport modal
+// every Settings-style panel uses, since a menu is transient and
+// disposable the way those aren't. #file-menu-backdrop closes it on an
+// outside click, the same pattern task #126's own
+// #docmanager-contextmenu-backdrop already established for the
+// document manager's per-card context menu. Export's own items open a
+// nested submenu (#file-menu-export-submenu) rather than a second
+// level of #file-menu-backdrop -- closing the whole menu (backdrop
+// click, or picking any item) closes the submenu along with it, so it
+// needs no independent close handling of its own.
+//
+// Every item here calls a function that already existed before this
+// file: New/Open/Duplicate reuse the document manager's own
+// newDocumentFromManager/openDocumentManager/duplicateDocument
+// (documentmanager.go), and Export's own items reuse exportAs
+// (export.go) -- this menu is a second entry point onto the same
+// logic, not new document-lifecycle or export behavior. This was task
+// #127's own concretely-scoped first slice of "A File menu": Import
+// (parsing TXT/Markdown/RTF/DOCX back into Blocks) and Print (task
+// #93, real `@media print`/`window.print()` canvas styling) are both
+// still-unbuilt features in their own right, not yet reachable from
+// anywhere -- see docs/ROADMAP.md's own File-menu entry for why they
+// were left out of this menu rather than added as dead/disabled
+// entries pointing at nothing.
+package main
+
+// wireFileMenu hooks up the File button, the backdrop's outside-click
+// close, and every item's own click.
+func (ed *editor) wireFileMenu() {
+	ed.on("toolbar-file-btn", "click", ed.toggleFileMenu)
+	ed.on("file-menu-backdrop", "click", ed.closeFileMenu)
+
+	ed.on("file-menu-new", "click", func() {
+		ed.closeFileMenu()
+		ed.newDocumentFromManager()
+	})
+	ed.on("file-menu-open", "click", func() {
+		ed.closeFileMenu()
+		ed.openDocumentManager()
+	})
+	ed.on("file-menu-duplicate", "click", func() {
+		ed.closeFileMenu()
+		ed.duplicateDocument(ed.docID)
+	})
+
+	ed.on("file-menu-export-btn", "click", ed.toggleFileExportSubmenu)
+	for _, id := range fileMenuExportFormatIDs {
+		format := id
+		ed.on("file-menu-export-"+format, "click", func() {
+			ed.closeFileMenu()
+			ed.exportAs(format)
+		})
+	}
+}
+
+// fileMenuExportFormatIDs mirrors ui/filemenu.gox's own
+// fileMenuExportFormats value list -- kept as a plain Go slice here
+// (rather than reflecting over the rendered DOM) since wireFileMenu
+// needs each format string standalone to pass to exportAs, not just
+// the button id it's embedded in.
+var fileMenuExportFormatIDs = []string{"md", "txt", "html", "rtf", "epub", "pdf", "docx"}
+
+// toggleFileMenu shows or hides #file-menu and its own backdrop
+// together -- always closing the Export submenu too, so reopening the
+// File menu never shows it still expanded from a previous visit.
+func (ed *editor) toggleFileMenu() {
+	menu := ed.element("file-menu")
+	if menu.ClassListContains("hidden") {
+		menu.ClassListRemove("hidden")
+		ed.element("file-menu-backdrop").ClassListRemove("hidden")
+	} else {
+		ed.closeFileMenu()
+	}
+}
+
+// closeFileMenu hides #file-menu, its backdrop, and the Export
+// submenu together.
+func (ed *editor) closeFileMenu() {
+	ed.element("file-menu").ClassListAdd("hidden")
+	ed.element("file-menu-backdrop").ClassListAdd("hidden")
+	ed.element("file-menu-export-submenu").ClassListAdd("hidden")
+}
+
+// toggleFileExportSubmenu shows or hides just #file-menu-export-submenu
+// -- the backdrop stays owned by the parent File menu, since clicking
+// outside either one should close both together via closeFileMenu.
+func (ed *editor) toggleFileExportSubmenu() {
+	submenu := ed.element("file-menu-export-submenu")
+	if submenu.ClassListContains("hidden") {
+		submenu.ClassListRemove("hidden")
+	} else {
+		submenu.ClassListAdd("hidden")
+	}
+}

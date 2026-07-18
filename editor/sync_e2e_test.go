@@ -16,7 +16,7 @@ import (
 // own build), serves it over a real HTTP server, and runs a real
 // gojiberry/syncserver relay (MergeCharCRDT -- see Config.Strategy's
 // doc comment for why the strategy must match what the client uses)
-// over a second HTTP server -- then drives e2e/verify_sync.js, which
+// over a second HTTP server -- then drives e2e/verify_sync.ts, which
 // opens *two separate, storage-isolated* browser contexts on the same
 // editor URL with the same ?sync= param and confirms an edit in one
 // genuinely appears in the other purely via the sync relay, not
@@ -24,7 +24,7 @@ import (
 // conditions as TestEditorEndToEnd.
 func TestSyncEndToEnd(t *testing.T) {
 	t.Parallel()
-	nodePath, nodePathEnv, chromiumPath := requirePlaywright(t)
+	bunPath, chromiumPath := requirePlaywright(t)
 
 	if err := buildWASM(t); err != nil {
 		t.Fatalf("building main.wasm: %v", err)
@@ -41,19 +41,18 @@ func TestSyncEndToEnd(t *testing.T) {
 	syncSrv := httptest.NewServer(relay.Handler())
 	defer syncSrv.Close()
 
-	cmd := exec.Command(nodePath, "e2e/verify_sync.js")
+	cmd := exec.Command(bunPath, "e2e/verify_sync.ts")
 	cmd.Env = append(os.Environ(),
-		"NODE_PATH="+nodePathEnv,
 		"PORT="+filePort,
 		"SYNC_URL="+syncSrv.URL,
 		"PLAYWRIGHT_CHROMIUM="+chromiumPath,
 	)
 	out, err := cmd.CombinedOutput()
-	t.Logf("verify_sync.js output:\n%s", out)
+	t.Logf("verify_sync.ts output:\n%s", out)
 	if err != nil {
-		t.Fatalf("e2e/verify_sync.js failed: %v", err)
+		t.Fatalf("e2e/verify_sync.ts failed: %v", err)
 	}
 	if !strings.Contains(string(out), "ALL CHECKS PASSED") {
-		t.Fatalf("e2e/verify_sync.js did not report success")
+		t.Fatalf("e2e/verify_sync.ts did not report success")
 	}
 }

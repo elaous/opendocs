@@ -1,4 +1,4 @@
-// verify_toolbar_state.js drives the OnDesign editor through a real
+// verify_toolbar_state.ts drives the OnDesign editor through a real
 // headless Chromium (via Playwright) and asserts on #doc-state -- the
 // toolbar-reflection/persistence/collaboration slice of what was once
 // one ~2000-line verify.js: the toolbar reflecting live selection/
@@ -10,22 +10,21 @@
 // Replace (including regex mode, scope-to-selection, and the
 // VSCode-style toggle buttons). Run via editor_test.go (`go test`),
 // which starts the HTTP server and passes its port in PORT; see that
-// file for how this gets invoked, skipped when node/playwright/
+// file for how this gets invoked, skipped when bun/playwright/
 // chromium aren't available, and run in parallel with its sibling
-// verify_editing.js/verify_layout.js files.
-'use strict';
-const {
+// verify_editing.ts/verify_layout.ts files.
+import {
   assert, docState, field, clearDoc, clickCanvas, pickFont, resetScroll,
   hasActiveClass, refocus, launchEditor, report,
-} = require('./testkit');
+} from './testkit';
 
-const port = process.env.PORT;
+const port = process.env.PORT!;
 const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 (async () => {
-  const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath);
-  let box = await canvas.boundingBox();
-  let state;
+  const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath, '');
+  let box = (await canvas.boundingBox())!;
+  let state: string;
 
   // --- Toolbar reflects live selection/cursor formatting state
   // (Google Docs' own "mixed selection = blank control" convention):
@@ -41,7 +40,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // act on the same selection rather than a fresh click position.
 
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await page.keyboard.type('hello world');
   await page.keyboard.press('Home');
@@ -86,7 +85,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // Font size picker: uniform shows the value; extending over a
   // differently-sized run blanks it (selectedIndex -1 reads value "").
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await page.keyboard.type('big small');
   await page.keyboard.press('Home');
@@ -100,7 +99,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // Paragraph Style picker, block-scoped: mixed across two
   // differently-styled blocks blanks the same way.
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await page.keyboard.type('first');
   await page.keyboard.press('Enter');
@@ -115,7 +114,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // Line spacing picker, same block-span mixed rule, plus a plain
   // single-block uniform reflect.
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await page.keyboard.type('para one');
   await page.keyboard.press('Home');
@@ -130,7 +129,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // like a real Google/system font, since this harness runs with no
   // ?fonts= server configured.
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await page.keyboard.type('lora mono');
   await page.keyboard.press('Home');
@@ -148,22 +147,22 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // Chromium is its own can of worms -- so this only exercises the
   // debounce settling and the reload-restores-content path it enables. ---
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   // Every prior section's own edits (re)started this same debounce
   // timer; settle it first so the "idle" assertion below isn't racing
   // a save() call this section didn't itself trigger.
   await page.waitForFunction(
-    () => document.querySelector('#save-status').textContent === 'Saved',
-    { timeout: 4000 }
+    () => document.querySelector('#save-status')!.textContent === 'Saved',
+    null, { timeout: 4000 }
   );
   assert(await page.locator('#save-status').textContent() === 'Saved', 'save status is "Saved" once any earlier debounce has settled');
 
   await page.keyboard.type('autosave me');
   assert(await page.locator('#save-status').textContent() === 'Saving…', 'typing immediately shows "Saving…" (the debounce timer just (re)started)');
   await page.waitForFunction(
-    () => document.querySelector('#save-status').textContent === 'Saved',
-    { timeout: 4000 }
+    () => document.querySelector('#save-status')!.textContent === 'Saved',
+    null, { timeout: 4000 }
   );
   console.log('ok: save status returned to "Saved" once the debounce timer fired');
 
@@ -177,7 +176,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // #save-status (wordcountmodel.go/wordcount.go), switching to the
   // active selection's own counts whenever there is one. ---
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await refocus(page);
   await page.keyboard.type('the quick brown fox');
@@ -195,27 +194,27 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // SpaceBefore/SpaceAfter existed as Style fields long before this but
   // were never actually consumed by layout; this proves they now are. ---
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await page.keyboard.type('first');
   await page.keyboard.press('Enter');
   await page.keyboard.type('second');
   state = await docState(page);
   assert(field(state, 'spaceBefore') === '0', 'no space-before override yet, got spaceBefore=' + field(state, 'spaceBefore'));
-  const yBeforeSpacing = parseInt(field(state, 'cursorY'), 10);
+  const yBeforeSpacing = parseInt(field(state, 'cursorY')!, 10);
 
   await page.selectOption('#toolbar-spacebefore', '16');
   await refocus(page);
   state = await docState(page);
   assert(field(state, 'spaceBefore') === '16', 'the Space Before picker set the override on the cursor\'s own block, got spaceBefore=' + field(state, 'spaceBefore'));
-  const yAfterSpacing = parseInt(field(state, 'cursorY'), 10);
+  const yAfterSpacing = parseInt(field(state, 'cursorY')!, 10);
   assert(yAfterSpacing - yBeforeSpacing === 16, '"second" moved down by exactly its own new space-before value, got delta=' + (yAfterSpacing - yBeforeSpacing));
 
   await page.selectOption('#toolbar-spacebefore', '0');
   await refocus(page);
   state = await docState(page);
   assert(field(state, 'spaceBefore') === '0', 'the picker\'s "Space before" placeholder entry cleared the override, got spaceBefore=' + field(state, 'spaceBefore'));
-  assert(parseInt(field(state, 'cursorY'), 10) === yBeforeSpacing, 'clearing the override moved "second" back to its original row');
+  assert(parseInt(field(state, 'cursorY')!, 10) === yBeforeSpacing, 'clearing the override moved "second" back to its original row');
 
   // First-line indent: a paragraph long enough to wrap onto (at least)
   // a second visual row, comparing each row's own start-of-line X
@@ -223,7 +222,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // lineStart/lineEnd's own doc comment) rather than any hand-computed
   // pixel constant.
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await page.keyboard.type('lorem '.repeat(30));
   state = await docState(page);
@@ -232,11 +231,11 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await clickCanvas(canvas, 150, 100); // somewhere on the paragraph's own first visual row
   await page.keyboard.press('Home');
   state = await docState(page);
-  const [row0X, row0Y] = [parseInt(field(state, 'cursorX'), 10), parseInt(field(state, 'cursorY'), 10)];
+  const [row0X, row0Y] = [parseInt(field(state, 'cursorX')!, 10), parseInt(field(state, 'cursorY')!, 10)];
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Home');
   state = await docState(page);
-  const [row1X, row1Y] = [parseInt(field(state, 'cursorX'), 10), parseInt(field(state, 'cursorY'), 10)];
+  const [row1X, row1Y] = [parseInt(field(state, 'cursorX')!, 10), parseInt(field(state, 'cursorY')!, 10)];
   assert(row1Y > row0Y, 'the repeated-word paragraph actually wrapped onto a second visual row, got row0Y=' + row0Y + ' row1Y=' + row1Y);
   assert(row0X === row1X, 'both visual rows start at the same X with no first-line-indent override, got row0X=' + row0X + ' row1X=' + row1X);
 
@@ -248,11 +247,11 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await clickCanvas(canvas, 150, 100);
   await page.keyboard.press('Home');
   state = await docState(page);
-  const row0XIndented = parseInt(field(state, 'cursorX'), 10);
+  const row0XIndented = parseInt(field(state, 'cursorX')!, 10);
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Home');
   state = await docState(page);
-  const row1XIndented = parseInt(field(state, 'cursorX'), 10);
+  const row1XIndented = parseInt(field(state, 'cursorX')!, 10);
   assert(row0XIndented - row0X === 24, 'only the first visual row shifted right by exactly the new first-line-indent, got delta=' + (row0XIndented - row0X));
   assert(row1XIndented === row1X, 'the second visual row is unaffected by first-line-indent, got row1XIndented=' + row1XIndented + ' want ' + row1X);
 
@@ -276,13 +275,13 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // row heights in ways a fixed pixel guess can't account for, while
   // keyboard navigation is correct regardless.
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await page.keyboard.type('first');
   await page.keyboard.press('Enter');
   await page.keyboard.type('second');
   state = await docState(page);
-  const ySpaceAfterBaseline = parseInt(field(state, 'cursorY'), 10);
+  const ySpaceAfterBaseline = parseInt(field(state, 'cursorY')!, 10);
 
   await page.click('#toolbar-styleeditor');
   page.once('dialog', async d => { await d.accept('Spaced Style'); });
@@ -299,7 +298,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await page.keyboard.press('End'); // back to the end of "second"
   state = await docState(page);
   assert(field(state, 'blockStyleName') === '', '"second" itself never got the new style (its raw StyleName is still unset), got blockStyleName=' + field(state, 'blockStyleName'));
-  const ySpaceAfterApplied = parseInt(field(state, 'cursorY'), 10);
+  const ySpaceAfterApplied = parseInt(field(state, 'cursorY')!, 10);
   assert(ySpaceAfterApplied - ySpaceAfterBaseline === 20, '"second" moved down by exactly "first"\'s new SpaceAfter (a Style field, not a BlockMeta override), got delta=' + (ySpaceAfterApplied - ySpaceAfterBaseline));
 
   // --- Settings panel: theme, autosave interval, default page size
@@ -370,7 +369,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await page.click('#settings-save');
 
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await page.keyboard.type('stored in indexeddb');
   // A real IndexedDB round trip (opening the database for the first
@@ -379,11 +378,11 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // instead of a fixed sleep the way the debounce-only LocalStorage
   // assertions above can get away with.
   await page.waitForFunction(
-    () => document.getElementById('save-status').textContent === 'Saved',
-    { timeout: 5000 }
+    () => document.getElementById('save-status')!.textContent === 'Saved',
+    null, { timeout: 5000 }
   );
 
-  const idbHasDoc = await page.evaluate(() => new Promise((resolve) => {
+  const idbHasDoc = await page.evaluate(() => new Promise<boolean>((resolve) => {
     const req = indexedDB.open('ondesign', 1);
     req.onsuccess = () => {
       const tx = req.result.transaction(['documents'], 'readonly');
@@ -398,7 +397,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForTimeout(800);
   state = await docState(page);
-  assert(field(state, 'text').includes('stored in indexeddb'), 'reloading with IndexedDB as the configured backend restored the typed content from IndexedDB, got: ' + JSON.stringify(field(state, 'text')));
+  assert(field(state, 'text')!.includes('stored in indexeddb'), 'reloading with IndexedDB as the configured backend restored the typed content from IndexedDB, got: ' + JSON.stringify(field(state, 'text')));
 
   // Switch back to LocalStorage so the rest of this file (and a human
   // re-running it by hand) sees the LocalStorage-backed document/state
@@ -426,7 +425,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // window/document at all (real Worker isolation, not just
   // convention). ---
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await page.keyboard.type('start hi hi');
 
@@ -459,8 +458,8 @@ self.badKind = async function () {
 `);
   await page.click('#plugins-load');
   await page.waitForFunction(
-    () => document.querySelector('#plugins-log').textContent.includes('plugin loaded'),
-    { timeout: 10000 }
+    () => document.querySelector('#plugins-log')!.textContent!.includes('plugin loaded'),
+    null, { timeout: 10000 }
   );
   const commandLabels = await page.locator('#plugins-commands button').allTextContents();
   assert(
@@ -470,33 +469,33 @@ self.badKind = async function () {
 
   await page.click('#plugins-commands button:text-is("Run: Check Sandbox")');
   await page.waitForFunction(
-    () => document.querySelector('#plugins-log').textContent.includes('sandbox:'),
-    { timeout: 10000 }
+    () => document.querySelector('#plugins-log')!.textContent!.includes('sandbox:'),
+    null, { timeout: 10000 }
   );
-  let log = await page.locator('#plugins-log').textContent();
+  let log = (await page.locator('#plugins-log').textContent())!;
   assert(log.includes('window=false') && log.includes('document=false'), 'the plugin\'s own Worker has no window/document at all (real isolation, not just an unused API), got log: ' + log);
 
   await page.click('#plugins-commands button:text-is("Run: Insert Greeting")');
   await page.waitForFunction(
-    () => { const t = document.querySelector('#doc-state').textContent.match(/^text=([\s\S]*) cursor=/); return t && t[1] === 'start hi hi greeting'; },
-    { timeout: 10000 }
+    () => { const t = document.querySelector('#doc-state')!.textContent!.match(/^text=([\s\S]*) cursor=/); return t && t[1] === 'start hi hi greeting'; },
+    null, { timeout: 10000 }
   );
   console.log('ok: the "Insert Greeting" plugin command inserted text through the real OnDesign.insertText API round trip');
 
   await page.click('#plugins-commands button:text-is("Run: Replace hi with hey")');
   await page.waitForFunction(
-    () => document.querySelector('#plugins-log').textContent.includes('replaced 2'),
-    { timeout: 10000 }
+    () => document.querySelector('#plugins-log')!.textContent!.includes('replaced 2'),
+    null, { timeout: 10000 }
   );
-  let state2 = await docState(page);
+  const state2 = await docState(page);
   assert(field(state2, 'text') === 'start hey hey greeting', 'the plugin\'s findReplace call replaced both "hi" occurrences through the real API round trip, got: ' + JSON.stringify(field(state2, 'text')));
 
   await page.click('#plugins-commands button:text-is("Run: Try an invalid format kind")');
   await page.waitForFunction(
-    () => document.querySelector('#plugins-log').textContent.includes('caught:'),
-    { timeout: 10000 }
+    () => document.querySelector('#plugins-log')!.textContent!.includes('caught:'),
+    null, { timeout: 10000 }
   );
-  log = await page.locator('#plugins-log').textContent();
+  log = (await page.locator('#plugins-log').textContent())!;
   assert(log.includes('caught: toggleFormat: unknown kind'), 'an invalid kind argument came back as a rejected Promise (apiError), not a silent no-op or a host-side crash, got log: ' + log);
 
   await page.click('#plugins-unload');
@@ -515,7 +514,7 @@ self.badKind = async function () {
   // edits are still real history -- except that redoStack starts
   // empty, since nothing before this section ever calls undo() at all.
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await refocus(page);
   assert(await page.locator('#toolbar-redo').isDisabled(), 'Redo starts disabled -- nothing has been undone yet anywhere in this run');
@@ -578,7 +577,7 @@ self.badKind = async function () {
   // scripting API's own always-case-sensitive whole-document
   // findReplace. ---
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await refocus(page);
   await page.keyboard.type('foo bar Foo baz');

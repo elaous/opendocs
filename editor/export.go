@@ -4,14 +4,16 @@
 // exportmodel.go's/exportepubmodel.go's/exportpdfmodel.go's/
 // exportdocxmodel.go's pure ExportX serializers into an actual file
 // the user's browser saves to disk, with no server round trip -- task
-// #72's own seven formats are all done as of this file. The toolbar's
-// own format <select> (#toolbar-export-format) picks which one the
-// Export button's own click triggers. A hypothetical further format
-// would follow the same shape: one new case in
-// exportCurrentDocument's own switch, one new <option> in
-// toolbar.gox, and (only if the format is text-based, the way EPUB/
-// PDF/DOCX are not) a call to downloadFile rather than
-// downloadBinaryFile.
+// #72's own seven formats are all done as of this file. File > Export
+// (filemenu.go, task #127) picks which one by calling exportAs
+// directly with the clicked item's own format -- the toolbar's old
+// format <select> + Export button pair this replaced instead read a
+// live <select> value at click time; exportAs takes the format as a
+// plain parameter so either caller shape works. A hypothetical further
+// format would follow the same shape: one new case in exportAs's own
+// switch, one new entry in filemenu.gox's fileMenuExportFormats, and
+// (only if the format is text-based, the way EPUB/PDF/DOCX are not) a
+// call to downloadFile rather than downloadBinaryFile.
 package main
 
 import (
@@ -20,19 +22,15 @@ import (
 	"github.com/elaous/gojiberry/domrt/browser"
 )
 
-// wireExport hooks up the toolbar's Export button.
-func (ed *editor) wireExport() {
-	ed.on("toolbar-export", "click", ed.exportCurrentDocument)
-}
-
-// exportCurrentDocument triggers a browser download of the current
-// document in whichever format the toolbar's own format picker
-// currently has selected -- "md" (the default) when the select's own
-// value is empty or unrecognized, the same "don't fail outright over
-// a surprising value" posture parseConfig's own doc comment takes for
-// a corrupt saved setting.
-func (ed *editor) exportCurrentDocument() {
-	switch ed.element("toolbar-export-format").GetValue() {
+// exportAs triggers a browser download of the current document in
+// format ("md" and every other unrecognized value both fall through to
+// Markdown, the same "don't fail outright over a surprising value"
+// posture parseConfig's own doc comment takes for a corrupt saved
+// setting -- format is a fixed, known-good string literal at every
+// call site today, but this keeps a stray future typo degrading
+// gracefully rather than silently doing nothing).
+func (ed *editor) exportAs(format string) {
+	switch format {
 	case "txt":
 		ed.downloadFile("document.txt", "text/plain", ed.doc.ExportText())
 	case "html":

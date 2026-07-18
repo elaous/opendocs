@@ -1,0 +1,10 @@
+{
+  "name": "ondesign-e2e",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "^22",
+    "playwright": "1.56.1",
+    "typescript": "^7.0.2"
+  }
+}

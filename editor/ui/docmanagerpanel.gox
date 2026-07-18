@@ -6,10 +6,14 @@ import "github.com/elaous/gojiberry/gox"
 // (documentmanagermodel.go/documentmanager.go, task #81) -- a
 // Google-Drive-style grid of every document the configured
 // StorageAdapter holds (a text preview, title, and size/last-modified
-// caption per card), a search box, a sort-order picker, each card's
-// own Open/Duplicate/Delete actions, and a New Document button that
-// starts a blank one. #docmanager-list is populated live by
-// main.gox's own renderDocumentManagerList/applyDocumentManagerFilter/
+// caption per card), a search box, a sort-order picker, and a New
+// Document button that starts a blank one. Clicking a card opens it
+// directly; Duplicate/Delete live in a context menu opened by a
+// right-click (desktop) or long-press (touch), rendered into the
+// otherwise-empty #docmanager-contextmenu (task #126) -- see
+// documentmanager.go's own openDocManagerMenu/closeDocManagerMenu.
+// #docmanager-list is populated live by main.gox's own
+// renderDocumentManagerList/applyDocumentManagerFilter/
 // renderDocumentManagerCards.
 func DocManagerPanel() gox.Node {
 	toolbar := gox.El("div", []gox.Attr{gox.A("class", "docmanager-toolbar")},
@@ -27,6 +31,7 @@ func DocManagerPanel() gox.Node {
 	children := append(panelHeading("docmanager-close", "Documents"),
 		toolbar,
 		gox.El("div", []gox.Attr{gox.A("id", "docmanager-list"), gox.A("class", "docmanager-grid")}),
+		gox.El("div", []gox.Attr{gox.A("id", "docmanager-contextmenu")}),
 	)
 	return modalPanel("docmanager-panel", "docmanager-inner", children...)
 }

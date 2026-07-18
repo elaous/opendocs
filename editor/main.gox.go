@@ -1520,6 +1520,15 @@ func (ed *editor) moveVertical(dir int, extend bool) {
 
 func (ed *editor) wire() {
 	ed.canvasElem.OnMouseDown(func(evt html.MouseEvent) {
+		if evt.Button != 0 {
+			// Right/middle-click: mousedown fires for every button, not
+			// just the primary one, but a right-click's own job is the
+			// context menu (OnContextMenu, wired separately below) --
+			// falling through here would collapse/move the cursor (and
+			// destroy any existing selection) out from under it before
+			// the context menu even opens.
+			return
+		}
 		// Canvas isn't focusable on its own, so without PreventDefault
 		// the browser clears focus right after this handler returns --
 		// undoing the ed.hidden.Focus() call below. See MouseEvent's
@@ -2246,8 +2255,9 @@ func main() {
 	ed.wireFindReplace()
 	ed.wireBulletListEditor()
 	ed.wireSpecialCharPicker()
-	ed.wireExport()
 	ed.wireDocumentManager()
+	ed.wireFileMenu()
+	ed.wireCanvasContextMenu()
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.resizeCanvas()

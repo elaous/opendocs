@@ -1,36 +1,50 @@
-// verify_export.js drives the toolbar's Export button end to end: a
-// document with a heading, bold text, and a bullet item really
-// downloads as document.md by default, and the downloaded file's own
-// content is genuine Markdown -- not just that clicking the button
-// didn't throw. Also switches the toolbar's own format picker to
-// Text, HTML, RTF, EPUB, PDF, and DOCX and confirms each of those
-// downloads comes back in its own real format (plain unformatted
-// text; a standalone HTML document with a real <h1>/<strong>/<li>; an
-// RTF document with a real \b heading and \bullet list item; a real
-// zip archive with EPUB's own required internal files; a real
-// paginated PDF; a real zip archive with DOCX's own
-// word/document.xml using Word's own built-in Heading1/ListBullet
-// styles) instead. See export.go's own doc comment for how the
-// download itself is triggered (a momentarily-created <a download>
-// element) -- EPUB's, PDF's, and DOCX's own binary bytes go through
-// downloadBinaryFile rather than downloadFile, verified here by
-// shelling out to `unzip` (EPUB, DOCX) or `pdftotext` (PDF, a real
-// font-aware text extractor -- gopdf's subset-embedded fonts mean the
-// raw PDF bytes carry opaque per-font glyph IDs, not literal ASCII,
-// so a plain substring check like every other format's own assertions
-// below use can't work here) on the downloaded file instead.
-'use strict';
+// verify_export.ts drives the toolbar's File > Export menu (task #127
+// replaced the old #toolbar-export-format <select> + #toolbar-export
+// button pair with this) end to end: a document with a heading, bold
+// text, and a bullet item really downloads as document.md by default,
+// and the downloaded file's own content is genuine Markdown -- not
+// just that clicking the menu item didn't throw. Also picks File >
+// Export > Text, HTML, RTF, EPUB, PDF, and DOCX in turn and confirms
+// each of those downloads comes back in its own real format (plain
+// unformatted text; a standalone HTML document with a real
+// <h1>/<strong>/<li>; an RTF document with a real \b heading and
+// \bullet list item; a real zip archive with EPUB's own required
+// internal files; a real paginated PDF; a real zip archive with
+// DOCX's own word/document.xml using Word's own built-in
+// Heading1/ListBullet styles) instead. See export.go's own doc
+// comment for how the download itself is triggered (a momentarily-
+// created <a download> element) -- EPUB's, PDF's, and DOCX's own
+// binary bytes go through downloadBinaryFile rather than
+// downloadFile, verified here by shelling out to `unzip` (EPUB, DOCX)
+// or `pdftotext` (PDF, a real font-aware text extractor -- gopdf's
+// subset-embedded fonts mean the raw PDF bytes carry opaque per-font
+// glyph IDs, not literal ASCII, so a plain substring check like every
+// other format's own assertions below use can't work here) on the
+// downloaded file instead.
+import * as fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import type { Download, Page } from 'playwright';
+import { assert, clearDoc, clickCanvas, report, launchEditor } from './testkit';
 
-const fs = require('fs');
-const { execFileSync } = require('child_process');
-const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testkit');
+// exportViaFileMenu drives File > Export > <format> exactly the way a
+// real user would (three real clicks, not a shortcut around the menu
+// UI), and returns the triggered download.
+async function exportViaFileMenu(page: Page, format: string): Promise<Download> {
+  await page.click('#toolbar-file-btn');
+  await page.click('#file-menu-export-btn');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#file-menu-export-' + format),
+  ]);
+  return download;
+}
 
 (async () => {
-  const port = process.env.PORT;
-  const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM;
+  const port = process.env.PORT!;
+  const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM!;
   const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath, '');
 
-  const box = await canvas.boundingBox();
+  const box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await clickCanvas(canvas, 10, 10);
   await page.keyboard.type('# Heading\n');
@@ -49,69 +63,50 @@ const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testk
   for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');
   await page.keyboard.press('Control+b');
 
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page.click('#toolbar-export'),
-  ]);
+  const download = await exportViaFileMenu(page, 'md');
   assert(download.suggestedFilename() === 'document.md',
     `suggestedFilename() = ${download.suggestedFilename()}, want document.md`);
 
-  const path = await download.path();
+  const path = (await download.path())!;
   const content = fs.readFileSync(path, 'utf8');
   assert(content.startsWith('# Heading\n\n'), `content does not start with the heading: ${JSON.stringify(content)}`);
   assert(content.includes('some **bold** text'), `content missing bold text: ${JSON.stringify(content)}`);
   assert(content.includes('- bullet item'), `content missing bullet item: ${JSON.stringify(content)}`);
 
-  await page.selectOption('#toolbar-export-format', 'txt');
-  const [txtDownload] = await Promise.all([
-    page.waitForEvent('download'),
-    page.click('#toolbar-export'),
-  ]);
+  const txtDownload = await exportViaFileMenu(page, 'txt');
   assert(txtDownload.suggestedFilename() === 'document.txt',
     `suggestedFilename() = ${txtDownload.suggestedFilename()}, want document.txt`);
-  const txtPath = await txtDownload.path();
+  const txtPath = (await txtDownload.path())!;
   const txtContent = fs.readFileSync(txtPath, 'utf8');
   assert(txtContent.startsWith('Heading\n\n'), `TXT content does not start with the plain heading: ${JSON.stringify(txtContent)}`);
   assert(txtContent.includes('some bold text'), `TXT content missing plain bold text: ${JSON.stringify(txtContent)}`);
   assert(!txtContent.includes('**'), `TXT content should have no Markdown syntax: ${JSON.stringify(txtContent)}`);
   assert(txtContent.includes('bullet item'), `TXT content missing bullet item text: ${JSON.stringify(txtContent)}`);
 
-  await page.selectOption('#toolbar-export-format', 'html');
-  const [htmlDownload] = await Promise.all([
-    page.waitForEvent('download'),
-    page.click('#toolbar-export'),
-  ]);
+  const htmlDownload = await exportViaFileMenu(page, 'html');
   assert(htmlDownload.suggestedFilename() === 'document.html',
     `suggestedFilename() = ${htmlDownload.suggestedFilename()}, want document.html`);
-  const htmlPath = await htmlDownload.path();
+  const htmlPath = (await htmlDownload.path())!;
   const htmlContent = fs.readFileSync(htmlPath, 'utf8');
   assert(htmlContent.startsWith('<!doctype html>'), `HTML content does not start with <!doctype html>: ${JSON.stringify(htmlContent)}`);
   assert(htmlContent.includes('<h1>Heading</h1>'), `HTML content missing the heading tag: ${JSON.stringify(htmlContent)}`);
   assert(htmlContent.includes('<strong>bold</strong>'), `HTML content missing the bold tag: ${JSON.stringify(htmlContent)}`);
   assert(htmlContent.includes('<li>bullet item</li>'), `HTML content missing the list item tag: ${JSON.stringify(htmlContent)}`);
 
-  await page.selectOption('#toolbar-export-format', 'rtf');
-  const [rtfDownload] = await Promise.all([
-    page.waitForEvent('download'),
-    page.click('#toolbar-export'),
-  ]);
+  const rtfDownload = await exportViaFileMenu(page, 'rtf');
   assert(rtfDownload.suggestedFilename() === 'document.rtf',
     `suggestedFilename() = ${rtfDownload.suggestedFilename()}, want document.rtf`);
-  const rtfPath = await rtfDownload.path();
+  const rtfPath = (await rtfDownload.path())!;
   const rtfContent = fs.readFileSync(rtfPath, 'utf8');
   assert(rtfContent.startsWith('{\\rtf1\\ansi'), `RTF content does not start with the RTF header: ${JSON.stringify(rtfContent)}`);
   assert(rtfContent.includes('\\b\\fs36 Heading'), `RTF content missing the bold heading: ${JSON.stringify(rtfContent)}`);
   assert(rtfContent.includes('{\\b bold}'), `RTF content missing the bold run: ${JSON.stringify(rtfContent)}`);
   assert(rtfContent.includes('\\bullet\\tab bullet item'), `RTF content missing the bullet list item: ${JSON.stringify(rtfContent)}`);
 
-  await page.selectOption('#toolbar-export-format', 'epub');
-  const [epubDownload] = await Promise.all([
-    page.waitForEvent('download'),
-    page.click('#toolbar-export'),
-  ]);
+  const epubDownload = await exportViaFileMenu(page, 'epub');
   assert(epubDownload.suggestedFilename() === 'document.epub',
     `suggestedFilename() = ${epubDownload.suggestedFilename()}, want document.epub`);
-  const epubPath = await epubDownload.path();
+  const epubPath = (await epubDownload.path())!;
   const epubListing = execFileSync('unzip', ['-l', epubPath], { encoding: 'utf8' });
   assert(epubListing.includes('mimetype'), `EPUB archive missing mimetype entry: ${epubListing}`);
   assert(epubListing.includes('META-INF/container.xml'), `EPUB archive missing container.xml: ${epubListing}`);
@@ -127,29 +122,21 @@ const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testk
   assert(epubContent.includes('<strong>bold</strong>'), `EPUB content.xhtml missing the bold tag: ${JSON.stringify(epubContent)}`);
   assert(epubContent.includes('<li>bullet item</li>'), `EPUB content.xhtml missing the list item tag: ${JSON.stringify(epubContent)}`);
 
-  await page.selectOption('#toolbar-export-format', 'pdf');
-  const [pdfDownload] = await Promise.all([
-    page.waitForEvent('download'),
-    page.click('#toolbar-export'),
-  ]);
+  const pdfDownload = await exportViaFileMenu(page, 'pdf');
   assert(pdfDownload.suggestedFilename() === 'document.pdf',
     `suggestedFilename() = ${pdfDownload.suggestedFilename()}, want document.pdf`);
-  const pdfPath = await pdfDownload.path();
+  const pdfPath = (await pdfDownload.path())!;
   const pdfBytes = fs.readFileSync(pdfPath);
-  assert(pdfBytes.slice(0, 5).toString('latin1') === '%PDF-',
-    `PDF content does not start with a %PDF- header: ${JSON.stringify(pdfBytes.slice(0, 20).toString('latin1'))}`);
+  assert(pdfBytes.subarray(0, 5).toString('latin1') === '%PDF-',
+    `PDF content does not start with a %PDF- header: ${JSON.stringify(pdfBytes.subarray(0, 20).toString('latin1'))}`);
   const pdfText = execFileSync('pdftotext', ['-layout', pdfPath, '-'], { encoding: 'utf8' });
   assert(pdfText.includes('Heading'), `PDF text missing the heading: ${JSON.stringify(pdfText)}`);
   assert(pdfText.includes('• bullet item'), `PDF text missing the bullet item: ${JSON.stringify(pdfText)}`);
 
-  await page.selectOption('#toolbar-export-format', 'docx');
-  const [docxDownload] = await Promise.all([
-    page.waitForEvent('download'),
-    page.click('#toolbar-export'),
-  ]);
+  const docxDownload = await exportViaFileMenu(page, 'docx');
   assert(docxDownload.suggestedFilename() === 'document.docx',
     `suggestedFilename() = ${docxDownload.suggestedFilename()}, want document.docx`);
-  const docxPath = await docxDownload.path();
+  const docxPath = (await docxDownload.path())!;
   const docxListing = execFileSync('unzip', ['-l', docxPath], { encoding: 'utf8' });
   assert(docxListing.includes('word/document.xml'), `DOCX archive missing word/document.xml: ${docxListing}`);
   assert(docxListing.includes('[Content_Types].xml'), `DOCX archive missing [Content_Types].xml: ${docxListing}`);

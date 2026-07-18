@@ -201,6 +201,39 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
      bounds and a rotation angle, with matching changes to
      `imageDisplaySize`/the draw pass and, for a rotated float, to
      `floatExclusion`'s own rectangle math.
+  6. **Still open — Metadata: clean geo data, import a legend from it**
+     (task #130). Two related, currently-unbuilt pieces, both hanging
+     off the fact that `ImageSrc` today is just whatever bytes
+     `file.ReadAsDataURL()` handed back (`main.gox.go`'s
+     `image-file-input` change handler) -- the original file's own
+     EXIF/IPTC/XMP metadata, if any, rides along untouched inside that
+     data URL, completely unexamined and unstripped:
+     - **Clean geo data**: an opt-in "strip metadata before inserting"
+       step -- GPS geolocation tags especially (EXIF `GPSLatitude`/
+       `GPSLongitude` and friends), the same privacy leak a phone photo
+       dropped into a shared document already has a well-known history
+       of causing, but really any EXIF block a user didn't intend to
+       publish (camera serial number, owner name). Needs an actual
+       EXIF parser reachable from wasm (pure Go, no existing dependency
+       in this repo covers it) to find and excise the metadata segment
+       from the raw image bytes before they're ever turned into the
+       saved data URL -- unlike the Export side's own PDF/DOCX work
+       (`exportpdfmodel.go`/`exportdocxmodel.go`), which only ever
+       *decodes* pixels and never touches metadata, this reaches
+       further upstream, at insert time, not export time.
+     - **Import a legend from it**: a caption/legend feature doesn't
+       exist at all yet (`BlockMeta` has no caption field; every
+       `ExportHTML`/`ExportEPUB` `<img>` tag's own `alt=""` is always
+       empty -- see `exportmodel.go`/`exportepubmodel.go`). Once a real
+       caption field exists (its own UI: an editable text line under or
+       beside an image block, plus threading through layout and every
+       `ExportX`'s own image-block case), a natural companion is
+       auto-populating it from whichever of the source image's own
+       metadata fields carry a human description -- EXIF
+       `ImageDescription`, IPTC `Caption`/`Credit`/`Source`, XMP
+       `dc:description` -- when present, leaving it blank (today's
+       status quo) otherwise. The same EXIF/IPTC/XMP parser the
+       geo-cleaning step above needs would cover reading these too.
 - **Other text elements**: tables, formulas, and a horizontal rule
   (`<hr>`-equivalent) — like images, none of these fit the current
   `BlockKind` model (a single formatted-rune line) as-is; each needs
@@ -325,7 +358,7 @@ depends on what:
      (`ed.wireExport`/`#toolbar-export`) to a `downloadFile` helper
      that turns the exported string into a real browser download via
      a `Blob` + object URL + a momentarily-created `<a download>`
-     element -- `editor/e2e/verify_export.js` drives the button
+     element -- `editor/e2e/verify_export.ts` drives the button
      through a real browser and inspects the downloaded file's own
      content, not just that clicking it didn't throw. A toolbar format
      `<select>` (`#toolbar-export-format`) alongside the Export button
@@ -414,7 +447,7 @@ depends on what:
      to the `Blob` constructor, since `downloadFile`'s own
      string-based path would corrupt arbitrary bytes by round-tripping
      them through JS's UTF-16 string representation.
-     `editor/e2e/verify_export.js`'s own EPUB coverage shells out to
+     `editor/e2e/verify_export.ts`'s own EPUB coverage shells out to
      `unzip` on the real downloaded file (listing entries, reading
      `mimetype` and `content.xhtml` back out) rather than reading it
      as UTF-8 text the way every other format's own assertions do.
@@ -473,10 +506,10 @@ depends on what:
      stream are opaque per-font CIDs, not literal ASCII, so text
      *content* can't be substring-matched from the raw bytes -- and a
      `pdftotext`-gated content test (skipped, the same way
-     `editor_test.go`'s own Playwright/Chromium/node lookups already
+     `editor_test.go`'s own Playwright/Chromium/bun lookups already
      skip, when the tool isn't on `PATH`) confirming real visible text
      for headings/bullets/numbered items/quotes/code/links.
-     `editor/e2e/verify_export.js`'s own PDF coverage does the same
+     `editor/e2e/verify_export.ts`'s own PDF coverage does the same
      `pdftotext` extraction on a real downloaded file from a real
      headless-Chromium run.
   7. **Done — DOCX.** `ExportDOCX` (`exportdocxmodel.go`) is task #72's
@@ -534,7 +567,7 @@ depends on what:
      conversion hit the same sandbox limitation RTF's own validation
      already ran into in this environment -- confirmed independent of
      this change's own content, same as before) -- native tests
-     (`exportdocxmodel_test.go`) and `e2e/verify_export.js`'s own DOCX
+     (`exportdocxmodel_test.go`) and `e2e/verify_export.ts`'s own DOCX
      coverage both do the same real-file unzip-and-inspect rather than
      reading it as UTF-8 text.
 
@@ -543,59 +576,139 @@ depends on what:
   [multiprocessio/go-openoffice](https://github.com/multiprocessio/go-openoffice),
   worth a look given LibreOffice/OpenOffice's own install base -- not
   started.
-- **A File menu, and a menu-vs-toolbar split more generally.** Today
-  every command in this app is a flat, always-visible `#toolbar`
-  button/`<select>` -- there is no menu concept anywhere, just that one
-  long wrapping row (see `ui/toolbar.gox`) plus the handful of
-  full-viewport modal panels (Settings, Plugins, Shortcuts, Style
-  Editor, ...) a few of those buttons open. Two related, not-yet-built
-  pieces:
-  1. **A File menu**, concretely: **Export** (a submenu listing each
-     format task #72 supports -- all seven, Markdown/Text/HTML/RTF/
-     EPUB/PDF/DOCX, are done -- clicking a format exports straight to
-     it, replacing today's separate format `<select>` +
-     `#toolbar-export` button pair with one menu path), **Import**
-     (the "Upload"/"convert" idea the Document lifecycle entry above
-     already flags -- parsing TXT/Markdown/RTF/DOCX back into
-     `Blocks`/`charFormat` -- surfaced here as a top-level File action
-     rather than only reachable from inside the document manager
-     panel), **Duplicate** (the current document -- task #81's
-     `duplicateDocument` already exists and does exactly this from the
-     document manager's own per-card button; File > Duplicate would
-     just be a second, more convenient entry point to the same
-     function for the document you already have open, not new
-     document-manager logic), and **Print** (task #93,
-     `@media print`/`window.print()` styling, still itself entirely
-     unbuilt -- a canvas doesn't print at the right resolution/
-     pagination natively, so this needs its own real work regardless
-     of which menu ends up triggering it).
-  2. **The broader question a File menu is one instance of**: which of
-     this app's ~60 toolbar controls (`ui/toolbar.gox`) actually belong
-     in a menu (occasional, document/session-level actions -- File operations,
-     Settings, Plugins, the document manager, the shortcuts reference,
-     "Insert" commands like Link/Image/Special Character) versus which
-     belong on-screen the way they do today (frequent, in-context
-     formatting reached for constantly while actively editing -- Bold/
-     Italic/Underline/alignment/font/size/color/line-spacing/list
-     controls). No such audit or classification exists yet; the
-     toolbar has simply grown one button at a time as each roadmap
-     item shipped -- the same "grown one line at a time with no
-     structural review" concern the Maintenance/tooling-debt section
-     below already flags for `index.html`'s own line count, just for
-     UI surface/discoverability rather than file size.
-  3. Neither piece has a UI primitive to build on yet, either: the
-     closest existing precedent is the font picker's own small
-     button-anchored dropdown panel (`.font-picker`, `top: 100%; left:
-     0` under its own button -- see `index.html`'s own CSS comment)
-     rather than the heavier full-viewport modal every settings-style
-     panel uses today; a real menu/submenu component (hover or click
-     to open, a nested submenu for Export's own format list, closing
-     on an outside click or Escape) is closer to that anchored-dropdown
-     shape than to a modal, but doesn't exist in any form yet -- task
-     #112's own right-click context menu (see the document manager's
-     own interaction-redesign entry above) is a related, still-unbuilt
-     primitive worth designing alongside this rather than as two
-     separate one-off menu implementations.
+- **A File menu, and a menu-vs-toolbar split more generally (task
+  #127).** Until this task, every command in this app was a flat,
+  always-visible `#toolbar` button/`<select>` -- no menu concept
+  anywhere, just that one long wrapping row (`ui/toolbar.gox`) plus the
+  handful of full-viewport modal panels (Settings, Plugins, Shortcuts,
+  Style Editor, ...) a few of those buttons open.
+  1. **A File menu -- Done, scoped to what already had real
+     functionality behind it.** `ui/filemenu.gox`/`filemenu.go`: a
+     button-anchored dropdown (`#file-menu`, the same shape described
+     in point 3 below) with **New Document**, **Open Documents…**, and
+     **Duplicate** (all three reusing the document manager's own
+     `newDocumentFromManager`/`openDocumentManager`/
+     `duplicateDocument` unchanged -- this menu is a second entry point
+     onto that existing logic, not new document-lifecycle code), and a
+     nested **Export ▸** submenu listing all seven formats task #72
+     already shipped, replacing the toolbar's old
+     `#toolbar-export-format` `<select>` + `#toolbar-export` button
+     pair outright (`exportCurrentDocument` became `exportAs(format
+     string)`, called directly with each menu item's own format
+     rather than reading a live `<select>` value). **Import** (parsing
+     TXT/Markdown/RTF/DOCX back into `Blocks`/`charFormat`) and
+     **Print** (task #93, real `@media print`/`window.print()` canvas
+     styling) were deliberately left out of this menu rather than
+     added as dead entries pointing at nothing -- both are themselves
+     entirely unbuilt features (confirmed by reading the code, not
+     assumed: no import/upload path exists anywhere in this repo
+     today), substantial enough to be their own future roadmap slices
+     regardless of which menu ends up triggering them.
+  2. **The broader classification question a File menu is one instance
+     of -- audited, partially acted on.** Every one of this app's ~55
+     toolbar controls (`ui/toolbar.gox`) was sorted into two buckets:
+     **frequent, in-context formatting** (reached for constantly while
+     actively editing, stays on-screen) -- Undo/Redo, the paragraph
+     Style picker, Style Editor, Size/Font pickers, Bold/Italic/
+     Underline/Strike/Superscript, Link, text/highlight color +
+     Clear, Title/Sentence case, Bullet/Numbered list toggles + level
+     buttons, line spacing, left/right indent, alignment, space-
+     before/first-line-indent, Columns:N, Design mode/Explode,
+     Pageless/View Margins (persistent view-state toggles worth seeing
+     at a glance, not fire-and-forget commands), Outline, page size,
+     zoom, Insert Image + its Float/Wrap pickers, Find; versus
+     **occasional, document/session-level actions** (menu-worthy) --
+     File operations (**Done**, above), the Documents/Settings/
+     Plugins/Shortcuts buttons, and Insert Link/Special Character
+     (Insert Image stayed on-screen despite also being "Insert *",
+     since a file picker is reached for constantly while actively
+     laying out a document the way Link/Special Character aren't).
+     Only File's own three reused actions were physically moved in
+     this pass -- Documents/Settings/Plugins/Shortcuts/Link/
+     Special Character all stay on the toolbar for now, correctly
+     classified as menu-worthy but not yet migrated, since moving all
+     of them in one pass would touch every one of their own e2e tests'
+     `#toolbar-*` selectors (`verify_editing.ts`,
+     `verify_toolbar_state.ts`) in a single sweep with no way to land
+     it incrementally -- a phased rollout (one control, or one related
+     group, per future change) is safer than a single wide one. Still
+     open, tracked here rather than assumed done.
+  3. **The UI primitive both pieces needed -- built.** `#file-menu` is
+     a button-anchored dropdown (`position: absolute; top: 100%; left:
+     0` under `#toolbar-file-btn`, the same shape `.font-picker`
+     already established under `#toolbar-fontfamily-btn`) rather than
+     the heavier full-viewport modal every Settings-style panel uses,
+     with `#file-menu-export-submenu` nested inside it as a second,
+     right-anchored dropdown for Export's own format list, and
+     `#file-menu-backdrop` closing the whole thing on an outside click
+     -- the same backdrop pattern task #126's own
+     `#docmanager-contextmenu-backdrop` already established for the
+     document manager's per-card context menu. Task #112's own
+     right-click context menu for the canvas/editor surface is a
+     related primitive, built next (below) reusing this same
+     anchored-dropdown/backdrop shape where it fits (a right-click's
+     own fixed-at-click-point positioning is closer to
+     `.docmanager-contextmenu`'s own `position: fixed` than to this
+     menu's button-anchored `position: absolute`, so not a literal
+     copy-paste, but the same closing/backdrop convention) rather than
+     inventing a third menu shape from scratch.
+- **Canvas/editor surface right-click context menu (task #112).**
+  **Done, first pass.** `canvascontextmenu.go` wires
+  `html.Element.OnContextMenu` on the canvas the same way task #126's
+  document-manager context menu and task #81's own card menu already
+  do, hit-tests the click position the same way `OnMouseDown` does
+  (`canvasLocal` + `hitTest`), and renders `#canvas-contextmenu`
+  (`position: fixed`, its own CSS, not shared with
+  `.docmanager-contextmenu*`) at the click point -- either an
+  image-only menu (Float: None/Left/Center/Right, Wrap: Box/Contour,
+  Delete Image, once the click lands on an image line) or a text menu
+  (Bold/Italic/Underline/Link…/Select All, plus Open Link when the
+  click landed on one). Every action reuses an existing function
+  (`SetImageFloat`, `SetImageWrapContour`, `toggleSelectionFormatAllCursors`,
+  `openLinkPanel`, `selectAll`, `linkAt`) except two new ones this task
+  added: `deleteImageBlock` (`blocks.go`) and `openLinkURL`
+  (`canvascontextmenu.go`, a bare `js.Global().Call("open", ...)` --
+  gojiberry has no `window.open` wrapper, the same reasoning
+  `export.go`/`plugin.go` already reach `js.Global()` directly for
+  `Blob`/`Uint8Array`).
+  A right-click landing inside the current selection keeps it (so
+  Bold/Italic/etc. from the menu act on it); outside the selection it
+  collapses the cursor there first, the same as a plain click. This
+  needed one real fix in `main.gox`'s own `OnMouseDown`, not just new
+  code in this file: `html.MouseEvent` (gojiberry, `domrt/html/
+  mouseevent.go`) gained a `Button` field (0/1/2, from the DOM's own
+  `MouseEvent.button`) because `OnMouseDown` was unconditionally
+  resetting the cursor -- destroying any existing selection -- on
+  *every* mousedown, including a right-click's own (mousedown fires
+  for every button, not just the primary one, and only afterwards does
+  the browser synthesize `contextmenu`); `OnMouseDown` now returns
+  immediately when `evt.Button != 0`, leaving a right-click's cursor
+  placement entirely to this file's own selection-aware logic.
+  `deleteImageBlock` needed its own real fix too, caught by this task's
+  own manual smoke testing before the real e2e coverage below existed:
+  the natural approach -- reusing `deleteRange`, the same helper
+  backspace/insert/Markdown-shortcut removal all share -- turned out to
+  be structurally wrong for this one case. `deleteRange` always keeps
+  the `Blocks` entry containing its own `lo` argument and drops the
+  entry(ies) *after* it (exactly the shape line-merging wants, and
+  literally incapable of ever removing `Blocks[0]`, since its own
+  removal index is `lineContaining(lo)+1`); "Delete Image" needs the
+  opposite -- drop the block a deletion *starts on*, keep its neighbor
+  -- so `deleteImageBlock` now splices `d.Blocks` directly instead of
+  going through `deleteRange` at all. Covered by three native tests in
+  `images_test.go` pinning each shape (image with a following
+  paragraph, image last with a preceding one, image as the document's
+  only block) plus a no-op-off-an-image-line case, and end to end by
+  `e2e/verify_canvascontextmenu.ts`.
+  **Deliberately left out of this first pass**, tracked here rather
+  than assumed done: Cut/Copy/Paste (no clipboard integration exists
+  anywhere in this app yet -- the canvas has no native browser text
+  selection to hook, since it's 100% custom-rendered, non-
+  `contenteditable` -- see task #90/#111) and Edit Link/Remove Link
+  (would need span-detection logic for an existing link's own
+  boundaries, e.g. "select the whole linked run starting from
+  `linkAt`'s hit position," which doesn't exist yet; `linkAt` today
+  only answers "is there a link exactly before this position").
 - **Document lifecycle (task #81).** **Done, core** -- a
   Google-Drive-style document manager, not just a plain list:
   `documentmanagermodel.go`/`documentmanager.go` add a real panel
@@ -653,39 +766,50 @@ depends on what:
   the current document as one) feed the manager's own "New Document
   from Template."
   Also still open: a further interaction pass on the card grid itself,
-  closer to how Drive's own grid actually behaves day to day. Today
-  every action is an always-visible button row under each card
-  (`renderDocumentManagerCards`, `documentmanager.go`) and nothing
-  about the card itself is clickable. Planned instead: **clicking a
-  card opens that document directly** (replacing the explicit Open
-  button -- Duplicate/Delete stay as deliberate, separate actions, not
-  something a stray click should ever trigger); **per-card actions
-  (rename, duplicate, delete, and whatever else lands here -- move to
-  folder once folders exist, star, etc.) move into a context menu**
-  instead of a row of always-visible buttons, opened by a right-click
-  (desktop) or a long-press (touch) -- this is the same context-menu
-  primitive task #112 ("Right-click context menu," today tracked with
-  no prose entry of its own anywhere in this file) would need for the
-  canvas/editor surface generally, so building it here first, scoped
-  to the document manager's own DOM elements rather than the
-  canvas-rendered document, is a natural, lower-risk place to introduce
-  that primitive before extending it to the harder canvas-hit-testing
-  case; and **long-press also enters a multi-select mode** (checkboxes
-  or a selected-outline per card, a selection count somewhere in the
+  closer to how Drive's own grid actually behaves day to day (task
+  #126). **Done — click-to-open + context menu.** Clicking a card
+  (other than the currently-open document's own) opens it directly,
+  replacing the explicit Open button; Duplicate/Delete moved into a
+  small context menu (`openDocManagerMenu`/`closeDocManagerMenu`,
+  `documentmanager.go`) opened by a right-click
+  (`html.Element.OnContextMenu` -- gojiberry's own suppress-the-
+  native-menu-and-report-position primitive, confirmed already
+  present and reused as-is rather than hand-rolled) or a touch
+  long-press (`wireDocManagerLongPress`, hand-rolled via touchstart/
+  touchmove/touchend + `browser.Window().SetTimeout`/`ClearTimeout` --
+  gojiberry has no typed touch-event wrapper the way it does for
+  mouse/contextmenu events). This is the same context-menu primitive
+  task #112 ("Right-click context menu") would need for the canvas/
+  editor surface generally; building it here first, scoped to the
+  document manager's own DOM elements rather than the canvas-rendered
+  document, was the natural, lower-risk place to introduce it before
+  extending it to the harder canvas-hit-testing case -- gojiberry
+  already ships a declarative `components.ContextMenu` built on the
+  same `OnContextMenu` primitive, but it's a `gox.Node`/reactive-
+  render component, a different rendering model than this app's own
+  fully-imperative DOM manipulation (`CreateElement`/`AppendChild`/
+  `AddEventListener` throughout `documentmanager.go`), so the menu
+  here is hand-built the same imperative way rather than mixing in
+  gojiberry's reactive component system for one feature; the CSS
+  (`.docmanager-contextmenu*`, `index.html`) is original, not copied
+  from `components/contextmenu.css`, for the same reason. **Still
+  open**: rename (needs documents to gain an actual editable title
+  field first -- today's Title is derived from content, read-only, see
+  `documentTitle`'s own doc comment -- which is itself new scope, not
+  just new UI, since it would also mean a new field in the serialized
+  document format, `marshalDocument`/`unmarshalDocument` in
+  `model.go`, with an old-save migration story falling back to the
+  derived title when the field is absent, the same "missing field
+  degrades sanely" posture `unmarshalDocument` already takes for
+  `BlockMeta.ID`) and a move-to-folder action (once folders exist);
+  and **long-press entering a multi-select mode** (checkboxes or a
+  selected-outline per card, a selection count somewhere in the
   toolbar, Escape or tapping empty space to exit) so Duplicate/Delete
   -- and later, move-to-folder -- can act on several documents at once
-  instead of one card at a time; nothing else in this app has a
-  multi-item bulk-selection pattern yet either, so this would be the
-  first. None of this is started; rename in particular depends on
-  documents gaining an actual editable
-  title field of their own first (today's Title is derived from
-  content, read-only -- see `documentTitle`'s own doc comment), which
-  is itself new scope, not just new UI, since it would also mean a new
-  field in the serialized document format (`marshalDocument`/
-  `unmarshalDocument`, `model.go`) with an old-save migration story
-  (falling back to the derived title when the field is absent, the
-  same "missing field degrades sanely" posture `unmarshalDocument`
-  already takes for `BlockMeta.ID`).
+  instead of one card at a time. Right now a long-press just opens the
+  same single-card context menu a right-click does; nothing else in
+  this app has a multi-item bulk-selection pattern yet either, so this
+  would be the first.
 - **Forms.** Insertable form fields (text, number, checkbox, select,
   number range), each with their own properties (text: min/max length,
   autocomplete; number: min/max/step) -- a new content kind, the same
@@ -815,10 +939,10 @@ depends on what:
   has. The parallel problem on the test side -- one single ~2000-line
   `e2e/verify.js` Playwright script that every native `go test ./...`
   run drove serially end to end -- is also **Done**: it's now
-  `e2e/testkit.js` (shared helpers) plus
-  `verify_editing.js`/`verify_layout.js`/`verify_toolbar_state.js`
-  (and the pre-existing `verify_fontpicker.js`/`verify_specialchar.js`/
-  `verify_sync.js`), each running as its own `t.Parallel()` subtest --
+  `e2e/testkit.ts` (shared helpers) plus
+  `verify_editing.ts`/`verify_layout.ts`/`verify_toolbar_state.ts`
+  (and the pre-existing `verify_fontpicker.ts`/`verify_specialchar.ts`/
+  `verify_sync.ts`), each running as its own `t.Parallel()` subtest --
   see [TESTING.md](TESTING.md).
 - **`index.html` growing into a second ever-growing flat file** (the
   same shape the README/ARCHITECTURE.md problem above had, just in
@@ -917,37 +1041,98 @@ depends on what:
   lint`/`wasm-lint` automatically (see the bullet above); `govulncheck`
   and `gofumpt` remain reasonable next additions, tracked the same
   `go get -tool` way.
-- **TypeScript for the e2e suite.** `e2e/testkit.js` and every
-  `verify_*.js` script are plain Node/Playwright JavaScript today --
-  no type checking on `page.evaluate`/`docState`/`field`'s own return
-  shapes, so a typo in a field name (the exact
-  duplication-drift bug the testkit consolidation above fixed once
-  already) only surfaces at runtime, mid-suite. Moving the e2e suite
-  to TypeScript would catch that class of mistake at edit time
-  instead. Worth revisiting once TypeScript's own tooling story
-  simplifies -- compiling to JavaScript is how every TS toolchain
-  works today, but a native TypeScript runtime (no separate compile-
-  to-JS step) is reportedly coming, which would make this a strictly
-  simpler adoption than today's added build step for a ~10-file test
-  suite.
+- **TypeScript for the e2e suite.** **Done**: `e2e/testkit.ts` and
+  every `verify_*.ts` script (9 files total) are real, strict-mode
+  TypeScript now, run directly by [bun](https://bun.sh) -- the native
+  TypeScript runtime the previous version of this bullet was waiting
+  on arrived. `bunx tsc --noEmit` (a `typescript` devDependency in
+  `e2e/package.json`, since bun itself strips types at runtime rather
+  than checking them) catches the exact class of mistake that
+  motivated this in the first place -- a typo'd `#doc-state` field
+  name, or a `null`/`undefined` value used where a real string was
+  assumed (`tsconfig.json`'s `strict`/`noUncheckedIndexedAccess`) --
+  at edit time instead of mid-suite. `playwright` moved from a global
+  npm install (`NODE_PATH`-based resolution) to a local
+  `e2e/node_modules` dependency (`bun install`, tracked via
+  `e2e/package.json`/`e2e/bun.lock`), which bun's own same-directory
+  module resolution finds with no `NODE_PATH` plumbing needed at all.
 - **Further test-runtime improvements**, beyond the `t.Parallel()`
-  split already **Done** above: each of the now-parallel subtests
-  still launches its own cold headless Chromium process (the dominant
-  per-script cost, well above the actual assertions running in it) --
-  reusing one already-launched Chromium instance across subtests (a
-  separate `BrowserContext`/page per subtest, closed after, rather
-  than a whole new process) would cut that overhead without losing
-  test isolation. Native (non-e2e) tests could also run as a fast
-  first stage that fails the build before ever paying for a WASM
-  build + browser launch, rather than interleaved with the slow e2e
-  ones in one `go test ./...` invocation. And Playwright ships its own
-  parallel test runner (`@playwright/test`) with built-in worker
-  pooling and browser reuse across a whole suite -- today's suite is
-  hand-rolled Node scripts driven through `exec.Command` specifically
-  to avoid that dependency (matching gojiberry's own
-  `canvas-editor-app` precedent), so adopting it would be a real
-  trade-off (a new devDependency, a different assertion style) rather
-  than a pure win, worth weighing explicitly rather than assumed.
+  split already **Done** above: **Done** -- `requirePlaywright`'s own
+  availability probe (bun on `PATH`, the chromium executable, the
+  local playwright install) is now cached behind one `sync.Once` for
+  the whole test binary run instead of re-shelling out (`npm root -g`
+  plus a probe subprocess, ~500ms combined) on every one of the up to
+  eight e2e tests that call it -- a real, unconditional win, since it
+  never adds contention.
+  **Investigated, and not adopted -- but the evidence turned out to be
+  noisier than it first looked, which is itself worth recording.**
+  Three more-concurrent variants of the existing two-phase split
+  (`TestEditorEndToEnd`'s five subtests running together, then the
+  three sibling top-level tests `TestFontPickerEndToEnd`/
+  `TestSpecialCharPickerFontBrowseEndToEnd`/`TestSyncEndToEnd` running
+  together once that whole test -- including its own paused parallel
+  subtests -- finishes) were built and timed end to end, repeatedly, on
+  this package's own 4-core sandbox: (1) also declaring
+  `TestEditorEndToEnd` itself `t.Parallel()`, so all eight scripts
+  launch their own Chromium process at once instead of five-then-three;
+  (2) adding a `runtime.NumCPU()`-sized semaphore on top of that so at
+  most four run at once; (3) reverting (1) but keeping that semaphore,
+  so it only throttles this test's own five subtests down to four. Six
+  consecutive full-suite runs across the plain baseline and these three
+  variants landed at 147s, 168s, 164s, 179s, 185s (a rerun of the plain
+  baseline's own exact code) -- that last number is the tell: *identical
+  code* to the very first 147s run measured 185s, 38s slower, purely
+  from being the sixth consecutive run of an eight-real-Chromium-process
+  suite on the same sandbox. That's cumulative load on the sandbox
+  itself (thermal, scheduler noise, whatever else six back-to-back runs
+  of this weight disturb), not a real per-variant difference -- which
+  means the earlier "168s/164s/179s, all worse than 147s" comparison
+  was confounded by run order, not a clean read on any one variant's
+  own merit. None of the three more-concurrent variants was kept
+  regardless: none showed a clear, repeatable win over the plain
+  two-phase baseline in this data, so the simpler, already-working
+  shape stayed rather than adding scheduling complexity on unproven
+  grounds. Re-measure properly (randomized run order, an idle machine,
+  enough repeats to separate signal from this kind of drift) before
+  trying this again -- and see `TestEditorEndToEnd`'s own doc comment
+  in `editor_test.go` for the same finding kept close to the code.
+  Reusing one already-launched Chromium instance across subtests (a
+  separate `BrowserContext`/page per subtest, closed after, rather than
+  a whole new process each time) was investigated two different ways.
+  Across separate processes (what a shared browser *server* would need,
+  each e2e script still its own `bun` process connecting in): ruled out
+  entirely, not just deprioritized -- `chromium.launchServer()` +
+  `chromium.connect(wsEndpoint)` (and `connectOverCDP`) both work fine
+  under Node, but hang indefinitely under bun (confirmed directly:
+  `launchServer` succeeds, then `connect`/`connectOverCDP` time out
+  waiting on the WebSocket handshake), an apparent gap in bun's own
+  WebSocket-client compatibility with Playwright's remote-connection
+  protocol rather than anything fixable on this project's side. Revisit
+  if bun's Playwright compatibility improves. Within a single process
+  (one `chromium.launch()`, several `browser.newContext()`s -- no
+  `connect()` involved, so no bun incompatibility either): works fine,
+  and was measured in isolation, away from full-suite load, at ~500ms
+  saved across four concurrent pages versus launching each separately
+  (202ms + 599ms for one launch plus four contexts, versus 1345ms for
+  four independent launches) -- real, but small next to any one
+  script's own 15-125s runtime, since the actual bottleneck is CPU-bound
+  rendering/interaction work inside each page (typing, canvas
+  rendering, compositing), which a shared top-level browser process
+  doesn't reduce -- Chromium still spins up its own renderer process
+  per page regardless. Not worth the restructuring (today's 8
+  independent IIFE scripts would need to become composable modules a
+  single entrypoint could run against shared contexts) for that small a
+  return. `@playwright/test`'s own worker pool reuses a browser the
+  same in-process way per worker, so it would hit the same ceiling for
+  the same reason -- not investigated further given that, on top of the
+  real trade-off adopting it would already mean (a new devDependency, a
+  different `test()`/`expect()` assertion style replacing today's bare
+  scripts, and reworking how `editor_test.go` invokes and parses
+  results). Native (non-e2e) tests could still run as a fast first
+  stage that fails the build before ever paying for a WASM build +
+  browser launch, rather than interleaved with the slow e2e ones in one
+  `go test ./...` invocation -- that one's independent of all the
+  above and still worth doing.
 - **Go toolchain/tooling debt.** Both `go.mod`s (root and `legacy/`,
   and gojiberry's own) already declare `go 1.25.0`, and every build
   this session has resolved cleanly -- but only because `GOTOOLCHAIN=

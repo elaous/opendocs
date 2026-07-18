@@ -555,21 +555,24 @@ wired to a real canvas.
   a stubbed `ENOSYS`) -- both degrade rather than drop content: a link
   becomes `"text (href)"` in Word's own hyperlink blue with an
   underline, an image becomes the same `"[Image]"` placeholder.
-  `export.go` (wasm-only) wires the toolbar's Export button
-  (`ed.wireExport`/`#toolbar-export`) to `exportCurrentDocument`,
-  which reads the toolbar's own format `<select>`
-  (`#toolbar-export-format`) to pick which `ExportX` serializer to
-  call, then hands the result to `downloadFile` -- a `Blob` + object
-  URL + a momentarily-created, immediately-clicked `<a download>`
-  element, the same download idiom `plugin.go` already uses for its
-  own Blob creation, revoking the object URL right after. EPUB's,
-  PDF's, and DOCX's own binary results instead go through
-  `downloadBinaryFile`, the same dance but copying bytes into a JS
-  `Uint8Array` via `js.CopyBytesToJS` first -- `downloadFile`'s own
-  string parameter would corrupt arbitrary bytes by round-tripping
-  them through JS's UTF-16 string representation, fine for every other
-  (all plain-text) format but not for a real zip archive or PDF file.
-  `e2e/verify_export.js` drives the button through a real browser
+  `export.go` (wasm-only) exposes `exportAs(format string)`, which
+  picks the `ExportX` serializer to call and hands the result to
+  `downloadFile` -- a `Blob` + object URL + a momentarily-created,
+  immediately-clicked `<a download>` element, the same download idiom
+  `plugin.go` already uses for its own Blob creation, revoking the
+  object URL right after. EPUB's, PDF's, and DOCX's own binary results
+  instead go through `downloadBinaryFile`, the same dance but copying
+  bytes into a JS `Uint8Array` via `js.CopyBytesToJS` first --
+  `downloadFile`'s own string parameter would corrupt arbitrary bytes
+  by round-tripping them through JS's UTF-16 string representation,
+  fine for every other (all plain-text) format but not for a real zip
+  archive or PDF file. `exportAs` is called from File > Export ▸
+  (`filemenu.go`, task #127) with each menu item's own fixed format
+  string directly -- it used to be `exportCurrentDocument`, reading a
+  live `#toolbar-export-format` `<select>` value from the toolbar's own
+  now-removed format picker + Export button pair; the rename just
+  reflects the format now always arriving as a plain parameter instead.
+  `e2e/verify_export.ts` drives File > Export ▸ through a real browser
   (Playwright intercepts the actual `download` event) for all seven
   formats and reads each downloaded file's own content back off disk
   (shelling out to `unzip` for EPUB/DOCX, `pdftotext` for PDF -- gopdf's
@@ -612,24 +615,121 @@ wired to a real canvas.
   event and the sort `<select>`'s `change` event) can re-filter/re-sort
   in memory on every keystroke with no further storage round trip;
   `renderDocumentManagerCards` paints one card per entry -- a preview,
-  title, meta caption, and Open/Duplicate/Delete buttons (the current
-  document gets no Open button of its own) -- and `openDocument`/
-  `duplicateDocument`/`deleteDocument`/`newDocumentFromManager` are the
-  actions themselves -- `openDocument` flushes whatever's currently
-  open first, then loads and swaps in the other document wholesale,
-  resetting undo history and persisting the switch via
-  `saveCurrentDocID`; `duplicateDocument` marshals the live in-memory
-  document directly instead of racing a re-`Load` when duplicating the
-  document that's currently open (flushSave's own write is async and
-  debounced, so a `Load` right after it could still pick up stale
-  content); `deleteDocument` confirms first (`browser.Window().Confirm`)
-  since it's unrecoverable. `docID` (`main.gox`'s own `editor` struct)
+  title, and meta caption -- and `openDocument`/`duplicateDocument`/
+  `deleteDocument`/`newDocumentFromManager` are the actions themselves
+  -- `openDocument` flushes whatever's currently open first, then
+  loads and swaps in the other document wholesale, resetting undo
+  history and persisting the switch via `saveCurrentDocID`;
+  `duplicateDocument` marshals the live in-memory document directly
+  instead of racing a re-`Load` when duplicating the document that's
+  currently open (flushSave's own write is async and debounced, so a
+  `Load` right after it could still pick up stale content);
+  `deleteDocument` confirms first (`browser.Window().Confirm`) since
+  it's unrecoverable. Task #126 moved Duplicate/Delete off an
+  always-visible per-card button row into a context menu
+  (`openDocManagerMenu`/`closeDocManagerMenu`, rebuilding the
+  otherwise-empty `#docmanager-contextmenu` container from scratch
+  each open, so at most one is ever showing) opened by a right-click
+  (`html.Element.OnContextMenu`, an existing gojiberry primitive --
+  suppresses the native menu and reports viewport coordinates) or a
+  touch long-press (`wireDocManagerLongPress`, hand-rolled via raw
+  `syscall/js` touchstart/touchmove/touchend handling plus
+  `browser.Window().SetTimeout`/`ClearTimeout`, the same debounce-timer
+  idiom `save()`'s own doc comment describes, since gojiberry has no
+  typed touch-event wrapper); clicking a card (other than the
+  currently-open document's own) now opens it directly, the same
+  interaction Google Drive's own grid uses. gojiberry separately ships
+  a declarative `components.ContextMenu` built on the same
+  `OnContextMenu` primitive, but it's a `gox.Node`/reactive-render
+  component -- a different rendering model than this file's own
+  fully-imperative `CreateElement`/`AppendChild`/`AddEventListener`
+  DOM manipulation throughout -- so the menu here is hand-built the
+  same imperative way instead, with its own CSS
+  (`.docmanager-contextmenu*`, `index.html`) rather than that
+  component's own `contextmenu.css`. `docID` (`main.gox`'s own `editor` struct)
   replaced the old fixed `storageDefaultDocID` as *the* document a
   session has open, restored via `loadCurrentDocID` and persisted via
   `saveCurrentDocID` under `docManagerStorageKey` -- a dedicated
   LocalStorage key kept separate from the document's own configured
   storage backend, the same "outlives any one document" split
   `configStorageKey` already draws for settings.
+- **`ui/filemenu.gox`**/**`filemenu.go`** — the toolbar's File menu
+  (task #127): `#toolbar-file-btn` opens `#file-menu`, a
+  button-anchored dropdown (`position: absolute; top: 100%; left: 0`
+  under its own button, the same shape `.font-picker` already
+  established under `#toolbar-fontfamily-btn`) with New Document/Open
+  Documents…/Duplicate and a nested Export ▸ submenu
+  (`#file-menu-export-submenu`, right-anchored off its own parent
+  item). Every item calls a function that already existed before this
+  file: New/Open/Duplicate reuse the document manager's own
+  `newDocumentFromManager`/`openDocumentManager`/`duplicateDocument`
+  unchanged (`documentmanager.go`), and Export ▸'s own items reuse
+  `exportAs` (`export.go`) with a fixed format string per item, which
+  this menu's own arrival replaced the toolbar's old
+  `#toolbar-export-format` `<select>` + `#toolbar-export` button pair
+  with entirely (`toolbar.gox` lost both). `#file-menu-backdrop`
+  (`position: fixed; inset: 0`) closes the whole menu -- Export ▸
+  along with it, since only the parent registers a backdrop click
+  handler -- on an outside click, the same role
+  `.docmanager-contextmenu-backdrop` plays for task #126's own
+  per-card context menu; `toggleFileMenu`/`closeFileMenu`/
+  `toggleFileExportSubmenu` just add/remove each element's own
+  `hidden` class rather than rebuilding DOM on every open, since
+  (unlike that context menu) this one's content is static, not
+  per-document data. This was task #127's own first, concretely-scoped
+  slice of "a File menu": Import (parsing TXT/Markdown/RTF/DOCX back
+  into `Blocks`) and Print (task #93) are both still-unbuilt features
+  in their own right and were left out rather than added as entries
+  pointing at nothing -- see `docs/ROADMAP.md`'s own File-menu entry
+  for the fuller toolbar/menu classification audit this task also did,
+  and for why only File's own three reused actions physically moved
+  off the toolbar in this pass.
+- **`canvascontextmenu.go`** (wasm-only) — the canvas/editor surface's
+  own right-click context menu (task #112): `ed.canvasElem.OnContextMenu`
+  (the same gojiberry primitive task #126's own document-manager
+  context menu already established) hit-tests the click position the
+  same way `OnMouseDown` does (`canvasLocal`/`hitTest`), keeps the
+  current selection if the click landed inside it (rather than
+  collapsing it out from under the menu the way a plain click
+  would -- see `main.gox`'s `OnMouseDown`, below), and rebuilds
+  `#canvas-contextmenu` fresh each open (`position: fixed`, its own
+  CSS, not shared with `.docmanager-contextmenu*`) into either an
+  image-only menu (Float: None/Left/Center/Right, Wrap: Box/Contour,
+  Delete Image, once the click lands on an image line) or a text menu
+  (Bold/Italic/Underline/Link…/Select All, plus Open Link when the
+  click landed on one, via `linkAt`). Every action reuses an existing
+  function (`SetImageFloat`, `SetImageWrapContour`,
+  `toggleSelectionFormatAllCursors`, `openLinkPanel`, `selectAll`)
+  except two new ones: `deleteImageBlock` (`blocks.go`) and
+  `openLinkURL` (this file, a bare `js.Global().Call("open", ...)` --
+  gojiberry has no `window.open` wrapper, the same reasoning
+  `export.go`/`plugin.go` already reach `js.Global()` directly for
+  `Blob`/`Uint8Array`).
+  Two real bugs surfaced building this, both fixed and covered by
+  tests rather than left as known issues: (1) `main.gox`'s own
+  `OnMouseDown` was unconditionally resetting the cursor -- destroying
+  any existing selection -- on *every* mousedown, including a
+  right-click's own (mousedown fires for every button, not just the
+  primary one, before the browser synthesizes `contextmenu`); fixed by
+  giving gojiberry's `html.MouseEvent` a `Button` field
+  (`domrt/html/mouseevent.go`) and returning immediately from
+  `OnMouseDown` when it's non-zero, leaving a right-click's cursor
+  placement entirely to this file's own selection-aware logic. (2)
+  `deleteImageBlock` initially tried to reuse `deleteRange`
+  (`model.go`), the same helper backspace/insert/Markdown-shortcut
+  removal all share -- but `deleteRange` always keeps the `Blocks`
+  entry containing its own `lo` argument and drops the entry(ies)
+  *after* it (the shape line-merging wants, and structurally incapable
+  of ever removing `Blocks[0]`, since its removal index is
+  `lineContaining(lo)+1`), the opposite of what "Delete Image" needs
+  (drop the block a deletion *starts on*, keep its neighbor); fixed by
+  splicing `d.Blocks` directly instead of going through `deleteRange`
+  at all. See `images_test.go`'s `TestDeleteImageBlock*` tests for the
+  three shapes this covers (a following paragraph, a preceding one, or
+  the document's only block) and `e2e/verify_canvascontextmenu.ts` for
+  the full click-driven coverage, including both bugs' own regression
+  cases. Cut/Copy/Paste and Edit/Remove Link were deliberately left
+  out of this first pass -- see `docs/ROADMAP.md`'s own entry for why.
 - **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
   `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
   are. Snapshot-based, not command/operation-based: rather than

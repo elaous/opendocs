@@ -9,21 +9,41 @@ what's next.
 
 ## What's verified, and how
 
-`editor/editor_test.go` + `editor/e2e/verify_editing.js`/
-`verify_layout.js`/`verify_toolbar_state.js`/`verify_export.js`/
-`verify_docmanager.js` (skips gracefully without
-node/playwright/chromium): what one ~2000-line `verify.js` used to
+`editor/editor_test.go` + `editor/e2e/verify_editing.ts`/
+`verify_layout.ts`/`verify_toolbar_state.ts`/`verify_export.ts`/
+`verify_docmanager.ts` (skips gracefully without
+bun/playwright/chromium): what one ~2000-line `verify.js` used to
 cover in a single serial script is now independent files (core
 editing/formatting, layout/pagination, toolbar-state/persistence,
 Markdown export, and the document manager panel), each launching its
 own headless Chromium instance and run as a `t.Parallel()` subtest of
-`TestEditorEndToEnd` -- cutting this
-package's own full `go test ./...` wall-clock roughly in half, since
-every top-level e2e `Test...EndToEnd` function (`TestFontPickerEndToEnd`,
-`TestSpecialCharPickerFontBrowseEndToEnd`, `TestSyncEndToEnd`) is
-`t.Parallel()` too now. `e2e/testkit.js` carries the helpers every one
-of those files (plus `verify_fontpicker.js`/`verify_specialchar.js`/
-`verify_sync.js`) shares -- `assert`/`docState`/`field` (the last with
+`TestEditorEndToEnd` -- but `TestEditorEndToEnd` itself deliberately
+stays non-parallel at its own top level (only its subtests are), so it
+still runs to completion (its own five subtests running together)
+before every other top-level e2e `Test...EndToEnd` function
+(`TestFontPickerEndToEnd`, `TestSpecialCharPickerFontBrowseEndToEnd`,
+`TestSyncEndToEnd`, each already `t.Parallel()`) starts its own
+three-way-concurrent run. That two-phase shape looks like it leaves
+speed on the table, but it was measured, not assumed: making
+`TestEditorEndToEnd` parallel too (all eight scripts contending for
+CPU at once) and adding a concurrency-limiting semaphore on top of
+that were both tried and both measured *slower* end to end on this
+package's own 4-core sandbox than the plain two-phase version -- see
+`TestEditorEndToEnd`'s own doc comment in `editor_test.go` and
+[ROADMAP.md](ROADMAP.md) for the actual numbers and why. The whole suite runs on [bun](https://bun.sh) rather than
+Node -- native TypeScript execution with no separate compile step, so
+`e2e/testkit.ts`/every `verify_*.ts` script gets real type checking on
+`page.evaluate`/`docState`/`field`'s own return shapes (`bunx tsc
+--noEmit`, strict mode) without adding a build step; `playwright` is a
+local `e2e/node_modules` dependency (`bun install` in `editor/e2e/`,
+tracked via `e2e/package.json`/`e2e/bun.lock`) rather than a global npm
+install, so `requirePlaywright` in `editor_test.go` just checks bun is
+on `PATH`, the Chromium executable exists, and that install is present
+-- cached once via `sync.Once` for the whole test binary run rather
+than re-shelling out on every one of the up to eight e2e tests that
+call it. `e2e/testkit.ts` carries the helpers every one
+of those files (plus `verify_fontpicker.ts`/`verify_specialchar.ts`/
+`verify_sync.ts`) shares -- `assert`/`docState`/`field` (the last with
 real special-casing for the `text`/`selStyleName`/`blockStyleName`
 fields, whose own values can contain the space that otherwise
 delimits `#doc-state`'s "key=value ..." pairs -- a bug class that had
@@ -256,8 +276,8 @@ never flattens an untouched line's Bold/Italic; a live cursor rebases
 correctly by (line ID, column) when a remote edit inserts a line above
 it, and falls back sanely when a remote edit deletes its own line
 outright; `pushLocalChanges` only ever sends what actually changed.
-End to end (`editor/sync_e2e_test.go` + `e2e/verify_sync.js`, also
-skips gracefully without node/playwright/chromium): two genuinely
+End to end (`editor/sync_e2e_test.go` + `e2e/verify_sync.ts`, also
+skips gracefully without bun/playwright/chromium): two genuinely
 separate, storage-isolated browser contexts open the same document URL
 against a real `gojiberry/syncserver` relay (`httptest`-backed, no
 mocking) — an edit in one appears in the other, a second participant's

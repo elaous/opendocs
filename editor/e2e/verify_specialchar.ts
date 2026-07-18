@@ -1,4 +1,4 @@
-// verify_specialchar.js drives the special-character picker's own
+// verify_specialchar.ts drives the special-character picker's own
 // font-browse mode end to end: opens the editor with ?fonts=<url>
 // pointing at a real gojiberry/fontserver instance (started by
 // specialchar_e2e_test.go, scanning a directory with one synthetic
@@ -9,10 +9,12 @@
 // synthetic byte layout), and that clicking one inserts it -- then
 // switches back to Common Symbols and confirms the curated table
 // (specialcharmodel.go's own specialChars) reappears unchanged.
-const { assert, docState, field, launchEditor, report } = require('./testkit');
+import { assert, docState, field, launchEditor, report } from './testkit';
 
-const port = process.env.PORT;
-const fontsURL = process.env.FONTS_URL;
+// PORT/FONTS_URL are always set by specialchar_e2e_test.go before
+// spawning this script.
+const port = process.env.PORT!;
+const fontsURL = process.env.FONTS_URL!;
 const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 const testFamily = 'E2ESymbolFont';
 
@@ -20,7 +22,7 @@ const testFamily = 'E2ESymbolFont';
   const { browser, page, errors } = await launchEditor(port, chromiumPath, '?fonts=' + encodeURIComponent(fontsURL));
   await page.waitForTimeout(500); // loadFonts' background fetch to /local/fonts
 
-  const box = await page.locator('#editor-canvas').boundingBox();
+  const box = (await page.locator('#editor-canvas').boundingBox())!;
   await page.mouse.click(box.x + 10, box.y + 10);
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Backspace');
