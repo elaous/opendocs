@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,16 +17,16 @@ import (
 // editing/formatting, layout/pagination, toolbar-state/persistence)
 // so `go test`'s own -parallel budget can run them concurrently
 // instead of one ~2000-line, ~4-minute script end to end serially --
-// see e2e/testkit.js's own doc comment for the shared helpers this
+// see e2e/testkit.ts's own doc comment for the shared helpers this
 // split leans on. Each subtest launches its own headless Chromium
 // instance against the one shared main.wasm/HTTP server this test
 // builds/serves once for all of them.
 var editorE2EScripts = []string{
-	"e2e/verify_editing.js",
-	"e2e/verify_layout.js",
-	"e2e/verify_toolbar_state.js",
-	"e2e/verify_export.js",
-	"e2e/verify_docmanager.js",
+	"e2e/verify_editing.ts",
+	"e2e/verify_layout.ts",
+	"e2e/verify_toolbar_state.ts",
+	"e2e/verify_export.ts",
+	"e2e/verify_docmanager.ts",
 }
 
 // TestEditorEndToEnd builds the WASM client, serves this directory
@@ -35,9 +36,40 @@ var editorE2EScripts = []string{
 // through real keyboard/mouse/wheel input and asserting on
 // #doc-state, since there's no DOM text to read a canvas-rendered
 // document's content back from any other way. Skips (doesn't fail)
-// when node, the playwright module, or the chromium executable aren't
+// when bun, the playwright module, or the chromium executable aren't
 // available, mirroring gojiberry/examples/canvas-editor-app's own
 // test.
+//
+// Deliberately NOT t.Parallel() at this, its own top level (only its
+// subtests are), and deliberately no concurrency cap on top of that
+// either. Both were tried: declaring this test parallel too (so its
+// five subtests and the three sibling top-level tests below all
+// launch their own Chromium process at once, eight total), and a
+// runtime.NumCPU()-sized semaphore on top of that. Neither measured
+// faster than this plain two-phase version (this test's five subtests
+// running together, then the three sibling top-level tests running
+// together once this whole test -- including its own paused parallel
+// subtests -- finishes) on this package's own 4-core sandbox --
+// repeat runs of all three variants landed in the same rough 150-185s
+// band with no variant consistently ahead, and later runs trended
+// slower regardless of which variant was under test, pointing at
+// cumulative load on the sandbox itself (eight real Chromium processes
+// per run, run repeatedly back to back) rather than a real per-variant
+// difference worth trusting to the second. What IS clear: none of the
+// more-parallel variants was a clear win, and the plain two-phase
+// shape is at least as good and simpler to reason about, so it's what
+// stayed. Re-measure on quieter/idle, genuinely multi-core hardware
+// before trying this again -- don't trust a single sandbox run either
+// way. Reusing one already-launched Chromium instance across several
+// pages was separately measured in isolation (not under full suite
+// load) at only ~500ms saved per four pages versus launching
+// separately -- real, but small next to any one script's own 15-125s
+// runtime, since the actual bottleneck is CPU-bound rendering/
+// interaction work inside each page, which a shared top-level browser
+// process doesn't reduce. See ROADMAP.md's own "Further test-runtime
+// improvements" entry for the fuller writeup, including why an actual
+// shared-instance-across-processes approach (`chromium.connect()`) was
+// ruled out entirely (hangs under bun) rather than just deprioritized.
 func TestEditorEndToEnd(t *testing.T) {
 	requirePlaywright(t)
 
@@ -67,10 +99,9 @@ func TestEditorEndToEnd(t *testing.T) {
 			// re-run per subtest (idempotent lookups, no shared
 			// mutation) and keep each subtest's skip reasoning
 			// self-contained.
-			nodePath, nodePathEnv, chromiumPath := requirePlaywright(t)
-			cmd := exec.Command(nodePath, script)
+			bunPath, chromiumPath := requirePlaywright(t)
+			cmd := exec.Command(bunPath, script)
 			cmd.Env = append(os.Environ(),
-				"NODE_PATH="+nodePathEnv,
 				"PORT="+port,
 				"PLAYWRIGHT_CHROMIUM="+chromiumPath,
 			)
@@ -86,38 +117,60 @@ func TestEditorEndToEnd(t *testing.T) {
 	}
 }
 
+// playwrightProbeOnce/bunExePath/chromiumExePath/playwrightSkipReason
+// cache requirePlaywright's own availability check across every call
+// in this test binary run (up to eight, one per e2e Test
+// function/subtest) behind a single sync.Once, rather than
+// re-shelling out to check each time -- the previous node-based
+// version re-ran `npm root -g` plus a `node -e "require('playwright')"`
+// probe subprocess on every single call (~500ms combined), purely to
+// resolve a *global* npm install; bun resolves the e2e/node_modules
+// installed by `bun install` (see e2e/package.json) via ordinary
+// same-directory module resolution, so the whole check collapses to a
+// couple of os.Stat calls, cached once.
+var (
+	playwrightProbeOnce  sync.Once
+	bunExePath           string
+	chromiumExePath      string
+	playwrightSkipReason string
+)
+
 // requirePlaywright skips the calling test (rather than failing it)
-// when node, the playwright module, or the chromium executable aren't
-// available, mirroring gojiberry/examples/canvas-editor-app's own
-// test -- shared by every Playwright-driven e2e test in this package,
-// since the preamble is identical regardless of which .js script or
-// scenario the caller goes on to run.
-func requirePlaywright(t *testing.T) (nodePath, nodePathEnv, chromiumPath string) {
+// when bun, its locally-installed playwright module (e2e/node_modules,
+// via `bun install` run once in e2e/ -- see e2e/package.json), or the
+// chromium executable aren't available, mirroring
+// gojiberry/examples/canvas-editor-app's own test -- shared by every
+// Playwright-driven e2e test in this package, since the preamble is
+// identical regardless of which .ts script or scenario the caller goes
+// on to run.
+func requirePlaywright(t *testing.T) (bunPath, chromiumPath string) {
 	t.Helper()
-	nodePath, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not found on PATH")
-	}
+	playwrightProbeOnce.Do(func() {
+		var err error
+		bunExePath, err = exec.LookPath("bun")
+		if err != nil {
+			playwrightSkipReason = "bun not found on PATH"
+			return
+		}
 
-	chromiumPath = os.Getenv("PLAYWRIGHT_CHROMIUM")
-	if chromiumPath == "" {
-		chromiumPath = "/opt/pw-browsers/chromium"
-	}
-	if _, err := os.Stat(chromiumPath); err != nil {
-		t.Skipf("no chromium executable at %s: %v", chromiumPath, err)
-	}
+		chromiumExePath = os.Getenv("PLAYWRIGHT_CHROMIUM")
+		if chromiumExePath == "" {
+			chromiumExePath = "/opt/pw-browsers/chromium"
+		}
+		if _, err := os.Stat(chromiumExePath); err != nil {
+			playwrightSkipReason = fmt.Sprintf("no chromium executable at %s: %v", chromiumExePath, err)
+			return
+		}
 
-	npmRoot, err := exec.Command("npm", "root", "-g").Output()
-	if err != nil {
-		t.Skipf("npm root -g failed: %v", err)
+		if _, err := os.Stat("e2e/node_modules/playwright"); err != nil {
+			playwrightSkipReason = fmt.Sprintf("playwright not installed in e2e/node_modules -- run `bun install` in editor/e2e: %v", err)
+			return
+		}
+	})
+	if playwrightSkipReason != "" {
+		t.Skip(playwrightSkipReason)
 	}
-	nodePathEnv = strings.TrimSpace(string(npmRoot))
-	probe := exec.Command(nodePath, "-e", "require('playwright')")
-	probe.Env = append(os.Environ(), "NODE_PATH="+nodePathEnv)
-	if out, err := probe.CombinedOutput(); err != nil {
-		t.Skipf("playwright module not resolvable (NODE_PATH=%s): %v\n%s", nodePathEnv, err, out)
-	}
-	return nodePath, nodePathEnv, chromiumPath
+	return bunExePath, chromiumExePath
 }
 
 // wasmBuildOnce/wasmBuildErr and wasmExecJSOnce/wasmExecJSErr guard

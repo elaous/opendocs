@@ -358,7 +358,7 @@ depends on what:
      (`ed.wireExport`/`#toolbar-export`) to a `downloadFile` helper
      that turns the exported string into a real browser download via
      a `Blob` + object URL + a momentarily-created `<a download>`
-     element -- `editor/e2e/verify_export.js` drives the button
+     element -- `editor/e2e/verify_export.ts` drives the button
      through a real browser and inspects the downloaded file's own
      content, not just that clicking it didn't throw. A toolbar format
      `<select>` (`#toolbar-export-format`) alongside the Export button
@@ -447,7 +447,7 @@ depends on what:
      to the `Blob` constructor, since `downloadFile`'s own
      string-based path would corrupt arbitrary bytes by round-tripping
      them through JS's UTF-16 string representation.
-     `editor/e2e/verify_export.js`'s own EPUB coverage shells out to
+     `editor/e2e/verify_export.ts`'s own EPUB coverage shells out to
      `unzip` on the real downloaded file (listing entries, reading
      `mimetype` and `content.xhtml` back out) rather than reading it
      as UTF-8 text the way every other format's own assertions do.
@@ -506,10 +506,10 @@ depends on what:
      stream are opaque per-font CIDs, not literal ASCII, so text
      *content* can't be substring-matched from the raw bytes -- and a
      `pdftotext`-gated content test (skipped, the same way
-     `editor_test.go`'s own Playwright/Chromium/node lookups already
+     `editor_test.go`'s own Playwright/Chromium/bun lookups already
      skip, when the tool isn't on `PATH`) confirming real visible text
      for headings/bullets/numbered items/quotes/code/links.
-     `editor/e2e/verify_export.js`'s own PDF coverage does the same
+     `editor/e2e/verify_export.ts`'s own PDF coverage does the same
      `pdftotext` extraction on a real downloaded file from a real
      headless-Chromium run.
   7. **Done — DOCX.** `ExportDOCX` (`exportdocxmodel.go`) is task #72's
@@ -567,7 +567,7 @@ depends on what:
      conversion hit the same sandbox limitation RTF's own validation
      already ran into in this environment -- confirmed independent of
      this change's own content, same as before) -- native tests
-     (`exportdocxmodel_test.go`) and `e2e/verify_export.js`'s own DOCX
+     (`exportdocxmodel_test.go`) and `e2e/verify_export.ts`'s own DOCX
      coverage both do the same real-file unzip-and-inspect rather than
      reading it as UTF-8 text.
 
@@ -859,10 +859,10 @@ depends on what:
   has. The parallel problem on the test side -- one single ~2000-line
   `e2e/verify.js` Playwright script that every native `go test ./...`
   run drove serially end to end -- is also **Done**: it's now
-  `e2e/testkit.js` (shared helpers) plus
-  `verify_editing.js`/`verify_layout.js`/`verify_toolbar_state.js`
-  (and the pre-existing `verify_fontpicker.js`/`verify_specialchar.js`/
-  `verify_sync.js`), each running as its own `t.Parallel()` subtest --
+  `e2e/testkit.ts` (shared helpers) plus
+  `verify_editing.ts`/`verify_layout.ts`/`verify_toolbar_state.ts`
+  (and the pre-existing `verify_fontpicker.ts`/`verify_specialchar.ts`/
+  `verify_sync.ts`), each running as its own `t.Parallel()` subtest --
   see [TESTING.md](TESTING.md).
 - **`index.html` growing into a second ever-growing flat file** (the
   same shape the README/ARCHITECTURE.md problem above had, just in
@@ -961,37 +961,98 @@ depends on what:
   lint`/`wasm-lint` automatically (see the bullet above); `govulncheck`
   and `gofumpt` remain reasonable next additions, tracked the same
   `go get -tool` way.
-- **TypeScript for the e2e suite.** `e2e/testkit.js` and every
-  `verify_*.js` script are plain Node/Playwright JavaScript today --
-  no type checking on `page.evaluate`/`docState`/`field`'s own return
-  shapes, so a typo in a field name (the exact
-  duplication-drift bug the testkit consolidation above fixed once
-  already) only surfaces at runtime, mid-suite. Moving the e2e suite
-  to TypeScript would catch that class of mistake at edit time
-  instead. Worth revisiting once TypeScript's own tooling story
-  simplifies -- compiling to JavaScript is how every TS toolchain
-  works today, but a native TypeScript runtime (no separate compile-
-  to-JS step) is reportedly coming, which would make this a strictly
-  simpler adoption than today's added build step for a ~10-file test
-  suite.
+- **TypeScript for the e2e suite.** **Done**: `e2e/testkit.ts` and
+  every `verify_*.ts` script (9 files total) are real, strict-mode
+  TypeScript now, run directly by [bun](https://bun.sh) -- the native
+  TypeScript runtime the previous version of this bullet was waiting
+  on arrived. `bunx tsc --noEmit` (a `typescript` devDependency in
+  `e2e/package.json`, since bun itself strips types at runtime rather
+  than checking them) catches the exact class of mistake that
+  motivated this in the first place -- a typo'd `#doc-state` field
+  name, or a `null`/`undefined` value used where a real string was
+  assumed (`tsconfig.json`'s `strict`/`noUncheckedIndexedAccess`) --
+  at edit time instead of mid-suite. `playwright` moved from a global
+  npm install (`NODE_PATH`-based resolution) to a local
+  `e2e/node_modules` dependency (`bun install`, tracked via
+  `e2e/package.json`/`e2e/bun.lock`), which bun's own same-directory
+  module resolution finds with no `NODE_PATH` plumbing needed at all.
 - **Further test-runtime improvements**, beyond the `t.Parallel()`
-  split already **Done** above: each of the now-parallel subtests
-  still launches its own cold headless Chromium process (the dominant
-  per-script cost, well above the actual assertions running in it) --
-  reusing one already-launched Chromium instance across subtests (a
-  separate `BrowserContext`/page per subtest, closed after, rather
-  than a whole new process) would cut that overhead without losing
-  test isolation. Native (non-e2e) tests could also run as a fast
-  first stage that fails the build before ever paying for a WASM
-  build + browser launch, rather than interleaved with the slow e2e
-  ones in one `go test ./...` invocation. And Playwright ships its own
-  parallel test runner (`@playwright/test`) with built-in worker
-  pooling and browser reuse across a whole suite -- today's suite is
-  hand-rolled Node scripts driven through `exec.Command` specifically
-  to avoid that dependency (matching gojiberry's own
-  `canvas-editor-app` precedent), so adopting it would be a real
-  trade-off (a new devDependency, a different assertion style) rather
-  than a pure win, worth weighing explicitly rather than assumed.
+  split already **Done** above: **Done** -- `requirePlaywright`'s own
+  availability probe (bun on `PATH`, the chromium executable, the
+  local playwright install) is now cached behind one `sync.Once` for
+  the whole test binary run instead of re-shelling out (`npm root -g`
+  plus a probe subprocess, ~500ms combined) on every one of the up to
+  eight e2e tests that call it -- a real, unconditional win, since it
+  never adds contention.
+  **Investigated, and not adopted -- but the evidence turned out to be
+  noisier than it first looked, which is itself worth recording.**
+  Three more-concurrent variants of the existing two-phase split
+  (`TestEditorEndToEnd`'s five subtests running together, then the
+  three sibling top-level tests `TestFontPickerEndToEnd`/
+  `TestSpecialCharPickerFontBrowseEndToEnd`/`TestSyncEndToEnd` running
+  together once that whole test -- including its own paused parallel
+  subtests -- finishes) were built and timed end to end, repeatedly, on
+  this package's own 4-core sandbox: (1) also declaring
+  `TestEditorEndToEnd` itself `t.Parallel()`, so all eight scripts
+  launch their own Chromium process at once instead of five-then-three;
+  (2) adding a `runtime.NumCPU()`-sized semaphore on top of that so at
+  most four run at once; (3) reverting (1) but keeping that semaphore,
+  so it only throttles this test's own five subtests down to four. Six
+  consecutive full-suite runs across the plain baseline and these three
+  variants landed at 147s, 168s, 164s, 179s, 185s (a rerun of the plain
+  baseline's own exact code) -- that last number is the tell: *identical
+  code* to the very first 147s run measured 185s, 38s slower, purely
+  from being the sixth consecutive run of an eight-real-Chromium-process
+  suite on the same sandbox. That's cumulative load on the sandbox
+  itself (thermal, scheduler noise, whatever else six back-to-back runs
+  of this weight disturb), not a real per-variant difference -- which
+  means the earlier "168s/164s/179s, all worse than 147s" comparison
+  was confounded by run order, not a clean read on any one variant's
+  own merit. None of the three more-concurrent variants was kept
+  regardless: none showed a clear, repeatable win over the plain
+  two-phase baseline in this data, so the simpler, already-working
+  shape stayed rather than adding scheduling complexity on unproven
+  grounds. Re-measure properly (randomized run order, an idle machine,
+  enough repeats to separate signal from this kind of drift) before
+  trying this again -- and see `TestEditorEndToEnd`'s own doc comment
+  in `editor_test.go` for the same finding kept close to the code.
+  Reusing one already-launched Chromium instance across subtests (a
+  separate `BrowserContext`/page per subtest, closed after, rather than
+  a whole new process each time) was investigated two different ways.
+  Across separate processes (what a shared browser *server* would need,
+  each e2e script still its own `bun` process connecting in): ruled out
+  entirely, not just deprioritized -- `chromium.launchServer()` +
+  `chromium.connect(wsEndpoint)` (and `connectOverCDP`) both work fine
+  under Node, but hang indefinitely under bun (confirmed directly:
+  `launchServer` succeeds, then `connect`/`connectOverCDP` time out
+  waiting on the WebSocket handshake), an apparent gap in bun's own
+  WebSocket-client compatibility with Playwright's remote-connection
+  protocol rather than anything fixable on this project's side. Revisit
+  if bun's Playwright compatibility improves. Within a single process
+  (one `chromium.launch()`, several `browser.newContext()`s -- no
+  `connect()` involved, so no bun incompatibility either): works fine,
+  and was measured in isolation, away from full-suite load, at ~500ms
+  saved across four concurrent pages versus launching each separately
+  (202ms + 599ms for one launch plus four contexts, versus 1345ms for
+  four independent launches) -- real, but small next to any one
+  script's own 15-125s runtime, since the actual bottleneck is CPU-bound
+  rendering/interaction work inside each page (typing, canvas
+  rendering, compositing), which a shared top-level browser process
+  doesn't reduce -- Chromium still spins up its own renderer process
+  per page regardless. Not worth the restructuring (today's 8
+  independent IIFE scripts would need to become composable modules a
+  single entrypoint could run against shared contexts) for that small a
+  return. `@playwright/test`'s own worker pool reuses a browser the
+  same in-process way per worker, so it would hit the same ceiling for
+  the same reason -- not investigated further given that, on top of the
+  real trade-off adopting it would already mean (a new devDependency, a
+  different `test()`/`expect()` assertion style replacing today's bare
+  scripts, and reworking how `editor_test.go` invokes and parses
+  results). Native (non-e2e) tests could still run as a fast first
+  stage that fails the build before ever paying for a WASM build +
+  browser launch, rather than interleaved with the slow e2e ones in one
+  `go test ./...` invocation -- that one's independent of all the
+  above and still worth doing.
 - **Go toolchain/tooling debt.** Both `go.mod`s (root and `legacy/`,
   and gojiberry's own) already declare `go 1.25.0`, and every build
   this session has resolved cleanly -- but only because `GOTOOLCHAIN=

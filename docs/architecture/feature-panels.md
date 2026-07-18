@@ -569,7 +569,7 @@ wired to a real canvas.
   string parameter would corrupt arbitrary bytes by round-tripping
   them through JS's UTF-16 string representation, fine for every other
   (all plain-text) format but not for a real zip archive or PDF file.
-  `e2e/verify_export.js` drives the button through a real browser
+  `e2e/verify_export.ts` drives the button through a real browser
   (Playwright intercepts the actual `download` event) for all seven
   formats and reads each downloaded file's own content back off disk
   (shelling out to `unzip` for EPUB/DOCX, `pdftotext` for PDF -- gopdf's

@@ -24,7 +24,7 @@ import (
 // this is the special-character picker's own "browse a font's real
 // symbols" mode, which needs the fontserver's own /local/symbols
 // endpoint to have something real to parse and return). Drives
-// e2e/verify_specialchar.js: opening the editor with ?fonts=<url>,
+// e2e/verify_specialchar.ts: opening the editor with ?fonts=<url>,
 // picking the scanned test font from #specialchar-font, confirming
 // the grid renders exactly the cmap's own declared codepoints, and
 // that clicking one inserts it -- proving the whole
@@ -35,7 +35,7 @@ import (
 // Skips under the same conditions as TestEditorEndToEnd.
 func TestSpecialCharPickerFontBrowseEndToEnd(t *testing.T) {
 	t.Parallel()
-	nodePath, nodePathEnv, chromiumPath := requirePlaywright(t)
+	bunPath, chromiumPath := requirePlaywright(t)
 
 	if err := buildWASM(t); err != nil {
 		t.Fatalf("building main.wasm: %v", err)
@@ -55,20 +55,19 @@ func TestSpecialCharPickerFontBrowseEndToEnd(t *testing.T) {
 	fontHTTP := httptest.NewServer(fontSrv.Handler())
 	defer fontHTTP.Close()
 
-	cmd := exec.Command(nodePath, "e2e/verify_specialchar.js")
+	cmd := exec.Command(bunPath, "e2e/verify_specialchar.ts")
 	cmd.Env = append(os.Environ(),
-		"NODE_PATH="+nodePathEnv,
 		"PORT="+filePort,
 		"FONTS_URL="+fontHTTP.URL,
 		"PLAYWRIGHT_CHROMIUM="+chromiumPath,
 	)
 	out, err := cmd.CombinedOutput()
-	t.Logf("verify_specialchar.js output:\n%s", out)
+	t.Logf("verify_specialchar.ts output:\n%s", out)
 	if err != nil {
-		t.Fatalf("e2e/verify_specialchar.js failed: %v", err)
+		t.Fatalf("e2e/verify_specialchar.ts failed: %v", err)
 	}
 	if !strings.Contains(string(out), "ALL CHECKS PASSED") {
-		t.Fatalf("e2e/verify_specialchar.js did not report success")
+		t.Fatalf("e2e/verify_specialchar.ts did not report success")
 	}
 }
 
@@ -76,7 +75,7 @@ func TestSpecialCharPickerFontBrowseEndToEnd(t *testing.T) {
 // a 'name' table (family/subfamily, so Repo.Scan groups it correctly)
 // and a 'cmap' table with one format-4 subtable directly covering
 // U+0041-U+005A (A-Z, 26 codepoints) -- small and easy to assert an
-// exact count against in verify_specialchar.js, and a real enough
+// exact count against in verify_specialchar.ts, and a real enough
 // format-4 subtable (Windows/BMP platform+encoding, the one
 // cmapPreferredSubtable scores highest among formats a picker like
 // this would realistically see) for the actual /local/symbols

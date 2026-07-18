@@ -1,4 +1,4 @@
-// verify_docmanager.js drives the document manager panel end to end
+// verify_docmanager.ts drives the document manager panel end to end
 // (task #81, documentmanagermodel.go/documentmanager.go): the panel
 // lists the currently-open document, "New Document" starts a real
 // blank document that becomes the new current one, clicking a card
@@ -13,22 +13,21 @@
 // (Element.OnContextMenu) real desktop use would; the long-press touch
 // path shares openDocManagerMenu underneath, not separately covered
 // here.
-'use strict';
-
-const { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } = require('./testkit');
+import type { Locator, Page } from 'playwright';
+import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } from './testkit';
 
 // docCard locates the one .docmanager-card whose own title matches
 // text exactly -- context-menu items share the same class across
 // cards with no id of their own, so each card's own menu is only
 // reachable scoped to that card's own right-click.
-function docCard(page, text) {
+function docCard(page: Page, text: string): Locator {
   return page.locator('.docmanager-card', { has: page.locator('.docmanager-title', { hasText: text }) });
 }
 
 // cardTitles reads every currently-rendered card's own title, in DOM
 // order -- used to assert the sort control's actual effect on
 // rendering order, not just which cards exist.
-async function cardTitles(page) {
+async function cardTitles(page: Page): Promise<string[]> {
   return await page.locator('.docmanager-title').allTextContents();
 }
 
@@ -37,17 +36,17 @@ async function cardTitles(page) {
 // that container fresh each time, so waiting for the Duplicate button
 // specifically confirms this card's own menu, not a stale one from a
 // previous right-click).
-async function openCardMenu(page, card) {
+async function openCardMenu(page: Page, card: Locator): Promise<void> {
   await card.click({ button: 'right' });
   await page.waitForSelector('#docmanager-contextmenu button:text("Duplicate")');
 }
 
 (async () => {
-  const port = process.env.PORT;
-  const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM;
+  const port = process.env.PORT!;
+  const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM!;
   const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath, '');
 
-  const box = await canvas.boundingBox();
+  const box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await clickCanvas(canvas, 10, 10);
   await page.keyboard.type('Original document');
@@ -61,7 +60,7 @@ async function openCardMenu(page, card) {
   assert(await cards.count() === 1, `expected 1 listed document before New Document, got ${await cards.count()}`);
   assert(await docCard(page, 'Original document').evaluate(el => el.classList.contains('docmanager-current')),
     'the only document should be marked current');
-  assert((await docCard(page, 'Original document').locator('.docmanager-preview').textContent()).includes('Original document'),
+  assert((await docCard(page, 'Original document').locator('.docmanager-preview').textContent())!.includes('Original document'),
     'the card preview should show a snippet of the document\'s own text');
 
   // A right-click on the current document's own card still offers a
@@ -101,7 +100,7 @@ async function openCardMenu(page, card) {
 
   await page.fill('#docmanager-search', 'zzz-no-match');
   await page.waitForSelector('.docmanager-empty');
-  assert((await page.locator('.docmanager-empty').textContent()).includes('No documents match'),
+  assert((await page.locator('.docmanager-empty').textContent())!.includes('No documents match'),
     'a query with no matches should show a "no matches" message, not an empty grid');
 
   await page.fill('#docmanager-search', '');

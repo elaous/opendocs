@@ -1,4 +1,4 @@
-// verify_export.js drives the toolbar's Export button end to end: a
+// verify_export.ts drives the toolbar's Export button end to end: a
 // document with a heading, bold text, and a bullet item really
 // downloads as document.md by default, and the downloaded file's own
 // content is genuine Markdown -- not just that clicking the button
@@ -19,18 +19,16 @@
 // raw PDF bytes carry opaque per-font glyph IDs, not literal ASCII,
 // so a plain substring check like every other format's own assertions
 // below use can't work here) on the downloaded file instead.
-'use strict';
-
-const fs = require('fs');
-const { execFileSync } = require('child_process');
-const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testkit');
+import * as fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { assert, clearDoc, clickCanvas, report, launchEditor } from './testkit';
 
 (async () => {
-  const port = process.env.PORT;
-  const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM;
+  const port = process.env.PORT!;
+  const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM!;
   const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath, '');
 
-  const box = await canvas.boundingBox();
+  const box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await clickCanvas(canvas, 10, 10);
   await page.keyboard.type('# Heading\n');
@@ -56,7 +54,7 @@ const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testk
   assert(download.suggestedFilename() === 'document.md',
     `suggestedFilename() = ${download.suggestedFilename()}, want document.md`);
 
-  const path = await download.path();
+  const path = (await download.path())!;
   const content = fs.readFileSync(path, 'utf8');
   assert(content.startsWith('# Heading\n\n'), `content does not start with the heading: ${JSON.stringify(content)}`);
   assert(content.includes('some **bold** text'), `content missing bold text: ${JSON.stringify(content)}`);
@@ -69,7 +67,7 @@ const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testk
   ]);
   assert(txtDownload.suggestedFilename() === 'document.txt',
     `suggestedFilename() = ${txtDownload.suggestedFilename()}, want document.txt`);
-  const txtPath = await txtDownload.path();
+  const txtPath = (await txtDownload.path())!;
   const txtContent = fs.readFileSync(txtPath, 'utf8');
   assert(txtContent.startsWith('Heading\n\n'), `TXT content does not start with the plain heading: ${JSON.stringify(txtContent)}`);
   assert(txtContent.includes('some bold text'), `TXT content missing plain bold text: ${JSON.stringify(txtContent)}`);
@@ -83,7 +81,7 @@ const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testk
   ]);
   assert(htmlDownload.suggestedFilename() === 'document.html',
     `suggestedFilename() = ${htmlDownload.suggestedFilename()}, want document.html`);
-  const htmlPath = await htmlDownload.path();
+  const htmlPath = (await htmlDownload.path())!;
   const htmlContent = fs.readFileSync(htmlPath, 'utf8');
   assert(htmlContent.startsWith('<!doctype html>'), `HTML content does not start with <!doctype html>: ${JSON.stringify(htmlContent)}`);
   assert(htmlContent.includes('<h1>Heading</h1>'), `HTML content missing the heading tag: ${JSON.stringify(htmlContent)}`);
@@ -97,7 +95,7 @@ const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testk
   ]);
   assert(rtfDownload.suggestedFilename() === 'document.rtf',
     `suggestedFilename() = ${rtfDownload.suggestedFilename()}, want document.rtf`);
-  const rtfPath = await rtfDownload.path();
+  const rtfPath = (await rtfDownload.path())!;
   const rtfContent = fs.readFileSync(rtfPath, 'utf8');
   assert(rtfContent.startsWith('{\\rtf1\\ansi'), `RTF content does not start with the RTF header: ${JSON.stringify(rtfContent)}`);
   assert(rtfContent.includes('\\b\\fs36 Heading'), `RTF content missing the bold heading: ${JSON.stringify(rtfContent)}`);
@@ -111,7 +109,7 @@ const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testk
   ]);
   assert(epubDownload.suggestedFilename() === 'document.epub',
     `suggestedFilename() = ${epubDownload.suggestedFilename()}, want document.epub`);
-  const epubPath = await epubDownload.path();
+  const epubPath = (await epubDownload.path())!;
   const epubListing = execFileSync('unzip', ['-l', epubPath], { encoding: 'utf8' });
   assert(epubListing.includes('mimetype'), `EPUB archive missing mimetype entry: ${epubListing}`);
   assert(epubListing.includes('META-INF/container.xml'), `EPUB archive missing container.xml: ${epubListing}`);
@@ -134,10 +132,10 @@ const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testk
   ]);
   assert(pdfDownload.suggestedFilename() === 'document.pdf',
     `suggestedFilename() = ${pdfDownload.suggestedFilename()}, want document.pdf`);
-  const pdfPath = await pdfDownload.path();
+  const pdfPath = (await pdfDownload.path())!;
   const pdfBytes = fs.readFileSync(pdfPath);
-  assert(pdfBytes.slice(0, 5).toString('latin1') === '%PDF-',
-    `PDF content does not start with a %PDF- header: ${JSON.stringify(pdfBytes.slice(0, 20).toString('latin1'))}`);
+  assert(pdfBytes.subarray(0, 5).toString('latin1') === '%PDF-',
+    `PDF content does not start with a %PDF- header: ${JSON.stringify(pdfBytes.subarray(0, 20).toString('latin1'))}`);
   const pdfText = execFileSync('pdftotext', ['-layout', pdfPath, '-'], { encoding: 'utf8' });
   assert(pdfText.includes('Heading'), `PDF text missing the heading: ${JSON.stringify(pdfText)}`);
   assert(pdfText.includes('• bullet item'), `PDF text missing the bullet item: ${JSON.stringify(pdfText)}`);
@@ -149,7 +147,7 @@ const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testk
   ]);
   assert(docxDownload.suggestedFilename() === 'document.docx',
     `suggestedFilename() = ${docxDownload.suggestedFilename()}, want document.docx`);
-  const docxPath = await docxDownload.path();
+  const docxPath = (await docxDownload.path())!;
   const docxListing = execFileSync('unzip', ['-l', docxPath], { encoding: 'utf8' });
   assert(docxListing.includes('word/document.xml'), `DOCX archive missing word/document.xml: ${docxListing}`);
   assert(docxListing.includes('[Content_Types].xml'), `DOCX archive missing [Content_Types].xml: ${docxListing}`);

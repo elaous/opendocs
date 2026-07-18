@@ -1,4 +1,4 @@
-// verify_layout.js drives the OnDesign editor through a real headless
+// verify_layout.ts drives the OnDesign editor through a real headless
 // Chromium (via Playwright) and asserts on #doc-state -- the
 // layout/pagination slice of what was once one ~2000-line verify.js:
 // image insertion (float placement, contour wrap), soft line breaks,
@@ -8,37 +8,36 @@
 // reference panel, and the Document Outline. Run via editor_test.go
 // (`go test`), which starts the HTTP server and passes its port in
 // PORT; see that file for how this gets invoked, skipped when
-// node/playwright/chromium aren't available, and run in parallel with
-// its sibling verify_editing.js/verify_toolbar_state.js files.
-'use strict';
-const {
+// bun/playwright/chromium aren't available, and run in parallel with
+// its sibling verify_editing.ts/verify_toolbar_state.ts files.
+import {
   assert, docState, field, clearDoc, clickCanvas, pickFont, resetScroll,
   hasActiveClass, refocus, launchEditor, report,
-} = require('./testkit');
+} from './testkit';
 
-const port = process.env.PORT;
+const port = process.env.PORT!;
 const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
 (async () => {
-  const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath);
-  let box = await canvas.boundingBox();
-  let state;
+  const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath, '');
+  let box = (await canvas.boundingBox())!;
+  let state: string;
 
   // --- Images: the toolbar Image button inserts the chosen file as a
   // block of its own -- a real PNG (drawn on an in-page canvas and
   // encoded by the browser itself, not hand-typed bytes), chosen
   // through the real hidden <input type=file>. ---
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await page.keyboard.type('above');
   const pngB64 = await page.evaluate(() => {
     const c = document.createElement('canvas');
     c.width = 300; c.height = 200;
-    const g = c.getContext('2d');
+    const g = c.getContext('2d')!;
     g.fillStyle = 'rgb(200, 30, 60)';
     g.beginPath(); g.arc(150, 100, 90, 0, 7); g.fill();
-    return c.toDataURL('image/png').split(',')[1];
+    return c.toDataURL('image/png').split(',')[1]!;
   });
   await page.setInputFiles('#image-file-input', {
     name: 'circle.png', mimeType: 'image/png', buffer: Buffer.from(pngB64, 'base64'),
@@ -46,7 +45,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // FileReader + decode + insert are async: poll #doc-state for the
   // image block instead of guessing a fixed delay (which flakes under
   // a loaded test machine).
-  await page.waitForFunction(() => document.getElementById('doc-state').textContent.includes('image'), null, { timeout: 5000 });
+  await page.waitForFunction(() => document.getElementById('doc-state')!.textContent!.includes('image'), null, { timeout: 5000 });
   state = await docState(page);
   assert(field(state, 'blocks') === 'paragraph,image,paragraph', 'inserting an image split the line around an image block, got blocks=' + field(state, 'blocks'));
 
@@ -65,7 +64,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // of the linear row flow and the surrounding text wraps BOTH sides
   // of its bounding box (see layout.go's exclusions/rowIntervals). ---
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   for (let i = 1; i <= 20; i++) {
     if (i > 1) await page.keyboard.press('Enter');
@@ -76,9 +75,9 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await page.setInputFiles('#image-file-input', {
     name: 'circle.png', mimeType: 'image/png', buffer: Buffer.from(pngB64, 'base64'),
   });
-  await page.waitForFunction(() => document.getElementById('doc-state').textContent.includes('image'), null, { timeout: 5000 });
+  await page.waitForFunction(() => document.getElementById('doc-state')!.textContent!.includes('image'), null, { timeout: 5000 });
   state = await docState(page);
-  assert(field(state, 'blocks').split(',').includes('image'), 'inserted the image mid-document, got blocks=' + field(state, 'blocks'));
+  assert(field(state, 'blocks')!.split(',').includes('image'), 'inserted the image mid-document, got blocks=' + field(state, 'blocks'));
 
   // While in flow, the image row occupies the band under Line 3's
   // split point -- click near its bottom to put the cursor on the
@@ -103,7 +102,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // line's own '\n' at ~141), not on the image or its anchor line.
   await clickCanvas(canvas, 600, 200);
   state = await docState(page);
-  const wrappedCursor = parseInt(field(state, 'cursor'), 10);
+  const wrappedCursor = parseInt(field(state, 'cursor')!, 10);
   assert(wrappedCursor > 150, 'clicking beside the centered float landed in wrapped text (cursor=' + wrappedCursor + ' > 150), not on the image line');
   assert(field(state, 'imageFloat') === 'none', "the wrapped text's own line reports no float, got imageFloat=" + field(state, 'imageFloat'));
 
@@ -116,7 +115,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // circle. ---
   await clickCanvas(canvas, 300, 184);
   state = await docState(page);
-  const boxCursorX = parseInt(field(state, 'cursorX'), 10);
+  const boxCursorX = parseInt(field(state, 'cursorX')!, 10);
   assert(boxCursorX < 265, 'box wrap keeps text out of the whole bounding box: the click snapped left of it, got cursorX=' + boxCursorX);
 
   await clickCanvas(canvas, 260, 162); // the float's own anchor point (its line)
@@ -128,7 +127,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
 
   await clickCanvas(canvas, 300, 184);
   state = await docState(page);
-  const contourCursorX = parseInt(field(state, 'cursorX'), 10);
+  const contourCursorX = parseInt(field(state, 'cursorX')!, 10);
   assert(contourCursorX > 280, 'contour wrap lets text into the transparent corner beside the circle, got cursorX=' + contourCursorX);
 
   // --- Shift+Enter: a soft line break wraps visually without starting
@@ -140,7 +139,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await page.keyboard.type('second');
   state = await docState(page);
   assert(field(state, 'blocks') === 'paragraph', 'Shift+Enter stayed within a single block, got blocks=' + field(state, 'blocks'));
-  const softBreakText = field(state, 'text');
+  const softBreakText = field(state, 'text')!;
   const wantCodes = Array.from('first').map(c => c.charCodeAt(0))
     .concat([0x2028])
     .concat(Array.from('second').map(c => c.charCodeAt(0)));
@@ -163,7 +162,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
     state = await docState(page);
   }
   assert(field(state, 'pages') === '2', 'typing enough content overflowed onto a second page, got pages=' + field(state, 'pages'));
-  assert(field(state, 'text').endsWith('x'), 'text survived the page overflow intact');
+  assert(field(state, 'text')!.endsWith('x'), 'text survived the page overflow intact');
 
   // --- Columns: ColumnCount is a per-block marker (see blocks.go),
   // not a document-wide setting. With no selection, the toolbar
@@ -326,7 +325,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // removed so it can't also swallow a later, unrelated dialog (the
   // Design mode Explode tool's own prompt, further down this file).
   let promptCount = 0;
-  const pageSizeDialogHandler = async d => {
+  const pageSizeDialogHandler = async (d: import('playwright').Dialog) => {
     await d.accept(promptCount++ === 0 ? '4' : '6'); // 4in x 6in = 384x576px
   };
   page.on('dialog', pageSizeDialogHandler);
@@ -360,7 +359,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // width/height compared below against a page-dimension-derived
   // expectation adds this back.
   const canvasBorderPx = 2;
-  let canvasBox = await canvas.boundingBox();
+  let canvasBox = (await canvas.boundingBox())!;
   assert(Math.round(canvasBox.width) === 816 + canvasBorderPx, 'at 100% zoom the canvas is exactly page-width (816px) plus its border, got width=' + Math.round(canvasBox.width));
 
   // Clicking well past the end of the one-line ("zoom test", 9 chars)
@@ -373,7 +372,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await page.selectOption('#toolbar-zoom', '0.5');
   state = await docState(page);
   assert(field(state, 'zoom') === '0.5', 'the zoom picker set 50%, got zoom=' + field(state, 'zoom'));
-  canvasBox = await canvas.boundingBox();
+  canvasBox = (await canvas.boundingBox())!;
   assert(Math.round(canvasBox.width) === 408 + canvasBorderPx, 'at 50% zoom the canvas backing store (and so its rendered size) is half page-width (408px) plus its border, got width=' + Math.round(canvasBox.width));
 
   await page.keyboard.press('Home'); // move the cursor away from the end before re-testing the same click
@@ -389,17 +388,17 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
 
   await page.selectOption('#toolbar-zoom', 'fit-width');
   state = await docState(page);
-  const fitWidthZoom = parseFloat(field(state, 'zoom'));
+  const fitWidthZoom = parseFloat(field(state, 'zoom')!);
   assert(fitWidthZoom !== 1 && fitWidthZoom !== 0.5 && fitWidthZoom > 0, 'Fit Width computed a zoom factor of its own, got zoom=' + field(state, 'zoom'));
   const bodyWidth = await page.evaluate(() => document.body.clientWidth);
-  canvasBox = await canvas.boundingBox();
+  canvasBox = (await canvas.boundingBox())!;
   assert(Math.abs(canvasBox.width - bodyWidth) < 2 + canvasBorderPx, 'Fit Width sized the canvas to the available body width (' + bodyWidth + '), got width=' + canvasBox.width);
 
   await page.selectOption('#toolbar-zoom', 'fit-height');
   state = await docState(page);
-  const fitHeightZoom = parseFloat(field(state, 'zoom'));
+  const fitHeightZoom = parseFloat(field(state, 'zoom')!);
   assert(fitHeightZoom > 0 && fitHeightZoom !== fitWidthZoom, 'Fit Height computed its own zoom factor, independent of Fit Width\'s, got zoom=' + field(state, 'zoom'));
-  canvasBox = await canvas.boundingBox();
+  canvasBox = (await canvas.boundingBox())!;
   // Fit Height picks zoom so one page's height (1056px at Letter) fits
   // the viewport height the canvas itself already occupies -- so the
   // canvas's own rendered width should equal 816 * (canvasHeight/1056)
@@ -410,7 +409,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await page.selectOption('#toolbar-zoom', '1');
   state = await docState(page);
   assert(field(state, 'zoom') === '1', 'switching back to 100% zoom restored zoom=1, got zoom=' + field(state, 'zoom'));
-  canvasBox = await canvas.boundingBox();
+  canvasBox = (await canvas.boundingBox())!;
   assert(Math.round(canvasBox.width) === 816 + canvasBorderPx, 'switching back to 100% zoom restored the page-width canvas, got width=' + Math.round(canvasBox.width));
 
   // --- Design mode: breaking a column into stacked-but-linked frames
@@ -426,9 +425,9 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // the target into view if needed (the same page-scroll-drift trap
   // documented earlier around clickCanvas), and a box captured before
   // that scroll would put the drag's end position at stale coordinates.
-  async function dragFrameGesture(startX, startY, endX, endY) {
+  async function dragFrameGesture(startX: number, startY: number, endX: number, endY: number): Promise<void> {
     await canvas.hover({ position: { x: startX, y: startY } });
-    const b = await canvas.boundingBox();
+    const b = (await canvas.boundingBox())!;
     await page.mouse.down();
     await page.mouse.move(b.x + endX, b.y + endY, { steps: 5 });
     await page.mouse.up();
@@ -439,11 +438,11 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // the drag math itself (applyHandleDelta) is exact and already
   // covered exactly by frames_test.go's native tests; this is only
   // about mouse-event pixel measurement, not correctness.
-  function near(actual, expected, tol = 2) {
-    return Math.abs(parseInt(actual, 10) - expected) <= tol;
+  function near(actual: string | undefined, expected: number, tol = 2): boolean {
+    return Math.abs(parseInt(actual!, 10) - expected) <= tol;
   }
 
-  box = await canvas.boundingBox(); // refresh: earlier tests may have scrolled the page
+  box = (await canvas.boundingBox())!; // refresh: earlier tests may have scrolled the page
   await clearDoc(page, box);
   await page.focus('#editor-hidden-input');
   await page.keyboard.type('Hello frame');
@@ -502,7 +501,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // if a toolbar-button click above scrolled the page, so the fresh
   // boundingBox below is accurate for clearDoc's raw-coordinate clicks.
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   state = await docState(page);
   assert(field(state, 'pageless') === 'false', 'a document starts in the default paged view, got pageless=' + field(state, 'pageless'));
@@ -522,7 +521,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // there); its own cursorY, in this now-pageless layout, is exactly
   // the last character's Y -- the same lay.Chars[len(lay.Chars)-1].Y
   // clampScroll's own pageless contentHeight is computed from.
-  const lastCharY = parseInt(field(state, 'cursorY'), 10);
+  const lastCharY = parseInt(field(state, 'cursorY')!, 10);
 
   // Design mode is page geometry; the toggle must be a no-op here.
   await page.click('#toolbar-design');
@@ -537,7 +536,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await canvas.hover();
   await page.mouse.wheel(0, 100000);
   state = await docState(page);
-  const pagelessMaxScroll = parseInt(field(state, 'scrollY'), 10);
+  const pagelessMaxScroll = parseInt(field(state, 'scrollY')!, 10);
   // Derived from the app's own reported geometry (lastCharY + the 96px
   // bottom margin clampScroll's pageless contentHeight uses, minus the
   // canvas's own current viewport height) rather than a fixed magic
@@ -546,7 +545,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // canvas's own available height (see resizeCanvas). This stays
   // correct regardless of viewport size or how many toolbar controls
   // exist.
-  canvasBox = await canvas.boundingBox();
+  canvasBox = (await canvas.boundingBox())!;
   const expectedMaxScroll = (lastCharY + 96) - (canvasBox.height - canvasBorderPx);
   assert(Math.abs(pagelessMaxScroll - expectedMaxScroll) < 5, 'pageless scroll clamps to content height minus the viewport height (not a page-derived height), got scrollY=' + pagelessMaxScroll + ' want ~' + expectedMaxScroll);
   // 60 x-lines = 120 characters; the end-of-document fallback (what a
@@ -554,7 +553,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // matches a page > 0) would put the cursor at exactly 120.
   await clickCanvas(canvas, 100, 200);
   state = await docState(page);
-  const deepCursor = parseInt(field(state, 'cursor'), 10);
+  const deepCursor = parseInt(field(state, 'cursor')!, 10);
   assert(deepCursor > 0 && deepCursor < 119, 'clicking deep in the continuous flow landed on the row under the pointer (not the end-of-document fallback), got cursor=' + deepCursor);
   await page.mouse.wheel(0, -100000);
   state = await docState(page);
@@ -589,7 +588,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // right level, and jumps the cursor there when clicked
   // (outlinemodel.go/outline.go). ---
   await clickCanvas(canvas, 10, 10);
-  box = await canvas.boundingBox();
+  box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
   await page.focus('#editor-hidden-input');
 

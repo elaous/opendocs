@@ -20,19 +20,19 @@ import (
 // repo only -- no Google API key, so /google/fonts degrades to its
 // documented empty-list response, the same as an unconfigured
 // deployment) over a second HTTP server, then drives
-// e2e/verify_fontpicker.js: opening the editor with ?fonts=<url>,
+// e2e/verify_fontpicker.ts: opening the editor with ?fonts=<url>,
 // confirming the scanned test font's family name shows up in the
 // picker's search results, and that clicking it applies the family to
 // the current selection -- proving the whole
 // loadFonts/renderFontPickerList/ensureFontFaceLoaded/onFontPicked
 // chain against a real server, not just each half in isolation (the
 // fontserver package's own tests cover the HTTP API;
-// e2e/verify_editing.js's own use of testkit.js's pickFont helper
+// e2e/verify_editing.ts's own use of testkit.ts's pickFont helper
 // covers the built-in-only picker UI without a fontserver at all).
 // Skips under the same conditions as TestEditorEndToEnd.
 func TestFontPickerEndToEnd(t *testing.T) {
 	t.Parallel()
-	nodePath, nodePathEnv, chromiumPath := requirePlaywright(t)
+	bunPath, chromiumPath := requirePlaywright(t)
 
 	if err := buildWASM(t); err != nil {
 		t.Fatalf("building main.wasm: %v", err)
@@ -58,20 +58,19 @@ func TestFontPickerEndToEnd(t *testing.T) {
 	fontHTTP := httptest.NewServer(fontSrv.Handler())
 	defer fontHTTP.Close()
 
-	cmd := exec.Command(nodePath, "e2e/verify_fontpicker.js")
+	cmd := exec.Command(bunPath, "e2e/verify_fontpicker.ts")
 	cmd.Env = append(os.Environ(),
-		"NODE_PATH="+nodePathEnv,
 		"PORT="+filePort,
 		"FONTS_URL="+fontHTTP.URL,
 		"PLAYWRIGHT_CHROMIUM="+chromiumPath,
 	)
 	out, err := cmd.CombinedOutput()
-	t.Logf("verify_fontpicker.js output:\n%s", out)
+	t.Logf("verify_fontpicker.ts output:\n%s", out)
 	if err != nil {
-		t.Fatalf("e2e/verify_fontpicker.js failed: %v", err)
+		t.Fatalf("e2e/verify_fontpicker.ts failed: %v", err)
 	}
 	if !strings.Contains(string(out), "ALL CHECKS PASSED") {
-		t.Fatalf("e2e/verify_fontpicker.js did not report success")
+		t.Fatalf("e2e/verify_fontpicker.ts did not report success")
 	}
 }
 
