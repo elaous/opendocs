@@ -457,11 +457,11 @@ wired to a real canvas.
   that repo's own README for the fuller reasoning, including "Google
   Fonts" itself being just the one remote registry this server happens
   to speak today, not the only one that could exist).
-- **`exportmodel.go`**/**`exportepubmodel.go`**/**`export.go`** —
-  exporting the document to an external file format (task #72), split
-  the same way `outlinemodel.go`/`outline.go` are; Markdown, Text,
-  HTML, RTF, and EPUB are done, with PDF/DOCX still open (see
-  `docs/ROADMAP.md`'s own Export entry for the staged plan).
+- **`exportmodel.go`**/**`exportepubmodel.go`**/**`exportpdfmodel.go`**/
+  **`export.go`** — exporting the document to an external file format
+  (task #72), split the same way `outlinemodel.go`/`outline.go` are;
+  Markdown, Text, HTML, RTF, EPUB, and PDF are done, with DOCX still
+  open (see `docs/ROADMAP.md`'s own Export entry for the staged plan).
   `exportmodel.go` (no js/wasm
   dependency) carries `ExportMarkdown`, which walks `d.Blocks` paired
   with `d.logicalLines()` -- the same index-for-index pairing
@@ -505,6 +505,31 @@ wired to a real canvas.
   instead of plain HTML's unclosed `<br>`/`<img>`) covers it. Returns
   raw `[]byte` rather than a string, unlike every other `ExportX`,
   since the zip content isn't valid UTF-8 text.
+  `exportpdfmodel.go` (also no js/wasm dependency) carries `ExportPDF`,
+  the first format needing a real third-party library
+  ([signintech/gopdf](https://github.com/signintech/gopdf), confirmed
+  to build under both native and `GOOS=js GOARCH=wasm`) and the first
+  ExportX that does its own word-wrapping and pagination from scratch,
+  since PDF is a genuine fixed-layout format rather than text/zip
+  content a reader lays out itself. Embeds the Go project's own "Go"
+  font family directly as Go byte slices
+  (`golang.org/x/image/font/gofont/...`) rather than pointing gopdf at
+  a font file (none exists in this repo). Font sizes/indents
+  deliberately mirror `ExportRTF`'s own numbers so the two formats read
+  as the same document. `pdfTokenize`/`wrapPDFTokens` measure each word
+  with its own real run font (not one block-wide guess) before greedily
+  packing lines; `drawPDFWrappedBlock` page-breaks per line via
+  `SetNewY`. Bold/Italic/Underline/Strikethrough/Link are all supported
+  inline (Underline/Strikethrough as manually drawn `Line()`s, since
+  gopdf's own text calls carry no decoration; a Link is always drawn
+  underlined even without an explicit Underline run, the one visual
+  affordance a PDF reader has no built-in convention for, unlike
+  HTML's `<a>`/RTF's `HYPERLINK`); Superscript renders as plain text
+  rather than an inaccurate baseline-shift approximation, and
+  Color/Highlight are dropped, matching every other `ExportX`. Images
+  decode via the standard library (`image.Decode`) and embed as real
+  pixels through gopdf's own `ImageFrom`; an undecodable image falls
+  back to RTF/EPUB's own `"[Image]"` placeholder.
   `export.go` (wasm-only) wires the toolbar's Export button
   (`ed.wireExport`/`#toolbar-export`) to `exportCurrentDocument`,
   which reads the toolbar's own format `<select>`
@@ -512,20 +537,28 @@ wired to a real canvas.
   call, then hands the result to `downloadFile` -- a `Blob` + object
   URL + a momentarily-created, immediately-clicked `<a download>`
   element, the same download idiom `plugin.go` already uses for its
-  own Blob creation, revoking the object URL right after. EPUB's own
-  binary result instead goes through `downloadBinaryFile`, the same
-  dance but copying bytes into a JS `Uint8Array` via
+  own Blob creation, revoking the object URL right after. EPUB's and
+  PDF's own binary results instead go through `downloadBinaryFile`,
+  the same dance but copying bytes into a JS `Uint8Array` via
   `js.CopyBytesToJS` first -- `downloadFile`'s own string parameter
   would corrupt arbitrary bytes by round-tripping them through JS's
   UTF-16 string representation, fine for every other (all plain-text)
-  format but not for a real zip archive.
+  format but not for a real zip archive or PDF file.
   `e2e/verify_export.js` drives the button through a real browser
-  (Playwright intercepts the actual `download` event) for all five
+  (Playwright intercepts the actual `download` event) for all six
   formats and reads each downloaded file's own content back off disk
-  (shelling out to `unzip` for EPUB's own binary result, rather than
-  reading it as UTF-8 text the way the plain-text formats' own
-  assertions do), rather than only checking that clicking the button
-  didn't throw.
+  (shelling out to `unzip` for EPUB, `pdftotext` for PDF -- gopdf's
+  subset-embedded fonts mean the raw PDF bytes carry opaque per-font
+  glyph IDs, not literal ASCII, so only a real font-aware text
+  extractor can recover legible content -- rather than reading either
+  as UTF-8 text the way the plain-text formats' own assertions do),
+  rather than only checking that clicking the button didn't throw.
+  `exportpdfmodel_test.go`'s own native tests lean on the same
+  never-stream-compressed-object-dictionary trick (`/MediaBox`, page
+  count, `/BaseFont`, link `/URI`) for structural checks, plus one
+  `pdftotext`-gated test (skipped when it isn't on `PATH`, the same way
+  `editor_test.go`'s own Playwright/Chromium/node lookups already
+  skip) for real content-text verification.
 - **`documentmanagermodel.go`**/**`documentmanager.go`** — the document
   manager panel (`#docmanager-panel`, task #81): a Google-Drive-style
   card grid, split the same way `outlinemodel.go`/`outline.go` are.

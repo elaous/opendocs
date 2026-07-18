@@ -3,17 +3,20 @@
 // downloads as document.md by default, and the downloaded file's own
 // content is genuine Markdown -- not just that clicking the button
 // didn't throw. Also switches the toolbar's own format picker to
-// Text, HTML, RTF, and EPUB and confirms each of those downloads comes
-// back in its own real format (plain unformatted text; a standalone
-// HTML document with a real <h1>/<strong>/<li>; an RTF document with a
-// real \b heading and \bullet list item; a real zip archive with
-// EPUB's own required internal files) instead. See export.go's own
-// doc comment for how the download itself is triggered (a
-// momentarily-created <a download> element) -- EPUB's own binary bytes
-// go through downloadBinaryFile rather than downloadFile, verified
-// here by shelling out to `unzip` on the downloaded file rather than
-// reading it as UTF-8 text the way every other format's own
-// assertions below do.
+// Text, HTML, RTF, EPUB, and PDF and confirms each of those downloads
+// comes back in its own real format (plain unformatted text; a
+// standalone HTML document with a real <h1>/<strong>/<li>; an RTF
+// document with a real \b heading and \bullet list item; a real zip
+// archive with EPUB's own required internal files; a real paginated
+// PDF) instead. See export.go's own doc comment for how the download
+// itself is triggered (a momentarily-created <a download> element) --
+// EPUB's and PDF's own binary bytes go through downloadBinaryFile
+// rather than downloadFile, verified here by shelling out to `unzip`
+// (EPUB) or `pdftotext` (PDF, a real font-aware text extractor --
+// gopdf's subset-embedded fonts mean the raw PDF bytes carry opaque
+// per-font glyph IDs, not literal ASCII, so a plain substring check
+// like every other format's own assertions below use can't work
+// here) on the downloaded file instead.
 'use strict';
 
 const fs = require('fs');
@@ -121,6 +124,21 @@ const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testk
   assert(epubContent.includes('<h1>Heading</h1>'), `EPUB content.xhtml missing the heading tag: ${JSON.stringify(epubContent)}`);
   assert(epubContent.includes('<strong>bold</strong>'), `EPUB content.xhtml missing the bold tag: ${JSON.stringify(epubContent)}`);
   assert(epubContent.includes('<li>bullet item</li>'), `EPUB content.xhtml missing the list item tag: ${JSON.stringify(epubContent)}`);
+
+  await page.selectOption('#toolbar-export-format', 'pdf');
+  const [pdfDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#toolbar-export'),
+  ]);
+  assert(pdfDownload.suggestedFilename() === 'document.pdf',
+    `suggestedFilename() = ${pdfDownload.suggestedFilename()}, want document.pdf`);
+  const pdfPath = await pdfDownload.path();
+  const pdfBytes = fs.readFileSync(pdfPath);
+  assert(pdfBytes.slice(0, 5).toString('latin1') === '%PDF-',
+    `PDF content does not start with a %PDF- header: ${JSON.stringify(pdfBytes.slice(0, 20).toString('latin1'))}`);
+  const pdfText = execFileSync('pdftotext', ['-layout', pdfPath, '-'], { encoding: 'utf8' });
+  assert(pdfText.includes('Heading'), `PDF text missing the heading: ${JSON.stringify(pdfText)}`);
+  assert(pdfText.includes('• bullet item'), `PDF text missing the bullet item: ${JSON.stringify(pdfText)}`);
 
   await browser.close();
   report(errors);

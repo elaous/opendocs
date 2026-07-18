@@ -53,6 +53,12 @@ func (ed *editor) exportCurrentDocument() {
 			return
 		}
 		ed.downloadBinaryFile("document.epub", "application/epub+zip", data)
+	case "pdf":
+		data, err := ed.doc.ExportPDF()
+		if err != nil {
+			return
+		}
+		ed.downloadBinaryFile("document.pdf", "application/pdf", data)
 	default:
 		ed.downloadFile("document.md", "text/markdown", ed.doc.ExportMarkdown())
 	}
