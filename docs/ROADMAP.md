@@ -356,7 +356,77 @@ depends on what:
      depth with no dedent in between.
   4. Still open: PDF, RTF, DOCX, EPUB -- all real binary/XML container
      formats with no existing OnDesign or gojiberry library support,
-     the biggest remaining lift of what's left.
+     the biggest remaining lift of what's left. Candidate third-party
+     libraries (unvetted -- picked by name/format match only, not yet
+     evaluated for API fit, maintenance activity, or license):
+     [signintech/gopdf](https://github.com/signintech/gopdf) for PDF,
+     [axispx/gortf](https://github.com/axispx/gortf) for RTF,
+     [gomutex/godocx](https://github.com/gomutex/godocx) for DOCX,
+     [go-shiori/go-epub](https://github.com/go-shiori/go-epub) for
+     EPUB. Bonus, not part of task #72's own original format list:
+     ODF via
+     [multiprocessio/go-openoffice](https://github.com/multiprocessio/go-openoffice),
+     worth a look given LibreOffice/OpenOffice's own install base.
+     Each is a new gojiberry (or OnDesign-direct) dependency and, for
+     the three binary formats (PDF/DOCX/EPUB are zip-based containers;
+     RTF is plain text with its own control-word syntax), a real
+     question of whether `GOOS=js GOARCH=wasm` support is even there
+     -- worth confirming before committing to any one of these,
+     probably in the same spirit `docs/architecture/rendering-shell.md`
+     already vets other WASM-target dependencies.
+- **A File menu, and a menu-vs-toolbar split more generally.** Today
+  every command in this app is a flat, always-visible `#toolbar`
+  button/`<select>` -- there is no menu concept anywhere, just that one
+  long wrapping row (see `ui/toolbar.gox`) plus the handful of
+  full-viewport modal panels (Settings, Plugins, Shortcuts, Style
+  Editor, ...) a few of those buttons open. Two related, not-yet-built
+  pieces:
+  1. **A File menu**, concretely: **Export** (a submenu listing each
+     format task #72 supports -- Markdown/Text/HTML today, growing as
+     PDF/RTF/DOCX/EPUB land -- clicking a format exports straight to
+     it, replacing today's separate format `<select>` +
+     `#toolbar-export` button pair with one menu path), **Import**
+     (the "Upload"/"convert" idea the Document lifecycle entry above
+     already flags -- parsing TXT/Markdown/RTF/DOCX back into
+     `Blocks`/`charFormat` -- surfaced here as a top-level File action
+     rather than only reachable from inside the document manager
+     panel), **Duplicate** (the current document -- task #81's
+     `duplicateDocument` already exists and does exactly this from the
+     document manager's own per-card button; File > Duplicate would
+     just be a second, more convenient entry point to the same
+     function for the document you already have open, not new
+     document-manager logic), and **Print** (task #93,
+     `@media print`/`window.print()` styling, still itself entirely
+     unbuilt -- a canvas doesn't print at the right resolution/
+     pagination natively, so this needs its own real work regardless
+     of which menu ends up triggering it).
+  2. **The broader question a File menu is one instance of**: which of
+     this app's ~60 toolbar controls (`ui/toolbar.gox`) actually belong
+     in a menu (occasional, document/session-level actions -- File operations,
+     Settings, Plugins, the document manager, the shortcuts reference,
+     "Insert" commands like Link/Image/Special Character) versus which
+     belong on-screen the way they do today (frequent, in-context
+     formatting reached for constantly while actively editing -- Bold/
+     Italic/Underline/alignment/font/size/color/line-spacing/list
+     controls). No such audit or classification exists yet; the
+     toolbar has simply grown one button at a time as each roadmap
+     item shipped -- the same "grown one line at a time with no
+     structural review" concern the Maintenance/tooling-debt section
+     below already flags for `index.html`'s own line count, just for
+     UI surface/discoverability rather than file size.
+  3. Neither piece has a UI primitive to build on yet, either: the
+     closest existing precedent is the font picker's own small
+     button-anchored dropdown panel (`.font-picker`, `top: 100%; left:
+     0` under its own button -- see `index.html`'s own CSS comment)
+     rather than the heavier full-viewport modal every settings-style
+     panel uses today; a real menu/submenu component (hover or click
+     to open, a nested submenu for Export's own format list, closing
+     on an outside click or Escape) is closer to that anchored-dropdown
+     shape than to a modal, but doesn't exist in any form yet -- task
+     #112's own right-click context menu (see the document manager's
+     own interaction-redesign entry above) is a related, still-unbuilt
+     primitive worth designing alongside this rather than as two
+     separate one-off menu implementations.
 - **Document lifecycle (task #81).** **Done, core** -- a
   Google-Drive-style document manager, not just a plain list:
   `documentmanagermodel.go`/`documentmanager.go` add a real panel
