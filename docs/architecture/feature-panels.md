@@ -687,7 +687,9 @@ wired to a real canvas.
   control -- `ui/toolbar.gox`'s own `iconBtn`/`iconBtnNode`/`iconSpan`)
   carries a Material Symbols icon and a tooltip; see `docs/ROADMAP.md`'s
   own "Toolbar/menu icons" entry for the icon-subsetting/validation
-  approach and why it isn't screenshot-verified in this sandbox.
+  approach and how the actual glyph rendering (not just each icon
+  span's own DOM wiring) was screenshot-verified despite this sandbox's
+  browser being unable to reach the Google Fonts CDN directly.
 - **`canvascontextmenu.go`** (wasm-only) — the canvas/editor surface's
   own right-click context menu (task #112): `ed.canvasElem.OnContextMenu`
   (the same gojiberry primitive task #126's own document-manager

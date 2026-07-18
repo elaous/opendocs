@@ -208,7 +208,7 @@
        every modal" panels. */
     .docmanager-contextmenu-backdrop { position: fixed; inset: 0; z-index: 29; }
     .docmanager-contextmenu { position: fixed; z-index: 30; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); display: flex; flex-direction: column; min-width: 9em; padding: 0.25em; }
-    .docmanager-contextmenu button { display: block; width: 100%; text-align: left; padding: 0.4em 0.6em; border: none; background: none; border-radius: 3px; color: var(--text); }
+    .docmanager-contextmenu button { display: flex; align-items: center; gap: 0.35em; width: 100%; text-align: left; padding: 0.4em 0.6em; border: none; background: none; border-radius: 3px; color: var(--text); }
     .docmanager-contextmenu button:hover { background: var(--panel-border); }
     /* File menu (task #127): an anchored dropdown under its own
        #toolbar-file-btn, the same position: relative wrap + position:
@@ -224,7 +224,7 @@
     .file-menu-backdrop.hidden { display: none; }
     .file-menu { position: absolute; top: 100%; left: 0; z-index: 30; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); display: flex; flex-direction: column; min-width: 11em; padding: 0.25em; }
     .file-menu.hidden { display: none; }
-    .file-menu-item { display: block; width: 100%; text-align: left; padding: 0.4em 0.6em; border: none; background: none; border-radius: 3px; color: var(--text); }
+    .file-menu-item { display: flex; align-items: center; gap: 0.35em; width: 100%; text-align: left; padding: 0.4em 0.6em; border: none; background: none; border-radius: 3px; color: var(--text); }
     .file-menu-item:hover { background: var(--panel-border); }
     .file-menu-submenu-wrap { position: relative; }
     .file-menu-submenu { position: absolute; top: 0; left: 100%; z-index: 31; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); display: flex; flex-direction: column; min-width: 10em; padding: 0.25em; }
@@ -242,7 +242,7 @@
        since emptiness already is the closed state. */
     .canvas-contextmenu-backdrop { position: fixed; inset: 0; z-index: 29; }
     .canvas-contextmenu { position: fixed; z-index: 30; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); display: flex; flex-direction: column; min-width: 10em; padding: 0.25em; }
-    .canvas-contextmenu button { display: block; width: 100%; text-align: left; padding: 0.4em 0.6em; border: none; background: none; border-radius: 3px; color: var(--text); }
+    .canvas-contextmenu button { display: flex; align-items: center; gap: 0.35em; width: 100%; text-align: left; padding: 0.4em 0.6em; border: none; background: none; border-radius: 3px; color: var(--text); }
     .canvas-contextmenu button:hover { background: var(--panel-border); }
     .specialchar-inner { width: 360px; max-height: 80vh; overflow-y: auto; }
     #specialchar-font { width: 100%; box-sizing: border-box; padding: 0.3em 0.5em; margin-bottom: 0.5em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); }

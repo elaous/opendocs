@@ -770,18 +770,31 @@ depends on what:
   (both previously read "List", indistinguishable without an icon or a
   hover tooltip); Superscript dropped its "x²" pseudo-glyph text for a
   plain label plus the new icon.
-  **Not attempted here**: a real rendered-icon screenshot -- this
-  sandbox's own headless Chromium can't reach `fonts.googleapis.com`
-  (`net::ERR_CONNECTION_RESET`, including through the session's own
-  HTTPS proxy), the same pre-existing limitation the app's Lora web
-  font already has and `e2e/testkit.ts`'s `report()` already tolerates
-  ("Failed to load resource" is filtered as expected degradation, not
-  a real failure). Screenshots taken in that same sandbox do confirm
-  every menu's own structure, ordering, and click wiring is correct --
-  each icon span renders its own ligature *text* (`format_bold`,
-  `content_copy`, …) in exactly the right place, just not yet
-  substituted for the vector glyph -- but the actual glyph rendering
-  needs confirming in a real, non-sandboxed browser.
+  **Glyph rendering itself confirmed working, separately from the
+  Google Fonts CDN.** This sandbox's own headless Chromium can't reach
+  `fonts.googleapis.com` (`net::ERR_CONNECTION_RESET`, including
+  through the session's own HTTPS proxy), the same pre-existing
+  limitation the app's Lora web font already has and
+  `e2e/testkit.ts`'s `report()` already tolerates ("Failed to load
+  resource" is filtered as expected degradation, not a real failure)
+  -- so the first screenshots taken here showed every icon span's own
+  ligature *text* (`format_bold`, `content_copy`, …) in exactly the
+  right place, correctly wired, but not yet substituted for the vector
+  glyph. Pointing a throwaway local copy of `index.html` at a
+  self-hosted copy of the exact same subset font file (a real browser
+  can reach the CDN fine; the `.woff2` it fetched was pulled from
+  there and used for this one-off local verification only -- the
+  shipped app still loads the font from Google Fonts, unchanged) let
+  the same screenshots be retaken with real glyphs rendering
+  throughout the toolbar, File menu, and both context menus, which
+  also surfaced one real, now-fixed polish gap: the two imperatively-
+  built context menus and the File menu's own items had no space
+  between icon and label (`display: flex; gap: 0.35em` added to
+  `.canvas-contextmenu button`/`.docmanager-contextmenu button`/
+  `.file-menu-item` in `index.html`, matching `#toolbar button`'s own
+  existing gap) -- invisible with ligature-text fallback (which reads
+  as two separate words already) but glaring once a tight icon glyph
+  sat flush against the label.
 - **Document lifecycle (task #81).** **Done, core** -- a
   Google-Drive-style document manager, not just a plain list:
   `documentmanagermodel.go`/`documentmanager.go` add a real panel
