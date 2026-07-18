@@ -686,39 +686,50 @@ depends on what:
   the current document as one) feed the manager's own "New Document
   from Template."
   Also still open: a further interaction pass on the card grid itself,
-  closer to how Drive's own grid actually behaves day to day. Today
-  every action is an always-visible button row under each card
-  (`renderDocumentManagerCards`, `documentmanager.go`) and nothing
-  about the card itself is clickable. Planned instead: **clicking a
-  card opens that document directly** (replacing the explicit Open
-  button -- Duplicate/Delete stay as deliberate, separate actions, not
-  something a stray click should ever trigger); **per-card actions
-  (rename, duplicate, delete, and whatever else lands here -- move to
-  folder once folders exist, star, etc.) move into a context menu**
-  instead of a row of always-visible buttons, opened by a right-click
-  (desktop) or a long-press (touch) -- this is the same context-menu
-  primitive task #112 ("Right-click context menu," today tracked with
-  no prose entry of its own anywhere in this file) would need for the
-  canvas/editor surface generally, so building it here first, scoped
-  to the document manager's own DOM elements rather than the
-  canvas-rendered document, is a natural, lower-risk place to introduce
-  that primitive before extending it to the harder canvas-hit-testing
-  case; and **long-press also enters a multi-select mode** (checkboxes
-  or a selected-outline per card, a selection count somewhere in the
+  closer to how Drive's own grid actually behaves day to day (task
+  #126). **Done — click-to-open + context menu.** Clicking a card
+  (other than the currently-open document's own) opens it directly,
+  replacing the explicit Open button; Duplicate/Delete moved into a
+  small context menu (`openDocManagerMenu`/`closeDocManagerMenu`,
+  `documentmanager.go`) opened by a right-click
+  (`html.Element.OnContextMenu` -- gojiberry's own suppress-the-
+  native-menu-and-report-position primitive, confirmed already
+  present and reused as-is rather than hand-rolled) or a touch
+  long-press (`wireDocManagerLongPress`, hand-rolled via touchstart/
+  touchmove/touchend + `browser.Window().SetTimeout`/`ClearTimeout` --
+  gojiberry has no typed touch-event wrapper the way it does for
+  mouse/contextmenu events). This is the same context-menu primitive
+  task #112 ("Right-click context menu") would need for the canvas/
+  editor surface generally; building it here first, scoped to the
+  document manager's own DOM elements rather than the canvas-rendered
+  document, was the natural, lower-risk place to introduce it before
+  extending it to the harder canvas-hit-testing case -- gojiberry
+  already ships a declarative `components.ContextMenu` built on the
+  same `OnContextMenu` primitive, but it's a `gox.Node`/reactive-
+  render component, a different rendering model than this app's own
+  fully-imperative DOM manipulation (`CreateElement`/`AppendChild`/
+  `AddEventListener` throughout `documentmanager.go`), so the menu
+  here is hand-built the same imperative way rather than mixing in
+  gojiberry's reactive component system for one feature; the CSS
+  (`.docmanager-contextmenu*`, `index.html`) is original, not copied
+  from `components/contextmenu.css`, for the same reason. **Still
+  open**: rename (needs documents to gain an actual editable title
+  field first -- today's Title is derived from content, read-only, see
+  `documentTitle`'s own doc comment -- which is itself new scope, not
+  just new UI, since it would also mean a new field in the serialized
+  document format, `marshalDocument`/`unmarshalDocument` in
+  `model.go`, with an old-save migration story falling back to the
+  derived title when the field is absent, the same "missing field
+  degrades sanely" posture `unmarshalDocument` already takes for
+  `BlockMeta.ID`) and a move-to-folder action (once folders exist);
+  and **long-press entering a multi-select mode** (checkboxes or a
+  selected-outline per card, a selection count somewhere in the
   toolbar, Escape or tapping empty space to exit) so Duplicate/Delete
   -- and later, move-to-folder -- can act on several documents at once
-  instead of one card at a time; nothing else in this app has a
-  multi-item bulk-selection pattern yet either, so this would be the
-  first. None of this is started; rename in particular depends on
-  documents gaining an actual editable
-  title field of their own first (today's Title is derived from
-  content, read-only -- see `documentTitle`'s own doc comment), which
-  is itself new scope, not just new UI, since it would also mean a new
-  field in the serialized document format (`marshalDocument`/
-  `unmarshalDocument`, `model.go`) with an old-save migration story
-  (falling back to the derived title when the field is absent, the
-  same "missing field degrades sanely" posture `unmarshalDocument`
-  already takes for `BlockMeta.ID`).
+  instead of one card at a time. Right now a long-press just opens the
+  same single-card context menu a right-click does; nothing else in
+  this app has a multi-item bulk-selection pattern yet either, so this
+  would be the first.
 - **Forms.** Insertable form fields (text, number, checkbox, select,
   number range), each with their own properties (text: min/max length,
   autocomplete; number: min/max/step) -- a new content kind, the same

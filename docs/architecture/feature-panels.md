@@ -612,18 +612,38 @@ wired to a real canvas.
   event and the sort `<select>`'s `change` event) can re-filter/re-sort
   in memory on every keystroke with no further storage round trip;
   `renderDocumentManagerCards` paints one card per entry -- a preview,
-  title, meta caption, and Open/Duplicate/Delete buttons (the current
-  document gets no Open button of its own) -- and `openDocument`/
-  `duplicateDocument`/`deleteDocument`/`newDocumentFromManager` are the
-  actions themselves -- `openDocument` flushes whatever's currently
-  open first, then loads and swaps in the other document wholesale,
-  resetting undo history and persisting the switch via
-  `saveCurrentDocID`; `duplicateDocument` marshals the live in-memory
-  document directly instead of racing a re-`Load` when duplicating the
-  document that's currently open (flushSave's own write is async and
-  debounced, so a `Load` right after it could still pick up stale
-  content); `deleteDocument` confirms first (`browser.Window().Confirm`)
-  since it's unrecoverable. `docID` (`main.gox`'s own `editor` struct)
+  title, and meta caption -- and `openDocument`/`duplicateDocument`/
+  `deleteDocument`/`newDocumentFromManager` are the actions themselves
+  -- `openDocument` flushes whatever's currently open first, then
+  loads and swaps in the other document wholesale, resetting undo
+  history and persisting the switch via `saveCurrentDocID`;
+  `duplicateDocument` marshals the live in-memory document directly
+  instead of racing a re-`Load` when duplicating the document that's
+  currently open (flushSave's own write is async and debounced, so a
+  `Load` right after it could still pick up stale content);
+  `deleteDocument` confirms first (`browser.Window().Confirm`) since
+  it's unrecoverable. Task #126 moved Duplicate/Delete off an
+  always-visible per-card button row into a context menu
+  (`openDocManagerMenu`/`closeDocManagerMenu`, rebuilding the
+  otherwise-empty `#docmanager-contextmenu` container from scratch
+  each open, so at most one is ever showing) opened by a right-click
+  (`html.Element.OnContextMenu`, an existing gojiberry primitive --
+  suppresses the native menu and reports viewport coordinates) or a
+  touch long-press (`wireDocManagerLongPress`, hand-rolled via raw
+  `syscall/js` touchstart/touchmove/touchend handling plus
+  `browser.Window().SetTimeout`/`ClearTimeout`, the same debounce-timer
+  idiom `save()`'s own doc comment describes, since gojiberry has no
+  typed touch-event wrapper); clicking a card (other than the
+  currently-open document's own) now opens it directly, the same
+  interaction Google Drive's own grid uses. gojiberry separately ships
+  a declarative `components.ContextMenu` built on the same
+  `OnContextMenu` primitive, but it's a `gox.Node`/reactive-render
+  component -- a different rendering model than this file's own
+  fully-imperative `CreateElement`/`AppendChild`/`AddEventListener`
+  DOM manipulation throughout -- so the menu here is hand-built the
+  same imperative way instead, with its own CSS
+  (`.docmanager-contextmenu*`, `index.html`) rather than that
+  component's own `contextmenu.css`. `docID` (`main.gox`'s own `editor` struct)
   replaced the old fixed `storageDefaultDocID` as *the* document a
   session has open, restored via `loadCurrentDocID` and persisted via
   `saveCurrentDocID` under `docManagerStorageKey` -- a dedicated

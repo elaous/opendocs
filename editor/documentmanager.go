@@ -11,9 +11,44 @@
 // dependency) carries the pure logic: deriving a title from a
 // document's own content, ordering the list, and generating fresh
 // document IDs.
+//
+// Task #126 replaced each card's own always-visible Open/Duplicate/
+// Delete button row with two interactions closer to a real file
+// browser's own: clicking a card opens it directly
+// (renderDocumentManagerCards' own click listener), and Duplicate/
+// Delete moved into a small context menu (openDocManagerMenu/
+// closeDocManagerMenu) opened by a right-click
+// (html.Element.OnContextMenu, gojiberry's own suppress-the-native-
+// menu-and-report-position primitive) or a touch long-press (hand-
+// rolled here via touchstart/touchmove/touchend and
+// browser.Window().SetTimeout/ClearTimeout, the same debounce-timer
+// idiom save()'s own doc comment describes -- gojiberry has no touch
+// event wrapper to reuse). Rename isn't here yet: it needs documents
+// to gain an actual editable title field first (today's Title is
+// derived read-only from content -- see documentTitle's own doc
+// comment), which is its own scope, not just UI. Multi-select is
+// similarly still open -- see docs/ROADMAP.md's own Document
+// lifecycle entry for both.
 package main
 
-import "github.com/elaous/gojiberry/domrt/browser"
+import (
+	"fmt"
+	"syscall/js"
+
+	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/gojiberry/domrt/html"
+)
+
+// docManagerLongPressMS is how long a touch has to hold still before
+// it counts as a long-press (opening the same per-card context menu a
+// right-click would) rather than the start of a scroll -- 500ms, the
+// same rough threshold most native long-press gestures use.
+const docManagerLongPressMS = 500
+
+// docManagerLongPressSlop is how many CSS px of movement a held touch
+// tolerates before it's treated as a scroll/drag instead of a
+// long-press, canceling the pending timer.
+const docManagerLongPressSlop = 10.0
 
 // docManagerStorageKey is where the currently-open document's own ID
 // persists across reloads -- a plain LocalStorage key, deliberately
@@ -157,12 +192,13 @@ func (ed *editor) renderDocumentManagerMessage(text string) {
 
 // renderDocumentManagerCards paints one card per summary in a grid --
 // a text preview (documentSummary.Preview, styled to look like a small
-// page), title, a meta caption (documentManagerMetaText), and
-// Open/Duplicate/Delete buttons, the current document marked and given
-// no Open button of its own (opening the document that's already open
-// is a no-op the UI shouldn't offer). Called from
-// applyDocumentManagerFilter every time the loaded list, search query,
-// or sort mode changes.
+// page), title, and a meta caption (documentManagerMetaText). Clicking
+// a card (other than the current document's own, which does nothing --
+// opening the document that's already open is a no-op the UI
+// shouldn't offer) opens it directly; right-click or a touch
+// long-press opens a Duplicate/Delete context menu instead (see
+// openDocManagerMenu). Called from applyDocumentManagerFilter every
+// time the loaded list, search query, or sort mode changes.
 func (ed *editor) renderDocumentManagerCards(summaries []documentSummary) {
 	if len(summaries) == 0 {
 		if ed.docManagerQuery != "" {
@@ -200,26 +236,131 @@ func (ed *editor) renderDocumentManagerCards(summaries []documentSummary) {
 		info.AppendChild(meta)
 		card.AppendChild(info)
 
-		actions := ed.document.CreateElement("div")
-		actions.ClassListAdd("docmanager-actions")
 		if id != currentID {
-			openBtn := ed.document.CreateElement("button")
-			openBtn.SetTextContent("Open")
-			openBtn.AddEventListener("click", jsFuncOf(func() { ed.openDocument(id) }))
-			actions.AppendChild(openBtn)
+			card.AddEventListener("click", jsFuncOf(func() { ed.openDocument(id) }))
 		}
-		dupBtn := ed.document.CreateElement("button")
-		dupBtn.SetTextContent("Duplicate")
-		dupBtn.AddEventListener("click", jsFuncOf(func() { ed.duplicateDocument(id) }))
-		actions.AppendChild(dupBtn)
-		delBtn := ed.document.CreateElement("button")
-		delBtn.SetTextContent("Delete")
-		delBtn.AddEventListener("click", jsFuncOf(func() { ed.deleteDocument(id) }))
-		actions.AppendChild(delBtn)
-		card.AppendChild(actions)
+		card.OnContextMenu(func(x, y float64) { ed.openDocManagerMenu(id, x, y) })
+		ed.wireDocManagerLongPress(card, id)
 
 		grid.AppendChild(card)
 	}
+}
+
+// wireDocManagerLongPress opens the same context menu a right-click
+// does (openDocManagerMenu) after card is held for
+// docManagerLongPressMS with no more than docManagerLongPressSlop px
+// of movement -- gojiberry has no typed touch-event wrapper the way
+// it does for OnContextMenu/mouse events (see this file's own top
+// doc comment), so this reaches syscall/js directly for the raw
+// TouchEvent's own touches[0].clientX/clientY, the same idiom
+// jsFuncOf's own doc comment uses for the no-arg case. touchstart
+// itself is never preventDefault'd (that would break ordinary
+// scrolling within the grid); only a touchend that followed a fired
+// long-press is, to suppress the browser's own synthetic click that
+// would otherwise follow and immediately open the document underneath
+// the menu that's now showing.
+func (ed *editor) wireDocManagerLongPress(card *html.Element, id string) {
+	window := browser.Window()
+	timerActive := false
+	var timerID int
+	fired := false
+	var startX, startY float64
+
+	cancel := func() {
+		if timerActive {
+			window.ClearTimeout(timerID)
+			timerActive = false
+		}
+	}
+
+	card.AddEventListener("touchstart", js.FuncOf(func(this js.Value, args []js.Value) any {
+		if len(args) == 0 {
+			return nil
+		}
+		touches := args[0].Get("touches")
+		if touches.Length() == 0 {
+			return nil
+		}
+		t := touches.Index(0)
+		startX, startY = t.Get("clientX").Float(), t.Get("clientY").Float()
+		fired = false
+		timerActive = true
+		timerID = window.SetTimeout(func() {
+			timerActive = false
+			fired = true
+			ed.openDocManagerMenu(id, startX, startY)
+		}, docManagerLongPressMS)
+		return nil
+	}))
+	card.AddEventListener("touchmove", js.FuncOf(func(this js.Value, args []js.Value) any {
+		if len(args) == 0 || !timerActive {
+			return nil
+		}
+		touches := args[0].Get("touches")
+		if touches.Length() == 0 {
+			return nil
+		}
+		t := touches.Index(0)
+		dx := t.Get("clientX").Float() - startX
+		dy := t.Get("clientY").Float() - startY
+		if dx*dx+dy*dy > docManagerLongPressSlop*docManagerLongPressSlop {
+			cancel()
+		}
+		return nil
+	}))
+	card.AddEventListener("touchend", js.FuncOf(func(this js.Value, args []js.Value) any {
+		cancel()
+		if fired && len(args) > 0 {
+			args[0].Call("preventDefault")
+		}
+		return nil
+	}))
+}
+
+// openDocManagerMenu shows a small Duplicate/Delete menu for the card
+// with the given id, positioned at (x, y) -- viewport-relative client
+// coordinates, the same ones OnContextMenu/the long-press handler
+// above both already report. Rebuilds #docmanager-contextmenu from
+// scratch each time (SetInnerHTML(""), the same "clear and repaint"
+// idiom renderDocumentManagerMessage/-Cards already use for their own
+// container), so opening a second menu implicitly closes whatever was
+// already showing -- at most one is ever open. The full-viewport
+// backdrop underneath closes it on any outside click.
+func (ed *editor) openDocManagerMenu(id string, x, y float64) {
+	root := ed.element("docmanager-contextmenu")
+	root.SetInnerHTML("")
+
+	backdrop := ed.document.CreateElement("div")
+	backdrop.ClassListAdd("docmanager-contextmenu-backdrop")
+	backdrop.AddEventListener("click", jsFuncOf(ed.closeDocManagerMenu))
+	root.AppendChild(backdrop)
+
+	menu := ed.document.CreateElement("div")
+	menu.ClassListAdd("docmanager-contextmenu")
+	menu.SetAttribute("style", fmt.Sprintf("left: %.0fpx; top: %.0fpx;", x, y))
+
+	dupBtn := ed.document.CreateElement("button")
+	dupBtn.SetTextContent("Duplicate")
+	dupBtn.AddEventListener("click", jsFuncOf(func() {
+		ed.closeDocManagerMenu()
+		ed.duplicateDocument(id)
+	}))
+	menu.AppendChild(dupBtn)
+
+	delBtn := ed.document.CreateElement("button")
+	delBtn.SetTextContent("Delete")
+	delBtn.AddEventListener("click", jsFuncOf(func() {
+		ed.closeDocManagerMenu()
+		ed.deleteDocument(id)
+	}))
+	menu.AppendChild(delBtn)
+
+	root.AppendChild(menu)
+}
+
+// closeDocManagerMenu hides whatever openDocManagerMenu last showed.
+func (ed *editor) closeDocManagerMenu() {
+	ed.element("docmanager-contextmenu").SetInnerHTML("")
 }
 
 // openDocument switches the editor to a different saved document:
