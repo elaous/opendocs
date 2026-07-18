@@ -128,3 +128,169 @@ func TestExportMarkdownEscapesSpecialCharacters(t *testing.T) {
 		t.Fatalf("ExportMarkdown() = %q, want %q", got, want)
 	}
 }
+
+func TestExportTextPlainParagraph(t *testing.T) {
+	d := newTestDoc("hello world")
+	got := d.ExportText()
+	want := "hello world\n"
+	if got != want {
+		t.Fatalf("ExportText() = %q, want %q", got, want)
+	}
+}
+
+func TestExportTextDropsAllBlockAndInlineFormatting(t *testing.T) {
+	d := newDocument()
+	d.insert("Title")
+	d.Blocks[0].Kind = BlockHeading1
+	d.Anchor, d.Cursor = 0, 5
+	d.toggleSelectionFormatAllCursors(formatBold)
+	d.Cursor, d.Anchor = 5, 5
+	d.newlineSmart()
+	d.insert("bullet item")
+	d.Blocks[1].Kind = BlockBulletItem
+	d.newlineSmart()
+	d.insert("func f() {}")
+	d.Blocks[2].Kind = BlockCode
+
+	got := d.ExportText()
+	want := "Title\n\nbullet item\n\nfunc f() {}\n"
+	if got != want {
+		t.Fatalf("ExportText() = %q, want %q", got, want)
+	}
+}
+
+func TestExportTextSoftLineBreakBecomesPlainNewline(t *testing.T) {
+	d := newDocument()
+	d.insert("line one")
+	d.insert(string(softLineBreak))
+	d.insert("line two")
+
+	got := d.ExportText()
+	want := "line one\nline two\n"
+	if got != want {
+		t.Fatalf("ExportText() = %q, want %q", got, want)
+	}
+}
+
+func TestExportTextImageBlockBecomesPlaceholder(t *testing.T) {
+	d := newDocument()
+	d.insert("before")
+	d.InsertImage("data:image/png;base64,AAAA", 10, 10)
+	// InsertImage's own cursor already lands on a fresh empty paragraph
+	// right after the image -- no newlineSmart needed before inserting
+	// "after" (see InsertImage's own doc comment).
+	d.insert("after")
+
+	got := d.ExportText()
+	want := "before\n\n[Image]\n\nafter\n"
+	if got != want {
+		t.Fatalf("ExportText() = %q, want %q", got, want)
+	}
+}
+
+func TestExportTextMultipleBlocksSeparatedByBlankLine(t *testing.T) {
+	d := newDocument()
+	d.insert("first")
+	d.newlineSmart()
+	d.insert("second")
+
+	got := d.ExportText()
+	want := "first\n\nsecond\n"
+	if got != want {
+		t.Fatalf("ExportText() = %q, want %q", got, want)
+	}
+}
+
+func TestExportHTMLPlainParagraph(t *testing.T) {
+	d := newTestDoc("hello world")
+	got := d.ExportHTML()
+	if !strings.Contains(got, "<p>hello world</p>") {
+		t.Fatalf("ExportHTML() = %q, want it to contain a <p> with the text", got)
+	}
+	if !strings.HasPrefix(got, "<!doctype html>") {
+		t.Fatalf("ExportHTML() = %q, want it to start with <!doctype html>", got)
+	}
+}
+
+func TestExportHTMLHeadingsAndTitle(t *testing.T) {
+	d := newTestDoc("My Doc")
+	d.Blocks[0].Kind = BlockHeading1
+
+	got := d.ExportHTML()
+	if !strings.Contains(got, "<h1>My Doc</h1>") {
+		t.Fatalf("ExportHTML() = %q, want it to contain <h1>My Doc</h1>", got)
+	}
+	if !strings.Contains(got, "<title>My Doc</title>") {
+		t.Fatalf("ExportHTML() = %q, want the <title> derived from the document's own text", got)
+	}
+}
+
+func TestExportHTMLNestedBulletThenNumberedList(t *testing.T) {
+	d := newDocument()
+	d.insert("first")
+	d.Blocks[0].Kind = BlockBulletItem
+	d.newlineSmart()
+	d.insert("nested")
+	d.Blocks[1].Kind = BlockBulletItem
+	d.Blocks[1].Level = 1
+	d.newlineSmart()
+	d.insert("one")
+	d.Blocks[2].Kind = BlockNumberedItem
+	d.newlineSmart()
+	d.insert("two")
+	d.Blocks[3].Kind = BlockNumberedItem
+
+	got := d.ExportHTML()
+	want := "<ul>\n<li>first<ul>\n<li>nested</li></ul>\n</li></ul>\n<ol>\n<li>one</li><li>two</li></ol>\n"
+	if !strings.Contains(got, want) {
+		t.Fatalf("ExportHTML() = %q, want it to contain properly nested lists %q", got, want)
+	}
+}
+
+func TestExportHTMLQuoteAndCodeBlock(t *testing.T) {
+	d := newTestDoc("a quote")
+	d.Blocks[0].Kind = BlockQuote
+
+	got := d.ExportHTML()
+	if !strings.Contains(got, "<blockquote><p>a quote</p></blockquote>") {
+		t.Fatalf("ExportHTML() = %q, want a <blockquote>", got)
+	}
+
+	d2 := newTestDoc("<script>bad</script>")
+	d2.Blocks[0].Kind = BlockCode
+	got2 := d2.ExportHTML()
+	if !strings.Contains(got2, "<pre><code>&lt;script&gt;bad&lt;/script&gt;</code></pre>") {
+		t.Fatalf("ExportHTML() = %q, want an HTML-escaped <pre><code> block", got2)
+	}
+}
+
+func TestExportHTMLImageBlock(t *testing.T) {
+	d := newDocument()
+	d.InsertImage("data:image/png;base64,AAAA", 10, 10)
+
+	got := d.ExportHTML()
+	if !strings.Contains(got, `<img src="data:image/png;base64,AAAA" alt="">`) {
+		t.Fatalf("ExportHTML() = %q, want it to contain the image tag", got)
+	}
+}
+
+func TestExportHTMLInlineFormattingAndEscaping(t *testing.T) {
+	d := newTestDoc("bold & <risky>")
+	d.Anchor, d.Cursor = 0, 4 // "bold"
+	d.toggleSelectionFormatAllCursors(formatBold)
+
+	got := d.ExportHTML()
+	if !strings.Contains(got, "<strong>bold</strong> &amp; &lt;risky&gt;") {
+		t.Fatalf("ExportHTML() = %q, want bold wrapped and special characters escaped", got)
+	}
+}
+
+func TestExportHTMLLink(t *testing.T) {
+	d := newDocument()
+	d.insertLink("gojiberry", "https://github.com/elaous/gojiberry")
+
+	got := d.ExportHTML()
+	if !strings.Contains(got, `<a href="https://github.com/elaous/gojiberry">gojiberry</a>`) {
+		t.Fatalf("ExportHTML() = %q, want an <a> tag", got)
+	}
+}

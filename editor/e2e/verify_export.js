@@ -1,9 +1,13 @@
 // verify_export.js drives the toolbar's Export button end to end: a
 // document with a heading, bold text, and a bullet item really
-// downloads as document.md, and the downloaded file's own content is
-// genuine Markdown -- not just that clicking the button didn't throw.
-// See export.go's own doc comment for how the download itself is
-// triggered (a momentarily-created <a download> element).
+// downloads as document.md by default, and the downloaded file's own
+// content is genuine Markdown -- not just that clicking the button
+// didn't throw. Also switches the toolbar's own format picker to Text
+// and to HTML and confirms each of those downloads comes back in its
+// own real format (plain unformatted text; a standalone HTML document
+// with a real <h1>/<strong>/<li>) instead. See export.go's own doc
+// comment for how the download itself is triggered (a momentarily-
+// created <a download> element).
 'use strict';
 
 const fs = require('fs');
@@ -45,6 +49,34 @@ const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testk
   assert(content.startsWith('# Heading\n\n'), `content does not start with the heading: ${JSON.stringify(content)}`);
   assert(content.includes('some **bold** text'), `content missing bold text: ${JSON.stringify(content)}`);
   assert(content.includes('- bullet item'), `content missing bullet item: ${JSON.stringify(content)}`);
+
+  await page.selectOption('#toolbar-export-format', 'txt');
+  const [txtDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#toolbar-export'),
+  ]);
+  assert(txtDownload.suggestedFilename() === 'document.txt',
+    `suggestedFilename() = ${txtDownload.suggestedFilename()}, want document.txt`);
+  const txtPath = await txtDownload.path();
+  const txtContent = fs.readFileSync(txtPath, 'utf8');
+  assert(txtContent.startsWith('Heading\n\n'), `TXT content does not start with the plain heading: ${JSON.stringify(txtContent)}`);
+  assert(txtContent.includes('some bold text'), `TXT content missing plain bold text: ${JSON.stringify(txtContent)}`);
+  assert(!txtContent.includes('**'), `TXT content should have no Markdown syntax: ${JSON.stringify(txtContent)}`);
+  assert(txtContent.includes('bullet item'), `TXT content missing bullet item text: ${JSON.stringify(txtContent)}`);
+
+  await page.selectOption('#toolbar-export-format', 'html');
+  const [htmlDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#toolbar-export'),
+  ]);
+  assert(htmlDownload.suggestedFilename() === 'document.html',
+    `suggestedFilename() = ${htmlDownload.suggestedFilename()}, want document.html`);
+  const htmlPath = await htmlDownload.path();
+  const htmlContent = fs.readFileSync(htmlPath, 'utf8');
+  assert(htmlContent.startsWith('<!doctype html>'), `HTML content does not start with <!doctype html>: ${JSON.stringify(htmlContent)}`);
+  assert(htmlContent.includes('<h1>Heading</h1>'), `HTML content missing the heading tag: ${JSON.stringify(htmlContent)}`);
+  assert(htmlContent.includes('<strong>bold</strong>'), `HTML content missing the bold tag: ${JSON.stringify(htmlContent)}`);
+  assert(htmlContent.includes('<li>bullet item</li>'), `HTML content missing the list item tag: ${JSON.stringify(htmlContent)}`);
 
   await browser.close();
   report(errors);
