@@ -80,13 +80,14 @@ func saveCurrentDocID(id string) {
 	browser.LocalStorage.Set(docManagerStorageKey, id)
 }
 
-// wireDocumentManager hooks up the toolbar's Documents button, the
-// panel's own close/New Document/search/sort controls -- every card's
-// own Open/Duplicate/Delete buttons are added fresh each render by
-// renderDocumentManagerCards instead, since the set of documents (and
-// therefore of cards/ids) changes over time.
+// wireDocumentManager hooks up the panel's own close/New Document/
+// search/sort controls -- opening the panel itself is the File menu's
+// own Open Documents… item (filemenu.go), task #127 having made the
+// toolbar's standalone Documents button redundant with it; every
+// card's own Open/Duplicate/Delete buttons are added fresh each
+// render by renderDocumentManagerCards instead, since the set of
+// documents (and therefore of cards/ids) changes over time.
 func (ed *editor) wireDocumentManager() {
-	ed.on("toolbar-docmanager", "click", ed.openDocumentManager)
 	ed.on("docmanager-close", "click", func() {
 		ed.element("docmanager-panel").ClassListAdd("hidden")
 	})

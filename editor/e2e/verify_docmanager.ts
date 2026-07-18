@@ -12,7 +12,10 @@
 // affordance -- this file exercises the same right-click path
 // (Element.OnContextMenu) real desktop use would; the long-press touch
 // path shares openDocManagerMenu underneath, not separately covered
-// here.
+// here. Task #127's own File menu made the toolbar's standalone
+// Documents button redundant with its own Open Documents… item (both
+// call openDocumentManager) -- the button is gone, so this file opens
+// the panel through the File menu (openDocManager, below) instead.
 import type { Locator, Page } from 'playwright';
 import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } from './testkit';
 
@@ -22,6 +25,14 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
 // reachable scoped to that card's own right-click.
 function docCard(page: Page, text: string): Locator {
   return page.locator('.docmanager-card', { has: page.locator('.docmanager-title', { hasText: text }) });
+}
+
+// openDocManager opens the document manager panel through the File
+// menu's own Open Documents… item -- the toolbar's own standalone
+// Documents button no longer exists (see this file's own doc comment).
+async function openDocManager(page: Page): Promise<void> {
+  await page.click('#toolbar-file-btn');
+  await page.click('#file-menu-open');
 }
 
 // cardTitles reads every currently-rendered card's own title, in DOM
@@ -54,7 +65,7 @@ async function openCardMenu(page: Page, card: Locator): Promise<void> {
   // it to actually flush to storage before the manager panel lists it.
   await page.waitForTimeout(1700);
 
-  await page.click('#toolbar-docmanager');
+  await openDocManager(page);
   await page.waitForSelector('.docmanager-card');
   let cards = page.locator('.docmanager-card');
   assert(await cards.count() === 1, `expected 1 listed document before New Document, got ${await cards.count()}`);
@@ -84,7 +95,7 @@ async function openCardMenu(page: Page, card: Locator): Promise<void> {
   await page.keyboard.type('Second document');
   await page.waitForTimeout(1700);
 
-  await page.click('#toolbar-docmanager');
+  await openDocManager(page);
   await page.waitForSelector('.docmanager-card');
   cards = page.locator('.docmanager-card');
   assert(await cards.count() === 2, `expected 2 listed documents, got ${await cards.count()}`);
@@ -133,7 +144,7 @@ async function openCardMenu(page: Page, card: Locator): Promise<void> {
     `expected to be back on the original document, got text=${JSON.stringify(field(state, 'text'))}`);
 
   // Duplicate (from the context menu) adds a real, independent copy.
-  await page.click('#toolbar-docmanager');
+  await openDocManager(page);
   await page.waitForSelector('.docmanager-card');
   await openCardMenu(page, docCard(page, 'Original document'));
   await page.click('#docmanager-contextmenu button:text("Duplicate")');
