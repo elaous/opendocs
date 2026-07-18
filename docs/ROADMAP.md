@@ -624,15 +624,28 @@ depends on what:
      since a file picker is reached for constantly while actively
      laying out a document the way Link/Special Character aren't).
      Only File's own three reused actions were physically moved in
-     this pass -- Documents/Settings/Plugins/Shortcuts/Link/
-     Special Character all stay on the toolbar for now, correctly
-     classified as menu-worthy but not yet migrated, since moving all
-     of them in one pass would touch every one of their own e2e tests'
-     `#toolbar-*` selectors (`verify_editing.ts`,
-     `verify_toolbar_state.ts`) in a single sweep with no way to land
-     it incrementally -- a phased rollout (one control, or one related
-     group, per future change) is safer than a single wide one. Still
-     open, tracked here rather than assumed done.
+     this pass -- Settings/Plugins/Shortcuts/Link/Special Character
+     all stay on the toolbar for now, correctly classified as
+     menu-worthy but not yet migrated, since moving all of them in one
+     pass would touch every one of their own e2e tests' `#toolbar-*`
+     selectors (`verify_editing.ts`, `verify_toolbar_state.ts`) in a
+     single sweep with no way to land it incrementally -- a phased
+     rollout (one control, or one related group, per future change) is
+     safer than a single wide one. Still open, tracked here rather
+     than assumed done.
+     **The toolbar's own Documents button was the first one migrated,
+     after the fact** -- `#toolbar-file-btn` → Open Documents…
+     (`file-menu-open`, `filemenu.go`) already called the exact same
+     `openDocumentManager` the standalone `#toolbar-docmanager` button
+     did, making the toolbar button a genuine duplicate rather than a
+     new menu to design: `wireDocumentManager` (`documentmanager.go`)
+     dropped its own click handler and `ui/toolbar.gox` dropped the
+     button outright, with `e2e/verify_docmanager.ts`'s own three call
+     sites moved to an `openDocManager` helper that opens the panel
+     through the File menu instead. Settings/Plugins/Shortcuts/Link/
+     Special Character have no such existing duplicate to lean on --
+     each would need a real new menu entry point designed and wired,
+     so they're still the open, incremental work described above.
   3. **The UI primitive both pieces needed -- built.** `#file-menu` is
      a button-anchored dropdown (`position: absolute; top: 100%; left:
      0` under `#toolbar-file-btn`, the same shape `.font-picker`
@@ -712,7 +725,9 @@ depends on what:
 - **Document lifecycle (task #81).** **Done, core** -- a
   Google-Drive-style document manager, not just a plain list:
   `documentmanagermodel.go`/`documentmanager.go` add a real panel
-  (`#docmanager-panel`, opened by the toolbar's Documents button) on
+  (`#docmanager-panel`, opened by the File menu's Open Documents… item
+  -- see task #127's own entry below for why the toolbar's original
+  standalone Documents button is gone) on
   top of the multi-backend storage that already existed --
   `StorageAdapter`'s `List`/`Save`/`Load`/`Delete` were already keyed
   by document ID (`LocalStorage`, `IndexedDB`, and `Remote` talking to
