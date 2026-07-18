@@ -382,22 +382,58 @@ depends on what:
      rules followed carefully during design. Worth a real open/render
      check in an actual Word/LibreOffice/TextEdit install outside this
      sandbox before calling this fully done.
-  5. Still open: PDF, DOCX, EPUB -- real binary/zip container formats
-     with no existing OnDesign or gojiberry library support, the
-     biggest remaining lift of what's left. Candidate third-party
-     libraries (unvetted -- picked by name/format match only, not yet
-     evaluated for API fit, maintenance activity, or license):
+  5. **Done — EPUB.** `ExportEPUB` (`exportepubmodel.go`) is the first
+     genuinely binary format, and turned out not to need the
+     third-party library originally assumed (`go-shiori/go-epub` --
+     see the candidate list below, now trimmed to just PDF/DOCX): an
+     EPUB file is a zip archive with a required internal structure
+     (the OCF container plus the OPF package format), but its own
+     content is just a handful of small XML files plus one XHTML
+     chapter, squarely inside the standard library's territory once
+     `archive/zip` is doing the container work. The document becomes a
+     single-chapter book: `mimetype` (the archive's required first
+     entry, stored uncompressed via `zip.Store` since readers check
+     these exact bytes at a fixed offset before parsing any XML),
+     `META-INF/container.xml` (OCF's fixed entry point), `OEBPS/
+     content.opf` (the package document -- `dc:identifier`/`dc:title`/
+     `dc:language`/`dcterms:modified` metadata, all four required by
+     the EPUB3 spec; `d.replica`, already a unique per-document-
+     instance identity, doubles as the identifier's value since each
+     export is a point-in-time snapshot, not a synced/re-imported
+     EPUB), `OEBPS/nav.xhtml` (EPUB3's required table of contents,
+     one entry for the single chapter), and `OEBPS/content.xhtml`
+     (the chapter itself, reusing `ExportHTML`'s own block-walking
+     shape verbatim except for XHTML's stricter well-formedness --
+     void elements self-close, `<br/>` and `<img .../>`, where plain
+     HTML's own output leaves them open). Confirmed
+     `GOOS=js GOARCH=wasm` builds cleanly with `archive/zip` in the
+     mix. Since the resulting zip bytes aren't valid UTF-8,
+     `export.go` needed a binary-safe download path alongside the
+     existing string-based one: `downloadBinaryFile` copies the bytes
+     into a JS `Uint8Array` via `js.CopyBytesToJS` before handing them
+     to the `Blob` constructor, since `downloadFile`'s own
+     string-based path would corrupt arbitrary bytes by round-tripping
+     them through JS's UTF-16 string representation.
+     `editor/e2e/verify_export.js`'s own EPUB coverage shells out to
+     `unzip` on the real downloaded file (listing entries, reading
+     `mimetype` and `content.xhtml` back out) rather than reading it
+     as UTF-8 text the way every other format's own assertions do.
+  6. Still open: PDF, DOCX -- real binary formats with no existing
+     OnDesign or gojiberry library support, and (unlike EPUB above)
+     genuinely need one: PDF's page/content-stream model and DOCX's
+     OOXML schema are both real complexity a standard-library-only
+     hand-rolled approach doesn't cover the way EPUB's "a zip of small
+     XML/XHTML files" scope did. Candidate third-party libraries
+     (unvetted -- picked by name/format match only, not yet evaluated
+     for API fit, maintenance activity, or license):
      [signintech/gopdf](https://github.com/signintech/gopdf) for PDF,
-     [gomutex/godocx](https://github.com/gomutex/godocx) for DOCX,
-     [go-shiori/go-epub](https://github.com/go-shiori/go-epub) for
-     EPUB. Bonus, not part of task #72's own original format list:
-     ODF via
+     [gomutex/godocx](https://github.com/gomutex/godocx) for DOCX.
+     Bonus, not part of task #72's own original format list: ODF via
      [multiprocessio/go-openoffice](https://github.com/multiprocessio/go-openoffice),
      worth a look given LibreOffice/OpenOffice's own install base.
-     Each is a new gojiberry (or OnDesign-direct) dependency and,
-     since all three are zip-based containers under the hood, a real
-     question of whether `GOOS=js GOARCH=wasm` support is even there
-     -- worth confirming before committing to any one of these,
+     Each is a new gojiberry (or OnDesign-direct) dependency and a
+     real question of whether `GOOS=js GOARCH=wasm` support is even
+     there -- worth confirming before committing to any one of these,
      probably in the same spirit `docs/architecture/rendering-shell.md`
      already vets other WASM-target dependencies.
 - **A File menu, and a menu-vs-toolbar split more generally.** Today
@@ -408,8 +444,8 @@ depends on what:
   Editor, ...) a few of those buttons open. Two related, not-yet-built
   pieces:
   1. **A File menu**, concretely: **Export** (a submenu listing each
-     format task #72 supports -- Markdown/Text/HTML today, growing as
-     PDF/RTF/DOCX/EPUB land -- clicking a format exports straight to
+     format task #72 supports -- Markdown/Text/HTML/RTF/EPUB today,
+     growing as PDF/DOCX land -- clicking a format exports straight to
      it, replacing today's separate format `<select>` +
      `#toolbar-export` button pair with one menu path), **Import**
      (the "Upload"/"convert" idea the Document lifecycle entry above

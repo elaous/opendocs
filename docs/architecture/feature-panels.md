@@ -457,11 +457,12 @@ wired to a real canvas.
   that repo's own README for the fuller reasoning, including "Google
   Fonts" itself being just the one remote registry this server happens
   to speak today, not the only one that could exist).
-- **`exportmodel.go`**/**`export.go`** — exporting the document to an
-  external file format (task #72), split the same way
-  `outlinemodel.go`/`outline.go` are; Markdown, Text, HTML, and RTF are
-  done, with PDF/DOCX/EPUB still open (see `docs/ROADMAP.md`'s own
-  Export entry for the staged plan). `exportmodel.go` (no js/wasm
+- **`exportmodel.go`**/**`exportepubmodel.go`**/**`export.go`** —
+  exporting the document to an external file format (task #72), split
+  the same way `outlinemodel.go`/`outline.go` are; Markdown, Text,
+  HTML, RTF, and EPUB are done, with PDF/DOCX still open (see
+  `docs/ROADMAP.md`'s own Export entry for the staged plan).
+  `exportmodel.go` (no js/wasm
   dependency) carries `ExportMarkdown`, which walks `d.Blocks` paired
   with `d.logicalLines()` -- the same index-for-index pairing
   `outline()` already established -- emitting each block's own
@@ -484,15 +485,26 @@ wired to a real canvas.
   actually nested inside its parent `<li>`, so block emission walks a
   stack of currently-open list tags (one per nesting depth), opening/
   closing/swapping tags as each item's own `Level`/`Kind` changes; and
-  `ExportRTF`, the last format hand-written from scratch with no new
-  dependency (RTF is 7-bit ASCII text with backslash "control words,"
-  not a binary format) -- each block becomes its own
+  `ExportRTF`, the last *plain-text* format hand-written from scratch
+  with no new dependency (RTF is 7-bit ASCII text with backslash
+  "control words," not a binary format) -- each block becomes its own
   `{\pard ... \par}` group, RTF's own `{}` scoping resetting formatting
   automatically once a block's group closes, with no real list nesting
   (a bullet item is a hanging-indent paragraph with a literal
   `\bullet`, a numbered item writes its own literal "N." the same way
   `ExportMarkdown` does) and non-ASCII text becoming RTF's own `\uN?`
   Unicode escape (`escapeRTFText`).
+  `exportepubmodel.go` (also no js/wasm dependency) carries
+  `ExportEPUB`, the first genuinely binary format -- a zip archive
+  with a required internal structure (OCF's `META-INF/container.xml`,
+  the OPF `OEBPS/content.opf` package document, EPUB3's required
+  `OEBPS/nav.xhtml` table of contents) -- but still no third-party
+  library, since `archive/zip` plus a handful of small hand-written
+  XML/XHTML files (`OEBPS/content.xhtml` reuses `ExportHTML`'s own
+  block-walking shape, just with XHTML's self-closing void elements
+  instead of plain HTML's unclosed `<br>`/`<img>`) covers it. Returns
+  raw `[]byte` rather than a string, unlike every other `ExportX`,
+  since the zip content isn't valid UTF-8 text.
   `export.go` (wasm-only) wires the toolbar's Export button
   (`ed.wireExport`/`#toolbar-export`) to `exportCurrentDocument`,
   which reads the toolbar's own format `<select>`
@@ -500,11 +512,20 @@ wired to a real canvas.
   call, then hands the result to `downloadFile` -- a `Blob` + object
   URL + a momentarily-created, immediately-clicked `<a download>`
   element, the same download idiom `plugin.go` already uses for its
-  own Blob creation, revoking the object URL right after.
+  own Blob creation, revoking the object URL right after. EPUB's own
+  binary result instead goes through `downloadBinaryFile`, the same
+  dance but copying bytes into a JS `Uint8Array` via
+  `js.CopyBytesToJS` first -- `downloadFile`'s own string parameter
+  would corrupt arbitrary bytes by round-tripping them through JS's
+  UTF-16 string representation, fine for every other (all plain-text)
+  format but not for a real zip archive.
   `e2e/verify_export.js` drives the button through a real browser
-  (Playwright intercepts the actual `download` event) for all four
-  formats and reads each downloaded file's own content back off disk,
-  rather than only checking that clicking the button didn't throw.
+  (Playwright intercepts the actual `download` event) for all five
+  formats and reads each downloaded file's own content back off disk
+  (shelling out to `unzip` for EPUB's own binary result, rather than
+  reading it as UTF-8 text the way the plain-text formats' own
+  assertions do), rather than only checking that clicking the button
+  didn't throw.
 - **`documentmanagermodel.go`**/**`documentmanager.go`** — the document
   manager panel (`#docmanager-panel`, task #81): a Google-Drive-style
   card grid, split the same way `outlinemodel.go`/`outline.go` are.

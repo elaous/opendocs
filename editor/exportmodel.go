@@ -9,10 +9,13 @@
 // new format to design from scratch. Text/HTML/RTF each reuse
 // Markdown's own buffer-walking shape (see ExportMarkdown's own doc
 // comment) with their own tradeoffs -- see each ExportX function's
-// own doc comment. RTF is the last format hand-written this way:
-// PDF/DOCX/EPUB are real binary/zip container formats needing an
-// actual third-party library, tracked (not yet started) in the
-// roadmap.
+// own doc comment. RTF is the last plain-text format hand-written
+// this way; EPUB (exportepubmodel.go) is a real zip container but
+// still needs no third-party library either, since archive/zip plus
+// its own XHTML/XML content are squarely inside stdlib's territory --
+// see that file's own doc comment. PDF/DOCX remain the only formats
+// tracked (not yet started) as genuinely needing an external library,
+// in the roadmap.
 package main
 
 import (

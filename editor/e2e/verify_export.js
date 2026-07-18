@@ -3,15 +3,21 @@
 // downloads as document.md by default, and the downloaded file's own
 // content is genuine Markdown -- not just that clicking the button
 // didn't throw. Also switches the toolbar's own format picker to
-// Text, HTML, and RTF and confirms each of those downloads comes back
-// in its own real format (plain unformatted text; a standalone HTML
-// document with a real <h1>/<strong>/<li>; an RTF document with a
-// real \b heading and \bullet list item) instead. See export.go's own
+// Text, HTML, RTF, and EPUB and confirms each of those downloads comes
+// back in its own real format (plain unformatted text; a standalone
+// HTML document with a real <h1>/<strong>/<li>; an RTF document with a
+// real \b heading and \bullet list item; a real zip archive with
+// EPUB's own required internal files) instead. See export.go's own
 // doc comment for how the download itself is triggered (a
-// momentarily-created <a download> element).
+// momentarily-created <a download> element) -- EPUB's own binary bytes
+// go through downloadBinaryFile rather than downloadFile, verified
+// here by shelling out to `unzip` on the downloaded file rather than
+// reading it as UTF-8 text the way every other format's own
+// assertions below do.
 'use strict';
 
 const fs = require('fs');
+const { execFileSync } = require('child_process');
 const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testkit');
 
 (async () => {
@@ -92,6 +98,29 @@ const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testk
   assert(rtfContent.includes('\\b\\fs36 Heading'), `RTF content missing the bold heading: ${JSON.stringify(rtfContent)}`);
   assert(rtfContent.includes('{\\b bold}'), `RTF content missing the bold run: ${JSON.stringify(rtfContent)}`);
   assert(rtfContent.includes('\\bullet\\tab bullet item'), `RTF content missing the bullet list item: ${JSON.stringify(rtfContent)}`);
+
+  await page.selectOption('#toolbar-export-format', 'epub');
+  const [epubDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#toolbar-export'),
+  ]);
+  assert(epubDownload.suggestedFilename() === 'document.epub',
+    `suggestedFilename() = ${epubDownload.suggestedFilename()}, want document.epub`);
+  const epubPath = await epubDownload.path();
+  const epubListing = execFileSync('unzip', ['-l', epubPath], { encoding: 'utf8' });
+  assert(epubListing.includes('mimetype'), `EPUB archive missing mimetype entry: ${epubListing}`);
+  assert(epubListing.includes('META-INF/container.xml'), `EPUB archive missing container.xml: ${epubListing}`);
+  assert(epubListing.includes('OEBPS/content.opf'), `EPUB archive missing content.opf: ${epubListing}`);
+  assert(epubListing.includes('OEBPS/content.xhtml'), `EPUB archive missing content.xhtml: ${epubListing}`);
+
+  const epubMimetype = execFileSync('unzip', ['-p', epubPath, 'mimetype'], { encoding: 'utf8' });
+  assert(epubMimetype === 'application/epub+zip',
+    `EPUB mimetype entry = ${JSON.stringify(epubMimetype)}, want "application/epub+zip"`);
+
+  const epubContent = execFileSync('unzip', ['-p', epubPath, 'OEBPS/content.xhtml'], { encoding: 'utf8' });
+  assert(epubContent.includes('<h1>Heading</h1>'), `EPUB content.xhtml missing the heading tag: ${JSON.stringify(epubContent)}`);
+  assert(epubContent.includes('<strong>bold</strong>'), `EPUB content.xhtml missing the bold tag: ${JSON.stringify(epubContent)}`);
+  assert(epubContent.includes('<li>bullet item</li>'), `EPUB content.xhtml missing the list item tag: ${JSON.stringify(epubContent)}`);
 
   await browser.close();
   report(errors);

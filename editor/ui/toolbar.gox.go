@@ -177,6 +177,7 @@ func Toolbar() gox.Node {
 			opt("txt", "Text (.txt)"),
 			opt("html", "HTML (.html)"),
 			opt("rtf", "RTF (.rtf)"),
+			opt("epub", "EPUB (.epub)"),
 		),
 		btn("toolbar-export", "Export the document as the selected format", "Export"),
 		btn("toolbar-docmanager", "Open, duplicate, or delete saved documents", "Documents"),
