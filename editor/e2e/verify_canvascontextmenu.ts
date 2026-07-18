@@ -11,7 +11,7 @@
 // including that Delete Image really removes the image's own block
 // and nothing else (deleteImageBlock's own bug, also caught by this
 // file's original manual smoke test before this real one existed).
-import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } from './testkit';
+import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launchEditor } from './testkit';
 
 (async () => {
   const port = process.env.PORT!;
@@ -19,6 +19,7 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath, '');
 
   const box = (await canvas.boundingBox())!;
+  const menu = page.locator('.canvas-contextmenu');
 
   // --- Right-click inside a selection keeps it; the text menu's
   // actions act on it. ---
@@ -35,12 +36,12 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   state = await docState(page);
   assert(field(state, 'sel') === '0-5', `right-clicking inside the selection should keep it, got sel=${field(state, 'sel')}`);
   let items = await page.locator('.canvas-contextmenu button').allTextContents();
-  assert(items.includes('Bold') && items.includes('Select All') && items.includes('Link…'),
+  assert(items.some(i => i.includes('Bold')) && items.some(i => i.includes('Select All')) && items.some(i => i.includes('Link…')),
     `expected the text menu's own items, got ${JSON.stringify(items)}`);
-  assert(!items.includes('Open Link'), 'no link under the cursor, so Open Link should not be offered');
-  assert(!items.some(i => i.startsWith('Float:')), 'a text click should not offer the image menu');
+  assert(!items.some(i => i.includes('Open Link')), 'no link under the cursor, so Open Link should not be offered');
+  assert(!items.some(i => i.includes('Float:')), 'a text click should not offer the image menu');
 
-  await page.click('.canvas-contextmenu button:text("Bold")');
+  await menuItem(menu, 'Bold').click();
   await page.waitForTimeout(150);
   state = await docState(page);
   assert(field(state, 'selBold') === 'true', `Bold from the context menu should apply to the (still-live) selection, got selBold=${field(state, 'selBold')}`);
@@ -54,13 +55,21 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   const [lo, hi] = field(state, 'sel')!.split('-').map(Number);
   assert(lo === hi, `right-clicking outside the old selection should collapse it to a plain cursor, got sel=${field(state, 'sel')}`);
   assert(lo! > 5, `the collapsed cursor should land near the click (past "hello"), got sel=${field(state, 'sel')}`);
-  await page.click('.canvas-contextmenu-backdrop');
+  // An explicit corner position, not a bare click -- the backdrop's
+  // own default click point is the *viewport's* center, which the
+  // menu itself (anchored near the right-click, `min-width: 10em` and
+  // no white-space:nowrap) can grow into and occlude, especially with
+  // each item's own icon ligature name showing as literal fallback
+  // text rather than a small glyph whenever the icon font hasn't
+  // loaded (as in this suite's own sandboxed CI browser -- see
+  // docs/ROADMAP.md's own "Toolbar/menu icons" entry).
+  await page.locator('.canvas-contextmenu-backdrop').click({ position: { x: 5, y: 5 } });
   await page.waitForSelector('.canvas-contextmenu button', { state: 'hidden' });
 
   // --- Select All from the context menu. ---
   await canvas.click({ position: { x: 250, y: 20 }, button: 'right' });
   await page.waitForSelector('.canvas-contextmenu');
-  await page.click('.canvas-contextmenu button:text("Select All")');
+  await menuItem(menu, 'Select All').click();
   await page.waitForTimeout(150);
   state = await docState(page);
   assert(field(state, 'sel') === `0-${field(state, 'text')!.length}`,
@@ -70,7 +79,7 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   // does. ---
   await canvas.click({ position: { x: 10, y: 10 }, button: 'right' });
   await page.waitForSelector('.canvas-contextmenu');
-  await page.click('.canvas-contextmenu button:text("Link…")');
+  await menuItem(menu, 'Link…').click();
   assert(await page.locator('#link-panel').isVisible(), 'Link… from the context menu should open the Insert Link dialog');
   await page.click('#link-cancel');
   assert(await page.locator('#link-panel').isHidden(), 'Cancel closed the dialog without inserting anything');
@@ -110,8 +119,8 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   await page.mouse.click(linkX, linkY, { button: 'right' });
   await page.waitForSelector('.canvas-contextmenu');
   items = await page.locator('.canvas-contextmenu button').allTextContents();
-  assert(items.includes('Open Link'), `expected Open Link over a link, got ${JSON.stringify(items)}`);
-  await page.click('.canvas-contextmenu button:text("Open Link")');
+  assert(items.some(i => i.includes('Open Link')), `expected Open Link over a link, got ${JSON.stringify(items)}`);
+  await menuItem(menu, 'Open Link').click();
   await page.waitForTimeout(150);
   const openedURL = await page.evaluate(() => (window as unknown as { __openedURL: string | null }).__openedURL);
   assert(openedURL === 'https://example.com/hello', `Open Link should have opened the link's own href, got ${openedURL}`);
@@ -119,8 +128,8 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   await canvas.click({ position: { x: 250, y: 20 }, button: 'right' }); // past "world", off the link
   await page.waitForSelector('.canvas-contextmenu');
   items = await page.locator('.canvas-contextmenu button').allTextContents();
-  assert(!items.includes('Open Link'), `expected no Open Link off the link, got ${JSON.stringify(items)}`);
-  await page.click('.canvas-contextmenu-backdrop');
+  assert(!items.some(i => i.includes('Open Link')), `expected no Open Link off the link, got ${JSON.stringify(items)}`);
+  await page.locator('.canvas-contextmenu-backdrop').click({ position: { x: 5, y: 5 } });
   await page.waitForSelector('.canvas-contextmenu button', { state: 'hidden' });
 
   // --- Image menu: Float/Wrap/Delete Image. ---
@@ -145,24 +154,25 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   state = await docState(page);
   assert(field(state, 'blocks') === 'image,paragraph', 'right-clicking the image should not itself change the document');
   items = await page.locator('.canvas-contextmenu button').allTextContents();
-  assert(items.join(',') === 'Float: None,Float: Left,Float: Center,Float: Right,Wrap: Box,Wrap: Contour,Delete Image',
-    `expected the image-only menu, got ${JSON.stringify(items)}`);
+  const wantImageItems = ['Float: None', 'Float: Left', 'Float: Center', 'Float: Right', 'Wrap: Box', 'Wrap: Contour', 'Delete Image'];
+  assert(items.length === wantImageItems.length && wantImageItems.every((w, i) => items[i]!.includes(w)),
+    `expected the image-only menu (in order), got ${JSON.stringify(items)}`);
 
-  await page.click('.canvas-contextmenu button:text("Float: Center")');
+  await menuItem(menu, 'Float: Center').click();
   await page.waitForTimeout(150);
   state = await docState(page);
   assert(field(state, 'imageFloat') === 'center', `Float: Center from the context menu should stick, got imageFloat=${field(state, 'imageFloat')}`);
 
   await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
   await page.waitForSelector('.canvas-contextmenu');
-  await page.click('.canvas-contextmenu button:text("Wrap: Contour")');
+  await menuItem(menu, 'Wrap: Contour').click();
   await page.waitForTimeout(150);
   state = await docState(page);
   assert(field(state, 'imageWrap') === 'contour', `Wrap: Contour from the context menu should stick, got imageWrap=${field(state, 'imageWrap')}`);
 
   await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
   await page.waitForSelector('.canvas-contextmenu');
-  await page.click('.canvas-contextmenu button:text("Delete Image")');
+  await menuItem(menu, 'Delete Image').click();
   await page.waitForTimeout(150);
   state = await docState(page);
   assert(field(state, 'blocks') === 'paragraph',

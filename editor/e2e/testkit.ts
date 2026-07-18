@@ -106,6 +106,21 @@ export async function hasActiveClass(page: Page, id: string): Promise<boolean> {
   return await page.locator(id).evaluate(el => el.classList.contains('active'));
 }
 
+// menuItem locates a button inside container by its accessible name
+// (the icon+tooltip pass gave every context-menu/File-menu button a
+// leading Material Symbols <span aria-hidden="true">icon_name</span>
+// followed by its own label text node -- Playwright's plain :text()/
+// text= selectors don't match across that element boundary the way
+// they do for a single text node, even though the two nodes'
+// combined textContent visibly contains the label; getByRole's own
+// accessible-name computation does, and is also the more correct
+// query for an icon+label button in the first place). container is
+// typically a class locator scoping to one open menu, e.g.
+// page.locator('.canvas-contextmenu').
+export function menuItem(container: Locator, name: string): Locator {
+  return container.getByRole('button', { name });
+}
+
 // refocus returns keyboard focus to the hidden capture input a
 // toolbar click/select just stole it from, without touching the
 // canvas (which would move the cursor) -- so the next

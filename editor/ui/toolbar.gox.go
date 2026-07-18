@@ -4,9 +4,34 @@ package ui
 
 import "github.com/elaous/gojiberry/gox"
 
+// iconSpan renders one Material Symbols glyph via the font's own
+// ligature feature -- the browser substitutes the vector glyph for
+// this literal snake_case text once the web font (linked in
+// index.html's <head>, subset to just the names this file uses) has
+// loaded; until then, or if a given name doesn't actually exist in
+// the subset, the text itself renders instead of a blank box. name ==
+// "" renders nothing, letting every *Icon helper below take an empty
+// icon name the same uniform way btn/btnNode already take an empty
+// title.
+func iconSpan(name string) gox.Node {
+	if name == "" {
+		return gox.Frag()
+	}
+	return gox.El("span", []gox.Attr{
+		gox.A("class", "material-symbols-outlined"),
+		gox.A("aria-hidden", "true"),
+	}, gox.Text(name))
+}
+
 // btn renders a plain text toolbar button. title may be "" to omit
 // the attribute (most toolbar buttons carry a tooltip; a handful of
 // same-purpose adjacent ones, like the column-count buttons, don't).
+// Shared by every ui/*.gox panel, not just this file -- see iconBtn
+// below for the Material Symbols-aware variant toolbar.gox/
+// filemenu.gox use for their own buttons specifically, which take a
+// separate name rather than adding an icon parameter here, so every
+// other panel's own btn call sites don't all need touching just to
+// give this toolbar row icons.
 func btn(id, title, label string) gox.Node {
 	attrs := []gox.Attr{gox.A("id", id)}
 	if title != "" {
@@ -23,6 +48,39 @@ func btnNode(id, title string, content ...gox.Node) gox.Node {
 		attrs = append(attrs, gox.A("title", title))
 	}
 	return gox.El("button", attrs, content...)
+}
+
+// iconBtn is btn's Material Symbols-aware counterpart: an optional
+// leading icon (iconName == "" omits it -- the four column-count
+// buttons are self-explanatory enough as bare digits that one would
+// only add noise) before the label.
+func iconBtn(id, iconName, title, label string) gox.Node {
+	attrs := []gox.Attr{gox.A("id", id)}
+	if title != "" {
+		attrs = append(attrs, gox.A("title", title))
+	}
+	return gox.El("button", attrs, iconSpan(iconName), gox.Text(label))
+}
+
+// iconBtnNode is iconBtn's counterpart for a button whose own label is
+// itself markup (e.g. <b>Bold</b>) rather than plain text.
+func iconBtnNode(id, iconName, title string, content ...gox.Node) gox.Node {
+	attrs := []gox.Attr{gox.A("id", id)}
+	if title != "" {
+		attrs = append(attrs, gox.A("title", title))
+	}
+	nodes := append([]gox.Node{iconSpan(iconName)}, content...)
+	return gox.El("button", attrs, nodes...)
+}
+
+// mirroredIcon wraps iconSpan in .icon-mirror (index.html), flipping
+// it horizontally -- the right-indent pair (toolbar-indentright-*)
+// reuses the left-indent icons this way rather than a second,
+// visually-unrelated "indent" glyph: same icon family, opposite side,
+// legible at a glance without needing its own entry in the Material
+// Symbols subset.
+func mirroredIcon(name string) gox.Node {
+	return gox.El("span", []gox.Attr{gox.A("class", "icon-mirror")}, iconSpan(name))
 }
 
 func opt(value, label string) gox.Node {
@@ -45,13 +103,16 @@ func selectEl(id, title string, opts ...gox.Node) gox.Node {
 // command, wired up by main.gox's own wire() (by these exact ids) and
 // documented feature-by-feature in each toolbar-adjacent *.go file
 // (fontpicker.go, styles.go, findreplace.go, and so on -- see
-// docs/ARCHITECTURE.md).
+// docs/ARCHITECTURE.md). Every button carries a Material Symbols icon
+// and a tooltip; native <select> elements don't (a glyph inside a
+// plain <option> doesn't render as an icon in any browser), so those
+// keep just a tooltip, same as before this pass.
 func Toolbar() gox.Node {
 	return gox.El("div", []gox.Attr{gox.A("id", "toolbar")},
 		FileMenu(),
-		btn("toolbar-undo", "Undo (Ctrl/Cmd+Z)", "Undo"),
-		btn("toolbar-redo", "Redo (Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y)", "Redo"),
-		selectEl("toolbar-style", "",
+		iconBtn("toolbar-undo", "undo", "Undo (Ctrl/Cmd+Z)", "Undo"),
+		iconBtn("toolbar-redo", "redo", "Redo (Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y)", "Redo"),
+		selectEl("toolbar-style", "Paragraph style",
 			opt("Normal", "Normal"),
 			opt("Title", "Title"),
 			opt("Subtitle", "Subtitle"),
@@ -62,7 +123,7 @@ func Toolbar() gox.Node {
 			opt("Heading 5", "Heading 5"),
 			opt("Heading 6", "Heading 6"),
 		),
-		btn("toolbar-styleeditor", "Edit or create named styles", "Style Editor"),
+		iconBtn("toolbar-styleeditor", "style", "Edit or create named styles", "Style Editor"),
 		selectEl("toolbar-fontsize", "Font size",
 			opt("0", "Size"),
 			opt("12", "12"),
@@ -72,7 +133,7 @@ func Toolbar() gox.Node {
 			opt("32", "32"),
 		),
 		gox.El("span", []gox.Attr{gox.A("class", "font-picker-wrap")},
-			btn("toolbar-fontfamily-btn", "Font family", "Font"),
+			iconBtn("toolbar-fontfamily-btn", "font_download", "Font family", "Font"),
 			gox.El("div", []gox.Attr{gox.A("id", "font-picker"), gox.A("class", "font-picker hidden")},
 				gox.El("input", []gox.Attr{
 					gox.A("id", "font-picker-search"),
@@ -82,26 +143,28 @@ func Toolbar() gox.Node {
 				gox.El("div", []gox.Attr{gox.A("id", "font-picker-list")}),
 			),
 		),
-		btnNode("toolbar-bold", "", gox.El("b", nil, gox.Text("Bold"))),
-		btnNode("toolbar-italic", "", gox.El("i", nil, gox.Text("Italic"))),
-		btnNode("toolbar-underline", "", gox.El("u", nil, gox.Text("Underline"))),
-		btnNode("toolbar-strikethrough", "", gox.El("s", nil, gox.Text("Strike"))),
-		btnNode("toolbar-superscript", "", gox.Text("x"), gox.El("sup", nil, gox.Text("2"))),
-		btn("toolbar-link", "", "Link"),
+		iconBtnNode("toolbar-bold", "format_bold", "Bold (Ctrl/Cmd+B)", gox.El("b", nil, gox.Text("Bold"))),
+		iconBtnNode("toolbar-italic", "format_italic", "Italic (Ctrl/Cmd+I)", gox.El("i", nil, gox.Text("Italic"))),
+		iconBtnNode("toolbar-underline", "format_underlined", "Underline (Ctrl/Cmd+U)", gox.El("u", nil, gox.Text("Underline"))),
+		iconBtnNode("toolbar-strikethrough", "strikethrough_s", "Strikethrough", gox.El("s", nil, gox.Text("Strike"))),
+		iconBtn("toolbar-superscript", "superscript", "Superscript (Ctrl/Cmd+.)", "Superscript"),
+		iconBtn("toolbar-link", "link", "Insert or edit a link", "Link"),
 		gox.El("label", []gox.Attr{gox.A("title", "Text color")},
+			iconSpan("border_color"),
 			gox.Text("Color "),
 			gox.El("input", []gox.Attr{gox.A("type", "color"), gox.A("id", "toolbar-color"), gox.A("value", "#111827")}),
 		),
-		btn("toolbar-color-clear", "Clear text color", "Clear"),
+		iconBtn("toolbar-color-clear", "format_color_reset", "Clear text color", "Clear"),
 		gox.El("label", []gox.Attr{gox.A("title", "Highlight color")},
+			iconSpan("format_color_fill"),
 			gox.Text("Highlight "),
 			gox.El("input", []gox.Attr{gox.A("type", "color"), gox.A("id", "toolbar-highlight"), gox.A("value", "#fff59d")}),
 		),
-		btn("toolbar-highlight-clear", "Clear highlight", "Clear"),
-		btn("toolbar-titlecase", "", "Title Case"),
-		btn("toolbar-sentencecase", "", "Sentence case"),
-		btn("toolbar-bullet", "", "• List"),
-		btn("toolbar-numbered", "", "1. List"),
+		iconBtn("toolbar-highlight-clear", "layers_clear", "Clear highlight", "Clear"),
+		iconBtn("toolbar-titlecase", "title", "Title Case", "Title Case"),
+		iconBtn("toolbar-sentencecase", "abc", "Sentence case", "Sentence case"),
+		iconBtn("toolbar-bullet", "format_list_bulleted", "Bullet list", "Bullets"),
+		iconBtn("toolbar-numbered", "format_list_numbered", "Numbered list", "Numbering"),
 		selectEl("toolbar-lineheight", "Line spacing",
 			opt("0", "Line spacing"),
 			opt("1", "1"),
@@ -109,14 +172,14 @@ func Toolbar() gox.Node {
 			opt("1.5", "1.5"),
 			opt("2", "2"),
 		),
-		btn("toolbar-indent-decrease", "Decrease left indent", "← Indent"),
-		btn("toolbar-indent-increase", "Increase left indent", "Indent →"),
-		btn("toolbar-indentright-decrease", "Decrease right indent", "Indent ←"),
-		btn("toolbar-indentright-increase", "Increase right indent", "→ Indent"),
-		btn("toolbar-align-left", "Align left", "⇤"),
-		btn("toolbar-align-center", "Align center", "⇆"),
-		btn("toolbar-align-right", "Align right", "⇥"),
-		btn("toolbar-align-justify", "Justify", "☰"),
+		iconBtn("toolbar-indent-decrease", "format_indent_decrease", "Decrease left indent", "Indent"),
+		iconBtn("toolbar-indent-increase", "format_indent_increase", "Increase left indent", "Indent"),
+		iconBtnNode("toolbar-indentright-decrease", "", "Decrease right indent", mirroredIcon("format_indent_decrease"), gox.Text("Indent")),
+		iconBtnNode("toolbar-indentright-increase", "", "Increase right indent", mirroredIcon("format_indent_increase"), gox.Text("Indent")),
+		iconBtn("toolbar-align-left", "format_align_left", "Align left", ""),
+		iconBtn("toolbar-align-center", "format_align_center", "Align center", ""),
+		iconBtn("toolbar-align-right", "format_align_right", "Align right", ""),
+		iconBtn("toolbar-align-justify", "format_align_justify", "Justify", ""),
 		selectEl("toolbar-spacebefore", "Space before paragraph",
 			opt("0", "Space before"),
 			opt("8", "8"),
@@ -131,20 +194,20 @@ func Toolbar() gox.Node {
 			opt("-24", "Hanging -24"),
 		),
 		gox.El("span", nil, gox.Text("Columns:")),
-		btn("toolbar-columns-1", "", "1"),
-		btn("toolbar-columns-2", "", "2"),
-		btn("toolbar-columns-3", "", "3"),
-		btn("toolbar-columns-4", "", "4"),
-		btn("toolbar-design", "", "Design mode"),
-		btn("toolbar-explode", "", "Explode"),
-		btn("toolbar-pageless", "", "Pageless"),
-		btn("toolbar-view-margins", "Show a light guide line at each page's margin boundary", "View Margins"),
-		btn("toolbar-shortcuts", "Keyboard shortcut reference", "Shortcuts"),
-		btn("toolbar-outline", "Document outline -- jump to a heading", "Outline"),
-		btn("toolbar-bullet-decrease", "Decrease bullet nesting level (Shift+Tab)", "← Level"),
-		btn("toolbar-bullet-increase", "Increase bullet nesting level (Tab)", "Level →"),
-		btn("toolbar-bulletlist", "Bullet list levels -- customize each nesting level's own symbol", "Bullet Levels"),
-		btn("toolbar-specialchar", "Insert a special character or symbol", "Ω"),
+		iconBtn("toolbar-columns-1", "", "1 column", "1"),
+		iconBtn("toolbar-columns-2", "", "2 columns", "2"),
+		iconBtn("toolbar-columns-3", "", "3 columns", "3"),
+		iconBtn("toolbar-columns-4", "", "4 columns", "4"),
+		iconBtn("toolbar-design", "design_services", "Design mode -- move and resize frames directly", "Design mode"),
+		iconBtn("toolbar-explode", "grid_view", "Explode the selected frame into 4 (Design mode only)", "Explode"),
+		iconBtn("toolbar-pageless", "view_agenda", "Continuous scroll instead of paginated view", "Pageless"),
+		iconBtn("toolbar-view-margins", "margin", "Show a light guide line at each page's margin boundary", "View Margins"),
+		iconBtn("toolbar-shortcuts", "keyboard", "Keyboard shortcut reference", "Shortcuts"),
+		iconBtn("toolbar-outline", "toc", "Document outline -- jump to a heading", "Outline"),
+		iconBtnNode("toolbar-bullet-decrease", "", "Decrease bullet nesting level (Shift+Tab)", mirroredIcon("keyboard_tab"), gox.Text("Level")),
+		iconBtn("toolbar-bullet-increase", "keyboard_tab", "Increase bullet nesting level (Tab)", "Level"),
+		iconBtn("toolbar-bulletlist", "tune", "Bullet list levels -- customize each nesting level's own symbol", "Bullet Levels"),
+		iconBtn("toolbar-specialchar", "text_fields", "Insert a special character or symbol", ""),
 		selectEl("toolbar-pagesize", "Page size",
 			opt("letter", "Letter"),
 			opt("a4", "A4"),
@@ -156,7 +219,7 @@ func Toolbar() gox.Node {
 			optSelected("1", "100%"),
 			opt("0.5", "50%"),
 		),
-		btn("toolbar-insert-image", "", "Image"),
+		iconBtn("toolbar-insert-image", "add_photo_alternate", "Insert image", "Image"),
 		selectEl("toolbar-float", "Image float (with the cursor on an image)",
 			opt("none", "Float"),
 			opt("left", "Left"),
@@ -173,9 +236,9 @@ func Toolbar() gox.Node {
 			gox.A("type", "file"),
 			gox.A("accept", "image/*"),
 		}),
-		btn("toolbar-find", "Find & Replace (Ctrl+F)", "Find"),
-		btn("toolbar-settings", "Theme, autosave interval, default page size", "Settings"),
-		btn("toolbar-plugins", "Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OnDesign.* API", "Plugins"),
+		iconBtn("toolbar-find", "search", "Find & Replace (Ctrl+F)", "Find"),
+		iconBtn("toolbar-settings", "settings", "Theme, autosave interval, default page size", "Settings"),
+		iconBtn("toolbar-plugins", "extension", "Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OnDesign.* API", "Plugins"),
 		gox.El("span", []gox.Attr{
 			gox.A("id", "save-status"),
 			gox.A("title", "Autosaves to this browser's local storage a short pause after your last edit"),

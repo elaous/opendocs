@@ -7,19 +7,28 @@ import "github.com/elaous/gojiberry/gox"
 // fileMenuExportFormats lists every format File > Export offers, in
 // the same order the toolbar's old #toolbar-export-format <select>
 // (task #72) did -- see filemenu.go's own exportAs, which every one of
-// these ids maps onto via the "file-menu-export-" prefix.
-var fileMenuExportFormats = []struct{ Value, Label string }{
-	{"md", "Markdown (.md)"},
-	{"txt", "Text (.txt)"},
-	{"html", "HTML (.html)"},
-	{"rtf", "RTF (.rtf)"},
-	{"epub", "EPUB (.epub)"},
-	{"pdf", "PDF (.pdf)"},
-	{"docx", "Word (.docx)"},
+// these ids maps onto via the "file-menu-export-" prefix. Icon is a
+// Material Symbols name (toolbar.gox's own iconSpan) picked per
+// format where a distinct one exists (PDF, HTML, EPUB); the four
+// without one (Markdown/Text/RTF/Word) share the generic "description"
+// document glyph rather than reaching for an unrelated icon just to
+// make every row different.
+var fileMenuExportFormats = []struct{ Value, Label, Icon string }{
+	{"md", "Markdown (.md)", "description"},
+	{"txt", "Text (.txt)", "description"},
+	{"html", "HTML (.html)", "code"},
+	{"rtf", "RTF (.rtf)", "description"},
+	{"epub", "EPUB (.epub)", "menu_book"},
+	{"pdf", "PDF (.pdf)", "picture_as_pdf"},
+	{"docx", "Word (.docx)", "description"},
 }
 
-func fileMenuItem(id, label string) gox.Node {
-	return gox.El("button", []gox.Attr{gox.A("id", id), gox.A("class", "file-menu-item")}, gox.Text(label))
+func fileMenuItem(id, iconName, title, label string) gox.Node {
+	attrs := []gox.Attr{gox.A("id", id), gox.A("class", "file-menu-item")}
+	if title != "" {
+		attrs = append(attrs, gox.A("title", title))
+	}
+	return gox.El("button", attrs, iconSpan(iconName), gox.Text(label))
 }
 
 // FileMenu renders the toolbar's own File menu (task #127): a button
@@ -40,20 +49,21 @@ func fileMenuItem(id, label string) gox.Node {
 func FileMenu() gox.Node {
 	exportItems := make([]gox.Node, 0, len(fileMenuExportFormats))
 	for _, f := range fileMenuExportFormats {
-		exportItems = append(exportItems, fileMenuItem("file-menu-export-"+f.Value, f.Label))
+		exportItems = append(exportItems, fileMenuItem("file-menu-export-"+f.Value, f.Icon, "Export as "+f.Label, f.Label))
 	}
 	return gox.El("span", []gox.Attr{gox.A("class", "file-menu-wrap")},
-		btn("toolbar-file-btn", "File", "File"),
+		iconBtn("toolbar-file-btn", "description", "File menu", "File"),
 		gox.El("div", []gox.Attr{gox.A("id", "file-menu-backdrop"), gox.A("class", "file-menu-backdrop hidden")}),
 		gox.El("div", []gox.Attr{gox.A("id", "file-menu"), gox.A("class", "file-menu hidden")},
-			fileMenuItem("file-menu-new", "New Document"),
-			fileMenuItem("file-menu-open", "Open Documents…"),
-			fileMenuItem("file-menu-duplicate", "Duplicate"),
+			fileMenuItem("file-menu-new", "note_add", "Start a new blank document", "New Document"),
+			fileMenuItem("file-menu-open", "folder_open", "Browse, open, or duplicate saved documents", "Open Documents…"),
+			fileMenuItem("file-menu-duplicate", "content_copy", "Duplicate the current document", "Duplicate"),
 			gox.El("div", []gox.Attr{gox.A("class", "file-menu-submenu-wrap")},
 				gox.El("button", []gox.Attr{
 					gox.A("id", "file-menu-export-btn"),
 					gox.A("class", "file-menu-item file-menu-has-submenu"),
-				}, gox.Text("Export ▸")),
+					gox.A("title", "Export the current document"),
+				}, iconSpan("ios_share"), gox.Text("Export ▸")),
 				gox.El("div", []gox.Attr{gox.A("id", "file-menu-export-submenu"), gox.A("class", "file-menu-submenu hidden")},
 					exportItems...,
 				),

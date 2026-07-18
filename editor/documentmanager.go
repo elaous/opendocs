@@ -340,8 +340,21 @@ func (ed *editor) openDocManagerMenu(id string, x, y float64) {
 	menu.ClassListAdd("docmanager-contextmenu")
 	menu.SetAttribute("style", fmt.Sprintf("left: %.0fpx; top: %.0fpx;", x, y))
 
+	// menuIcon builds one Material Symbols icon span (index.html's own
+	// font subset -- ui/toolbar.gox's iconSpan is the same pattern
+	// built declaratively instead) to prefix a menu button's label.
+	menuIcon := func(name string) *html.Element {
+		icon := ed.document.CreateElement("span")
+		icon.ClassListAdd("material-symbols-outlined")
+		icon.SetAttribute("aria-hidden", "true")
+		icon.SetTextContent(name)
+		return icon
+	}
+
 	dupBtn := ed.document.CreateElement("button")
-	dupBtn.SetTextContent("Duplicate")
+	dupBtn.SetAttribute("title", "Duplicate this document")
+	dupBtn.AppendChild(menuIcon("content_copy"))
+	dupBtn.AppendChild(ed.document.CreateTextNode("Duplicate"))
 	dupBtn.AddEventListener("click", jsFuncOf(func() {
 		ed.closeDocManagerMenu()
 		ed.duplicateDocument(id)
@@ -349,7 +362,9 @@ func (ed *editor) openDocManagerMenu(id string, x, y float64) {
 	menu.AppendChild(dupBtn)
 
 	delBtn := ed.document.CreateElement("button")
-	delBtn.SetTextContent("Delete")
+	delBtn.SetAttribute("title", "Delete this document")
+	delBtn.AppendChild(menuIcon("delete"))
+	delBtn.AppendChild(ed.document.CreateTextNode("Delete"))
 	delBtn.AddEventListener("click", jsFuncOf(func() {
 		ed.closeDocManagerMenu()
 		ed.deleteDocument(id)

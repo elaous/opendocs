@@ -722,6 +722,66 @@ depends on what:
   boundaries, e.g. "select the whole linked run starting from
   `linkAt`'s hit position," which doesn't exist yet; `linkAt` today
   only answers "is there a link exactly before this position").
+- **Toolbar/menu icons + full tooltip coverage.** **Done.** All 80
+  controls across the toolbar, the File menu, and both context menus
+  (canvas, document manager) now carry a Material Symbols icon (where
+  one applies) and a tooltip -- an inventory pass first counted every
+  control's own current label/tooltip (54 on the toolbar, 11 in the
+  File menu, 13 in the canvas context menu, 2 in the document
+  manager's), finding 45 with no `title` attribute at all, mostly ones
+  whose plain-text label already read as self-explanatory (Bold, 1/2/
+  3/4, Design mode…) -- exactly the set an icon-only or icon+label
+  redesign would make *less* self-explanatory without one.
+  Icons load via [Material Symbols](https://fonts.google.com/icons), a
+  single variable web font: `<span class="material-symbols-outlined">
+  icon_name</span>`, the browser substituting the vector glyph for the
+  literal ligature text via the font's own OpenType features -- no
+  build step, no SVG sprite, no bundled asset. `index.html`'s own
+  `<link>` subsets the request to just the 54 icon names this app
+  actually uses (`&icon_names=`, alphabetical/comma-separated --
+  Google's own documented optimization: the plain, unsubsetted request
+  loads all 3,800+ icons for ~295KB, this one is under 1KB) plus
+  `&display=block` to avoid a flash of raw ligature text before the
+  font arrives. Every one of the 54 names was checked against Google's
+  own live icon metadata (`fonts.google.com/metadata/icons`) before
+  use, not guessed -- a wrong name would otherwise render as literal
+  fallback text instead of a blank icon, easy to miss at a glance.
+  `ui/toolbar.gox` gained `iconSpan` (the ligature span itself),
+  `iconBtn`/`iconBtnNode` (icon-and-tooltip-aware counterparts to the
+  existing `btn`/`btnNode`, added as new functions rather than
+  changing those two's own signature, so the five *other* `ui/*.gox`
+  panels that already call `btn`/`btnNode` -- bulletlistpanel,
+  findpanel, linkpanel, pluginspanel, settingspanel, styleeditorpanel
+  -- didn't all need touching just to give this toolbar row icons),
+  and `mirroredIcon` (`.icon-mirror`, `index.html`: `transform:
+  scaleX(-1)`) for the right-indent and bullet-decrease buttons, which
+  reuse the left-indent/increase icons flipped horizontally rather
+  than hunting for a second, visually-unrelated glyph -- same icon
+  family, opposite side, legible at a glance. The two imperatively-
+  built context menus (`canvascontextmenu.go`, `documentmanager.go`'s
+  `openDocManagerMenu`) build the same icon-span-plus-text-node shape
+  by hand, since they're not `.gox` components.
+  A few labels changed along the way, all confirmed safe first by
+  checking no e2e test selects a toolbar/menu control by its text
+  content rather than id (`grep`, not assumed): the four alignment
+  buttons and the Ω special-character button dropped their own
+  ad hoc unicode glyphs (⇤⇆⇥☰, Ω) now that a real icon carries that
+  role; the bullet/numbered list toggles became "Bullets"/"Numbering"
+  (both previously read "List", indistinguishable without an icon or a
+  hover tooltip); Superscript dropped its "x²" pseudo-glyph text for a
+  plain label plus the new icon.
+  **Not attempted here**: a real rendered-icon screenshot -- this
+  sandbox's own headless Chromium can't reach `fonts.googleapis.com`
+  (`net::ERR_CONNECTION_RESET`, including through the session's own
+  HTTPS proxy), the same pre-existing limitation the app's Lora web
+  font already has and `e2e/testkit.ts`'s `report()` already tolerates
+  ("Failed to load resource" is filtered as expected degradation, not
+  a real failure). Screenshots taken in that same sandbox do confirm
+  every menu's own structure, ordering, and click wiring is correct --
+  each icon span renders its own ligature *text* (`format_bold`,
+  `content_copy`, …) in exactly the right place, just not yet
+  substituted for the vector glyph -- but the actual glyph rendering
+  needs confirming in a real, non-sandboxed browser.
 - **Document lifecycle (task #81).** **Done, core** -- a
   Google-Drive-style document manager, not just a plain list:
   `documentmanagermodel.go`/`documentmanager.go` add a real panel
