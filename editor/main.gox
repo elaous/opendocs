@@ -1257,11 +1257,14 @@ func (ed *editor) updateToolbarState() {
 		sizeSelect.SetValue("")
 	}
 
+	// SetAttribute("title", ...), not SetTextContent -- the button is
+	// icon-only (toolbar.gox's own doc comment), and SetTextContent
+	// would wipe out its icon span along with any prior label text.
 	fontBtn := ed.element("toolbar-fontfamily-btn")
 	if f.FontFamily.OK && f.FontFamily.Value != "" {
-		fontBtn.SetTextContent(f.FontFamily.Value)
+		fontBtn.SetAttribute("title", "Font family: "+f.FontFamily.Value)
 	} else {
-		fontBtn.SetTextContent("Font")
+		fontBtn.SetAttribute("title", "Font family")
 	}
 
 	if f.Color.OK && f.Color.Value != "" {

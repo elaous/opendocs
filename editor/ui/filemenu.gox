@@ -50,7 +50,7 @@ func FileMenu() gox.Node {
 		exportItems = append(exportItems, fileMenuItem("file-menu-export-"+f.Value, f.Icon, "Export as "+f.Label, f.Label))
 	}
 	return gox.El("span", []gox.Attr{gox.A("class", "file-menu-wrap")},
-		iconBtn("toolbar-file-btn", "description", "File menu", "File"),
+		iconBtn("toolbar-file-btn", "description", "File menu", ""),
 		gox.El("div", []gox.Attr{gox.A("id", "file-menu-backdrop"), gox.A("class", "file-menu-backdrop hidden")}),
 		gox.El("div", []gox.Attr{gox.A("id", "file-menu"), gox.A("class", "file-menu hidden")},
 			fileMenuItem("file-menu-new", "note_add", "Start a new blank document", "New Document"),
