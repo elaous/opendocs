@@ -302,8 +302,8 @@ depends on what:
   server, `storagemodel.go`/`storage.go`, gives every document a
   server-reachable home), but the permission model and the link/access
   flow itself are still unbuilt.
-- **Export**, staged one format at a time (task #72: PDF, MD, TXT,
-  RTF, DOCX, HTML, EPUB):
+- **Export**. **Done** -- all seven formats (task #72: PDF, MD, TXT,
+  RTF, DOCX, HTML, EPUB), staged one at a time:
   1. **Done — Markdown.** `ExportMarkdown` (`exportmodel.go`, pure/
      native, no `js`/`wasm` dependency) walks `d.Blocks` paired with
      `d.logicalLines()` -- the same index-for-index pattern
@@ -478,17 +478,71 @@ depends on what:
      for headings/bullets/numbered items/quotes/code/links.
      `editor/e2e/verify_export.js`'s own PDF coverage does the same
      `pdftotext` extraction on a real downloaded file from a real
-     headless-Chromium run. DOCX is the one remaining format.
-  7. Still open: DOCX -- OOXML's own schema is real complexity a
-     standard-library-only hand-rolled approach doesn't cover the way
-     RTF/EPUB's own scope did, so (like PDF above) this genuinely needs
-     a third-party library. Candidate (unvetted -- picked by name/
-     format match only, not yet evaluated for API fit, maintenance
-     activity, license, or `GOOS=js GOARCH=wasm` support):
-     [gomutex/godocx](https://github.com/gomutex/godocx). Bonus, not
-     part of task #72's own original format list: ODF via
-     [multiprocessio/go-openoffice](https://github.com/multiprocessio/go-openoffice),
-     worth a look given LibreOffice/OpenOffice's own install base.
+     headless-Chromium run.
+  7. **Done — DOCX.** `ExportDOCX` (`exportdocxmodel.go`) is task #72's
+     seventh and last format, needing a real third-party library
+     ([gomutex/godocx](https://github.com/gomutex/godocx) v0.1.5,
+     confirmed to build under both native and `GOOS=js GOARCH=wasm`)
+     since OOXML's own schema is real complexity RTF/EPUB's own
+     stdlib-only scope didn't have to cover. Unlike gopdf, godocx's own
+     API is paragraph/run-oriented, not coordinate-based -- a Word
+     reader still does its own line-wrapping, so (like RTF/HTML/
+     Markdown, and unlike PDF) this needed no wrapping/pagination logic
+     of its own, just one call per block (`doc.AddEmptyParagraph()` +
+     `.Style(...)`) and one per inline run (`.AddText(...).Bold(...)`
+     etc.). Block kinds map onto godocx's bundled template's own
+     built-in Word styles, confirmed by inspecting that template's own
+     `word/styles.xml`/`word/numbering.xml` rather than assumed:
+     `Heading1`/`Heading2`/`Heading3` for headings, `IntenseQuote` for
+     quotes (a real indent+border+italic Word style, closer to RTF's
+     own `\li720\i` than the plainer, unindented `Quote` style),
+     `ListBullet`/`ListNumber` (each already wired to a real
+     `w:numPr`/`numId` in the template, so bullets/numbers are genuine
+     Word auto-numbering, not literal text) for lists, and `MacroText`
+     (a real built-in Word style backed by Courier, confirmed via its
+     own `w:rFonts`) for code blocks. Bold/Italic/Strikethrough/
+     Underline are all real run properties; Superscript has no public
+     setter anywhere on godocx's own `Run` type (its underlying
+     `RunProperty.VertAlign` field is never exposed), so -- like
+     `ExportPDF` -- it renders as plain text rather than an unsupported
+     approximation. Two features every other binary/zip ExportX
+     supports don't have a *working* public API in this godocx version,
+     confirmed by reading its own source: `Paragraph.AddLink` is
+     commented-out dead code (never wired to the
+     `addLinkRelation` it would need), and `Paragraph.AddPicture` only
+     reads an image from a real filesystem path
+     (`internal.FileToByte` -> `os.Open`) -- this editor's own
+     `wasm_exec.js` provides no filesystem shim at all (every `fs.*`
+     call is a stubbed `ENOSYS`), so a path-based read can never
+     succeed in the browser this actually runs in, and there's no
+     lower-level public entry point to bypass it with (the relevant
+     `RootDoc`/`Paragraph` fields and the relationship-adding
+     `addRelation`/`addDrawing` methods are all unexported). Both
+     degrade rather than silently drop content: a link becomes
+     `"text (href)"` in Word's own standard hyperlink blue (`0563C1`)
+     with an underline (reads as a link, just isn't a clickable field),
+     and an image becomes the same `"[Image]"` placeholder RTF/EPUB
+     already use. A nested list (`Level > 0`) still gets the right
+     `numId`/bullet character, but the template's own two default list
+     definitions only define an explicit numbering level 0, so there's
+     no distinct per-level indent/glyph for nesting the way Markdown/
+     HTML/RTF's own hand-rolled nesting gives -- a real, flagged gap
+     specific to this format's underlying template, not attempted
+     further since godocx's public API gives no way to define a custom
+     multi-level numbering part. Verified by unzipping a real generated
+     `.docx` and inspecting `word/document.xml` directly (LibreOffice
+     conversion hit the same sandbox limitation RTF's own validation
+     already ran into in this environment -- confirmed independent of
+     this change's own content, same as before) -- native tests
+     (`exportdocxmodel_test.go`) and `e2e/verify_export.js`'s own DOCX
+     coverage both do the same real-file unzip-and-inspect rather than
+     reading it as UTF-8 text.
+
+  Bonus, not part of task #72's own original seven-format list: ODF
+  via
+  [multiprocessio/go-openoffice](https://github.com/multiprocessio/go-openoffice),
+  worth a look given LibreOffice/OpenOffice's own install base -- not
+  started.
 - **A File menu, and a menu-vs-toolbar split more generally.** Today
   every command in this app is a flat, always-visible `#toolbar`
   button/`<select>` -- there is no menu concept anywhere, just that one
@@ -497,8 +551,8 @@ depends on what:
   Editor, ...) a few of those buttons open. Two related, not-yet-built
   pieces:
   1. **A File menu**, concretely: **Export** (a submenu listing each
-     format task #72 supports -- Markdown/Text/HTML/RTF/EPUB/PDF today,
-     growing as DOCX lands -- clicking a format exports straight to
+     format task #72 supports -- all seven, Markdown/Text/HTML/RTF/
+     EPUB/PDF/DOCX, are done -- clicking a format exports straight to
      it, replacing today's separate format `<select>` +
      `#toolbar-export` button pair with one menu path), **Import**
      (the "Upload"/"convert" idea the Document lifecycle entry above

@@ -1,15 +1,16 @@
 //go:build js && wasm
 
 // export.go is the browser-side half of document export: turning
-// exportmodel.go's/exportepubmodel.go's pure ExportX serializers into
-// an actual file the user's browser saves to disk, with no server
-// round trip. The toolbar's own format <select>
-// (#toolbar-export-format) picks which one the Export button's own
-// click triggers. More formats (PDF, DOCX -- see the roadmap) can
-// follow the same shape once they have their own ExportX serializer:
-// one new case in exportCurrentDocument's own switch, one new
-// <option> in toolbar.gox, and (only if the format is text-based, the
-// way PDF/DOCX are not) a call to downloadFile rather than
+// exportmodel.go's/exportepubmodel.go's/exportpdfmodel.go's/
+// exportdocxmodel.go's pure ExportX serializers into an actual file
+// the user's browser saves to disk, with no server round trip -- task
+// #72's own seven formats are all done as of this file. The toolbar's
+// own format <select> (#toolbar-export-format) picks which one the
+// Export button's own click triggers. A hypothetical further format
+// would follow the same shape: one new case in
+// exportCurrentDocument's own switch, one new <option> in
+// toolbar.gox, and (only if the format is text-based, the way EPUB/
+// PDF/DOCX are not) a call to downloadFile rather than
 // downloadBinaryFile.
 package main
 
@@ -59,6 +60,13 @@ func (ed *editor) exportCurrentDocument() {
 			return
 		}
 		ed.downloadBinaryFile("document.pdf", "application/pdf", data)
+	case "docx":
+		data, err := ed.doc.ExportDOCX()
+		if err != nil {
+			return
+		}
+		ed.downloadBinaryFile("document.docx",
+			"application/vnd.openxmlformats-officedocument.wordprocessingml.document", data)
 	default:
 		ed.downloadFile("document.md", "text/markdown", ed.doc.ExportMarkdown())
 	}
