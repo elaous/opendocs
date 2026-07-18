@@ -131,7 +131,7 @@ func Toolbar() gox.Node {
 			opt("32", "32"),
 		),
 		gox.El("span", []gox.Attr{gox.A("class", "font-picker-wrap")},
-			iconBtn("toolbar-fontfamily-btn", "font_download", "Font family", "Font"),
+			iconBtn("toolbar-fontfamily-btn", "brand_family", "Font family", "Font"),
 			gox.El("div", []gox.Attr{gox.A("id", "font-picker"), gox.A("class", "font-picker hidden")},
 				gox.El("input", []gox.Attr{
 					gox.A("id", "font-picker-search"),
@@ -148,7 +148,7 @@ func Toolbar() gox.Node {
 		iconBtn("toolbar-superscript", "superscript", "Superscript (Ctrl/Cmd+.)", "Superscript"),
 		iconBtn("toolbar-link", "link", "Insert or edit a link", "Link"),
 		gox.El("label", []gox.Attr{gox.A("title", "Text color")},
-			iconSpan("border_color"),
+			iconSpan("format_color_text"),
 			gox.Text("Color "),
 			gox.El("input", []gox.Attr{gox.A("type", "color"), gox.A("id", "toolbar-color"), gox.A("value", "#111827")}),
 		),
