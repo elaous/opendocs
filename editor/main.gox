@@ -397,23 +397,38 @@ func loadDocument(storage StorageAdapter, docID, replica string, syncing bool, d
 	d.insert("Welcome to OnDesign")
 	d.Blocks[0].Kind = BlockHeading1
 	d.newlineSmart()
-	d.insert("A block editor. Try ")
-	start := d.Len()
-	d.insert("Bold")
-	for i := start; i < d.Len(); i++ {
+
+	// One insert() call for the whole paragraph, not one per segment:
+	// insert() always inherits format from the character to its own
+	// left (formatState's own "typing inherits from the left" rule),
+	// so inserting "Bold" and " or " as separate calls left every
+	// character after "Bold" -- " or ", "Italic", and the entire rest
+	// of the sentence -- permanently bold too, since each successive
+	// insert re-inherited whatever the previous one had just left
+	// behind. Marking Bold/Italic on their own two word ranges
+	// afterward, once the whole (uniformly plain) paragraph already
+	// exists, can't leak that way.
+	const (
+		pre  = "A block editor. Try "
+		bold = "Bold"
+		mid  = " or "
+		ital = "Italic"
+		tail = ", or type \"# \", \"- \", \"1. \", \"> \", or \"```\" to change a block's kind."
+	)
+	paraStart := d.Len()
+	d.insert(pre + bold + mid + ital + tail)
+	boldFrom := paraStart + len(pre)
+	for i := boldFrom; i < boldFrom+len(bold); i++ {
 		f := d.fmtAt(i)
 		f.Bold = true
 		d.setFmtAt(i, f)
 	}
-	d.insert(" or ")
-	start = d.Len()
-	d.insert("Italic")
-	for i := start; i < d.Len(); i++ {
+	italFrom := boldFrom + len(bold) + len(mid)
+	for i := italFrom; i < italFrom+len(ital); i++ {
 		f := d.fmtAt(i)
 		f.Italic = true
 		d.setFmtAt(i, f)
 	}
-	d.insert(", or type \"# \", \"- \", \"1. \", \"> \", or \"```\" to change a block's kind.")
 	return d
 }
 
