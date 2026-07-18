@@ -418,24 +418,77 @@ depends on what:
      `unzip` on the real downloaded file (listing entries, reading
      `mimetype` and `content.xhtml` back out) rather than reading it
      as UTF-8 text the way every other format's own assertions do.
-  6. Still open: PDF, DOCX -- real binary formats with no existing
-     OnDesign or gojiberry library support, and (unlike EPUB above)
-     genuinely need one: PDF's page/content-stream model and DOCX's
-     OOXML schema are both real complexity a standard-library-only
-     hand-rolled approach doesn't cover the way EPUB's "a zip of small
-     XML/XHTML files" scope did. Candidate third-party libraries
-     (unvetted -- picked by name/format match only, not yet evaluated
-     for API fit, maintenance activity, or license):
-     [signintech/gopdf](https://github.com/signintech/gopdf) for PDF,
-     [gomutex/godocx](https://github.com/gomutex/godocx) for DOCX.
-     Bonus, not part of task #72's own original format list: ODF via
+  6. **Done — PDF.** `ExportPDF` (`exportpdfmodel.go`) is the first
+     format needing a real third-party library
+     ([signintech/gopdf](https://github.com/signintech/gopdf), a direct
+     OnDesign dependency -- confirmed to build under both native and
+     `GOOS=js GOARCH=wasm`): PDF is a genuine fixed-layout page-
+     description format, not text/zip-of-small-files the way RTF/EPUB
+     turned out to be, so this is also the first ExportX that does its
+     own word-wrapping and pagination from scratch rather than leaving
+     layout to the reader. gopdf needs a real embedded TTF (it has no
+     built-in standard-14 glyphs) and no font file exists anywhere in
+     this repo, so the Go project's own "Go" font family
+     (`golang.org/x/image/font/gofont/{goregular,gobold,goitalic,gobolditalic,gomono}`)
+     is embedded directly as Go byte slices instead -- no font file, no
+     extra download. Font sizes (12pt body, 18/16/14pt H1/H2/H3) and
+     list/quote indents (18pt/level, 36pt) deliberately mirror
+     `ExportRTF`'s own `\fsNN`/twip numbers, so PDF and RTF read as the
+     same document at a glance. Page geometry comes straight from the
+     document's own `pageDimensions()`/margin constants (already used
+     by the canvas editor's own pagination) converted from CSS px to
+     points at the same 96dpi convention gopdf's own unit math uses, so
+     a Letter document exports as an exact 612x792pt page, not an
+     approximation. Wrapping (`pdfTokenize`/`wrapPDFTokens`) measures
+     each word with its own real run font (not one block-wide guess),
+     greedily packing lines against `gopdf.MeasureTextWidth`; drawing
+     (`drawPDFWrappedBlock`) page-breaks per line via `SetNewY` so a
+     block taller than one page still splits correctly. Bold/Italic
+     (real font-variant switches), Underline/Strikethrough (manually
+     drawn `Line()`s under/through each run, since gopdf's own
+     text-drawing calls carry no decoration), and Link (a real
+     clickable `AddExternalLink` annotation, additionally always drawn
+     underlined even without an explicit Underline run -- unlike
+     HTML's `<a>`/RTF's `HYPERLINK` field, neither of which needs the
+     exporter itself to supply that affordance since the reader styles
+     the tag/field automatically, a PDF link annotation is otherwise
+     invisible) are all supported inline; Superscript deliberately
+     renders as plain same-baseline text rather than an inaccurate
+     approximation (no font-metric-based baseline-shift math
+     attempted), and Color/Highlight are dropped, matching every other
+     ExportX (none of them render those either). Multi-column blocks
+     export as plain single-column text -- real multi-column PDF
+     layout is a separate feature. Images decode via the standard
+     library (`image.Decode`, backed by blank-imported `image/png`,
+     `image/jpeg`, `image/gif`) and embed as real pixels via gopdf's
+     own `ImageFrom`, scaled to fit the content width; an undecodable
+     image (e.g. an SVG) falls back to the same `"[Image]"` placeholder
+     RTF/EPUB already use rather than failing the whole export.
+     Verified two ways: structural native tests
+     (`exportpdfmodel_test.go`) asserting on the PDF's own
+     never-stream-compressed object dictionaries (`%PDF-`/`%%EOF`,
+     `/MediaBox`, page-object count, `/BaseFont` registrations,
+     `/URI` link hrefs, `/Subtype /Image` presence/absence) -- gopdf's
+     subset-embedded fonts mean the actual drawn glyphs in a content
+     stream are opaque per-font CIDs, not literal ASCII, so text
+     *content* can't be substring-matched from the raw bytes -- and a
+     `pdftotext`-gated content test (skipped, the same way
+     `editor_test.go`'s own Playwright/Chromium/node lookups already
+     skip, when the tool isn't on `PATH`) confirming real visible text
+     for headings/bullets/numbered items/quotes/code/links.
+     `editor/e2e/verify_export.js`'s own PDF coverage does the same
+     `pdftotext` extraction on a real downloaded file from a real
+     headless-Chromium run. DOCX is the one remaining format.
+  7. Still open: DOCX -- OOXML's own schema is real complexity a
+     standard-library-only hand-rolled approach doesn't cover the way
+     RTF/EPUB's own scope did, so (like PDF above) this genuinely needs
+     a third-party library. Candidate (unvetted -- picked by name/
+     format match only, not yet evaluated for API fit, maintenance
+     activity, license, or `GOOS=js GOARCH=wasm` support):
+     [gomutex/godocx](https://github.com/gomutex/godocx). Bonus, not
+     part of task #72's own original format list: ODF via
      [multiprocessio/go-openoffice](https://github.com/multiprocessio/go-openoffice),
      worth a look given LibreOffice/OpenOffice's own install base.
-     Each is a new gojiberry (or OnDesign-direct) dependency and a
-     real question of whether `GOOS=js GOARCH=wasm` support is even
-     there -- worth confirming before committing to any one of these,
-     probably in the same spirit `docs/architecture/rendering-shell.md`
-     already vets other WASM-target dependencies.
 - **A File menu, and a menu-vs-toolbar split more generally.** Today
   every command in this app is a flat, always-visible `#toolbar`
   button/`<select>` -- there is no menu concept anywhere, just that one
@@ -444,8 +497,8 @@ depends on what:
   Editor, ...) a few of those buttons open. Two related, not-yet-built
   pieces:
   1. **A File menu**, concretely: **Export** (a submenu listing each
-     format task #72 supports -- Markdown/Text/HTML/RTF/EPUB today,
-     growing as PDF/DOCX land -- clicking a format exports straight to
+     format task #72 supports -- Markdown/Text/HTML/RTF/EPUB/PDF today,
+     growing as DOCX lands -- clicking a format exports straight to
      it, replacing today's separate format `<select>` +
      `#toolbar-export` button pair with one menu path), **Import**
      (the "Upload"/"convert" idea the Document lifecycle entry above

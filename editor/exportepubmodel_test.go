@@ -24,7 +24,9 @@ func epubFiles(t *testing.T, data []byte) map[string]string {
 			t.Fatalf("opening %s: %v", f.Name, err)
 		}
 		content, err := io.ReadAll(rc)
-		rc.Close()
+		if closeErr := rc.Close(); closeErr != nil && err == nil {
+			err = closeErr
+		}
 		if err != nil {
 			t.Fatalf("reading %s: %v", f.Name, err)
 		}
@@ -59,7 +61,7 @@ func TestExportEPUBMimetypeIsFirstEntryAndStoredUncompressed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("opening mimetype entry: %v", err)
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	content, err := io.ReadAll(rc)
 	if err != nil {
 		t.Fatalf("reading mimetype entry: %v", err)
