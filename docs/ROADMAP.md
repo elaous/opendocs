@@ -985,7 +985,11 @@ depends on what:
   keyboard shortcut reference panel is **Done** (see the "Keyboard
   shortcut reference panel" entry above -- `#shortcuts-panel`, opened
   by the toolbar's Shortcuts button); paste/drag-drop image insertion
-  (today's `InsertImage` is file-picker-only); a special-character/
+  is **Done** (Ctrl/Cmd+V with an image on the clipboard, or dropping
+  an image file onto the canvas, both insert through `insertImageFile`
+  -- the same decode-then-`InsertImage` path the toolbar's own file
+  picker already used; a plain text paste, or dropping a non-image
+  file, is left untouched); a special-character/
   symbol picker is **Done** (see the `specialcharmodel.go`/
   `specialchar.go` entry above -- a curated table plus browsing a
   locally-registered font's own real symbols; browsing a *remote*

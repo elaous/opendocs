@@ -41,6 +41,7 @@ import (
 	"math/rand"
 	"net/url"
 	"strconv"
+	"strings"
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/crdt"
@@ -968,6 +969,51 @@ func (ed *editor) imageFor(src string) *html.ImageElement {
 	return img
 }
 
+// insertImageFile decodes file into a data URL and, once its natural
+// dimensions are known (InsertImage stores those on the BlockMeta so
+// layout stays pure math), inserts it as an image block at the
+// current cursor -- the one path behind the toolbar's file picker,
+// pasting an image, and dropping one onto the canvas (see wire()'s own
+// three call sites). Reading happens off the main goroutine --
+// ReadAsDataURL blocks on a FileReader round trip. done, if non-nil,
+// runs once the image is actually inserted; the file-picker call site
+// uses it to reset the <input>'s own value so re-picking the same
+// file fires change again -- paste/drop have nothing analogous to
+// reset, so they pass nil.
+func (ed *editor) insertImageFile(file browser.File, done func()) {
+	go func() {
+		src, err := file.ReadAsDataURL()
+		if err != nil {
+			return
+		}
+		img := ed.imageFor(src)
+		// Insert exactly once whether decode finishes before or after
+		// this code runs: OnLoad covers the still-decoding case, the
+		// Complete() check covers an already-decoded one (a cache hit,
+		// or a decode that beat us here) where load has already fired
+		// and won't again. Both paths can race on a fast decode -- the
+		// flag keeps the insert single. WASM is single-threaded, so the
+		// flag needs no lock.
+		inserted := false
+		insertOnce := func() {
+			if inserted || img.NaturalWidth() == 0 {
+				return
+			}
+			inserted = true
+			ed.doc.InsertImage(src, float64(img.NaturalWidth()), float64(img.NaturalHeight()))
+			if done != nil {
+				done()
+			}
+			ed.redraw()
+			ed.save()
+		}
+		img.OnLoad(insertOnce)
+		if img.Complete() {
+			insertOnce()
+		}
+	}()
+}
+
 // ensureContour scans img's alpha channel into the document's contour
 // cache (see document.contours) if it isn't there already.
 func (ed *editor) ensureContour(src string, img *html.ImageElement) {
@@ -1653,6 +1699,35 @@ func (ed *editor) wire() {
 		ed.scrollY += evt.DeltaY / ed.zoom
 		ed.redrawPreservingScroll()
 	})
+	ed.canvasElem.OnDragOver(func(evt html.DragEvent) {
+		// Required for "drop" to fire on this element at all -- the
+		// browser's own default for dragover is to refuse the drop.
+		evt.PreventDefault()
+		if evt.DataTransfer != nil {
+			evt.DataTransfer.SetDropEffect("copy")
+		}
+	})
+	ed.canvasElem.OnDrop(func(evt html.DragEvent) {
+		evt.PreventDefault()
+		if evt.DataTransfer == nil {
+			return
+		}
+		for _, jsFile := range evt.DataTransfer.Files() {
+			file := browser.WrapFile(jsFile)
+			if !strings.HasPrefix(file.Type(), "image/") {
+				continue
+			}
+			// Drop at the pointer's own position, not wherever the
+			// cursor already happened to be -- same clientX/clientY ->
+			// canvasLocal -> hitTest chain OnMouseDown uses to place the
+			// cursor from a click.
+			lx, ly := ed.canvasLocal(evt.Value.Get("clientX").Float(), evt.Value.Get("clientY").Float())
+			docY := ly + ed.scrollY
+			ed.doc.resetCursorTo(hitTest(ed.lastLayout, ed.doc.pageAt(docY), lx, docY))
+			ed.insertImageFile(file, nil)
+			break // one image per drop, matching the file-picker's own single-file flow
+		}
+	})
 
 	ed.hidden.AddEventListener("input", jsFuncOf(func() {
 		v := ed.hidden.GetValue()
@@ -1667,6 +1742,42 @@ func (ed *editor) wire() {
 		ed.caretOn = true
 		ed.redraw()
 		ed.save()
+	}))
+
+	// Pasting an image (Ctrl/Cmd+V with an image on the clipboard --
+	// a screenshot or a copied image, not a file) inserts it the same
+	// way the toolbar's own file picker does, read off
+	// clipboardData's own DataTransferItemList. There's no typed
+	// ClipboardEvent wrapper here (domrt/html has none), so this
+	// reaches for the raw JS event directly -- the same kind of escape
+	// hatch DragEvent/KeyEvent already are elsewhere in this file.
+	// Plain text paste is untouched: preventDefault only runs once an
+	// image item is actually found, so ordinary text keeps flowing
+	// through the "input" listener above exactly as before.
+	ed.hidden.AddEventListener("paste", js.FuncOf(func(this js.Value, args []js.Value) any {
+		if len(args) == 0 {
+			return nil
+		}
+		event := args[0]
+		clipboard := event.Get("clipboardData")
+		if clipboard.IsUndefined() || clipboard.IsNull() {
+			return nil
+		}
+		items := clipboard.Get("items")
+		for i := 0; i < items.Length(); i++ {
+			item := items.Index(i)
+			if !strings.HasPrefix(item.Get("type").String(), "image/") {
+				continue
+			}
+			jsFile := item.Call("getAsFile")
+			if jsFile.IsNull() {
+				continue
+			}
+			event.Call("preventDefault")
+			ed.insertImageFile(browser.WrapFile(jsFile), nil)
+			break
+		}
+		return nil
 	}))
 
 	ed.hidden.OnKeyDown(func(e html.KeyEvent) {
@@ -1853,11 +1964,9 @@ func (ed *editor) wire() {
 
 	// Insert Image: the visible toolbar button just clicks a hidden
 	// <input type=file> (the standard trick for a styled file picker);
-	// the input's own change handler reads the chosen file as a data
-	// URL, decodes it once to learn its natural dimensions (InsertImage
-	// stores those on the BlockMeta so layout stays pure math), then
-	// inserts. Reading happens off the main goroutine -- ReadAsDataURL
-	// blocks on a FileReader round trip.
+	// the input's own change handler hands the chosen file to
+	// insertImageFile below, the same path pasting or dropping an
+	// image onto the canvas also uses.
 	floatSelect := ed.element("toolbar-float")
 	ed.on("toolbar-float", "change", func() {
 		ed.doc.SetImageFloat(parseImageFloat(floatSelect.GetValue()))
@@ -1879,36 +1988,9 @@ func (ed *editor) wire() {
 		if len(files) == 0 {
 			return
 		}
-		file := browser.WrapFile(files[0])
-		go func() {
-			src, err := file.ReadAsDataURL()
-			if err != nil {
-				return
-			}
-			img := ed.imageFor(src)
-			// Insert exactly once whether decode finishes before or
-			// after this code runs: OnLoad covers the still-decoding
-			// case, the Complete() check covers an already-decoded one
-			// (a cache hit, or a decode that beat us here) where load
-			// has already fired and won't again. Both paths can race on
-			// a fast decode -- the flag keeps the insert single. WASM
-			// is single-threaded, so the flag needs no lock.
-			inserted := false
-			insertOnce := func() {
-				if inserted || img.NaturalWidth() == 0 {
-					return
-				}
-				inserted = true
-				ed.doc.InsertImage(src, float64(img.NaturalWidth()), float64(img.NaturalHeight()))
-				imageInput.SetValue("") // so re-picking the same file fires change again
-				ed.redraw()
-				ed.save()
-			}
-			img.OnLoad(insertOnce)
-			if img.Complete() {
-				insertOnce()
-			}
-		}()
+		ed.insertImageFile(browser.WrapFile(files[0]), func() {
+			imageInput.SetValue("") // so re-picking the same file fires change again
+		})
 	})
 	ed.on("toolbar-bold", "click", func() {
 		ed.doc.toggleSelectionFormatAllCursors(formatBold)

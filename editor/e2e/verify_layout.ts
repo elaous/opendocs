@@ -45,7 +45,14 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // FileReader + decode + insert are async: poll #doc-state for the
   // image block instead of guessing a fixed delay (which flakes under
   // a loaded test machine).
-  await page.waitForFunction(() => document.getElementById('doc-state')!.textContent!.includes('image'), null, { timeout: 5000 });
+  // Checking the whole #doc-state string for "image" would false-positive
+  // immediately on its own always-present imageFloat=/imageWrap= fields,
+  // before the async decode+insert actually lands an image *block* --
+  // wait for that specifically instead.
+  await page.waitForFunction(() => {
+    const m = document.getElementById('doc-state')!.textContent!.match(/ blocks=([^ ]+)/);
+    return !!m && m[1]!.split(',').includes('image');
+  }, null, { timeout: 5000 });
   state = await docState(page);
   assert(field(state, 'blocks') === 'paragraph,image,paragraph', 'inserting an image split the line around an image block, got blocks=' + field(state, 'blocks'));
 
@@ -59,6 +66,91 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   state = await docState(page);
   assert(field(state, 'text') === 'above\n\nbelow', 'typing after clicking under the image landed on the trailing paragraph, got: ' + JSON.stringify(field(state, 'text')));
   assert(field(state, 'blocks') === 'paragraph,image,paragraph', 'the image block survived the typing, got blocks=' + field(state, 'blocks'));
+
+  // --- Images: paste (Ctrl/Cmd+V with an image on the clipboard) and
+  // drag-drop onto the canvas both insert through insertImageFile, the
+  // same path the toolbar's own file picker uses -- exercised here via
+  // a synthetic ClipboardEvent/DragEvent carrying a real File, since
+  // Playwright has no native paste/drop API of its own. ---
+  await clickCanvas(canvas, 10, 10);
+  box = (await canvas.boundingBox())!;
+  await clearDoc(page, box);
+  await page.keyboard.type('pasted');
+  const pngB64b = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 40; c.height = 30;
+    const g = c.getContext('2d')!;
+    g.fillStyle = 'rgb(30, 120, 200)';
+    g.fillRect(0, 0, 40, 30);
+    return c.toDataURL('image/png').split(',')[1]!;
+  });
+  const pasteDefaultPrevented = await page.evaluate(async (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const file = new File([bytes], 'pasted.png', { type: 'image/png' });
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    const hidden = document.getElementById('editor-hidden-input')!;
+    const evt = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+    hidden.dispatchEvent(evt);
+    return evt.defaultPrevented;
+  }, pngB64b);
+  assert(pasteDefaultPrevented === true, 'pasting an image clipboard item calls preventDefault so the browser does not also insert it as text');
+  // Checking the whole #doc-state string for "image" would false-positive
+  // immediately on its own always-present imageFloat=/imageWrap= fields,
+  // before the async decode+insert actually lands an image *block* --
+  // wait for that specifically instead.
+  await page.waitForFunction(() => {
+    const m = document.getElementById('doc-state')!.textContent!.match(/ blocks=([^ ]+)/);
+    return !!m && m[1]!.split(',').includes('image');
+  }, null, { timeout: 5000 });
+  state = await docState(page);
+  assert(field(state, 'blocks') === 'paragraph,image,paragraph', 'pasting an image split the line around an image block, got blocks=' + field(state, 'blocks'));
+  assert(field(state, 'text') === 'pasted\n\n', 'the pasted image did not also insert its own bytes/filename as text, got: ' + JSON.stringify(field(state, 'text')));
+
+  // A text-only paste (no image item on the clipboard) is untouched --
+  // preventDefault only runs once an image item is actually found, so
+  // ordinary paste still reaches the existing "input"-event path this
+  // synthetic ClipboardEvent doesn't otherwise trigger a real browser
+  // insert for; checking defaultPrevented stayed false is as far as a
+  // synthetic event can verify that without a real OS clipboard.
+  const textPasteDefaultPrevented = await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData('text/plain', 'irrelevant');
+    const hidden = document.getElementById('editor-hidden-input')!;
+    const evt = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+    hidden.dispatchEvent(evt);
+    return evt.defaultPrevented;
+  });
+  assert(textPasteDefaultPrevented === false, 'a text-only paste is left alone (not preventDefault-ed) so the browser\'s own paste-into-input still happens');
+
+  await clickCanvas(canvas, 10, 10);
+  box = (await canvas.boundingBox())!;
+  await clearDoc(page, box);
+  await page.keyboard.type('dropped');
+  const dropDefaultPrevented = await page.evaluate(async ({ b64, x, y }) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const file = new File([bytes], 'dropped.png', { type: 'image/png' });
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    const canvasEl = document.getElementById('editor-canvas')!;
+    const opts: DragEventInit = { clientX: x, clientY: y, bubbles: true, cancelable: true, dataTransfer: dt };
+    canvasEl.dispatchEvent(new DragEvent('dragover', opts));
+    const dropEvt = new DragEvent('drop', opts);
+    canvasEl.dispatchEvent(dropEvt);
+    return dropEvt.defaultPrevented;
+  }, { b64: pngB64b, x: box.x + 100, y: box.y + 20 });
+  assert(dropDefaultPrevented === true, 'dropping an image file calls preventDefault on the drop event');
+  // Checking the whole #doc-state string for "image" would false-positive
+  // immediately on its own always-present imageFloat=/imageWrap= fields,
+  // before the async decode+insert actually lands an image *block* --
+  // wait for that specifically instead.
+  await page.waitForFunction(() => {
+    const m = document.getElementById('doc-state')!.textContent!.match(/ blocks=([^ ]+)/);
+    return !!m && m[1]!.split(',').includes('image');
+  }, null, { timeout: 5000 });
+  state = await docState(page);
+  assert(field(state, 'blocks')!.split(',').includes('image'), 'dropping an image inserted an image block, got blocks=' + field(state, 'blocks'));
+  assert(field(state, 'text')!.includes('dropped'), 'the dropped image did not clobber the existing text, got: ' + JSON.stringify(field(state, 'text')));
 
   // --- Images: float + wrap. Center-floating the image takes it out
   // of the linear row flow and the surrounding text wraps BOTH sides
@@ -75,7 +167,14 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await page.setInputFiles('#image-file-input', {
     name: 'circle.png', mimeType: 'image/png', buffer: Buffer.from(pngB64, 'base64'),
   });
-  await page.waitForFunction(() => document.getElementById('doc-state')!.textContent!.includes('image'), null, { timeout: 5000 });
+  // Checking the whole #doc-state string for "image" would false-positive
+  // immediately on its own always-present imageFloat=/imageWrap= fields,
+  // before the async decode+insert actually lands an image *block* --
+  // wait for that specifically instead.
+  await page.waitForFunction(() => {
+    const m = document.getElementById('doc-state')!.textContent!.match(/ blocks=([^ ]+)/);
+    return !!m && m[1]!.split(',').includes('image');
+  }, null, { timeout: 5000 });
   state = await docState(page);
   assert(field(state, 'blocks')!.split(',').includes('image'), 'inserted the image mid-document, got blocks=' + field(state, 'blocks'));
 
