@@ -1,14 +1,16 @@
 //go:build js && wasm
 
 // export.go is the browser-side half of document export: turning
-// exportmodel.go's pure ExportX serializers into an actual file the
-// user's browser saves to disk, with no server round trip. The
-// toolbar's own format <select> (#toolbar-export-format) picks which
-// one the Export button's own click triggers. More formats (PDF, RTF,
-// DOCX, EPUB -- see the roadmap) can follow the same shape once they
-// have their own ExportX serializer in exportmodel.go: one new case
-// in exportCurrentDocument's own switch, one new <option> in
-// toolbar.gox.
+// exportmodel.go's/exportepubmodel.go's pure ExportX serializers into
+// an actual file the user's browser saves to disk, with no server
+// round trip. The toolbar's own format <select>
+// (#toolbar-export-format) picks which one the Export button's own
+// click triggers. More formats (PDF, DOCX -- see the roadmap) can
+// follow the same shape once they have their own ExportX serializer:
+// one new case in exportCurrentDocument's own switch, one new
+// <option> in toolbar.gox, and (only if the format is text-based, the
+// way PDF/DOCX are not) a call to downloadFile rather than
+// downloadBinaryFile.
 package main
 
 import (
@@ -34,6 +36,23 @@ func (ed *editor) exportCurrentDocument() {
 		ed.downloadFile("document.txt", "text/plain", ed.doc.ExportText())
 	case "html":
 		ed.downloadFile("document.html", "text/html", ed.doc.ExportHTML())
+	case "rtf":
+		ed.downloadFile("document.rtf", "application/rtf", ed.doc.ExportRTF())
+	case "epub":
+		// EPUB is the first genuinely binary format -- its zip bytes
+		// aren't valid UTF-8 text, so it needs downloadBinaryFile
+		// (below) rather than downloadFile's string-based path.
+		// ExportEPUB's in-memory zip-writing has no realistic failure
+		// mode (see its own doc comment), so a silent no-op on error
+		// matches this file's own established posture elsewhere (e.g.
+		// main.gox.go's ReadAsDataURL/ParseFloat call sites) rather
+		// than inventing a new error-surfacing path for a case that
+		// shouldn't occur.
+		data, err := ed.doc.ExportEPUB()
+		if err != nil {
+			return
+		}
+		ed.downloadBinaryFile("document.epub", "application/epub+zip", data)
 	default:
 		ed.downloadFile("document.md", "text/markdown", ed.doc.ExportMarkdown())
 	}
@@ -54,6 +73,32 @@ func (ed *editor) exportCurrentDocument() {
 func (ed *editor) downloadFile(name, mimeType, content string) {
 	blob := js.Global().Get("Blob").New(
 		[]any{content},
+		map[string]any{"type": mimeType},
+	)
+	url := browser.CreateObjectURL(browser.WrapFile(blob))
+	defer browser.RevokeObjectURL(url)
+
+	anchor := ed.document.CreateElement("a").AsAnchor()
+	anchor.SetHref(url)
+	anchor.SetDownload(name)
+	anchor.Click()
+}
+
+// downloadBinaryFile is downloadFile's counterpart for content that
+// isn't valid UTF-8 text (e.g. ExportEPUB's zip bytes): passing raw
+// bytes through downloadFile's own string parameter would corrupt
+// them, since syscall/js marshals a Go string to a JS string assuming
+// valid UTF-8, then re-encodes it as UTF-16 -- fine for the other
+// ExportX formats (all plain text by construction) but not for
+// arbitrary binary data. js.CopyBytesToJS instead copies content
+// byte-for-byte into a JS Uint8Array, which the Blob constructor
+// accepts directly with no string/UTF-16 step in between. Otherwise
+// this is the same object-URL/<a download> dance downloadFile uses.
+func (ed *editor) downloadBinaryFile(name, mimeType string, content []byte) {
+	array := js.Global().Get("Uint8Array").New(len(content))
+	js.CopyBytesToJS(array, content)
+	blob := js.Global().Get("Blob").New(
+		[]any{array},
 		map[string]any{"type": mimeType},
 	)
 	url := browser.CreateObjectURL(browser.WrapFile(blob))

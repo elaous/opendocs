@@ -1,14 +1,21 @@
 // exportmodel.go holds Export's pure data-model logic -- producing
-// Markdown/Text/HTML serializations of the document, with no js/wasm
-// dependency (export.go, wasm-only, is the toolbar button and browser
-// download trigger on top of this). Markdown was a natural first
-// export format: this editor's own Markdown-shortcut input (blocks.go's
-// tryMarkdownShortcut) already establishes headings/bullets/numbered
-// items/quotes/code blocks as "#"/"-"/"1."/">"/"```", so exporting is
-// close to the inverse of that existing parse, not a new format to
-// design from scratch. Text and HTML each reuse Markdown's own
-// buffer-walking shape (see ExportMarkdown's own doc comment) with
-// their own tradeoffs -- see each ExportX function's own doc comment.
+// Markdown/Text/HTML/RTF serializations of the document, with no
+// js/wasm dependency (export.go, wasm-only, is the toolbar button and
+// browser download trigger on top of this). Markdown was a natural
+// first export format: this editor's own Markdown-shortcut input
+// (blocks.go's tryMarkdownShortcut) already establishes headings/
+// bullets/numbered items/quotes/code blocks as "#"/"-"/"1."/">"/"```",
+// so exporting is close to the inverse of that existing parse, not a
+// new format to design from scratch. Text/HTML/RTF each reuse
+// Markdown's own buffer-walking shape (see ExportMarkdown's own doc
+// comment) with their own tradeoffs -- see each ExportX function's
+// own doc comment. RTF is the last plain-text format hand-written
+// this way; EPUB (exportepubmodel.go) is a real zip container but
+// still needs no third-party library either, since archive/zip plus
+// its own XHTML/XML content are squarely inside stdlib's territory --
+// see that file's own doc comment. PDF/DOCX remain the only formats
+// tracked (not yet started) as genuinely needing an external library,
+// in the roadmap.
 package main
 
 import (
@@ -376,4 +383,168 @@ func escapeHTMLText(s string) string {
 func escapeHTMLAttr(s string) string {
 	s = strings.ReplaceAll(s, "&", "&amp;")
 	return strings.ReplaceAll(s, "\"", "&quot;")
+}
+
+// ExportRTF serializes d's entire content to RTF -- task #72's fourth
+// export format, and (unlike PDF/DOCX/EPUB, real binary/zip container
+// formats needing a real third-party library -- see the roadmap) the
+// last one hand-written from scratch the same way Markdown/Text/HTML
+// are: RTF is fundamentally ASCII text with backslash "control words"
+// rather than a binary format, so no new dependency is needed.
+// Each block becomes its own `{\pard ... \par}` group -- RTF scopes a
+// formatting control word (`\b`, `\i`, ...) to the enclosing `{}`
+// group, so closing a block's own group already resets its formatting
+// for whatever comes after, with no explicit "\b0"-style reset needed.
+// Unlike Markdown/HTML, list items get no real nesting or native list
+// numbering (RTF's own `\pn` list machinery is real complexity this
+// editor's bullet/numbered blocks don't need): a bullet item is a
+// hanging-indent paragraph with a literal `\bullet` character, and a
+// numbered item writes its own literal "N." the same way
+// ExportMarkdown already does, both indented by `Level`. Image blocks
+// don't embed the actual image data (real RTF image embedding is a
+// hex dump of the raw decoded bytes plus width/height in twips -- a
+// meaningfully separate feature, not attempted here) and fall back to
+// the same "[Image]" placeholder ExportText uses.
+func (d *document) ExportRTF() string {
+	lines := d.logicalLines()
+	var body strings.Builder
+	for li, b := range d.Blocks {
+		line := lines[li]
+		switch b.Kind {
+		case BlockImage:
+			body.WriteString(`{\pard\i [Image]\par}` + "\n")
+			continue
+		case BlockCode:
+			// \f1 (the fonttbl's own monospace entry) for the verbatim
+			// text -- no inline-run formatting or escaping-of-syntax,
+			// the same "code is content, not markup" treatment every
+			// other ExportX format's own code-block case already takes.
+			body.WriteString(`{\pard\f1 ` + escapeRTFText(d.textRange(line.Start, line.End)) + `\par}` + "\n")
+			continue
+		}
+
+		var pre string
+		switch b.Kind {
+		case BlockHeading1:
+			pre = `{\pard\sa200\b\fs36 `
+		case BlockHeading2:
+			pre = `{\pard\sa200\b\fs32 `
+		case BlockHeading3:
+			pre = `{\pard\sa200\b\fs28 `
+		case BlockBulletItem:
+			pre = `{\pard\fi-240\li` + strconv.Itoa(360*(b.Level+1)) + `\bullet\tab `
+		case BlockNumberedItem:
+			pre = `{\pard\fi-240\li` + strconv.Itoa(360*(b.Level+1)) + " " +
+				strconv.Itoa(numberedItemIndex(d.Blocks, li)) + `.\tab `
+		case BlockQuote:
+			pre = `{\pard\li720\i `
+		default:
+			pre = `{\pard `
+		}
+		body.WriteString(pre + exportInlineRTF(d, line.Start, line.End) + `\par}` + "\n")
+	}
+	return `{\rtf1\ansi\deff0{\fonttbl{\f0 Helvetica;}{\f1 Courier New;}}\fs24` + "\n" +
+		body.String() + "}\n"
+}
+
+// exportInlineRTF renders d's characters in [lo, hi) as RTF inline
+// content -- the same maximal-charFormat-run grouping
+// exportInlineMarkdown/exportInlineHTML already establish, wrapping
+// each run in RTF control words (wrapRTFRun) and RTF-escaping plain
+// text (escapeRTFText) instead of Markdown/HTML's own syntax. A soft
+// line break becomes `\line`, RTF's own same-paragraph line break
+// (distinct from `\par`, which starts a new paragraph).
+func exportInlineRTF(d *document, lo, hi int) string {
+	var sb strings.Builder
+	i := lo
+	for i < hi {
+		if d.runeAt(i) == softLineBreak {
+			sb.WriteString(`\line` + "\n")
+			i++
+			continue
+		}
+		f := d.fmtAt(i)
+		j := i + 1
+		for j < hi && d.runeAt(j) != softLineBreak && d.fmtAt(j) == f {
+			j++
+		}
+		sb.WriteString(wrapRTFRun(escapeRTFText(d.textRange(i, j)), f))
+		i = j
+	}
+	return sb.String()
+}
+
+// wrapRTFRun wraps text in f's own formatting control words, each run
+// in its own `{}` group (see ExportRTF's own doc comment for why that
+// makes an explicit reset unnecessary). A link becomes a real RTF
+// hyperlink field (`\field`/`\fldinst HYPERLINK`/`\fldrslt`) with the
+// visible text as its own result, formatted the same way any other
+// run's own charFormat would be -- so a bold link still renders bold.
+func wrapRTFRun(text string, f charFormat) string {
+	if text == "" {
+		return text
+	}
+	formatted := wrapRTFRunFormatting(text, f)
+	if f.StyleName == "Link" && f.Href != "" {
+		return `{\field{\*\fldinst HYPERLINK "` + escapeRTFText(f.Href) + `"}{\fldrslt ` + formatted + `}}`
+	}
+	return formatted
+}
+
+// wrapRTFRunFormatting wraps text in whichever of f's own bold/
+// italic/underline/strikethrough/superscript control words apply,
+// all inside one shared `{}` group -- RTF control words are
+// space-terminated (or terminated by the group's own closing brace),
+// so `\b \i text` inside one group is bold-and-italic together,
+// unlike Markdown's own nested-nesting-per-attribute syntax.
+func wrapRTFRunFormatting(text string, f charFormat) string {
+	var prefix string
+	if f.Bold {
+		prefix += `\b `
+	}
+	if f.Italic {
+		prefix += `\i `
+	}
+	if f.Underline {
+		prefix += `\ul `
+	}
+	if f.Strikethrough {
+		prefix += `\strike `
+	}
+	if f.Superscript {
+		prefix += `\super `
+	}
+	if prefix == "" {
+		return text
+	}
+	return "{" + prefix + text + "}"
+}
+
+// escapeRTFText escapes RTF's own three syntactically-significant
+// ASCII characters (a literal backslash/brace would otherwise be
+// parsed as the start of a control word or a group boundary) and
+// encodes every non-ASCII rune as RTF's own `\uN?` Unicode escape --
+// RTF is fundamentally a 7-bit ASCII format, so a literal "café" or
+// "→" byte sequence isn't valid content at all, only ASCII text and
+// backslash-escapes are. N is the codepoint as a signed 16-bit
+// integer (RTF's own convention, however unintuitive for a codepoint
+// past 32767) followed by a plain "?" fallback character for readers
+// that don't understand \u at all -- this editor's own rune-based
+// buffer never stores a codepoint needing a surrogate pair (see
+// model.go), so \u alone is always sufficient here, no surrogate-pair
+// case to handle.
+func escapeRTFText(s string) string {
+	var sb strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\\' || r == '{' || r == '}':
+			sb.WriteByte('\\')
+			sb.WriteRune(r)
+		case r > 127:
+			sb.WriteString(`\u` + strconv.Itoa(int(int16(r))) + `?`)
+		default:
+			sb.WriteRune(r)
+		}
+	}
+	return sb.String()
 }

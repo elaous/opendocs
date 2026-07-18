@@ -354,24 +354,86 @@ depends on what:
      parent `<li>`, closing back up on dedent, and swapping the tag
      itself if a bullet list turns numbered (or back) at the same
      depth with no dedent in between.
-  4. Still open: PDF, RTF, DOCX, EPUB -- all real binary/XML container
-     formats with no existing OnDesign or gojiberry library support,
-     the biggest remaining lift of what's left. Candidate third-party
-     libraries (unvetted -- picked by name/format match only, not yet
-     evaluated for API fit, maintenance activity, or license):
+  4. **Done — RTF.** `ExportRTF` (`exportmodel.go`) is the last format
+     hand-written from scratch the same way Markdown/Text/HTML are:
+     RTF is fundamentally 7-bit ASCII text with backslash "control
+     words," not a binary format, so no third-party library or new
+     dependency was needed (unlike PDF/DOCX/EPUB below).  Each block
+     becomes its own `{\pard ... \par}` group -- RTF scopes a control
+     word to its enclosing `{}`, so closing a block's own group
+     already resets formatting for whatever follows, no explicit
+     "\b0"-style reset needed. Lists get no real nesting or native
+     list numbering (RTF's own `\pn` list machinery is real complexity
+     these blocks don't need): a bullet item is a hanging-indent
+     paragraph with a literal `\bullet` character, a numbered item
+     writes its own literal "N." the same way `ExportMarkdown` already
+     does, both indented by `Level`. Non-ASCII text becomes RTF's own
+     `\uN?` Unicode escape (`escapeRTFText`); an image block falls back
+     to the same `"[Image]"` placeholder `ExportText` uses rather than
+     embedding the actual image data (a hex dump of raw decoded bytes
+     plus width/height in twips -- a meaningfully separate feature,
+     not attempted here). Automated rendering validation wasn't
+     possible in this sandbox (headless LibreOffice fails to load even
+     a minimal hand-written valid RTF file here, an environment
+     limitation, not a content problem -- confirmed by testing a
+     trivial known-good file the same way); correctness instead rests
+     on `exportmodel_test.go`'s per-control-word assertions, a
+     brace-balance sanity check, and the RTF spec's own group-scoping
+     rules followed carefully during design. Worth a real open/render
+     check in an actual Word/LibreOffice/TextEdit install outside this
+     sandbox before calling this fully done.
+  5. **Done — EPUB.** `ExportEPUB` (`exportepubmodel.go`) is the first
+     genuinely binary format, and turned out not to need the
+     third-party library originally assumed (`go-shiori/go-epub` --
+     see the candidate list below, now trimmed to just PDF/DOCX): an
+     EPUB file is a zip archive with a required internal structure
+     (the OCF container plus the OPF package format), but its own
+     content is just a handful of small XML files plus one XHTML
+     chapter, squarely inside the standard library's territory once
+     `archive/zip` is doing the container work. The document becomes a
+     single-chapter book: `mimetype` (the archive's required first
+     entry, stored uncompressed via `zip.Store` since readers check
+     these exact bytes at a fixed offset before parsing any XML),
+     `META-INF/container.xml` (OCF's fixed entry point), `OEBPS/
+     content.opf` (the package document -- `dc:identifier`/`dc:title`/
+     `dc:language`/`dcterms:modified` metadata, all four required by
+     the EPUB3 spec; `d.replica`, already a unique per-document-
+     instance identity, doubles as the identifier's value since each
+     export is a point-in-time snapshot, not a synced/re-imported
+     EPUB), `OEBPS/nav.xhtml` (EPUB3's required table of contents,
+     one entry for the single chapter), and `OEBPS/content.xhtml`
+     (the chapter itself, reusing `ExportHTML`'s own block-walking
+     shape verbatim except for XHTML's stricter well-formedness --
+     void elements self-close, `<br/>` and `<img .../>`, where plain
+     HTML's own output leaves them open). Confirmed
+     `GOOS=js GOARCH=wasm` builds cleanly with `archive/zip` in the
+     mix. Since the resulting zip bytes aren't valid UTF-8,
+     `export.go` needed a binary-safe download path alongside the
+     existing string-based one: `downloadBinaryFile` copies the bytes
+     into a JS `Uint8Array` via `js.CopyBytesToJS` before handing them
+     to the `Blob` constructor, since `downloadFile`'s own
+     string-based path would corrupt arbitrary bytes by round-tripping
+     them through JS's UTF-16 string representation.
+     `editor/e2e/verify_export.js`'s own EPUB coverage shells out to
+     `unzip` on the real downloaded file (listing entries, reading
+     `mimetype` and `content.xhtml` back out) rather than reading it
+     as UTF-8 text the way every other format's own assertions do.
+  6. Still open: PDF, DOCX -- real binary formats with no existing
+     OnDesign or gojiberry library support, and (unlike EPUB above)
+     genuinely need one: PDF's page/content-stream model and DOCX's
+     OOXML schema are both real complexity a standard-library-only
+     hand-rolled approach doesn't cover the way EPUB's "a zip of small
+     XML/XHTML files" scope did. Candidate third-party libraries
+     (unvetted -- picked by name/format match only, not yet evaluated
+     for API fit, maintenance activity, or license):
      [signintech/gopdf](https://github.com/signintech/gopdf) for PDF,
-     [axispx/gortf](https://github.com/axispx/gortf) for RTF,
-     [gomutex/godocx](https://github.com/gomutex/godocx) for DOCX,
-     [go-shiori/go-epub](https://github.com/go-shiori/go-epub) for
-     EPUB. Bonus, not part of task #72's own original format list:
-     ODF via
+     [gomutex/godocx](https://github.com/gomutex/godocx) for DOCX.
+     Bonus, not part of task #72's own original format list: ODF via
      [multiprocessio/go-openoffice](https://github.com/multiprocessio/go-openoffice),
      worth a look given LibreOffice/OpenOffice's own install base.
-     Each is a new gojiberry (or OnDesign-direct) dependency and, for
-     the three binary formats (PDF/DOCX/EPUB are zip-based containers;
-     RTF is plain text with its own control-word syntax), a real
-     question of whether `GOOS=js GOARCH=wasm` support is even there
-     -- worth confirming before committing to any one of these,
+     Each is a new gojiberry (or OnDesign-direct) dependency and a
+     real question of whether `GOOS=js GOARCH=wasm` support is even
+     there -- worth confirming before committing to any one of these,
      probably in the same spirit `docs/architecture/rendering-shell.md`
      already vets other WASM-target dependencies.
 - **A File menu, and a menu-vs-toolbar split more generally.** Today
@@ -382,8 +444,8 @@ depends on what:
   Editor, ...) a few of those buttons open. Two related, not-yet-built
   pieces:
   1. **A File menu**, concretely: **Export** (a submenu listing each
-     format task #72 supports -- Markdown/Text/HTML today, growing as
-     PDF/RTF/DOCX/EPUB land -- clicking a format exports straight to
+     format task #72 supports -- Markdown/Text/HTML/RTF/EPUB today,
+     growing as PDF/DOCX land -- clicking a format exports straight to
      it, replacing today's separate format `<select>` +
      `#toolbar-export` button pair with one menu path), **Import**
      (the "Upload"/"convert" idea the Document lifecycle entry above

@@ -294,3 +294,116 @@ func TestExportHTMLLink(t *testing.T) {
 		t.Fatalf("ExportHTML() = %q, want an <a> tag", got)
 	}
 }
+
+func TestExportRTFPlainParagraphAndHeader(t *testing.T) {
+	d := newTestDoc("hello world")
+	got := d.ExportRTF()
+	if !strings.HasPrefix(got, `{\rtf1\ansi\deff0`) {
+		t.Fatalf("ExportRTF() = %q, want it to start with the RTF header", got)
+	}
+	if !strings.Contains(got, `{\pard hello world\par}`) {
+		t.Fatalf("ExportRTF() = %q, want a plain paragraph group", got)
+	}
+	if !strings.HasSuffix(got, "}\n") {
+		t.Fatalf("ExportRTF() = %q, want the document group properly closed", got)
+	}
+}
+
+func TestExportRTFHeadingIsBoldAndLarger(t *testing.T) {
+	d := newTestDoc("Title")
+	d.Blocks[0].Kind = BlockHeading1
+
+	got := d.ExportRTF()
+	if !strings.Contains(got, `{\pard\sa200\b\fs36 Title\par}`) {
+		t.Fatalf("ExportRTF() = %q, want a bold, larger-fs heading paragraph", got)
+	}
+}
+
+func TestExportRTFBulletAndNumberedLists(t *testing.T) {
+	d := newDocument()
+	d.insert("first")
+	d.Blocks[0].Kind = BlockBulletItem
+	d.newlineSmart()
+	d.insert("nested")
+	d.Blocks[1].Kind = BlockBulletItem
+	d.Blocks[1].Level = 1
+	d.newlineSmart()
+	d.insert("one")
+	d.Blocks[2].Kind = BlockNumberedItem
+
+	got := d.ExportRTF()
+	if !strings.Contains(got, `{\pard\fi-240\li360\bullet\tab first\par}`) {
+		t.Fatalf("ExportRTF() = %q, want a level-0 bullet paragraph", got)
+	}
+	if !strings.Contains(got, `{\pard\fi-240\li720\bullet\tab nested\par}`) {
+		t.Fatalf("ExportRTF() = %q, want a level-1 bullet paragraph indented further", got)
+	}
+	if !strings.Contains(got, `{\pard\fi-240\li360 1.\tab one\par}`) {
+		t.Fatalf("ExportRTF() = %q, want a numbered item with a literal \"1.\"", got)
+	}
+}
+
+func TestExportRTFQuoteAndCodeBlock(t *testing.T) {
+	d := newTestDoc("a quote")
+	d.Blocks[0].Kind = BlockQuote
+	got := d.ExportRTF()
+	if !strings.Contains(got, `{\pard\li720\i a quote\par}`) {
+		t.Fatalf("ExportRTF() = %q, want an indented italic quote paragraph", got)
+	}
+
+	d2 := newTestDoc("func f() {}")
+	d2.Blocks[0].Kind = BlockCode
+	got2 := d2.ExportRTF()
+	if !strings.Contains(got2, `{\pard\f1 func f() \{\}\par}`) {
+		t.Fatalf("ExportRTF() = %q, want a monospace code paragraph with escaped braces", got2)
+	}
+}
+
+func TestExportRTFImageBlockBecomesPlaceholder(t *testing.T) {
+	d := newDocument()
+	d.InsertImage("data:image/png;base64,AAAA", 10, 10)
+
+	got := d.ExportRTF()
+	if !strings.Contains(got, `{\pard\i [Image]\par}`) {
+		t.Fatalf("ExportRTF() = %q, want an italic [Image] placeholder", got)
+	}
+}
+
+func TestExportRTFInlineFormatting(t *testing.T) {
+	d := newTestDoc("bold italic strike under super")
+	d.Anchor, d.Cursor = 0, 4 // "bold"
+	d.toggleSelectionFormatAllCursors(formatBold)
+	d.Anchor, d.Cursor = 5, 11 // "italic"
+	d.toggleSelectionFormatAllCursors(formatItalic)
+	d.Anchor, d.Cursor = 12, 18 // "strike"
+	d.toggleSelectionFormatAllCursors(formatStrikethrough)
+	d.Anchor, d.Cursor = 19, 24 // "under"
+	d.toggleSelectionFormatAllCursors(formatUnderline)
+	d.Anchor, d.Cursor = 25, 30 // "super"
+	d.toggleSelectionFormatAllCursors(formatSuperscript)
+
+	got := d.ExportRTF()
+	want := `{\b bold} {\i italic} {\strike strike} {\ul under} {\super super}`
+	if !strings.Contains(got, want) {
+		t.Fatalf("ExportRTF() = %q, want it to contain %q", got, want)
+	}
+}
+
+func TestExportRTFLink(t *testing.T) {
+	d := newDocument()
+	d.insertLink("gojiberry", "https://github.com/elaous/gojiberry")
+
+	got := d.ExportRTF()
+	want := `{\field{\*\fldinst HYPERLINK "https://github.com/elaous/gojiberry"}{\fldrslt gojiberry}}`
+	if !strings.Contains(got, want) {
+		t.Fatalf("ExportRTF() = %q, want it to contain the hyperlink field %q", got, want)
+	}
+}
+
+func TestExportRTFEscapesSpecialAndNonASCIICharacters(t *testing.T) {
+	d := newTestDoc(`back\slash and café`)
+	got := d.ExportRTF()
+	if !strings.Contains(got, `back\\slash and caf\u233?`) {
+		t.Fatalf("ExportRTF() = %q, want backslash and non-ASCII escaping", got)
+	}
+}
