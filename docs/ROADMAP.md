@@ -201,6 +201,39 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
      bounds and a rotation angle, with matching changes to
      `imageDisplaySize`/the draw pass and, for a rotated float, to
      `floatExclusion`'s own rectangle math.
+  6. **Still open — Metadata: clean geo data, import a legend from it**
+     (task #130). Two related, currently-unbuilt pieces, both hanging
+     off the fact that `ImageSrc` today is just whatever bytes
+     `file.ReadAsDataURL()` handed back (`main.gox.go`'s
+     `image-file-input` change handler) -- the original file's own
+     EXIF/IPTC/XMP metadata, if any, rides along untouched inside that
+     data URL, completely unexamined and unstripped:
+     - **Clean geo data**: an opt-in "strip metadata before inserting"
+       step -- GPS geolocation tags especially (EXIF `GPSLatitude`/
+       `GPSLongitude` and friends), the same privacy leak a phone photo
+       dropped into a shared document already has a well-known history
+       of causing, but really any EXIF block a user didn't intend to
+       publish (camera serial number, owner name). Needs an actual
+       EXIF parser reachable from wasm (pure Go, no existing dependency
+       in this repo covers it) to find and excise the metadata segment
+       from the raw image bytes before they're ever turned into the
+       saved data URL -- unlike the Export side's own PDF/DOCX work
+       (`exportpdfmodel.go`/`exportdocxmodel.go`), which only ever
+       *decodes* pixels and never touches metadata, this reaches
+       further upstream, at insert time, not export time.
+     - **Import a legend from it**: a caption/legend feature doesn't
+       exist at all yet (`BlockMeta` has no caption field; every
+       `ExportHTML`/`ExportEPUB` `<img>` tag's own `alt=""` is always
+       empty -- see `exportmodel.go`/`exportepubmodel.go`). Once a real
+       caption field exists (its own UI: an editable text line under or
+       beside an image block, plus threading through layout and every
+       `ExportX`'s own image-block case), a natural companion is
+       auto-populating it from whichever of the source image's own
+       metadata fields carry a human description -- EXIF
+       `ImageDescription`, IPTC `Caption`/`Credit`/`Source`, XMP
+       `dc:description` -- when present, leaving it blank (today's
+       status quo) otherwise. The same EXIF/IPTC/XMP parser the
+       geo-cleaning step above needs would cover reading these too.
 - **Other text elements**: tables, formulas, and a horizontal rule
   (`<hr>`-equivalent) — like images, none of these fit the current
   `BlockKind` model (a single formatted-rune line) as-is; each needs
