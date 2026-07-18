@@ -354,22 +354,48 @@ depends on what:
      parent `<li>`, closing back up on dedent, and swapping the tag
      itself if a bullet list turns numbered (or back) at the same
      depth with no dedent in between.
-  4. Still open: PDF, RTF, DOCX, EPUB -- all real binary/XML container
-     formats with no existing OnDesign or gojiberry library support,
-     the biggest remaining lift of what's left. Candidate third-party
+  4. **Done — RTF.** `ExportRTF` (`exportmodel.go`) is the last format
+     hand-written from scratch the same way Markdown/Text/HTML are:
+     RTF is fundamentally 7-bit ASCII text with backslash "control
+     words," not a binary format, so no third-party library or new
+     dependency was needed (unlike PDF/DOCX/EPUB below).  Each block
+     becomes its own `{\pard ... \par}` group -- RTF scopes a control
+     word to its enclosing `{}`, so closing a block's own group
+     already resets formatting for whatever follows, no explicit
+     "\b0"-style reset needed. Lists get no real nesting or native
+     list numbering (RTF's own `\pn` list machinery is real complexity
+     these blocks don't need): a bullet item is a hanging-indent
+     paragraph with a literal `\bullet` character, a numbered item
+     writes its own literal "N." the same way `ExportMarkdown` already
+     does, both indented by `Level`. Non-ASCII text becomes RTF's own
+     `\uN?` Unicode escape (`escapeRTFText`); an image block falls back
+     to the same `"[Image]"` placeholder `ExportText` uses rather than
+     embedding the actual image data (a hex dump of raw decoded bytes
+     plus width/height in twips -- a meaningfully separate feature,
+     not attempted here). Automated rendering validation wasn't
+     possible in this sandbox (headless LibreOffice fails to load even
+     a minimal hand-written valid RTF file here, an environment
+     limitation, not a content problem -- confirmed by testing a
+     trivial known-good file the same way); correctness instead rests
+     on `exportmodel_test.go`'s per-control-word assertions, a
+     brace-balance sanity check, and the RTF spec's own group-scoping
+     rules followed carefully during design. Worth a real open/render
+     check in an actual Word/LibreOffice/TextEdit install outside this
+     sandbox before calling this fully done.
+  5. Still open: PDF, DOCX, EPUB -- real binary/zip container formats
+     with no existing OnDesign or gojiberry library support, the
+     biggest remaining lift of what's left. Candidate third-party
      libraries (unvetted -- picked by name/format match only, not yet
      evaluated for API fit, maintenance activity, or license):
      [signintech/gopdf](https://github.com/signintech/gopdf) for PDF,
-     [axispx/gortf](https://github.com/axispx/gortf) for RTF,
      [gomutex/godocx](https://github.com/gomutex/godocx) for DOCX,
      [go-shiori/go-epub](https://github.com/go-shiori/go-epub) for
      EPUB. Bonus, not part of task #72's own original format list:
      ODF via
      [multiprocessio/go-openoffice](https://github.com/multiprocessio/go-openoffice),
      worth a look given LibreOffice/OpenOffice's own install base.
-     Each is a new gojiberry (or OnDesign-direct) dependency and, for
-     the three binary formats (PDF/DOCX/EPUB are zip-based containers;
-     RTF is plain text with its own control-word syntax), a real
+     Each is a new gojiberry (or OnDesign-direct) dependency and,
+     since all three are zip-based containers under the hood, a real
      question of whether `GOOS=js GOARCH=wasm` support is even there
      -- worth confirming before committing to any one of these,
      probably in the same spirit `docs/architecture/rendering-shell.md`

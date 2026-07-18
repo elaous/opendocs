@@ -459,8 +459,8 @@ wired to a real canvas.
   to speak today, not the only one that could exist).
 - **`exportmodel.go`**/**`export.go`** — exporting the document to an
   external file format (task #72), split the same way
-  `outlinemodel.go`/`outline.go` are; Markdown, Text, and HTML are
-  done, with PDF/RTF/DOCX/EPUB still open (see `docs/ROADMAP.md`'s own
+  `outlinemodel.go`/`outline.go` are; Markdown, Text, HTML, and RTF are
+  done, with PDF/DOCX/EPUB still open (see `docs/ROADMAP.md`'s own
   Export entry for the staged plan). `exportmodel.go` (no js/wasm
   dependency) carries `ExportMarkdown`, which walks `d.Blocks` paired
   with `d.logicalLines()` -- the same index-for-index pairing
@@ -475,7 +475,7 @@ wired to a real canvas.
   block-walk with every block/inline formatting marker dropped
   outright rather than approximated (TXT has no concept of headings/
   lists/quotes/code/bold/links -- just each block's own characters and
-  a blank line between them); and `ExportHTML`, a standalone
+  a blank line between them); `ExportHTML`, a standalone
   `<!doctype html>` document reusing the same maximal-run-grouping
   idea for inline content (`exportInlineHTML`, HTML tags via
   `escapeHTMLText`/`escapeHTMLAttr` instead of Markdown's own syntax),
@@ -483,7 +483,16 @@ wired to a real canvas.
   Markdown's flat per-line indent, valid HTML needs a deeper list
   actually nested inside its parent `<li>`, so block emission walks a
   stack of currently-open list tags (one per nesting depth), opening/
-  closing/swapping tags as each item's own `Level`/`Kind` changes.
+  closing/swapping tags as each item's own `Level`/`Kind` changes; and
+  `ExportRTF`, the last format hand-written from scratch with no new
+  dependency (RTF is 7-bit ASCII text with backslash "control words,"
+  not a binary format) -- each block becomes its own
+  `{\pard ... \par}` group, RTF's own `{}` scoping resetting formatting
+  automatically once a block's group closes, with no real list nesting
+  (a bullet item is a hanging-indent paragraph with a literal
+  `\bullet`, a numbered item writes its own literal "N." the same way
+  `ExportMarkdown` does) and non-ASCII text becoming RTF's own `\uN?`
+  Unicode escape (`escapeRTFText`).
   `export.go` (wasm-only) wires the toolbar's Export button
   (`ed.wireExport`/`#toolbar-export`) to `exportCurrentDocument`,
   which reads the toolbar's own format `<select>`
@@ -493,7 +502,7 @@ wired to a real canvas.
   element, the same download idiom `plugin.go` already uses for its
   own Blob creation, revoking the object URL right after.
   `e2e/verify_export.js` drives the button through a real browser
-  (Playwright intercepts the actual `download` event) for all three
+  (Playwright intercepts the actual `download` event) for all four
   formats and reads each downloaded file's own content back off disk,
   rather than only checking that clicking the button didn't throw.
 - **`documentmanagermodel.go`**/**`documentmanager.go`** — the document

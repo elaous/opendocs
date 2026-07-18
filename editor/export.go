@@ -4,7 +4,7 @@
 // exportmodel.go's pure ExportX serializers into an actual file the
 // user's browser saves to disk, with no server round trip. The
 // toolbar's own format <select> (#toolbar-export-format) picks which
-// one the Export button's own click triggers. More formats (PDF, RTF,
+// one the Export button's own click triggers. More formats (PDF,
 // DOCX, EPUB -- see the roadmap) can follow the same shape once they
 // have their own ExportX serializer in exportmodel.go: one new case
 // in exportCurrentDocument's own switch, one new <option> in
@@ -34,6 +34,8 @@ func (ed *editor) exportCurrentDocument() {
 		ed.downloadFile("document.txt", "text/plain", ed.doc.ExportText())
 	case "html":
 		ed.downloadFile("document.html", "text/html", ed.doc.ExportHTML())
+	case "rtf":
+		ed.downloadFile("document.rtf", "application/rtf", ed.doc.ExportRTF())
 	default:
 		ed.downloadFile("document.md", "text/markdown", ed.doc.ExportMarkdown())
 	}

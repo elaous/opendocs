@@ -2,12 +2,13 @@
 // document with a heading, bold text, and a bullet item really
 // downloads as document.md by default, and the downloaded file's own
 // content is genuine Markdown -- not just that clicking the button
-// didn't throw. Also switches the toolbar's own format picker to Text
-// and to HTML and confirms each of those downloads comes back in its
-// own real format (plain unformatted text; a standalone HTML document
-// with a real <h1>/<strong>/<li>) instead. See export.go's own doc
-// comment for how the download itself is triggered (a momentarily-
-// created <a download> element).
+// didn't throw. Also switches the toolbar's own format picker to
+// Text, HTML, and RTF and confirms each of those downloads comes back
+// in its own real format (plain unformatted text; a standalone HTML
+// document with a real <h1>/<strong>/<li>; an RTF document with a
+// real \b heading and \bullet list item) instead. See export.go's own
+// doc comment for how the download itself is triggered (a
+// momentarily-created <a download> element).
 'use strict';
 
 const fs = require('fs');
@@ -77,6 +78,20 @@ const { assert, clearDoc, clickCanvas, report, launchEditor } = require('./testk
   assert(htmlContent.includes('<h1>Heading</h1>'), `HTML content missing the heading tag: ${JSON.stringify(htmlContent)}`);
   assert(htmlContent.includes('<strong>bold</strong>'), `HTML content missing the bold tag: ${JSON.stringify(htmlContent)}`);
   assert(htmlContent.includes('<li>bullet item</li>'), `HTML content missing the list item tag: ${JSON.stringify(htmlContent)}`);
+
+  await page.selectOption('#toolbar-export-format', 'rtf');
+  const [rtfDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#toolbar-export'),
+  ]);
+  assert(rtfDownload.suggestedFilename() === 'document.rtf',
+    `suggestedFilename() = ${rtfDownload.suggestedFilename()}, want document.rtf`);
+  const rtfPath = await rtfDownload.path();
+  const rtfContent = fs.readFileSync(rtfPath, 'utf8');
+  assert(rtfContent.startsWith('{\\rtf1\\ansi'), `RTF content does not start with the RTF header: ${JSON.stringify(rtfContent)}`);
+  assert(rtfContent.includes('\\b\\fs36 Heading'), `RTF content missing the bold heading: ${JSON.stringify(rtfContent)}`);
+  assert(rtfContent.includes('{\\b bold}'), `RTF content missing the bold run: ${JSON.stringify(rtfContent)}`);
+  assert(rtfContent.includes('\\bullet\\tab bullet item'), `RTF content missing the bullet list item: ${JSON.stringify(rtfContent)}`);
 
   await browser.close();
   report(errors);
