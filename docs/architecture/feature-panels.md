@@ -555,21 +555,24 @@ wired to a real canvas.
   a stubbed `ENOSYS`) -- both degrade rather than drop content: a link
   becomes `"text (href)"` in Word's own hyperlink blue with an
   underline, an image becomes the same `"[Image]"` placeholder.
-  `export.go` (wasm-only) wires the toolbar's Export button
-  (`ed.wireExport`/`#toolbar-export`) to `exportCurrentDocument`,
-  which reads the toolbar's own format `<select>`
-  (`#toolbar-export-format`) to pick which `ExportX` serializer to
-  call, then hands the result to `downloadFile` -- a `Blob` + object
-  URL + a momentarily-created, immediately-clicked `<a download>`
-  element, the same download idiom `plugin.go` already uses for its
-  own Blob creation, revoking the object URL right after. EPUB's,
-  PDF's, and DOCX's own binary results instead go through
-  `downloadBinaryFile`, the same dance but copying bytes into a JS
-  `Uint8Array` via `js.CopyBytesToJS` first -- `downloadFile`'s own
-  string parameter would corrupt arbitrary bytes by round-tripping
-  them through JS's UTF-16 string representation, fine for every other
-  (all plain-text) format but not for a real zip archive or PDF file.
-  `e2e/verify_export.ts` drives the button through a real browser
+  `export.go` (wasm-only) exposes `exportAs(format string)`, which
+  picks the `ExportX` serializer to call and hands the result to
+  `downloadFile` -- a `Blob` + object URL + a momentarily-created,
+  immediately-clicked `<a download>` element, the same download idiom
+  `plugin.go` already uses for its own Blob creation, revoking the
+  object URL right after. EPUB's, PDF's, and DOCX's own binary results
+  instead go through `downloadBinaryFile`, the same dance but copying
+  bytes into a JS `Uint8Array` via `js.CopyBytesToJS` first --
+  `downloadFile`'s own string parameter would corrupt arbitrary bytes
+  by round-tripping them through JS's UTF-16 string representation,
+  fine for every other (all plain-text) format but not for a real zip
+  archive or PDF file. `exportAs` is called from File > Export ▸
+  (`filemenu.go`, task #127) with each menu item's own fixed format
+  string directly -- it used to be `exportCurrentDocument`, reading a
+  live `#toolbar-export-format` `<select>` value from the toolbar's own
+  now-removed format picker + Export button pair; the rename just
+  reflects the format now always arriving as a plain parameter instead.
+  `e2e/verify_export.ts` drives File > Export ▸ through a real browser
   (Playwright intercepts the actual `download` event) for all seven
   formats and reads each downloaded file's own content back off disk
   (shelling out to `unzip` for EPUB/DOCX, `pdftotext` for PDF -- gopdf's
@@ -650,6 +653,37 @@ wired to a real canvas.
   LocalStorage key kept separate from the document's own configured
   storage backend, the same "outlives any one document" split
   `configStorageKey` already draws for settings.
+- **`ui/filemenu.gox`**/**`filemenu.go`** — the toolbar's File menu
+  (task #127): `#toolbar-file-btn` opens `#file-menu`, a
+  button-anchored dropdown (`position: absolute; top: 100%; left: 0`
+  under its own button, the same shape `.font-picker` already
+  established under `#toolbar-fontfamily-btn`) with New Document/Open
+  Documents…/Duplicate and a nested Export ▸ submenu
+  (`#file-menu-export-submenu`, right-anchored off its own parent
+  item). Every item calls a function that already existed before this
+  file: New/Open/Duplicate reuse the document manager's own
+  `newDocumentFromManager`/`openDocumentManager`/`duplicateDocument`
+  unchanged (`documentmanager.go`), and Export ▸'s own items reuse
+  `exportAs` (`export.go`) with a fixed format string per item, which
+  this menu's own arrival replaced the toolbar's old
+  `#toolbar-export-format` `<select>` + `#toolbar-export` button pair
+  with entirely (`toolbar.gox` lost both). `#file-menu-backdrop`
+  (`position: fixed; inset: 0`) closes the whole menu -- Export ▸
+  along with it, since only the parent registers a backdrop click
+  handler -- on an outside click, the same role
+  `.docmanager-contextmenu-backdrop` plays for task #126's own
+  per-card context menu; `toggleFileMenu`/`closeFileMenu`/
+  `toggleFileExportSubmenu` just add/remove each element's own
+  `hidden` class rather than rebuilding DOM on every open, since
+  (unlike that context menu) this one's content is static, not
+  per-document data. This was task #127's own first, concretely-scoped
+  slice of "a File menu": Import (parsing TXT/Markdown/RTF/DOCX back
+  into `Blocks`) and Print (task #93) are both still-unbuilt features
+  in their own right and were left out rather than added as entries
+  pointing at nothing -- see `docs/ROADMAP.md`'s own File-menu entry
+  for the fuller toolbar/menu classification audit this task also did,
+  and for why only File's own three reused actions physically moved
+  off the toolbar in this pass.
 - **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
   `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
   are. Snapshot-based, not command/operation-based: rather than

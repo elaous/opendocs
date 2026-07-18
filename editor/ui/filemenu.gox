@@ -1,0 +1,61 @@
+package ui
+
+import "github.com/elaous/gojiberry/gox"
+
+// fileMenuExportFormats lists every format File > Export offers, in
+// the same order the toolbar's old #toolbar-export-format <select>
+// (task #72) did -- see filemenu.go's own exportAs, which every one of
+// these ids maps onto via the "file-menu-export-" prefix.
+var fileMenuExportFormats = []struct{ Value, Label string }{
+	{"md", "Markdown (.md)"},
+	{"txt", "Text (.txt)"},
+	{"html", "HTML (.html)"},
+	{"rtf", "RTF (.rtf)"},
+	{"epub", "EPUB (.epub)"},
+	{"pdf", "PDF (.pdf)"},
+	{"docx", "Word (.docx)"},
+}
+
+func fileMenuItem(id, label string) gox.Node {
+	return gox.El("button", []gox.Attr{gox.A("id", id), gox.A("class", "file-menu-item")}, gox.Text(label))
+}
+
+// FileMenu renders the toolbar's own File menu (task #127): a button
+// that opens an anchored dropdown (#file-menu, hidden by default --
+// the same #font-picker-style precedent fontpicker.go's own doc
+// comment already establishes, rather than the heavier full-viewport
+// modalPanel every Settings-style panel in this file uses) with New
+// Document/Open Documents…/Duplicate and a nested Export submenu.
+// #file-menu-backdrop catches an outside click to close the menu, the
+// same pattern task #126's own #docmanager-contextmenu-backdrop
+// already established. Every item is wired in filemenu.go to a
+// function that already existed before this component -- New/Open/
+// Duplicate reuse the document manager's own
+// newDocumentFromManager/openDocumentManager/duplicateDocument, and
+// Export's own items reuse exportAs (export.go), which this menu's
+// own arrival replaced the toolbar's old format <select> +
+// #toolbar-export button pair with.
+func FileMenu() gox.Node {
+	exportItems := make([]gox.Node, 0, len(fileMenuExportFormats))
+	for _, f := range fileMenuExportFormats {
+		exportItems = append(exportItems, fileMenuItem("file-menu-export-"+f.Value, f.Label))
+	}
+	return gox.El("span", []gox.Attr{gox.A("class", "file-menu-wrap")},
+		btn("toolbar-file-btn", "File", "File"),
+		gox.El("div", []gox.Attr{gox.A("id", "file-menu-backdrop"), gox.A("class", "file-menu-backdrop hidden")}),
+		gox.El("div", []gox.Attr{gox.A("id", "file-menu"), gox.A("class", "file-menu hidden")},
+			fileMenuItem("file-menu-new", "New Document"),
+			fileMenuItem("file-menu-open", "Open Documents…"),
+			fileMenuItem("file-menu-duplicate", "Duplicate"),
+			gox.El("div", []gox.Attr{gox.A("class", "file-menu-submenu-wrap")},
+				gox.El("button", []gox.Attr{
+					gox.A("id", "file-menu-export-btn"),
+					gox.A("class", "file-menu-item file-menu-has-submenu"),
+				}, gox.Text("Export ▸")),
+				gox.El("div", []gox.Attr{gox.A("id", "file-menu-export-submenu"), gox.A("class", "file-menu-submenu hidden")},
+					exportItems...,
+				),
+			),
+		),
+	)
+}

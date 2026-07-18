@@ -576,59 +576,82 @@ depends on what:
   [multiprocessio/go-openoffice](https://github.com/multiprocessio/go-openoffice),
   worth a look given LibreOffice/OpenOffice's own install base -- not
   started.
-- **A File menu, and a menu-vs-toolbar split more generally.** Today
-  every command in this app is a flat, always-visible `#toolbar`
-  button/`<select>` -- there is no menu concept anywhere, just that one
-  long wrapping row (see `ui/toolbar.gox`) plus the handful of
-  full-viewport modal panels (Settings, Plugins, Shortcuts, Style
-  Editor, ...) a few of those buttons open. Two related, not-yet-built
-  pieces:
-  1. **A File menu**, concretely: **Export** (a submenu listing each
-     format task #72 supports -- all seven, Markdown/Text/HTML/RTF/
-     EPUB/PDF/DOCX, are done -- clicking a format exports straight to
-     it, replacing today's separate format `<select>` +
-     `#toolbar-export` button pair with one menu path), **Import**
-     (the "Upload"/"convert" idea the Document lifecycle entry above
-     already flags -- parsing TXT/Markdown/RTF/DOCX back into
-     `Blocks`/`charFormat` -- surfaced here as a top-level File action
-     rather than only reachable from inside the document manager
-     panel), **Duplicate** (the current document -- task #81's
-     `duplicateDocument` already exists and does exactly this from the
-     document manager's own per-card button; File > Duplicate would
-     just be a second, more convenient entry point to the same
-     function for the document you already have open, not new
-     document-manager logic), and **Print** (task #93,
-     `@media print`/`window.print()` styling, still itself entirely
-     unbuilt -- a canvas doesn't print at the right resolution/
-     pagination natively, so this needs its own real work regardless
-     of which menu ends up triggering it).
-  2. **The broader question a File menu is one instance of**: which of
-     this app's ~60 toolbar controls (`ui/toolbar.gox`) actually belong
-     in a menu (occasional, document/session-level actions -- File operations,
-     Settings, Plugins, the document manager, the shortcuts reference,
-     "Insert" commands like Link/Image/Special Character) versus which
-     belong on-screen the way they do today (frequent, in-context
-     formatting reached for constantly while actively editing -- Bold/
-     Italic/Underline/alignment/font/size/color/line-spacing/list
-     controls). No such audit or classification exists yet; the
-     toolbar has simply grown one button at a time as each roadmap
-     item shipped -- the same "grown one line at a time with no
-     structural review" concern the Maintenance/tooling-debt section
-     below already flags for `index.html`'s own line count, just for
-     UI surface/discoverability rather than file size.
-  3. Neither piece has a UI primitive to build on yet, either: the
-     closest existing precedent is the font picker's own small
-     button-anchored dropdown panel (`.font-picker`, `top: 100%; left:
-     0` under its own button -- see `index.html`'s own CSS comment)
-     rather than the heavier full-viewport modal every settings-style
-     panel uses today; a real menu/submenu component (hover or click
-     to open, a nested submenu for Export's own format list, closing
-     on an outside click or Escape) is closer to that anchored-dropdown
-     shape than to a modal, but doesn't exist in any form yet -- task
-     #112's own right-click context menu (see the document manager's
-     own interaction-redesign entry above) is a related, still-unbuilt
-     primitive worth designing alongside this rather than as two
-     separate one-off menu implementations.
+- **A File menu, and a menu-vs-toolbar split more generally (task
+  #127).** Until this task, every command in this app was a flat,
+  always-visible `#toolbar` button/`<select>` -- no menu concept
+  anywhere, just that one long wrapping row (`ui/toolbar.gox`) plus the
+  handful of full-viewport modal panels (Settings, Plugins, Shortcuts,
+  Style Editor, ...) a few of those buttons open.
+  1. **A File menu -- Done, scoped to what already had real
+     functionality behind it.** `ui/filemenu.gox`/`filemenu.go`: a
+     button-anchored dropdown (`#file-menu`, the same shape described
+     in point 3 below) with **New Document**, **Open Documents…**, and
+     **Duplicate** (all three reusing the document manager's own
+     `newDocumentFromManager`/`openDocumentManager`/
+     `duplicateDocument` unchanged -- this menu is a second entry point
+     onto that existing logic, not new document-lifecycle code), and a
+     nested **Export ▸** submenu listing all seven formats task #72
+     already shipped, replacing the toolbar's old
+     `#toolbar-export-format` `<select>` + `#toolbar-export` button
+     pair outright (`exportCurrentDocument` became `exportAs(format
+     string)`, called directly with each menu item's own format
+     rather than reading a live `<select>` value). **Import** (parsing
+     TXT/Markdown/RTF/DOCX back into `Blocks`/`charFormat`) and
+     **Print** (task #93, real `@media print`/`window.print()` canvas
+     styling) were deliberately left out of this menu rather than
+     added as dead entries pointing at nothing -- both are themselves
+     entirely unbuilt features (confirmed by reading the code, not
+     assumed: no import/upload path exists anywhere in this repo
+     today), substantial enough to be their own future roadmap slices
+     regardless of which menu ends up triggering them.
+  2. **The broader classification question a File menu is one instance
+     of -- audited, partially acted on.** Every one of this app's ~55
+     toolbar controls (`ui/toolbar.gox`) was sorted into two buckets:
+     **frequent, in-context formatting** (reached for constantly while
+     actively editing, stays on-screen) -- Undo/Redo, the paragraph
+     Style picker, Style Editor, Size/Font pickers, Bold/Italic/
+     Underline/Strike/Superscript, Link, text/highlight color +
+     Clear, Title/Sentence case, Bullet/Numbered list toggles + level
+     buttons, line spacing, left/right indent, alignment, space-
+     before/first-line-indent, Columns:N, Design mode/Explode,
+     Pageless/View Margins (persistent view-state toggles worth seeing
+     at a glance, not fire-and-forget commands), Outline, page size,
+     zoom, Insert Image + its Float/Wrap pickers, Find; versus
+     **occasional, document/session-level actions** (menu-worthy) --
+     File operations (**Done**, above), the Documents/Settings/
+     Plugins/Shortcuts buttons, and Insert Link/Special Character
+     (Insert Image stayed on-screen despite also being "Insert *",
+     since a file picker is reached for constantly while actively
+     laying out a document the way Link/Special Character aren't).
+     Only File's own three reused actions were physically moved in
+     this pass -- Documents/Settings/Plugins/Shortcuts/Link/
+     Special Character all stay on the toolbar for now, correctly
+     classified as menu-worthy but not yet migrated, since moving all
+     of them in one pass would touch every one of their own e2e tests'
+     `#toolbar-*` selectors (`verify_editing.ts`,
+     `verify_toolbar_state.ts`) in a single sweep with no way to land
+     it incrementally -- a phased rollout (one control, or one related
+     group, per future change) is safer than a single wide one. Still
+     open, tracked here rather than assumed done.
+  3. **The UI primitive both pieces needed -- built.** `#file-menu` is
+     a button-anchored dropdown (`position: absolute; top: 100%; left:
+     0` under `#toolbar-file-btn`, the same shape `.font-picker`
+     already established under `#toolbar-fontfamily-btn`) rather than
+     the heavier full-viewport modal every Settings-style panel uses,
+     with `#file-menu-export-submenu` nested inside it as a second,
+     right-anchored dropdown for Export's own format list, and
+     `#file-menu-backdrop` closing the whole thing on an outside click
+     -- the same backdrop pattern task #126's own
+     `#docmanager-contextmenu-backdrop` already established for the
+     document manager's per-card context menu. Task #112's own
+     right-click context menu for the canvas/editor surface is a
+     related, still-unbuilt primitive -- worth reusing this same
+     anchored-dropdown/backdrop shape where it fits (a right-click's
+     own fixed-at-click-point positioning is closer to
+     `.docmanager-contextmenu`'s own `position: fixed` than to this
+     menu's button-anchored `position: absolute`, so not a literal
+     copy-paste, but the same closing/backdrop convention) rather than
+     inventing a third menu shape from scratch.
 - **Document lifecycle (task #81).** **Done, core** -- a
   Google-Drive-style document manager, not just a plain list:
   `documentmanagermodel.go`/`documentmanager.go` add a real panel
