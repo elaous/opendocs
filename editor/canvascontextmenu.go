@@ -1,0 +1,121 @@
+//go:build js && wasm
+
+// canvascontextmenu.go is the browser-side half of the canvas/editor
+// surface's own right-click context menu (task #112): a right-click
+// (html.Element.OnContextMenu, the same gojiberry primitive task
+// #126's own document manager context menu already established) hit-
+// tests the click position the same way OnMouseDown does, then
+// rebuilds #canvas-contextmenu (empty until populated, closed again by
+// clicking its own backdrop -- the same rebuild-fresh-each-open shape
+// openDocManagerMenu/closeDocManagerMenu already use, just with its
+// own CSS scoped to this feature rather than reusing
+// .docmanager-contextmenu's own classes directly) into either an
+// image-only menu (Float/Wrap/Delete Image -- the same actions the
+// toolbar's own Float/Wrap pickers already expose once the cursor is
+// on an image line) or a text menu (Bold/Italic/Underline/Link.../
+// Select All, plus Open Link when the click landed on one). Every
+// action here calls a function that already existed before this file,
+// except deleteImageBlock (blocks.go) and openLinkURL below -- this
+// menu is a second entry point onto existing formatting/image logic,
+// the same posture task #127's own File menu already took for
+// document-lifecycle/export actions.
+//
+// Clipboard (Cut/Copy/Paste) and link-editing (Edit Link/Remove Link)
+// were deliberately left out of this first pass -- see
+// docs/ROADMAP.md's own entry for why.
+package main
+
+import (
+	"fmt"
+	"syscall/js"
+)
+
+// wireCanvasContextMenu hooks up the canvas's own right-click.
+func (ed *editor) wireCanvasContextMenu() {
+	ed.canvasElem.OnContextMenu(func(x, y float64) {
+		ed.openCanvasContextMenu(x, y)
+	})
+}
+
+// openCanvasContextMenu positions the cursor at (x, y) -- viewport
+// coordinates, the same as OnMouseDown/OnMouseMove report -- the same
+// way a plain click would, *unless* the click landed inside the
+// current selection (right-clicking inside an existing selection to
+// act on it, without losing it, is standard mouse-driven-editor
+// behavior), then renders the context menu itself at that same screen
+// position.
+func (ed *editor) openCanvasContextMenu(x, y float64) {
+	lx, ly := ed.canvasLocal(x, y)
+	docY := ly + ed.scrollY
+	p := ed.doc.pageAt(docY)
+	idx := hitTest(ed.lastLayout, p, lx, docY)
+
+	lo, hi := ed.doc.selection()
+	if idx < lo || idx > hi {
+		ed.doc.resetCursorTo(idx)
+		ed.redraw()
+	}
+
+	root := ed.element("canvas-contextmenu")
+	root.SetInnerHTML("")
+
+	backdrop := ed.document.CreateElement("div")
+	backdrop.ClassListAdd("canvas-contextmenu-backdrop")
+	backdrop.AddEventListener("click", jsFuncOf(ed.closeCanvasContextMenu))
+	root.AppendChild(backdrop)
+
+	menu := ed.document.CreateElement("div")
+	menu.ClassListAdd("canvas-contextmenu")
+	menu.SetAttribute("style", fmt.Sprintf("left: %.0fpx; top: %.0fpx;", x, y))
+
+	item := func(label string, action func()) {
+		btn := ed.document.CreateElement("button")
+		btn.SetTextContent(label)
+		btn.AddEventListener("click", jsFuncOf(func() {
+			ed.closeCanvasContextMenu()
+			action()
+		}))
+		menu.AppendChild(btn)
+	}
+
+	lines := ed.doc.logicalLines()
+	li := lineContaining(lines, idx)
+	onImage := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == BlockImage
+
+	if onImage {
+		item("Float: None", func() { ed.doc.SetImageFloat(floatNone); ed.redraw(); ed.save() })
+		item("Float: Left", func() { ed.doc.SetImageFloat(floatLeft); ed.redraw(); ed.save() })
+		item("Float: Center", func() { ed.doc.SetImageFloat(floatCenter); ed.redraw(); ed.save() })
+		item("Float: Right", func() { ed.doc.SetImageFloat(floatRight); ed.redraw(); ed.save() })
+		item("Wrap: Box", func() { ed.doc.SetImageWrapContour(false); ed.redraw(); ed.save() })
+		item("Wrap: Contour", func() { ed.doc.SetImageWrapContour(true); ed.redraw(); ed.save() })
+		item("Delete Image", func() { ed.doc.deleteImageBlock(); ed.redraw(); ed.save() })
+	} else {
+		if href, ok := ed.doc.linkAt(idx); ok {
+			item("Open Link", func() { openLinkURL(href) })
+		}
+		item("Bold", func() { ed.doc.toggleSelectionFormatAllCursors(formatBold); ed.redraw(); ed.save() })
+		item("Italic", func() { ed.doc.toggleSelectionFormatAllCursors(formatItalic); ed.redraw(); ed.save() })
+		item("Underline", func() { ed.doc.toggleSelectionFormatAllCursors(formatUnderline); ed.redraw(); ed.save() })
+		item("Link…", ed.openLinkPanel)
+		item("Select All", func() { ed.doc.selectAll(); ed.redraw(); ed.save() })
+	}
+
+	root.AppendChild(menu)
+}
+
+// closeCanvasContextMenu hides the menu.
+func (ed *editor) closeCanvasContextMenu() {
+	ed.element("canvas-contextmenu").SetInnerHTML("")
+}
+
+// openLinkURL opens href in a new tab -- the context menu's own Open
+// Link action, the first way to actually follow a link anywhere in
+// this app (the hover preview only ever shows the href as text).
+// window.open has no gojiberry wrapper (a browser-only API, like the
+// Blob calls export.go/plugin.go already reach js.Global() for
+// directly), hence the raw syscall/js call rather than a domrt/html
+// method.
+func openLinkURL(href string) {
+	js.Global().Call("open", href, "_blank", "noopener")
+}

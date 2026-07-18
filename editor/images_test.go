@@ -285,6 +285,89 @@ func TestContourExclusionsFallsBackToBoundingBoxWithoutBands(t *testing.T) {
 	}
 }
 
+func TestDeleteImageBlockRemovesTheImageAndKeepsTheFollowingParagraph(t *testing.T) {
+	d := newDocument() // one empty paragraph block
+	d.InsertImage(testImageSrc, 100, 60)
+	d.Cursor, d.Anchor = 0, 0 // onto the image line, off the paragraph after it
+
+	d.deleteImageBlock()
+
+	if got := len(d.Blocks); got != 1 {
+		t.Fatalf("len(Blocks) = %d, want 1 (only the paragraph after the image survives)", got)
+	}
+	if d.Blocks[0].Kind != BlockParagraph {
+		t.Fatalf("Blocks[0].Kind = %v, want BlockParagraph -- the image's own block, not its neighbor's, must be the one removed", d.Blocks[0].Kind)
+	}
+	if got := len(d.logicalLines()); got != len(d.Blocks) {
+		t.Fatalf("len(logicalLines()) = %d != len(Blocks) = %d, the invariant must hold", got, len(d.Blocks))
+	}
+}
+
+func TestDeleteImageBlockOnALastImageKeepsThePrecedingParagraph(t *testing.T) {
+	d := newTestDoc("hello")
+	d.Cursor, d.Anchor = 5, 5 // end of "hello"
+	d.InsertImage(testImageSrc, 100, 60)
+	// InsertImage always leaves a fresh empty paragraph after the image
+	// (cursor lands on it, at position 7); backspace once to merge that
+	// empty paragraph back into the image's own line, so the image ends
+	// up last -- the fallback branch this test targets.
+	d.backspace()
+
+	if got := len(d.Blocks); got != 2 || d.Blocks[1].Kind != BlockImage {
+		t.Fatalf("setup: Blocks = %+v, want [paragraph, image] with the image last", d.Blocks)
+	}
+
+	d.deleteImageBlock() // cursor is already on the image's own line after the merge
+
+	if got := len(d.Blocks); got != 1 {
+		t.Fatalf("len(Blocks) = %d, want 1 (only \"hello\"'s paragraph survives)", got)
+	}
+	if d.Blocks[0].Kind != BlockParagraph {
+		t.Fatalf("Blocks[0].Kind = %v, want BlockParagraph", d.Blocks[0].Kind)
+	}
+	if got, want := d.String(), "hello"; got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+}
+
+func TestDeleteImageBlockOnTheOnlyBlockCollapsesToAnEmptyParagraph(t *testing.T) {
+	d := newDocument()
+	d.InsertImage(testImageSrc, 100, 60)
+	// Drop the trailing paragraph directly rather than through backspace:
+	// backspacing it away would empty the whole document and trip
+	// resetBlockIfEmptyDoc's own normalization first, which is exactly
+	// the fallback this test means to exercise in deleteImageBlock
+	// itself, in isolation.
+	d.buf.DeleteAt(0, d.Len())
+	d.Blocks = d.Blocks[:1]
+	d.Cursor, d.Anchor = 0, 0
+
+	if got := len(d.Blocks); got != 1 || d.Blocks[0].Kind != BlockImage {
+		t.Fatalf("setup: Blocks = %+v, want a single image block", d.Blocks)
+	}
+
+	d.deleteImageBlock()
+
+	if got := len(d.Blocks); got != 1 {
+		t.Fatalf("len(Blocks) = %d, want 1 (the block collapses in place, never disappears)", got)
+	}
+	if b := d.Blocks[0]; b.Kind != BlockParagraph || b.ImageSrc != "" {
+		t.Fatalf("Blocks[0] = %+v, want a clean empty paragraph", b)
+	}
+}
+
+func TestDeleteImageBlockIsANoOpOffAnImageLine(t *testing.T) {
+	d := newTestDoc("hello")
+	before := append([]BlockMeta(nil), d.Blocks...)
+	d.deleteImageBlock()
+	if got := d.String(); got != "hello" {
+		t.Fatalf("text = %q after no-op delete, want unchanged \"hello\"", got)
+	}
+	if len(d.Blocks) != len(before) {
+		t.Fatalf("Blocks changed on a non-image line: %+v", d.Blocks)
+	}
+}
+
 func TestSetImageWrapContourOnlyAffectsImageLines(t *testing.T) {
 	d := newTestDoc("text")
 	d.SetImageWrapContour(true)

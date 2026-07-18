@@ -63,6 +63,7 @@ func Body() gox.Node {
 				gox.A("id", "editor-canvas"), gox.A("width", "720"), gox.A("height", "640"),
 			}),
 		),
+		gox.El("div", []gox.Attr{gox.A("id", "canvas-contextmenu")}),
 		gox.El("input", []gox.Attr{
 			gox.A("id", "editor-hidden-input"), gox.A("class", "hidden-input"),
 			gox.A("type", "text"), gox.A("autocomplete", "off"),

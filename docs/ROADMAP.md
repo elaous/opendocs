@@ -645,13 +645,70 @@ depends on what:
      `#docmanager-contextmenu-backdrop` already established for the
      document manager's per-card context menu. Task #112's own
      right-click context menu for the canvas/editor surface is a
-     related, still-unbuilt primitive -- worth reusing this same
+     related primitive, built next (below) reusing this same
      anchored-dropdown/backdrop shape where it fits (a right-click's
      own fixed-at-click-point positioning is closer to
      `.docmanager-contextmenu`'s own `position: fixed` than to this
      menu's button-anchored `position: absolute`, so not a literal
      copy-paste, but the same closing/backdrop convention) rather than
      inventing a third menu shape from scratch.
+- **Canvas/editor surface right-click context menu (task #112).**
+  **Done, first pass.** `canvascontextmenu.go` wires
+  `html.Element.OnContextMenu` on the canvas the same way task #126's
+  document-manager context menu and task #81's own card menu already
+  do, hit-tests the click position the same way `OnMouseDown` does
+  (`canvasLocal` + `hitTest`), and renders `#canvas-contextmenu`
+  (`position: fixed`, its own CSS, not shared with
+  `.docmanager-contextmenu*`) at the click point -- either an
+  image-only menu (Float: None/Left/Center/Right, Wrap: Box/Contour,
+  Delete Image, once the click lands on an image line) or a text menu
+  (Bold/Italic/Underline/Link…/Select All, plus Open Link when the
+  click landed on one). Every action reuses an existing function
+  (`SetImageFloat`, `SetImageWrapContour`, `toggleSelectionFormatAllCursors`,
+  `openLinkPanel`, `selectAll`, `linkAt`) except two new ones this task
+  added: `deleteImageBlock` (`blocks.go`) and `openLinkURL`
+  (`canvascontextmenu.go`, a bare `js.Global().Call("open", ...)` --
+  gojiberry has no `window.open` wrapper, the same reasoning
+  `export.go`/`plugin.go` already reach `js.Global()` directly for
+  `Blob`/`Uint8Array`).
+  A right-click landing inside the current selection keeps it (so
+  Bold/Italic/etc. from the menu act on it); outside the selection it
+  collapses the cursor there first, the same as a plain click. This
+  needed one real fix in `main.gox`'s own `OnMouseDown`, not just new
+  code in this file: `html.MouseEvent` (gojiberry, `domrt/html/
+  mouseevent.go`) gained a `Button` field (0/1/2, from the DOM's own
+  `MouseEvent.button`) because `OnMouseDown` was unconditionally
+  resetting the cursor -- destroying any existing selection -- on
+  *every* mousedown, including a right-click's own (mousedown fires
+  for every button, not just the primary one, and only afterwards does
+  the browser synthesize `contextmenu`); `OnMouseDown` now returns
+  immediately when `evt.Button != 0`, leaving a right-click's cursor
+  placement entirely to this file's own selection-aware logic.
+  `deleteImageBlock` needed its own real fix too, caught by this task's
+  own manual smoke testing before the real e2e coverage below existed:
+  the natural approach -- reusing `deleteRange`, the same helper
+  backspace/insert/Markdown-shortcut removal all share -- turned out to
+  be structurally wrong for this one case. `deleteRange` always keeps
+  the `Blocks` entry containing its own `lo` argument and drops the
+  entry(ies) *after* it (exactly the shape line-merging wants, and
+  literally incapable of ever removing `Blocks[0]`, since its own
+  removal index is `lineContaining(lo)+1`); "Delete Image" needs the
+  opposite -- drop the block a deletion *starts on*, keep its neighbor
+  -- so `deleteImageBlock` now splices `d.Blocks` directly instead of
+  going through `deleteRange` at all. Covered by three native tests in
+  `images_test.go` pinning each shape (image with a following
+  paragraph, image last with a preceding one, image as the document's
+  only block) plus a no-op-off-an-image-line case, and end to end by
+  `e2e/verify_canvascontextmenu.ts`.
+  **Deliberately left out of this first pass**, tracked here rather
+  than assumed done: Cut/Copy/Paste (no clipboard integration exists
+  anywhere in this app yet -- the canvas has no native browser text
+  selection to hook, since it's 100% custom-rendered, non-
+  `contenteditable` -- see task #90/#111) and Edit Link/Remove Link
+  (would need span-detection logic for an existing link's own
+  boundaries, e.g. "select the whole linked run starting from
+  `linkAt`'s hit position," which doesn't exist yet; `linkAt` today
+  only answers "is there a link exactly before this position").
 - **Document lifecycle (task #81).** **Done, core** -- a
   Google-Drive-style document manager, not just a plain list:
   `documentmanagermodel.go`/`documentmanager.go` add a real panel

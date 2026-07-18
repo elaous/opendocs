@@ -684,6 +684,52 @@ wired to a real canvas.
   for the fuller toolbar/menu classification audit this task also did,
   and for why only File's own three reused actions physically moved
   off the toolbar in this pass.
+- **`canvascontextmenu.go`** (wasm-only) — the canvas/editor surface's
+  own right-click context menu (task #112): `ed.canvasElem.OnContextMenu`
+  (the same gojiberry primitive task #126's own document-manager
+  context menu already established) hit-tests the click position the
+  same way `OnMouseDown` does (`canvasLocal`/`hitTest`), keeps the
+  current selection if the click landed inside it (rather than
+  collapsing it out from under the menu the way a plain click
+  would -- see `main.gox`'s `OnMouseDown`, below), and rebuilds
+  `#canvas-contextmenu` fresh each open (`position: fixed`, its own
+  CSS, not shared with `.docmanager-contextmenu*`) into either an
+  image-only menu (Float: None/Left/Center/Right, Wrap: Box/Contour,
+  Delete Image, once the click lands on an image line) or a text menu
+  (Bold/Italic/Underline/Link…/Select All, plus Open Link when the
+  click landed on one, via `linkAt`). Every action reuses an existing
+  function (`SetImageFloat`, `SetImageWrapContour`,
+  `toggleSelectionFormatAllCursors`, `openLinkPanel`, `selectAll`)
+  except two new ones: `deleteImageBlock` (`blocks.go`) and
+  `openLinkURL` (this file, a bare `js.Global().Call("open", ...)` --
+  gojiberry has no `window.open` wrapper, the same reasoning
+  `export.go`/`plugin.go` already reach `js.Global()` directly for
+  `Blob`/`Uint8Array`).
+  Two real bugs surfaced building this, both fixed and covered by
+  tests rather than left as known issues: (1) `main.gox`'s own
+  `OnMouseDown` was unconditionally resetting the cursor -- destroying
+  any existing selection -- on *every* mousedown, including a
+  right-click's own (mousedown fires for every button, not just the
+  primary one, before the browser synthesizes `contextmenu`); fixed by
+  giving gojiberry's `html.MouseEvent` a `Button` field
+  (`domrt/html/mouseevent.go`) and returning immediately from
+  `OnMouseDown` when it's non-zero, leaving a right-click's cursor
+  placement entirely to this file's own selection-aware logic. (2)
+  `deleteImageBlock` initially tried to reuse `deleteRange`
+  (`model.go`), the same helper backspace/insert/Markdown-shortcut
+  removal all share -- but `deleteRange` always keeps the `Blocks`
+  entry containing its own `lo` argument and drops the entry(ies)
+  *after* it (the shape line-merging wants, and structurally incapable
+  of ever removing `Blocks[0]`, since its removal index is
+  `lineContaining(lo)+1`), the opposite of what "Delete Image" needs
+  (drop the block a deletion *starts on*, keep its neighbor); fixed by
+  splicing `d.Blocks` directly instead of going through `deleteRange`
+  at all. See `images_test.go`'s `TestDeleteImageBlock*` tests for the
+  three shapes this covers (a following paragraph, a preceding one, or
+  the document's only block) and `e2e/verify_canvascontextmenu.ts` for
+  the full click-driven coverage, including both bugs' own regression
+  cases. Cut/Copy/Paste and Edit/Remove Link were deliberately left
+  out of this first pass -- see `docs/ROADMAP.md`'s own entry for why.
 - **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
   `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
   are. Snapshot-based, not command/operation-based: rather than

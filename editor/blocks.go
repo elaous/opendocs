@@ -740,6 +740,52 @@ func (d *document) SetImageWrapContour(contour bool) {
 	d.Blocks[li].WrapContour = contour
 }
 
+// deleteImageBlock removes the image block the primary cursor is on
+// entirely -- the canvas context menu's own Delete Image action, and a
+// no-op on non-image lines like SetImageFloat/SetImageWrapContour.
+// This can't go through deleteRange: that helper always keeps the
+// block containing its lo argument and drops the block(s) after it
+// (the same shape backspace/delete's line-merging wants), so it can
+// never target the block a deletion *starts* on -- exactly the one
+// "Delete Image" needs gone, with its neighbor left untouched. This
+// splices d.Blocks directly instead.
+// An image block's own line is always empty (Start == End -- see
+// InsertImage's own invariant), so there's no content of its own to
+// delete: the block disappears only once the buffer's own deletion
+// also consumes one adjacent '\n', merging the image's empty line into
+// whichever neighbor survives. InsertImage always leaves a fresh
+// paragraph *after* the image, so the trailing '\n' is consumed
+// whenever one exists; the leading '\n' is the fallback for an image
+// block that ended up last (e.g. a later edit removed what followed
+// it). An image that's the document's *only* block has no adjacent
+// '\n' in either direction -- resetBlockIfEmptyDoc's own "collapse to
+// a plain empty paragraph" shape is used directly instead, since the
+// block can't disappear without leaving zero blocks, an invariant
+// nothing else in this file allows.
+func (d *document) deleteImageBlock() {
+	d.collapseCursors()
+	lines := d.logicalLines()
+	li := lineContaining(lines, d.Cursor)
+	if li < 0 || li >= len(d.Blocks) || d.Blocks[li].Kind != BlockImage {
+		return
+	}
+	if len(lines) == 1 {
+		d.Blocks[li].Kind = BlockParagraph
+		d.Blocks[li].ImageSrc, d.Blocks[li].ImageW, d.Blocks[li].ImageH = "", 0, 0
+		return
+	}
+	line := lines[li]
+	var lo, hi int
+	if li+1 < len(lines) {
+		lo, hi = line.Start, line.End+1
+	} else {
+		lo, hi = line.Start-1, line.End
+	}
+	d.buf.DeleteAt(lo, hi-lo)
+	d.Blocks = append(d.Blocks[:li], d.Blocks[li+1:]...)
+	d.Cursor, d.Anchor = lo, lo
+}
+
 // SetPageSize sets the document's page-size choice to a named preset
 // (Letter/A4) -- the toolbar Page Size picker's non-custom entries.
 // Unlike SetCustomPageSize, this leaves PageW/PageH untouched: they
