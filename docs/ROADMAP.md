@@ -322,7 +322,16 @@ depends on what:
   through a configurable external backend (DeepL, Google Translate,
   etc.) -- an API-key config slot plus a translate action that posts
   text out and replaces/inserts the result, similar in shape to how the
-  font picker already talks to an external `?fonts=` server.
+  font picker already talks to an external `?fonts=` server. For DeepL
+  specifically, [cluttrdev/deepl-go](https://github.com/cluttrdev/deepl-go)
+  is a real Go client already worth reaching for instead of hand-rolling
+  the API -- but it needs a real API key, which a client-side WASM
+  binary can't hold safely, so this still needs a small proxy backend
+  (in the same spirit as `syncserver`/`fontserver`) rather than calling
+  DeepL directly from the browser; task #133's own "Translate" context-
+  menu item is a much smaller stopgap (just opens an external translate
+  URL for the selection in a new tab, no API key, no backend) and isn't
+  meant to replace this.
 - **Collaboration beyond live sync.** Inline comments anchored to a
   text range, a track-changes mode (insertions/deletions shown, not
   applied, until accepted/rejected), and revision history/restore --
@@ -722,6 +731,71 @@ depends on what:
   boundaries, e.g. "select the whole linked run starting from
   `linkAt`'s hit position," which doesn't exist yet; `linkAt` today
   only answers "is there a link exactly before this position").
+- **Edit mode / View mode + full text context menu (tasks #111/#133).**
+  **Done.** Two new global document modes -- `e` (Edit, the default and
+  every prior behavior) and `v` (View, read-only) -- toggled by a new
+  toolbar button (`#toolbar-viewmode`, icon-only like every other
+  toolbar control since the icon-only pass, its own icon/tooltip
+  swapping between "edit"/"View mode -- read only" via
+  `refreshViewModeUI`). View mode is genuinely read-only across the
+  whole app, not just the context menu: `mutatingToolbarIDs`
+  (main.gox) disables every mutating toolbar control outright (a
+  disabled control can't dispatch click/change at all), and every
+  mutating keyboard shortcut/typing path (the "input" listener,
+  Backspace/Delete/Enter/Tab, Ctrl+B/I/U/./Shift+U/L, Ctrl+Z/Y,
+  Alt+Up/Down line move/duplicate, paste-image, drop-image) checks
+  `ed.viewMode` individually right after its own `PreventDefault` --
+  navigation/selection (arrows, Home/End, Ctrl+A, Escape) is
+  untouched. The canvas context menu's own item set (canvascontextmenu.go)
+  is gated the same way: Copy/Select All/Define/Search/Link…/Clear stay
+  available in both modes; Bold/Italic/Underline/Cut/Paste/Paste as
+  text/Translate are Edit-only, and the whole image submenu
+  (Float/Wrap/Delete Image) is Edit-only too.
+
+  clipboard.go adds the actions this pulled in: Copy/Cut (real system
+  clipboard via `browser.WriteClipboardText`, each wrapped in its own
+  goroutine -- calling a blocking `domrt.Await`'d Promise directly
+  inside a DOM event callback freezes the single-threaded JS event
+  loop the Promise itself needs to ever resolve, which wasm's runtime
+  detects and fatally exits on; `insertImageFile`'s own
+  `ReadAsDataURL` call already established this pattern, just not
+  documented as the *reason* until this bug surfaced here), Paste/
+  Paste as text (`browser.ReadClipboardText`, inserted via
+  `document.insert`/new `document.insertPlain` respectively -- the
+  latter a small refactor of `insert` into a shared `insertText(text,
+  inherit bool)`, since there's no *rich* clipboard format anywhere in
+  this app to strip, so "without styles" means "don't inherit the
+  cursor's own current formatting" instead), Clear (`document.delete`
+  on the selection, no clipboard write), and Define/Search/Translate
+  (all three just `openLinkURL` a search/translate URL for the
+  selection in a new tab -- no dictionary API key, no translate
+  backend; Translate here is a stopgap, not task #106's own real
+  integration, see the "Language" entry below for the distinction and
+  a concrete Go client to use for the real one).
+
+  Pasting a URL (Ctrl/Cmd+V) while text is selected inserts a link over
+  the selection instead of replacing it with the raw URL text -- the
+  selection's own text becomes the link label, the pasted URL becomes
+  its `href` (`document.insertLink`, already existed for the Link…
+  dialog), the same "paste a link over a selection" affordance Google
+  Docs/Notion both have; a plain (non-URL) paste, or a paste with no
+  selection, falls through to the ordinary native-paste-into-hidden-
+  input path untouched. This lives in the same raw `"paste"` DOM
+  listener `insertImageFile`'s own paste-an-image handling already
+  added -- the one existing entry point that sees the real
+  `ClipboardEvent`/`clipboardData`, there being no typed
+  `ClipboardEvent` wrapper in `domrt/html` at all (a raw-JS-event
+  escape hatch, like `DragEvent`/`KeyEvent` elsewhere in this file).
+
+  Covered by `TestInsertInheritsFormatButInsertPlainDoesNot`
+  (model_test.go, the `insert`/`insertPlain` format-inheritance
+  difference) and a substantial e2e addition to
+  `verify_canvascontextmenu.ts`: the View mode toggle's own toolbar-
+  disabling and menu-narrowing, Copy/Cut/Paste/Paste as text against a
+  real (permission-granted) system clipboard, Define/Search/Translate
+  against a stubbed `window.open` (the same technique the file's own
+  pre-existing Open Link coverage already used), Clear, and the paste-
+  URL-over-selection link behavior via a real `Ctrl+V` keypress.
 - **Toolbar/menu icons + full tooltip coverage.** **Done.** All 80
   controls across the toolbar, the File menu, and both context menus
   (canvas, document manager) now carry a Material Symbols icon (where

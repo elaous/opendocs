@@ -148,6 +148,24 @@ type editor struct {
 	// wire's OnMouseDown handler and explodeColumn.
 	explodeMode bool
 
+	// viewMode is task #133's Edit ('e', false, the default and every
+	// prior behavior)/View ('v', true) toggle: true blocks every
+	// mutating entry point -- typing, toolbar buttons, mutating keyboard
+	// shortcuts, paste/drop-image -- while leaving selection/scroll/
+	// navigation and a handful of specific context-menu actions
+	// (Copy/Select All/Define/Search/Insert Link/Clear -- see
+	// canvascontextmenu.go's own item list) untouched, since those
+	// don't need Edit mode either. Guarded in exactly two places rather
+	// than at each of wire()'s ~40 individual handlers: onEdit (below,
+	// wraps the "click calls a mutating function" case every toolbar
+	// button uses) and refreshViewModeUI (toolbar.gox's own
+	// `#toolbar button[data-mutates]` marker, set once at load, drives
+	// which DOM buttons get the native `disabled` attribute -- a
+	// disabled button can't dispatch "click" at all, so this alone
+	// covers every marked button without a second guard inside each of
+	// their own onEdit-wrapped handlers).
+	viewMode bool
+
 	// images caches one decoded <img> element per distinct ImageSrc, so
 	// a redraw (which happens on every keystroke and blink tick) never
 	// re-creates or re-decodes an image -- see imageFor. Never attached
@@ -1367,8 +1385,64 @@ func (ed *editor) updateToolbarState() {
 		firstLineIndentSelect.SetValue("")
 	}
 
-	ed.element("toolbar-undo").AsButton().SetDisabled(ed.history == nil || len(ed.history.stack) == 0)
-	ed.element("toolbar-redo").AsButton().SetDisabled(ed.history == nil || len(ed.history.redoStack) == 0)
+	ed.element("toolbar-undo").AsButton().SetDisabled(ed.viewMode || ed.history == nil || len(ed.history.stack) == 0)
+	ed.element("toolbar-redo").AsButton().SetDisabled(ed.viewMode || ed.history == nil || len(ed.history.redoStack) == 0)
+}
+
+// mutatingToolbarIDs lists every toolbar control (outside Undo/Redo,
+// handled above -- SetDisabled already composes viewMode with the
+// separate history-empty check) whose own action mutates the document
+// -- disabled outright while viewMode is true, since a disabled
+// control can't dispatch click/change at all, covering every one of
+// them without a second guard inside each handler (see viewMode's own
+// doc comment). Deliberately left off: navigation/view-only controls
+// (Pageless, View Margins, Shortcuts, Outline, Zoom, Settings, Find,
+// the File menu button itself) -- none of them mutate this document's
+// own content.
+var mutatingToolbarIDs = []string{
+	"toolbar-style", "toolbar-link", "toolbar-fontfamily-btn",
+	"toolbar-fontsize", "toolbar-float", "toolbar-wrap",
+	"toolbar-insert-image", "toolbar-bold", "toolbar-italic",
+	"toolbar-underline", "toolbar-strikethrough", "toolbar-color",
+	"toolbar-color-clear", "toolbar-highlight", "toolbar-highlight-clear",
+	"toolbar-superscript", "toolbar-titlecase", "toolbar-sentencecase",
+	"toolbar-bullet", "toolbar-numbered", "toolbar-lineheight",
+	"toolbar-indent-increase", "toolbar-indent-decrease",
+	"toolbar-indentright-increase", "toolbar-indentright-decrease",
+	"toolbar-align-left", "toolbar-align-center", "toolbar-align-right",
+	"toolbar-align-justify", "toolbar-spacebefore", "toolbar-firstlineindent",
+	"toolbar-columns-1", "toolbar-columns-2", "toolbar-columns-3", "toolbar-columns-4",
+	"toolbar-design", "toolbar-explode", "toolbar-pagesize",
+	"toolbar-bulletlist", "toolbar-bullet-increase", "toolbar-bullet-decrease",
+	"toolbar-plugins", "toolbar-specialchar", "toolbar-styleeditor",
+}
+
+// refreshViewModeUI syncs the toolbar's own toggle button (icon, title,
+// active state) and every control in mutatingToolbarIDs to match
+// ed.viewMode -- called whenever viewMode itself changes (its toolbar
+// handler above) plus once at startup (main), never from
+// updateToolbarState's own per-redraw pass, since none of this tracks
+// document state the way that function's own fields do.
+func (ed *editor) refreshViewModeUI() {
+	btn := ed.element("toolbar-viewmode")
+	icon := ed.element("toolbar-viewmode-icon")
+	if ed.viewMode {
+		btn.ClassListAdd("active")
+		btn.SetAttribute("title", "View mode -- read only (click to switch to Edit mode)")
+		icon.SetTextContent("visibility")
+	} else {
+		btn.ClassListRemove("active")
+		btn.SetAttribute("title", "Edit mode (click to switch to View/read-only mode)")
+		icon.SetTextContent("edit")
+	}
+	for _, id := range mutatingToolbarIDs {
+		el := ed.element(id)
+		if ed.viewMode {
+			el.SetAttribute("disabled", "disabled")
+		} else {
+			el.Call("removeAttribute", "disabled")
+		}
+	}
 }
 
 // wrapModeName names a WrapContour flag the way #doc-state (and the
@@ -1709,7 +1783,7 @@ func (ed *editor) wire() {
 	})
 	ed.canvasElem.OnDrop(func(evt html.DragEvent) {
 		evt.PreventDefault()
-		if evt.DataTransfer == nil {
+		if evt.DataTransfer == nil || ed.viewMode {
 			return
 		}
 		for _, jsFile := range evt.DataTransfer.Files() {
@@ -1731,11 +1805,11 @@ func (ed *editor) wire() {
 
 	ed.hidden.AddEventListener("input", jsFuncOf(func() {
 		v := ed.hidden.GetValue()
-		if v == "" {
+		ed.hidden.SetValue("")
+		if v == "" || ed.viewMode {
 			return
 		}
 		ed.doc.insert(v)
-		ed.hidden.SetValue("")
 		if v == " " || v == "`" {
 			ed.doc.tryMarkdownShortcut(rune(v[0]))
 		}
@@ -1751,9 +1825,14 @@ func (ed *editor) wire() {
 	// ClipboardEvent wrapper here (domrt/html has none), so this
 	// reaches for the raw JS event directly -- the same kind of escape
 	// hatch DragEvent/KeyEvent already are elsewhere in this file.
-	// Plain text paste is untouched: preventDefault only runs once an
-	// image item is actually found, so ordinary text keeps flowing
-	// through the "input" listener above exactly as before.
+	// Both image paste and plain text paste are Edit-mode-only
+	// mutations (image paste blocked directly below; plain text paste
+	// blocked by the "input" listener above, once the browser's own
+	// native paste has filled the hidden input's value). Pasting a URL
+	// over a selection is the one exception -- task #133's own "Insert
+	// Link (selected text, e and v)" is available in View mode too, and
+	// this *is* Insert Link, just reached by pasting instead of opening
+	// the Link panel -- so that branch runs regardless of viewMode.
 	ed.hidden.AddEventListener("paste", js.FuncOf(func(this js.Value, args []js.Value) any {
 		if len(args) == 0 {
 			return nil
@@ -1763,33 +1842,57 @@ func (ed *editor) wire() {
 		if clipboard.IsUndefined() || clipboard.IsNull() {
 			return nil
 		}
-		items := clipboard.Get("items")
-		for i := 0; i < items.Length(); i++ {
-			item := items.Index(i)
-			if !strings.HasPrefix(item.Get("type").String(), "image/") {
-				continue
+		if !ed.viewMode {
+			items := clipboard.Get("items")
+			for i := 0; i < items.Length(); i++ {
+				item := items.Index(i)
+				if !strings.HasPrefix(item.Get("type").String(), "image/") {
+					continue
+				}
+				jsFile := item.Call("getAsFile")
+				if jsFile.IsNull() {
+					continue
+				}
+				event.Call("preventDefault")
+				ed.insertImageFile(browser.WrapFile(jsFile), nil)
+				return nil
 			}
-			jsFile := item.Call("getAsFile")
-			if jsFile.IsNull() {
-				continue
-			}
+		}
+		pasted := clipboard.Call("getData", "text/plain").String()
+		if ed.doc.hasSelection() && looksLikeURL(pasted) {
 			event.Call("preventDefault")
-			ed.insertImageFile(browser.WrapFile(jsFile), nil)
-			break
+			ed.doc.insertLink(ed.selectedText(), pasted)
+			ed.redraw()
+			ed.save()
 		}
 		return nil
 	}))
 
 	ed.hidden.OnKeyDown(func(e html.KeyEvent) {
+		// viewMode blocks every mutating case below (its own doc comment
+		// has the full list of what "mutating" covers) but leaves
+		// navigation/selection untouched -- each mutating branch checks
+		// it individually, immediately after its own PreventDefault,
+		// rather than one blanket check up front that would also catch
+		// the navigation keys this switch needs to keep working.
 		switch e.Key {
 		case "Backspace":
 			e.PreventDefault()
+			if ed.viewMode {
+				return
+			}
 			ed.doc.backspace()
 		case "Delete":
 			e.PreventDefault()
+			if ed.viewMode {
+				return
+			}
 			ed.doc.delete()
 		case "Enter":
 			e.PreventDefault()
+			if ed.viewMode {
+				return
+			}
 			if e.ShiftKey {
 				// A soft break: unlike newlineSmart, this doesn't touch
 				// Blocks at all (see softLineBreak's doc comment), so it
@@ -1816,6 +1919,9 @@ func (ed *editor) wire() {
 		case "ArrowUp":
 			e.PreventDefault()
 			if e.AltKey {
+				if ed.viewMode {
+					return
+				}
 				ed.doc.moveLineUp()
 			} else {
 				ed.moveVertical(-1, e.ShiftKey)
@@ -1824,8 +1930,14 @@ func (ed *editor) wire() {
 			e.PreventDefault()
 			switch {
 			case e.AltKey && e.ShiftKey:
+				if ed.viewMode {
+					return
+				}
 				ed.doc.duplicateLine()
 			case e.AltKey:
+				if ed.viewMode {
+					return
+				}
 				ed.doc.moveLineDown()
 			default:
 				ed.moveVertical(1, e.ShiftKey)
@@ -1841,6 +1953,9 @@ func (ed *editor) wire() {
 			ed.doc.collapseCursors()
 		case "Tab":
 			e.PreventDefault()
+			if ed.viewMode {
+				return
+			}
 			if e.ShiftKey {
 				ed.doc.DecreaseBulletLevel()
 			} else {
@@ -1856,6 +1971,9 @@ func (ed *editor) wire() {
 		case "b", "B":
 			if e.CtrlKey || e.MetaKey {
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.doc.toggleSelectionFormatAllCursors(formatBold)
 			} else {
 				return
@@ -1863,6 +1981,9 @@ func (ed *editor) wire() {
 		case "i", "I":
 			if e.CtrlKey || e.MetaKey {
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.doc.toggleSelectionFormatAllCursors(formatItalic)
 			} else {
 				return
@@ -1870,6 +1991,9 @@ func (ed *editor) wire() {
 		case ".":
 			if e.CtrlKey || e.MetaKey {
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.doc.toggleSelectionFormatAllCursors(formatSuperscript)
 			} else {
 				return
@@ -1878,9 +2002,15 @@ func (ed *editor) wire() {
 			switch {
 			case (e.CtrlKey || e.MetaKey) && e.ShiftKey:
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.doc.transformSelectionCaseAllCursors(caseUpper)
 			case e.CtrlKey || e.MetaKey:
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.doc.toggleSelectionFormatAllCursors(formatUnderline)
 			default:
 				return
@@ -1888,6 +2018,9 @@ func (ed *editor) wire() {
 		case "l", "L":
 			if (e.CtrlKey || e.MetaKey) && e.ShiftKey {
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.doc.transformSelectionCaseAllCursors(caseLower)
 			} else {
 				return
@@ -1896,9 +2029,15 @@ func (ed *editor) wire() {
 			switch {
 			case (e.CtrlKey || e.MetaKey) && e.ShiftKey:
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.redo()
 			case e.CtrlKey || e.MetaKey:
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.undo()
 			default:
 				return
@@ -1906,6 +2045,9 @@ func (ed *editor) wire() {
 		case "y", "Y":
 			if e.CtrlKey || e.MetaKey {
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.redo()
 			} else {
 				return
@@ -2167,6 +2309,21 @@ func (ed *editor) wire() {
 		ed.showMargins = !ed.showMargins
 		ed.redrawPreservingScroll()
 	})
+	ed.on("toolbar-viewmode", "click", func() {
+		ed.viewMode = !ed.viewMode
+		if ed.viewMode {
+			// Both modes leave frames visible/movable under Design mode's
+			// own hood, but a drag is a mutation -- same reasoning
+			// toolbar-pageless's own doc comment already gives for
+			// leaving Design mode when its own geometry stops applying.
+			ed.designMode = false
+			ed.explodeMode = false
+			ed.dragFrame = nil
+			ed.canvasElem.Style().Set("cursor", "text")
+		}
+		ed.refreshViewModeUI()
+		ed.redrawPreservingScroll()
+	})
 	ed.on("toolbar-shortcuts", "click", func() {
 		ed.element("shortcuts-panel").ClassListRemove("hidden")
 	})
@@ -2360,6 +2517,7 @@ func main() {
 	ed.wireCanvasContextMenu()
 	ed.loadFonts()
 	ed.refreshStyleOptions()
+	ed.refreshViewModeUI()
 	ed.resizeCanvas()
 	ed.redraw()
 

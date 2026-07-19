@@ -865,3 +865,37 @@ func TestPageSizeRoundTripsThroughMarshalUnmarshalAndIsOmittedForLetter(t *testi
 		t.Fatalf("marshalDocument output includes page-size fields for a default Letter document: %s", data)
 	}
 }
+
+// TestInsertInheritsFormatButInsertPlainDoesNot is task #133's own
+// "Paste as text" distinction (clipboard.go's pasteAsText): with the
+// cursor sitting right after bold text, insert() should pick up Bold
+// (typing's own "inherit from the left" rule), while insertPlain()
+// should not, regardless of what's to its left.
+func TestInsertInheritsFormatButInsertPlainDoesNot(t *testing.T) {
+	d := newTestDoc("bold")
+	for i := 0; i < d.Len(); i++ {
+		f := d.fmtAt(i)
+		f.Bold = true
+		d.setFmtAt(i, f)
+	}
+	d.Cursor, d.Anchor = d.Len(), d.Len()
+
+	d.insert(" inherited")
+	for i := 4; i < d.Len(); i++ {
+		if f := d.fmtAt(i); !f.Bold {
+			t.Fatalf("insert() at pos %d: Bold = false, want true (inherited from the left)", i)
+		}
+	}
+
+	plainStart := d.Len()
+	d.insertPlain(" plain")
+	for i := plainStart; i < d.Len(); i++ {
+		if f := d.fmtAt(i); f.Bold {
+			t.Fatalf("insertPlain() at pos %d: Bold = true, want false (never inherits)", i)
+		}
+	}
+
+	if got, want := d.String(), "bold inherited plain"; got != want {
+		t.Fatalf("text: got %q, want %q", got, want)
+	}
+}

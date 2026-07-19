@@ -523,6 +523,25 @@ func countRune(rs []rune, target rune) int {
 // Enter-key path that overrides this default with real
 // list-continuation behavior.
 func (d *document) insert(text string) {
+	d.insertText(text, true)
+}
+
+// insertPlain is insert's counterpart for text that should never
+// inherit whatever formatting already sits at the cursor -- always a
+// blank charFormat{} instead. "Paste as text"/"paste without styles"'s
+// own entry point: there's no *rich* clipboard format for this app to
+// strip (the system clipboard only ever gives back plain text -- see
+// browser.ReadClipboardText's own doc comment), so the only formatting
+// a "without styles" paste can meaningfully strip is exactly this
+// inherited-from-the-cursor default plain typing/insert already apply.
+func (d *document) insertPlain(text string) {
+	d.insertText(text, false)
+}
+
+// insertText is insert/insertPlain's shared body; inherit selects
+// which of their two format rules applies -- see each one's own doc
+// comment.
+func (d *document) insertText(text string, inherit bool) {
 	runes := []rune(text)
 	newLines := countRune(runes, '\n')
 	d.forEachCursorDescending(func(pos, anchor int) (int, int) {
@@ -535,7 +554,7 @@ func (d *document) insert(text string) {
 			pos = lo
 		}
 		format := charFormat{}
-		if pos > 0 {
+		if inherit && pos > 0 {
 			format = d.fmtAt(pos - 1)
 		}
 		li := lineContaining(d.logicalLines(), pos)

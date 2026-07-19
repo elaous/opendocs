@@ -243,6 +243,13 @@ func Toolbar() gox.Node {
 			gox.A("type", "file"),
 			gox.A("accept", "image/*"),
 		}),
+		iconBtnNode("toolbar-viewmode", "", "Edit mode (click to switch to View/read-only mode)",
+			gox.El("span", []gox.Attr{
+				gox.A("id", "toolbar-viewmode-icon"),
+				gox.A("class", "material-symbols-outlined"),
+				gox.A("aria-hidden", "true"),
+			}, gox.Text("edit")),
+		),
 		iconBtn("toolbar-find", "search", "Find & Replace (Ctrl+F)", ""),
 		iconBtn("toolbar-settings", "settings", "Theme, autosave interval, default page size", ""),
 		iconBtn("toolbar-plugins", "extension", "Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OnDesign.* API", ""),
