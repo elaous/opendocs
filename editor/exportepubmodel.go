@@ -181,6 +181,13 @@ func epubContentXHTML(d *document, title string) string {
 				body.WriteString("<pre><code>" + escapeHTMLText(d.textRange(line.Start, line.End)) + "</code></pre>\n")
 			case BlockImage:
 				body.WriteString("<img src=\"" + escapeHTMLAttr(b.ImageSrc) + "\" alt=\"\"/>\n")
+			case BlockTableCell:
+				// See exportmodel.go's ExportMarkdown's own
+				// BlockTableCell case for why this is a single
+				// placeholder rather than a real <table>.
+				if b.TableRow == 0 && b.TableCol == 0 {
+					body.WriteString("<p><em>[Table]</em></p>\n")
+				}
 			default:
 				body.WriteString("<p>" + exportInlineXHTML(d, line.Start, line.End) + "</p>\n")
 			}

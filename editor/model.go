@@ -631,7 +631,18 @@ func (d *document) backspace() {
 		}
 		mergedLine := -1
 		if d.runeAt(pos-1) == '\n' {
-			mergedLine = lineContaining(d.logicalLines(), pos)
+			li := lineContaining(d.logicalLines(), pos)
+			// Merging a table cell's own line into its predecessor (or a
+			// predecessor's line into a cell) would fold two of the
+			// table's own grid slots into one without any of the
+			// TableRow/TableCol/TableRows/TableCols bookkeeping updating to
+			// match -- backspace at a cell's own start is a no-op instead,
+			// the same boundary DeleteTableRow/DeleteTableColumn (not
+			// backspace) are the deliberate way to shrink a table.
+			if d.Blocks[li].Kind == BlockTableCell || (li > 0 && d.Blocks[li-1].Kind == BlockTableCell) {
+				return pos, anchor
+			}
+			mergedLine = li
 		}
 		d.buf.DeleteAt(pos-1, 1)
 		if mergedLine >= 0 {
@@ -660,7 +671,13 @@ func (d *document) delete() {
 		}
 		mergedLine := -1
 		if d.runeAt(pos) == '\n' {
-			mergedLine = lineContaining(d.logicalLines(), pos+1)
+			li := lineContaining(d.logicalLines(), pos+1)
+			// See backspace's own doc comment for why a table cell boundary
+			// blocks this merge.
+			if d.Blocks[li].Kind == BlockTableCell || (li > 0 && d.Blocks[li-1].Kind == BlockTableCell) {
+				return pos, anchor
+			}
+			mergedLine = li
 		}
 		d.buf.DeleteAt(pos, 1)
 		if mergedLine >= 0 {

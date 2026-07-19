@@ -351,6 +351,82 @@ func imageDisplaySize(meta BlockMeta, availWidth float64) (w, h float64) {
 	return meta.ImageW * scale, meta.ImageH * scale
 }
 
+// tableCellOverflowSlack is how far past a table cell's own nominal
+// right edge layoutDocument lets a character land before it would
+// otherwise trigger the ordinary word-wrap-to-a-new-row path -- v1's
+// cells don't wrap (BlockMeta's own TableRow doc comment), so text
+// longer than its cell is simply allowed to render past the cell's
+// nominal bounds rather than forcing a spurious extra outer-flow row;
+// main.gox's own table-drawing step clips each cell's own text to its
+// real rect instead, so the visual result still reads as "this cell,"
+// just without a hard content limit inside the layout math itself.
+const tableCellOverflowSlack = 1e7
+
+// tableCellRect returns cell (meta.TableRow, meta.TableCol)'s own X
+// offset and width within a table frame frameX/frameW wide --
+// TableColWidths' own fractions (falling back to an even split when
+// they don't match TableCols, the same defensive fallback retagTable
+// itself uses) scaled against the table's frame, left to right by
+// column index. Pure geometry, no text measurement: v1's table cells
+// don't word-wrap (see BlockTableCell's own doc comment on
+// blocks.go), so a cell's width never depends on its own content, the
+// same reasoning that lets imageDisplaySize be pure math too.
+func tableCellRect(meta BlockMeta, frameX, frameW float64) (x, w float64) {
+	widths := meta.TableColWidths
+	if len(widths) != meta.TableCols {
+		widths = equalColWidths(meta.TableCols)
+	}
+	x = frameX
+	for c := 0; c < meta.TableCol && c < len(widths); c++ {
+		x += widths[c] * frameW
+	}
+	if meta.TableCol >= 0 && meta.TableCol < len(widths) {
+		w = widths[meta.TableCol] * frameW
+	}
+	return x, w
+}
+
+// tableGeometryOK guards every table-aware layout branch against a
+// table whose own BlockMeta bookkeeping doesn't actually describe
+// start..start+rows*cols consecutive blocks that exist -- corrupted or
+// desynced table metadata (e.g. a live sync merge with a remote peer;
+// sync.go's docSync doesn't carry TableRow/TableCol/TableRows/
+// TableCols/TableColWidths across a merge any more than it carries
+// ImageSrc, a pre-existing, documented gap this simply inherits)
+// degrades to laying the cell out like an ordinary paragraph line
+// instead of indexing past the end of d.Blocks.
+func (d *document) tableGeometryOK(start, rows, cols int) bool {
+	return start >= 0 && rows > 0 && cols > 0 && start+rows*cols <= len(d.Blocks)
+}
+
+// tableRowHeightsAt computes, for the table of rows*cols cells
+// starting at block index start, the shared height each row needs --
+// the max rowHeightForLine across that row's own cols cells, the same
+// "the tallest thing on the row sets the row's height" rule
+// rowHeightForLine itself already applies within a single line, now
+// applied across a table row's cells sharing one Y instead of one
+// line's own characters sharing one baseline. lineMaxSizes is
+// maxFontSizeByLine's own result -- computed once by the caller
+// (layoutDocument) and reused here rather than recomputed per table.
+func (d *document) tableRowHeightsAt(start, rows, cols int, lineMaxSizes []float64) []float64 {
+	heights := make([]float64, rows)
+	for r := 0; r < rows; r++ {
+		h := 0.0
+		for c := 0; c < cols; c++ {
+			li := start + r*cols + c
+			maxSize := 0.0
+			if li < len(lineMaxSizes) {
+				maxSize = lineMaxSizes[li]
+			}
+			if ch := rowHeightForLine(d.styleForBlock(li), maxSize); ch > h {
+				h = ch
+			}
+		}
+		heights[r] = h
+	}
+	return heights
+}
+
 // floatStandoff is the whitespace kept between a floating image's
 // exclusion rect and the text wrapped around it, on every side --
 // InDesign's "text wrap offset".

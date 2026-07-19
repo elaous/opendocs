@@ -185,6 +185,26 @@ func TestExportPDFUndecodableImageFallsBackToPlaceholder(t *testing.T) {
 	}
 }
 
+func TestExportPDFTableBlockProducesValidPDFWithNoImageXObject(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+	data, err := d.ExportPDF()
+	if err != nil {
+		t.Fatalf("ExportPDF: %v", err)
+	}
+	if !bytes.HasPrefix(data, []byte("%PDF-")) {
+		t.Fatalf("ExportPDF() with a table block does not start with a %%PDF- header: %q", data[:20])
+	}
+	// The placeholder is drawn as plain wrapped text (renderPDFBlock's
+	// own BlockTableCell case), not an image -- no /Subtype /Image
+	// XObject should exist, the same structural check
+	// TestExportPDFUndecodableImageFallsBackToPlaceholder uses for its
+	// own text-only fallback path.
+	if bytes.Contains(data, []byte("/Subtype /Image")) {
+		t.Fatalf("ExportPDF() with a table block should not embed any image XObject: %s", data)
+	}
+}
+
 func TestSplitOnSpaceRuns(t *testing.T) {
 	tests := []struct {
 		in   string

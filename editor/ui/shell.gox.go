@@ -49,6 +49,7 @@ func Body() gox.Node {
 		FindPanel(),
 		LinkPanel(),
 		LinkPreview(),
+		TablePanel(),
 		ShortcutsPanel(),
 		OutlinePanel(),
 		DocManagerPanel(),

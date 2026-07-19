@@ -52,6 +52,49 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
      typography, scrolling/pagination correctness) are the higher
      priority right now, so this and any further frame-feature work is
      on hold until those catch up.
+
+  Still open, a smaller UI-layer slice independent of phase 3: today's
+  toolbar exposes exactly four separate buttons
+  (`toolbar-columns-1`..`toolbar-columns-4`, `main.gox`'s own
+  `SetColumnCount(count)` wiring), each an equal-width split
+  (`columnContentWidth`'s own even division). A real column-layout
+  picker, closer to what Word/Pages/InDesign expose, would replace
+  those four buttons with **one** "Columns" toolbar icon (a 2-column
+  glyph, since that's the most reached-for non-default layout) that
+  opens a dropdown menu -- the same open/backdrop/item shape
+  `canvascontextmenu.go`'s own `item` helper already establishes --
+  listing every layout option as its own icon **plus** label, each
+  icon literally the layout it names: a set of parallel vertical
+  lines divided the way that option divides the page, so "2+1" reads
+  as two lines close together then a gap then one line further right
+  (a wide column then a narrow one), "1+2" the mirror image (narrow
+  then wide), and 1/2/3/4 each just that many evenly-spaced lines --
+  new custom icon assets, not existing Material Symbols glyphs (no
+  stock icon set draws "unequal column split" at this level of
+  literalness). The layout set itself: **1, 2, 3, 4** (today's even
+  splits, unchanged), plus **2+1** and **1+2** -- three columns total
+  where two of them are merged into one wide column, wide-then-narrow
+  or narrow-then-wide -- which needs `BlockMeta.ColumnCount` to carry
+  more than a bare integer (an explicit width-ratio list, the same
+  shape `TableColWidths` already establishes for a table's own
+  columns above, e.g. `ColumnWidths []float64` alongside it, nil
+  meaning "even split" so every existing document/test keeps its
+  current 1/2/3/4 meaning unchanged).
+
+  The same menu would add two items with no toolbar equivalent today
+  at all: **Add Column Break**, a forced break that moves whatever
+  comes after the cursor to the start of the *next* column
+  immediately (InDesign/Word's own "column break," distinct from
+  `SetColumnCount`'s "how many columns from here on" mode switch --
+  needs a new marker layout.go's own column-flow math recognizes,
+  since nothing today lets a user force an early column boundary
+  independent of where content naturally overflows one), and a
+  **Column spacing** number input exposing `columnGap` (hardcoded at
+  24px today, `layoutmodel.go`) as a per-document or per-region
+  setting instead of a fixed constant -- most naturally another
+  `BlockMeta` field alongside `ColumnCount`/`ColumnWidths`, following
+  the same sparse "0 means inherit the value in effect before this
+  block" marker convention `ColumnCount` itself already uses.
 - **Named paragraph/character styles.** **Done**: Title, Subtitle,
   Heading 1-6, Normal, Link out of the box, plus user-defined ones — a
   document-level style sheet (`document.Styles`) a block/selection
@@ -307,12 +350,103 @@ depends on what:
   `BlockBulletItem` blocks that doesn't exist yet (today's lists are
   flat).
 - **Structural content that doesn't fit today's block model.** Tables
-  (a full editor -- insert/delete rows/columns, cell merge, per-cell
-  formatting) and formulas are both part of the "tables, formulas, hr"
-  gap flagged earlier in this section; snippets (dictionary,
-  bibliography, reference, and quote entries, among others) are
-  smaller, reusable pre-formatted block templates, closer in spirit to
-  the document-templates item below than to tables/formulas.
+  are **Done, v1** (task #78) -- see the dedicated entry below for
+  what shipped and what's still deliberately out of scope (cell
+  word-wrap, merge, per-cell borders/shading). Formulas are still part
+  of the "tables, formulas, hr" gap flagged earlier in this section;
+  snippets (dictionary, bibliography, reference, and quote entries,
+  among others) are smaller, reusable pre-formatted block templates,
+  closer in spirit to the document-templates item below than to
+  tables/formulas.
+- **Tables (task #78), v1: a real, editable grid, not a placeholder.**
+  `BlockTableCell` is the fourth non-paragraph `BlockKind` (after
+  `BlockImage`, and unlike it, a table cell's own line has *real*
+  editable text, not an empty placeholder) -- a table is
+  `TableRows*TableCols` consecutive `BlockTableCell` lines in
+  row-major order, each carrying its own `TableRow`/`TableCol` plus
+  the whole table's shared `TableRows`/`TableCols`/`TableColWidths`
+  (duplicated onto every cell -- see `BlockMeta`'s own doc comment,
+  `blocks.go` -- rather than referenced from one "table header" block,
+  so a cell's own grid position is recoverable from itself alone via
+  `tableBoundsAt`, O(1) instead of scanning for the table's edges).
+  `InsertTable(rows, cols)` (the toolbar's Insert Table button,
+  `ui/tablepanel.gox`'s row/column prompt, `table.go`) follows
+  `InsertImage`'s own two-branch shape exactly: converts an empty
+  paragraph in place, or splits the current line around the table,
+  either way leaving a trailing paragraph after it and landing the
+  cursor in the table's own first cell. `InsertTableRow`/
+  `InsertTableColumn`/`DeleteTableRow`/`DeleteTableColumn`/
+  `deleteTableBlock` (the canvas context menu's own table submenu,
+  mirroring the image submenu's `onImage`/`!ed.viewMode` shape with an
+  `onTable` sibling) splice the buffer directly the same way
+  `deleteImageBlock` already does for a single line, generalized
+  (`deleteBlockLines`) to a contiguous run, then `retagTable`
+  re-derives every affected cell's own Row/Col/Rows/Cols fresh from
+  its buffer position rather than trying to patch just what one
+  operation touched. Tab/Shift+Tab (`tableTab`) move cell to cell,
+  wrapping row to row; Tab from the table's very last cell appends a
+  fresh row and moves into it, the same convention spreadsheets and
+  Word/Google Docs tables use.
+
+  A cell's Kind is load-bearing grid structure -- every other cell's
+  own Row/Col math assumes every cell in the table is still
+  `BlockTableCell` -- so every structural command that would otherwise
+  corrupt it is guarded: Enter inside a cell inserts a soft break
+  (`newlineSmart`) instead of a new block (a cell is always exactly
+  one logical line -- see the word-wrap note below), Backspace/Delete
+  at a cell's own boundary is a no-op rather than merging it with a
+  neighbor (`model.go`), and `tryMarkdownShortcut`/`toggleListKind`/
+  `moveLineUp`/`moveLineDown`/`duplicateLine` all skip a table cell
+  outright. A selection that spans *across* more than one cell and
+  gets typed over or deleted is **not** guarded -- a real, documented
+  v1 gap (matching this codebase's own practice of flagging a known
+  limitation rather than solving everything up front, e.g. sync.go's
+  own CRDT gap below), since catching every such selection would need
+  a broader invariant check on every `insert`/`deleteRange` call, not
+  a few targeted per-command guards.
+
+  Layout (`layout.go`'s `layoutDocument`, `layoutmodel.go`'s
+  `tableCellRect`/`tableRowHeightsAt`/`tableGeometryOK`) treats a
+  table row as one reservation in the outer row/page/column flow
+  (`advanceRow`, the same mechanism an image row already uses) sized
+  to the *tallest* cell in that row, then positions every cell in the
+  row at its own X (`tableCellRect`, an even `TableColWidths` split of
+  the table's own frame width) without reserving any additional
+  outer-flow space for cells after the first -- a table's own rows
+  paginate exactly the way an ordinary tall row already would. **v1
+  cells don't word-wrap**: this is the deliberate scope cut that keeps
+  the whole feature tractable -- a real word-wrap-within-a-cell needs
+  a wrap pre-pass no other part of this layout engine has a precedent
+  for (a grid whose own row heights depend on each cell's *wrapped*
+  content, computed before that content can be positioned), which
+  `docs/ROADMAP.md`'s own pre-existing "doesn't fit today's block
+  model" callout for tables was gesturing at. Overflowing text simply
+  renders past its cell's own nominal width
+  (`tableCellOverflowSlack`) rather than wrapping or clipping.
+  Rendering (`main.gox`'s `drawBlockDecorations`) draws each cell's
+  own bordered/shaded background before the shared glyph-drawing loop
+  paints its text on top, the same background-then-glyphs order
+  `BlockCode`'s own row shading already uses. Every export format
+  (Markdown/Text/HTML/RTF/DOCX/EPUB/PDF) draws a single `[Table]`
+  placeholder for the table's own first cell and skips the rest,
+  matching `BlockImage`'s own placeholder treatment in the formats
+  that don't decode/embed it for real -- a real per-format table
+  render (Markdown's own `|a|b|` syntax, a real HTML `<table>`, ...)
+  is future work, flagged by the exporter research itself as the
+  single biggest design fork in extending any of these six per-block
+  export loops to a construct that spans more than one block.
+  `documentPreview`/`outline()` need no changes at all: a cell's real
+  text already flows through the same `strings.TrimSpace`d preview
+  line every other block gets, and `outline()`'s own `default:
+  continue` already skips any non-heading Kind.
+
+  Still open beyond word-wrap: cell merge/split, per-cell background
+  color or border styling, and (like `BlockImage`'s own `ImageSrc`
+  already) a table's own `TableRow`/`TableCol`/`TableRows`/`TableCols`/
+  `TableColWidths` fields don't survive a live sync merge with a
+  remote peer -- `sync.go`'s `docSync` only carries `ID`/`Kind`
+  (string)/`Content`/`Order` into a `gojiberry/crdt.Block`, a
+  pre-existing, documented gap this simply inherits.
 - **Language.** A spell checker is **Done** (task #79): `spellmodel.go`
   (no build tag, the same "pure logic gets a plain native unit test"
   split `layoutmodel.go`/`configmodel.go` establish) embeds
@@ -444,6 +578,30 @@ depends on what:
   (`copySelection`, `pasteClipboard`, `ensureLanguageLoaded`), the real-
   backend path runs in its own goroutine -- a DOM event callback can
   never block on the JS Promise a fetch needs to resolve.
+
+  Still open: `translateserver` only ever wraps DeepL today -- the
+  `translator` interface it already isolates the DeepL client behind
+  (see above) exists specifically so a second provider slots in without
+  disturbing `handleTranslate`'s own request/response shape, but no
+  second adapter has actually been written yet. The natural next slice
+  is a Google Translate adapter (Google Cloud Translation API v2,
+  `translate.googleapis.com/language/translate/v2` -- a plain
+  REST+API-key call, no SDK dependency the way `cluttrdev/deepl-go`
+  is for DeepL) alongside the existing one, plus a provider setting on
+  the OnDesign side so a document can actually choose between them:
+  `appConfig.TranslateProvider` (`"deepl"`/`"google"`, a third field on
+  the Settings panel next to the URL/target-language ones already
+  there), threaded through `translate.go`'s `fetchTranslation` as a new
+  `provider` field on the `POST /translate` body.
+  `translateserver.Server` would hold both a `deeplTranslator` and a
+  `googleTranslator` (each nil unless its own API key --
+  `GOJIBERRY_TRANSLATESERVER_DEEPL_KEY`/
+  `GOJIBERRY_TRANSLATESERVER_GOOGLE_KEY` -- is configured, the same
+  per-provider opt-in `DeepLAPIKey` already follows), and
+  `handleTranslate` would dispatch on the request's own `provider`
+  field, 503-ing only the specific provider that isn't configured
+  rather than the endpoint as a whole -- a deployment can run either
+  provider, both, or neither.
 - **Internationalization: rendering non-Latin scripts.** Today's canvas
   text rendering (`main.gox`'s own per-character `Context2D.FillText`
   loop, `layoutmodel.go`'s per-character `X`/width measurement) assumes

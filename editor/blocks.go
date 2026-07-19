@@ -8,6 +8,8 @@
 // maintains.
 package main
 
+import "strings"
+
 // BlockKind is the structural type of one logical line.
 type BlockKind int
 
@@ -27,6 +29,22 @@ const (
 	// row's height comes from the image's own scaled height instead of
 	// a font metric -- see imageRowHeight.
 	BlockImage
+	// BlockTableCell is one cell of a table: unlike BlockImage, its
+	// logical line's own text is real, editable cell content, not an
+	// empty placeholder -- a table is TableRows*TableCols consecutive
+	// BlockTableCell lines in row-major order (row 0's cells, then row
+	// 1's, ...), each carrying its own TableRow/TableCol coordinate
+	// plus the table's own shared TableRows/TableCols/TableColWidths
+	// (duplicated onto every cell rather than referenced from one
+	// "table header" block, so a cell's own row/column geometry is
+	// recoverable from itself alone -- see tableBoundsAt). Cell text is
+	// deliberately single-row (no word-wrap within a cell, v1's scope
+	// boundary -- see layoutDocument's table branch): the row/column
+	// grid this implies is what a shared, per-row height and per-column
+	// width need to stay simple math instead of a wrap pre-pass. See
+	// InsertTable for how a table is created and BlockMeta's own
+	// TableRow doc comment for the rest of the fields.
+	BlockTableCell
 )
 
 // String names k the way #doc-state (and a future toolbar) reports it,
@@ -50,6 +68,8 @@ func (k BlockKind) String() string {
 		return "code"
 	case BlockImage:
 		return "image"
+	case BlockTableCell:
+		return "tableCell"
 	default:
 		return "paragraph"
 	}
@@ -79,6 +99,8 @@ func parseBlockKind(s string) BlockKind {
 		return BlockCode
 	case "image":
 		return BlockImage
+	case "tableCell":
+		return BlockTableCell
 	default:
 		return BlockParagraph
 	}
@@ -238,6 +260,21 @@ type BlockMeta struct {
 	// doc comment for how Level feeds into a nested bullet's own
 	// indent and symbol.
 	Level int
+	// TableRow/TableCol/TableRows/TableCols/TableColWidths are a
+	// BlockTableCell's own grid coordinates, meaningless for every
+	// other Kind -- see BlockTableCell's own doc comment for why every
+	// cell carries the whole table's shape (Rows/Cols/ColWidths)
+	// instead of just its own Row/Col. TableColWidths is a fraction
+	// (summing to 1) of the table's own frame width per column --
+	// tableBoundsAt/retagTable keep all of a table's cells consistent
+	// with each other after any row/column insert or delete
+	// (InsertTableRow/InsertTableColumn/DeleteTableRow/
+	// DeleteTableColumn).
+	TableRow       int
+	TableCol       int
+	TableRows      int
+	TableCols      int
+	TableColWidths []float64
 }
 
 // markdownShortcut maps a line's exact text so far (not including the
@@ -279,6 +316,16 @@ func (d *document) tryMarkdownShortcut(triggerRune rune) bool {
 	lines := d.logicalLines()
 	li := lineContaining(lines, d.Cursor)
 	line := lines[li]
+
+	// A table cell's Kind is load-bearing grid structure (every other
+	// cell's own TableRow/TableCol math assumes every cell in the
+	// table is still BlockTableCell) -- converting one to a heading/
+	// bullet/quote/code block here would corrupt the table, so typing
+	// what would otherwise be a shortcut trigger inside a cell just
+	// stays plain text instead.
+	if d.Blocks[li].Kind == BlockTableCell {
+		return false
+	}
 
 	if triggerRune == '`' {
 		if d.textRange(line.Start, d.Cursor) == "```" {
@@ -337,6 +384,18 @@ func (d *document) newlineSmart() {
 	line := lines[li]
 	kind := d.Blocks[li].Kind
 
+	// A table cell has nowhere for a new BlockMeta line to go without
+	// corrupting the grid (every cell after it would need renumbering,
+	// and the line would sit outside the row/col shape entirely) -- a
+	// cell can only ever be one logical line, so Enter inside one
+	// inserts a soft break instead (the same character Shift+Enter
+	// inserts everywhere else), growing the cell's own text without
+	// touching Blocks at all.
+	if kind == BlockTableCell {
+		d.insert(string(softLineBreak))
+		return
+	}
+
 	if kind.isListKind() && line.Start == line.End {
 		d.Blocks[li].Kind = BlockParagraph
 		return
@@ -368,6 +427,12 @@ func (d *document) lineOf(idx int) int {
 func (d *document) toggleListKind(kind BlockKind) {
 	d.collapseCursors()
 	li := d.lineOf(d.Cursor)
+	// Same reasoning as tryMarkdownShortcut's own table-cell guard:
+	// a cell's Kind must stay BlockTableCell for the table's grid math
+	// to keep working.
+	if d.Blocks[li].Kind == BlockTableCell {
+		return
+	}
 	if d.Blocks[li].Kind == kind {
 		d.Blocks[li].Kind = BlockParagraph
 	} else {
@@ -784,6 +849,323 @@ func (d *document) deleteImageBlock() {
 	d.buf.DeleteAt(lo, hi-lo)
 	d.Blocks = append(d.Blocks[:li], d.Blocks[li+1:]...)
 	d.Cursor, d.Anchor = lo, lo
+}
+
+// maxTableRows/maxTableCols bound InsertTable's own rows/cols
+// arguments -- generous enough for any real document, small enough
+// that a typo'd huge number (or a hostile sync peer) can't blow up
+// layout/rendering with an absurd cell count.
+const (
+	maxTableRows = 100
+	maxTableCols = 20
+)
+
+// equalColWidths returns cols fractions (summing to 1, the last one
+// absorbing any rounding remainder) -- InsertTable/InsertTableColumn's
+// own default column layout, an even split of the table's frame
+// width. TableColWidths' own doc comment on BlockMeta has the rest of
+// the shape.
+func equalColWidths(cols int) []float64 {
+	widths := make([]float64, cols)
+	if cols <= 0 {
+		return widths
+	}
+	each := 1.0 / float64(cols)
+	sum := 0.0
+	for c := 0; c < cols-1; c++ {
+		widths[c] = each
+		sum += each
+	}
+	widths[cols-1] = 1 - sum
+	return widths
+}
+
+// retagTable relabels rows*cols consecutive lines starting at start as
+// one table's cells, row-major: TableRow/TableCol from position,
+// TableRows/TableCols/TableColWidths shared across all of them. Used
+// after any structural change to a table (row/column insert or
+// delete) to bring every cell's own bookkeeping back in sync in one
+// pass, rather than trying to patch just the cells a given change
+// actually touched -- simpler, and cheap enough (a table's own cell
+// count, bounded by maxTableRows*maxTableCols) to always just redo the
+// whole table.
+func (d *document) retagTable(start, rows, cols int, widths []float64) {
+	if len(widths) != cols {
+		widths = equalColWidths(cols)
+	}
+	for r := 0; r < rows; r++ {
+		for c := 0; c < cols; c++ {
+			li := start + r*cols + c
+			d.Blocks[li].Kind = BlockTableCell
+			d.Blocks[li].TableRow = r
+			d.Blocks[li].TableCol = c
+			d.Blocks[li].TableRows = rows
+			d.Blocks[li].TableCols = cols
+			d.Blocks[li].TableColWidths = widths
+		}
+	}
+}
+
+// tableBoundsAt reports the table li belongs to, as the index of its
+// first cell (row 0, col 0) plus its own Rows/Cols -- O(1), computed
+// directly from li's own TableRow/TableCol rather than scanning for
+// the table's edges, since every cell already carries its own
+// position within the whole grid. ok is false when li isn't a table
+// cell at all.
+func (d *document) tableBoundsAt(li int) (start, rows, cols int, ok bool) {
+	if li < 0 || li >= len(d.Blocks) || d.Blocks[li].Kind != BlockTableCell {
+		return 0, 0, 0, false
+	}
+	b := d.Blocks[li]
+	start = li - (b.TableRow*b.TableCols + b.TableCol)
+	return start, b.TableRows, b.TableCols, true
+}
+
+// deleteBlockLines removes count consecutive logical lines starting at
+// index li (their own text, plus one adjacent '\n' to merge the gap
+// away cleanly) -- the same buffer-splice shape deleteImageBlock uses
+// for a single line (see its own doc comment for why this can't go
+// through deleteRange), generalized to a contiguous run so
+// DeleteTableRow/DeleteTableColumn/deleteTableBlock can remove several
+// lines in one splice. Callers must ensure li+count doesn't consume
+// every remaining block (leaving zero blocks is an invariant nothing
+// in this file allows -- deleteTableBlock's own "whole document" case
+// handles that separately, the same way deleteImageBlock's does).
+func (d *document) deleteBlockLines(li, count int) {
+	lines := d.logicalLines()
+	first, last := lines[li], lines[li+count-1]
+	var lo, hi int
+	if li+count < len(lines) {
+		lo, hi = first.Start, last.End+1
+	} else {
+		lo, hi = first.Start-1, last.End
+	}
+	d.buf.DeleteAt(lo, hi-lo)
+	d.Blocks = append(d.Blocks[:li], d.Blocks[li+count:]...)
+}
+
+// InsertTable inserts a rows x cols table at the primary cursor, every
+// cell starting empty with an even column-width split (equalColWidths)
+// -- the toolbar's own Insert Table action. Follows InsertImage's own
+// two-branch shape exactly (see its doc comment): an empty paragraph
+// under the cursor converts its own line into the table's first cell
+// in place, otherwise the current line splits around the table. Either
+// way, rows*cols new empty lines land immediately after the insertion
+// point, tagged as cells by retagTable, with one more trailing
+// paragraph line after the table (where the cursor would continue
+// typing below it) -- except the cursor itself lands in the table's
+// own first cell instead, so filling it in can start immediately.
+// Collapses multi-cursor state first, same reasoning as every other
+// single-line structural operation here.
+func (d *document) InsertTable(rows, cols int) {
+	rows = clamp(rows, 1, maxTableRows)
+	cols = clamp(cols, 1, maxTableCols)
+	d.collapseCursors()
+	n := rows * cols
+	lines := d.logicalLines()
+	li := lineContaining(lines, d.Cursor)
+	var start int
+	if lines[li].Start == lines[li].End && d.Blocks[li].Kind == BlockParagraph {
+		start = li
+		d.insert(strings.Repeat("\n", n))
+	} else {
+		start = li + 1
+		d.insert("\n" + strings.Repeat("\n", n))
+	}
+	d.retagTable(start, rows, cols, nil)
+	startPos := d.logicalLines()[start].Start
+	d.Cursor, d.Anchor = startPos, startPos
+}
+
+// InsertTableRow inserts one new blank row into the table the primary
+// cursor's cell belongs to -- above that cell's own row if before,
+// otherwise below it -- and re-tags the whole table (retagTable) to
+// match its new (rows+1)*cols shape. A no-op when the cursor isn't in
+// a table cell at all. The toolbar/context menu's own Insert Row
+// Above/Below actions, and tableTab's own "Tab from the last cell
+// appends a row" fallback.
+func (d *document) InsertTableRow(before bool) {
+	d.collapseCursors()
+	li := d.lineOf(d.Cursor)
+	start, rows, cols, ok := d.tableBoundsAt(li)
+	if !ok {
+		return
+	}
+	insertRow := d.Blocks[li].TableRow
+	if !before {
+		insertRow++
+	}
+	widths := d.Blocks[start].TableColWidths
+	lines := d.logicalLines()
+	targetLi := start + insertRow*cols
+	pos := d.buf.Len()
+	if targetLi < len(lines) {
+		pos = lines[targetLi].Start
+	}
+	d.Cursor, d.Anchor = pos, pos
+	d.insert(strings.Repeat("\n", cols))
+	d.retagTable(start, rows+1, cols, widths)
+}
+
+// InsertTableColumn inserts one new blank cell into every row of the
+// table the primary cursor's cell belongs to, at that cell's own
+// column if before, otherwise the next one -- growing the table to
+// rows*(cols+1) cells, then re-tagging it with a fresh even column-
+// width split (whatever custom widths were set are simplest to reset
+// here rather than try to preserve proportionally around a newly
+// inserted column). A no-op when the cursor isn't in a table cell.
+// Rows are processed from the last to the first so that a not-yet-
+// processed (lower-index, earlier-in-the-buffer) row's own position
+// is never disturbed by a later row's insertion -- the same descending
+// order forEachCursorDescending uses, and for the same reason.
+func (d *document) InsertTableColumn(before bool) {
+	d.collapseCursors()
+	li := d.lineOf(d.Cursor)
+	start, rows, cols, ok := d.tableBoundsAt(li)
+	if !ok {
+		return
+	}
+	insertCol := d.Blocks[li].TableCol
+	if !before {
+		insertCol++
+	}
+	for r := rows - 1; r >= 0; r-- {
+		rowStart := start + r*cols
+		targetLi := rowStart + insertCol
+		lines := d.logicalLines()
+		pos := d.buf.Len()
+		if targetLi < len(lines) {
+			pos = lines[targetLi].Start
+		}
+		d.Cursor, d.Anchor = pos, pos
+		d.insert("\n")
+	}
+	d.retagTable(start, rows, cols+1, nil)
+}
+
+// DeleteTableRow removes the row the primary cursor's cell is on from
+// its table, re-tagging what remains to the new rows-1*cols shape --
+// the toolbar/context menu's own Delete Row action, a no-op when the
+// cursor isn't in a table cell. Deleting a table's only remaining row
+// deletes the whole table instead (deleteTableBlock), the same "can't
+// shrink to zero rows and still be a table" reasoning DeleteTableColumn
+// applies to columns.
+func (d *document) DeleteTableRow() {
+	d.collapseCursors()
+	li := d.lineOf(d.Cursor)
+	start, rows, cols, ok := d.tableBoundsAt(li)
+	if !ok {
+		return
+	}
+	if rows <= 1 {
+		d.deleteTableBlock()
+		return
+	}
+	row := d.Blocks[li].TableRow
+	rowStart := start + row*cols
+	d.deleteBlockLines(rowStart, cols)
+	widths := d.Blocks[start].TableColWidths
+	d.retagTable(start, rows-1, cols, widths)
+	lines := d.logicalLines()
+	targetLi := clamp(rowStart, start, len(d.Blocks)-1)
+	pos := lines[targetLi].Start
+	d.Cursor, d.Anchor = pos, pos
+}
+
+// DeleteTableColumn removes the column the primary cursor's cell is on
+// from its table (one cell out of every row), re-tagging what remains
+// to the new rows*(cols-1) shape with a fresh even column-width split
+// -- the toolbar/context menu's own Delete Column action, a no-op when
+// the cursor isn't in a table cell. Deleting a table's only remaining
+// column deletes the whole table instead (deleteTableBlock). Rows are
+// processed last-to-first, the same reasoning as InsertTableColumn.
+func (d *document) DeleteTableColumn() {
+	d.collapseCursors()
+	li := d.lineOf(d.Cursor)
+	start, rows, cols, ok := d.tableBoundsAt(li)
+	if !ok {
+		return
+	}
+	if cols <= 1 {
+		d.deleteTableBlock()
+		return
+	}
+	col := d.Blocks[li].TableCol
+	for r := rows - 1; r >= 0; r-- {
+		rowStart := start + r*cols
+		d.deleteBlockLines(rowStart+col, 1)
+	}
+	d.retagTable(start, rows, cols-1, nil)
+	lines := d.logicalLines()
+	targetLi := clamp(start, 0, len(d.Blocks)-1)
+	pos := lines[targetLi].Start
+	d.Cursor, d.Anchor = pos, pos
+}
+
+// deleteTableBlock removes the whole table the primary cursor's cell
+// belongs to -- the context menu's own Delete Table action, a no-op
+// when the cursor isn't in a table cell. A table that's the document's
+// only content collapses to one empty paragraph instead of leaving
+// zero blocks, the same fallback resetBlockIfEmptyDoc/deleteImageBlock
+// both take for the same reason.
+func (d *document) deleteTableBlock() {
+	d.collapseCursors()
+	li := d.lineOf(d.Cursor)
+	start, rows, cols, ok := d.tableBoundsAt(li)
+	if !ok {
+		return
+	}
+	n := rows * cols
+	if len(d.Blocks) <= n {
+		d.buf.DeleteAt(0, d.buf.Len())
+		d.Blocks = []BlockMeta{{ID: d.nextBlockID(), Kind: BlockParagraph}}
+		d.Cursor, d.Anchor = 0, 0
+		return
+	}
+	d.deleteBlockLines(start, n)
+	lines := d.logicalLines()
+	targetLi := clamp(start, 0, len(d.Blocks)-1)
+	pos := lines[targetLi].Start
+	d.Cursor, d.Anchor = pos, pos
+}
+
+// tableTab moves the primary cursor to the next (or, backward, the
+// previous) cell of the table it's currently in -- Tab/Shift+Tab's
+// effect inside a table, wrapping a row's last cell to the next row's
+// first (or the previous row's last, going backward). Tab from the
+// table's very last cell appends a fresh row (InsertTableRow) and
+// moves into its own first cell -- the same convention spreadsheets
+// and Word/Google Docs tables use, so filling in a table can stay on
+// the keyboard the whole way through without pre-sizing it first.
+// Reports whether the cursor was in a table cell at all: false is the
+// signal callers (main.gox's Tab handler) use to fall through to this
+// app's other Tab behaviors (spell-check autocomplete, bullet indent).
+func (d *document) tableTab(backward bool) bool {
+	li := d.lineOf(d.Cursor)
+	start, rows, cols, ok := d.tableBoundsAt(li)
+	if !ok {
+		return false
+	}
+	d.collapseCursors()
+	idx := li - start
+	switch {
+	case backward && idx == 0:
+		return true
+	case backward:
+		idx--
+	case idx+1 >= rows*cols:
+		d.InsertTableRow(false)
+		idx = rows * cols
+	default:
+		idx++
+	}
+	lines := d.logicalLines()
+	target := start + idx
+	if target >= 0 && target < len(lines) {
+		pos := lines[target].Start
+		d.Cursor, d.Anchor = pos, pos
+	}
+	return true
 }
 
 // SetPageSize sets the document's page-size choice to a named preset

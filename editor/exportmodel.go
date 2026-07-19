@@ -44,6 +44,20 @@ func (d *document) ExportMarkdown() string {
 			// can reference directly with no separate asset step.
 			sb.WriteString("![](" + b.ImageSrc + ")\n\n")
 			continue
+		case BlockTableCell:
+			// v1 doesn't render the table's own cell content into
+			// Markdown -- BlockTableCell's own doc comment (blocks.go)
+			// explains why a table spans multiple consecutive blocks,
+			// a shape none of ExportX's per-block loops have a
+			// precedent for consuming as a unit. A single placeholder
+			// (once, for the table's own first cell -- every other
+			// cell is skipped outright) at least marks where the table
+			// was, the same "content over presentation" line images/
+			// code already draw here, just further.
+			if b.TableRow == 0 && b.TableCol == 0 {
+				sb.WriteString("[Table]\n\n")
+			}
+			continue
 		case BlockCode:
 			// No inline-formatting or escaping inside a fenced code
 			// block -- its content is verbatim by definition, the same
@@ -183,6 +197,15 @@ func (d *document) ExportText() string {
 			sb.WriteString("[Image]\n\n")
 			continue
 		}
+		if b.Kind == BlockTableCell {
+			// See ExportMarkdown's own BlockTableCell case for why this
+			// is a single placeholder rather than the table's real
+			// content.
+			if b.TableRow == 0 && b.TableCol == 0 {
+				sb.WriteString("[Table]\n\n")
+			}
+			continue
+		}
 		text := strings.ReplaceAll(d.textRange(line.Start, line.End), string(softLineBreak), "\n")
 		sb.WriteString(text + "\n\n")
 	}
@@ -251,6 +274,12 @@ func (d *document) ExportHTML() string {
 				body.WriteString("<pre><code>" + escapeHTMLText(d.textRange(line.Start, line.End)) + "</code></pre>\n")
 			case BlockImage:
 				body.WriteString("<img src=\"" + escapeHTMLAttr(b.ImageSrc) + "\" alt=\"\">\n")
+			case BlockTableCell:
+				// See ExportMarkdown's own BlockTableCell case for why
+				// this is a single placeholder rather than a real <table>.
+				if b.TableRow == 0 && b.TableCol == 0 {
+					body.WriteString("<p><em>[Table]</em></p>\n")
+				}
 			default:
 				body.WriteString("<p>" + exportInlineHTML(d, line.Start, line.End) + "</p>\n")
 			}
@@ -413,6 +442,14 @@ func (d *document) ExportRTF() string {
 		switch b.Kind {
 		case BlockImage:
 			body.WriteString(`{\pard\i [Image]\par}` + "\n")
+			continue
+		case BlockTableCell:
+			// See ExportMarkdown's own BlockTableCell case for why this
+			// is a single placeholder rather than the table's real
+			// content.
+			if b.TableRow == 0 && b.TableCol == 0 {
+				body.WriteString(`{\pard\i [Table]\par}` + "\n")
+			}
 			continue
 		case BlockCode:
 			// \f1 (the fonttbl's own monospace entry) for the verbatim

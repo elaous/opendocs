@@ -200,6 +200,20 @@ func TestExportDOCXImageBecomesPlaceholder(t *testing.T) {
 	}
 }
 
+func TestExportDOCXTableBecomesSinglePlaceholder(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+
+	data, err := d.ExportDOCX()
+	if err != nil {
+		t.Fatalf("ExportDOCX: %v", err)
+	}
+	doc := docxFiles(t, data)["word/document.xml"]
+	if got, want := strings.Count(doc, "[Table]"), 1; got != want {
+		t.Fatalf("document.xml has %d [Table] placeholders, want exactly %d (one for the whole table, not one per cell): %s", got, want, doc)
+	}
+}
+
 func TestExportDOCXLinkDegradesToUnderlinedTextWithHref(t *testing.T) {
 	d := newDocument()
 	d.insertLink("gojiberry", "https://github.com/elaous/gojiberry")
