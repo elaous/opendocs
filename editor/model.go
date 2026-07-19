@@ -82,6 +82,18 @@ type charFormat struct {
 	// toggled StyleName, with no href of its own) but a hover preview
 	// has nothing to show in that case.
 	Href string
+	// CommentID marks a character as anchored to one of document.Comments'
+	// own entries (task #80, commentmodel.go) -- the same "attach
+	// metadata to the character itself, not a separately-tracked buffer
+	// position" trick Href already uses, so a comment's own anchor
+	// range survives ordinary insert/delete without any extra
+	// position-rebasing logic: text typed in the middle of a commented
+	// run inherits CommentID the same way it inherits Bold, and text
+	// deleted from it just shrinks the run. "" means no comment. A
+	// character carries at most one CommentID -- overlapping comments
+	// (Word/Docs support several on the same run) aren't modeled, a
+	// deliberate v1 scope cut (commentmodel.go's own doc comment).
+	CommentID string
 }
 
 // char pairs a rune with its own format in a single buffer.GapBuffer
@@ -148,6 +160,18 @@ type document struct {
 	// BlockMeta's doc comment).
 	replica  string
 	blockSeq int
+	// commentSeq is nextCommentID's own counter, the same
+	// never-reused-per-document shape blockSeq gives nextBlockID --
+	// see commentmodel.go.
+	commentSeq int
+
+	// Comments holds every review comment ever added (task #80,
+	// commentmodel.go) -- both open and resolved, so a document keeps
+	// its own comment history rather than losing a resolved comment's
+	// own text/author the moment it's dealt with. Each entry's own
+	// anchor range lives on the characters it covers (charFormat.CommentID),
+	// not here -- see that field's own doc comment for why.
+	Comments []Comment
 
 	// ColumnFrames/PageFrames hold Design mode's explicit frame
 	// overrides -- see frames.go's own doc comment for the template-
@@ -206,6 +230,16 @@ type document struct {
 	PageSize string
 	PageW    float64
 	PageH    float64
+
+	// BackgroundMode/BackgroundImages are task #82's own per-page
+	// background image (backgroundmodel.go) -- a per-document setting
+	// like PageSize/Pageless, not a transient UI preference, since
+	// collaborators should see the same background. BackgroundMode
+	// empty means "none" (BackgroundImages ignored entirely even if
+	// non-empty, the same "the mode gates the data" relationship
+	// StorageBackend/StorageRemoteURL have in appConfig).
+	BackgroundMode   string
+	BackgroundImages []string
 }
 
 // newDocument returns an empty document with the single BlockMeta a
@@ -993,6 +1027,7 @@ type run struct {
 	Color         string  `json:"color,omitempty"`
 	Highlight     string  `json:"highlight,omitempty"`
 	Href          string  `json:"href,omitempty"`
+	CommentID     string  `json:"commentId,omitempty"`
 }
 
 // serializedDocument is marshalDocument/unmarshalDocument's wire
@@ -1031,6 +1066,18 @@ type serializedDocument struct {
 	PageSize string  `json:"pageSize,omitempty"`
 	PageW    float64 `json:"pageW,omitempty"`
 	PageH    float64 `json:"pageH,omitempty"`
+	// Comments round-trips document.Comments (task #80) -- omitted
+	// entirely for a document with none, so older saves load
+	// unchanged. Each comment's own anchor range round-trips
+	// implicitly, via the CommentID already carried on the relevant
+	// Runs entries above -- no separate lo/hi needs saving here.
+	Comments []Comment `json:"comments,omitempty"`
+	// BackgroundMode/BackgroundImages round-trip document.BackgroundMode/
+	// BackgroundImages (task #82) -- omitted entirely for a document
+	// that's never opened the background image panel, so older saves
+	// load unchanged.
+	BackgroundMode   string   `json:"backgroundMode,omitempty"`
+	BackgroundImages []string `json:"backgroundImages,omitempty"`
 }
 
 // runs merges d's per-character format into the fewest runs that
@@ -1047,7 +1094,7 @@ func (d *document) runs() []run {
 			out[m-1].StyleName == c.Fmt.StyleName &&
 			out[m-1].FontSize == c.Fmt.FontSize && out[m-1].FontFamily == c.Fmt.FontFamily &&
 			out[m-1].Color == c.Fmt.Color && out[m-1].Highlight == c.Fmt.Highlight &&
-			out[m-1].Href == c.Fmt.Href {
+			out[m-1].Href == c.Fmt.Href && out[m-1].CommentID == c.Fmt.CommentID {
 			out[m-1].Text += string(c.Rune)
 			continue
 		}
@@ -1057,6 +1104,7 @@ func (d *document) runs() []run {
 			StyleName: c.Fmt.StyleName,
 			FontSize:  c.Fmt.FontSize, FontFamily: c.Fmt.FontFamily,
 			Color: c.Fmt.Color, Highlight: c.Fmt.Highlight, Href: c.Fmt.Href,
+			CommentID: c.Fmt.CommentID,
 		})
 	}
 	return out
@@ -1075,6 +1123,9 @@ func marshalDocument(d *document) (string, error) {
 		BulletSymbols: d.BulletSymbols,
 		Pageless:      d.Pageless,
 		PageSize:      d.PageSize, PageW: d.PageW, PageH: d.PageH,
+		Comments:         d.Comments,
+		BackgroundMode:   d.BackgroundMode,
+		BackgroundImages: d.BackgroundImages,
 	})
 	if err != nil {
 		return "", err
@@ -1100,7 +1151,7 @@ func unmarshalDocument(data, replica string) (*document, error) {
 			items = append(items, char{Rune: ch, Fmt: charFormat{
 				Bold: r.Bold, Italic: r.Italic, Underline: r.Underline, Strikethrough: r.Strikethrough, Superscript: r.Superscript,
 				StyleName: r.StyleName, FontSize: r.FontSize, FontFamily: r.FontFamily,
-				Color: r.Color, Highlight: r.Highlight, Href: r.Href,
+				Color: r.Color, Highlight: r.Highlight, Href: r.Href, CommentID: r.CommentID,
 			}})
 		}
 	}
@@ -1109,6 +1160,9 @@ func unmarshalDocument(data, replica string) (*document, error) {
 	d.BulletSymbols = sd.BulletSymbols
 	d.Pageless = sd.Pageless
 	d.PageSize, d.PageW, d.PageH = sd.PageSize, sd.PageW, sd.PageH
+	d.Comments = sd.Comments
+	d.BackgroundMode = sd.BackgroundMode
+	d.BackgroundImages = sd.BackgroundImages
 	if len(sd.Blocks) > 0 {
 		d.Blocks = sd.Blocks
 	}

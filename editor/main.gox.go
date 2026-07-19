@@ -660,6 +660,15 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	// only ever advance.
 	spellRanges := ed.spellRanges()
 	spellIdx := 0
+	// commentResolved: task #80's own per-comment resolved lookup,
+	// computed once per redraw (not per character -- O(n) comments
+	// scanned once, rather than an O(n) scan of ed.doc.Comments for
+	// every one of this loop's own characters) so a resolved comment's
+	// own highlight can render dimmer than an open one's.
+	commentResolved := make(map[string]bool, len(ed.doc.Comments))
+	for _, c := range ed.doc.Comments {
+		commentResolved[c.ID] = c.Resolved
+	}
 	for i := 0; i < n; i++ {
 		ch := ed.doc.runeAt(i)
 		if ch == '\n' {
@@ -678,6 +687,25 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		width := next.X - cl.X
 		if next.Line != cl.Line || width <= 0 {
 			width = 8
+		}
+		if charFmt.CommentID != "" && charFmt.Highlight == "" {
+			// Task #80's own comment-anchor marker: a light amber wash so
+			// commented text reads as "under discussion" without fighting
+			// a user's own Highlight choice (Highlight, drawn right
+			// below, wins outright when both are set on the same
+			// character -- an edge case rare enough not to need a
+			// two-tone rect). A resolved comment stays markedly fainter
+			// than an open one -- still visible (so a reader can see what
+			// the resolved discussion was about, commentmodel.go's own
+			// setCommentResolved doc comment), but visually
+			// de-emphasized against anything still open.
+			rh := rowHeightOfLine(lineOfChar)
+			fill := "rgba(255, 193, 7, 0.35)"
+			if commentResolved[charFmt.CommentID] {
+				fill = "rgba(255, 193, 7, 0.12)"
+			}
+			ed.ctx.SetFillStyle(fill)
+			ed.ctx.FillRect(cl.X, rowBoxTop(y, rh), width, rh)
 		}
 		if charFmt.Highlight != "" {
 			// A text highlighter's background, not a code block's own
@@ -803,6 +831,7 @@ func (ed *editor) drawPages(viewportH float64) {
 		y := ed.doc.pageTop(p) - ed.scrollY
 		ed.ctx.SetFillStyle("rgb(255, 255, 255)")
 		ed.ctx.FillRect(0, y, w, h)
+		ed.drawPageBackground(p, 0, y, w, h)
 		ed.ctx.SetStrokeStyle("rgb(209, 213, 219)")
 		ed.ctx.SetLineWidth(1)
 		ed.ctx.StrokeRect(0, y, w, h)
@@ -812,6 +841,39 @@ func (ed *editor) drawPages(viewportH float64) {
 			ed.ctx.StrokeRect(leftMargin, y+topMargin, w-leftMargin-pageMarginRight, h-topMargin-pageMarginBottom)
 		}
 	}
+}
+
+// drawPageBackground paints page's own background image (task #82),
+// if one is configured, at rect (x, y, w, h) -- called from drawPages
+// right after that page's own white fill and before its border, so
+// the background sits under the border/margin-guide strokes and
+// under all real content but over the plain white base. A no-op with
+// no image (backgroundImageForPage's own "" result) or before the
+// image has finished decoding (ed.imageFor's own Complete() check,
+// the same "pops in a frame later" tolerance every other image draw
+// in this app already has). coverFit's own overflow is clipped to
+// the page rect (Save/Rect/Clip/Restore) rather than left to paint
+// outside it, since "cover" by definition scales past the box in
+// whichever dimension doesn't match the image's own aspect ratio.
+func (ed *editor) drawPageBackground(page int, x, y, w, h float64) {
+	src := backgroundImageForPage(parseBackgroundMode(ed.doc.BackgroundMode), ed.doc.BackgroundImages, page)
+	if src == "" {
+		return
+	}
+	img := ed.imageFor(src)
+	if !img.Complete() {
+		return
+	}
+	dw, dh, ox, oy := coverFit(float64(img.NaturalWidth()), float64(img.NaturalHeight()), w, h)
+	if dw <= 0 || dh <= 0 {
+		return
+	}
+	ed.ctx.Save()
+	ed.ctx.BeginPath()
+	ed.ctx.Rect(x, y, w, h)
+	ed.ctx.Clip()
+	ed.ctx.DrawImageScaled(img.JSValue(), x+ox, y+oy, dw, dh)
+	ed.ctx.Restore()
 }
 
 // visibleFrameInstances discovers every distinct (page, column) the
@@ -1374,6 +1436,12 @@ func (ed *editor) updateDebugState() {
 			// without polling the DOM's own status span text.
 			" spellLanguage=" + ed.config.SpellCheckLanguage +
 			" spellLanguageLoading=" + boolstr(ed.spellLanguageLoading) +
+			// backgroundMode/backgroundImages (task #82): a test's own
+			// hook for confirming the mode picker and Add/Remove Image
+			// actions actually reached the document, without trying to
+			// read background pixels back off the canvas.
+			" backgroundMode=" + ed.doc.BackgroundMode +
+			" backgroundImages=" + itoa(len(ed.doc.BackgroundImages)) +
 			// The cursor block's own resolved *style-level* font family
 			// (styleeditor.go's Style.FontFamily), distinct from
 			// selFontFamily above (a *character*-level override) -- the
@@ -1490,7 +1558,7 @@ func (ed *editor) updateToolbarState() {
 var mutatingToolbarIDs = []string{
 	"toolbar-style", "toolbar-link", "toolbar-fontfamily-btn",
 	"toolbar-fontsize", "toolbar-float", "toolbar-wrap",
-	"toolbar-insert-image", "toolbar-insert-table", "toolbar-bold", "toolbar-italic",
+	"toolbar-insert-image", "toolbar-insert-table", "toolbar-add-comment", "toolbar-bold", "toolbar-italic",
 	"toolbar-underline", "toolbar-strikethrough", "toolbar-color",
 	"toolbar-color-clear", "toolbar-highlight", "toolbar-highlight-clear",
 	"toolbar-superscript", "toolbar-titlecase", "toolbar-sentencecase",
@@ -2189,6 +2257,35 @@ func (ed *editor) wire() {
 	ed.on("table-cancel", "click", func() {
 		ed.element("table-panel").ClassListAdd("hidden")
 		ed.hidden.Focus()
+	})
+	ed.on("toolbar-add-comment", "click", ed.openCommentPanel)
+	ed.on("comment-insert", "click", ed.commitCommentPanel)
+	ed.on("comment-cancel", "click", func() {
+		ed.element("comment-panel").ClassListAdd("hidden")
+		ed.hidden.Focus()
+	})
+	ed.on("toolbar-comments", "click", ed.openCommentsPanel)
+	ed.on("comments-close", "click", func() {
+		ed.element("comments-panel").ClassListAdd("hidden")
+	})
+	ed.on("toolbar-background", "click", ed.openBackgroundPanel)
+	ed.on("background-close", "click", func() {
+		ed.element("background-panel").ClassListAdd("hidden")
+	})
+	ed.on("background-mode", "change", func() {
+		ed.setBackgroundMode(ed.element("background-mode").GetValue())
+	})
+	backgroundInput := ed.element("background-file-input")
+	ed.on("background-add", "click", func() {
+		backgroundInput.Click()
+	})
+	ed.on("background-file-input", "change", func() {
+		files := backgroundInput.AsInput().Files()
+		if len(files) == 0 {
+			return
+		}
+		ed.addBackgroundImageFile(browser.WrapFile(files[0]))
+		backgroundInput.SetValue("") // so re-picking the same file fires change again
 	})
 	sizeSelect := ed.element("toolbar-fontsize")
 	ed.on("toolbar-fontsize", "change", func() {

@@ -1,0 +1,91 @@
+//go:build js && wasm
+
+// background.go is the browser-side half of task #82's per-page
+// background image manager (#background-panel, backgroundmodel.go):
+// the mode picker, the "Add Image" file picker (the same hidden-
+// <input type=file> trick toolbar-insert-image already uses), and a
+// live thumbnail list with a per-image Remove button, the same shape
+// comment.go's own renderComments gives the comments sidebar.
+package main
+
+import "github.com/elaous/gojiberry/domrt/browser"
+
+// openBackgroundPanel loads #background-panel's own mode picker fresh
+// from ed.doc (never show a stale value, the same rule every other
+// panel's own open function follows) and renders the image list, then
+// shows it.
+func (ed *editor) openBackgroundPanel() {
+	ed.element("background-mode").SetValue(ed.doc.BackgroundMode)
+	ed.renderBackgroundImages()
+	ed.element("background-panel").ClassListRemove("hidden")
+}
+
+// renderBackgroundImages rebuilds #background-list from scratch
+// against ed.doc.BackgroundImages -- an empty-state message with
+// nothing to list, the same posture renderOutline/renderComments'
+// own empty states take. Each entry is a small thumbnail (an <img>
+// pointed straight at the same data: URL the document itself stores,
+// no decode/caching layer needed for a static list like this one) and
+// its own Remove button.
+func (ed *editor) renderBackgroundImages() {
+	list := ed.element("background-list")
+	list.SetInnerHTML("")
+	if len(ed.doc.BackgroundImages) == 0 {
+		empty := ed.document.CreateElement("div")
+		empty.SetTextContent("No background images yet")
+		empty.ClassListAdd("outline-empty")
+		list.AppendChild(empty)
+		return
+	}
+	for i, src := range ed.doc.BackgroundImages {
+		i := i
+		item := ed.document.CreateElement("div")
+		item.ClassListAdd("background-item")
+
+		thumbEl := ed.document.CreateElement("img")
+		thumb := thumbEl.AsImage()
+		thumb.SetSrc(src)
+		thumbEl.ClassListAdd("background-thumb")
+		item.AppendChild(thumbEl)
+
+		removeBtn := ed.document.CreateElement("button")
+		removeBtn.SetTextContent("Remove")
+		removeBtn.AddEventListener("click", jsFuncOf(func() {
+			ed.doc.RemoveBackgroundImage(i)
+			ed.renderBackgroundImages()
+			ed.redraw()
+			ed.save()
+		}))
+		item.AppendChild(removeBtn)
+
+		list.AppendChild(item)
+	}
+}
+
+// addBackgroundImageFile decodes file into a data URL and appends it to
+// ed.doc.BackgroundImages -- the same off-main-goroutine ReadAsDataURL
+// round trip insertImageFile's own doc comment explains, minus that
+// function's natural-dimensions/BlockMeta bookkeeping: a background
+// image is only ever drawn via coverFit against the page rect, so
+// nothing here needs to know its size ahead of time.
+func (ed *editor) addBackgroundImageFile(file browser.File) {
+	go func() {
+		src, err := file.ReadAsDataURL()
+		if err != nil {
+			return
+		}
+		ed.doc.AddBackgroundImage(src)
+		ed.renderBackgroundImages()
+		ed.redraw()
+		ed.save()
+	}()
+}
+
+// setBackgroundMode applies #background-mode's own picked value to the
+// document and redraws -- the change handler's entire job, same shape
+// toolbar-float/toolbar-wrap's own change handlers already have.
+func (ed *editor) setBackgroundMode(mode string) {
+	ed.doc.SetBackgroundMode(mode)
+	ed.redraw()
+	ed.save()
+}

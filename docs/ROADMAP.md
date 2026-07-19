@@ -690,18 +690,148 @@ depends on what:
   build it as a thin proxy/normalizer over these existing sources
   (`fontserver` is this app's own working precedent for exactly that
   shape), not a new data-collection effort from scratch.
-- **Collaboration beyond live sync.** Inline comments anchored to a
-  text range, a track-changes mode (insertions/deletions shown, not
-  applied, until accepted/rejected), and revision history/restore --
-  all building on the CRDT sync `sync.go` already has. Collaborator
-  presence (live cursors/names for other replicas) needs per-replica
-  cursor broadcast over the sync relay plus a rendered label/color per
-  remote cursor. Share (a link with view/edit permission levels) needs
-  a real backend to mint/check that link against -- storage no longer
-  blocks this the way it used to (the `Remote` adapter/`docstore`
-  server, `storagemodel.go`/`storage.go`, gives every document a
-  server-reachable home), but the permission model and the link/access
-  flow itself are still unbuilt.
+- **Collaboration beyond live sync (task #80).** Inline comments
+  anchored to a text range are **Done, v1**; a track-changes mode
+  (insertions/deletions shown, not applied, until accepted/rejected)
+  and revision history/restore are still open -- see the dedicated
+  entry below for what shipped and why those two weren't attempted in
+  the same slice. Collaborator presence (live cursors/names for other
+  replicas) needs per-replica cursor broadcast over the sync relay
+  plus a rendered label/color per remote cursor. Share (a link with
+  view/edit permission levels) needs a real backend to mint/check that
+  link against -- storage no longer blocks this the way it used to
+  (the `Remote` adapter/`docstore` server, `storagemodel.go`/
+  `storage.go`, gives every document a server-reachable home), but the
+  permission model and the link/access flow itself are still unbuilt.
+- **Review comments (task #80), v1.** A comment is anchored to a text
+  range the same way a Link's own `href` already is -- not a
+  separately-tracked `[lo, hi)` pair rebased on every edit (the way
+  cursors themselves need `forEachCursorDescending`'s own delta
+  bookkeeping), but a new `charFormat.CommentID` field carried on the
+  characters it covers (`model.go`). This is what lets a comment
+  survive ordinary editing for free: typing inside a commented range
+  inherits `CommentID` the same way it inherits `Bold` (`insert`'s own
+  "formatted like the character immediately before" rule), and
+  deleting from it just shrinks the run -- no extra position-rebasing
+  logic anywhere `insert`/`deleteRange`/`backspace`/`delete` didn't
+  already need for any other per-character field. `commentmodel.go`
+  (`addComment`/`setCommentResolved`/`deleteComment`/`commentRange`/
+  `commentAt`) is the resulting pure-logic layer, natively testable
+  with no browser at all -- `document.Comments []Comment` holds each
+  comment's own content (author/text/resolved/created-at); its anchor
+  range is *derived* by scanning for `CommentID`, not stored
+  separately, so the two can never drift out of sync with each other.
+  A character carries at most one `CommentID` -- overlapping comments
+  (Word/Docs support several on the same run) aren't modeled; the
+  later comment simply wins the overlap, the same "last write wins"
+  rule every other per-character format field here already has.
+
+  `comment.go`/`ui/commentpanel.gox` add the Add Comment dialog
+  (`#comment-panel`, a `<textarea>`, opened only with a real selection
+  to anchor to -- addComment's own guard would reject a call with none
+  anyway) and the comments sidebar (`#comments-panel`, listing every
+  comment with Resolve/Reopen/Delete actions and a click-to-jump body,
+  the same shape `outline.go`'s own `renderOutline` gives the document
+  outline). `canvascontextmenu.go` gets a parallel "Add Comment" item
+  (shown whenever the click landed inside a real selection) and
+  "Resolve/Reopen Comment"/"Delete Comment" (shown when the click
+  landed on already-commented text, via the new `commentAt`), gated
+  `!ed.viewMode` like every other mutating context-menu item. Author
+  is a fixed `"You"` placeholder -- this app has no user-account/
+  identity system anywhere else either (spell check, translate, and
+  every other per-user setting are all just local browser config), so
+  a real per-browser "your name" setting is future work, not attempted
+  here. Rendering (`main.gox`'s own glyph loop) draws a light amber
+  background wash under commented text -- painted only when the
+  character has no explicit `Highlight` of its own (Highlight, drawn
+  right after, simply wins outright on the rare character carrying
+  both) -- markedly fainter for a resolved comment than an open one,
+  so a reader can still see what a resolved discussion was about
+  without it visually competing with anything still open.
+
+  Still open: **track changes** (insertions/deletions shown, not
+  applied, until accepted/rejected) needs the edit pipeline itself --
+  `insert`/`backspace`/`delete`, the same functions every single
+  keystroke already goes through -- to record a *pending* change
+  instead of applying it outright, then render an insertion/deletion
+  specially (inserted text underlined and colored, not yet really
+  there; deleted text struck through but not yet actually removed)
+  until an Accept/Reject action resolves it. That's surgery on the
+  core edit path itself, materially riskier and bigger than comments'
+  own self-contained anchor mechanism layered on top of an unchanged
+  edit path -- deliberately not attempted in the same slice.
+  **Revision history/restore** needs persisted snapshots over time (a
+  storage-layer concern this package doesn't touch at all today --
+  `storage.go`'s own adapters save the *current* state, not a
+  timeline of past ones) plus a UI to browse and restore an earlier
+  one; also not attempted here. Like `BlockImage`'s own `ImageSrc` and
+  a table's own `TableRow`/`TableCol`/etc. (see the Tables entry
+  above), a comment's own anchor (`CommentID`) doesn't survive a live
+  sync merge with a remote peer either -- `sync.go`'s `docSync` only
+  carries `ID`/`Kind`(string)/`Content`/`Order` into a
+  `gojiberry/crdt.Block`, a pre-existing, documented gap this simply
+  inherits.
+- **Background images (task #82).** **Done** for Fixed and Random;
+  **by page tag deliberately not attempted** -- see below.
+  `backgroundmodel.go` is the pure-logic layer: `BackgroundMode`
+  (`""`/`"fixed"`/`"random"`, unrecognized values degrading to `""`
+  the same way `parsePageSizeName`/`parseBlockKind` degrade) and
+  `BackgroundImages []string` (data URLs, the same storage shape
+  `BlockImage.ImageSrc` already uses) are new per-document fields
+  (`model.go`) -- a document-wide setting like `PageSize`/`Pageless`,
+  not a transient UI preference, since collaborators should see the
+  same background. `backgroundImageForPage` resolves which image (if
+  any) a given page shows: Fixed always picks `images[0]`; Random
+  picks `images[pageBackgroundHash(page, len(images))]`, a Knuth
+  multiplicative-hash pick -- deliberately *not* `rand.Intn` re-rolled
+  per call, since the same page has to render the same image across
+  every redraw (scroll, type, resize all trigger one); a literal
+  reroll would flicker between images on every repaint. `coverFit` is
+  the CSS `background-size: cover` scale-and-crop math (fill the box,
+  crop whichever dimension overflows, center the crop) -- the opposite
+  tradeoff from the pre-existing `imageDisplaySize` (scale to *contain*,
+  never cropping, used for in-flow images), so it's its own function
+  rather than a shared one with a flag.
+
+  `main.gox`'s `drawPageBackground` calls this from `drawPages`, right
+  after each page's white fill and before its border stroke, so the
+  image sits under the border/margin-guide strokes and all real
+  content but over the plain white base; `coverFit`'s own overflow is
+  clipped to the page rect (`Save`/`BeginPath`/`Rect`/`Clip`/.../
+  `Restore`) rather than left to paint outside it. It reuses the
+  pre-existing `imageFor` decode-and-cache helper (the same one
+  `BlockImage` rendering and `insertImageFile` already use) and is a
+  no-op before decode finishes (`img.Complete()`), the same
+  "pops in a frame later" tolerance every other image draw here
+  already has. `background.go`/`ui/backgroundpanel.gox` add the
+  manager panel (`#background-panel`, opened from a new toolbar
+  button): a Mode picker, an "Add Image" hidden-`<input type=file>`
+  picker (the same trick `toolbar-insert-image` already uses, reading
+  the file into a data URL off the main goroutine), and a live
+  thumbnail list with a per-image Remove button, the same
+  clear-and-rebuild-from-scratch shape `outline.go`'s own
+  `renderOutline`/`comment.go`'s own `renderComments` already
+  established for a management sidebar. Not gated `!ed.viewMode` --
+  matching the precedent `toolbar-comments`'s own Resolve/Delete
+  actions already set (a management-panel button, unlike a
+  toolbar-level mutating action like `toolbar-add-comment`, which *is*
+  gated), for consistency with that existing (if arguably permissive)
+  posture rather than introducing a new one for just this feature.
+
+  Still open: **by page tag** (the third mode task #82's own title
+  names) has no foundation to build on today -- pages are a *derived*,
+  layout-computed concept (`pagesSpanning`/`pageTop`), not a stored
+  array with room for a per-page tag field, and building one just for
+  this feature would mean building task #83's own Tag system as an
+  unplanned side effect. Deliberately deferred until task #83 exists
+  to build on, rather than either skipping background images
+  entirely or hastily bolting on a half-built tagging mechanism that
+  would conflict with it. Like every other per-document image field
+  in this app, a background image doesn't survive a live sync merge
+  with a remote peer -- `sync.go`'s `docSync` only carries block-level
+  `ID`/`Kind`/`Content`/`Order`, not document-level fields like
+  `BackgroundMode`/`BackgroundImages`, the same pre-existing,
+  documented gap the Tables/Comments entries above already inherit.
 - **Export**. **Done** -- all seven formats (task #72: PDF, MD, TXT,
   RTF, DOCX, HTML, EPUB), staged one at a time:
   1. **Done — Markdown.** `ExportMarkdown` (`exportmodel.go`, pure/
