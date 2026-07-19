@@ -397,7 +397,11 @@ depends on what:
 
   Still open: hyphenization
   (a language-dependent algorithm feeding into `layout.go`'s own
-  word-wrap); translation
+  word-wrap -- a plain pattern-matching algorithm over downloadable
+  data, so it fits the exact same client-side "fetch a pack, cache it,
+  no backend needed" shape task #105 already built for dictionaries;
+  see the Language Hub entry below for where the actual pattern data
+  would come from); translation
   through a configurable external backend (DeepL, Google Translate,
   etc.) -- an API-key config slot plus a translate action that posts
   text out and replaces/inserts the result, similar in shape to how the
@@ -410,7 +414,98 @@ depends on what:
   DeepL directly from the browser; task #133's own "Translate" context-
   menu item is a much smaller stopgap (just opens an external translate
   URL for the selection in a new tab, no API key, no backend) and isn't
-  meant to replace this.
+  meant to replace this. Unlike dictionaries/hyphenation, translation
+  is the one piece of this whole area that genuinely needs a backend --
+  it's a live API call requiring a secret key, not downloadable static
+  data a browser can fetch and cache on its own.
+- **Internationalization: rendering non-Latin scripts.** Today's canvas
+  text rendering (`main.gox`'s own per-character `Context2D.FillText`
+  loop, `layoutmodel.go`'s per-character `X`/width measurement) assumes
+  one Unicode codepoint is always one independently-positioned glyph --
+  true enough for Latin, Cyrillic, Greek, and CJK (Chinese/Japanese/
+  Korean are mostly monospaced ideographs or pre-composed syllable
+  blocks with no contextual reshaping, so closer in difficulty to Latin
+  than to the scripts below), but breaks for any script whose correct
+  rendering depends on a whole *run* of characters, not each one alone:
+  - **Arabic** (and Hebrew): right-to-left paragraph direction, plus
+    each letter's own glyph shape changes by its position within a
+    word (isolated/initial/medial/final) and optional ligatures -- a
+    real shaping engine is needed, which the browser's own `FillText`
+    already provides correctly *if called once per run*, not once per
+    character the way `redrawImpl`'s loop does today. Hit-testing/
+    cursor placement within a shaped run can then only be
+    interpolated across the run's own measured width, not exact per
+    character the way Latin text lets this app assume now.
+  - **Thai**, Devanagari/other Indic scripts, and Vietnamese all stack
+    combining vowel/tone marks above or below a base consonant --
+    multiple codepoints rendering as one visual cluster, not one glyph
+    per codepoint.
+  - **African scripts** split into two very different difficulty
+    tiers: languages already written in Latin plus combining marks
+    (Yoruba, Swahili, Hausa's Boko orthography) are no harder than
+    Vietnamese; a distinct script (Ge'ez/Ethiopic for Amharic/
+    Tigrinya, N'Ko, Vai, Tifinagh for Tamazight/Berber, Adlam for
+    Fula -- itself RTL) each needs its own shaping rules and font
+    coverage most web-safe font stacks don't include at all.
+
+  The fix isn't "load a font with the right glyphs" (`fontFor`/
+  `fontpicker.go` already support arbitrary font families) -- it's
+  teaching `layoutDocument`/`redrawImpl` to detect script runs and
+  shape+measure+draw each run as a unit, falling back to today's
+  per-character model only where a script doesn't need more, plus a
+  paragraph-level RTL mode (mirrored alignment/cursor movement/
+  toolbar) for Arabic/Hebrew/Adlam. A rendering-engine change, not a
+  data-sourcing one -- complementary to, not solved by, the download/
+  cache machinery task #105 already built for dictionaries.
+- **Language Hub (side project -- a separate open-source repo, not
+  part of OnDesign itself).** An aggregator of language data --
+  dictionaries, hyphenation patterns, and, longer-term, grammar rules
+  -- normalized into one consistent, easy-to-fetch format, mirroring
+  `fontserver`'s own "local scan + proxy + cache" shape (a general-
+  purpose gojiberry package other projects could point at too, not
+  OnDesign-specific code, the same footing `syncserver`/`docstore`
+  already stand on).
+
+  Researched before proposing this from scratch, since real prior art
+  already exists:
+  - [**LibreOffice/dictionaries**](https://github.com/LibreOffice/dictionaries)
+    -- the upstream source most desktop spell/hyphenation dictionaries
+    trace back to (Hunspell `.dic`/`.aff` + hyphenation `hyph_*.dic` +
+    thesaurus, one directory per language), GPL/LGPL/MPL tri-licensed
+    per language.
+  - [**hyphenation/tex-hyphen**](https://github.com/hyphenation/tex-hyphen)
+    (hyph-utf8) -- the canonical hyphenation-pattern repository
+    (Liang's-algorithm pattern files, exactly what task #97's own
+    hyphenation entry above needs), 70+ languages, MIT-licensed core,
+    already what TeX/LaTeX and most browser `hyphens: auto` polyfills
+    draw from.
+  - [**wooorm/dictionaries**](https://github.com/wooorm/dictionaries)
+    -- already essentially this exact idea, just scoped to
+    dictionaries alone: crawls, normalizes, and packages 92 Hunspell
+    dictionaries into one consistent install-per-language shape
+    (`npm install dictionary-es`), an MIT wrapper over each
+    dictionary's own original license, actively maintained.
+  - [**LanguageTool**](https://github.com/languagetool-org/languagetool)
+    -- open-source (LGPL) grammar/style checking for 25+ languages,
+    self-hostable via Docker; the realistic path for real grammar
+    checking (task #115) since a rule engine at that scale isn't
+    something to hand-roll or ship inside a wasm binary.
+
+  Given all of that, a from-scratch hub would mostly duplicate
+  wooorm/dictionaries' and hyph-utf8's own already-normalized data.
+  Two more useful shapes instead: (1) switch OnDesign's own spell
+  checker from today's flat lowercase word list (task #79's
+  `spellmodel.go`) to real Hunspell `.dic`/`.aff` parsing, which taps
+  directly into every one of these existing sources' own affix-
+  compressed data for free -- smaller downloads, far broader language
+  coverage, no per-language sourcing/relicensing legwork like task
+  #105's own manual `lorenbrichter/Words` pick required; (2) if a
+  *hosted* service is still wanted -- consistent versioning, a CDN in
+  front of upstream's own raw files, one contribution workflow across
+  dictionary+hyphenation+grammar instead of three separate ones --
+  build it as a thin proxy/normalizer over these existing sources
+  (`fontserver` is this app's own working precedent for exactly that
+  shape), not a new data-collection effort from scratch.
 - **Collaboration beyond live sync.** Inline comments anchored to a
   text range, a track-changes mode (insertions/deletions shown, not
   applied, until accepted/rejected), and revision history/restore --
