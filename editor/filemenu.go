@@ -20,10 +20,15 @@
 // newDocumentFromManager/openDocumentManager/duplicateDocument
 // (documentmanager.go), and Export's own items reuse exportAs
 // (export.go) -- this menu is a second entry point onto the same
-// logic, not new document-lifecycle or export behavior. This was task
-// #127's own concretely-scoped first slice of "A File menu": Import
-// (parsing TXT/Markdown/RTF/DOCX back into Blocks) and Print (task
-// #93, real `@media print`/`window.print()` canvas styling) are both
+// logic, not new document-lifecycle or export behavior. Language… is
+// the one deliberate exception: it opens LanguagePanel
+// (openLanguagePanel, config.go) rather than acting directly, since
+// the spell checker's own language picker needed a real, discoverable
+// entry point rather than staying two easy-to-miss rows inside the
+// general Settings form. This was task #127's own concretely-scoped
+// first slice of "A File menu": Import (parsing TXT/Markdown/RTF/DOCX
+// back into Blocks) and Print (task #93, real
+// `@media print`/`window.print()` canvas styling) are both
 // still-unbuilt features in their own right, not yet reachable from
 // anywhere -- see docs/ROADMAP.md's own File-menu entry for why they
 // were left out of this menu rather than added as dead/disabled
@@ -47,6 +52,10 @@ func (ed *editor) wireFileMenu() {
 	ed.on("file-menu-duplicate", "click", func() {
 		ed.closeFileMenu()
 		ed.duplicateDocument(ed.docID)
+	})
+	ed.on("file-menu-language", "click", func() {
+		ed.closeFileMenu()
+		ed.openLanguagePanel()
 	})
 
 	ed.on("file-menu-export-btn", "click", ed.toggleFileExportSubmenu)

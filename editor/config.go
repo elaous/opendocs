@@ -11,6 +11,12 @@
 // draws the line between document.Styles and a document's own text.
 // appConfig/defaultConfig/parseConfig themselves live in
 // configmodel.go, pure logic with no js/wasm dependency of its own.
+// The spell checker's own enable toggle and language picker moved out
+// of #settings-panel into their own #language-panel (openLanguagePanel/
+// saveLanguagePanel below, ui/languagepanel.gox, opened from the File
+// menu's "Language…" item) -- a real network download/IndexedDB cache
+// (langpack.go) is enough of its own concern to deserve a dedicated
+// panel rather than two more rows on this general form.
 package main
 
 import (
@@ -57,13 +63,21 @@ func (ed *editor) applyConfig() {
 }
 
 // wireConfig hooks up the toolbar's Settings button and the panel's
-// own Save/Close buttons.
+// own Save/Close buttons. The Language panel (spell check enable +
+// language picker, LanguagePanel) is opened from the File menu instead
+// (filemenu.go) rather than this button, but shares this same file for
+// its own open/save logic since both write into ed.config.
 func (ed *editor) wireConfig() {
 	ed.on("toolbar-settings", "click", ed.openSettingsPanel)
 	ed.on("settings-close", "click", func() {
 		ed.element("settings-panel").ClassListAdd("hidden")
 	})
 	ed.on("settings-save", "click", ed.saveSettingsPanel)
+
+	ed.on("language-close", "click", func() {
+		ed.element("language-panel").ClassListAdd("hidden")
+	})
+	ed.on("settings-spellcheck-save", "click", ed.saveLanguagePanel)
 }
 
 // openSettingsPanel loads the panel's fields fresh from ed.config
@@ -76,9 +90,6 @@ func (ed *editor) openSettingsPanel() {
 	ed.element("settings-storage-backend").SetValue(ed.config.StorageBackend)
 	ed.element("settings-storage-remote-url").SetValue(ed.config.StorageRemoteURL)
 	ed.element("settings-default-bullet").SetValue(effectiveBulletSymbol(ed.config))
-	ed.element("settings-spellcheck-enabled").AsInput().SetChecked(ed.config.SpellCheckEnabled)
-	ed.element("settings-spellcheck-language").SetValue(ed.config.SpellCheckLanguage)
-	ed.refreshSpellLanguageStatus()
 	ed.element("settings-panel").ClassListRemove("hidden")
 }
 
@@ -103,6 +114,35 @@ func (ed *editor) saveSettingsPanel() {
 	}
 	ed.config.StorageRemoteURL = ed.element("settings-storage-remote-url").GetValue()
 	ed.config.DefaultBulletSymbol = ed.element("settings-default-bullet").GetValue()
+
+	ed.saveConfig()
+	ed.applyConfig()
+	// Rebuild the storage adapter so a backend switch takes effect on
+	// the very next autosave, not just after a reload -- storage.go's
+	// storageAdapterFor's own doc comment.
+	ed.storage = storageAdapterFor(ed.config)
+	ed.element("settings-panel").ClassListAdd("hidden")
+	// A bullet-symbol change should show up on any bullet item already
+	// on screen immediately, not just after the next edit/reload.
+	ed.redraw()
+}
+
+// openLanguagePanel loads #language-panel's fields fresh from
+// ed.config every time it opens, the same "never show a stale value"
+// rule openSettingsPanel follows -- called from filemenu.go's own
+// File menu "Language…" item.
+func (ed *editor) openLanguagePanel() {
+	ed.element("settings-spellcheck-enabled").AsInput().SetChecked(ed.config.SpellCheckEnabled)
+	ed.element("settings-spellcheck-language").SetValue(ed.config.SpellCheckLanguage)
+	ed.refreshSpellLanguageStatus()
+	ed.element("language-panel").ClassListRemove("hidden")
+}
+
+// saveLanguagePanel reads #language-panel's own two fields back into
+// ed.config, persists them, and kicks off a download (langpack.go's
+// ensureLanguageLoaded, a no-op for English or an already-loaded
+// language) if the selected language actually changed.
+func (ed *editor) saveLanguagePanel() {
 	ed.config.SpellCheckEnabled = ed.element("settings-spellcheck-enabled").AsInput().Checked()
 	if lang := ed.element("settings-spellcheck-language").GetValue(); lang != ed.config.SpellCheckLanguage {
 		ed.config.SpellCheckLanguage = lang
@@ -111,14 +151,10 @@ func (ed *editor) saveSettingsPanel() {
 	}
 
 	ed.saveConfig()
-	ed.applyConfig()
-	// Rebuild the storage adapter so a backend switch takes effect on
-	// the very next autosave, not just after a reload -- storage.go's
-	// storageAdapterFor's own doc comment.
-	ed.storage = storageAdapterFor(ed.config)
 	ed.refreshSpellLanguageStatus()
-	ed.element("settings-panel").ClassListAdd("hidden")
-	// A bullet-symbol change should show up on any bullet item already
-	// on screen immediately, not just after the next edit/reload.
+	ed.element("language-panel").ClassListAdd("hidden")
+	// Turning spell check off/on, or switching to a language whose
+	// dictionary is already loaded, should show up immediately rather
+	// than waiting for the next edit.
 	ed.redraw()
 }

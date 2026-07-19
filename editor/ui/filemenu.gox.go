@@ -36,7 +36,12 @@ func fileMenuItem(id, iconName, title, label string) gox.Node {
 // the same #font-picker-style precedent fontpicker.go's own doc
 // comment already establishes, rather than the heavier full-viewport
 // modalPanel every Settings-style panel in this file uses) with New
-// Document/Open Documents…/Duplicate and a nested Export submenu.
+// Document/Open Documents…/Duplicate/Language… and a nested Export
+// submenu. Language… is the one item here that isn't a document-
+// lifecycle action (task #127's own classification for everything
+// else in this menu) -- it opens LanguagePanel instead of acting
+// directly, the same "menu item opens a dedicated panel" shape
+// Open Documents… already has with the document manager.
 // #file-menu-backdrop catches an outside click to close the menu, the
 // same pattern task #126's own #docmanager-contextmenu-backdrop
 // already established. Every item is wired in filemenu.go to a
@@ -58,6 +63,7 @@ func FileMenu() gox.Node {
 			fileMenuItem("file-menu-new", "note_add", "Start a new blank document", "New Document"),
 			fileMenuItem("file-menu-open", "folder_open", "Browse, open, or duplicate saved documents", "Open Documents…"),
 			fileMenuItem("file-menu-duplicate", "content_copy", "Duplicate the current document", "Duplicate"),
+			fileMenuItem("file-menu-language", "language", "Spell check language and downloadable dictionaries", "Language…"),
 			gox.El("div", []gox.Attr{gox.A("class", "file-menu-submenu-wrap")},
 				gox.El("button", []gox.Attr{
 					gox.A("id", "file-menu-export-btn"),

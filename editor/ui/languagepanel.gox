@@ -1,0 +1,46 @@
+package ui
+
+import "github.com/elaous/gojiberry/gox"
+
+// LanguagePanel renders #language-panel: the spell checker's own
+// enable toggle and language picker (configmodel.go/config.go/
+// langpack.go), opened from the File menu's "Language…" item
+// (filemenu.go) rather than buried in the general Settings panel --
+// language selection also drives a real network download (a language
+// pack's own .gz file, cached in IndexedDB the first time it's
+// picked), which is enough of its own concern to deserve a dedicated
+// panel and status line rather than two more rows in that form. The
+// language <option> list mirrors spellmodel.go's own
+// availableLanguages -- this package carries no js/wasm build tag, so
+// it can't range over that Go slice directly, the same reason
+// SettingsPanel's own storage-backend/page-size <select>s are
+// hardcoded too.
+func LanguagePanel() gox.Node {
+	children := append(panelHeading("language-close", "Language"),
+		gox.El("label", nil,
+			gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", "settings-spellcheck-enabled")}),
+			gox.Text(" Check spelling"),
+		),
+		gox.El("label", nil,
+			gox.Text("Spell check language "),
+			gox.El("select", []gox.Attr{gox.A("id", "settings-spellcheck-language")},
+				opt("en", "English"),
+				opt("es", "Spanish (Español)"),
+				opt("fr", "French (Français)"),
+				opt("de", "German (Deutsch)"),
+			),
+		),
+		gox.El("p", nil,
+			gox.Text("Status: "),
+			gox.El("span", []gox.Attr{gox.A("id", "settings-spellcheck-language-status")}, gox.Text("")),
+		),
+		gox.El("p", []gox.Attr{gox.A("class", "language-panel-hint")},
+			gox.Text("English is built in and always available offline. Every other language "+
+				"downloads the first time it's selected, then stays cached in this browser."),
+		),
+		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
+			btn("settings-spellcheck-save", "", "Save"),
+		),
+	)
+	return modalPanel("language-panel", "", children...)
+}

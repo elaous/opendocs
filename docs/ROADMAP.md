@@ -339,8 +339,8 @@ depends on what:
   document); Add to Dictionary only touches
   `appConfig.SpellCheckCustomWords` (persisted, `config.go`), so -- the
   same reasoning Define/Search's own View-mode availability rests
-  on -- it's offered in both modes. A Settings-panel checkbox
-  (`SpellCheckEnabled`, on by default) turns the whole pass off.
+  on -- it's offered in both modes. A checkbox (`SpellCheckEnabled`,
+  on by default) turns the whole pass off.
 
   Tab-autocomplete and downloadable/cacheable language packs (task
   #105) are also **Done**. `spellmodel.go`'s `wordBeforeCursor`/
@@ -365,8 +365,8 @@ depends on what:
   English, these are *not* embedded -- `langpack.go` (wasm-only)
   fetches a language's own `dict/<code>.txt.gz` over plain same-origin
   HTTP (a static file served alongside `index.html`/`main.wasm`, no
-  dedicated server needed) the first time it's selected in the new
-  Settings "Spell check language" picker, decompresses it client-side
+  dedicated server needed) the first time it's selected in the
+  "Spell check language" picker, decompresses it client-side
   (`gunzipToString` -- `gojiberry/domrt/browser`'s new
   `Response.Bytes()` method, not `Text()`, since a gzip body isn't
   valid UTF-8 and would get corrupted decoding it as text first), and
@@ -382,6 +382,18 @@ depends on what:
   for a language that's never been selected, is still downloading, or
   whose download failed, so spell-check/autocomplete simply pause
   until the switch actually finishes.
+
+  The enable checkbox and language picker have their own dedicated
+  `#language-panel` (`ui/languagepanel.gox`, `openLanguagePanel`/
+  `saveLanguagePanel` in `config.go`) rather than living inside the
+  general Settings form -- a real network download plus an IndexedDB
+  cache is enough of its own concern to deserve a discoverable entry
+  point of its own. Opened from the File menu's new "Language…" item
+  (`ui/filemenu.gox`/`filemenu.go`) -- the one item in that menu that
+  isn't a document-lifecycle action (task #127's own classification
+  for everything else there), a deliberate exception since Open
+  Documents… already established "menu item opens a dedicated panel"
+  as a shape that menu supports.
 
   Still open: hyphenization
   (a language-dependent algorithm feeding into `layout.go`'s own
@@ -722,6 +734,20 @@ depends on what:
      Special Character have no such existing duplicate to lean on --
      each would need a real new menu entry point designed and wired,
      so they're still the open, incremental work described above.
+     **Language was the second item migrated, this time genuinely
+     new** (task #105's own follow-up) -- unlike Documents, there was
+     no pre-existing toolbar button to retire; the spell checker's
+     enable toggle and language picker moved straight out of the
+     general Settings form into their own `#language-panel`
+     (`ui/languagepanel.gox`) behind a new File menu item
+     ("Language…", `file-menu-language`), since a real network
+     download plus IndexedDB cache is enough of its own concern to
+     deserve a discoverable entry point rather than two more rows on
+     that form. This is a deliberate, acknowledged exception to this
+     section's own "File menu is document-lifecycle actions" framing
+     -- Settings/Plugins/Shortcuts/Link/Special Character are all
+     still on the toolbar, unmigrated, but Language now lives in the
+     File menu specifically because it was explicitly asked for there.
   3. **The UI primitive both pieces needed -- built.** `#file-menu` is
      a button-anchored dropdown (`position: absolute; top: 100%; left:
      0` under `#toolbar-file-btn`, the same shape `.font-picker`

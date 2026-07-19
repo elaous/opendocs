@@ -5,7 +5,17 @@
 // tryAutocomplete) and the Settings panel's own "Spell check language"
 // picker (langpack.go's download-then-cache flow, spellmodel.go's
 // availableLanguages).
+import type { Page } from 'playwright';
 import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } from './testkit';
+
+// openLanguagePanel opens #language-panel through its own real entry
+// point -- the File menu's "Language…" item -- rather than reaching
+// into the DOM directly, so this test also proves that entry point
+// itself actually works.
+async function openLanguagePanel(page: Page) {
+  await page.click('#toolbar-file-btn');
+  await page.click('#file-menu-language');
+}
 
 (async () => {
   const port = process.env.PORT!;
@@ -13,6 +23,20 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath, '');
 
   const box = (await canvas.boundingBox())!;
+
+  // Each browser launch already gets its own fresh, ephemeral profile
+  // (launchEditor's own chromium.launch(), no userDataDir), but the
+  // network-request-counting assertions below are only meaningful
+  // against a *known-empty* dict cache -- explicitly deleting it
+  // removes any dependency on that assumption rather than trusting it
+  // silently, the same "don't assume, verify/force a clean starting
+  // state" reasoning clearDoc already applies to document content.
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const req = indexedDB.deleteDatabase('ondesign-dictcache');
+    req.onsuccess = () => resolve();
+    req.onerror = () => resolve();
+    req.onblocked = () => resolve();
+  }));
 
   // --- Tab-autocomplete: 3+ letters completes to a real dictionary
   // word, preserving the letters already typed and only inserting the
@@ -87,10 +111,11 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
     route.continue();
   });
 
-  await page.click('#toolbar-settings');
+  await openLanguagePanel(page);
   assert(await page.locator('#settings-spellcheck-language').inputValue() === 'en', 'spell check language starts on English, the default');
   await page.selectOption('#settings-spellcheck-language', 'es');
-  await page.click('#settings-save');
+  await page.click('#settings-spellcheck-save');
+  assert(await page.locator('#language-panel').isHidden(), 'Save closed the Language panel');
 
   await page.waitForFunction(() => {
     const s = document.getElementById('doc-state')!.textContent || '';
@@ -114,13 +139,13 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
 
   // Switching to English and back to Spanish within the same page
   // session reuses the in-memory dictionary -- still no new fetch.
-  await page.click('#toolbar-settings');
+  await openLanguagePanel(page);
   await page.selectOption('#settings-spellcheck-language', 'en');
-  await page.click('#settings-save');
+  await page.click('#settings-spellcheck-save');
   await page.waitForTimeout(150);
-  await page.click('#toolbar-settings');
+  await openLanguagePanel(page);
   await page.selectOption('#settings-spellcheck-language', 'es');
-  await page.click('#settings-save');
+  await page.click('#settings-spellcheck-save');
   await page.waitForTimeout(300);
   assert(esFetches === 1, `re-selecting an already-loaded language should not re-fetch it, got ${esFetches} total fetches`);
 
@@ -138,9 +163,9 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   assert(esFetches === 1, `reloading should load the Spanish pack from IndexedDB, not refetch it, got ${esFetches} total fetches`);
 
   // Reset back to English for cleanliness.
-  await page.click('#toolbar-settings');
+  await openLanguagePanel(page);
   await page.selectOption('#settings-spellcheck-language', 'en');
-  await page.click('#settings-save');
+  await page.click('#settings-spellcheck-save');
   await page.waitForTimeout(150);
   state = await docState(page);
   assert(field(state, 'spellLanguage') === 'en', 'settings reset back to English for cleanliness');
