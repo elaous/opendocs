@@ -22,10 +22,17 @@ func TestParseConfigInvalidJSONReturnsDefaults(t *testing.T) {
 }
 
 func TestParseConfigDecodesEveryField(t *testing.T) {
-	got := parseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com","defaultBulletSymbol":"-","spellCheckEnabled":false,"spellCheckCustomWords":["gojiberry"]}`)
-	want := appConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com", DefaultBulletSymbol: "-", SpellCheckEnabled: false, SpellCheckCustomWords: []string{"gojiberry"}}
+	got := parseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com","defaultBulletSymbol":"-","spellCheckEnabled":false,"spellCheckCustomWords":["gojiberry"],"spellCheckLanguage":"fr"}`)
+	want := appConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com", DefaultBulletSymbol: "-", SpellCheckEnabled: false, SpellCheckCustomWords: []string{"gojiberry"}, SpellCheckLanguage: "fr"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseConfig(full) = %+v, want %+v", got, want)
+	}
+}
+
+func TestParseConfigInvalidSpellCheckLanguageFallsBackToEnglish(t *testing.T) {
+	got := parseConfig(`{"spellCheckLanguage":"some-removed-language"}`)
+	if got.SpellCheckLanguage != "en" {
+		t.Fatalf("parseConfig(invalid language).SpellCheckLanguage = %q, want \"en\"", got.SpellCheckLanguage)
 	}
 }
 
@@ -55,6 +62,9 @@ func TestParseConfigMissingFieldFallsBackToDefault(t *testing.T) {
 	if got.SpellCheckEnabled != true {
 		t.Fatalf("parseConfig(partial).SpellCheckEnabled = %v, want true (defaultConfig's own value) for the missing field", got.SpellCheckEnabled)
 	}
+	if got.SpellCheckLanguage != "en" {
+		t.Fatalf("parseConfig(partial).SpellCheckLanguage = %q, want \"en\" (defaultConfig's own value) for the missing field", got.SpellCheckLanguage)
+	}
 }
 
 func TestDefaultConfigValues(t *testing.T) {
@@ -79,6 +89,9 @@ func TestDefaultConfigValues(t *testing.T) {
 	}
 	if len(got.SpellCheckCustomWords) != 0 {
 		t.Fatalf("defaultConfig().SpellCheckCustomWords = %v, want empty", got.SpellCheckCustomWords)
+	}
+	if got.SpellCheckLanguage != "en" {
+		t.Fatalf("defaultConfig().SpellCheckLanguage = %q, want \"en\"", got.SpellCheckLanguage)
 	}
 }
 

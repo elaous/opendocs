@@ -1,10 +1,18 @@
 // spellmodel.go holds the spell checker's pure logic -- dictionary
-// loading, word tokenization, misspelled-range detection, and
-// suggestion generation -- with no js/wasm build tag, the same "pure
-// logic gets a plain native unit test" split layoutmodel.go's own doc
-// comment establishes. spellcheck.go (wasm-only) is the thin
-// rendering/context-menu/settings wiring on top; see dict/README.md
-// for the embedded word list's own provenance and license.
+// loading, word tokenization, misspelled-range detection, suggestion
+// generation, and Tab-autocomplete -- with no js/wasm build tag, the
+// same "pure logic gets a plain native unit test" split
+// layoutmodel.go's own doc comment establishes. spellcheck.go/
+// langpack.go (wasm-only) are the thin rendering/context-menu/
+// settings/network wiring on top; see dict/README.md for every
+// dictionary's own provenance and license.
+//
+// English is embedded in the wasm binary itself (enDictGz below) and
+// always available offline. Every other language in availableLanguages
+// is fetched over HTTP and cached in IndexedDB the first time it's
+// selected (langpack.go's ensureLanguageLoaded) rather than embedded,
+// so picking a language you never use never costs the binary's own
+// download size -- see availableLanguages' own doc comment.
 package main
 
 import (
@@ -18,6 +26,41 @@ import (
 
 //go:embed dict/en.txt.gz
 var enDictGz []byte
+
+// languagePack describes one downloadable spell-check dictionary.
+// File is a path relative to editor/'s own served root (the same
+// directory index.html/main.wasm are served from), fetched via a
+// plain same-origin browser.Fetch -- no dedicated server needed, a
+// language pack is just another static asset.
+type languagePack struct {
+	Code string
+	Name string
+	File string
+}
+
+// availableLanguages is the Settings panel's own "Spell check
+// language" picker list (settingspanel.gox hardcodes the same codes
+// as <option> values). Every non-English entry is sourced from
+// lorenbrichter/Words (CC0 -- public domain; see dict/README.md), one
+// plain lowercase, newline-separated, gzip-compressed word list per
+// language -- the same shape dict/en.txt.gz's own embedded copy has,
+// so parseWordList/gunzipToString handle either one identically.
+var availableLanguages = []languagePack{
+	{"en", "English", "dict/en.txt.gz"},
+	{"es", "Spanish (Español)", "dict/es.txt.gz"},
+	{"fr", "French (Français)", "dict/fr.txt.gz"},
+	{"de", "German (Deutsch)", "dict/de.txt.gz"},
+}
+
+// languagePackByCode looks up availableLanguages by Code.
+func languagePackByCode(code string) (languagePack, bool) {
+	for _, p := range availableLanguages {
+		if p.Code == code {
+			return p, true
+		}
+	}
+	return languagePack{}, false
+}
 
 // commonContractions are irregular contractions (mostly not/is/are/
 // have/will/would verb contractions) that don't reduce to a valid base
@@ -71,6 +114,75 @@ func parseWordList(gz []byte) map[string]struct{} {
 		}
 	}
 	return set
+}
+
+// gunzipToString decompresses gz (a gzip-compressed word list, the
+// wire format every download in availableLanguages arrives in) into
+// its plain text -- langpack.go's own fetch path needs the text form,
+// not just a parsed set, so it can cache it in IndexedDB for next
+// time (IndexedDB stores plain JS values happily; raw gzip bytes
+// don't round-trip through syscall/js the way a string does, the same
+// reason gojiberry's browser.Response.Bytes() exists at all instead
+// of just Text() -- see that method's own doc comment).
+func gunzipToString(gz []byte) (string, error) {
+	r, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		return "", err
+	}
+	defer r.Close()
+	var b bytes.Buffer
+	if _, err := b.ReadFrom(r); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}
+
+// parseWordListText builds a word set from text (already-decompressed
+// word-list text, one lowercase word per line) -- gunzipToString's own
+// output, or an IndexedDB cache hit returned directly with no gzip
+// step needed at all.
+func parseWordListText(text string) map[string]struct{} {
+	set := make(map[string]struct{}, 400000)
+	scanner := bufio.NewScanner(strings.NewReader(text))
+	for scanner.Scan() {
+		w := strings.TrimSpace(scanner.Text())
+		if w != "" {
+			set[w] = struct{}{}
+		}
+	}
+	return set
+}
+
+// languageDicts caches every *non-English* language's parsed
+// dictionary, keyed by code -- English lives in spellDict/
+// loadSpellDictionary instead (it's always available, so it doesn't
+// need the "is this one loaded yet" question dictFor answers for
+// everything else).
+var languageDicts = map[string]map[string]struct{}{}
+
+// dictFor returns lang's currently-loaded dictionary and whether it's
+// available yet. English ("en", or "" for whatever hasn't been
+// explicitly configured) is always available, seeded lazily from the
+// embedded word list on first use. Any other language must be loaded
+// first via loadLanguageDictText -- langpack.go's own
+// ensureLanguageLoaded, since only wasm code can fetch/cache the
+// bytes; until that's happened (never selected yet, still
+// downloading, or the download failed), this returns ok=false rather
+// than silently falling back to a different language's dictionary.
+func dictFor(lang string) (dict map[string]struct{}, ok bool) {
+	if lang == "" || lang == "en" {
+		return loadSpellDictionary(), true
+	}
+	dict, ok = languageDicts[lang]
+	return dict, ok
+}
+
+// loadLanguageDictText parses text (gunzipToString's own output, or a
+// dictCacheGet hit) and caches it under lang, replacing whatever was
+// cached before -- langpack.go's own "the download/cache-read
+// finished" step.
+func loadLanguageDictText(lang, text string) {
+	languageDicts[lang] = parseWordListText(text)
 }
 
 // isSpellWordRune reports whether r can appear inside a spell-checked word
@@ -255,4 +367,62 @@ func sortStrings(s []string) {
 			s[j-1], s[j] = s[j], s[j-1]
 		}
 	}
+}
+
+// autocompleteMinPrefix is how many letters Tab-autocomplete requires
+// before it offers a completion -- short enough to be useful ("wor" ->
+// "world"), long enough that it doesn't fire on every other keystroke
+// against an enormous, mostly-irrelevant candidate set ("a" alone
+// matches thousands of words).
+const autocompleteMinPrefix = 3
+
+// wordBeforeCursor returns the run of letters (with the same internal-
+// apostrophe rule spellCheckRanges' own tokenizer uses, so
+// "wouldn'" mid-contraction still reads as one word) immediately
+// before pos in text, and its own start index -- Tab-autocomplete's
+// "what is being typed right now" lookup. ok is false if pos is out
+// of range or the character immediately before it isn't itself part
+// of a word (nothing to complete: the cursor is at the start of the
+// document, right after whitespace/punctuation, or right after a
+// completed word with a space already typed).
+func wordBeforeCursor(text []rune, pos int) (start int, word string, ok bool) {
+	if pos <= 0 || pos > len(text) || !isSpellWordRune(text[pos-1]) {
+		return 0, "", false
+	}
+	i := pos
+	for i > 0 {
+		r := text[i-1]
+		if isSpellWordRune(r) || (r == '\'' && i > 1 && isSpellWordRune(text[i-2])) {
+			i--
+			continue
+		}
+		break
+	}
+	return i, string(text[i:pos]), true
+}
+
+// completionFor returns the alphabetically-first word in dict/custom
+// that starts with prefix (case-insensitively) and is strictly longer
+// than it -- Tab-autocomplete's "what should this complete to" lookup.
+// Alphabetical, not frequency-ranked, for the same reason
+// spellSuggestions' own doc comment gives: this dictionary carries no
+// frequency data to rank candidates by. ok is false with no such word.
+func completionFor(prefix string, dict, custom map[string]struct{}) (word string, ok bool) {
+	lower := strings.ToLower(prefix)
+	best := ""
+	consider := func(w string) {
+		if len(w) > len(lower) && strings.HasPrefix(w, lower) && (best == "" || w < best) {
+			best = w
+		}
+	}
+	for w := range dict {
+		consider(w)
+	}
+	for w := range custom {
+		consider(w)
+	}
+	if best == "" {
+		return "", false
+	}
+	return best, true
 }

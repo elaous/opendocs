@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"bytes"
+	"compress/gzip"
+	"strings"
+	"testing"
+)
 
 func TestSpellCheckRangesFlagsOnlyUnknownWords(t *testing.T) {
 	dict := loadSpellDictionary()
@@ -110,5 +115,136 @@ func TestSpellSuggestionsIsSortedAndCapped(t *testing.T) {
 		if suggestions[i-1] > suggestions[i] {
 			t.Fatalf("spellSuggestions = %v, want sorted order", suggestions)
 		}
+	}
+}
+
+func TestWordBeforeCursor(t *testing.T) {
+	cases := []struct {
+		text      string
+		pos       int
+		wantStart int
+		wantWord  string
+		wantOK    bool
+	}{
+		{"hello world", 5, 0, "hello", true},
+		{"hello world", 11, 6, "world", true},
+		{"hello world", 6, 0, "", false}, // right after the space
+		{"", 0, 0, "", false},            // empty document
+		{"hello", 0, 0, "", false},       // at the very start
+		{"don't", 5, 0, "don't", true},   // internal apostrophe stays part of the word
+		{"say \"hi", 7, 5, "hi", true},   // 2 letters -- wordBeforeCursor itself has no length threshold, that's tryAutocomplete's own job
+	}
+	for _, c := range cases {
+		start, word, ok := wordBeforeCursor([]rune(c.text), c.pos)
+		if ok != c.wantOK {
+			t.Fatalf("wordBeforeCursor(%q, %d) ok = %v, want %v", c.text, c.pos, ok, c.wantOK)
+		}
+		if !ok {
+			continue
+		}
+		if start != c.wantStart || word != c.wantWord {
+			t.Fatalf("wordBeforeCursor(%q, %d) = (%d, %q), want (%d, %q)", c.text, c.pos, start, word, c.wantStart, c.wantWord)
+		}
+	}
+}
+
+func TestCompletionForReturnsAlphabeticallyFirstLongerMatch(t *testing.T) {
+	dict := loadSpellDictionary()
+	custom := map[string]struct{}{}
+
+	word, ok := completionFor("hel", dict, custom)
+	if !ok {
+		t.Fatalf("completionFor(hel) = ok=false, want a match")
+	}
+	if !strings.HasPrefix(word, "hel") || len(word) <= 3 {
+		t.Fatalf("completionFor(hel) = %q, want a real word starting with hel and longer than it", word)
+	}
+}
+
+func TestCompletionForCaseInsensitiveAndNoExactMatch(t *testing.T) {
+	dict := loadSpellDictionary()
+	custom := map[string]struct{}{}
+
+	// "hello" itself is a real word, but completionFor should never
+	// return the prefix unchanged -- only a strictly longer word.
+	if word, ok := completionFor("Hel", dict, custom); ok {
+		if word == "hel" {
+			t.Fatalf("completionFor should never return the prefix itself, got %q", word)
+		}
+	}
+
+	if _, ok := completionFor("zzzznotarealprefix", dict, custom); ok {
+		t.Fatalf("completionFor(zzzznotarealprefix) = ok=true, want no match")
+	}
+}
+
+func TestCompletionForHonorsCustomDictionary(t *testing.T) {
+	dict := loadSpellDictionary()
+	custom := map[string]struct{}{"gojiberryish": {}}
+
+	word, ok := completionFor("gojiber", dict, custom)
+	if !ok || word != "gojiberryish" {
+		t.Fatalf("completionFor(gojiber) with custom word = (%q, %v), want (gojiberryish, true)", word, ok)
+	}
+}
+
+func TestDictForEnglishAlwaysAvailable(t *testing.T) {
+	if _, ok := dictFor("en"); !ok {
+		t.Fatalf("dictFor(en) ok = false, want true (always available)")
+	}
+	if _, ok := dictFor(""); !ok {
+		t.Fatalf("dictFor(\"\") ok = false, want true (defaults to English)")
+	}
+}
+
+func TestDictForUnloadedLanguageNotOK(t *testing.T) {
+	if _, ok := dictFor("xx-not-a-real-unloaded-language"); ok {
+		t.Fatalf("dictFor(unloaded) ok = true, want false")
+	}
+}
+
+func TestLoadLanguageDictTextThenDictFor(t *testing.T) {
+	const testLang = "xx-test-lang"
+	loadLanguageDictText(testLang, "bonjour\nmerci\nchat\n")
+
+	dict, ok := dictFor(testLang)
+	if !ok {
+		t.Fatalf("dictFor(%q) after loadLanguageDictText = ok=false, want true", testLang)
+	}
+	for _, w := range []string{"bonjour", "merci", "chat"} {
+		if _, ok := dict[w]; !ok {
+			t.Fatalf("dictFor(%q) missing word %q", testLang, w)
+		}
+	}
+	if _, ok := dict["hello"]; ok {
+		t.Fatalf("dictFor(%q) unexpectedly contains an English word", testLang)
+	}
+}
+
+func TestGunzipToStringRoundTrips(t *testing.T) {
+	var buf bytes.Buffer
+	w := gzip.NewWriter(&buf)
+	if _, err := w.Write([]byte("one\ntwo\nthree\n")); err != nil {
+		t.Fatalf("gzip.Write: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("gzip.Close: %v", err)
+	}
+
+	text, err := gunzipToString(buf.Bytes())
+	if err != nil {
+		t.Fatalf("gunzipToString: %v", err)
+	}
+	if text != "one\ntwo\nthree\n" {
+		t.Fatalf("gunzipToString = %q, want %q", text, "one\ntwo\nthree\n")
+	}
+}
+
+func TestLanguagePackByCode(t *testing.T) {
+	if p, ok := languagePackByCode("es"); !ok || p.Name == "" {
+		t.Fatalf("languagePackByCode(es) = (%+v, %v), want a real entry", p, ok)
+	}
+	if _, ok := languagePackByCode("not-a-real-code"); ok {
+		t.Fatalf("languagePackByCode(not-a-real-code) ok = true, want false")
 	}
 }

@@ -51,6 +51,13 @@ type appConfig struct {
 	// embedded dictionary. Empty by default; order doesn't matter, it's
 	// only ever consulted as a set.
 	SpellCheckCustomWords []string `json:"spellCheckCustomWords"`
+	// SpellCheckLanguage selects which of spellmodel.go's
+	// availableLanguages the spell checker/Tab-autocomplete draw their
+	// dictionary from -- one of their own Code values ("en", "es", ...).
+	// "en" is always available (embedded in the wasm binary); any other
+	// language is fetched over HTTP and cached in IndexedDB the first
+	// time it's selected (langpack.go's ensureLanguageLoaded).
+	SpellCheckLanguage string `json:"spellCheckLanguage"`
 }
 
 // defaultBulletSymbol is defaultConfig's own starting value for
@@ -86,6 +93,7 @@ func defaultConfig() appConfig {
 		StorageBackend:      defaultStorageBackend,
 		DefaultBulletSymbol: defaultBulletSymbol,
 		SpellCheckEnabled:   true,
+		SpellCheckLanguage:  "en",
 	}
 }
 
@@ -107,6 +115,9 @@ func parseConfig(raw string) appConfig {
 	}
 	if !isValidStorageBackend(cfg.StorageBackend) {
 		cfg.StorageBackend = defaultStorageBackend
+	}
+	if _, ok := languagePackByCode(cfg.SpellCheckLanguage); !ok {
+		cfg.SpellCheckLanguage = "en"
 	}
 	return cfg
 }

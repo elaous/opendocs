@@ -28,6 +28,7 @@ var editorE2EScripts = []string{
 	"e2e/verify_export.ts",
 	"e2e/verify_docmanager.ts",
 	"e2e/verify_canvascontextmenu.ts",
+	"e2e/verify_spellcheck.ts",
 }
 
 // TestEditorEndToEnd builds the WASM client, serves this directory

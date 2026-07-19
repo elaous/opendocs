@@ -296,12 +296,20 @@ type editor struct {
 	findScopeLo int
 	findScopeHi int
 
-	// spellCacheText/spellCacheRanges back spellRanges' own "skip
-	// recompute when the document hasn't changed" cache -- see its doc
-	// comment (spellcheck.go) for why that matters given the blink-
-	// timer's own periodic redraw() calls.
+	// spellCacheText/spellCacheLang/spellCacheRanges back spellRanges'
+	// own "skip recompute when neither the document nor the active
+	// language has changed" cache -- see its doc comment (spellcheck.go)
+	// for why that matters given the blink-timer's own periodic
+	// redraw() calls.
 	spellCacheText   string
+	spellCacheLang   string
 	spellCacheRanges [][2]int
+	// spellLanguageLoading/spellLanguageError track an in-progress (or
+	// failed) non-English dictionary download -- langpack.go's own
+	// ensureLanguageLoaded sets these, refreshSpellLanguageStatus
+	// (spellcheck.go) reflects them into the settings panel.
+	spellLanguageLoading bool
+	spellLanguageError   string
 }
 
 // dragFrameState is one Design-mode drag in progress: which frame
@@ -1335,6 +1343,12 @@ func (ed *editor) updateDebugState() {
 			// to read squiggle pixels back off the canvas.
 			" spellCheckEnabled=" + boolstr(ed.config.SpellCheckEnabled) +
 			" spellRanges=" + spellRangesStr +
+			// spellLanguage/spellLanguageLoading (task: language settings):
+			// a test's own hook for confirming a language switch actually
+			// took effect and for waiting out an in-progress download
+			// without polling the DOM's own status span text.
+			" spellLanguage=" + ed.config.SpellCheckLanguage +
+			" spellLanguageLoading=" + boolstr(ed.spellLanguageLoading) +
 			// The cursor block's own resolved *style-level* font family
 			// (styleeditor.go's Style.FontFamily), distinct from
 			// selFontFamily above (a *character*-level override) -- the
@@ -2005,6 +2019,9 @@ func (ed *editor) wire() {
 			if ed.viewMode {
 				return
 			}
+			if !e.ShiftKey && ed.tryAutocomplete() {
+				return
+			}
 			if e.ShiftKey {
 				ed.doc.DecreaseBulletLevel()
 			} else {
@@ -2567,6 +2584,7 @@ func main() {
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.refreshViewModeUI()
+	ed.ensureLanguageLoaded(ed.config.SpellCheckLanguage)
 	ed.resizeCanvas()
 	ed.redraw()
 

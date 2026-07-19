@@ -136,13 +136,15 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 		if lo, hi, ok := ed.spellRangeAt(idx); ok {
 			word := ed.doc.textRange(lo, hi)
 			if !ed.viewMode {
-				for _, suggestion := range spellSuggestions(word, loadSpellDictionary(), ed.customSpellWords(), 5) {
-					suggestion := suggestion
-					item("spellcheck", suggestion, "Replace \""+word+"\" with \""+suggestion+"\"", func() {
-						ed.doc.replaceSpellWord(lo, hi, suggestion)
-						ed.redraw()
-						ed.save()
-					})
+				if dict, ok := ed.activeSpellDict(); ok {
+					for _, suggestion := range spellSuggestions(word, dict, ed.customSpellWords(), 5) {
+						suggestion := suggestion
+						item("spellcheck", suggestion, "Replace \""+word+"\" with \""+suggestion+"\"", func() {
+							ed.doc.replaceSpellWord(lo, hi, suggestion)
+							ed.redraw()
+							ed.save()
+						})
+					}
 				}
 			}
 			item("playlist_add_check", "Add to Dictionary", "Stop flagging \""+word+"\" as misspelled", func() { ed.addToDictionary(word) })

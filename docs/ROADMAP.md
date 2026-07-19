@@ -341,8 +341,49 @@ depends on what:
   same reasoning Define/Search's own View-mode availability rests
   on -- it's offered in both modes. A Settings-panel checkbox
   (`SpellCheckEnabled`, on by default) turns the whole pass off.
-  Still open: the language packs a *second* dictionary would need
-  beyond this one built-in English list (task #105); hyphenization
+
+  Tab-autocomplete and downloadable/cacheable language packs (task
+  #105) are also **Done**. `spellmodel.go`'s `wordBeforeCursor`/
+  `completionFor` (a few more pure functions, natively tested)
+  implement Tab's own new meaning: with the primary cursor collapsed
+  (no selection, no extra multi-cursors) right after at least
+  `autocompleteMinPrefix` (3) letters, `main.gox`'s `OnKeyDown` Tab
+  case calls `spellcheck.go`'s `tryAutocomplete` before falling
+  through to Tab's prior meaning (bullet-level indent via
+  `IncreaseBulletLevel`/`DecreaseBulletLevel`) -- a match inserts only
+  the missing *suffix*, preserving whatever casing was already typed
+  ("Wor" + dictionary "world" -> "World", not "world"); no match, a
+  selection, multiple cursors, or View mode all fall through to the
+  old behavior unchanged.
+
+  `spellmodel.go`'s `availableLanguages` lists English (the only one
+  embedded in the wasm binary, `dict/en.txt.gz` via `go:embed`, always
+  available offline) plus Spanish/French/German, all three sourced
+  from [lorenbrichter/Words](https://github.com/lorenbrichter/Words)
+  (CC0 -- public domain; see `dict/README.md`) as plain lowercase
+  word lists, gzip-compressed the same way `en.txt.gz` is. Unlike
+  English, these are *not* embedded -- `langpack.go` (wasm-only)
+  fetches a language's own `dict/<code>.txt.gz` over plain same-origin
+  HTTP (a static file served alongside `index.html`/`main.wasm`, no
+  dedicated server needed) the first time it's selected in the new
+  Settings "Spell check language" picker, decompresses it client-side
+  (`gunzipToString` -- `gojiberry/domrt/browser`'s new
+  `Response.Bytes()` method, not `Text()`, since a gzip body isn't
+  valid UTF-8 and would get corrupted decoding it as text first), and
+  caches the decompressed text in its own IndexedDB database
+  (`ondesign-dictcache`) so a later reload or re-selection loads
+  instantly from disk instead of re-fetching -- verified end to end in
+  `e2e/verify_spellcheck.ts` by literally counting real network
+  requests to `dict/es.txt.gz` across a selection, a re-selection, and
+  a full page reload (exactly one, ever). `appConfig.SpellCheckLanguage`
+  (default `"en"`) persists the active choice; `spellRanges`/
+  `tryAutocomplete` both read through `dictFor`/`activeSpellDict`,
+  which report "not available" (rather than silently mixing languages)
+  for a language that's never been selected, is still downloading, or
+  whose download failed, so spell-check/autocomplete simply pause
+  until the switch actually finishes.
+
+  Still open: hyphenization
   (a language-dependent algorithm feeding into `layout.go`'s own
   word-wrap); translation
   through a configurable external backend (DeepL, Google Translate,

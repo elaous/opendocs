@@ -4,7 +4,7 @@ import "github.com/elaous/gojiberry/gox"
 
 // SettingsPanel renders #settings-panel: theme, autosave interval,
 // default page size, storage backend, default bullet symbol, and the
-// spell checker toggle (configmodel.go/config.go).
+// spell checker toggle + language picker (configmodel.go/config.go).
 func SettingsPanel() gox.Node {
 	children := append(panelHeading("settings-close", "Settings"),
 		gox.El("label", nil,
@@ -14,6 +14,16 @@ func SettingsPanel() gox.Node {
 		gox.El("label", nil,
 			gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", "settings-spellcheck-enabled")}),
 			gox.Text(" Check spelling"),
+		),
+		gox.El("label", nil,
+			gox.Text("Spell check language "),
+			gox.El("select", []gox.Attr{gox.A("id", "settings-spellcheck-language")},
+				opt("en", "English"),
+				opt("es", "Spanish (Español)"),
+				opt("fr", "French (Français)"),
+				opt("de", "German (Deutsch)"),
+			),
+			gox.El("span", []gox.Attr{gox.A("id", "settings-spellcheck-language-status")}, gox.Text("")),
 		),
 		gox.El("label", nil,
 			gox.Text("Autosave interval (seconds) "),
