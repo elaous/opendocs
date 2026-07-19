@@ -33,20 +33,12 @@ func (ed *editor) commitCommentPanel() {
 	if text == "" {
 		return
 	}
-	ed.doc.addComment(text, commentAuthor)
+	ed.doc.addComment(text, ed.commentAuthorName())
 	ed.element("comment-panel").ClassListAdd("hidden")
 	ed.hidden.Focus()
 	ed.redraw()
 	ed.save()
 }
-
-// commentAuthor is every comment's own Author field -- this app has
-// no user-account/identity system anywhere else either (spell check,
-// translate, and every other per-user setting are all just local
-// browser config), so there's no real name to attach beyond a fixed
-// placeholder. A per-browser "your name" setting is future work, not
-// attempted here.
-const commentAuthor = "You"
 
 // openCommentsPanel renders the comments list fresh (in case the
 // document changed since it was last open, the same reasoning

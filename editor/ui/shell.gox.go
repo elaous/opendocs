@@ -62,6 +62,7 @@ func Body() gox.Node {
 		BulletListPanel(),
 		SettingsPanel(),
 		LanguagePanel(),
+		AccountPanel(),
 		PluginsPanel(),
 		StyleEditorPanel(),
 

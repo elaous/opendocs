@@ -41,7 +41,8 @@ func fileMenuItem(id, iconName, title, label string) gox.Node {
 // lifecycle action (task #127's own classification for everything
 // else in this menu) -- it opens LanguagePanel instead of acting
 // directly, the same "menu item opens a dedicated panel" shape
-// Open Documents… already has with the document manager.
+// Open Documents… already has with the document manager. Account…
+// (task #141) is the same kind of exception, opening AccountPanel.
 // #file-menu-backdrop catches an outside click to close the menu, the
 // same pattern task #126's own #docmanager-contextmenu-backdrop
 // already established. Every item is wired in filemenu.go to a
@@ -64,6 +65,7 @@ func FileMenu() gox.Node {
 			fileMenuItem("file-menu-open", "folder_open", "Browse, open, or duplicate saved documents", "Open Documents…"),
 			fileMenuItem("file-menu-duplicate", "content_copy", "Duplicate the current document", "Duplicate"),
 			fileMenuItem("file-menu-language", "language", "Spell check language and downloadable dictionaries", "Language…"),
+			fileMenuItem("file-menu-account", "account_circle", "Sign in, or manage your signed-in account", "Account…"),
 			gox.El("div", []gox.Attr{gox.A("class", "file-menu-submenu-wrap")},
 				gox.El("button", []gox.Attr{
 					gox.A("id", "file-menu-export-btn"),

@@ -236,6 +236,18 @@ type editor struct {
 	// config.go's own doc comment.
 	config appConfig
 
+	// currentUser is the signed-in identity (task #141), nil when
+	// nobody's signed in -- refreshed from GET /auth/me by
+	// refreshCurrentUser (identity.go), most recently on the Account
+	// panel's own open. Read by commentAuthorName so a new comment's
+	// Author is a real identity once one exists, instead of the fixed
+	// "You" placeholder every comment used before this existed.
+	currentUser *identityUser
+	// authProviders is the last GET /auth/providers response --
+	// fetchAuthProviders (identity.go) -- one "Sign in with ..."
+	// button per entry, rendered by renderAccountPanel.
+	authProviders []identityProviderInfo
+
 	// plugin is the currently-loaded scripting plugin (nil with none
 	// loaded) -- see plugin.go's own doc comment for the sandboxed
 	// Worker/exposed-API design.
@@ -2828,7 +2840,10 @@ func main() {
 	ed.wireSpecialCharPicker()
 	ed.wireDocumentManager()
 	ed.wireFileMenu()
+	ed.wireAccountPanel()
 	ed.wireCanvasContextMenu()
+	ed.consumeAuthTokenFromLocation()
+	ed.refreshCurrentUser()
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.refreshViewModeUI()

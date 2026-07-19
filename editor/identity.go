@@ -1,0 +1,241 @@
+//go:build js && wasm
+
+// identity.go is the browser-side half of task #141's user identity:
+// signing in through a gojiberry/auth.Manager mounted on the same
+// server config.StorageRemoteURL already points at (docstore
+// optionally mounts /auth/* alongside /docs/* -- see that package's
+// own doc comment), and remembering who's signed in. identityUser/
+// identityProviderInfo/the authXxxURL builders/parseAuthTokenFragment
+// themselves live in identitymodel.go, pure logic with no js/wasm
+// dependency of its own.
+//
+// The session is a bearer token, not a cookie -- see gojiberry/auth's
+// own top doc comment for why -- stored under authTokenStorageKey,
+// its own dedicated LocalStorage key (not folded into appConfig's
+// JSON blob the way theme/autosave-interval are) since a session
+// token is a runtime credential, not a user preference: it shouldn't
+// round-trip through the settings panel's own load/save form, get
+// exported in a config backup, or survive a "reset settings to
+// defaults" the way an actual preference should.
+//
+// This is the first real user-identity concept anywhere in this app;
+// commentAuthorName (below) is what comment.go's own commentAuthor
+// constant became once there was a real signed-in user to name a
+// comment's author after instead.
+package main
+
+import (
+	"github.com/elaous/gojiberry/domrt/browser"
+)
+
+const authTokenStorageKey = "ondesign-auth-token"
+
+// authBaseURL is the document server's own base URL -- the same one
+// config.StorageRemoteURL already names for /docs/*, since docstore
+// mounts /auth/* on that one server rather than needing a second
+// configured URL. "" (config.StorageRemoteURL unset, or a backend
+// other than "remote" chosen) means sign-in is unavailable; every
+// caller below checks for that and degrades to "no-op" rather than
+// firing a request at an empty URL.
+func (ed *editor) authBaseURL() string {
+	return trimBaseURL(ed.config.StorageRemoteURL)
+}
+
+// consumeAuthTokenFromLocation reads a #auth_token=... left in the
+// page's own URL by auth.Manager's login callback (see that
+// package's own doc comment on why it's a fragment, never a query
+// parameter), stores it, and scrubs it from the address bar via
+// ReplaceState so a refresh, bookmark, or copy-pasted link never
+// resurfaces it. Called once at startup, before the first redraw --
+// see main.gox's own main().
+func (ed *editor) consumeAuthTokenFromLocation() {
+	href := browser.Window().Location().Get("href").String()
+	token, cleaned := parseAuthTokenFragment(href)
+	if token == "" {
+		return
+	}
+	browser.LocalStorage.Set(authTokenStorageKey, token)
+	browser.Window().ReplaceState(cleaned)
+}
+
+func (ed *editor) authToken() (string, bool) {
+	return browser.LocalStorage.Get(authTokenStorageKey)
+}
+
+func (ed *editor) clearAuthToken() {
+	browser.LocalStorage.Remove(authTokenStorageKey)
+}
+
+// refreshCurrentUser resolves the stored session token (if any)
+// against GET /auth/me, updating ed.currentUser. A 401 means the
+// token is stale (expired, or the server signed it out) -- cleared so
+// this app doesn't keep sending a token it already knows is dead. Any
+// other failure (no token, no server configured, a network error)
+// just leaves ed.currentUser nil without touching the stored token,
+// since those are all conditions that might resolve on their own
+// (server comes back up, StorageRemoteURL gets configured later).
+func (ed *editor) refreshCurrentUser() {
+	base := ed.authBaseURL()
+	token, ok := ed.authToken()
+	if base == "" || !ok {
+		ed.currentUser = nil
+		return
+	}
+	resp, err := browser.FetchOpts(authMeURL(base), browser.FetchOptions{
+		Headers: map[string]string{"Authorization": "Bearer " + token},
+	})
+	if err != nil {
+		return
+	}
+	if resp.Status == 401 {
+		ed.clearAuthToken()
+		ed.currentUser = nil
+		return
+	}
+	if !resp.OK {
+		return
+	}
+	var u identityUser
+	if err := resp.JSON(&u); err != nil {
+		return
+	}
+	ed.currentUser = &u
+}
+
+// fetchAuthProviders loads the configured server's own /auth/providers
+// list -- one "Sign in with ..." button per entry -- into
+// ed.authProviders. Leaves it nil (no buttons to render) on any
+// failure or when no server is configured.
+func (ed *editor) fetchAuthProviders() {
+	base := ed.authBaseURL()
+	if base == "" {
+		ed.authProviders = nil
+		return
+	}
+	resp, err := browser.Fetch(authProvidersURL(base))
+	if err != nil || !resp.OK {
+		ed.authProviders = nil
+		return
+	}
+	var providers []identityProviderInfo
+	if err := resp.JSON(&providers); err != nil {
+		ed.authProviders = nil
+		return
+	}
+	ed.authProviders = providers
+}
+
+// beginSignIn navigates the whole page to provider's own login
+// endpoint -- a real navigation, not a fetch, since the provider's own
+// consent screen has to load in this tab. returnTo is this page's own
+// current URL, so auth.Manager's callback redirect lands the browser
+// right back where Sign In was clicked from.
+func (ed *editor) beginSignIn(provider string) {
+	base := ed.authBaseURL()
+	if base == "" {
+		return
+	}
+	returnTo := browser.Window().Location().Get("href").String()
+	browser.Window().SetLocation(authLoginURL(base, provider, returnTo))
+}
+
+// signOut invalidates the session server-side (best-effort -- a
+// failed logout call still clears the token locally, since staying
+// "signed in" against a server that can't be reached isn't useful)
+// and clears all local sign-in state.
+func (ed *editor) signOut() {
+	base := ed.authBaseURL()
+	if token, ok := ed.authToken(); ok && base != "" {
+		_, _ = browser.FetchOpts(authLogoutURL(base), browser.FetchOptions{
+			Method:  "POST",
+			Headers: map[string]string{"Authorization": "Bearer " + token},
+		})
+	}
+	ed.clearAuthToken()
+	ed.currentUser = nil
+	ed.renderAccountPanel()
+}
+
+// commentAuthorName is every new comment's own Author field
+// (comment.go's commitCommentPanel) -- the signed-in user's own
+// display name/email when there is one, falling back to the fixed
+// "You" placeholder comment.go used before this file existed, for a
+// browser with no document server configured (or nobody signed in
+// yet) rather than leaving Author blank.
+func (ed *editor) commentAuthorName() string {
+	if ed.currentUser != nil {
+		return identityDisplayName(*ed.currentUser)
+	}
+	return "You"
+}
+
+// wireAccountPanel hooks up the Account panel's own Close button and
+// its dynamically-rendered Sign Out button (renderAccountPanel wires
+// that one itself, each time it repaints, since it only exists in the
+// DOM when someone's actually signed in).
+func (ed *editor) wireAccountPanel() {
+	ed.on("account-close", "click", func() {
+		ed.element("account-panel").ClassListAdd("hidden")
+	})
+}
+
+// openAccountPanel refreshes both the current session and the
+// provider list from the server before painting, so the panel never
+// shows a stale "signed out" state right after a login redirect just
+// landed, or a stale provider list after a server config change.
+func (ed *editor) openAccountPanel() {
+	ed.refreshCurrentUser()
+	ed.fetchAuthProviders()
+	ed.renderAccountPanel()
+	ed.element("account-panel").ClassListRemove("hidden")
+}
+
+// renderAccountPanel rebuilds #account-content from ed.currentUser/
+// ed.authProviders/ed.authBaseURL -- built with CreateElement/
+// AppendChild rather than SetInnerHTML(htmlString), the same clear-
+// then-build-real-nodes idiom renderDocumentManagerCards
+// (documentmanager.go) uses, since a
+// provider's own DisplayName or a user's own Name/Email is untrusted
+// server-supplied text that has no business being parsed as markup.
+func (ed *editor) renderAccountPanel() {
+	container := ed.element("account-content")
+	container.SetInnerHTML("")
+
+	if ed.authBaseURL() == "" {
+		msg := ed.document.CreateElement("p")
+		msg.SetTextContent("Configure a document server URL in Settings (Storage backend: Remote) to sign in.")
+		container.AppendChild(msg)
+		return
+	}
+
+	if ed.currentUser != nil {
+		info := ed.document.CreateElement("p")
+		info.SetTextContent("Signed in as " + identityDisplayName(*ed.currentUser))
+		container.AppendChild(info)
+
+		signOutBtn := ed.document.CreateElement("button")
+		signOutBtn.SetTextContent("Sign out")
+		signOutBtn.AddEventListener("click", jsFuncOf(func() { ed.signOut() }))
+		container.AppendChild(signOutBtn)
+		return
+	}
+
+	if len(ed.authProviders) == 0 {
+		msg := ed.document.CreateElement("p")
+		msg.SetTextContent("No sign-in providers are configured on this server.")
+		container.AppendChild(msg)
+		return
+	}
+	for _, p := range ed.authProviders {
+		name := p.Name
+		label := p.DisplayName
+		if label == "" {
+			label = name
+		}
+		btn := ed.document.CreateElement("button")
+		btn.ClassListAdd("account-provider-btn")
+		btn.SetTextContent("Sign in with " + label)
+		btn.AddEventListener("click", jsFuncOf(func() { ed.beginSignIn(name) }))
+		container.AppendChild(btn)
+	}
+}

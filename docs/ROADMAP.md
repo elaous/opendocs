@@ -1695,6 +1695,85 @@ depends on what:
   heights), not just what's drawn on top of an unchanged layout, so it
   needs the same "recompute geometry, not just repaint" treatment a
   page-size change already gets.
+- **User identity/accounts (task #141).** **Done, v1.** A real signed-
+  in identity, via OpenID Connect -- "Sign in with Google/Microsoft/
+  any OIDC-compliant provider" -- rather than a bespoke account system,
+  the foundation task #137 ("To Me" comment filter), #138 (@mention by
+  real handle/email), and #140 (invite-by-user sharing) were all
+  blocked on all session.
+
+  Server side (`gojiberry/auth`, a new package): one generic
+  `Manager`/`Config`/`Provider` implementation driven entirely by an
+  issuer URL plus a client ID/secret (`golang.org/x/oauth2` +
+  `github.com/coreos/go-oidc/v3`), so Google/Microsoft/Okta/Auth0/any
+  other OIDC-compliant provider all work through the same code, no
+  per-provider branching anywhere. `User` carries only `ID`
+  (`"{provider}:{sub}"`, so two providers' own subject claims can never
+  collide), `Email`, `Name` -- no picture/locale/verified-email-bool/
+  etc, per this task's own "just required fields" scope. Sessions are
+  bearer tokens (`Authorization: Bearer <token>`), not cookies: every
+  server in this repo already answers CORS with a wildcard
+  `Access-Control-Allow-Origin`, which a credentialed cookie session
+  can't safely ride along with, and a bearer token sidesteps that
+  entirely while matching how this app already keeps everything else
+  (documents, local config) in the browser's own storage rather than a
+  server-set cookie. `Manager.Routes()` mounts `GET /auth/providers`,
+  `GET /auth/{provider}/login` (redirects to that provider's own
+  consent screen behind a server-generated, single-use, 10-minute CSRF
+  `state`), `GET /auth/{provider}/callback` (verifies the ID token via
+  `go-oidc`, mints a 30-day-default session, redirects back to the
+  caller's own `return_to` with the session token in the URL
+  *fragment* -- `#auth_token=...`, never a query parameter, so it never
+  lands in a server access log on whatever page loads next), `GET
+  /auth/me`, `POST /auth/logout`. `gojiberry/docstore` is the first
+  consumer: `GOJIBERRY_DOCSTORE_AUTH_PROVIDERS`/`_BASE_URL`/
+  `_SESSION_TTL` env vars optionally mount `/auth/*` alongside the
+  existing `/docs/*`; unset (the default) leaves docstore's own
+  behavior completely unchanged.
+
+  Client side (OnDesign): `identitymodel.go` (pure -- URL builders,
+  `parseAuthTokenFragment` for pulling `auth_token` back out of the
+  callback's own URL fragment) and `identity.go` (browser wiring).
+  Reuses `config.StorageRemoteURL` as the auth server's own base URL
+  rather than adding a second configured URL, since docstore mounts
+  `/auth/*` on that same server. The session token lives under its own
+  dedicated `ondesign-auth-token` LocalStorage key -- not folded into
+  `appConfig`'s JSON blob the way theme/autosave-interval are, since a
+  session token is a runtime credential, not a user preference (it
+  shouldn't round-trip through the settings panel's own load/save form
+  or survive a "reset to defaults"). A new Account panel
+  (`ui/accountpanel.gox`, opened from the File menu's new "Account…"
+  item, the same "menu item opens a dedicated panel" precedent
+  Language… already set) renders either one "Sign in with ..." button
+  per configured provider or the signed-in user's own name plus a Sign
+  Out button, built with `CreateElement`/`AppendChild` rather than
+  `SetInnerHTML(htmlString)` since a provider's `DisplayName` or a
+  user's `Name`/`Email` is untrusted server-supplied text. `main()`
+  consumes any `#auth_token=...` off the URL and resolves the current
+  session before the first redraw. `comment.go`'s old fixed `"You"`
+  placeholder author became `commentAuthorName()`: the signed-in
+  user's own name/email when there is one, `"You"` otherwise -- the
+  first real consumer of this identity anywhere in the app.
+
+  Caught and fixed along the way, in `gojiberry` itself:
+  `domrt/html.Window.Prompt` returned the literal 6-character string
+  `"<null>"` on Cancel instead of `""` (`syscall/js`'s `Value.String()`
+  renders any non-string JS value, including `null`, as a placeholder
+  rather than an empty string) -- silently would have broken every
+  "Cancel means no-op" prompt in this app (the style editor's "New
+  style name", the page-size picker's custom width/height, this
+  session's own new Tag/comment-edit prompts) had it gone unnoticed.
+  Also added `Window.ReplaceState`, needed to scrub the token fragment
+  from the address bar without a full navigation.
+
+  Deliberately out of scope for this task, left for #86/#137/#138/
+  #140 to build on top of: document ownership/sharing/permission
+  gating (`gojiberry/auth` resolves a bearer token to a `User` and
+  nothing more -- `docstore`'s `/docs/*` routes don't check it against
+  anything yet), @mention/notification, the "To Me" filter, and a
+  local "your name" preference for a browser that never signs in at
+  all (a comment's `Author` is `commentAuthorName()`'s own signed-in-
+  or-"You" choice, with no in-between).
 - **Signing.** Digital signatures via both a web-standard signing path
   and regional signature systems reached through the plugin API (not
   baked into the core app, since those systems vary a lot by
