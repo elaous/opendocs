@@ -578,6 +578,30 @@ depends on what:
   (`copySelection`, `pasteClipboard`, `ensureLanguageLoaded`), the real-
   backend path runs in its own goroutine -- a DOM event callback can
   never block on the JS Promise a fetch needs to resolve.
+
+  Still open: `translateserver` only ever wraps DeepL today -- the
+  `translator` interface it already isolates the DeepL client behind
+  (see above) exists specifically so a second provider slots in without
+  disturbing `handleTranslate`'s own request/response shape, but no
+  second adapter has actually been written yet. The natural next slice
+  is a Google Translate adapter (Google Cloud Translation API v2,
+  `translate.googleapis.com/language/translate/v2` -- a plain
+  REST+API-key call, no SDK dependency the way `cluttrdev/deepl-go`
+  is for DeepL) alongside the existing one, plus a provider setting on
+  the OnDesign side so a document can actually choose between them:
+  `appConfig.TranslateProvider` (`"deepl"`/`"google"`, a third field on
+  the Settings panel next to the URL/target-language ones already
+  there), threaded through `translate.go`'s `fetchTranslation` as a new
+  `provider` field on the `POST /translate` body.
+  `translateserver.Server` would hold both a `deeplTranslator` and a
+  `googleTranslator` (each nil unless its own API key --
+  `GOJIBERRY_TRANSLATESERVER_DEEPL_KEY`/
+  `GOJIBERRY_TRANSLATESERVER_GOOGLE_KEY` -- is configured, the same
+  per-provider opt-in `DeepLAPIKey` already follows), and
+  `handleTranslate` would dispatch on the request's own `provider`
+  field, 503-ing only the specific provider that isn't configured
+  rather than the endpoint as a whole -- a deployment can run either
+  provider, both, or neither.
 - **Internationalization: rendering non-Latin scripts.** Today's canvas
   text rendering (`main.gox`'s own per-character `Context2D.FillText`
   loop, `layoutmodel.go`'s per-character `X`/width measurement) assumes
