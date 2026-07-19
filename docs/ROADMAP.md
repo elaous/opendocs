@@ -703,6 +703,44 @@ depends on what:
   (the `Remote` adapter/`docstore` server, `storagemodel.go`/
   `storage.go`, gives every document a server-reachable home), but the
   permission model and the link/access flow itself are still unbuilt.
+
+  Four specific v2 requests on top of v1, none started (tasks
+  #137-#140): a **filter control** on the comments sidebar (To Me /
+  All / Resolved / Open) -- All/Resolved/Open are a pure client-side
+  filter over `document.Comments` and could ship standalone, but To Me
+  needs a real "who am I" to filter against, which this app doesn't
+  have (see below); **@mention** syntax in a comment's own text
+  (`@Fulano`) to flag one or more of the document's collaborators,
+  triggering an **email notification** to the mentioned user; a
+  **hover tooltip** over commented text previewing the comment, with
+  **click** opening/jumping to it in the sidebar (the reverse
+  direction of the panel's existing click-to-jump: canvas text ->
+  comment, not comment -> canvas text); and **per-user document
+  sharing** with an Owner/Editor/Viewer permission level per invitee
+  (distinct from the link-based share described just above -- this is
+  inviting specific people, not minting a shareable link), enforced
+  server-side (Viewer read-only, similar in spirit to today's local
+  View mode toggle but not bypassable client-side the way a local UI
+  toggle is; Editor full access; Owner can manage the sharing itself).
+
+  All four sit on the same unbuilt foundation: this app has **no
+  user-identity/accounts system anywhere** -- every per-user setting
+  today (spell check language, translate target, autosave interval)
+  is local-browser-only config with no server-side notion of "a
+  user" at all (`comment.go`'s own `commentAuthor = "You"` constant is
+  the concrete symptom: there's no real name to attach to a comment,
+  let alone a resolvable `@mention` target). "To Me" filtering,
+  `@mention` autocomplete/resolution, and enforced per-invitee
+  permissions all need that identity layer first, plus (for sharing) a
+  real ACL concept in `storagemodel.go`/`storage.go` (today's storage
+  is a server-reachable blob per document with no owner/collaborator
+  list at all) and (for email) an outbound email-sending backend,
+  neither of which exists yet either. The hover-tooltip/click item is
+  the one piece of this group that's independent of all that -- it
+  only needs canvas-coordinate hover tracking (today's `hitTest` only
+  runs on click) and a positioned tooltip element reading straight off
+  the existing `commentAt`/`commentRange` -- and could ship on its
+  own ahead of the rest.
 - **Review comments (task #80), v1.** A comment is anchored to a text
   range the same way a Link's own `href` already is -- not a
   separately-tracked `[lo, hi)` pair rebased on every edit (the way
