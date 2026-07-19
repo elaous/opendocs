@@ -10,10 +10,13 @@
 // there's no rich-clipboard-format story anywhere else in this app
 // either, so "Paste as text" strips only the inherited-formatting
 // default plain Paste would otherwise apply, not any incoming markup).
-// Define/Search/Translate all reuse openLinkURL's own "open a new tab"
-// primitive (canvascontextmenu.go) rather than each inventing their
-// own -- none of the three need a result back in the document, just a
-// browser tab pointed at the right query.
+// Define/Search reuse openLinkURL's own "open a new tab" primitive
+// (canvascontextmenu.go) -- neither needs a result back in the
+// document, just a browser tab pointed at the right query. Translate
+// does too, but only as a fallback: with a real translate backend
+// configured (task #106, ed.config.TranslateBackendURL,
+// translate.go's fetchTranslation), it replaces the selection with
+// the actual translated text instead.
 package main
 
 import (
@@ -158,15 +161,35 @@ func (ed *editor) searchSelection() {
 	openLinkURL("https://www.google.com/search?q=" + url.QueryEscape(text))
 }
 
-// translateSelection opens Google Translate for the selected text in a
-// new tab -- a stopgap, not task #106's own real translate-backend
-// integration (see docs/ROADMAP.md's "Language" entry): no API key, no
-// backend, no result posted back into the document, just a browser tab
-// pointed at the right query.
+// translateSelection replaces the selection with its own translation
+// via the configured translate backend (task #106, translate.go's
+// fetchTranslation) if one's set up (ed.config.TranslateBackendURL);
+// otherwise it falls back to opening Google Translate for the
+// selection in a new tab, the stopgap this action originally shipped
+// as (task #133) -- no API key, no backend, no result posted back
+// into the document, just a browser tab pointed at the right query.
+// Runs the real-translation path in its own goroutine -- see
+// copySelection's own doc comment for why a blocking network call can
+// never run directly in a DOM event callback.
 func (ed *editor) translateSelection() {
 	text := ed.selectedText()
 	if text == "" {
 		return
 	}
-	openLinkURL("https://translate.google.com/?text=" + url.QueryEscape(text))
+	backend := ed.config.TranslateBackendURL
+	if backend == "" {
+		openLinkURL("https://translate.google.com/?text=" + url.QueryEscape(text))
+		return
+	}
+	lo, hi := ed.doc.selection()
+	target := ed.config.TranslateTargetLang
+	go func() {
+		translated, err := fetchTranslation(backend, text, target)
+		if err != nil || translated == "" {
+			return
+		}
+		ed.doc.replaceRange(lo, hi, translated)
+		ed.redraw()
+		ed.save()
+	}()
 }

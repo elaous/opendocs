@@ -22,8 +22,8 @@ func TestParseConfigInvalidJSONReturnsDefaults(t *testing.T) {
 }
 
 func TestParseConfigDecodesEveryField(t *testing.T) {
-	got := parseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com","defaultBulletSymbol":"-","spellCheckEnabled":false,"spellCheckCustomWords":["gojiberry"],"spellCheckLanguage":"fr"}`)
-	want := appConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com", DefaultBulletSymbol: "-", SpellCheckEnabled: false, SpellCheckCustomWords: []string{"gojiberry"}, SpellCheckLanguage: "fr"}
+	got := parseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com","defaultBulletSymbol":"-","spellCheckEnabled":false,"spellCheckCustomWords":["gojiberry"],"spellCheckLanguage":"fr","translateBackendURL":"https://translate.example.com","translateTargetLang":"JA"}`)
+	want := appConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com", DefaultBulletSymbol: "-", SpellCheckEnabled: false, SpellCheckCustomWords: []string{"gojiberry"}, SpellCheckLanguage: "fr", TranslateBackendURL: "https://translate.example.com", TranslateTargetLang: "JA"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseConfig(full) = %+v, want %+v", got, want)
 	}
@@ -65,6 +65,9 @@ func TestParseConfigMissingFieldFallsBackToDefault(t *testing.T) {
 	if got.SpellCheckLanguage != "en" {
 		t.Fatalf("parseConfig(partial).SpellCheckLanguage = %q, want \"en\" (defaultConfig's own value) for the missing field", got.SpellCheckLanguage)
 	}
+	if got.TranslateTargetLang != "EN-US" {
+		t.Fatalf("parseConfig(partial).TranslateTargetLang = %q, want \"EN-US\" (defaultConfig's own value) for the missing field", got.TranslateTargetLang)
+	}
 }
 
 func TestDefaultConfigValues(t *testing.T) {
@@ -92,6 +95,12 @@ func TestDefaultConfigValues(t *testing.T) {
 	}
 	if got.SpellCheckLanguage != "en" {
 		t.Fatalf("defaultConfig().SpellCheckLanguage = %q, want \"en\"", got.SpellCheckLanguage)
+	}
+	if got.TranslateBackendURL != "" {
+		t.Fatalf("defaultConfig().TranslateBackendURL = %q, want empty (no backend configured out of the box)", got.TranslateBackendURL)
+	}
+	if got.TranslateTargetLang != "EN-US" {
+		t.Fatalf("defaultConfig().TranslateTargetLang = %q, want \"EN-US\"", got.TranslateTargetLang)
 	}
 }
 

@@ -401,23 +401,49 @@ depends on what:
   data, so it fits the exact same client-side "fetch a pack, cache it,
   no backend needed" shape task #105 already built for dictionaries;
   see the Language Hub entry below for where the actual pattern data
-  would come from); translation
-  through a configurable external backend (DeepL, Google Translate,
-  etc.) -- an API-key config slot plus a translate action that posts
-  text out and replaces/inserts the result, similar in shape to how the
-  font picker already talks to an external `?fonts=` server. For DeepL
-  specifically, [cluttrdev/deepl-go](https://github.com/cluttrdev/deepl-go)
-  is a real Go client already worth reaching for instead of hand-rolling
-  the API -- but it needs a real API key, which a client-side WASM
-  binary can't hold safely, so this still needs a small proxy backend
-  (in the same spirit as `syncserver`/`fontserver`) rather than calling
-  DeepL directly from the browser; task #133's own "Translate" context-
-  menu item is a much smaller stopgap (just opens an external translate
-  URL for the selection in a new tab, no API key, no backend) and isn't
-  meant to replace this. Unlike dictionaries/hyphenation, translation
-  is the one piece of this whole area that genuinely needs a backend --
-  it's a live API call requiring a secret key, not downloadable static
-  data a browser can fetch and cache on its own.
+  would come from).
+
+  Translation through a configurable external backend is **Done**
+  (task #106): unlike dictionaries/hyphenation, translation is the one
+  piece of this whole area that genuinely needs a backend -- it's a
+  live API call requiring a secret key, not downloadable static data a
+  browser can fetch and cache on its own, so a client-side WASM binary
+  can't hold the key safely. `gojiberry/translateserver` is the proxy
+  (in the same spirit as `syncserver`/`fontserver`): environment-
+  configured (`GOJIBERRY_TRANSLATESERVER_ADDR`/
+  `GOJIBERRY_TRANSLATESERVER_DEEPL_KEY`), CORS-open, one route
+  (`POST /translate`) that forwards to DeepL via
+  [cluttrdev/deepl-go](https://github.com/cluttrdev/deepl-go) and
+  returns the translated text plus DeepL's own detected source
+  language. The real DeepL client sits behind a narrow `translator`
+  interface (just `TranslateText`) so tests can inject a fake --
+  `fontserver`'s own `fetchGoogleFonts` field already established that
+  swappable-network-call pattern. With no key configured the server
+  still starts, it just answers every `/translate` call with a 503 --
+  the same graceful-degradation posture `fontserver.handleGoogleFonts`
+  takes with no Google key.
+
+  On the OnDesign side, `appConfig` gained `TranslateBackendURL`/
+  `TranslateTargetLang` (empty URL/`"EN-US"` are the defaults --
+  translation is opt-in), editable from two new fields on the Settings
+  panel (`ui/settingspanel.gox`, `config.go`'s
+  `openSettingsPanel`/`saveSettingsPanel`). `translate.go`'s
+  `fetchTranslation` is a thin `POST /translate` client (mirroring
+  `translateserver`'s own request/response JSON shape); task #133's
+  `translateSelection` (`clipboard.go`) now checks
+  `ed.config.TranslateBackendURL` first -- configured, it posts the
+  selection, then replaces it in place with the real result via
+  `document.replaceRange` (`model.go`, renamed and generalized from the
+  spell checker's own `replaceSpellWord` once Translate needed the
+  identical "replace `[lo, hi)` with plain text, inheriting formatting
+  from just before `lo`, collapse to one cursor after it" operation);
+  unconfigured, it falls back to task #133's original stopgap
+  (opening Google Translate for the selection in a new tab, no API
+  key, no backend, no result posted back into the document) exactly as
+  before. Like every other network-triggered user action in this app
+  (`copySelection`, `pasteClipboard`, `ensureLanguageLoaded`), the real-
+  backend path runs in its own goroutine -- a DOM event callback can
+  never block on the JS Promise a fetch needs to resolve.
 - **Internationalization: rendering non-Latin scripts.** Today's canvas
   text rendering (`main.gox`'s own per-character `Context2D.FillText`
   loop, `layoutmodel.go`'s per-character `X`/width measurement) assumes

@@ -312,11 +312,15 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   assert(await page.locator('#settings-autosave-seconds').inputValue() === '1.5', 'the autosave-interval field reflects the 1.5s default, got ' + await page.locator('#settings-autosave-seconds').inputValue());
   assert(await page.locator('#settings-default-pagesize').inputValue() === 'letter', 'the default-page-size field reflects the Letter default');
   assert(await page.locator('#settings-default-bullet').inputValue() === '•', 'the default-bullet-symbol field reflects the • default');
+  assert(await page.locator('#settings-translate-backend-url').inputValue() === '', 'the translate backend URL field starts empty (no backend configured out of the box)');
+  assert(await page.locator('#settings-translate-target-lang').inputValue() === 'EN-US', 'the translate target language field reflects the English (US) default');
 
   await page.check('#settings-theme-dark');
   await page.fill('#settings-autosave-seconds', '0.5');
   await page.selectOption('#settings-default-pagesize', 'a4');
   await page.fill('#settings-default-bullet', '-');
+  await page.fill('#settings-translate-backend-url', 'https://translate.example.com');
+  await page.selectOption('#settings-translate-target-lang', 'FR');
   await page.click('#settings-save');
   assert(await isDarkThemeActive(), 'Save applied the dark theme immediately, got dark=' + (await isDarkThemeActive()));
 
@@ -335,6 +339,8 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   assert(await page.locator('#settings-autosave-seconds').inputValue() === '0.5', 'reopening Settings shows the just-saved 0.5s autosave interval');
   assert(await page.locator('#settings-default-pagesize').inputValue() === 'a4', 'reopening Settings shows the just-saved A4 default page size');
   assert(await page.locator('#settings-default-bullet').inputValue() === '-', 'reopening Settings shows the just-saved custom bullet symbol');
+  assert(await page.locator('#settings-translate-backend-url').inputValue() === 'https://translate.example.com', 'reopening Settings shows the just-saved translate backend URL');
+  assert(await page.locator('#settings-translate-target-lang').inputValue() === 'FR', 'reopening Settings shows the just-saved translate target language');
   await page.click('#settings-close');
   assert(await page.locator('#settings-panel').isHidden(), 'Close hid the settings panel');
 
@@ -416,6 +422,8 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await page.fill('#settings-autosave-seconds', '1.5');
   await page.selectOption('#settings-default-pagesize', 'letter');
   await page.fill('#settings-default-bullet', '•');
+  await page.fill('#settings-translate-backend-url', '');
+  await page.selectOption('#settings-translate-target-lang', 'EN-US');
   await page.click('#settings-save');
   assert(!(await isDarkThemeActive()), 'settings reset back to the light theme for cleanliness');
 
