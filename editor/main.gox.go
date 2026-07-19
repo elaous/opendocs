@@ -844,6 +844,7 @@ func (ed *editor) drawPages(viewportH float64) {
 			ed.ctx.SetLineWidth(1)
 			ed.ctx.StrokeRect(leftMargin, y+topMargin, w-leftMargin-pageMarginRight, h-topMargin-pageMarginBottom)
 		}
+		ed.drawPageElements(p, 0, y, w, h)
 	}
 }
 
@@ -877,6 +878,84 @@ func (ed *editor) drawPageBackground(page int, x, y, w, h float64) {
 	ed.ctx.Rect(x, y, w, h)
 	ed.ctx.Clip()
 	ed.ctx.DrawImageScaled(img.JSValue(), x+ox, y+oy, dw, dh)
+	ed.ctx.Restore()
+}
+
+// pageElementFontSize/pageElementInset are drawPageElements' own fixed
+// styling -- deliberately independent of the document's own body
+// font/style (the same "page furniture, not document content" posture
+// the margin guide's own fixed light-blue stroke already takes): a
+// small sans-serif line, inset from the page's own top/bottom edge so
+// it lands roughly centered inside the 96px margin band
+// (topMargin/pageMarginBottom) rather than crowding the border or the
+// content start.
+const (
+	pageElementFontSize = 10.0
+	pageElementInset    = 50.0
+)
+
+// drawPageElements paints page's own header/footer text and page
+// number (task #84), if configured, at rect (x, y, w, h) -- called
+// from drawPages right after that page's own border/margin-guide
+// strokes, so the text sits on top of both. A no-op for whichever
+// piece isn't configured (empty HeaderText/FooterText,
+// PageNumberPosition == pageNumberOff), the same "pay for only what
+// you use" posture drawPageBackground's own doc comment describes.
+// Save/Restore brackets the whole draw since SetTextAlign/
+// SetTextBaseline are otherwise never touched anywhere else in this
+// file (every character glyph draws at the canvas's own default
+// start/alphabetic alignment) -- without it, this function's own
+// center/right alignment would leak into every subsequent glyph
+// FillText call for the rest of this redraw pass.
+func (ed *editor) drawPageElements(page int, x, y, w, h float64) {
+	total := ed.lastLayout.Pages
+	header := resolveHeaderFooterText(ed.doc.HeaderText, page, total)
+	footer := resolveHeaderFooterText(ed.doc.FooterText, page, total)
+	pos := parsePageNumberPosition(ed.doc.PageNumberPosition)
+	if header == "" && footer == "" && pos == pageNumberOff {
+		return
+	}
+
+	ed.ctx.Save()
+	ed.ctx.SetFont(strconv.Itoa(int(pageElementFontSize)) + "px sans-serif")
+	ed.ctx.SetFillStyle("rgb(107, 114, 128)")
+	ed.ctx.SetTextBaseline("middle")
+
+	if header != "" {
+		ed.ctx.SetTextAlign("center")
+		ed.ctx.FillText(header, x+w/2, y+pageElementInset)
+	}
+	if footer != "" {
+		ed.ctx.SetTextAlign("center")
+		ed.ctx.FillText(footer, x+w/2, y+h-pageElementInset)
+	}
+
+	if pos != pageNumberOff {
+		text := formatPageNumber(parsePageNumberFormat(ed.doc.PageNumberFormat), page, total)
+		var tx, ty float64
+		switch pos {
+		case pageNumberTopLeft:
+			ed.ctx.SetTextAlign("left")
+			tx, ty = x+leftMargin, y+pageElementInset
+		case pageNumberTopCenter:
+			ed.ctx.SetTextAlign("center")
+			tx, ty = x+w/2, y+pageElementInset
+		case pageNumberTopRight:
+			ed.ctx.SetTextAlign("right")
+			tx, ty = x+w-pageMarginRight, y+pageElementInset
+		case pageNumberBottomLeft:
+			ed.ctx.SetTextAlign("left")
+			tx, ty = x+leftMargin, y+h-pageElementInset
+		case pageNumberBottomRight:
+			ed.ctx.SetTextAlign("right")
+			tx, ty = x+w-pageMarginRight, y+h-pageElementInset
+		default: // pageNumberBottomCenter
+			ed.ctx.SetTextAlign("center")
+			tx, ty = x+w/2, y+h-pageElementInset
+		}
+		ed.ctx.FillText(text, tx, ty)
+	}
+
 	ed.ctx.Restore()
 }
 
@@ -2287,6 +2366,11 @@ func (ed *editor) wire() {
 	ed.on("background-close", "click", func() {
 		ed.element("background-panel").ClassListAdd("hidden")
 	})
+	ed.on("toolbar-pageelements", "click", ed.openPageElementsPanel)
+	ed.on("pageelements-close", "click", func() {
+		ed.element("pageelements-panel").ClassListAdd("hidden")
+	})
+	ed.on("pageelements-save", "click", ed.savePageElementsPanel)
 	ed.on("background-mode", "change", func() {
 		ed.setBackgroundMode(ed.element("background-mode").GetValue())
 	})

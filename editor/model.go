@@ -248,6 +248,18 @@ type document struct {
 	// Nil for a document that's never used it, so an older save's
 	// "no tags" state round-trips unchanged.
 	Tags []string
+
+	// PageNumberPosition/PageNumberFormat and HeaderText/FooterText
+	// are task #84's own page elements (pageelementsmodel.go) -- a
+	// per-document setting like PageSize/BackgroundMode, not a
+	// transient UI preference, since collaborators should see the
+	// same page numbers/header/footer. PageNumberPosition empty means
+	// off. HeaderText/FooterText may embed "{page}"/"{pages}" tokens,
+	// resolved per page by resolveHeaderFooterText.
+	PageNumberPosition string
+	PageNumberFormat   string
+	HeaderText         string
+	FooterText         string
 }
 
 // newDocument returns an empty document with the single BlockMeta a
@@ -1092,6 +1104,14 @@ type serializedDocument struct {
 	// direct pass-through (BlockMeta has no separate serialized form
 	// the way per-character Runs do) -- no extra wiring needed there.
 	Tags []string `json:"tags,omitempty"`
+	// PageNumberPosition/PageNumberFormat/HeaderText/FooterText
+	// round-trip task #84's own page elements -- each omitted for a
+	// document that's never touched that particular field, so older
+	// saves load unchanged.
+	PageNumberPosition string `json:"pageNumberPosition,omitempty"`
+	PageNumberFormat   string `json:"pageNumberFormat,omitempty"`
+	HeaderText         string `json:"headerText,omitempty"`
+	FooterText         string `json:"footerText,omitempty"`
 }
 
 // runs merges d's per-character format into the fewest runs that
@@ -1137,10 +1157,14 @@ func marshalDocument(d *document) (string, error) {
 		BulletSymbols: d.BulletSymbols,
 		Pageless:      d.Pageless,
 		PageSize:      d.PageSize, PageW: d.PageW, PageH: d.PageH,
-		Comments:         d.Comments,
-		BackgroundMode:   d.BackgroundMode,
-		BackgroundImages: d.BackgroundImages,
-		Tags:             d.Tags,
+		Comments:           d.Comments,
+		BackgroundMode:     d.BackgroundMode,
+		BackgroundImages:   d.BackgroundImages,
+		Tags:               d.Tags,
+		PageNumberPosition: d.PageNumberPosition,
+		PageNumberFormat:   d.PageNumberFormat,
+		HeaderText:         d.HeaderText,
+		FooterText:         d.FooterText,
 	})
 	if err != nil {
 		return "", err
@@ -1179,6 +1203,10 @@ func unmarshalDocument(data, replica string) (*document, error) {
 	d.BackgroundMode = sd.BackgroundMode
 	d.BackgroundImages = sd.BackgroundImages
 	d.Tags = sd.Tags
+	d.PageNumberPosition = sd.PageNumberPosition
+	d.PageNumberFormat = sd.PageNumberFormat
+	d.HeaderText = sd.HeaderText
+	d.FooterText = sd.FooterText
 	if len(sd.Blocks) > 0 {
 		d.Blocks = sd.Blocks
 	}

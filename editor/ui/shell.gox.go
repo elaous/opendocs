@@ -53,6 +53,7 @@ func Body() gox.Node {
 		CommentPanel(),
 		CommentsPanel(),
 		BackgroundPanel(),
+		PageElementsPanel(),
 		ShortcutsPanel(),
 		OutlinePanel(),
 		DocManagerPanel(),

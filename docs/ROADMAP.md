@@ -1604,26 +1604,67 @@ depends on what:
   (an in-document heading anchor doesn't yet move the cursor there
   when clicked -- the dialog's own anchor scheme is stored and shown
   by the hover preview, not acted on).
-- **Page/document structure.** Page numbers, running headers/footers,
-  and footnotes (the "page elements" gap flagged earlier in this
-  section) all depend on pagination (done) but need their own per-page
-  rendering pass on top of it; a margins editor (today's 1in/96px
-  margin is still a fixed constant regardless of page size -- **View
-  Margins**, a toggleable guide rectangle showing where that fixed
-  margin falls, is **Done**, see the entry above, but changing the
-  margin itself is not yet built); background images (a single fixed
-  image, one chosen randomly from a list, or selected by a page's own
-  tag); a tag system on pages/blocks/documents, which
-  background-images-by-tag and a future document manager filter would
-  both build on; a table of contents (auto-generated from headings) is
-  still open, though a **document outline/navigator** covering the
-  in-app "jump to a heading" need is **Done** (see
-  `outlinemodel.go`/`outline.go` above) -- that's editor chrome, not
-  real document content, so a generated table of contents inserted
-  into the document itself remains a distinct, separate gap; a
-  back-of-book index (page-number references collected across the
-  document) is also still open -- both closer to a build step than a
-  block kind, the index half already flagged earlier in this section.
+- **Page elements: page numbers, header/footer (task #84), v1.**
+  **Done** for page numbers and a running header/footer; **footnotes
+  deliberately not attempted** -- see below. `pageelementsmodel.go` is
+  the pure-logic layer: `parsePageNumberPosition` (one of six page
+  corners, or off -- `document.PageNumberPosition`, empty meaning off
+  the same way `BackgroundMode` does) and `parsePageNumberFormat`
+  (`"n"`/`"page-n"`/`"n-of-total"`, degrading unrecognized values to
+  plain `"n"` the same way `parsePageSizeName` degrades to Letter);
+  `formatPageNumber` renders the actual page-number string;
+  `resolveHeaderFooterText` substitutes `{page}`/`{pages}` tokens in
+  `document.HeaderText`/`FooterText` with a given page's own 1-based
+  number and the document's own total page count -- the one piece of
+  per-page variation a *running* header/footer gets, deliberately with
+  no real per-section model (Word's "different first page"/"different
+  odd and even pages" -- same text on every page here, full stop).
+
+  `main.gox`'s `drawPageElements` (called from `drawPages`, once per
+  visible page, right after that page's own border/margin-guide
+  strokes) does the actual `Context2D` drawing -- a small, fixed
+  sans-serif line independent of the document's own body font/style
+  (the same "page furniture, not document content" posture the margin
+  guide's own fixed light-blue stroke already takes), bracketed in
+  `Save`/`Restore` since `SetTextAlign`/`SetTextBaseline` are
+  otherwise never touched anywhere else in this file -- without that,
+  this function's own center/right text alignment would leak into
+  every subsequent character glyph's own `FillText` call for the rest
+  of that redraw pass. `ui/pageelementspanel.gox`/`pageelements.go`
+  add the manager panel (`#pageelements-panel`, opened from a new
+  toolbar button): a page-number position/format pair plus header/
+  footer text fields, saved together via one explicit Save button, the
+  same shape `#settings-panel`'s own form already takes, rather than
+  each control applying on its own change the way a single toolbar
+  picker does.
+
+  Still open: **footnotes**, the third item this task's own title
+  names, needs more than a fixed-position draw call -- an inline
+  reference mark anchored to a text position is straightforward on its
+  own (the same per-character metadata `CommentID` already is), but
+  its content has to render at the *bottom of whichever page the
+  reference happens to land on*, which means that page's own available
+  content height has to shrink to make room, a layout-engine concern
+  (`layoutDocument` itself would need to know about footnote heights
+  mid-flow) rather than something `drawPageElements` can just paint
+  on top of. That's materially bigger and riskier than this slice, the
+  same "self-contained anchor vs. core-pipeline surgery" tradeoff
+  `commentmodel.go`'s own doc comment draws between comments (v1,
+  shipped) and track changes (still open) -- left as its own follow-up
+  task. A margins editor (today's 1in/96px margin is still a fixed
+  constant regardless of page size -- **View Margins**, a toggleable
+  guide rectangle showing where that fixed margin falls, is **Done**,
+  see the entry above, but changing the margin itself is not yet
+  built) and a table of contents (auto-generated from headings; a
+  **document outline/navigator** covering the in-app "jump to a
+  heading" need is **Done**, see `outlinemodel.go`/`outline.go` above,
+  but that's editor chrome, not real document content, so a generated
+  table of contents inserted into the document itself remains a
+  distinct, separate gap) and a back-of-book index (page-number
+  references collected across the document) are all still open too --
+  see the Tag system and Background images entries above for what
+  shipped there (both were also once described in this same bullet,
+  back when neither existed yet).
 - **Signing.** Digital signatures via both a web-standard signing path
   and regional signature systems reached through the plugin API (not
   baked into the core app, since those systems vary a lot by

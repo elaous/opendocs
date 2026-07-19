@@ -1,0 +1,53 @@
+package ui
+
+import "github.com/elaous/gojiberry/gox"
+
+// PageElementsPanel renders #pageelements-panel: task #84's own page
+// numbers and running header/footer (main.gox's own
+// drawPageElements/pageelementsmodel.go's pure logic) -- a page-number
+// position/format pair, plus a header and footer text field each
+// optionally embedding "{page}"/"{pages}" tokens (resolved per page by
+// resolveHeaderFooterText). All four are document-wide settings, like
+// PageSize/Background, saved together via one explicit Save button --
+// the same shape #settings-panel already takes for a form with several
+// fields, rather than each control applying on its own change the way
+// a single toolbar picker does.
+func PageElementsPanel() gox.Node {
+	children := append(panelHeading("pageelements-close", "Page Numbers, Header & Footer"),
+		gox.El("label", nil,
+			gox.Text("Page number position "),
+			selectEl("pageelements-position", "Page number position",
+				optSelected("", "Off"),
+				opt("top-left", "Top left"),
+				opt("top-center", "Top center"),
+				opt("top-right", "Top right"),
+				opt("bottom-left", "Bottom left"),
+				opt("bottom-center", "Bottom center"),
+				opt("bottom-right", "Bottom right"),
+			),
+		),
+		gox.El("label", nil,
+			gox.Text("Page number format "),
+			selectEl("pageelements-format", "Page number format",
+				optSelected("n", "1, 2, 3…"),
+				opt("page-n", "Page 1, Page 2…"),
+				opt("n-of-total", "1 of N, 2 of N…"),
+			),
+		),
+		gox.El("label", nil,
+			gox.Text("Header "),
+			gox.El("input", []gox.Attr{gox.A("id", "pageelements-header"), gox.A("type", "text"), gox.A("placeholder", "Optional header text")}),
+		),
+		gox.El("label", nil,
+			gox.Text("Footer "),
+			gox.El("input", []gox.Attr{gox.A("id", "pageelements-footer"), gox.A("type", "text"), gox.A("placeholder", "Optional footer text")}),
+		),
+		gox.El("p", []gox.Attr{gox.A("class", "pageelements-hint")},
+			gox.Text("Header/footer text can include {page} and {pages} to show the current page number and total page count."),
+		),
+		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
+			gox.El("button", []gox.Attr{gox.A("id", "pageelements-save")}, gox.Text("Save")),
+		),
+	)
+	return modalPanel("pageelements-panel", "", children...)
+}
