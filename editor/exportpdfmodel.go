@@ -85,7 +85,7 @@ const (
 )
 
 // pxToPt converts one of this editor's own CSS-px geometry values
-// (leftMargin, pageDimensions, ...) to PDF points at the same 96dpi
+// (document.marginLeft(), pageDimensions, ...) to PDF points at the same 96dpi
 // CSS convention gopdf's own conversionUnitPX constant assumes (72/96
 // = 0.75) -- so Letter's 816px page width becomes exactly 612pt
 // (8.5in), matching a real Letter page, not an approximation.
@@ -101,10 +101,10 @@ func (d *document) ExportPDF() ([]byte, error) {
 	if err := registerPDFFonts(&pdf); err != nil {
 		return nil, err
 	}
-	pdf.SetMargins(pxToPt(leftMargin), pxToPt(topMargin), pxToPt(pageMarginRight), pxToPt(pageMarginBottom))
+	pdf.SetMargins(pxToPt(d.marginLeft()), pxToPt(d.marginTop()), pxToPt(d.marginRight()), pxToPt(d.marginBottom()))
 	pdf.AddPage()
 
-	contentWidth := pxToPt(w) - pxToPt(leftMargin) - pxToPt(pageMarginRight)
+	contentWidth := pxToPt(w) - pxToPt(d.marginLeft()) - pxToPt(d.marginRight())
 
 	lines := d.logicalLines()
 	for li, b := range d.Blocks {
@@ -291,7 +291,7 @@ func trimTrailingSpaceToken(line []pdfToken) []pdfToken {
 // entirely in favor of renderPDFImage.
 func renderPDFBlock(pdf *gopdf.GoPdf, d *document, b BlockMeta, li int, line lineRange, contentWidth float64) error {
 	if b.Kind == BlockImage {
-		return renderPDFImage(pdf, b, contentWidth)
+		return renderPDFImage(pdf, d, b, contentWidth)
 	}
 	if b.Kind == BlockTableCell {
 		// See exportmodel.go's ExportMarkdown's own BlockTableCell case
@@ -307,7 +307,7 @@ func renderPDFBlock(pdf *gopdf.GoPdf, d *document, b BlockMeta, li int, line lin
 		if err != nil {
 			return err
 		}
-		return drawPDFWrappedBlock(pdf, wrapped, pxToPt(leftMargin), pdfBaseFontSize, false, false, true, "", 0)
+		return drawPDFWrappedBlock(pdf, wrapped, pxToPt(d.marginLeft()), pdfBaseFontSize, false, false, true, "", 0)
 	}
 
 	fontSize := pdfBaseFontSize
@@ -341,7 +341,7 @@ func renderPDFBlock(pdf *gopdf.GoPdf, d *document, b BlockMeta, li int, line lin
 	if err != nil {
 		return err
 	}
-	return drawPDFWrappedBlock(pdf, wrapped, pxToPt(leftMargin)+indent, fontSize, mono, forceBold, forceItalic, prefix, hang)
+	return drawPDFWrappedBlock(pdf, wrapped, pxToPt(d.marginLeft())+indent, fontSize, mono, forceBold, forceItalic, prefix, hang)
 }
 
 // drawPDFWrappedBlock draws tokenLines starting at x0 (the block's own
@@ -421,14 +421,14 @@ func drawPDFWrappedBlock(pdf *gopdf.GoPdf, tokenLines [][]pdfToken, x0, fontSize
 // (a format image.Decode doesn't recognize, e.g. an SVG) falls back to
 // the same "[Image]" placeholder ExportText/ExportRTF already use
 // rather than failing the whole export over one image.
-func renderPDFImage(pdf *gopdf.GoPdf, b BlockMeta, contentWidth float64) error {
+func renderPDFImage(pdf *gopdf.GoPdf, d *document, b BlockMeta, contentWidth float64) error {
 	img, err := decodeDataURLImage(b.ImageSrc)
 	if err != nil {
 		wrapped, werr := wrapPDFTokens(pdf, []pdfToken{{text: "[Image]"}}, contentWidth, false, false, true, pdfBaseFontSize)
 		if werr != nil {
 			return werr
 		}
-		return drawPDFWrappedBlock(pdf, wrapped, pxToPt(leftMargin), pdfBaseFontSize, false, false, true, "", 0)
+		return drawPDFWrappedBlock(pdf, wrapped, pxToPt(d.marginLeft()), pdfBaseFontSize, false, false, true, "", 0)
 	}
 
 	w, h := pxToPt(b.ImageW), pxToPt(b.ImageH)
@@ -443,7 +443,7 @@ func renderPDFImage(pdf *gopdf.GoPdf, b BlockMeta, contentWidth float64) error {
 
 	pdf.SetNewY(pdf.GetY(), h)
 	y := pdf.GetY()
-	if err := pdf.ImageFrom(img, pxToPt(leftMargin), y, &gopdf.Rect{W: w, H: h}); err != nil {
+	if err := pdf.ImageFrom(img, pxToPt(d.marginLeft()), y, &gopdf.Rect{W: w, H: h}); err != nil {
 		return err
 	}
 	pdf.SetY(y + h + pdfBaseFontSize*pdfLineHeightMult*0.3)

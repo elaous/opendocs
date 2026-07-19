@@ -9,24 +9,20 @@ import "fmt"
 const (
 	fontSize   = 16.0
 	lineHeight = 22.0
-	leftMargin = 96.0
-	topMargin  = 96.0
 
 	// Page geometry: content is laid out onto discrete, fixed-size
 	// pages (not the viewport-width-based single continuous flow this
 	// editor started with) -- the minimal pagination multi-column
 	// layout depends on, since "text continues onto the next page"
 	// only means something once there's a real page to continue onto.
-	// leftMargin/topMargin double as the page's own left/top margins
-	// (each page's content starts at the same offset from its own
-	// top-left corner); pageMarginRight/pageMarginBottom are the
-	// matching right/bottom margins layoutDocument wraps/breaks
-	// against -- fixed at 1in regardless of page size (a page-size
-	// picker changes the sheet, not the margin convention). The
-	// specific page dimensions (pageWidth/pageHeight below) are now a
+	// Each page's own left/top/right/bottom margin -- where its
+	// content starts, and where layoutDocument wraps/breaks against --
+	// is a per-document choice (document.marginLeft/marginTop/
+	// marginRight/marginBottom, task #85's own marginsmodel.go),
+	// defaulting to defaultMargin (1in) when never touched. The
+	// specific page dimensions (pageWidth/pageHeight below) are also a
 	// per-document choice -- see document.pageSize/pageSizePresets.
-	pageMarginRight  = 96.0
-	pageMarginBottom = 96.0
+
 	// pageGap is the visual (and scroll-space) gap between one page's
 	// bottom edge and the next page's top -- what makes scrolling
 	// through a multi-page document read as discrete pages rather than
@@ -106,17 +102,17 @@ func (d *document) pageDimensions() (w, h float64) {
 // whitespace between each.
 func (d *document) columnContentWidth(n int) float64 {
 	w, _ := d.pageDimensions()
-	total := w - leftMargin - pageMarginRight
+	total := w - d.marginLeft() - d.marginRight()
 	return (total - float64(n-1)*columnGap) / float64(n)
 }
 
 // columnLeft returns the absolute X coordinate of column index c's own
 // left edge (0-based) when a page is divided into n columns. Degenerate
-// case n=1 reduces to exactly leftMargin, the single-column position
-// this editor started with -- so a ColumnCount-1 document lays out
-// identically to before columns existed.
+// case n=1 reduces to exactly d.marginLeft(), the single-column
+// position this editor started with -- so a ColumnCount-1 document
+// lays out identically to before columns existed.
 func (d *document) columnLeft(n, c int) float64 {
-	return leftMargin + float64(c)*(d.columnContentWidth(n)+columnGap)
+	return d.marginLeft() + float64(c)*(d.columnContentWidth(n)+columnGap)
 }
 
 // pageForY returns which page absolute Y coordinate y falls within --
@@ -163,7 +159,7 @@ func (d *document) pageTop(p int) float64 {
 // line advances to the next page's top instead (see layoutDocument).
 func (d *document) pageContentBottom(p int) float64 {
 	_, h := d.pageDimensions()
-	return d.pageTop(p) + h - pageMarginBottom
+	return d.pageTop(p) + h - d.marginBottom()
 }
 
 // pagesSpanning returns the inclusive range of page indices at least

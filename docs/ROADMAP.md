@@ -1651,11 +1651,8 @@ depends on what:
   same "self-contained anchor vs. core-pipeline surgery" tradeoff
   `commentmodel.go`'s own doc comment draws between comments (v1,
   shipped) and track changes (still open) -- left as its own follow-up
-  task. A margins editor (today's 1in/96px margin is still a fixed
-  constant regardless of page size -- **View Margins**, a toggleable
-  guide rectangle showing where that fixed margin falls, is **Done**,
-  see the entry above, but changing the margin itself is not yet
-  built) and a table of contents (auto-generated from headings; a
+  task. A margins editor is now **Done** (task #85, see its own entry
+  below). A table of contents (auto-generated from headings; a
   **document outline/navigator** covering the in-app "jump to a
   heading" need is **Done**, see `outlinemodel.go`/`outline.go` above,
   but that's editor chrome, not real document content, so a generated
@@ -1665,6 +1662,39 @@ depends on what:
   see the Tag system and Background images entries above for what
   shipped there (both were also once described in this same bullet,
   back when neither existed yet).
+- **Margins editor (task #85).** **Done.** Every page's own left/top/
+  right/bottom margin -- fixed at a single 96px (1in) package constant
+  for every page regardless of page size before this task -- is now a
+  per-document override (`document.MarginLeft`/`MarginTop`/
+  `MarginRight`/`MarginBottom`, `marginsmodel.go`), resolved via
+  `marginLeft()`/`marginTop()`/`marginRight()`/`marginBottom()`
+  wherever margin geometry is needed: `columnContentWidth`/
+  `columnLeft`/`pageContentBottom` (`layoutmodel.go`), the Pageless
+  frame and `defaultFrame` (`layout.go`/`frames.go`), page/margin-guide/
+  page-element rendering (`main.gox`'s `drawPages`/`drawPageElements`),
+  and PDF export margins/content-width/image placement
+  (`exportpdfmodel.go`). 0 means "use the default", the same footing
+  `PageW`/`PageH`/`BackgroundMode` already take -- so an older save (or
+  a document that's never opened the Margins panel) keeps today's
+  fixed-1in behavior completely unchanged; there is deliberately no way
+  to set a genuine 0 (edge-to-edge) margin through this, the same limit
+  `PageW`/`PageH`'s own 0-means-unset footing already has.
+
+  `ui/marginspanel.gox`/`margins.go` add the manager panel
+  (`#margins-panel`, a new toolbar button) -- four inch fields (a more
+  natural unit to type than a raw pixel count, the same choice the
+  page-size picker's own "Custom page width/height" prompt already
+  makes; `pxToInches`/`inchesToPx` at the fixed 96px/in CSS-96dpi ratio
+  `pageSizePresets` already assumes), saved together via one explicit
+  Save button. Reopening the panel shows the *resolved* value (e.g. a
+  fresh document's own real 1in), never a blank/zero field, so there's
+  no ambiguity between "never touched" and "explicitly set to the
+  default." Saving calls `resizeCanvas` in addition to the usual
+  `redraw`/`save` every other document-setting panel already does -- a
+  margin change reflows every page's own content (column widths, frame
+  heights), not just what's drawn on top of an unchanged layout, so it
+  needs the same "recompute geometry, not just repaint" treatment a
+  page-size change already gets.
 - **Signing.** Digital signatures via both a web-standard signing path
   and regional signature systems reached through the plugin API (not
   baked into the core app, since those systems vary a lot by

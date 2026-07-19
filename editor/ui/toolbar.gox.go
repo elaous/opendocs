@@ -233,6 +233,7 @@ func Toolbar() gox.Node {
 		iconBtn("toolbar-insert-table", "table", "Insert table", ""),
 		iconBtn("toolbar-background", "wallpaper", "Background images -- fixed or random per page", ""),
 		iconBtn("toolbar-pageelements", "numbers", "Page numbers, header & footer", ""),
+		iconBtn("toolbar-margins", "margins", "Page margins", ""),
 		selectEl("toolbar-float", "Image float (with the cursor on an image)",
 			opt("none", "Float"),
 			opt("left", "Left"),

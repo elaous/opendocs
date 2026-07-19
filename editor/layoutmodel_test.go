@@ -219,7 +219,7 @@ func TestPageContentBottomStaysWithinThePage(t *testing.T) {
 	d := newDocument()
 	_, h := d.pageDimensions()
 	got := d.pageContentBottom(0)
-	want := h - pageMarginBottom
+	want := h - d.marginBottom()
 	if got != want {
 		t.Fatalf("pageContentBottom(0) = %v, want %v", got, want)
 	}
@@ -249,10 +249,10 @@ func TestPagesSpanningCoversTheVisibleRange(t *testing.T) {
 func TestColumnLeftDegeneratesToLeftMarginForOneColumn(t *testing.T) {
 	d := newDocument()
 	w, _ := d.pageDimensions()
-	if got, want := d.columnLeft(1, 0), leftMargin; got != want {
+	if got, want := d.columnLeft(1, 0), d.marginLeft(); got != want {
 		t.Fatalf("columnLeft(1, 0) = %v, want %v (single-column documents must lay out exactly as before columns existed)", got, want)
 	}
-	if got, want := d.columnContentWidth(1), w-leftMargin-pageMarginRight; got != want {
+	if got, want := d.columnContentWidth(1), w-d.marginLeft()-d.marginRight(); got != want {
 		t.Fatalf("columnContentWidth(1) = %v, want %v", got, want)
 	}
 }
@@ -263,7 +263,7 @@ func TestColumnLeftSpacesColumnsWithGapBetween(t *testing.T) {
 	n := 3
 	w := d.columnContentWidth(n)
 	for c := 0; c < n; c++ {
-		want := leftMargin + float64(c)*(w+columnGap)
+		want := d.marginLeft() + float64(c)*(w+columnGap)
 		if got := d.columnLeft(n, c); got != want {
 			t.Fatalf("columnLeft(%d, %d) = %v, want %v", n, c, got, want)
 		}
@@ -272,9 +272,9 @@ func TestColumnLeftSpacesColumnsWithGapBetween(t *testing.T) {
 	// the page's own content width -- no column bleeds into the right
 	// margin or overlaps its neighbor.
 	lastColumnRight := d.columnLeft(n, n-1) + w
-	wantRight := pw - pageMarginRight
+	wantRight := pw - d.marginRight()
 	if lastColumnRight != wantRight {
-		t.Fatalf("last column's right edge = %v, want %v (pageWidth - pageMarginRight)", lastColumnRight, wantRight)
+		t.Fatalf("last column's right edge = %v, want %v (pageWidth - marginRight)", lastColumnRight, wantRight)
 	}
 }
 

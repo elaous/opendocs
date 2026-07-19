@@ -101,7 +101,7 @@ func TestDefaultFrameMatchesColumnGeometry(t *testing.T) {
 	d := newDocument()
 	f := d.defaultFrame(1, 2, 3)
 	wantX := d.columnLeft(3, 2)
-	wantY := d.pageTop(1) + topMargin
+	wantY := d.pageTop(1) + d.marginTop()
 	wantW := d.columnContentWidth(3)
 	wantH := d.pageContentBottom(1) - wantY
 	if f.X != wantX || f.Y != wantY || f.W != wantW || f.H != wantH {

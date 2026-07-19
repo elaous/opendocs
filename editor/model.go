@@ -260,6 +260,17 @@ type document struct {
 	PageNumberFormat   string
 	HeaderText         string
 	FooterText         string
+
+	// MarginLeft/MarginTop/MarginRight/MarginBottom are task #85's own
+	// per-document page margin overrides (marginsmodel.go), in the
+	// same CSS-px units every other page-geometry field here uses. 0
+	// means "use the default" (marginLeft/marginTop/marginRight/
+	// marginBottom resolve that), the same footing PageW/PageH
+	// already take for a custom page size.
+	MarginLeft   float64
+	MarginTop    float64
+	MarginRight  float64
+	MarginBottom float64
 }
 
 // newDocument returns an empty document with the single BlockMeta a
@@ -1112,6 +1123,14 @@ type serializedDocument struct {
 	PageNumberFormat   string `json:"pageNumberFormat,omitempty"`
 	HeaderText         string `json:"headerText,omitempty"`
 	FooterText         string `json:"footerText,omitempty"`
+	// MarginLeft/MarginTop/MarginRight/MarginBottom round-trip task
+	// #85's own margin overrides -- each omitted for a document that
+	// never touched that particular one, so older saves load
+	// unchanged.
+	MarginLeft   float64 `json:"marginLeft,omitempty"`
+	MarginTop    float64 `json:"marginTop,omitempty"`
+	MarginRight  float64 `json:"marginRight,omitempty"`
+	MarginBottom float64 `json:"marginBottom,omitempty"`
 }
 
 // runs merges d's per-character format into the fewest runs that
@@ -1165,6 +1184,10 @@ func marshalDocument(d *document) (string, error) {
 		PageNumberFormat:   d.PageNumberFormat,
 		HeaderText:         d.HeaderText,
 		FooterText:         d.FooterText,
+		MarginLeft:         d.MarginLeft,
+		MarginTop:          d.MarginTop,
+		MarginRight:        d.MarginRight,
+		MarginBottom:       d.MarginBottom,
 	})
 	if err != nil {
 		return "", err
@@ -1207,6 +1230,10 @@ func unmarshalDocument(data, replica string) (*document, error) {
 	d.PageNumberFormat = sd.PageNumberFormat
 	d.HeaderText = sd.HeaderText
 	d.FooterText = sd.FooterText
+	d.MarginLeft = sd.MarginLeft
+	d.MarginTop = sd.MarginTop
+	d.MarginRight = sd.MarginRight
+	d.MarginBottom = sd.MarginBottom
 	if len(sd.Blocks) > 0 {
 		d.Blocks = sd.Blocks
 	}

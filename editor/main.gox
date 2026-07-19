@@ -681,7 +681,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			continue // no glyph -- see softLineBreak's doc comment
 		}
 		y := lay.Chars[i].Y - ed.scrollY
-		if y < topMargin-lineHeight*2 || y > h+lineHeight*2 {
+		if y < ed.doc.marginTop()-lineHeight*2 || y > h+lineHeight*2 {
 			continue // outside the viewport -- skip the paint, not just clip it
 		}
 		charFmt := ed.doc.fmtAt(i)
@@ -840,7 +840,8 @@ func (ed *editor) drawPages(viewportH float64) {
 		if ed.showMargins {
 			ed.ctx.SetStrokeStyle("rgb(191, 219, 254)")
 			ed.ctx.SetLineWidth(1)
-			ed.ctx.StrokeRect(leftMargin, y+topMargin, w-leftMargin-pageMarginRight, h-topMargin-pageMarginBottom)
+			ml, mt, mr, mb := ed.doc.marginLeft(), ed.doc.marginTop(), ed.doc.marginRight(), ed.doc.marginBottom()
+			ed.ctx.StrokeRect(ml, y+mt, w-ml-mr, h-mt-mb)
 		}
 		ed.drawPageElements(p, 0, y, w, h)
 	}
@@ -884,9 +885,9 @@ func (ed *editor) drawPageBackground(page int, x, y, w, h float64) {
 // font/style (the same "page furniture, not document content" posture
 // the margin guide's own fixed light-blue stroke already takes): a
 // small sans-serif line, inset from the page's own top/bottom edge so
-// it lands roughly centered inside the 96px margin band
-// (topMargin/pageMarginBottom) rather than crowding the border or the
-// content start.
+// it lands roughly centered inside the document's own top/bottom
+// margin band (marginTop/marginBottom -- task #85, marginsmodel.go)
+// rather than crowding the border or the content start.
 const (
 	pageElementFontSize = 10.0
 	pageElementInset    = 50.0
@@ -930,23 +931,24 @@ func (ed *editor) drawPageElements(page int, x, y, w, h float64) {
 
 	if pos != pageNumberOff {
 		text := formatPageNumber(parsePageNumberFormat(ed.doc.PageNumberFormat), page, total)
+		ml, mr := ed.doc.marginLeft(), ed.doc.marginRight()
 		var tx, ty float64
 		switch pos {
 		case pageNumberTopLeft:
 			ed.ctx.SetTextAlign("left")
-			tx, ty = x+leftMargin, y+pageElementInset
+			tx, ty = x+ml, y+pageElementInset
 		case pageNumberTopCenter:
 			ed.ctx.SetTextAlign("center")
 			tx, ty = x+w/2, y+pageElementInset
 		case pageNumberTopRight:
 			ed.ctx.SetTextAlign("right")
-			tx, ty = x+w-pageMarginRight, y+pageElementInset
+			tx, ty = x+w-mr, y+pageElementInset
 		case pageNumberBottomLeft:
 			ed.ctx.SetTextAlign("left")
-			tx, ty = x+leftMargin, y+h-pageElementInset
+			tx, ty = x+ml, y+h-pageElementInset
 		case pageNumberBottomRight:
 			ed.ctx.SetTextAlign("right")
-			tx, ty = x+w-pageMarginRight, y+h-pageElementInset
+			tx, ty = x+w-mr, y+h-pageElementInset
 		default: // pageNumberBottomCenter
 			ed.ctx.SetTextAlign("center")
 			tx, ty = x+w/2, y+h-pageElementInset
@@ -1330,7 +1332,7 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 				rh = ed.doc.tableRowHeightsAt(start, rows, tblCols, lineMaxSizes)[ed.doc.Blocks[li].TableRow]
 			}
 		}
-		if y < topMargin-rh*2 || y > float64(ed.canvas.Height())/ed.zoom+rh*2 {
+		if y < ed.doc.marginTop()-rh*2 || y > float64(ed.canvas.Height())/ed.zoom+rh*2 {
 			continue
 		}
 		n := lineCols[li]
@@ -1533,6 +1535,15 @@ func (ed *editor) updateDebugState() {
 			// rather than a real one.
 			" tags=" + strings.Join(ed.doc.Tags, ",") +
 			" blockTag=" + ed.doc.blockTagAt(ed.doc.lineOf(ed.doc.Cursor)) +
+			// marginLeft/marginTop/marginRight/marginBottom (task #85): a
+			// test's own hook for confirming the Margins panel actually
+			// reached the document -- the *resolved* px value (marginLeft()
+			// etc.), not the raw override, so a fresh document (no override
+			// at all) still reports the real 96 (1in) it's laying out with.
+			" marginLeft=" + formatNumber(ed.doc.marginLeft()) +
+			" marginTop=" + formatNumber(ed.doc.marginTop()) +
+			" marginRight=" + formatNumber(ed.doc.marginRight()) +
+			" marginBottom=" + formatNumber(ed.doc.marginBottom()) +
 			// The cursor block's own resolved *style-level* font family
 			// (styleeditor.go's Style.FontFamily), distinct from
 			// selFontFamily above (a *character*-level override) -- the
@@ -1847,7 +1858,7 @@ func (ed *editor) clampScroll(lay *layout, viewportH float64) {
 	_, pageH := ed.doc.pageDimensions()
 	contentHeight := ed.doc.pageTop(lay.Pages-1) + pageH
 	if ed.doc.Pageless {
-		contentHeight = lay.Chars[len(lay.Chars)-1].Y + pageMarginBottom
+		contentHeight = lay.Chars[len(lay.Chars)-1].Y + ed.doc.marginBottom()
 	}
 	maxScroll := contentHeight - viewportH
 	if maxScroll < 0 {
@@ -2369,6 +2380,11 @@ func (ed *editor) wire() {
 		ed.element("pageelements-panel").ClassListAdd("hidden")
 	})
 	ed.on("pageelements-save", "click", ed.savePageElementsPanel)
+	ed.on("toolbar-margins", "click", ed.openMarginsPanel)
+	ed.on("margins-close", "click", func() {
+		ed.element("margins-panel").ClassListAdd("hidden")
+	})
+	ed.on("margins-save", "click", ed.saveMarginsPanel)
 	ed.on("background-mode", "change", func() {
 		ed.setBackgroundMode(ed.element("background-mode").GetValue())
 	})
