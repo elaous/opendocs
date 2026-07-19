@@ -313,12 +313,79 @@ depends on what:
   bibliography, reference, and quote entries, among others) are
   smaller, reusable pre-formatted block templates, closer in spirit to
   the document-templates item below than to tables/formulas.
-- **Language.** A spell checker (the hidden capture `<input>` could get
-  native `spellcheck`, but the canvas itself has no browser spellcheck
-  hook of its own -- likely needs an explicit dictionary check per word
-  plus a red-squiggle draw pass) plus the language packs it would need
-  beyond one built-in dictionary; hyphenization (a language-dependent
-  algorithm feeding into `layout.go`'s own word-wrap); translation
+- **Language.** A spell checker is **Done** (task #79): `spellmodel.go`
+  (no build tag, the same "pure logic gets a plain native unit test"
+  split `layoutmodel.go`/`configmodel.go` establish) embeds
+  [dwyl/english-words](https://github.com/dwyl/english-words)'s
+  `words_alpha.txt` (370,105 words, Unlicense/public domain -- see
+  `dict/README.md`) gzip-compressed via `go:embed`, and holds
+  `spellCheckRanges` (a tokenizer that treats an internal apostrophe as
+  part of a word, so contractions/possessives don't split, plus a
+  hardcoded `commonContractions` list for the ones -- "isn't", "won't"
+  -- that don't reduce to a real base word by any generic suffix rule)
+  and a Norvig-style `spellSuggestions`/`editDistance1` (generate
+  every one/two-away edit, filter against the dictionary, since scoring
+  all 370k words by edit distance from scratch would be far more
+  expensive). `spellcheck.go` (wasm-only) is the thin wiring on top:
+  `spellRanges` recomputes only when `ed.doc.String()` has changed
+  since the last call (skipping the cost on the blink-timer's own
+  periodic redraws), `redrawImpl` (`main.gox`) draws a small red
+  zigzag per misspelled character right after its existing
+  Underline/Strikethrough draw calls (same per-character geometry,
+  same loop), and the canvas context menu (`canvascontextmenu.go`)
+  offers up to 5 suggestions plus "Add to Dictionary" when a
+  right-click lands on a flagged word -- suggestions apply via
+  `document.replaceSpellWord` and are Edit-mode only (they mutate the
+  document); Add to Dictionary only touches
+  `appConfig.SpellCheckCustomWords` (persisted, `config.go`), so -- the
+  same reasoning Define/Search's own View-mode availability rests
+  on -- it's offered in both modes. A Settings-panel checkbox
+  (`SpellCheckEnabled`, on by default) turns the whole pass off.
+
+  Tab-autocomplete and downloadable/cacheable language packs (task
+  #105) are also **Done**. `spellmodel.go`'s `wordBeforeCursor`/
+  `completionFor` (a few more pure functions, natively tested)
+  implement Tab's own new meaning: with the primary cursor collapsed
+  (no selection, no extra multi-cursors) right after at least
+  `autocompleteMinPrefix` (3) letters, `main.gox`'s `OnKeyDown` Tab
+  case calls `spellcheck.go`'s `tryAutocomplete` before falling
+  through to Tab's prior meaning (bullet-level indent via
+  `IncreaseBulletLevel`/`DecreaseBulletLevel`) -- a match inserts only
+  the missing *suffix*, preserving whatever casing was already typed
+  ("Wor" + dictionary "world" -> "World", not "world"); no match, a
+  selection, multiple cursors, or View mode all fall through to the
+  old behavior unchanged.
+
+  `spellmodel.go`'s `availableLanguages` lists English (the only one
+  embedded in the wasm binary, `dict/en.txt.gz` via `go:embed`, always
+  available offline) plus Spanish/French/German, all three sourced
+  from [lorenbrichter/Words](https://github.com/lorenbrichter/Words)
+  (CC0 -- public domain; see `dict/README.md`) as plain lowercase
+  word lists, gzip-compressed the same way `en.txt.gz` is. Unlike
+  English, these are *not* embedded -- `langpack.go` (wasm-only)
+  fetches a language's own `dict/<code>.txt.gz` over plain same-origin
+  HTTP (a static file served alongside `index.html`/`main.wasm`, no
+  dedicated server needed) the first time it's selected in the new
+  Settings "Spell check language" picker, decompresses it client-side
+  (`gunzipToString` -- `gojiberry/domrt/browser`'s new
+  `Response.Bytes()` method, not `Text()`, since a gzip body isn't
+  valid UTF-8 and would get corrupted decoding it as text first), and
+  caches the decompressed text in its own IndexedDB database
+  (`ondesign-dictcache`) so a later reload or re-selection loads
+  instantly from disk instead of re-fetching -- verified end to end in
+  `e2e/verify_spellcheck.ts` by literally counting real network
+  requests to `dict/es.txt.gz` across a selection, a re-selection, and
+  a full page reload (exactly one, ever). `appConfig.SpellCheckLanguage`
+  (default `"en"`) persists the active choice; `spellRanges`/
+  `tryAutocomplete` both read through `dictFor`/`activeSpellDict`,
+  which report "not available" (rather than silently mixing languages)
+  for a language that's never been selected, is still downloading, or
+  whose download failed, so spell-check/autocomplete simply pause
+  until the switch actually finishes.
+
+  Still open: hyphenization
+  (a language-dependent algorithm feeding into `layout.go`'s own
+  word-wrap); translation
   through a configurable external backend (DeepL, Google Translate,
   etc.) -- an API-key config slot plus a translate action that posts
   text out and replaces/inserts the result, similar in shape to how the

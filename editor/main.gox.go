@@ -297,6 +297,21 @@ type editor struct {
 	findScoped  bool
 	findScopeLo int
 	findScopeHi int
+
+	// spellCacheText/spellCacheLang/spellCacheRanges back spellRanges'
+	// own "skip recompute when neither the document nor the active
+	// language has changed" cache -- see its doc comment (spellcheck.go)
+	// for why that matters given the blink-timer's own periodic
+	// redraw() calls.
+	spellCacheText   string
+	spellCacheLang   string
+	spellCacheRanges [][2]int
+	// spellLanguageLoading/spellLanguageError track an in-progress (or
+	// failed) non-English dictionary download -- langpack.go's own
+	// ensureLanguageLoaded sets these, refreshSpellLanguageStatus
+	// (spellcheck.go) reflects them into the settings panel.
+	spellLanguageLoading bool
+	spellLanguageError   string
 }
 
 // dragFrameState is one Design-mode drag in progress: which frame
@@ -637,6 +652,14 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	lineOfChar := 0
 	const defaultTextColor = "rgb(17, 24, 39)"
 	n := ed.doc.Len()
+	// spellRanges/spellIdx: task #79's own misspelled-word ranges,
+	// computed once per redraw (cached across redraws that don't
+	// change the text -- see spellRanges' own doc comment) and walked
+	// forward with the same single-pass-pointer technique lineOfChar
+	// itself uses just above, since both ranges and this loop's own i
+	// only ever advance.
+	spellRanges := ed.spellRanges()
+	spellIdx := 0
 	for i := 0; i < n; i++ {
 		ch := ed.doc.runeAt(i)
 		if ch == '\n' {
@@ -703,6 +726,28 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			ed.ctx.BeginPath()
 			ed.ctx.MoveTo(cl.X, y-fontSize*0.3)
 			ed.ctx.LineTo(cl.X+width, y-fontSize*0.3)
+			ed.ctx.Stroke()
+		}
+		// Squiggly red underline for a misspelled word (task #79) --
+		// one small up/down zigzag segment per character, alternating
+		// by this loop's own i so consecutive characters chain into a
+		// continuous wave, drawn a couple pixels below Underline's own
+		// line (y+2) so the two never overlap.
+		for spellIdx < len(spellRanges) && spellRanges[spellIdx][1] <= i {
+			spellIdx++
+		}
+		if spellIdx < len(spellRanges) && i >= spellRanges[spellIdx][0] && i < spellRanges[spellIdx][1] {
+			squiggleY := y + 4
+			amp := 1.5
+			if i%2 == 0 {
+				amp = -1.5
+			}
+			ed.ctx.SetStrokeStyle("rgb(220, 38, 38)")
+			ed.ctx.SetLineWidth(1)
+			ed.ctx.BeginPath()
+			ed.ctx.MoveTo(cl.X, squiggleY)
+			ed.ctx.LineTo(cl.X+width/2, squiggleY+amp)
+			ed.ctx.LineTo(cl.X+width, squiggleY)
 			ed.ctx.Stroke()
 		}
 	}
@@ -1234,6 +1279,13 @@ func (ed *editor) updateDebugState() {
 	}
 
 	f := ed.frameAtCursor()
+	spellRangesStr := ""
+	for i, r := range ed.spellRanges() {
+		if i > 0 {
+			spellRangesStr += ","
+		}
+		spellRangesStr += itoa(r[0]) + "-" + itoa(r[1])
+	}
 	ed.element("doc-state").SetTextContent(
 		"text=" + text +
 			" cursor=" + itoa(ed.doc.Cursor) +
@@ -1286,6 +1338,19 @@ func (ed *editor) updateDebugState() {
 			" bulletLevel=" + itoa(ed.doc.Blocks[ed.doc.lineOf(ed.doc.Cursor)].Level) +
 			" spaceBefore=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).SpaceBefore) +
 			" firstLineIndent=" + formatNumber(ed.doc.styleForBlock(ed.doc.lineOf(ed.doc.Cursor)).FirstLineIndent) +
+			// spellCheckEnabled/spellRanges (task #79): spellRanges is the
+			// same [lo, hi) rune-index ranges redrawImpl's own squiggle
+			// loop consumes, comma-separated ("0-5,10-15") -- the hook a
+			// test uses to confirm which words got flagged without trying
+			// to read squiggle pixels back off the canvas.
+			" spellCheckEnabled=" + boolstr(ed.config.SpellCheckEnabled) +
+			" spellRanges=" + spellRangesStr +
+			// spellLanguage/spellLanguageLoading (task: language settings):
+			// a test's own hook for confirming a language switch actually
+			// took effect and for waiting out an in-progress download
+			// without polling the DOM's own status span text.
+			" spellLanguage=" + ed.config.SpellCheckLanguage +
+			" spellLanguageLoading=" + boolstr(ed.spellLanguageLoading) +
 			// The cursor block's own resolved *style-level* font family
 			// (styleeditor.go's Style.FontFamily), distinct from
 			// selFontFamily above (a *character*-level override) -- the
@@ -1956,6 +2021,9 @@ func (ed *editor) wire() {
 			if ed.viewMode {
 				return
 			}
+			if !e.ShiftKey && ed.tryAutocomplete() {
+				return
+			}
 			if e.ShiftKey {
 				ed.doc.DecreaseBulletLevel()
 			} else {
@@ -2518,6 +2586,7 @@ func main() {
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.refreshViewModeUI()
+	ed.ensureLanguageLoaded(ed.config.SpellCheckLanguage)
 	ed.resizeCanvas()
 	ed.redraw()
 

@@ -126,6 +126,29 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 		if href, ok := ed.doc.linkAt(idx); ok {
 			item("open_in_new", "Open Link", "Open "+href+" in a new tab", func() { openLinkURL(href) })
 		}
+		// Task #79's own spelling-suggestion items: shown only when the
+		// click landed on a word spellRanges flagged. Applying a
+		// suggestion mutates the document, so (like Bold/Cut/Paste
+		// below) it's Edit-mode only; Add to Dictionary only ever
+		// touches ed.config, not document content, so -- the same
+		// reasoning Define/Search's own view-mode availability rests
+		// on -- it's offered in both modes.
+		if lo, hi, ok := ed.spellRangeAt(idx); ok {
+			word := ed.doc.textRange(lo, hi)
+			if !ed.viewMode {
+				if dict, ok := ed.activeSpellDict(); ok {
+					for _, suggestion := range spellSuggestions(word, dict, ed.customSpellWords(), 5) {
+						suggestion := suggestion
+						item("spellcheck", suggestion, "Replace \""+word+"\" with \""+suggestion+"\"", func() {
+							ed.doc.replaceSpellWord(lo, hi, suggestion)
+							ed.redraw()
+							ed.save()
+						})
+					}
+				}
+			}
+			item("playlist_add_check", "Add to Dictionary", "Stop flagging \""+word+"\" as misspelled", func() { ed.addToDictionary(word) })
+		}
 		if !ed.viewMode {
 			item("format_bold", "Bold", "", func() { ed.doc.toggleSelectionFormatAllCursors(formatBold); ed.redraw(); ed.save() })
 			item("format_italic", "Italic", "", func() { ed.doc.toggleSelectionFormatAllCursors(formatItalic); ed.redraw(); ed.save() })

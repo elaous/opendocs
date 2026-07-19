@@ -76,6 +76,9 @@ func (ed *editor) openSettingsPanel() {
 	ed.element("settings-storage-backend").SetValue(ed.config.StorageBackend)
 	ed.element("settings-storage-remote-url").SetValue(ed.config.StorageRemoteURL)
 	ed.element("settings-default-bullet").SetValue(effectiveBulletSymbol(ed.config))
+	ed.element("settings-spellcheck-enabled").AsInput().SetChecked(ed.config.SpellCheckEnabled)
+	ed.element("settings-spellcheck-language").SetValue(ed.config.SpellCheckLanguage)
+	ed.refreshSpellLanguageStatus()
 	ed.element("settings-panel").ClassListRemove("hidden")
 }
 
@@ -100,6 +103,12 @@ func (ed *editor) saveSettingsPanel() {
 	}
 	ed.config.StorageRemoteURL = ed.element("settings-storage-remote-url").GetValue()
 	ed.config.DefaultBulletSymbol = ed.element("settings-default-bullet").GetValue()
+	ed.config.SpellCheckEnabled = ed.element("settings-spellcheck-enabled").AsInput().Checked()
+	if lang := ed.element("settings-spellcheck-language").GetValue(); lang != ed.config.SpellCheckLanguage {
+		ed.config.SpellCheckLanguage = lang
+		ed.spellLanguageError = ""
+		ed.ensureLanguageLoaded(lang)
+	}
 
 	ed.saveConfig()
 	ed.applyConfig()
@@ -107,6 +116,7 @@ func (ed *editor) saveSettingsPanel() {
 	// the very next autosave, not just after a reload -- storage.go's
 	// storageAdapterFor's own doc comment.
 	ed.storage = storageAdapterFor(ed.config)
+	ed.refreshSpellLanguageStatus()
 	ed.element("settings-panel").ClassListAdd("hidden")
 	// A bullet-symbol change should show up on any bullet item already
 	// on screen immediately, not just after the next edit/reload.

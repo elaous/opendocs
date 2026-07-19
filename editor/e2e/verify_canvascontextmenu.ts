@@ -365,6 +365,83 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
   state = await docState(page);
   assert(field(state, 'text') === 'before after', `an ordinary text paste should still work normally, got ${JSON.stringify(field(state, 'text'))}`);
 
+  // --- Spell checker (task #79): a misspelled word gets flagged
+  // (spellRanges, exposed via #doc-state rather than reading squiggle
+  // pixels off the canvas), the context menu offers suggestions to
+  // replace it plus "Add to Dictionary", and applying either clears
+  // the flag. ---
+  await clickCanvas(canvas, 10, 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('a qwikkkzzz word');
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'spellCheckEnabled') === 'true', 'spell checking should default to on');
+  assert(field(state, 'spellRanges') === '2-11', `expected "qwikkkzzz" (indices 2-11) flagged as misspelled, got spellRanges=${field(state, 'spellRanges')}`);
+
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight'); // land inside "qwikkkzzz"
+  state = await docState(page);
+  const spellX = box.x + parseInt(field(state, 'cursorX')!, 10);
+  const spellY = box.y + parseInt(field(state, 'cursorY')!, 10) + 5;
+  await page.mouse.click(spellX, spellY, { button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  items = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(items.some(i => i.includes('Add to Dictionary')), `expected Add to Dictionary over a misspelled word, got ${JSON.stringify(items)}`);
+
+  await menuItem(menu, 'Add to Dictionary').click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'spellRanges') === '', `Add to Dictionary should clear the flag immediately, got spellRanges=${field(state, 'spellRanges')}`);
+  assert(field(state, 'text') === 'a qwikkkzzz word', 'Add to Dictionary should not itself change the document text');
+
+  // A real typo has a known-good suggestion among the menu's items,
+  // and clicking it replaces the misspelled word in place.
+  await clickCanvas(canvas, 10, 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('the wrold is big');
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'spellRanges') === '4-9', `expected "wrold" (indices 4-9) flagged, got spellRanges=${field(state, 'spellRanges')}`);
+
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight'); // land inside "wrold"
+  state = await docState(page);
+  const wrX = box.x + parseInt(field(state, 'cursorX')!, 10);
+  const wrY = box.y + parseInt(field(state, 'cursorY')!, 10) + 5;
+  await page.mouse.click(wrX, wrY, { button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  items = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(items.some(i => i.includes('world')), `expected "world" among the suggestions for "wrold", got ${JSON.stringify(items)}`);
+
+  await menuItem(menu, 'world').click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'text') === 'the world is big', `clicking the "world" suggestion should replace "wrold", got ${JSON.stringify(field(state, 'text'))}`);
+  assert(field(state, 'spellRanges') === '', `no more misspelled words after applying the suggestion, got spellRanges=${field(state, 'spellRanges')}`);
+
+  // In View mode, suggestions are hidden (they'd mutate the document)
+  // but Add to Dictionary still shows (it only touches config).
+  await clickCanvas(canvas, 10, 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('zzxxqqbaddd word');
+  await page.waitForTimeout(150);
+  await page.click('#toolbar-viewmode');
+  await page.waitForTimeout(150);
+  await page.evaluate(() => document.getElementById('editor-hidden-input')!.focus());
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+  state = await docState(page);
+  const vmX = box.x + parseInt(field(state, 'cursorX')!, 10);
+  const vmY = box.y + parseInt(field(state, 'cursorY')!, 10) + 5;
+  await page.mouse.click(vmX, vmY, { button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  items = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(items.some(i => i.includes('Add to Dictionary')), `expected Add to Dictionary to still show in View mode, got ${JSON.stringify(items)}`);
+  await page.locator('.canvas-contextmenu-backdrop').click({ position: { x: 5, y: 5 } });
+  await page.waitForSelector('.canvas-contextmenu button', { state: 'hidden' });
+  await page.click('#toolbar-viewmode');
+  await page.waitForTimeout(150);
+
   await browser.close();
   report(errors);
 })().catch(err => {
