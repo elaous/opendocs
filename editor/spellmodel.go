@@ -330,33 +330,6 @@ func editDistance1(word string) []string {
 	return out
 }
 
-// replaceSpellWord replaces buf[lo:hi) with replacement's own runes,
-// inheriting formatting from the character immediately before lo (the
-// same "formatted like the character immediately before each
-// insertion point" rule insert() itself follows) and collapsing the
-// primary cursor to just after the inserted text -- the context
-// menu's own "apply a spelling suggestion" action, spellSuggestions'
-// counterpart in document space. Discards every other live cursor,
-// the same posture insertLink already takes, since a spelling fix is
-// chosen once through a single menu click, not a per-cursor operation.
-func (d *document) replaceSpellWord(lo, hi int, replacement string) {
-	if hi > lo {
-		d.deleteRange(lo, hi)
-	}
-	format := charFormat{}
-	if lo > 0 {
-		format = d.fmtAt(lo - 1)
-	}
-	runes := []rune(replacement)
-	items := make([]char, len(runes))
-	for i, r := range runes {
-		items[i] = char{Rune: r, Fmt: format}
-	}
-	d.buf.InsertAt(lo, items...)
-	d.Cursor, d.Anchor = lo+len(runes), lo+len(runes)
-	d.ExtraCursors = nil
-}
-
 // sortStrings is a tiny insertion sort -- editDistance1's own output
 // (and so spellSuggestions' capped result) is small enough (well under
 // a hundred candidates even at two edits away) that pulling in "sort"

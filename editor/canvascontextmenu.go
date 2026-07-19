@@ -140,7 +140,7 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 					for _, suggestion := range spellSuggestions(word, dict, ed.customSpellWords(), 5) {
 						suggestion := suggestion
 						item("spellcheck", suggestion, "Replace \""+word+"\" with \""+suggestion+"\"", func() {
-							ed.doc.replaceSpellWord(lo, hi, suggestion)
+							ed.doc.replaceRange(lo, hi, suggestion)
 							ed.redraw()
 							ed.save()
 						})

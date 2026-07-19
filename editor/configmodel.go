@@ -58,6 +58,23 @@ type appConfig struct {
 	// language is fetched over HTTP and cached in IndexedDB the first
 	// time it's selected (langpack.go's ensureLanguageLoaded).
 	SpellCheckLanguage string `json:"spellCheckLanguage"`
+
+	// TranslateBackendURL is a gojiberry/translateserver base URL --
+	// empty (the default) means no real translate backend is
+	// configured, so the canvas context menu's own Translate action
+	// (clipboard.go's translateSelection) falls back to task #133's
+	// own stopgap (opening Google Translate for the selection in a new
+	// tab) instead of actually calling out to one. Unlike spell-check
+	// dictionaries, a translate backend can't be auto-provisioned the
+	// same way (it needs a real API key held server-side, task #106's
+	// own doc comment in docs/ROADMAP.md), so this has to be something
+	// the user points at themselves.
+	TranslateBackendURL string `json:"translateBackendURL"`
+	// TranslateTargetLang is the language code (a DeepL target-language
+	// code, e.g. "EN-US"/"FR"/"JA") the real translate backend
+	// translates into -- meaningless while TranslateBackendURL is
+	// empty.
+	TranslateTargetLang string `json:"translateTargetLang"`
 }
 
 // defaultBulletSymbol is defaultConfig's own starting value for
@@ -94,6 +111,7 @@ func defaultConfig() appConfig {
 		DefaultBulletSymbol: defaultBulletSymbol,
 		SpellCheckEnabled:   true,
 		SpellCheckLanguage:  "en",
+		TranslateTargetLang: "EN-US",
 	}
 }
 

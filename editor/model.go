@@ -583,6 +583,35 @@ func (d *document) insertText(text string, inherit bool) {
 	d.resetBlockIfEmptyDoc()
 }
 
+// replaceRange replaces buf[lo:hi) with replacement's own runes,
+// inheriting formatting from the character immediately before lo (the
+// same "formatted like the character immediately before each
+// insertion point" rule insert() itself follows) and collapsing the
+// primary cursor to just after the inserted text. Shared by the
+// context menu's own "apply a spelling suggestion" action
+// (spellSuggestions' counterpart in document space) and "Translate"'s
+// own real-backend result (task #106) -- both replace a fixed range
+// with plain text chosen once, not a per-cursor operation, so both
+// discard every other live cursor, the same posture insertLink
+// already takes for the same reason.
+func (d *document) replaceRange(lo, hi int, replacement string) {
+	if hi > lo {
+		d.deleteRange(lo, hi)
+	}
+	format := charFormat{}
+	if lo > 0 {
+		format = d.fmtAt(lo - 1)
+	}
+	runes := []rune(replacement)
+	items := make([]char, len(runes))
+	for i, r := range runes {
+		items[i] = char{Rune: r, Fmt: format}
+	}
+	d.buf.InsertAt(lo, items...)
+	d.Cursor, d.Anchor = lo+len(runes), lo+len(runes)
+	d.ExtraCursors = nil
+}
+
 // backspace deletes, at every live cursor, that cursor's own selection
 // -- or the character before it if it has none -- removing the
 // BlockMeta for any line that gets merged away when that character is

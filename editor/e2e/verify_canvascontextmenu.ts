@@ -331,6 +331,56 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
   state = await docState(page);
   assert(field(state, 'text') === '', `Clear should delete the selection, got ${JSON.stringify(field(state, 'text'))}`);
 
+  // --- Translate with a real backend configured (task #106): rather
+  // than the Google Translate fallback tab covered above, a configured
+  // ed.config.TranslateBackendURL makes Translate replace the
+  // selection with the backend's own response in place -- mocked here
+  // via page.route (no real DeepL key/network in this sandbox), the
+  // same "intercept, don't trust the UI alone" approach
+  // verify_spellcheck.ts's own language-pack fetch-counting test
+  // takes. ---
+  let translateRequests: unknown[] = [];
+  await page.route('**/faketranslateserver.test/translate', async route => {
+    translateRequests.push(JSON.parse(route.request().postData() || '{}'));
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ translatedText: 'bonjour le monde', detectedSourceLanguage: 'EN' }),
+    });
+  });
+
+  await page.click('#toolbar-settings');
+  await page.fill('#settings-translate-backend-url', 'https://faketranslateserver.test');
+  await page.selectOption('#settings-translate-target-lang', 'FR');
+  await page.click('#settings-save');
+
+  await clickCanvas(canvas, 10, 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('hello world');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 11; i++) await page.keyboard.press('Shift+ArrowRight');
+
+  await canvas.click({ position: { x: 30, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  await menuItem(menu, 'Translate').click();
+  await page.waitForFunction(() => {
+    const s = document.getElementById('doc-state')!.textContent || '';
+    return /text=bonjour le monde/.test(s);
+  }, null, { timeout: 15000 });
+  state = await docState(page);
+  assert(field(state, 'text') === 'bonjour le monde', `Translate with a configured backend should replace the selection with the translated text, got ${JSON.stringify(field(state, 'text'))}`);
+  assert(translateRequests.length === 1 && (translateRequests[0] as { text: string; targetLang: string }).text === 'hello world' && (translateRequests[0] as { text: string; targetLang: string }).targetLang === 'FR',
+    `expected exactly one /translate request for "hello world" targeting FR, got ${JSON.stringify(translateRequests)}`);
+  const opensBeforeBackendTranslate = await page.evaluate(() => (window as unknown as { __opens: unknown[] }).__opens.length);
+  assert(opensBeforeBackendTranslate === 3, 'a configured backend should replace the selection in place, not also open a Google Translate tab');
+
+  // Reset the backend URL back to unconfigured so it doesn't leak into
+  // any other test file sharing this same browser profile/storage.
+  await page.click('#toolbar-settings');
+  await page.fill('#settings-translate-backend-url', '');
+  await page.selectOption('#settings-translate-target-lang', 'EN-US');
+  await page.click('#settings-save');
+
   // --- Pasting a URL over a selection (Ctrl/Cmd+V) inserts a link
   // instead of replacing the selection with the raw URL text -- the
   // one behavior task #133's own spec calls out as reachable through

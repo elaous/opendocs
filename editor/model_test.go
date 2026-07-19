@@ -899,3 +899,50 @@ func TestInsertInheritsFormatButInsertPlainDoesNot(t *testing.T) {
 		t.Fatalf("text: got %q, want %q", got, want)
 	}
 }
+
+func TestReplaceRangeReplacesTextAndCollapsesCursor(t *testing.T) {
+	d := newDocumentWithReplica("r1")
+	d.insert("hello world")
+
+	d.replaceRange(6, 11, "there")
+
+	if got, want := d.String(), "hello there"; got != want {
+		t.Fatalf("d.String() = %q, want %q", got, want)
+	}
+	if d.Cursor != 11 || d.Anchor != 11 {
+		t.Fatalf("cursor after replaceRange = %d/%d, want 11/11 (right after the replacement)", d.Cursor, d.Anchor)
+	}
+}
+
+func TestReplaceRangeInheritsFormatFromBeforeLo(t *testing.T) {
+	d := newTestDoc("bold rest")
+	for i := 0; i < 4; i++ { // "bold"
+		f := d.fmtAt(i)
+		f.Bold = true
+		d.setFmtAt(i, f)
+	}
+
+	d.replaceRange(5, 9, "changed") // replaces "rest"
+
+	for i := 5; i < d.Len(); i++ {
+		if f := d.fmtAt(i); f.Bold {
+			t.Fatalf("replaceRange at pos %d: Bold = true, want false (inherits from the space before it, not \"bold\")", i)
+		}
+	}
+	if got, want := d.String(), "bold changed"; got != want {
+		t.Fatalf("d.String() = %q, want %q", got, want)
+	}
+}
+
+func TestReplaceRangeCollapsesAwayAnyOtherLiveCursors(t *testing.T) {
+	d := newDocumentWithReplica("r1")
+	d.insert("aaa bbb ccc")
+	d.Cursor, d.Anchor = 0, 3
+	d.addCursorAt(8)
+
+	d.replaceRange(0, 3, "xyz")
+
+	if len(d.ExtraCursors) != 0 {
+		t.Fatalf("ExtraCursors = %v, want none (a single-range replace discards every other live cursor)", d.ExtraCursors)
+	}
+}
