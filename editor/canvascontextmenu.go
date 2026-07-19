@@ -97,6 +97,7 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 	lines := ed.doc.logicalLines()
 	li := lineContaining(lines, idx)
 	onImage := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == BlockImage
+	onTable := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == BlockTableCell
 
 	if onImage {
 		// Every image action mutates (float/wrap/delete) -- task #133's
@@ -111,6 +112,19 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			item("wrap_text", "Wrap: Box", "Text wraps around the image's rectangular bounds", func() { ed.doc.SetImageWrapContour(false); ed.redraw(); ed.save() })
 			item("gesture", "Wrap: Contour", "Text follows the image's own transparent-alpha shape", func() { ed.doc.SetImageWrapContour(true); ed.redraw(); ed.save() })
 			item("delete", "Delete Image", "Remove this image from the document", func() { ed.doc.deleteImageBlock(); ed.redraw(); ed.save() })
+		}
+	} else if onTable {
+		// Every table action mutates (row/column insert or delete, or the
+		// whole table) -- same View-mode-hides-the-whole-submenu posture
+		// as onImage's own block above.
+		if !ed.viewMode {
+			item("table_rows", "Insert Row Above", "Insert a blank row above this one", func() { ed.doc.InsertTableRow(true); ed.redraw(); ed.save() })
+			item("table_rows", "Insert Row Below", "Insert a blank row below this one", func() { ed.doc.InsertTableRow(false); ed.redraw(); ed.save() })
+			item("view_column", "Insert Column Left", "Insert a blank column to the left", func() { ed.doc.InsertTableColumn(true); ed.redraw(); ed.save() })
+			item("view_column", "Insert Column Right", "Insert a blank column to the right", func() { ed.doc.InsertTableColumn(false); ed.redraw(); ed.save() })
+			item("delete", "Delete Row", "Remove this row from the table", func() { ed.doc.DeleteTableRow(); ed.redraw(); ed.save() })
+			item("delete", "Delete Column", "Remove this column from the table", func() { ed.doc.DeleteTableColumn(); ed.redraw(); ed.save() })
+			item("delete_forever", "Delete Table", "Remove the whole table from the document", func() { ed.doc.deleteTableBlock(); ed.redraw(); ed.save() })
 		}
 	} else {
 		// Task #133's own Edit/View-gated menu: Copy/Select All/Define/

@@ -97,6 +97,18 @@ func (d *document) ExportDOCX() ([]byte, error) {
 // own styles.xml), the same "code is content, not markup" treatment
 // every other ExportX's own code-block case already takes.
 func renderDOCXBlock(doc *docx.RootDoc, d *document, b BlockMeta, li int, line lineRange) error {
+	if b.Kind == BlockTableCell {
+		// See exportmodel.go's ExportMarkdown's own BlockTableCell case
+		// for why this is a single placeholder paragraph rather than
+		// the table's real content -- every cell after the first is
+		// skipped outright (no empty paragraph added for it either),
+		// unlike every other branch here which always adds exactly one.
+		if b.TableRow == 0 && b.TableCol == 0 {
+			doc.AddEmptyParagraph().AddText("[Table]").Italic(true)
+		}
+		return nil
+	}
+
 	p := doc.AddEmptyParagraph()
 
 	switch b.Kind {

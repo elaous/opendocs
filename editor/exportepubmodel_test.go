@@ -177,6 +177,20 @@ func TestExportEPUBVoidElementsSelfClose(t *testing.T) {
 	}
 }
 
+func TestExportEPUBTableBecomesSinglePlaceholder(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+
+	data, err := d.ExportEPUB()
+	if err != nil {
+		t.Fatalf("ExportEPUB: %v", err)
+	}
+	content := epubFiles(t, data)["OEBPS/content.xhtml"]
+	if got, want := strings.Count(content, "[Table]"), 1; got != want {
+		t.Fatalf("content.xhtml has %d [Table] placeholders, want exactly %d (one for the whole table, not one per cell): %s", got, want, content)
+	}
+}
+
 func TestExportEPUBInlineFormattingAndEscaping(t *testing.T) {
 	d := newTestDoc("bold & <risky>")
 	d.Anchor, d.Cursor = 0, 4 // "bold"

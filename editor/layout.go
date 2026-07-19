@@ -224,6 +224,21 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	// floatCharPos remembers where each float line's own '\n' character
 	// should be placed (the image rect's top-left), so clicking the
 	// image puts the cursor on the image's line.
+	// Table layout state: tableRowHeights/lastTableStart cache
+	// tableRowHeightsAt's result across a whole table's own cells
+	// (recomputed only when start changes, i.e. flow has moved to a
+	// different table), and tableRowY is the Y every cell in the
+	// table's *current* row shares -- set once when that row's own
+	// first cell (TableCol == 0) reserves the row's space in the outer
+	// flow (see the '\n' branch below), read unchanged by every later
+	// cell in the same row, which reserves no additional space of its
+	// own. See BlockTableCell's own doc comment (blocks.go) for why a
+	// table cell needs none of the word-wrap/float machinery every
+	// other block kind here does.
+	var tableRowHeights []float64
+	lastTableStart := -1
+	tableRowY := 0.0
+
 	var exclusions []Frame
 	floatCharPos := map[int][2]float64{}
 	isFloatLine := func(li int) bool {
@@ -347,6 +362,27 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 		registerFloat(0, rowBoxTop(y, lineHeight))
 	}
 
+	if kindOf(0) == BlockTableCell {
+		// A document that *starts* with a table (InsertTable's own
+		// "convert an empty paragraph in place" branch does exactly
+		// this for a brand new document's only block): block 0 must be
+		// that table's very first cell (TableRow == TableCol == 0,
+		// since it's the lowest index any block of the table could
+		// have) -- the same row-start handling the '\n' branch below
+		// gives every later row's own first cell.
+		if start, rows, tblCols, ok := d.tableBoundsAt(0); ok && d.tableGeometryOK(start, rows, tblCols) {
+			tableRowHeights = d.tableRowHeightsAt(start, rows, tblCols, lineMaxSizes)
+			lastTableStart = start
+			rowHeight = tableRowHeights[0]
+			cellX, cellW := tableCellRect(d.Blocks[0], frames[frameIdx].X, frames[frameIdx].W)
+			intervals = [][2]float64{{cellX, cellX + tableCellOverflowSlack}}
+			x = cellX
+			iv = 0
+			tableRowY = y
+			_ = cellW
+		}
+	}
+
 	for i := 0; i < n; i++ {
 		ch := d.runeAt(i)
 		if ch == '\n' {
@@ -381,6 +417,50 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 			// re-derived; acceptable for a transition row, documented
 			// rather than special-cased.
 			rowHeight = rowHeightAtLine(logicalLine, frames[frameIdx].W-ind-indR)
+
+			if kindOf(logicalLine) == BlockTableCell {
+				// A table cell needs none of the column-region-transition/
+				// float logic below -- see BlockTableCell's own doc
+				// comment (blocks.go) for why v1 keeps a cell's own layout
+				// this deliberately simple (no word-wrap, so no need to
+				// look ahead at what a wrapped cell's own row would need).
+				b := d.Blocks[logicalLine]
+				start, rows, tblCols, ok := d.tableBoundsAt(logicalLine)
+				if ok && d.tableGeometryOK(start, rows, tblCols) {
+					if start != lastTableStart {
+						tableRowHeights = d.tableRowHeightsAt(start, rows, tblCols, lineMaxSizes)
+						lastTableStart = start
+					}
+					if b.TableCol == 0 {
+						// The row's own first cell reserves the row's
+						// shared height in the outer flow -- the same
+						// frame-overflow/pagination check every other
+						// block transition gets, just sized from the whole
+						// row's own tallest cell rather than this one
+						// cell alone.
+						rowHeight = tableRowHeights[b.TableRow]
+						advanceRow()
+						tableRowY = y
+					} else {
+						// A later cell in the same row: no additional
+						// vertical space to reserve, just a fresh visual
+						// row (so hitTest's own Y-then-X tie-break --
+						// layoutmodel.go's own doc comment -- can tell
+						// this cell apart from its row-mates sharing the
+						// same Y) at the row's already-reserved Y.
+						line++
+						y = tableRowY
+						openRow()
+					}
+					cellX, cellW := tableCellRect(b, frames[frameIdx].X, frames[frameIdx].W)
+					intervals = [][2]float64{{cellX, cellX + tableCellOverflowSlack}}
+					x = cellX
+					iv = 0
+					_ = cellW
+					firstLineIndentPending = false
+					continue
+				}
+			}
 
 			if newCols := colsAt(logicalLine); newCols != cols {
 				// The upcoming block's own column count differs from the

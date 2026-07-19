@@ -1176,6 +1176,17 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 		if kind == BlockImage {
 			rh = imageRowHeight(ed.doc.Blocks[li], ed.doc.columnContentWidth(lineCols[li]))
 		}
+		if kind == BlockTableCell {
+			// A cell's own row height is shared with every other cell in
+			// its table row (tableRowHeightsAt), not just this one
+			// line's own rowHeightForLine -- the same "row height as a
+			// table concept, not a per-cell one" rule layout.go's own
+			// table branch applies when reserving the row's vertical
+			// space in the outer flow.
+			if start, rows, tblCols, ok := ed.doc.tableBoundsAt(li); ok && ed.doc.tableGeometryOK(start, rows, tblCols) {
+				rh = ed.doc.tableRowHeightsAt(start, rows, tblCols, lineMaxSizes)[ed.doc.Blocks[li].TableRow]
+			}
+		}
 		if y < topMargin-rh*2 || y > float64(ed.canvas.Height())/ed.zoom+rh*2 {
 			continue
 		}
@@ -1231,6 +1242,18 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 				// left edge.
 				ed.ctx.DrawImageScaled(img.JSValue(), cl.X, top, w, h)
 			}
+		case BlockTableCell:
+			// cl.X is already this cell's own true left edge (see
+			// layout.go's table branch); tableCellRect only needs to
+			// supply the matching width, computed against the same
+			// column content width imageDisplaySize/imageRowHeight
+			// already use for their own frame-width approximation.
+			meta := ed.doc.Blocks[li]
+			_, cellW := tableCellRect(meta, 0, ed.doc.columnContentWidth(n))
+			ed.ctx.SetFillStyle("rgb(249, 250, 251)")
+			ed.ctx.FillRect(cl.X, boxTop, cellW, rh)
+			ed.ctx.SetStrokeStyle("rgb(209, 213, 219)")
+			ed.ctx.StrokeRect(cl.X, boxTop, cellW, rh)
 		}
 	}
 }
@@ -1467,7 +1490,7 @@ func (ed *editor) updateToolbarState() {
 var mutatingToolbarIDs = []string{
 	"toolbar-style", "toolbar-link", "toolbar-fontfamily-btn",
 	"toolbar-fontsize", "toolbar-float", "toolbar-wrap",
-	"toolbar-insert-image", "toolbar-bold", "toolbar-italic",
+	"toolbar-insert-image", "toolbar-insert-table", "toolbar-bold", "toolbar-italic",
 	"toolbar-underline", "toolbar-strikethrough", "toolbar-color",
 	"toolbar-color-clear", "toolbar-highlight", "toolbar-highlight-clear",
 	"toolbar-superscript", "toolbar-titlecase", "toolbar-sentencecase",
@@ -2021,6 +2044,11 @@ func (ed *editor) wire() {
 			if ed.viewMode {
 				return
 			}
+			if ed.doc.tableTab(e.ShiftKey) {
+				ed.redraw()
+				ed.save()
+				return
+			}
 			if !e.ShiftKey && ed.tryAutocomplete() {
 				return
 			}
@@ -2155,6 +2183,12 @@ func (ed *editor) wire() {
 		if v != "" {
 			ed.element("link-href").SetValue(v)
 		}
+	})
+	ed.on("toolbar-insert-table", "click", ed.openTablePanel)
+	ed.on("table-insert", "click", ed.commitTablePanel)
+	ed.on("table-cancel", "click", func() {
+		ed.element("table-panel").ClassListAdd("hidden")
+		ed.hidden.Focus()
 	})
 	sizeSelect := ed.element("toolbar-fontsize")
 	ed.on("toolbar-fontsize", "change", func() {

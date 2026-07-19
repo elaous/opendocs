@@ -227,6 +227,7 @@ func Toolbar() gox.Node {
 			opt("0.5", "50%"),
 		),
 		iconBtn("toolbar-insert-image", "add_photo_alternate", "Insert image", ""),
+		iconBtn("toolbar-insert-table", "table", "Insert table", ""),
 		selectEl("toolbar-float", "Image float (with the cursor on an image)",
 			opt("none", "Float"),
 			opt("left", "Left"),

@@ -293,6 +293,22 @@ func renderPDFBlock(pdf *gopdf.GoPdf, d *document, b BlockMeta, li int, line lin
 	if b.Kind == BlockImage {
 		return renderPDFImage(pdf, b, contentWidth)
 	}
+	if b.Kind == BlockTableCell {
+		// See exportmodel.go's ExportMarkdown's own BlockTableCell case
+		// for why this is a single placeholder rather than the table's
+		// real content -- every cell after the first draws nothing at
+		// all (unlike BlockImage, there's no equivalent "draw this
+		// block's own content" call to make for it).
+		if b.TableRow != 0 || b.TableCol != 0 {
+			return nil
+		}
+		tokens := []pdfToken{{text: "[Table]", format: charFormat{Italic: true}}}
+		wrapped, err := wrapPDFTokens(pdf, tokens, contentWidth, false, false, true, pdfBaseFontSize)
+		if err != nil {
+			return err
+		}
+		return drawPDFWrappedBlock(pdf, wrapped, pxToPt(leftMargin), pdfBaseFontSize, false, false, true, "", 0)
+	}
 
 	fontSize := pdfBaseFontSize
 	var forceBold, forceItalic, mono bool

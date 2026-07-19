@@ -89,6 +89,19 @@ func TestExportMarkdownImageBlock(t *testing.T) {
 	}
 }
 
+func TestExportMarkdownTableBlock(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+
+	got := d.ExportMarkdown()
+	if !strings.Contains(got, "[Table]") {
+		t.Fatalf("ExportMarkdown() = %q, want it to contain a [Table] placeholder", got)
+	}
+	if strings.Count(got, "[Table]") != 1 {
+		t.Fatalf("ExportMarkdown() = %q, want exactly one [Table] placeholder for the whole table, not one per cell", got)
+	}
+}
+
 func TestExportMarkdownInlineFormatting(t *testing.T) {
 	d := newTestDoc("bold italic strike under super")
 	d.Anchor, d.Cursor = 0, 4 // "bold"
@@ -188,6 +201,20 @@ func TestExportTextImageBlockBecomesPlaceholder(t *testing.T) {
 	}
 }
 
+func TestExportTextTableBlockBecomesSinglePlaceholder(t *testing.T) {
+	d := newDocument()
+	d.insert("before")
+	d.InsertTable(2, 2)
+	d.Cursor, d.Anchor = d.Len(), d.Len()
+	d.insert("after")
+
+	got := d.ExportText()
+	want := "before\n\n[Table]\n\nafter\n"
+	if got != want {
+		t.Fatalf("ExportText() = %q, want %q", got, want)
+	}
+}
+
 func TestExportTextMultipleBlocksSeparatedByBlankLine(t *testing.T) {
 	d := newDocument()
 	d.insert("first")
@@ -271,6 +298,19 @@ func TestExportHTMLImageBlock(t *testing.T) {
 	got := d.ExportHTML()
 	if !strings.Contains(got, `<img src="data:image/png;base64,AAAA" alt="">`) {
 		t.Fatalf("ExportHTML() = %q, want it to contain the image tag", got)
+	}
+}
+
+func TestExportHTMLTableBlockBecomesSinglePlaceholder(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+
+	got := d.ExportHTML()
+	if !strings.Contains(got, "<p><em>[Table]</em></p>") {
+		t.Fatalf("ExportHTML() = %q, want it to contain the table placeholder", got)
+	}
+	if strings.Count(got, "[Table]") != 1 {
+		t.Fatalf("ExportHTML() = %q, want exactly one [Table] placeholder, not one per cell", got)
 	}
 }
 
@@ -366,6 +406,19 @@ func TestExportRTFImageBlockBecomesPlaceholder(t *testing.T) {
 	got := d.ExportRTF()
 	if !strings.Contains(got, `{\pard\i [Image]\par}`) {
 		t.Fatalf("ExportRTF() = %q, want an italic [Image] placeholder", got)
+	}
+}
+
+func TestExportRTFTableBlockBecomesSinglePlaceholder(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+
+	got := d.ExportRTF()
+	if !strings.Contains(got, `{\pard\i [Table]\par}`) {
+		t.Fatalf("ExportRTF() = %q, want an italic [Table] placeholder", got)
+	}
+	if strings.Count(got, "[Table]") != 1 {
+		t.Fatalf("ExportRTF() = %q, want exactly one [Table] placeholder, not one per cell", got)
 	}
 }
 

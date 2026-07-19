@@ -67,6 +67,15 @@ func (d *document) moveLineUp() {
 	if li == 0 {
 		return
 	}
+	// Swapping either line's BlockMeta out from under a table cell
+	// (its own, or the neighbor it would trade places with) would
+	// scramble the table's row-major grid without any of the
+	// TableRow/TableCol fields actually changing to match -- table
+	// rows/columns move via InsertTableRow/InsertTableColumn/
+	// DeleteTableRow/DeleteTableColumn instead, never this.
+	if d.Blocks[li].Kind == BlockTableCell || d.Blocks[li-1].Kind == BlockTableCell {
+		return
+	}
 	d.swapLines(lines[li-1], lines[li], li-1, li)
 }
 
@@ -78,6 +87,10 @@ func (d *document) moveLineDown() {
 	lines := d.logicalLines()
 	li := lineContaining(lines, d.Cursor)
 	if li >= len(lines)-1 {
+		return
+	}
+	// See moveLineUp's own doc comment for why a table cell blocks this.
+	if d.Blocks[li].Kind == BlockTableCell || d.Blocks[li+1].Kind == BlockTableCell {
 		return
 	}
 	d.swapLines(lines[li], lines[li+1], li, li+1)
@@ -124,6 +137,14 @@ func (d *document) duplicateLine() {
 	d.collapseCursors()
 	lines := d.logicalLines()
 	li := lineContaining(lines, d.Cursor)
+	// A duplicated table cell would be an extra BlockTableCell the
+	// table's own TableRows*TableCols shape doesn't account for --
+	// InsertTableRow/InsertTableColumn are the table-aware way to add
+	// more cells; this is a no-op inside one instead of silently
+	// corrupting the grid.
+	if d.Blocks[li].Kind == BlockTableCell {
+		return
+	}
 	l := lines[li]
 	col := d.Cursor - l.Start
 
