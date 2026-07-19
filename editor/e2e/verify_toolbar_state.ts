@@ -122,12 +122,13 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await refocus(page);
   assert(await page.locator('#toolbar-lineheight').inputValue() === '2', 'Line spacing picker reflects the just-applied uniform value');
 
-  // Font family button: a plain text label (not a <select>), so
-  // "blank" is its own default "Font" text rather than an empty value.
-  // Uses "Lora" (one of the four always-available builtins -- see
-  // fontpicker.go's builtinFonts) rather than a fontserver-only family
-  // like a real Google/system font, since this harness runs with no
-  // ?fonts= server configured.
+  // Font family button: icon-only (toolbar.gox's own doc comment), so
+  // the active family shows up in its title attribute rather than
+  // visible text -- "blank" is its own default "Font family" title
+  // rather than an empty value. Uses "Lora" (one of the four
+  // always-available builtins -- see fontpicker.go's builtinFonts)
+  // rather than a fontserver-only family like a real Google/system
+  // font, since this harness runs with no ?fonts= server configured.
   await clickCanvas(canvas, 10, 10);
   box = (await canvas.boundingBox())!;
   await clearDoc(page, box);
@@ -136,9 +137,9 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight'); // "lora"
   await pickFont(page, 'Lora');
   await refocus(page);
-  assert(await page.locator('#toolbar-fontfamily-btn').textContent() === 'Lora', 'Font button label reflects the just-applied uniform family');
+  assert(await page.locator('#toolbar-fontfamily-btn').getAttribute('title') === 'Font family: Lora', 'Font button title reflects the just-applied uniform family');
   await page.keyboard.press('Shift+End'); // extend across "lora mono" -- only "lora" is Lora
-  assert(await page.locator('#toolbar-fontfamily-btn').textContent() === 'Font', 'Font button label resets to the default "Font" over a mixed-family selection');
+  assert(await page.locator('#toolbar-fontfamily-btn').getAttribute('title') === 'Font family', 'Font button title resets to the default over a mixed-family selection');
 
   // --- Autosave: a debounced LocalStorage write plus its one visible
   // affordance, the #save-status indicator (Saving.../Saved). The

@@ -12,17 +12,21 @@
 // .docmanager-contextmenu's own classes directly) into either an
 // image-only menu (Float/Wrap/Delete Image -- the same actions the
 // toolbar's own Float/Wrap pickers already expose once the cursor is
-// on an image line) or a text menu (Bold/Italic/Underline/Link.../
-// Select All, plus Open Link when the click landed on one). Every
-// action here calls a function that already existed before this file,
-// except deleteImageBlock (blocks.go) and openLinkURL below -- this
+// on an image line) or a text menu (Bold/Italic/Underline/Copy/Cut/
+// Paste/Paste as text/Select All/Define/Search/Link…/Clear/Translate,
+// plus Open Link when the click landed on one). Every action here
+// calls a function that already existed before this file, except
+// deleteImageBlock (blocks.go), openLinkURL below, and clipboard.go's
+// own Copy/Cut/Paste/Define/Search/Clear/Translate (task #133) -- this
 // menu is a second entry point onto existing formatting/image logic,
 // the same posture task #127's own File menu already took for
 // document-lifecycle/export actions.
 //
-// Clipboard (Cut/Copy/Paste) and link-editing (Edit Link/Remove Link)
-// were deliberately left out of this first pass -- see
-// docs/ROADMAP.md's own entry for why.
+// Task #133 also gates this menu's own item set on ed.viewMode -- see
+// each item's own `if !ed.viewMode` guard below, and viewMode's own
+// doc comment (main.gox) for what Edit/View mode covers more broadly.
+// Link-editing (Edit Link/Remove Link) is still deliberately left out
+// -- see docs/ROADMAP.md's own entry for why.
 package main
 
 import (
@@ -68,9 +72,21 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 	menu.ClassListAdd("canvas-contextmenu")
 	menu.SetAttribute("style", fmt.Sprintf("left: %.0fpx; top: %.0fpx;", x, y))
 
-	item := func(label string, action func()) {
+	// item builds one menu button carrying a Material Symbols icon
+	// (index.html's own font subset -- see ui/toolbar.gox's iconSpan
+	// for the same pattern built declaratively instead) and a tooltip,
+	// the same icon+tooltip treatment the toolbar and File menu carry.
+	item := func(iconName, label, title string, action func()) {
 		btn := ed.document.CreateElement("button")
-		btn.SetTextContent(label)
+		if title != "" {
+			btn.SetAttribute("title", title)
+		}
+		icon := ed.document.CreateElement("span")
+		icon.ClassListAdd("material-symbols-outlined")
+		icon.SetAttribute("aria-hidden", "true")
+		icon.SetTextContent(iconName)
+		btn.AppendChild(icon)
+		btn.AppendChild(ed.document.CreateTextNode(label))
 		btn.AddEventListener("click", jsFuncOf(func() {
 			ed.closeCanvasContextMenu()
 			action()
@@ -83,22 +99,52 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 	onImage := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == BlockImage
 
 	if onImage {
-		item("Float: None", func() { ed.doc.SetImageFloat(floatNone); ed.redraw(); ed.save() })
-		item("Float: Left", func() { ed.doc.SetImageFloat(floatLeft); ed.redraw(); ed.save() })
-		item("Float: Center", func() { ed.doc.SetImageFloat(floatCenter); ed.redraw(); ed.save() })
-		item("Float: Right", func() { ed.doc.SetImageFloat(floatRight); ed.redraw(); ed.save() })
-		item("Wrap: Box", func() { ed.doc.SetImageWrapContour(false); ed.redraw(); ed.save() })
-		item("Wrap: Contour", func() { ed.doc.SetImageWrapContour(true); ed.redraw(); ed.save() })
-		item("Delete Image", func() { ed.doc.deleteImageBlock(); ed.redraw(); ed.save() })
-	} else {
-		if href, ok := ed.doc.linkAt(idx); ok {
-			item("Open Link", func() { openLinkURL(href) })
+		// Every image action mutates (float/wrap/delete) -- task #133's
+		// own View mode leaves this whole submenu empty rather than
+		// listing actions that would just be disabled the moment they're
+		// clicked; the backdrop this menu already has still closes it.
+		if !ed.viewMode {
+			item("crop_free", "Float: None", "Let the image flow in line with the surrounding text", func() { ed.doc.SetImageFloat(floatNone); ed.redraw(); ed.save() })
+			item("align_horizontal_left", "Float: Left", "Float the image against the left margin", func() { ed.doc.SetImageFloat(floatLeft); ed.redraw(); ed.save() })
+			item("align_horizontal_center", "Float: Center", "Float the image centered, text wrapping both sides", func() { ed.doc.SetImageFloat(floatCenter); ed.redraw(); ed.save() })
+			item("align_horizontal_right", "Float: Right", "Float the image against the right margin", func() { ed.doc.SetImageFloat(floatRight); ed.redraw(); ed.save() })
+			item("wrap_text", "Wrap: Box", "Text wraps around the image's rectangular bounds", func() { ed.doc.SetImageWrapContour(false); ed.redraw(); ed.save() })
+			item("gesture", "Wrap: Contour", "Text follows the image's own transparent-alpha shape", func() { ed.doc.SetImageWrapContour(true); ed.redraw(); ed.save() })
+			item("delete", "Delete Image", "Remove this image from the document", func() { ed.doc.deleteImageBlock(); ed.redraw(); ed.save() })
 		}
-		item("Bold", func() { ed.doc.toggleSelectionFormatAllCursors(formatBold); ed.redraw(); ed.save() })
-		item("Italic", func() { ed.doc.toggleSelectionFormatAllCursors(formatItalic); ed.redraw(); ed.save() })
-		item("Underline", func() { ed.doc.toggleSelectionFormatAllCursors(formatUnderline); ed.redraw(); ed.save() })
-		item("Link…", ed.openLinkPanel)
-		item("Select All", func() { ed.doc.selectAll(); ed.redraw(); ed.save() })
+	} else {
+		// Task #133's own Edit/View-gated menu: Copy/Select All/Define/
+		// Search/Link…/Clear are available in both modes (none of them
+		// mutate anything view mode should block -- Link… itself only
+		// ever *reads* the selection to prefill the dialog; committing it
+		// is still possible in View mode, matching the "Insert Link ...
+		// e and v" pairing docs/ROADMAP.md's own entry gives this same
+		// action). Everything else here (Bold/Italic/Underline, Cut/
+		// Paste/Paste as text, Translate) mutates the document or (for
+		// Translate) is scoped Edit-only in the spec this task came from,
+		// so each is wrapped in its own !ed.viewMode check instead.
+		if href, ok := ed.doc.linkAt(idx); ok {
+			item("open_in_new", "Open Link", "Open "+href+" in a new tab", func() { openLinkURL(href) })
+		}
+		if !ed.viewMode {
+			item("format_bold", "Bold", "", func() { ed.doc.toggleSelectionFormatAllCursors(formatBold); ed.redraw(); ed.save() })
+			item("format_italic", "Italic", "", func() { ed.doc.toggleSelectionFormatAllCursors(formatItalic); ed.redraw(); ed.save() })
+			item("format_underlined", "Underline", "", func() { ed.doc.toggleSelectionFormatAllCursors(formatUnderline); ed.redraw(); ed.save() })
+		}
+		item("content_copy", "Copy", "Copy the selection to the clipboard", ed.copySelection)
+		if !ed.viewMode {
+			item("content_cut", "Cut", "Cut the selection to the clipboard", ed.cutSelection)
+			item("content_paste", "Paste", "Paste from the clipboard", ed.pasteClipboard)
+			item("text_fields", "Paste as text", "Paste from the clipboard without formatting", ed.pasteAsText)
+		}
+		item("select_all", "Select All", "", func() { ed.doc.selectAll(); ed.redraw(); ed.save() })
+		item("menu_book", "Define", "Look up the selected word's definition", ed.defineSelection)
+		item("search", "Search", "Web search for the selected text", ed.searchSelection)
+		item("link", "Link…", "Insert or edit a link", ed.openLinkPanel)
+		item("delete", "Clear", "Delete the selection", ed.clearSelection)
+		if !ed.viewMode {
+			item("translate", "Translate", "Open Google Translate for the selected text", ed.translateSelection)
+		}
 	}
 
 	root.AppendChild(menu)

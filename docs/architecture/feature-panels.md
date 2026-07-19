@@ -683,7 +683,13 @@ wired to a real canvas.
   pointing at nothing -- see `docs/ROADMAP.md`'s own File-menu entry
   for the fuller toolbar/menu classification audit this task also did,
   and for why only File's own three reused actions physically moved
-  off the toolbar in this pass.
+  off the toolbar in this pass. Every item here (and every toolbar
+  control -- `ui/toolbar.gox`'s own `iconBtn`/`iconBtnNode`/`iconSpan`)
+  carries a Material Symbols icon and a tooltip; see `docs/ROADMAP.md`'s
+  own "Toolbar/menu icons" entry for the icon-subsetting/validation
+  approach and how the actual glyph rendering (not just each icon
+  span's own DOM wiring) was screenshot-verified despite this sandbox's
+  browser being unable to reach the Google Fonts CDN directly.
 - **`canvascontextmenu.go`** (wasm-only) — the canvas/editor surface's
   own right-click context menu (task #112): `ed.canvasElem.OnContextMenu`
   (the same gojiberry primitive task #126's own document-manager

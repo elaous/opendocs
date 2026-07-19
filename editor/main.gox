@@ -39,6 +39,7 @@ import (
 	"math/rand"
 	"net/url"
 	"strconv"
+	"strings"
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/crdt"
@@ -144,6 +145,24 @@ type editor struct {
 	// count instead of starting a move/resize/reshape drag -- see
 	// wire's OnMouseDown handler and explodeColumn.
 	explodeMode bool
+
+	// viewMode is task #133's Edit ('e', false, the default and every
+	// prior behavior)/View ('v', true) toggle: true blocks every
+	// mutating entry point -- typing, toolbar buttons, mutating keyboard
+	// shortcuts, paste/drop-image -- while leaving selection/scroll/
+	// navigation and a handful of specific context-menu actions
+	// (Copy/Select All/Define/Search/Insert Link/Clear -- see
+	// canvascontextmenu.go's own item list) untouched, since those
+	// don't need Edit mode either. Guarded in exactly two places rather
+	// than at each of wire()'s ~40 individual handlers: onEdit (below,
+	// wraps the "click calls a mutating function" case every toolbar
+	// button uses) and refreshViewModeUI (toolbar.gox's own
+	// `#toolbar button[data-mutates]` marker, set once at load, drives
+	// which DOM buttons get the native `disabled` attribute -- a
+	// disabled button can't dispatch "click" at all, so this alone
+	// covers every marked button without a second guard inside each of
+	// their own onEdit-wrapped handlers).
+	viewMode bool
 
 	// images caches one decoded <img> element per distinct ImageSrc, so
 	// a redraw (which happens on every keystroke and blink tick) never
@@ -397,23 +416,38 @@ func loadDocument(storage StorageAdapter, docID, replica string, syncing bool, d
 	d.insert("Welcome to OnDesign")
 	d.Blocks[0].Kind = BlockHeading1
 	d.newlineSmart()
-	d.insert("A block editor. Try ")
-	start := d.Len()
-	d.insert("Bold")
-	for i := start; i < d.Len(); i++ {
+
+	// One insert() call for the whole paragraph, not one per segment:
+	// insert() always inherits format from the character to its own
+	// left (formatState's own "typing inherits from the left" rule),
+	// so inserting "Bold" and " or " as separate calls left every
+	// character after "Bold" -- " or ", "Italic", and the entire rest
+	// of the sentence -- permanently bold too, since each successive
+	// insert re-inherited whatever the previous one had just left
+	// behind. Marking Bold/Italic on their own two word ranges
+	// afterward, once the whole (uniformly plain) paragraph already
+	// exists, can't leak that way.
+	const (
+		pre  = "A block editor. Try "
+		bold = "Bold"
+		mid  = " or "
+		ital = "Italic"
+		tail = ", or type \"# \", \"- \", \"1. \", \"> \", or \"```\" to change a block's kind."
+	)
+	paraStart := d.Len()
+	d.insert(pre + bold + mid + ital + tail)
+	boldFrom := paraStart + len(pre)
+	for i := boldFrom; i < boldFrom+len(bold); i++ {
 		f := d.fmtAt(i)
 		f.Bold = true
 		d.setFmtAt(i, f)
 	}
-	d.insert(" or ")
-	start = d.Len()
-	d.insert("Italic")
-	for i := start; i < d.Len(); i++ {
+	italFrom := boldFrom + len(bold) + len(mid)
+	for i := italFrom; i < italFrom+len(ital); i++ {
 		f := d.fmtAt(i)
 		f.Italic = true
 		d.setFmtAt(i, f)
 	}
-	d.insert(", or type \"# \", \"- \", \"1. \", \"> \", or \"```\" to change a block's kind.")
 	return d
 }
 
@@ -951,6 +985,51 @@ func (ed *editor) imageFor(src string) *html.ImageElement {
 	return img
 }
 
+// insertImageFile decodes file into a data URL and, once its natural
+// dimensions are known (InsertImage stores those on the BlockMeta so
+// layout stays pure math), inserts it as an image block at the
+// current cursor -- the one path behind the toolbar's file picker,
+// pasting an image, and dropping one onto the canvas (see wire()'s own
+// three call sites). Reading happens off the main goroutine --
+// ReadAsDataURL blocks on a FileReader round trip. done, if non-nil,
+// runs once the image is actually inserted; the file-picker call site
+// uses it to reset the <input>'s own value so re-picking the same
+// file fires change again -- paste/drop have nothing analogous to
+// reset, so they pass nil.
+func (ed *editor) insertImageFile(file browser.File, done func()) {
+	go func() {
+		src, err := file.ReadAsDataURL()
+		if err != nil {
+			return
+		}
+		img := ed.imageFor(src)
+		// Insert exactly once whether decode finishes before or after
+		// this code runs: OnLoad covers the still-decoding case, the
+		// Complete() check covers an already-decoded one (a cache hit,
+		// or a decode that beat us here) where load has already fired
+		// and won't again. Both paths can race on a fast decode -- the
+		// flag keeps the insert single. WASM is single-threaded, so the
+		// flag needs no lock.
+		inserted := false
+		insertOnce := func() {
+			if inserted || img.NaturalWidth() == 0 {
+				return
+			}
+			inserted = true
+			ed.doc.InsertImage(src, float64(img.NaturalWidth()), float64(img.NaturalHeight()))
+			if done != nil {
+				done()
+			}
+			ed.redraw()
+			ed.save()
+		}
+		img.OnLoad(insertOnce)
+		if img.Complete() {
+			insertOnce()
+		}
+	}()
+}
+
 // ensureContour scans img's alpha channel into the document's contour
 // cache (see document.contours) if it isn't there already.
 func (ed *editor) ensureContour(src string, img *html.ImageElement) {
@@ -1257,11 +1336,14 @@ func (ed *editor) updateToolbarState() {
 		sizeSelect.SetValue("")
 	}
 
+	// SetAttribute("title", ...), not SetTextContent -- the button is
+	// icon-only (toolbar.gox's own doc comment), and SetTextContent
+	// would wipe out its icon span along with any prior label text.
 	fontBtn := ed.element("toolbar-fontfamily-btn")
 	if f.FontFamily.OK && f.FontFamily.Value != "" {
-		fontBtn.SetTextContent(f.FontFamily.Value)
+		fontBtn.SetAttribute("title", "Font family: "+f.FontFamily.Value)
 	} else {
-		fontBtn.SetTextContent("Font")
+		fontBtn.SetAttribute("title", "Font family")
 	}
 
 	if f.Color.OK && f.Color.Value != "" {
@@ -1301,8 +1383,64 @@ func (ed *editor) updateToolbarState() {
 		firstLineIndentSelect.SetValue("")
 	}
 
-	ed.element("toolbar-undo").AsButton().SetDisabled(ed.history == nil || len(ed.history.stack) == 0)
-	ed.element("toolbar-redo").AsButton().SetDisabled(ed.history == nil || len(ed.history.redoStack) == 0)
+	ed.element("toolbar-undo").AsButton().SetDisabled(ed.viewMode || ed.history == nil || len(ed.history.stack) == 0)
+	ed.element("toolbar-redo").AsButton().SetDisabled(ed.viewMode || ed.history == nil || len(ed.history.redoStack) == 0)
+}
+
+// mutatingToolbarIDs lists every toolbar control (outside Undo/Redo,
+// handled above -- SetDisabled already composes viewMode with the
+// separate history-empty check) whose own action mutates the document
+// -- disabled outright while viewMode is true, since a disabled
+// control can't dispatch click/change at all, covering every one of
+// them without a second guard inside each handler (see viewMode's own
+// doc comment). Deliberately left off: navigation/view-only controls
+// (Pageless, View Margins, Shortcuts, Outline, Zoom, Settings, Find,
+// the File menu button itself) -- none of them mutate this document's
+// own content.
+var mutatingToolbarIDs = []string{
+	"toolbar-style", "toolbar-link", "toolbar-fontfamily-btn",
+	"toolbar-fontsize", "toolbar-float", "toolbar-wrap",
+	"toolbar-insert-image", "toolbar-bold", "toolbar-italic",
+	"toolbar-underline", "toolbar-strikethrough", "toolbar-color",
+	"toolbar-color-clear", "toolbar-highlight", "toolbar-highlight-clear",
+	"toolbar-superscript", "toolbar-titlecase", "toolbar-sentencecase",
+	"toolbar-bullet", "toolbar-numbered", "toolbar-lineheight",
+	"toolbar-indent-increase", "toolbar-indent-decrease",
+	"toolbar-indentright-increase", "toolbar-indentright-decrease",
+	"toolbar-align-left", "toolbar-align-center", "toolbar-align-right",
+	"toolbar-align-justify", "toolbar-spacebefore", "toolbar-firstlineindent",
+	"toolbar-columns-1", "toolbar-columns-2", "toolbar-columns-3", "toolbar-columns-4",
+	"toolbar-design", "toolbar-explode", "toolbar-pagesize",
+	"toolbar-bulletlist", "toolbar-bullet-increase", "toolbar-bullet-decrease",
+	"toolbar-plugins", "toolbar-specialchar", "toolbar-styleeditor",
+}
+
+// refreshViewModeUI syncs the toolbar's own toggle button (icon, title,
+// active state) and every control in mutatingToolbarIDs to match
+// ed.viewMode -- called whenever viewMode itself changes (its toolbar
+// handler above) plus once at startup (main), never from
+// updateToolbarState's own per-redraw pass, since none of this tracks
+// document state the way that function's own fields do.
+func (ed *editor) refreshViewModeUI() {
+	btn := ed.element("toolbar-viewmode")
+	icon := ed.element("toolbar-viewmode-icon")
+	if ed.viewMode {
+		btn.ClassListAdd("active")
+		btn.SetAttribute("title", "View mode -- read only (click to switch to Edit mode)")
+		icon.SetTextContent("visibility")
+	} else {
+		btn.ClassListRemove("active")
+		btn.SetAttribute("title", "Edit mode (click to switch to View/read-only mode)")
+		icon.SetTextContent("edit")
+	}
+	for _, id := range mutatingToolbarIDs {
+		el := ed.element(id)
+		if ed.viewMode {
+			el.SetAttribute("disabled", "disabled")
+		} else {
+			el.Call("removeAttribute", "disabled")
+		}
+	}
 }
 
 // wrapModeName names a WrapContour flag the way #doc-state (and the
@@ -1633,14 +1771,43 @@ func (ed *editor) wire() {
 		ed.scrollY += evt.DeltaY / ed.zoom
 		ed.redrawPreservingScroll()
 	})
+	ed.canvasElem.OnDragOver(func(evt html.DragEvent) {
+		// Required for "drop" to fire on this element at all -- the
+		// browser's own default for dragover is to refuse the drop.
+		evt.PreventDefault()
+		if evt.DataTransfer != nil {
+			evt.DataTransfer.SetDropEffect("copy")
+		}
+	})
+	ed.canvasElem.OnDrop(func(evt html.DragEvent) {
+		evt.PreventDefault()
+		if evt.DataTransfer == nil || ed.viewMode {
+			return
+		}
+		for _, jsFile := range evt.DataTransfer.Files() {
+			file := browser.WrapFile(jsFile)
+			if !strings.HasPrefix(file.Type(), "image/") {
+				continue
+			}
+			// Drop at the pointer's own position, not wherever the
+			// cursor already happened to be -- same clientX/clientY ->
+			// canvasLocal -> hitTest chain OnMouseDown uses to place the
+			// cursor from a click.
+			lx, ly := ed.canvasLocal(evt.Value.Get("clientX").Float(), evt.Value.Get("clientY").Float())
+			docY := ly + ed.scrollY
+			ed.doc.resetCursorTo(hitTest(ed.lastLayout, ed.doc.pageAt(docY), lx, docY))
+			ed.insertImageFile(file, nil)
+			break // one image per drop, matching the file-picker's own single-file flow
+		}
+	})
 
 	ed.hidden.AddEventListener("input", jsFuncOf(func() {
 		v := ed.hidden.GetValue()
-		if v == "" {
+		ed.hidden.SetValue("")
+		if v == "" || ed.viewMode {
 			return
 		}
 		ed.doc.insert(v)
-		ed.hidden.SetValue("")
 		if v == " " || v == "`" {
 			ed.doc.tryMarkdownShortcut(rune(v[0]))
 		}
@@ -1649,16 +1816,81 @@ func (ed *editor) wire() {
 		ed.save()
 	}))
 
+	// Pasting an image (Ctrl/Cmd+V with an image on the clipboard --
+	// a screenshot or a copied image, not a file) inserts it the same
+	// way the toolbar's own file picker does, read off
+	// clipboardData's own DataTransferItemList. There's no typed
+	// ClipboardEvent wrapper here (domrt/html has none), so this
+	// reaches for the raw JS event directly -- the same kind of escape
+	// hatch DragEvent/KeyEvent already are elsewhere in this file.
+	// Both image paste and plain text paste are Edit-mode-only
+	// mutations (image paste blocked directly below; plain text paste
+	// blocked by the "input" listener above, once the browser's own
+	// native paste has filled the hidden input's value). Pasting a URL
+	// over a selection is the one exception -- task #133's own "Insert
+	// Link (selected text, e and v)" is available in View mode too, and
+	// this *is* Insert Link, just reached by pasting instead of opening
+	// the Link panel -- so that branch runs regardless of viewMode.
+	ed.hidden.AddEventListener("paste", js.FuncOf(func(this js.Value, args []js.Value) any {
+		if len(args) == 0 {
+			return nil
+		}
+		event := args[0]
+		clipboard := event.Get("clipboardData")
+		if clipboard.IsUndefined() || clipboard.IsNull() {
+			return nil
+		}
+		if !ed.viewMode {
+			items := clipboard.Get("items")
+			for i := 0; i < items.Length(); i++ {
+				item := items.Index(i)
+				if !strings.HasPrefix(item.Get("type").String(), "image/") {
+					continue
+				}
+				jsFile := item.Call("getAsFile")
+				if jsFile.IsNull() {
+					continue
+				}
+				event.Call("preventDefault")
+				ed.insertImageFile(browser.WrapFile(jsFile), nil)
+				return nil
+			}
+		}
+		pasted := clipboard.Call("getData", "text/plain").String()
+		if ed.doc.hasSelection() && looksLikeURL(pasted) {
+			event.Call("preventDefault")
+			ed.doc.insertLink(ed.selectedText(), pasted)
+			ed.redraw()
+			ed.save()
+		}
+		return nil
+	}))
+
 	ed.hidden.OnKeyDown(func(e html.KeyEvent) {
+		// viewMode blocks every mutating case below (its own doc comment
+		// has the full list of what "mutating" covers) but leaves
+		// navigation/selection untouched -- each mutating branch checks
+		// it individually, immediately after its own PreventDefault,
+		// rather than one blanket check up front that would also catch
+		// the navigation keys this switch needs to keep working.
 		switch e.Key {
 		case "Backspace":
 			e.PreventDefault()
+			if ed.viewMode {
+				return
+			}
 			ed.doc.backspace()
 		case "Delete":
 			e.PreventDefault()
+			if ed.viewMode {
+				return
+			}
 			ed.doc.delete()
 		case "Enter":
 			e.PreventDefault()
+			if ed.viewMode {
+				return
+			}
 			if e.ShiftKey {
 				// A soft break: unlike newlineSmart, this doesn't touch
 				// Blocks at all (see softLineBreak's doc comment), so it
@@ -1685,6 +1917,9 @@ func (ed *editor) wire() {
 		case "ArrowUp":
 			e.PreventDefault()
 			if e.AltKey {
+				if ed.viewMode {
+					return
+				}
 				ed.doc.moveLineUp()
 			} else {
 				ed.moveVertical(-1, e.ShiftKey)
@@ -1693,8 +1928,14 @@ func (ed *editor) wire() {
 			e.PreventDefault()
 			switch {
 			case e.AltKey && e.ShiftKey:
+				if ed.viewMode {
+					return
+				}
 				ed.doc.duplicateLine()
 			case e.AltKey:
+				if ed.viewMode {
+					return
+				}
 				ed.doc.moveLineDown()
 			default:
 				ed.moveVertical(1, e.ShiftKey)
@@ -1710,6 +1951,9 @@ func (ed *editor) wire() {
 			ed.doc.collapseCursors()
 		case "Tab":
 			e.PreventDefault()
+			if ed.viewMode {
+				return
+			}
 			if e.ShiftKey {
 				ed.doc.DecreaseBulletLevel()
 			} else {
@@ -1725,6 +1969,9 @@ func (ed *editor) wire() {
 		case "b", "B":
 			if e.CtrlKey || e.MetaKey {
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.doc.toggleSelectionFormatAllCursors(formatBold)
 			} else {
 				return
@@ -1732,6 +1979,9 @@ func (ed *editor) wire() {
 		case "i", "I":
 			if e.CtrlKey || e.MetaKey {
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.doc.toggleSelectionFormatAllCursors(formatItalic)
 			} else {
 				return
@@ -1739,6 +1989,9 @@ func (ed *editor) wire() {
 		case ".":
 			if e.CtrlKey || e.MetaKey {
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.doc.toggleSelectionFormatAllCursors(formatSuperscript)
 			} else {
 				return
@@ -1747,9 +2000,15 @@ func (ed *editor) wire() {
 			switch {
 			case (e.CtrlKey || e.MetaKey) && e.ShiftKey:
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.doc.transformSelectionCaseAllCursors(caseUpper)
 			case e.CtrlKey || e.MetaKey:
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.doc.toggleSelectionFormatAllCursors(formatUnderline)
 			default:
 				return
@@ -1757,6 +2016,9 @@ func (ed *editor) wire() {
 		case "l", "L":
 			if (e.CtrlKey || e.MetaKey) && e.ShiftKey {
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.doc.transformSelectionCaseAllCursors(caseLower)
 			} else {
 				return
@@ -1765,9 +2027,15 @@ func (ed *editor) wire() {
 			switch {
 			case (e.CtrlKey || e.MetaKey) && e.ShiftKey:
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.redo()
 			case e.CtrlKey || e.MetaKey:
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.undo()
 			default:
 				return
@@ -1775,6 +2043,9 @@ func (ed *editor) wire() {
 		case "y", "Y":
 			if e.CtrlKey || e.MetaKey {
 				e.PreventDefault()
+				if ed.viewMode {
+					return
+				}
 				ed.redo()
 			} else {
 				return
@@ -1833,11 +2104,9 @@ func (ed *editor) wire() {
 
 	// Insert Image: the visible toolbar button just clicks a hidden
 	// <input type=file> (the standard trick for a styled file picker);
-	// the input's own change handler reads the chosen file as a data
-	// URL, decodes it once to learn its natural dimensions (InsertImage
-	// stores those on the BlockMeta so layout stays pure math), then
-	// inserts. Reading happens off the main goroutine -- ReadAsDataURL
-	// blocks on a FileReader round trip.
+	// the input's own change handler hands the chosen file to
+	// insertImageFile below, the same path pasting or dropping an
+	// image onto the canvas also uses.
 	floatSelect := ed.element("toolbar-float")
 	ed.on("toolbar-float", "change", func() {
 		ed.doc.SetImageFloat(parseImageFloat(floatSelect.GetValue()))
@@ -1859,36 +2128,9 @@ func (ed *editor) wire() {
 		if len(files) == 0 {
 			return
 		}
-		file := browser.WrapFile(files[0])
-		go func() {
-			src, err := file.ReadAsDataURL()
-			if err != nil {
-				return
-			}
-			img := ed.imageFor(src)
-			// Insert exactly once whether decode finishes before or
-			// after this code runs: OnLoad covers the still-decoding
-			// case, the Complete() check covers an already-decoded one
-			// (a cache hit, or a decode that beat us here) where load
-			// has already fired and won't again. Both paths can race on
-			// a fast decode -- the flag keeps the insert single. WASM
-			// is single-threaded, so the flag needs no lock.
-			inserted := false
-			insertOnce := func() {
-				if inserted || img.NaturalWidth() == 0 {
-					return
-				}
-				inserted = true
-				ed.doc.InsertImage(src, float64(img.NaturalWidth()), float64(img.NaturalHeight()))
-				imageInput.SetValue("") // so re-picking the same file fires change again
-				ed.redraw()
-				ed.save()
-			}
-			img.OnLoad(insertOnce)
-			if img.Complete() {
-				insertOnce()
-			}
-		}()
+		ed.insertImageFile(browser.WrapFile(files[0]), func() {
+			imageInput.SetValue("") // so re-picking the same file fires change again
+		})
 	})
 	ed.on("toolbar-bold", "click", func() {
 		ed.doc.toggleSelectionFormatAllCursors(formatBold)
@@ -2063,6 +2305,21 @@ func (ed *editor) wire() {
 	})
 	ed.on("toolbar-view-margins", "click", func() {
 		ed.showMargins = !ed.showMargins
+		ed.redrawPreservingScroll()
+	})
+	ed.on("toolbar-viewmode", "click", func() {
+		ed.viewMode = !ed.viewMode
+		if ed.viewMode {
+			// Both modes leave frames visible/movable under Design mode's
+			// own hood, but a drag is a mutation -- same reasoning
+			// toolbar-pageless's own doc comment already gives for
+			// leaving Design mode when its own geometry stops applying.
+			ed.designMode = false
+			ed.explodeMode = false
+			ed.dragFrame = nil
+			ed.canvasElem.Style().Set("cursor", "text")
+		}
+		ed.refreshViewModeUI()
 		ed.redrawPreservingScroll()
 	})
 	ed.on("toolbar-shortcuts", "click", func() {
@@ -2258,6 +2515,7 @@ func main() {
 	ed.wireCanvasContextMenu()
 	ed.loadFonts()
 	ed.refreshStyleOptions()
+	ed.refreshViewModeUI()
 	ed.resizeCanvas()
 	ed.redraw()
 

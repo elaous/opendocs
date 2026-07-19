@@ -11,7 +11,13 @@
 // including that Delete Image really removes the image's own block
 // and nothing else (deleteImageBlock's own bug, also caught by this
 // file's original manual smoke test before this real one existed).
-import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } from './testkit';
+//
+// Also covers task #133's Edit/View mode toggle (the toolbar's own
+// disabled-controls state plus the context menu's mode-gated item
+// set) and its own Copy/Cut/Paste/Paste as text/Define/Search/
+// Translate/Clear context-menu actions (clipboard.go), including
+// pasting a URL over a selection turning it into a link.
+import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launchEditor } from './testkit';
 
 (async () => {
   const port = process.env.PORT!;
@@ -19,6 +25,7 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath, '');
 
   const box = (await canvas.boundingBox())!;
+  const menu = page.locator('.canvas-contextmenu');
 
   // --- Right-click inside a selection keeps it; the text menu's
   // actions act on it. ---
@@ -35,12 +42,12 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   state = await docState(page);
   assert(field(state, 'sel') === '0-5', `right-clicking inside the selection should keep it, got sel=${field(state, 'sel')}`);
   let items = await page.locator('.canvas-contextmenu button').allTextContents();
-  assert(items.includes('Bold') && items.includes('Select All') && items.includes('Link…'),
+  assert(items.some(i => i.includes('Bold')) && items.some(i => i.includes('Select All')) && items.some(i => i.includes('Link…')),
     `expected the text menu's own items, got ${JSON.stringify(items)}`);
-  assert(!items.includes('Open Link'), 'no link under the cursor, so Open Link should not be offered');
-  assert(!items.some(i => i.startsWith('Float:')), 'a text click should not offer the image menu');
+  assert(!items.some(i => i.includes('Open Link')), 'no link under the cursor, so Open Link should not be offered');
+  assert(!items.some(i => i.includes('Float:')), 'a text click should not offer the image menu');
 
-  await page.click('.canvas-contextmenu button:text("Bold")');
+  await menuItem(menu, 'Bold').click();
   await page.waitForTimeout(150);
   state = await docState(page);
   assert(field(state, 'selBold') === 'true', `Bold from the context menu should apply to the (still-live) selection, got selBold=${field(state, 'selBold')}`);
@@ -54,13 +61,21 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   const [lo, hi] = field(state, 'sel')!.split('-').map(Number);
   assert(lo === hi, `right-clicking outside the old selection should collapse it to a plain cursor, got sel=${field(state, 'sel')}`);
   assert(lo! > 5, `the collapsed cursor should land near the click (past "hello"), got sel=${field(state, 'sel')}`);
-  await page.click('.canvas-contextmenu-backdrop');
+  // An explicit corner position, not a bare click -- the backdrop's
+  // own default click point is the *viewport's* center, which the
+  // menu itself (anchored near the right-click, `min-width: 10em` and
+  // no white-space:nowrap) can grow into and occlude, especially with
+  // each item's own icon ligature name showing as literal fallback
+  // text rather than a small glyph whenever the icon font hasn't
+  // loaded (as in this suite's own sandboxed CI browser -- see
+  // docs/ROADMAP.md's own "Toolbar/menu icons" entry).
+  await page.locator('.canvas-contextmenu-backdrop').click({ position: { x: 5, y: 5 } });
   await page.waitForSelector('.canvas-contextmenu button', { state: 'hidden' });
 
   // --- Select All from the context menu. ---
   await canvas.click({ position: { x: 250, y: 20 }, button: 'right' });
   await page.waitForSelector('.canvas-contextmenu');
-  await page.click('.canvas-contextmenu button:text("Select All")');
+  await menuItem(menu, 'Select All').click();
   await page.waitForTimeout(150);
   state = await docState(page);
   assert(field(state, 'sel') === `0-${field(state, 'text')!.length}`,
@@ -70,7 +85,7 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   // does. ---
   await canvas.click({ position: { x: 10, y: 10 }, button: 'right' });
   await page.waitForSelector('.canvas-contextmenu');
-  await page.click('.canvas-contextmenu button:text("Link…")');
+  await menuItem(menu, 'Link…').click();
   assert(await page.locator('#link-panel').isVisible(), 'Link… from the context menu should open the Insert Link dialog');
   await page.click('#link-cancel');
   assert(await page.locator('#link-panel').isHidden(), 'Cancel closed the dialog without inserting anything');
@@ -110,8 +125,8 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   await page.mouse.click(linkX, linkY, { button: 'right' });
   await page.waitForSelector('.canvas-contextmenu');
   items = await page.locator('.canvas-contextmenu button').allTextContents();
-  assert(items.includes('Open Link'), `expected Open Link over a link, got ${JSON.stringify(items)}`);
-  await page.click('.canvas-contextmenu button:text("Open Link")');
+  assert(items.some(i => i.includes('Open Link')), `expected Open Link over a link, got ${JSON.stringify(items)}`);
+  await menuItem(menu, 'Open Link').click();
   await page.waitForTimeout(150);
   const openedURL = await page.evaluate(() => (window as unknown as { __openedURL: string | null }).__openedURL);
   assert(openedURL === 'https://example.com/hello', `Open Link should have opened the link's own href, got ${openedURL}`);
@@ -119,8 +134,8 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   await canvas.click({ position: { x: 250, y: 20 }, button: 'right' }); // past "world", off the link
   await page.waitForSelector('.canvas-contextmenu');
   items = await page.locator('.canvas-contextmenu button').allTextContents();
-  assert(!items.includes('Open Link'), `expected no Open Link off the link, got ${JSON.stringify(items)}`);
-  await page.click('.canvas-contextmenu-backdrop');
+  assert(!items.some(i => i.includes('Open Link')), `expected no Open Link off the link, got ${JSON.stringify(items)}`);
+  await page.locator('.canvas-contextmenu-backdrop').click({ position: { x: 5, y: 5 } });
   await page.waitForSelector('.canvas-contextmenu button', { state: 'hidden' });
 
   // --- Image menu: Float/Wrap/Delete Image. ---
@@ -145,29 +160,210 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
   state = await docState(page);
   assert(field(state, 'blocks') === 'image,paragraph', 'right-clicking the image should not itself change the document');
   items = await page.locator('.canvas-contextmenu button').allTextContents();
-  assert(items.join(',') === 'Float: None,Float: Left,Float: Center,Float: Right,Wrap: Box,Wrap: Contour,Delete Image',
-    `expected the image-only menu, got ${JSON.stringify(items)}`);
+  const wantImageItems = ['Float: None', 'Float: Left', 'Float: Center', 'Float: Right', 'Wrap: Box', 'Wrap: Contour', 'Delete Image'];
+  assert(items.length === wantImageItems.length && wantImageItems.every((w, i) => items[i]!.includes(w)),
+    `expected the image-only menu (in order), got ${JSON.stringify(items)}`);
 
-  await page.click('.canvas-contextmenu button:text("Float: Center")');
+  await menuItem(menu, 'Float: Center').click();
   await page.waitForTimeout(150);
   state = await docState(page);
   assert(field(state, 'imageFloat') === 'center', `Float: Center from the context menu should stick, got imageFloat=${field(state, 'imageFloat')}`);
 
   await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
   await page.waitForSelector('.canvas-contextmenu');
-  await page.click('.canvas-contextmenu button:text("Wrap: Contour")');
+  await menuItem(menu, 'Wrap: Contour').click();
   await page.waitForTimeout(150);
   state = await docState(page);
   assert(field(state, 'imageWrap') === 'contour', `Wrap: Contour from the context menu should stick, got imageWrap=${field(state, 'imageWrap')}`);
 
   await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
   await page.waitForSelector('.canvas-contextmenu');
-  await page.click('.canvas-contextmenu button:text("Delete Image")');
+  await menuItem(menu, 'Delete Image').click();
   await page.waitForTimeout(150);
   state = await docState(page);
   assert(field(state, 'blocks') === 'paragraph',
     `Delete Image should remove the image's own block and keep the paragraph after it, got blocks=${field(state, 'blocks')}`);
   assert(field(state, 'text') === '', `the surviving paragraph should be empty, got text=${JSON.stringify(field(state, 'text'))}`);
+
+  // --- Task #133: Edit/View mode toggle. View mode disables every
+  // mutating toolbar control and narrows the context menu's own item
+  // set to the ones docs/ROADMAP.md's own entry lists as available in
+  // both modes; typing itself is a no-op. ---
+  await clickCanvas(canvas, 10, 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('view mode text');
+  await page.click('#toolbar-viewmode');
+  await page.waitForTimeout(150);
+  assert(await page.locator('#toolbar-viewmode').evaluate(el => el.classList.contains('active')),
+    'the View mode toggle button should show active once switched on');
+  assert(await page.locator('#toolbar-bold').isDisabled(), 'Bold should be disabled in View mode');
+  assert(!(await page.locator('#toolbar-find').isDisabled()), 'Find is view-safe and should stay enabled in View mode');
+
+  await page.evaluate(() => document.getElementById('editor-hidden-input')!.focus());
+  await page.keyboard.type('SHOULD_NOT_APPEAR');
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(!field(state, 'text')!.includes('SHOULD_NOT_APPEAR'), 'typing in View mode should be a no-op');
+
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight'); // select "view"
+  await canvas.click({ position: { x: 30, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  items = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(items.some(i => i.includes('Copy')) && items.some(i => i.includes('Select All')) &&
+    items.some(i => i.includes('Define')) && items.some(i => i.includes('Search')) &&
+    items.some(i => i.includes('Link…')) && items.some(i => i.includes('Clear')),
+    `expected View mode's own always-available items, got ${JSON.stringify(items)}`);
+  assert(!items.some(i => i.includes('Bold')) && !items.some(i => i.includes('Cut')) &&
+    !items.some(i => i.includes('Paste')) && !items.some(i => i.includes('Translate')),
+    `View mode should hide every Edit-only item, got ${JSON.stringify(items)}`);
+  await page.locator('.canvas-contextmenu-backdrop').click({ position: { x: 5, y: 5 } });
+  await page.waitForSelector('.canvas-contextmenu button', { state: 'hidden' });
+
+  await page.click('#toolbar-viewmode');
+  await page.waitForTimeout(150);
+  assert(!(await page.locator('#toolbar-viewmode').evaluate(el => el.classList.contains('active'))),
+    'the View mode toggle button should drop active once switched back to Edit mode');
+  assert(!(await page.locator('#toolbar-bold').isDisabled()), 'Bold should be re-enabled back in Edit mode');
+
+  // --- Copy/Cut/Paste/Paste as text (task #133): read/write the real
+  // system clipboard, so this test's own browser context needs
+  // permission for it -- launchEditor's shared page doesn't grant this
+  // by default, since most other verify_*.ts files never need it. ---
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://localhost:${port}` });
+
+  await clickCanvas(canvas, 10, 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('hello world');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight'); // select "hello"
+
+  await canvas.click({ position: { x: 30, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  await menuItem(menu, 'Copy').click();
+  await page.waitForTimeout(150);
+  let clip = await page.evaluate(() => navigator.clipboard.readText());
+  assert(clip === 'hello', `Copy should put the selection's own text on the clipboard, got ${JSON.stringify(clip)}`);
+  state = await docState(page);
+  assert(field(state, 'text') === 'hello world', 'Copy should not itself change the document');
+
+  await canvas.click({ position: { x: 30, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  await menuItem(menu, 'Cut').click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'text') === ' world', `Cut should delete the selection after copying it, got ${JSON.stringify(field(state, 'text'))}`);
+  clip = await page.evaluate(() => navigator.clipboard.readText());
+  assert(clip === 'hello', `Cut should have copied "hello" to the clipboard, got ${JSON.stringify(clip)}`);
+
+  await page.evaluate(async () => { await navigator.clipboard.writeText('pasted'); });
+  await page.keyboard.press('Home');
+  await canvas.click({ position: { x: 10, y: 10 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  // menuItem's own getByRole match is substring, not exact -- "Paste"
+  // also matches "Paste as text"'s accessible name, so this one needs
+  // an exact match to stay unambiguous between the two.
+  await menu.getByRole('button', { name: 'Paste', exact: true }).click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'text') === 'pasted world', `Paste should insert the clipboard text at the cursor, got ${JSON.stringify(field(state, 'text'))}`);
+
+  await page.evaluate(async () => { await navigator.clipboard.writeText('!'); });
+  await page.keyboard.press('End');
+  await canvas.click({ position: { x: 250, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  await menuItem(menu, 'Paste as text').click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'text') === 'pasted world!', `Paste as text should still insert the clipboard text, got ${JSON.stringify(field(state, 'text'))}`);
+  // insertPlain's own format-inheritance difference from insert() is
+  // covered natively (model_test.go's TestInsertInheritsFormatButInsertPlainDoesNot)
+  // rather than re-proven end to end here.
+
+  // --- Define/Search/Translate (task #133): all three just open a new
+  // tab via openLinkURL -- window.open is stubbed the same way Open
+  // Link's own coverage above already does, rather than letting
+  // headless Chromium try to spawn a real (network-less, in this
+  // sandbox) popup tab. ---
+  await page.evaluate(() => {
+    (window as unknown as { __opens: unknown[] }).__opens = [];
+    window.open = (...args: unknown[]) => {
+      (window as unknown as { __opens: unknown[] }).__opens.push(args);
+      return null;
+    };
+  });
+  await clickCanvas(canvas, 10, 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('serendipity');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 11; i++) await page.keyboard.press('Shift+ArrowRight');
+
+  await canvas.click({ position: { x: 30, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  await menuItem(menu, 'Define').click();
+  await page.waitForTimeout(150);
+  let opens = await page.evaluate(() => (window as unknown as { __opens: unknown[] }).__opens);
+  assert(opens.length === 1 && String((opens[0] as unknown[])[0]).includes('define:serendipity'),
+    `Define should open a define: search for the selection, got ${JSON.stringify(opens)}`);
+
+  await canvas.click({ position: { x: 30, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  await menuItem(menu, 'Search').click();
+  await page.waitForTimeout(150);
+  opens = await page.evaluate(() => (window as unknown as { __opens: unknown[] }).__opens);
+  assert(opens.length === 2 && String((opens[1] as unknown[])[0]).includes('q=serendipity'),
+    `Search should open a web search for the selection, got ${JSON.stringify(opens)}`);
+
+  await canvas.click({ position: { x: 30, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  await menuItem(menu, 'Translate').click();
+  await page.waitForTimeout(150);
+  opens = await page.evaluate(() => (window as unknown as { __opens: unknown[] }).__opens);
+  assert(opens.length === 3 && String((opens[2] as unknown[])[0]).includes('translate.google.com'),
+    `Translate should open Google Translate for the selection, got ${JSON.stringify(opens)}`);
+
+  // --- Clear (task #133): deletes the selection, same as Cut but
+  // without touching the clipboard. ---
+  await canvas.click({ position: { x: 30, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  await menuItem(menu, 'Clear').click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'text') === '', `Clear should delete the selection, got ${JSON.stringify(field(state, 'text'))}`);
+
+  // --- Pasting a URL over a selection (Ctrl/Cmd+V) inserts a link
+  // instead of replacing the selection with the raw URL text -- the
+  // one behavior task #133's own spec calls out as reachable through
+  // paste itself, not just the context menu's Link… item. Exercised
+  // via a real keyboard paste (dispatched through main.gox's own
+  // "paste" listener), not the context menu's Paste item -- Paste
+  // itself is a plain literal paste, by design (see clipboard.go). ---
+  await clickCanvas(canvas, 10, 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('click here');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 10; i++) await page.keyboard.press('Shift+ArrowRight'); // select "click here"
+  await page.evaluate(async () => { await navigator.clipboard.writeText('https://example.com/'); });
+  await page.keyboard.press('Control+v');
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'text') === 'click here', 'pasting a URL over a selection keeps the selection\'s own text as the link label');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+ArrowRight');
+  state = await docState(page);
+  assert(field(state, 'selStyleName') === 'Link' && field(state, 'selHref') === 'https://example.com/',
+    `expected the pasted URL applied as a link over the selection, got selStyleName=${field(state, 'selStyleName')} selHref=${field(state, 'selHref')}`);
+
+  // A text-only paste (not a URL) is left completely alone -- native
+  // paste-into-the-hidden-input still runs normally.
+  await clickCanvas(canvas, 10, 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('before ');
+  await page.evaluate(async () => { await navigator.clipboard.writeText('after'); });
+  await page.keyboard.press('Control+v');
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'text') === 'before after', `an ordinary text paste should still work normally, got ${JSON.stringify(field(state, 'text'))}`);
 
   await browser.close();
   report(errors);

@@ -17,7 +17,7 @@
 // call openDocumentManager) -- the button is gone, so this file opens
 // the panel through the File menu (openDocManager, below) instead.
 import type { Locator, Page } from 'playwright';
-import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } from './testkit';
+import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launchEditor } from './testkit';
 
 // docCard locates the one .docmanager-card whose own title matches
 // text exactly -- context-menu items share the same class across
@@ -46,10 +46,15 @@ async function cardTitles(page: Page): Promise<string[]> {
 // to render into #docmanager-contextmenu (openDocManagerMenu rebuilds
 // that container fresh each time, so waiting for the Duplicate button
 // specifically confirms this card's own menu, not a stale one from a
-// previous right-click).
+// previous right-click). Located by accessible name (menuItem, from
+// testkit) rather than a plain :text() selector -- Duplicate/Delete
+// each carry a leading aria-hidden Material Symbols icon span now, and
+// :text() doesn't match across that element boundary the way it does
+// a single text node, even though the two nodes' combined textContent
+// visibly contains the label.
 async function openCardMenu(page: Page, card: Locator): Promise<void> {
   await card.click({ button: 'right' });
-  await page.waitForSelector('#docmanager-contextmenu button:text("Duplicate")');
+  await menuItem(page.locator('#docmanager-contextmenu'), 'Duplicate').waitFor();
 }
 
 (async () => {
@@ -147,7 +152,7 @@ async function openCardMenu(page: Page, card: Locator): Promise<void> {
   await openDocManager(page);
   await page.waitForSelector('.docmanager-card');
   await openCardMenu(page, docCard(page, 'Original document'));
-  await page.click('#docmanager-contextmenu button:text("Duplicate")');
+  await menuItem(page.locator('#docmanager-contextmenu'), 'Duplicate').click();
   await page.waitForFunction(() => document.querySelectorAll('.docmanager-card').length === 3);
   cards = page.locator('.docmanager-card');
   assert(await cards.count() === 3, `expected 3 listed documents after Duplicate, got ${await cards.count()}`);
@@ -158,7 +163,7 @@ async function openCardMenu(page: Page, card: Locator): Promise<void> {
   // the second document entirely.
   page.once('dialog', async d => { await d.accept(); });
   await openCardMenu(page, docCard(page, 'Second document'));
-  await page.click('#docmanager-contextmenu button:text("Delete")');
+  await menuItem(page.locator('#docmanager-contextmenu'), 'Delete').click();
   await page.waitForFunction(() => document.querySelectorAll('.docmanager-card').length === 2);
   cards = page.locator('.docmanager-card');
   assert(await cards.count() === 2, `expected 2 listed documents after Delete, got ${await cards.count()}`);
