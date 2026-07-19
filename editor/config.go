@@ -76,6 +76,7 @@ func (ed *editor) openSettingsPanel() {
 	ed.element("settings-storage-backend").SetValue(ed.config.StorageBackend)
 	ed.element("settings-storage-remote-url").SetValue(ed.config.StorageRemoteURL)
 	ed.element("settings-default-bullet").SetValue(effectiveBulletSymbol(ed.config))
+	ed.element("settings-spellcheck-enabled").AsInput().SetChecked(ed.config.SpellCheckEnabled)
 	ed.element("settings-panel").ClassListRemove("hidden")
 }
 
@@ -100,6 +101,7 @@ func (ed *editor) saveSettingsPanel() {
 	}
 	ed.config.StorageRemoteURL = ed.element("settings-storage-remote-url").GetValue()
 	ed.config.DefaultBulletSymbol = ed.element("settings-default-bullet").GetValue()
+	ed.config.SpellCheckEnabled = ed.element("settings-spellcheck-enabled").AsInput().Checked()
 
 	ed.saveConfig()
 	ed.applyConfig()

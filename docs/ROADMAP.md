@@ -313,12 +313,38 @@ depends on what:
   bibliography, reference, and quote entries, among others) are
   smaller, reusable pre-formatted block templates, closer in spirit to
   the document-templates item below than to tables/formulas.
-- **Language.** A spell checker (the hidden capture `<input>` could get
-  native `spellcheck`, but the canvas itself has no browser spellcheck
-  hook of its own -- likely needs an explicit dictionary check per word
-  plus a red-squiggle draw pass) plus the language packs it would need
-  beyond one built-in dictionary; hyphenization (a language-dependent
-  algorithm feeding into `layout.go`'s own word-wrap); translation
+- **Language.** A spell checker is **Done** (task #79): `spellmodel.go`
+  (no build tag, the same "pure logic gets a plain native unit test"
+  split `layoutmodel.go`/`configmodel.go` establish) embeds
+  [dwyl/english-words](https://github.com/dwyl/english-words)'s
+  `words_alpha.txt` (370,105 words, Unlicense/public domain -- see
+  `dict/README.md`) gzip-compressed via `go:embed`, and holds
+  `spellCheckRanges` (a tokenizer that treats an internal apostrophe as
+  part of a word, so contractions/possessives don't split, plus a
+  hardcoded `commonContractions` list for the ones -- "isn't", "won't"
+  -- that don't reduce to a real base word by any generic suffix rule)
+  and a Norvig-style `spellSuggestions`/`editDistance1` (generate
+  every one/two-away edit, filter against the dictionary, since scoring
+  all 370k words by edit distance from scratch would be far more
+  expensive). `spellcheck.go` (wasm-only) is the thin wiring on top:
+  `spellRanges` recomputes only when `ed.doc.String()` has changed
+  since the last call (skipping the cost on the blink-timer's own
+  periodic redraws), `redrawImpl` (`main.gox`) draws a small red
+  zigzag per misspelled character right after its existing
+  Underline/Strikethrough draw calls (same per-character geometry,
+  same loop), and the canvas context menu (`canvascontextmenu.go`)
+  offers up to 5 suggestions plus "Add to Dictionary" when a
+  right-click lands on a flagged word -- suggestions apply via
+  `document.replaceSpellWord` and are Edit-mode only (they mutate the
+  document); Add to Dictionary only touches
+  `appConfig.SpellCheckCustomWords` (persisted, `config.go`), so -- the
+  same reasoning Define/Search's own View-mode availability rests
+  on -- it's offered in both modes. A Settings-panel checkbox
+  (`SpellCheckEnabled`, on by default) turns the whole pass off.
+  Still open: the language packs a *second* dictionary would need
+  beyond this one built-in English list (task #105); hyphenization
+  (a language-dependent algorithm feeding into `layout.go`'s own
+  word-wrap); translation
   through a configurable external backend (DeepL, Google Translate,
   etc.) -- an API-key config slot plus a translate action that posts
   text out and replaces/inserts the result, similar in shape to how the

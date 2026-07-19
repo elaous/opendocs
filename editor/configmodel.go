@@ -38,6 +38,19 @@ type appConfig struct {
 	// ("•", a plain bullet) whenever empty, the same way
 	// StorageBackend falls back to storageBackendLocalStorage.
 	DefaultBulletSymbol string `json:"defaultBulletSymbol"`
+
+	// SpellCheckEnabled gates spellcheck.go's own squiggle-underline
+	// redraw pass and its context-menu suggestion items -- task #79.
+	// Defaults to true (defaultConfig), the same "on unless the user
+	// turns it off" footing autosave/theme already stand on.
+	SpellCheckEnabled bool `json:"spellCheckEnabled"`
+	// SpellCheckCustomWords is the user's own "Add to Dictionary"
+	// additions (spellcheck.go's context-menu action appends to this
+	// and persists via saveConfig) -- merged into spellmodel.go's
+	// isKnownWord/spellCheckRanges as the custom set alongside the
+	// embedded dictionary. Empty by default; order doesn't matter, it's
+	// only ever consulted as a set.
+	SpellCheckCustomWords []string `json:"spellCheckCustomWords"`
 }
 
 // defaultBulletSymbol is defaultConfig's own starting value for
@@ -72,6 +85,7 @@ func defaultConfig() appConfig {
 		DefaultPageSize:     "letter",
 		StorageBackend:      defaultStorageBackend,
 		DefaultBulletSymbol: defaultBulletSymbol,
+		SpellCheckEnabled:   true,
 	}
 }
 

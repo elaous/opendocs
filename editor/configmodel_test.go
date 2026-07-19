@@ -1,11 +1,14 @@
 package main
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestParseConfigEmptyReturnsDefaults(t *testing.T) {
 	got := parseConfig("")
 	want := defaultConfig()
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseConfig(\"\") = %+v, want defaultConfig() %+v", got, want)
 	}
 }
@@ -13,15 +16,15 @@ func TestParseConfigEmptyReturnsDefaults(t *testing.T) {
 func TestParseConfigInvalidJSONReturnsDefaults(t *testing.T) {
 	got := parseConfig("{not json")
 	want := defaultConfig()
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseConfig(invalid) = %+v, want defaultConfig() %+v", got, want)
 	}
 }
 
 func TestParseConfigDecodesEveryField(t *testing.T) {
-	got := parseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com","defaultBulletSymbol":"-"}`)
-	want := appConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com", DefaultBulletSymbol: "-"}
-	if got != want {
+	got := parseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com","defaultBulletSymbol":"-","spellCheckEnabled":false,"spellCheckCustomWords":["gojiberry"]}`)
+	want := appConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com", DefaultBulletSymbol: "-", SpellCheckEnabled: false, SpellCheckCustomWords: []string{"gojiberry"}}
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseConfig(full) = %+v, want %+v", got, want)
 	}
 }
@@ -49,6 +52,9 @@ func TestParseConfigMissingFieldFallsBackToDefault(t *testing.T) {
 	if got.DefaultBulletSymbol != defaultBulletSymbol {
 		t.Fatalf("parseConfig(partial).DefaultBulletSymbol = %q, want defaultBulletSymbol (%q) for the missing field", got.DefaultBulletSymbol, defaultBulletSymbol)
 	}
+	if got.SpellCheckEnabled != true {
+		t.Fatalf("parseConfig(partial).SpellCheckEnabled = %v, want true (defaultConfig's own value) for the missing field", got.SpellCheckEnabled)
+	}
 }
 
 func TestDefaultConfigValues(t *testing.T) {
@@ -67,6 +73,12 @@ func TestDefaultConfigValues(t *testing.T) {
 	}
 	if got.DefaultBulletSymbol != defaultBulletSymbol {
 		t.Fatalf("defaultConfig().DefaultBulletSymbol = %q, want defaultBulletSymbol (%q)", got.DefaultBulletSymbol, defaultBulletSymbol)
+	}
+	if got.SpellCheckEnabled != true {
+		t.Fatalf("defaultConfig().SpellCheckEnabled = %v, want true", got.SpellCheckEnabled)
+	}
+	if len(got.SpellCheckCustomWords) != 0 {
+		t.Fatalf("defaultConfig().SpellCheckCustomWords = %v, want empty", got.SpellCheckCustomWords)
 	}
 }
 

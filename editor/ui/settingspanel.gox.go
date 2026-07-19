@@ -5,13 +5,17 @@ package ui
 import "github.com/elaous/gojiberry/gox"
 
 // SettingsPanel renders #settings-panel: theme, autosave interval,
-// default page size, storage backend, and default bullet symbol
-// (configmodel.go/config.go).
+// default page size, storage backend, default bullet symbol, and the
+// spell checker toggle (configmodel.go/config.go).
 func SettingsPanel() gox.Node {
 	children := append(panelHeading("settings-close", "Settings"),
 		gox.El("label", nil,
 			gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", "settings-theme-dark")}),
 			gox.Text(" Dark theme"),
+		),
+		gox.El("label", nil,
+			gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", "settings-spellcheck-enabled")}),
+			gox.Text(" Check spelling"),
 		),
 		gox.El("label", nil,
 			gox.Text("Autosave interval (seconds) "),
