@@ -52,18 +52,35 @@ import { assert, report, launchEditor } from './testkit';
   }
 
   // --- A configured-but-unreachable server degrades to "no providers"
-  // rather than hanging or throwing. ---
+  // rather than hanging or throwing. Aborted via page.route rather than
+  // pointing at a real dead address (e.g. localhost:1) -- the same
+  // "intercept, don't trust a real socket" approach
+  // verify_canvascontextmenu.ts's own mocked Translate backend and
+  // verify_spellcheck.ts's own language-pack fetch already take --
+  // since this sandbox's own outbound-proxy setup made a genuinely
+  // dead connection hang rather than fail fast, which isn't the
+  // behavior this case is actually testing anyway (that's the
+  // network's problem, not renderAccountPanel's). ---
   {
     const { browser, page, errors } = await launchEditor(port, chromiumPath, '');
 
+    await page.route('**/fakeauthserver.test/**', route => route.abort('connectionrefused'));
+
     await page.click('#toolbar-settings');
     await page.selectOption('#settings-storage-backend', 'remote');
-    await page.fill('#settings-storage-remote-url', 'http://localhost:1/does-not-exist');
+    await page.fill('#settings-storage-remote-url', 'https://fakeauthserver.test');
     await page.click('#settings-save');
 
     await page.click('#toolbar-file-btn');
     await page.click('#file-menu-account');
-    await page.waitForTimeout(500);
+    // renderAccountPanel only repaints #account-content once the
+    // rejected fetch actually completes -- poll for the real end
+    // state rather than a fixed sleep racing that completion.
+    await page.waitForFunction(
+      () => (document.getElementById('account-content')?.textContent || '').includes('No sign-in providers are configured'),
+      null,
+      { timeout: 10000 },
+    );
 
     const content = (await page.locator('#account-content').textContent())!;
     assert(

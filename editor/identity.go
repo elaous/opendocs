@@ -139,21 +139,28 @@ func (ed *editor) beginSignIn(provider string) {
 	browser.Window().SetLocation(authLoginURL(base, provider, returnTo))
 }
 
-// signOut invalidates the session server-side (best-effort -- a
-// failed logout call still clears the token locally, since staying
-// "signed in" against a server that can't be reached isn't useful)
-// and clears all local sign-in state.
+// signOut clears all local sign-in state immediately (a browser stuck
+// "signed in" against a server it can't reach isn't useful, so there's
+// no reason to wait on the network before doing this part), then best-
+// effort invalidates the session server-side in its own goroutine --
+// see copySelection's own doc comment for why a blocking network call
+// can never run directly in a DOM event callback: this method is
+// itself always reached from one (the Account panel's own Sign Out
+// button, renderAccountPanel).
 func (ed *editor) signOut() {
 	base := ed.authBaseURL()
-	if token, ok := ed.authToken(); ok && base != "" {
-		_, _ = browser.FetchOpts(authLogoutURL(base), browser.FetchOptions{
-			Method:  "POST",
-			Headers: map[string]string{"Authorization": "Bearer " + token},
-		})
-	}
+	token, ok := ed.authToken()
 	ed.clearAuthToken()
 	ed.currentUser = nil
 	ed.renderAccountPanel()
+	if ok && base != "" {
+		go func() {
+			_, _ = browser.FetchOpts(authLogoutURL(base), browser.FetchOptions{
+				Method:  "POST",
+				Headers: map[string]string{"Authorization": "Bearer " + token},
+			})
+		}()
+	}
 }
 
 // commentAuthorName is every new comment's own Author field
@@ -179,15 +186,23 @@ func (ed *editor) wireAccountPanel() {
 	})
 }
 
-// openAccountPanel refreshes both the current session and the
-// provider list from the server before painting, so the panel never
-// shows a stale "signed out" state right after a login redirect just
-// landed, or a stale provider list after a server config change.
+// openAccountPanel shows the panel immediately against whatever's
+// already cached (instant, no network wait -- correct right after
+// consumeAuthTokenFromLocation's own startup refresh), then re-fetches
+// both the current session and the provider list from the server in
+// their own goroutine and repaints once that lands, so the panel never
+// stays stuck showing a stale "signed out" state right after a login
+// redirect, or a stale provider list after a server config change. See
+// copySelection's own doc comment for why the actual network calls
+// can't run directly in this DOM event callback.
 func (ed *editor) openAccountPanel() {
-	ed.refreshCurrentUser()
-	ed.fetchAuthProviders()
 	ed.renderAccountPanel()
 	ed.element("account-panel").ClassListRemove("hidden")
+	go func() {
+		ed.refreshCurrentUser()
+		ed.fetchAuthProviders()
+		ed.renderAccountPanel()
+	}()
 }
 
 // renderAccountPanel rebuilds #account-content from ed.currentUser/
