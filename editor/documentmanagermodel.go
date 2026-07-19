@@ -27,6 +27,12 @@ type documentSummary struct {
 	Preview   string
 	UpdatedAt string
 	Size      int
+	// Tags mirrors the summarized document's own d.Tags (task #83) --
+	// populated by summarizeDocument, consumed by
+	// filterDocumentSummariesByTag/allDocumentTags below and rendered
+	// as a small chip list on each card (documentmanager.go's own
+	// renderDocumentManagerCards).
+	Tags []string
 }
 
 // documentTitleMaxRunes caps how much of a document's first line
@@ -121,11 +127,13 @@ func documentPreview(d *document) string {
 func summarizeDocument(meta StorageMeta, data []byte) documentSummary {
 	title := "Untitled"
 	preview := ""
+	var tags []string
 	if d, err := unmarshalDocument(string(data), "docmanager-summary"); err == nil {
 		title = documentTitle(d)
 		preview = documentPreview(d)
+		tags = d.Tags
 	}
-	return documentSummary{ID: meta.ID, Title: title, Preview: preview, UpdatedAt: meta.UpdatedAt, Size: meta.Size}
+	return documentSummary{ID: meta.ID, Title: title, Preview: preview, UpdatedAt: meta.UpdatedAt, Size: meta.Size, Tags: tags}
 }
 
 // filterDocumentSummaries returns the entries whose own Title contains
@@ -147,6 +155,49 @@ func filterDocumentSummaries(summaries []documentSummary, query string) []docume
 			out = append(out, s)
 		}
 	}
+	return out
+}
+
+// filterDocumentSummariesByTag returns the entries that carry tag
+// exactly (case-sensitive, matching AddDocumentTag's own exact-string
+// footing) -- the document manager's own tag filter dropdown, applied
+// alongside filterDocumentSummaries' text search rather than instead
+// of it (applyDocumentManagerFilter runs both). An empty tag matches
+// everything, the same "no filter selected" convention
+// filterDocumentSummaries' own empty query takes.
+func filterDocumentSummariesByTag(summaries []documentSummary, tag string) []documentSummary {
+	if tag == "" {
+		return summaries
+	}
+	var out []documentSummary
+	for _, s := range summaries {
+		for _, t := range s.Tags {
+			if t == tag {
+				out = append(out, s)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// allDocumentTags collects every distinct tag across summaries,
+// sorted -- the document manager's own tag filter dropdown builds its
+// option list from this each render, rather than keeping a separate
+// cross-document tag registry: whatever tags are actually in use
+// right now are the only ones worth offering as a filter.
+func allDocumentTags(summaries []documentSummary) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range summaries {
+		for _, t := range s.Tags {
+			if !seen[t] {
+				seen[t] = true
+				out = append(out, t)
+			}
+		}
+	}
+	sort.Strings(out)
 	return out
 }
 

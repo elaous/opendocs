@@ -275,6 +275,17 @@ type BlockMeta struct {
 	TableRows      int
 	TableCols      int
 	TableColWidths []float64
+
+	// Tag is this block's own free-text label (task #83's Tag system,
+	// tagmodel.go) -- at most one per block, the same "singular per-
+	// block" footing StyleName/Alignment already take, unlike
+	// document.Tags below (a document carries a *set* of tags).
+	// Empty means untagged. This is the foundation task #82's own
+	// "background image by page tag" mode was deferred pending (see
+	// backgroundmodel.go's own doc comment) -- resolving a *page's*
+	// tag from its blocks' tags is still open, not attempted here; see
+	// docs/ROADMAP.md's own Tag system entry.
+	Tag string
 }
 
 // markdownShortcut maps a line's exact text so far (not including the

@@ -82,6 +82,38 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, refocus, repo
   await page.waitForTimeout(150);
   assert(!(await page.locator('.comment-item').first().evaluate(el => el.classList.contains('comment-resolved'))), 'Reopen should clear the resolved state');
 
+  // --- Edit via the panel's own button: prefilled with the current
+  // text, and a real edit updates it. ---
+  let editDialogMessage = '';
+  page.once('dialog', async d => { editDialogMessage = d.defaultValue(); await d.accept('Edited via panel'); });
+  await page.locator('.comment-actions button', { hasText: 'Edit' }).click();
+  await page.waitForTimeout(150);
+  assert(editDialogMessage === 'Is this phrase necessary?', `expected the Edit prompt prefilled with the current text, got ${JSON.stringify(editDialogMessage)}`);
+  assert((await page.locator('.comment-text').first().textContent()) === 'Edited via panel', 'Edit should update the comment\'s own text');
+
+  // --- Cancelling the Edit prompt leaves the text unchanged. ---
+  page.once('dialog', async d => { await d.dismiss(); });
+  await page.locator('.comment-actions button', { hasText: 'Edit' }).click();
+  await page.waitForTimeout(150);
+  assert((await page.locator('.comment-text').first().textContent()) === 'Edited via panel', 'Cancel should not change the comment\'s own text');
+
+  // --- Edit via the canvas context menu, on the same commented text. ---
+  await page.click('#comments-close');
+  await refocus(page);
+  state = await docState(page);
+  const ecx = parseFloat(field(state, 'cursorX')!);
+  const ecy = parseFloat(field(state, 'cursorY')!);
+  await canvas.click({ position: { x: ecx + 2, y: ecy - 5 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  items = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(items.some(i => i.includes('Edit Comment')), `expected "Edit Comment" on a right-click over commented text, got ${JSON.stringify(items)}`);
+  page.once('dialog', async d => { await d.accept('Edited via context menu'); });
+  await menuItem(menu, 'Edit Comment').click();
+  await page.waitForTimeout(150);
+  await page.click('#toolbar-comments');
+  await page.waitForSelector('#comments-panel:not(.hidden)');
+  assert((await page.locator('.comment-text').first().textContent()) === 'Edited via context menu', 'Edit Comment from the context menu should update the comment\'s own text');
+
   // --- Clicking a comment's own text in the panel jumps the cursor
   // to its anchor and closes the panel. ---
   await page.locator('.comment-text').first().click();
@@ -128,8 +160,8 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, refocus, repo
   await page.waitForSelector('.canvas-contextmenu');
   items = await page.locator('.canvas-contextmenu button').allTextContents();
   assert(!items.some(i => i.includes('Add Comment')), 'View mode should hide Add Comment entirely');
-  assert(!items.some(i => i.includes('Resolve Comment') || i.includes('Delete Comment')), 'View mode should hide Resolve/Delete Comment entirely');
-  await page.click('.canvas-contextmenu-backdrop');
+  assert(!items.some(i => i.includes('Edit Comment') || i.includes('Resolve Comment') || i.includes('Delete Comment')), 'View mode should hide Edit/Resolve/Delete Comment entirely');
+  await page.locator('.canvas-contextmenu-backdrop').click({ position: { x: 5, y: 5 } });
   await page.click('#toolbar-viewmode');
   await page.waitForTimeout(150);
 

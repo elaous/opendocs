@@ -179,10 +179,17 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			if id, ok := ed.doc.commentAt(idx); ok {
 				i := ed.doc.commentIndex(id)
 				resolved := i >= 0 && ed.doc.Comments[i].Resolved
+				current := ""
+				if i >= 0 {
+					current = ed.doc.Comments[i].Text
+				}
 				label, title := "Resolve Comment", "Mark this comment resolved"
 				if resolved {
 					label, title = "Reopen Comment", "Reopen this resolved comment"
 				}
+				item("edit", "Edit Comment", "Edit this comment's own text", func() {
+					ed.editComment(id, current)
+				})
 				item("check_circle", label, title, func() {
 					ed.doc.setCommentResolved(id, !resolved)
 					ed.redraw()
@@ -190,6 +197,21 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 				})
 				item("delete", "Delete Comment", "Remove this comment entirely", func() {
 					ed.doc.deleteComment(id)
+					ed.redraw()
+					ed.save()
+				})
+			}
+			// Task #83's own "Clear Tag": offered only when the block the
+			// click actually landed on (li, not the current selection --
+			// see clearBlockTag's own doc comment for why it's a distinct
+			// function from SetBlockTag) carries a tag to clear. Setting
+			// one is the toolbar's own Tag button (tag.go's
+			// openBlockTagPrompt) instead -- a Prompt dialog, not a menu
+			// item, since it needs free-text input this menu has no widget
+			// for.
+			if tag := ed.doc.blockTagAt(li); tag != "" {
+				item("sell", "Clear Tag", "Remove this paragraph's own \""+tag+"\" tag", func() {
+					ed.doc.clearBlockTag(li)
 					ed.redraw()
 					ed.save()
 				})

@@ -9,6 +9,8 @@
 // outline.go's own renderOutline gives the document outline).
 package main
 
+import "github.com/elaous/gojiberry/domrt/browser"
+
 // openCommentPanel resets #comment-panel's own text field and shows
 // it -- a no-op with no selection, since a comment needs a real range
 // to anchor to (addComment's own guard would reject it anyway; this
@@ -52,6 +54,23 @@ const commentAuthor = "You"
 func (ed *editor) openCommentsPanel() {
 	ed.renderComments()
 	ed.element("comments-panel").ClassListRemove("hidden")
+}
+
+// editComment prompts for comment id's own new text, prefilled with
+// its current text (current, passed by the caller rather than looked
+// up again here, since renderComments' own loop already has it to
+// hand) -- the same lightweight Window.Prompt pattern tag.go's
+// openBlockTagPrompt uses for a single text field rather than a whole
+// new panel. A cancelled or empty prompt is a no-op (setCommentText's
+// own guard), so Cancel can never wipe out a comment's own text.
+func (ed *editor) editComment(id, current string) {
+	answer := browser.Window().Prompt("Edit comment", current)
+	if answer == "" {
+		return
+	}
+	ed.doc.setCommentText(id, answer)
+	ed.renderComments()
+	ed.save()
 }
 
 // renderComments rebuilds #comments-list from scratch against
@@ -114,6 +133,13 @@ func (ed *editor) renderComments() {
 			ed.save()
 		}))
 		actions.AppendChild(resolveBtn)
+
+		editBtn := ed.document.CreateElement("button")
+		editBtn.SetTextContent("Edit")
+		editBtn.AddEventListener("click", jsFuncOf(func() {
+			ed.editComment(c.ID, c.Text)
+		}))
+		actions.AppendChild(editBtn)
 
 		deleteBtn := ed.document.CreateElement("button")
 		deleteBtn.SetTextContent("Delete")

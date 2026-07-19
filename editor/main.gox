@@ -276,6 +276,10 @@ type editor struct {
 	// (sortDocumentSummariesByModified), true is alphabetical by title
 	// (sortDocumentSummariesByName).
 	docManagerSortByName bool
+	// docManagerTagFilter is the tag filter dropdown's own live value
+	// (task #83); "" (its default, "All tags") matches every document
+	// (see filterDocumentSummariesByTag).
+	docManagerTagFilter string
 
 	// findMatches/findCurrent back the Find & Replace panel
 	// (findreplace.go): findMatches is recomputed on every query/option
@@ -1440,6 +1444,16 @@ func (ed *editor) updateDebugState() {
 			// read background pixels back off the canvas.
 			" backgroundMode=" + ed.doc.BackgroundMode +
 			" backgroundImages=" + itoa(len(ed.doc.BackgroundImages)) +
+			// tags/blockTag (task #83): a test's own hook for confirming
+			// the document manager's own Edit Tags… prompt and the
+			// toolbar's own Tag button actually reached the document.
+			// Comma-joined -- like styleFontFamily below, a tag itself
+			// could in principle contain a space, but not a comma-typical
+			// tag content (single words/short phrases) makes that an
+			// acceptable, documented limit of this debug-state format
+			// rather than a real one.
+			" tags=" + strings.Join(ed.doc.Tags, ",") +
+			" blockTag=" + ed.doc.blockTagAt(ed.doc.lineOf(ed.doc.Cursor)) +
 			// The cursor block's own resolved *style-level* font family
 			// (styleeditor.go's Style.FontFamily), distinct from
 			// selFontFamily above (a *character*-level override) -- the
@@ -1556,7 +1570,7 @@ func (ed *editor) updateToolbarState() {
 var mutatingToolbarIDs = []string{
 	"toolbar-style", "toolbar-link", "toolbar-fontfamily-btn",
 	"toolbar-fontsize", "toolbar-float", "toolbar-wrap",
-	"toolbar-insert-image", "toolbar-insert-table", "toolbar-add-comment", "toolbar-bold", "toolbar-italic",
+	"toolbar-insert-image", "toolbar-insert-table", "toolbar-add-comment", "toolbar-tag", "toolbar-bold", "toolbar-italic",
 	"toolbar-underline", "toolbar-strikethrough", "toolbar-color",
 	"toolbar-color-clear", "toolbar-highlight", "toolbar-highlight-clear",
 	"toolbar-superscript", "toolbar-titlecase", "toolbar-sentencecase",
@@ -2262,6 +2276,7 @@ func (ed *editor) wire() {
 		ed.element("comment-panel").ClassListAdd("hidden")
 		ed.hidden.Focus()
 	})
+	ed.on("toolbar-tag", "click", ed.openBlockTagPrompt)
 	ed.on("toolbar-comments", "click", ed.openCommentsPanel)
 	ed.on("comments-close", "click", func() {
 		ed.element("comments-panel").ClassListAdd("hidden")

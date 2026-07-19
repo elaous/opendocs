@@ -53,6 +53,33 @@ func TestAddCommentNoOpWithoutSelection(t *testing.T) {
 	}
 }
 
+func TestSetCommentTextOverwritesAndIgnoresEmpty(t *testing.T) {
+	d := newTestDoc("hello world")
+	d.Anchor, d.Cursor = 0, 5
+	id := d.addComment("original", "Alice")
+
+	d.setCommentText(id, "edited text")
+	if d.Comments[0].Text != "edited text" {
+		t.Fatalf("Comments[0].Text = %q, want %q", d.Comments[0].Text, "edited text")
+	}
+
+	d.setCommentText(id, "") // no-op
+	if d.Comments[0].Text != "edited text" {
+		t.Fatalf("an empty text should not have changed Comments[0].Text, got %q", d.Comments[0].Text)
+	}
+}
+
+func TestSetCommentTextNoOpForUnknownID(t *testing.T) {
+	d := newTestDoc("hello world")
+	d.Anchor, d.Cursor = 0, 5
+	d.addComment("original", "Alice")
+
+	d.setCommentText("bogus-id", "new text") // no-op, must not panic
+	if d.Comments[0].Text != "original" {
+		t.Fatalf("setCommentText with an unknown id changed Comments[0].Text: %q", d.Comments[0].Text)
+	}
+}
+
 func TestCommentSurvivesTypingInsideItsOwnRange(t *testing.T) {
 	d := newTestDoc("hello world")
 	d.Anchor, d.Cursor = 0, 5 // "hello"

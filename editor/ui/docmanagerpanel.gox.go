@@ -29,6 +29,9 @@ func DocManagerPanel() gox.Node {
 			optSelected("modified", "Last modified"),
 			opt("name", "Name"),
 		),
+		selectEl("docmanager-tag-filter", "Filter by tag",
+			optSelected("", "All tags"),
+		),
 	)
 	children := append(panelHeading("docmanager-close", "Documents"),
 		toolbar,

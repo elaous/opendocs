@@ -809,6 +809,16 @@ depends on what:
   carries `ID`/`Kind`(string)/`Content`/`Order` into a
   `gojiberry/crdt.Block`, a pre-existing, documented gap this simply
   inherits.
+
+  **Editing a comment's own text** (added after v1 shipped, same
+  task): `setCommentText` (`commentmodel.go`) overwrites `Comment.Text`
+  in place -- a no-op for an unknown id or an empty result, the same
+  Cancel-is-a-no-op posture `tag.go`'s `openBlockTagPrompt` takes for
+  its own single-field `Window.Prompt`, which this reuses rather than
+  adding a second textarea dialog: the comments panel's own new Edit
+  button and the canvas context menu's own new "Edit Comment" item
+  (`comment.go`'s `editComment`) both just prompt for a new value,
+  prefilled with the current one.
 - **Background images (task #82).** **Done** for Fixed and Random;
   **by page tag deliberately not attempted** -- see below.
   `backgroundmodel.go` is the pure-logic layer: `BackgroundMode`
@@ -857,19 +867,83 @@ depends on what:
   posture rather than introducing a new one for just this feature.
 
   Still open: **by page tag** (the third mode task #82's own title
-  names) has no foundation to build on today -- pages are a *derived*,
-  layout-computed concept (`pagesSpanning`/`pageTop`), not a stored
-  array with room for a per-page tag field, and building one just for
-  this feature would mean building task #83's own Tag system as an
-  unplanned side effect. Deliberately deferred until task #83 exists
-  to build on, rather than either skipping background images
-  entirely or hastily bolting on a half-built tagging mechanism that
-  would conflict with it. Like every other per-document image field
+  names) still has no foundation to build on, even now that task #83's
+  own Tag system exists -- pages are a *derived*, layout-computed
+  concept (`pagesSpanning`/`pageTop`), not a stored array with room
+  for a per-page tag field, so resolving "this page's own tag" from
+  its blocks' tags (`BlockMeta.Tag`) is its own unbuilt piece, not
+  automatically unlocked just because block tags now exist -- see task
+  #83's own entry for why that resolution logic wasn't spec'd out
+  ahead of a real consumer. Deliberately left as a distinct follow-up
+  rather than either skipping background images entirely or hastily
+  bolting on a half-built tagging mechanism back when task #83 didn't
+  exist yet. Like every other per-document image field
   in this app, a background image doesn't survive a live sync merge
   with a remote peer -- `sync.go`'s `docSync` only carries block-level
   `ID`/`Kind`/`Content`/`Order`, not document-level fields like
   `BackgroundMode`/`BackgroundImages`, the same pre-existing,
   documented gap the Tables/Comments entries above already inherit.
+- **Tag system (task #83).** **Done, v1**: free-text tags on both
+  documents (a set, `document.Tags`) and blocks (at most one,
+  `BlockMeta.Tag`, the same singular-per-block footing `StyleName`/
+  `Alignment` already take) -- `tagmodel.go` is the pure-logic layer
+  (`AddDocumentTag`/`RemoveDocumentTag`/`SetDocumentTags` for the
+  document-level set; `SetBlockTag`/`clearBlockTag`/`blockTagAt` for
+  the block-level singular tag), natively testable with no browser at
+  all, the same split every other feature this session established
+  (`commentmodel.go`, `backgroundmodel.go`) already takes.
+
+  Document tags are the document manager's own job:
+  `documentmanagermodel.go`'s `filterDocumentSummariesByTag`/
+  `allDocumentTags` narrow and populate its new tag-filter dropdown
+  (`#docmanager-tag-filter`, rebuilt each render from whatever tags
+  are actually in use -- no separate cross-document tag registry to
+  keep in sync), and each card renders its own tags as small chips.
+  `documentmanager.go`'s new `editDocumentTags` (wired to a new "Edit
+  Tags…" item in the per-card context menu) is a single
+  comma-separated `Window.Prompt`, the same lightweight one-field-
+  dialog convention the style editor's "New style name" and the
+  page-size picker's "Custom width/height" already established --
+  editing the *currently open* document patches
+  `ed.docManagerSummaries` directly and re-renders from that instead
+  of a fresh storage reload, the same race `duplicateDocument`'s own
+  doc comment already flags (a debounced save can still be in flight
+  when a reload-triggered `Load` runs) that reading the live in-memory
+  document instead sidesteps.
+
+  Block tags are the toolbar's job: a new Tag button (`tag.go`'s
+  `openBlockTagPrompt`) prompts for a tag applied across every block
+  the current selection spans (`SetBlockTag`, the same span
+  `SetBlockStyle`/`SetBlockAlignment` already resolve), and the canvas
+  context menu gets a new "Clear Tag" item (shown only when the
+  right-clicked block actually carries one) that targets that specific
+  block directly (`clearBlockTag`), independent of whatever the
+  current selection happens to be. Both of this task's own new
+  `Window.Prompt` call sites (`openBlockTagPrompt`,
+  `editDocumentTags`) rely on a real bug fix made alongside them:
+  `gojiberry`'s `Window.Prompt` previously called `.String()` directly
+  on the raw JS return value, which renders a non-string value (`v8's
+  own `null` on Cancel) as the literal placeholder text `"<null>"`
+  rather than `""` -- silently applying a tag literally named
+  `<null>` on Cancel instead of the no-op every caller's own doc
+  comment already assumed. Fixed at the wrapper (an explicit
+  `Type() != TypeString` check), not each call site, so the two
+  pre-existing callers (the style editor's own "New style name", the
+  page-size picker's own custom width/height prompts) are fixed too,
+  not just this task's new ones.
+
+  Still open: resolving a *page's* own tag from its blocks' tags --
+  the piece task #82's own "background image by page tag" mode is
+  still waiting on (see that entry's own doc comment) -- isn't
+  attempted here either; pages are a derived, layout-computed concept
+  with no natural "this page's tag" query yet, and building that
+  resolution logic with no real consumer yet (the by-tag background
+  mode itself, not yet built) would be speculative infrastructure
+  ahead of the feature that actually needs it. Neither a document's
+  own tags nor a block's own tag survive a live sync merge with a
+  remote peer, the same pre-existing `sync.go`/`docSync` gap every
+  other document-level or block-level field added this session already
+  inherits.
 - **Export**. **Done** -- all seven formats (task #72: PDF, MD, TXT,
   RTF, DOCX, HTML, EPUB), staged one at a time:
   1. **Done — Markdown.** `ExportMarkdown` (`exportmodel.go`, pure/

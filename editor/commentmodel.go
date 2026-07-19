@@ -106,6 +106,19 @@ func (d *document) setCommentResolved(id string, resolved bool) {
 	d.Comments[i].Resolved = resolved
 }
 
+// setCommentText overwrites comment id's own Text -- the comments
+// panel's own Edit action (comment.go's editComment). A no-op for an
+// unknown id or an empty text (editComment's own Prompt dialog already
+// treats an empty/cancelled result as "no change", the same posture
+// tag.go's openBlockTagPrompt takes for its own Prompt).
+func (d *document) setCommentText(id, text string) {
+	i := d.commentIndex(id)
+	if i < 0 || text == "" {
+		return
+	}
+	d.Comments[i].Text = text
+}
+
 // deleteComment removes comment id entirely -- both its own entry in
 // d.Comments and every character's anchor to it (cleared back to "",
 // the same "no comment" zero value every other character starts

@@ -240,6 +240,14 @@ type document struct {
 	// StorageBackend/StorageRemoteURL have in appConfig).
 	BackgroundMode   string
 	BackgroundImages []string
+
+	// Tags holds this document's own free-text labels (task #83's Tag
+	// system, tagmodel.go) -- a set, unlike a block's own singular Tag
+	// (BlockMeta.Tag above), consumed by the document manager's own
+	// tag filter (documentmanagermodel.go's filterDocumentSummariesByTag).
+	// Nil for a document that's never used it, so an older save's
+	// "no tags" state round-trips unchanged.
+	Tags []string
 }
 
 // newDocument returns an empty document with the single BlockMeta a
@@ -1078,6 +1086,12 @@ type serializedDocument struct {
 	// load unchanged.
 	BackgroundMode   string   `json:"backgroundMode,omitempty"`
 	BackgroundImages []string `json:"backgroundImages,omitempty"`
+	// Tags round-trips document.Tags (task #83) -- omitted entirely
+	// for a document with none, so older saves load unchanged. A
+	// block's own Tag round-trips as part of Blocks above, already a
+	// direct pass-through (BlockMeta has no separate serialized form
+	// the way per-character Runs do) -- no extra wiring needed there.
+	Tags []string `json:"tags,omitempty"`
 }
 
 // runs merges d's per-character format into the fewest runs that
@@ -1126,6 +1140,7 @@ func marshalDocument(d *document) (string, error) {
 		Comments:         d.Comments,
 		BackgroundMode:   d.BackgroundMode,
 		BackgroundImages: d.BackgroundImages,
+		Tags:             d.Tags,
 	})
 	if err != nil {
 		return "", err
@@ -1163,6 +1178,7 @@ func unmarshalDocument(data, replica string) (*document, error) {
 	d.Comments = sd.Comments
 	d.BackgroundMode = sd.BackgroundMode
 	d.BackgroundImages = sd.BackgroundImages
+	d.Tags = sd.Tags
 	if len(sd.Blocks) > 0 {
 		d.Blocks = sd.Blocks
 	}
