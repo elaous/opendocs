@@ -64,6 +64,7 @@ func FileMenu() gox.Node {
 			fileMenuItem("file-menu-new", "note_add", "Start a new blank document", "New Document"),
 			fileMenuItem("file-menu-open", "folder_open", "Browse, open, or duplicate saved documents", "Open Documents…"),
 			fileMenuItem("file-menu-duplicate", "content_copy", "Duplicate the current document", "Duplicate"),
+			fileMenuItem("file-menu-share", "link", "Share this document by link", "Share…"),
 			fileMenuItem("file-menu-language", "language", "Spell check language and downloadable dictionaries", "Language…"),
 			fileMenuItem("file-menu-account", "account_circle", "Sign in, or manage your signed-in account", "Account…"),
 			gox.El("div", []gox.Attr{gox.A("class", "file-menu-submenu-wrap")},

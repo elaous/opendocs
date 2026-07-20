@@ -1774,6 +1774,44 @@ depends on what:
   local "your name" preference for a browser that never signs in at
   all (a comment's `Author` is `commentAuthorName()`'s own signed-in-
   or-"You" choice, with no in-between).
+- **Share -- link-based sharing (task #86).** **Done, v1.** A "Share…"
+  item in the File menu (`ui/sharepanel.gox`/`share.go`, next to
+  Duplicate) generates a link that reopens *this exact document*
+  directly, in a chosen mode (View only, the default, or Can edit) --
+  `?doc={id}&server={remoteURL}&share={view|edit}` (`sharemodel.go`'s
+  `buildShareURL`/`parseShareParams`). Only meaningful with the Remote
+  storage backend configured (`canShareByLink`): a document saved
+  through LocalStorage/IndexedDB never leaves the sender's own
+  browser, so a link to one would just 404 for anyone else -- Share
+  shows an explanation instead of a mode picker/link in that case.
+  Opening a share link (`newEditor`, `main.gox`) overrides which
+  document loads and which server it loads from for that one page
+  load only -- deliberately *not* persisted via `saveCurrentDocID`/
+  `ed.config`, so it's a one-time detour: reloading the same tab
+  without the URL's own params resumes this browser's own last-open
+  document exactly as before. `?share=view` forces `ed.viewMode` true
+  on load (task #133's own Edit/View toggle), so a "View only" link
+  actually opens read-only rather than merely suggesting it.
+
+  Deliberately not real access control, stated plainly in share.go's
+  own top doc comment: `gojiberry/docstore`'s `/docs/*` routes don't
+  check a request's identity (task #141) against anything yet, so
+  "View only" is a client-side default a recipient's own browser can
+  freely override (the Edit/View toggle was never a security boundary
+  either) -- real per-user permission enforcement is task #140's job,
+  layered on top of #141's identity once it exists.
+
+  Caught during review: the Share panel's own `#share-unavailable`/
+  `#share-available` divs toggle a `hidden` class exactly like a dozen
+  other panels already do, but `index.html`'s CSS only ever defines
+  `.hidden` scoped to the *specific* ids/classes that already use it
+  (`#style-editor-form.hidden`, `.file-menu.hidden`, etc.) rather than
+  a bare `.hidden { display: none }` -- so a new id needs its own rule
+  added, or toggling the class silently does nothing. `verify_share.ts`
+  caught this immediately (the "unavailable" and "available" halves
+  both stayed visible at once); fixed by adding
+  `#share-unavailable.hidden, #share-available.hidden,
+  #share-copied-hint.hidden { display: none; }` alongside the others.
 - **Signing.** Digital signatures via both a web-standard signing path
   and regional signature systems reached through the plugin API (not
   baked into the core app, since those systems vary a lot by

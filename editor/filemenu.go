@@ -20,15 +20,19 @@
 // newDocumentFromManager/openDocumentManager/duplicateDocument
 // (documentmanager.go), and Export's own items reuse exportAs
 // (export.go) -- this menu is a second entry point onto the same
-// logic, not new document-lifecycle or export behavior. Language… and
-// Account… are the two deliberate exceptions: Language… opens
+// logic, not new document-lifecycle or export behavior. Language…,
+// Account…, and Share… are the deliberate exceptions: Language… opens
 // LanguagePanel (openLanguagePanel, config.go) rather than acting
 // directly, since the spell checker's own language picker needed a
 // real, discoverable entry point rather than staying two easy-to-miss
 // rows inside the general Settings form; Account… (task #141) opens
 // AccountPanel (openAccountPanel, identity.go) the same way, since
-// signing in/out is its own concern, not a document action. This was
-// task #127's own concretely-scoped
+// signing in/out is its own concern, not a document action; Share…
+// (task #86) opens SharePanel (openSharePanel, share.go) -- the most
+// document-lifecycle-shaped of the three, but still a dedicated panel
+// rather than an instant action, since generating a link needs a mode
+// picker and somewhere to show/copy the result. This was task #127's
+// own concretely-scoped
 // first slice of "A File menu": Import (parsing TXT/Markdown/RTF/DOCX
 // back into Blocks) and Print (task #93, real
 // `@media print`/`window.print()` canvas styling) are both
@@ -55,6 +59,10 @@ func (ed *editor) wireFileMenu() {
 	ed.on("file-menu-duplicate", "click", func() {
 		ed.closeFileMenu()
 		ed.duplicateDocument(ed.docID)
+	})
+	ed.on("file-menu-share", "click", func() {
+		ed.closeFileMenu()
+		ed.openSharePanel()
 	})
 	ed.on("file-menu-language", "click", func() {
 		ed.closeFileMenu()

@@ -356,6 +356,20 @@ func newEditor(doc *html.Document) *editor {
 	cfg := loadConfig()
 	storage := storageAdapterFor(cfg)
 	docID := loadCurrentDocID()
+	// A share link (task #86, sharemodel.go's own doc comment)
+	// overrides both which document opens and which server it loads
+	// from -- deliberately not persisted via saveCurrentDocID/
+	// ed.config, so visiting one is a one-time detour: reloading the
+	// page without the URL's own ?doc=/&server=/&share= params resumes
+	// this browser's own last-open document exactly as before this
+	// feature existed.
+	sharedDocID, sharedServer, sharedMode := parseShareParams(browser.Window().Location().Get("href").String())
+	if sharedDocID != "" {
+		docID = sharedDocID
+		if sharedServer != "" {
+			storage = &remoteAdapter{baseURL: sharedServer}
+		}
+	}
 	ed := &editor{
 		document:     doc,
 		canvas:       canvas,
@@ -365,6 +379,7 @@ func newEditor(doc *html.Document) *editor {
 		elementCache: map[string]*html.Element{},
 		doc:          loadDocument(storage, docID, replica, syncURL != "", cfg.DefaultPageSize),
 		docID:        docID,
+		viewMode:     sharedMode == shareModeView,
 		images:       map[string]*html.ImageElement{},
 
 		localVariants:   map[string][]fontVariant{},
@@ -2841,6 +2856,7 @@ func main() {
 	ed.wireDocumentManager()
 	ed.wireFileMenu()
 	ed.wireAccountPanel()
+	ed.wireSharePanel()
 	ed.wireCanvasContextMenu()
 	ed.consumeAuthTokenFromLocation()
 	ed.refreshCurrentUser()
