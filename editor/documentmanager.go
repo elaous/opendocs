@@ -2,9 +2,9 @@
 
 // documentmanager.go is the browser-side half of the document manager
 // panel (#docmanager-panel, task #81): listing every document the
-// configured StorageAdapter holds, opening a different one,
+// configured storage.Adapter holds, opening a different one,
 // duplicating one, deleting one, and starting a brand new one --
-// exactly the multi-document manager storagemodel.go's own doc
+// exactly the multi-document manager editor/storage's own doc
 // comment anticipated ("every adapter already speaks in terms of IDs
 // so a future multi-document manager (task 81) can reuse this same
 // interface unchanged"). documentmanagermodel.go (no js/wasm
@@ -36,6 +36,7 @@ import (
 	"strings"
 	"syscall/js"
 
+	"github.com/elaous/OnDesign/editor/storage"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
 )
@@ -53,7 +54,7 @@ const docManagerLongPressSlop = 10.0
 
 // docManagerStorageKey is where the currently-open document's own ID
 // persists across reloads -- a plain LocalStorage key, deliberately
-// not routed through the configured StorageAdapter, the same
+// not routed through the configured storage.Adapter, the same
 // "meta-information outlives any one document, keep it separate from
 // the document's own storage" reasoning configStorageKey's own doc
 // comment draws for settings. Always LocalStorage regardless of which
@@ -63,7 +64,7 @@ const docManagerLongPressSlop = 10.0
 const docManagerStorageKey = "ondesign-current-doc"
 
 // loadCurrentDocID returns the last-open document's own ID, or
-// storageDefaultDocID (the fixed single-document key every install
+// storage.DefaultDocID (the fixed single-document key every install
 // before this feature shipped already saved under) if none was ever
 // recorded -- the same no-migration-step posture
 // localStorageDocKey's own doc comment takes.
@@ -71,12 +72,12 @@ func loadCurrentDocID() string {
 	if id, ok := browser.LocalStorage.Get(docManagerStorageKey); ok && id != "" {
 		return id
 	}
-	return storageDefaultDocID
+	return storage.DefaultDocID
 }
 
 // saveCurrentDocID persists which document is open, so a reload -- or
 // a future session opening this same browser again -- resumes on the
-// same one rather than snapping back to storageDefaultDocID.
+// same one rather than snapping back to storage.DefaultDocID.
 func saveCurrentDocID(id string) {
 	browser.LocalStorage.Set(docManagerStorageKey, id)
 }

@@ -46,9 +46,9 @@ func identityDisplayName(u identityUser) string {
 	return "Signed in"
 }
 
-// trimBaseURL strips a trailing slash, matching remoteAdapter.docURL's
-// own convention in storage.go for joining a configured base URL to a
-// path.
+// trimBaseURL strips a trailing slash, matching editor/storage's
+// RemoteAdapter.docURL's own convention for joining a configured base
+// URL to a path.
 func trimBaseURL(baseURL string) string {
 	return strings.TrimSuffix(baseURL, "/")
 }

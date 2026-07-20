@@ -44,6 +44,7 @@ import (
 	"strings"
 	"syscall/js"
 
+	"github.com/elaous/OnDesign/editor/storage"
 	"github.com/elaous/gojiberry/crdt"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
@@ -274,16 +275,16 @@ type editor struct {
 	// than an inverse recorded per mutating method.
 	history *undoState
 
-	// storage is the currently-configured StorageAdapter (config's
-	// StorageBackend -- see storagemodel.go/storage.go's own doc
-	// comments) that flushSave/loadDocument persist the document
+	// storage is the currently-configured storage.Adapter (config's
+	// StorageBackend -- see editor/storage's/storageadapter.go's own
+	// doc comments) that flushSave/loadDocument persist the document
 	// through. Rebuilt (storageAdapterFor) whenever Settings saves a
 	// new backend choice, so switching backends takes effect on the
 	// very next autosave without a reload.
-	storage StorageAdapter
+	storage storage.Adapter
 
 	// docID is the currently-open document's own storage identity --
-	// storageDefaultDocID until the document manager panel
+	// storage.DefaultDocID until the document manager panel
 	// (documentmanager.go, task #81) opens or creates a different one.
 	// Persisted separately from the document's own content (see
 	// docManagerStorageKey's doc comment) so a reload resumes on the
@@ -351,7 +352,7 @@ func newEditor(doc *html.Document) *editor {
 	replica := newReplicaID()
 	syncURL := syncServerURL()
 	cfg := loadConfig()
-	storage := storageAdapterFor(cfg)
+	adapter := storageAdapterFor(cfg)
 	docID := loadCurrentDocID()
 	// A share link (task #86, sharemodel.go's own doc comment)
 	// overrides both which document opens and which server it loads
@@ -364,7 +365,7 @@ func newEditor(doc *html.Document) *editor {
 	if sharedDocID != "" {
 		docID = sharedDocID
 		if sharedServer != "" {
-			storage = &remoteAdapter{baseURL: sharedServer}
+			adapter = &storage.RemoteAdapter{BaseURL: sharedServer, AuthHeaders: remoteAuthHeaders}
 		}
 	}
 	ed := &editor{
@@ -374,7 +375,7 @@ func newEditor(doc *html.Document) *editor {
 		ctx:          canvas.GetContext2D(),
 		hidden:       doc.GetElementByID("editor-hidden-input"),
 		elementCache: map[string]*html.Element{},
-		doc:          loadDocument(storage, docID, replica, syncURL != "", cfg.DefaultPageSize),
+		doc:          loadDocument(adapter, docID, replica, syncURL != "", cfg.DefaultPageSize),
 		docID:        docID,
 		viewMode:     sharedMode == shareModeView,
 		images:       map[string]*html.ImageElement{},
@@ -386,7 +387,7 @@ func newEditor(doc *html.Document) *editor {
 		zoom:            1,
 		autosaveDelayMs: cfg.AutosaveDelayMs,
 		config:          cfg,
-		storage:         storage,
+		storage:         adapter,
 		findCurrent:     -1,
 		commentsFilter:  defaultCommentFilter,
 	}
@@ -421,9 +422,10 @@ func syncServerURL() string {
 }
 
 // loadDocument restores autosaved content from storage (whichever
-// StorageAdapter cfg.StorageBackend selected -- see storage.go) under
-// docID (the document manager's own "which document is open" pointer,
-// storageDefaultDocID until a different one is ever opened/created --
+// storage.Adapter cfg.StorageBackend selected -- see
+// storageadapter.go) under docID (the document manager's own "which
+// document is open" pointer, storage.DefaultDocID until a different
+// one is ever opened/created --
 // see docManagerStorageKey's doc comment), or (syncing false) a short
 // welcome message demonstrating a few block kinds if there's nothing
 // saved yet. replica becomes the document's block-ID/sync identity
@@ -444,7 +446,7 @@ func syncServerURL() string {
 // would genuinely corrupt a shared document, not just look untidy --
 // unlike the solo case, there's no such thing as "nothing saved yet"
 // once other replicas might already hold real content.
-func loadDocument(storage StorageAdapter, docID, replica string, syncing bool, defaultPageSize string) *document {
+func loadDocument(storage storage.Adapter, docID, replica string, syncing bool, defaultPageSize string) *document {
 	if data, ok, err := storage.Load(docID); err == nil && ok && len(data) > 0 {
 		if d, err := unmarshalDocument(string(data), replica); err == nil {
 			d.Cursor = d.Len()

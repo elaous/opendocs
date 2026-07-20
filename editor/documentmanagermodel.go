@@ -4,7 +4,7 @@
 // IDs -- with no js/wasm build tag, the same "pure logic gets a plain
 // native unit test" split outlinemodel.go's own doc comment
 // establishes for outline.go. documentmanager.go (wasm-only) is the
-// panel wiring: rendering the list against whatever StorageAdapter is
+// panel wiring: rendering the list against whatever storage.Adapter is
 // configured, and the open/duplicate/delete/new-document actions
 // themselves.
 package main
@@ -14,10 +14,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/elaous/OnDesign/editor/storage"
 )
 
 // documentSummary is one entry in the document manager's own grid:
-// StorageMeta's identity/bookkeeping plus a human-readable Title and a
+// storage.Meta's identity/bookkeeping plus a human-readable Title and a
 // longer Preview snippet, both derived from the document's own content
 // -- documents have no separate title field of their own (see
 // documentTitle/documentPreview).
@@ -124,7 +126,7 @@ func documentPreview(d *document) string {
 // list over one bad entry -- the same "don't let one bad save block
 // everything else" posture parseConfig's own doc comment takes for
 // settings.
-func summarizeDocument(meta StorageMeta, data []byte) documentSummary {
+func summarizeDocument(meta storage.Meta, data []byte) documentSummary {
 	title := "Untitled"
 	preview := ""
 	var tags []string
@@ -205,7 +207,7 @@ func allDocumentTags(summaries []documentSummary) []string {
 // most-recently-updated first -- the default order, matching Google
 // Drive's own default "Last modified" sort. UpdatedAt is an RFC3339
 // string, which sorts correctly as plain text; empty (LocalStorage
-// tracks no timestamp of its own -- see StorageMeta's own doc comment)
+// tracks no timestamp of its own -- see storage.Meta's own doc comment)
 // sorts last rather than first, so a backend with real timestamps
 // still shows its newest documents up top. Ties -- including every
 // entry on a backend with no timestamps at all -- fall back to ID,
@@ -274,7 +276,7 @@ func formatByteSize(n int) string {
 // documentManagerMetaText formats a documentSummary's own UpdatedAt/
 // Size into the one-line caption the document manager panel shows
 // under each entry's own title -- just the size when the backend
-// tracks no timestamp (LocalStorage -- see StorageMeta's own doc
+// tracks no timestamp (LocalStorage -- see storage.Meta's own doc
 // comment), "<timestamp> · <size>" once it does.
 func documentManagerMetaText(s documentSummary) string {
 	size := formatByteSize(s.Size)

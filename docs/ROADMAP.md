@@ -2112,12 +2112,32 @@ depends on what:
   own e2e coverage) passing completely unchanged, byte-for-byte, since
   they only ever called the public `document.ExportX()` surface.
   
-  This is also the template for doing the rest of this bullet's own
-  job later, not just export: `storage.go`'s `StorageAdapter` and
-  `translate.go`'s translate-backend client are two more places
-  already shaped like a pluggable strategy behind an interface (task
-  #121/#106) rather than intrinsic `document` behavior, and are worth
-  checking the same way. What this doesn't unlock is the *rest* of
+  **Done, v1: `editor/storage` and `editor/translate` too.** Checking
+  the same pluggable-strategy question against these two (task #121/
+  #106) turned out to need less work than export, not more:
+  `storage.go`'s `StorageAdapter` interface already spoke entirely in
+  `string`/`[]byte`/`error` -- no dependency on `document`'s own types
+  at all, since it persists already-marshaled bytes, not the live
+  document -- so it moved into `editor/storage` with *no* DTO
+  translation step, unlike export's own `Snapshot`. The two places a
+  concrete adapter used to reach into this app's own globals directly
+  (`localStorageAdapter`'s hardcoded legacy LocalStorage key,
+  `remoteAdapter`'s package-level `remoteAuthHeaders` call) became
+  constructor fields instead (`LocalStorageAdapter.LegacyDefaultKey`,
+  `RemoteAdapter.AuthHeaders func() map[string]string`) -- the package
+  itself now knows nothing app-specific, `storageadapter.go` (still in
+  `package main`) supplies both. `translate.go`'s `fetchTranslation`
+  needed even less: already just `func(backend, text, targetLang
+  string) (string, error)`, no interface at all (there's only one real
+  implementation, an HTTP POST -- the "pluggable" part is the backend
+  *URL* being configurable, not multiple Go implementations), so it
+  became `editor/translate`'s exported `Fetch` with a straight
+  rename. Every existing test for both (the storage backend-name
+  constant tests, `TestCanShareByLink`, the full document-manager/
+  share/canvascontextmenu e2e coverage) passed unchanged once updated
+  to import the new package's own names.
+
+  What neither this nor export's own win unlocks is the *rest* of
   `document`'s own ~33-file cluster (`model.go`/`blocks.go`/
   `layout.go`/comments/tags/margins/etc.) -- those aren't pluggable
   strategies with multiple interchangeable implementations the way

@@ -21,8 +21,8 @@ type aclData struct {
 
 // aclURL builds the GET/PUT target for docID's own ACL -- matches
 // gojiberry/docstore's own GET/PUT /docs/{id}/acl route, and
-// remoteAdapter.docURL's own "no escaping" convention for joining a
-// configured base URL to a document ID (storage.go).
+// editor/storage's RemoteAdapter.docURL's own "no escaping" convention
+// for joining a configured base URL to a document ID.
 func aclURL(baseURL, docID string) string {
 	return trimBaseURL(baseURL) + "/docs/" + docID + "/acl"
 }

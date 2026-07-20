@@ -3,6 +3,8 @@ package main
 import (
 	"reflect"
 	"testing"
+
+	"github.com/elaous/OnDesign/editor/storage"
 )
 
 func TestParseConfigEmptyReturnsDefaults(t *testing.T) {
@@ -38,11 +40,11 @@ func TestParseConfigInvalidSpellCheckLanguageFallsBackToEnglish(t *testing.T) {
 
 func TestParseConfigInvalidStorageBackendFallsBackToDefault(t *testing.T) {
 	// A saved value from a since-removed backend, or plain corruption --
-	// isValidStorageBackend's own doc comment describes why this
-	// degrades to defaultStorageBackend rather than erroring.
+	// storage.IsValidBackend's own doc comment describes why this
+	// degrades to storage.DefaultBackend rather than erroring.
 	got := parseConfig(`{"storageBackend":"some-removed-backend"}`)
-	if got.StorageBackend != defaultStorageBackend {
-		t.Fatalf("parseConfig(invalid storage backend).StorageBackend = %q, want defaultStorageBackend (%q)", got.StorageBackend, defaultStorageBackend)
+	if got.StorageBackend != storage.DefaultBackend {
+		t.Fatalf("parseConfig(invalid storage backend).StorageBackend = %q, want storage.DefaultBackend (%q)", got.StorageBackend, storage.DefaultBackend)
 	}
 }
 
@@ -81,8 +83,8 @@ func TestDefaultConfigValues(t *testing.T) {
 	if got.DefaultPageSize != "letter" {
 		t.Fatalf("defaultConfig().DefaultPageSize = %q, want \"letter\"", got.DefaultPageSize)
 	}
-	if got.StorageBackend != storageBackendLocalStorage {
-		t.Fatalf("defaultConfig().StorageBackend = %q, want storageBackendLocalStorage (%q)", got.StorageBackend, storageBackendLocalStorage)
+	if got.StorageBackend != storage.LocalStorage {
+		t.Fatalf("defaultConfig().StorageBackend = %q, want storage.LocalStorage (%q)", got.StorageBackend, storage.LocalStorage)
 	}
 	if got.DefaultBulletSymbol != defaultBulletSymbol {
 		t.Fatalf("defaultConfig().DefaultBulletSymbol = %q, want defaultBulletSymbol (%q)", got.DefaultBulletSymbol, defaultBulletSymbol)
@@ -114,15 +116,15 @@ func TestEffectiveBulletSymbol(t *testing.T) {
 }
 
 func TestIsValidStorageBackend(t *testing.T) {
-	for _, name := range []string{storageBackendLocalStorage, storageBackendIndexedDB, storageBackendRemote} {
-		if !isValidStorageBackend(name) {
-			t.Fatalf("isValidStorageBackend(%q) = false, want true", name)
+	for _, name := range []string{storage.LocalStorage, storage.IndexedDB, storage.Remote} {
+		if !storage.IsValidBackend(name) {
+			t.Fatalf("storage.IsValidBackend(%q) = false, want true", name)
 		}
 	}
-	if isValidStorageBackend("some-removed-backend") {
-		t.Fatalf("isValidStorageBackend(unknown) = true, want false")
+	if storage.IsValidBackend("some-removed-backend") {
+		t.Fatalf("storage.IsValidBackend(unknown) = true, want false")
 	}
-	if isValidStorageBackend("") {
-		t.Fatalf("isValidStorageBackend(\"\") = true, want false")
+	if storage.IsValidBackend("") {
+		t.Fatalf("storage.IsValidBackend(\"\") = true, want false")
 	}
 }

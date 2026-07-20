@@ -5,7 +5,11 @@
 // config.go (wasm-only) is the thin LocalStorage/DOM wiring on top.
 package main
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/elaous/OnDesign/editor/storage"
+)
 
 // appConfig is the settings panel's own persisted state: Theme
 // ("light"/"dark", config.go's applyConfig toggles a <body> class off
@@ -21,13 +25,13 @@ type appConfig struct {
 	DefaultPageSize string `json:"defaultPageSize"`
 
 	// StorageBackend is the "default adapter" the document manager
-	// config point in the roadmap refers to -- see storagemodel.go's
+	// config point in the roadmap refers to -- see editor/storage's
 	// own doc comment for why this lives here (in the settings panel's
 	// config) rather than in a document-manager config that doesn't
-	// exist yet. One of storageBackendLocalStorage/IndexedDB/Remote.
+	// exist yet. One of storage.LocalStorage/IndexedDB/Remote.
 	StorageBackend string `json:"storageBackend"`
 	// StorageRemoteURL is the gojiberry/docstore server's base URL,
-	// only meaningful when StorageBackend == storageBackendRemote.
+	// only meaningful when StorageBackend == storage.Remote.
 	StorageRemoteURL string `json:"storageRemoteURL"`
 
 	// DefaultBulletSymbol is what a BlockBulletItem renders in front of
@@ -36,7 +40,7 @@ type appConfig struct {
 	// "outlives any one document" footing Theme/AutosaveDelayMs stand
 	// on, not a per-document property. Falls back to defaultBulletSymbol
 	// ("•", a plain bullet) whenever empty, the same way
-	// StorageBackend falls back to storageBackendLocalStorage.
+	// StorageBackend falls back to storage.LocalStorage.
 	DefaultBulletSymbol string `json:"defaultBulletSymbol"`
 
 	// SpellCheckEnabled gates spellcheck.go's own squiggle-underline
@@ -107,7 +111,7 @@ func defaultConfig() appConfig {
 		Theme:               "light",
 		AutosaveDelayMs:     defaultAutosaveDelayMs,
 		DefaultPageSize:     "letter",
-		StorageBackend:      defaultStorageBackend,
+		StorageBackend:      storage.DefaultBackend,
 		DefaultBulletSymbol: defaultBulletSymbol,
 		SpellCheckEnabled:   true,
 		SpellCheckLanguage:  "en",
@@ -131,8 +135,8 @@ func parseConfig(raw string) appConfig {
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
 		return defaultConfig()
 	}
-	if !isValidStorageBackend(cfg.StorageBackend) {
-		cfg.StorageBackend = defaultStorageBackend
+	if !storage.IsValidBackend(cfg.StorageBackend) {
+		cfg.StorageBackend = storage.DefaultBackend
 	}
 	if _, ok := languagePackByCode(cfg.SpellCheckLanguage); !ok {
 		cfg.SpellCheckLanguage = "en"

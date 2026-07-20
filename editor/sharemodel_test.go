@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/elaous/OnDesign/editor/storage"
+)
 
 func TestCanShareByLink(t *testing.T) {
 	tests := []struct {
@@ -8,10 +12,10 @@ func TestCanShareByLink(t *testing.T) {
 		cfg  appConfig
 		want bool
 	}{
-		{"remote with URL", appConfig{StorageBackend: storageBackendRemote, StorageRemoteURL: "https://docs.example.com"}, true},
-		{"remote without URL", appConfig{StorageBackend: storageBackendRemote, StorageRemoteURL: ""}, false},
-		{"localstorage with URL set anyway", appConfig{StorageBackend: storageBackendLocalStorage, StorageRemoteURL: "https://docs.example.com"}, false},
-		{"indexeddb", appConfig{StorageBackend: storageBackendIndexedDB, StorageRemoteURL: "https://docs.example.com"}, false},
+		{"remote with URL", appConfig{StorageBackend: storage.Remote, StorageRemoteURL: "https://docs.example.com"}, true},
+		{"remote without URL", appConfig{StorageBackend: storage.Remote, StorageRemoteURL: ""}, false},
+		{"localstorage with URL set anyway", appConfig{StorageBackend: storage.LocalStorage, StorageRemoteURL: "https://docs.example.com"}, false},
+		{"indexeddb", appConfig{StorageBackend: storage.IndexedDB, StorageRemoteURL: "https://docs.example.com"}, false},
 	}
 	for _, tt := range tests {
 		if got := canShareByLink(tt.cfg); got != tt.want {

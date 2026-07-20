@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/elaous/OnDesign/editor/storage"
 )
 
 func TestDocumentTitleUsesFirstNonEmptyLine(t *testing.T) {
@@ -51,7 +53,7 @@ func TestSummarizeDocumentParsesTitleFromSavedBytes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}
-	meta := StorageMeta{ID: "abc", UpdatedAt: "2026-01-01T00:00:00Z", Size: len(data)}
+	meta := storage.Meta{ID: "abc", UpdatedAt: "2026-01-01T00:00:00Z", Size: len(data)}
 	got := summarizeDocument(meta, []byte(data))
 	want := documentSummary{ID: "abc", Title: "My Document", Preview: "My Document", UpdatedAt: "2026-01-01T00:00:00Z", Size: len(data)}
 	// documentSummary carries a []string (Tags) since task #83, no
@@ -64,7 +66,7 @@ func TestSummarizeDocumentParsesTitleFromSavedBytes(t *testing.T) {
 }
 
 func TestSummarizeDocumentCorruptDataFallsBackToUntitled(t *testing.T) {
-	meta := StorageMeta{ID: "bad", Size: 3}
+	meta := storage.Meta{ID: "bad", Size: 3}
 	got := summarizeDocument(meta, []byte("not json"))
 	if got.Title != "Untitled" {
 		t.Fatalf("summarizeDocument().Title = %q, want %q", got.Title, "Untitled")
@@ -302,7 +304,7 @@ func TestSummarizeDocumentPopulatesTags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}
-	got := summarizeDocument(StorageMeta{ID: "abc"}, []byte(data))
+	got := summarizeDocument(storage.Meta{ID: "abc"}, []byte(data))
 	if len(got.Tags) != 1 || got.Tags[0] != "Work" {
 		t.Fatalf("summarizeDocument().Tags = %v, want [Work]", got.Tags)
 	}
