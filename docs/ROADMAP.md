@@ -2064,44 +2064,76 @@ depends on what:
   after the split and again once more after further edits, exactly as
   strictly as any feature-adding task on this roadmap.
 - **`package main` everywhere, and whether `editor/` (108 files, ~29k
-  lines as of this pass) should become real subpackages.** Investigated
-  this pass, **not attempted** -- what the investigation actually found
-  changes the shape of the task from what it looked like before anyone
-  checked. `editor/` splits cleanly in half by a mechanical test (33
-  files with zero `*editor` references and no `js`/`wasm` build tag,
-  vs. 36 wasm-only DOM-wiring files that all reference `*editor`,
-  mirroring `main.gox`'s own split above) -- but that pure-logic half
-  is not a set of independent feature slices the way the wiring half
-  is. It's one thing: `document` (`model.go`) and its methods, spread
-  across every `*model.go` file plus `blocks.go`/`linewise.go`/
-  `layout.go`/`styles.go`/`undomodel.go`/`frames.go`/`sync.go` --
-  `exportmodel.go`'s own `ExportMarkdown`/`ExportHTML`/etc., e.g., are
-  literally `func (d *document) ExportX()`, not a separate consumer
-  calling into `document` from outside. The original plan here was to
-  pilot the subpackage split on something small and self-contained
-  first (export was the candidate) before committing to the full
-  rewrite -- that plan doesn't actually work, because there is no
-  small self-contained piece to pilot on. `document`'s methods being
-  scattered across 30-plus files *is* the org scheme already (one
-  `.go` file per feature's own slice of `document`'s method set,
-  exactly like `main.gox`'s own wiring half now does one file per
-  feature's own wiring) -- it just isn't expressed as a package
-  boundary Go itself enforces. A real `editor/model` subpackage is
-  still available as future work, but it means moving that entire
-  ~33-file, zero-`*editor` cluster together in one pass (nothing
-  smaller is separable), exporting every currently-unexported type/
-  method the wasm-wiring half reaches into (`document`, `layout`,
-  `charFormat`, block-kind constants, etc. -- Go requires exported
-  names to cross a package boundary), and rewriting every `ed.doc.X`/
-  bare-type reference across all 36+ wiring files (main.gox included)
-  to a `model.X`-qualified form. That's genuinely the large,
-  mechanical, high-risk-of-import-cycle rewrite the previous version of
-  this bullet already warned about -- confirmed, not resolved, by this
-  pass's own audit -- and a poor fit for incremental, verify-after-
-  every-step progress the way the wiring-file split above was: there's
-  no safe halfway point where only some of the 33 files have moved and
-  the build still passes. Best attempted as its own dedicated pass with
-  a full session's budget, not folded into unrelated feature work.
+  lines) should become real subpackages.** Investigated across two
+  passes. The first found `editor/` splits cleanly in half by a
+  mechanical test (33 files with zero `*editor` references and no
+  `js`/`wasm` build tag, vs. 36 wasm-only DOM-wiring files that all
+  reference `*editor`) -- but that the pure-logic half isn't a set of
+  independent feature slices the way the wiring half is: it's one
+  thing, `document` (`model.go`) and its methods, spread across every
+  `*model.go` file plus `blocks.go`/`linewise.go`/`layout.go`/
+  `styles.go`/`undomodel.go`/`frames.go`/`sync.go`. Export's own
+  `ExportMarkdown`/`ExportHTML`/etc. were literally `func (d
+  *document) ExportX()` at the time, not a separate consumer calling
+  into `document` from outside -- which seemed to rule out piloting
+  the subpackage split on export first, since there was no small
+  self-contained piece to pilot on at all, only the whole ~33-file
+  cluster moved together in one pass.
+  
+  **Done, v1: `editor/export` is now a real subpackage** -- the second
+  pass found a way around that wall the first pass missed. The actual
+  blocker was never "methods vs. functions," it was that export's own
+  functions read `document`'s fields directly, and those field types
+  are defined in package `main`, which nothing can import. The fix:
+  decouple the interface from `document`'s own types entirely. A new
+  `Exporter` interface (`Export(Snapshot) ([]byte, error)`) and seven
+  implementations (`Markdown`/`PlainText`/`HTML`/`RTF`/`EPUB`/`PDF`/
+  `DOCX`, each its own file) live in `editor/export`, operating only
+  on `Snapshot` -- a plain data structure (`Block`/`Segment`/`Format`)
+  built entirely from `editor/export`'s own exported types, with zero
+  dependency on `document`'s internal representation (a gap buffer
+  plus per-character formatting, read via `runeAt`/`fmtAt`).
+  `document.exportSnapshot()` (a new `exportsnapshot.go`, still in
+  `main`) walks the live document exactly once into a `Snapshot`; the
+  seven `ExportX` methods every call site already used become one-line
+  adapters (`export.Markdown{}.Export(d.exportSnapshot())`) rather
+  than disappearing, so `export.go` (the wasm download-trigger file)
+  and all 51 existing export tests needed zero changes. A genuine
+  simplification fell out of this too: five formats used to each
+  independently walk the document's characters into maximal-
+  identical-format runs (`exportInlineMarkdown`/`exportInlineHTML`/
+  `exportInlineRTF`/`exportInlineDOCX`/`exportInlineXHTML`, effectively
+  the same loop copy-pasted five times); `exportSnapshot`'s own
+  `Segments` does that walk exactly once, and every `Exporter` just
+  consumes the result. EPUB's own XHTML rendering also collapsed from
+  a near-duplicate of HTML's block-walking loop into one shared
+  `renderHTMLDocument(snap, xhtml bool)`. Verified against the full
+  existing export test suite (all 51 tests, plus `verify_export.ts`'s
+  own e2e coverage) passing completely unchanged, byte-for-byte, since
+  they only ever called the public `document.ExportX()` surface.
+  
+  This is also the template for doing the rest of this bullet's own
+  job later, not just export: `storage.go`'s `StorageAdapter` and
+  `translate.go`'s translate-backend client are two more places
+  already shaped like a pluggable strategy behind an interface (task
+  #121/#106) rather than intrinsic `document` behavior, and are worth
+  checking the same way. What this doesn't unlock is the *rest* of
+  `document`'s own ~33-file cluster (`model.go`/`blocks.go`/
+  `layout.go`/comments/tags/margins/etc.) -- those aren't pluggable
+  strategies with multiple interchangeable implementations the way
+  export/storage/translate are, they're `document`'s own core,
+  intrinsic behavior, and forcing an `Exporter`-style interface onto
+  something with exactly one real implementation would be
+  over-abstraction, not the same win. Moving *that* cluster into a
+  real `editor/model` subpackage is still the large, mechanical,
+  high-risk-of-import-cycle rewrite the previous version of this
+  bullet described, genuinely unrelated to what unlocked export:
+  exporting every currently-unexported type/method the wasm-wiring
+  half reaches into, and rewriting every `ed.doc.X`/bare-type reference
+  across all 36+ wiring files to a `model.X`-qualified form, with no
+  safe halfway point along the way. Best attempted as its own
+  dedicated pass with a full session's budget, not folded into
+  unrelated feature work.
 - **Go toolchain: `go 1.25.0` kept deliberately, dev tools tracked via
   `go get -tool`, a linter adopted.** **Done**, both here and in
   gojiberry: `go.mod`'s `go 1.25.0` directive stays as-is (not pinned

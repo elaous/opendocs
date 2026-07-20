@@ -1,46 +1,4 @@
-// exportpdfmodel.go holds ExportPDF, task #72's sixth export format
-// and the first one that genuinely needs a third-party library: PDF
-// is a real fixed-layout page-description format (fonts must be
-// embedded as real glyph programs, text is drawn at explicit
-// coordinates, pagination is the exporter's own job) with nothing in
-// the standard library covering it, unlike RTF (exportmodel.go) and
-// EPUB (exportepubmodel.go) which turned out to be plain-text/zip-of-
-// small-files formats stdlib already covers. Uses
-// github.com/signintech/gopdf (confirmed to build under both native
-// and GOOS=js GOARCH=wasm), plus the Go project's own "Go" TrueType
-// family (golang.org/x/image/font/gofont/...) embedded directly as Go
-// byte slices -- gopdf always needs a real TTF registered (it has no
-// built-in standard-14 font glyphs the way some PDF libraries do), and
-// there is no font file anywhere in this repo to point it at, so this
-// sidesteps needing one entirely.
-//
-// Unlike the canvas-rendered editor view (layout.go), this does its
-// own word-wrapping and pagination from scratch: layout.go's line-
-// breaking is fundamentally tied to a real DOM Context2D's own
-// MeasureText, not reusable against gopdf's own TTF-glyph metrics.
-// The wrapping/drawing pipeline here (pdfTokenize/wrapPDFTokens/
-// drawPDFWrappedBlock) is deliberately simple -- greedy space-
-// delimited wrap, no hyphenation, no justification -- proportionate to
-// every other ExportX's own "content over presentation, not a layout-
-// engine reimplementation" scope. Multi-column blocks
-// (BlockMeta.ColumnCount) render as plain single-column text: real
-// multi-column PDF layout is a meaningfully separate feature, not
-// attempted here.
-//
-// Inline fidelity is intentionally narrower than Markdown/HTML/RTF's
-// own: Bold/Italic (via the four registered "go" style variants),
-// Underline/Strikethrough (drawn as a manual Line() under/through each
-// run's own measured span, since gopdf's Text/Cell draw glyphs only,
-// no built-in decoration), and Link (a real clickable
-// AddExternalLink annotation over the run's own bounding box) are all
-// supported; Superscript renders as plain same-size, same-baseline
-// text -- real superscript needs accurate font-metric-based baseline
-// shifting this package doesn't attempt to compute, so it's dropped
-// rather than approximated badly, the same "flag what's simplified"
-// posture ExportRTF's own image-placeholder tradeoff already takes.
-// Color/Highlight are dropped too, matching every other ExportX (none
-// of Markdown/HTML/RTF render them either).
-package main
+package export
 
 import (
 	"bytes"
@@ -64,17 +22,17 @@ const (
 	pdfFontFamily     = "go"
 	pdfMonoFontFamily = "gomono"
 
-	// Font sizes deliberately match ExportRTF's own \fsNN convention
-	// (in half-points there -- \fs24/\fs36/\fs32/\fs28 -- so 12/18/16/
-	// 14pt here) so the two formats read as the same document at a
-	// glance rather than each inventing its own type scale.
+	// Font sizes deliberately match RTF's own \fsNN convention (in
+	// half-points there -- \fs24/\fs36/\fs32/\fs28 -- so 12/18/16/14pt
+	// here) so the two formats read as the same document at a glance
+	// rather than each inventing its own type scale.
 	pdfBaseFontSize   = 12.0
 	pdfHeading1Size   = 18.0
 	pdfHeading2Size   = 16.0
 	pdfHeading3Size   = 14.0
 	pdfLineHeightMult = 1.35
 
-	// pdfListIndentPerLevel/pdfQuoteIndent also mirror ExportRTF's own
+	// pdfListIndentPerLevel/pdfQuoteIndent also mirror RTF's own
 	// numbers (360/720 twips, 20 twips per point, is 18pt/36pt).
 	pdfListIndentPerLevel = 18.0
 	pdfQuoteIndent        = 36.0
@@ -84,8 +42,8 @@ const (
 	pdfLineStrokeWidth     = 0.6
 )
 
-// pxToPt converts one of this editor's own CSS-px geometry values
-// (document.marginLeft(), pageDimensions, ...) to PDF points at the same 96dpi
+// pxToPt converts one of editor's own CSS-px geometry values
+// (Snapshot's PageWidth/Margin* etc.) to PDF points at the same 96dpi
 // CSS convention gopdf's own conversionUnitPX constant assumes (72/96
 // = 0.75) -- so Letter's 816px page width becomes exactly 612pt
 // (8.5in), matching a real Letter page, not an approximation.
@@ -93,23 +51,60 @@ func pxToPt(px float64) float64 {
 	return px * 0.75
 }
 
-// ExportPDF serializes d to a paginated PDF document.
-func (d *document) ExportPDF() ([]byte, error) {
-	w, h := d.pageDimensions()
+// PDF renders a Snapshot to a paginated PDF document -- the first
+// format that genuinely needs a third-party library: PDF is a real
+// fixed-layout page-description format (fonts must be embedded as
+// real glyph programs, text is drawn at explicit coordinates,
+// pagination is the exporter's own job) with nothing in the standard
+// library covering it, unlike RTF and EPUB which turned out to be
+// plain-text/zip-of-small-files formats stdlib already covers. Uses
+// github.com/signintech/gopdf (confirmed to build under both native
+// and GOOS=js GOARCH=wasm), plus the Go project's own "Go" TrueType
+// family (golang.org/x/image/font/gofont/...) embedded directly as Go
+// byte slices -- gopdf always needs a real TTF registered (it has no
+// built-in standard-14 font glyphs the way some PDF libraries do), and
+// there is no font file anywhere in this repo to point it at, so this
+// sidesteps needing one entirely.
+//
+// Unlike the canvas-rendered editor view, this does its own
+// word-wrapping and pagination from scratch: the editor's own
+// line-breaking is fundamentally tied to a real DOM Context2D's own
+// MeasureText, not reusable against gopdf's own TTF-glyph metrics.
+// The wrapping/drawing pipeline here (pdfTokenize/wrapPDFTokens/
+// drawPDFWrappedBlock) is deliberately simple -- greedy space-
+// delimited wrap, no hyphenation, no justification -- proportionate to
+// every other format's own "content over presentation, not a
+// layout-engine reimplementation" scope. Multi-column blocks render
+// as plain single-column text: real multi-column PDF layout is a
+// meaningfully separate feature, not attempted here.
+//
+// Inline fidelity is intentionally narrower than Markdown/HTML/RTF's
+// own: Bold/Italic (via the four registered "go" style variants),
+// Underline/Strikethrough (drawn as a manual Line() under/through each
+// run's own measured span, since gopdf's Text/Cell draw glyphs only,
+// no built-in decoration), and Link (a real clickable
+// AddExternalLink annotation over the run's own bounding box) are all
+// supported; Superscript renders as plain same-size, same-baseline
+// text -- real superscript needs accurate font-metric-based baseline
+// shifting this package doesn't attempt to compute, so it's dropped
+// rather than approximated badly, the same "flag what's simplified"
+// posture RTF's own image-placeholder tradeoff already takes.
+type PDF struct{}
+
+func (PDF) Export(snap Snapshot) ([]byte, error) {
+	w, h := snap.PageWidth, snap.PageHeight
 	var pdf gopdf.GoPdf
 	pdf.Start(gopdf.Config{PageSize: gopdf.Rect{W: pxToPt(w), H: pxToPt(h)}})
 	if err := registerPDFFonts(&pdf); err != nil {
 		return nil, err
 	}
-	pdf.SetMargins(pxToPt(d.marginLeft()), pxToPt(d.marginTop()), pxToPt(d.marginRight()), pxToPt(d.marginBottom()))
+	pdf.SetMargins(pxToPt(snap.MarginLeft), pxToPt(snap.MarginTop), pxToPt(snap.MarginRight), pxToPt(snap.MarginBottom))
 	pdf.AddPage()
 
-	contentWidth := pxToPt(w) - pxToPt(d.marginLeft()) - pxToPt(d.marginRight())
+	contentWidth := pxToPt(w) - pxToPt(snap.MarginLeft) - pxToPt(snap.MarginRight)
 
-	lines := d.logicalLines()
-	for li, b := range d.Blocks {
-		line := lines[li]
-		if err := renderPDFBlock(&pdf, d, b, li, line, contentWidth); err != nil {
+	for _, b := range snap.Blocks {
+		if err := renderPDFBlock(&pdf, snap, b, contentWidth); err != nil {
 			return nil, err
 		}
 	}
@@ -145,38 +140,29 @@ func registerPDFFonts(pdf *gopdf.GoPdf) error {
 }
 
 // pdfToken is one drawable unit of a wrapped line: either a run of
-// text sharing one document.charFormat (further split on spaces from
-// exportInlineMarkdown/HTML/RTF's own maximal-run grouping, since
-// wrapping needs to break at word boundaries, not format-run
-// boundaries), or a forced break standing in for a soft line break.
+// text sharing one Format (further split on spaces from segments'
+// own maximal-run grouping, since wrapping needs to break at word
+// boundaries, not format-run boundaries), or a forced break standing
+// in for a soft line break.
 type pdfToken struct {
 	text    string
-	format  charFormat
+	format  Format
 	isBreak bool
 }
 
-// pdfTokenize walks d's characters in [lo, hi) the same maximal-run
-// way exportInlineMarkdown/HTML/RTF already do, further splitting each
-// run's own text into word/whitespace-run tokens so wrapPDFTokens can
-// break lines between them.
-func pdfTokenize(d *document, lo, hi int) []pdfToken {
+// pdfTokenize splits segs' own text into word/whitespace-run tokens
+// so wrapPDFTokens can break lines between them, turning each
+// SoftBreak segment into a forced pdfToken break.
+func pdfTokenize(segs []Segment) []pdfToken {
 	var tokens []pdfToken
-	i := lo
-	for i < hi {
-		if d.runeAt(i) == softLineBreak {
+	for _, seg := range segs {
+		if seg.SoftBreak {
 			tokens = append(tokens, pdfToken{isBreak: true})
-			i++
 			continue
 		}
-		f := d.fmtAt(i)
-		j := i + 1
-		for j < hi && d.runeAt(j) != softLineBreak && d.fmtAt(j) == f {
-			j++
+		for _, word := range splitOnSpaceRuns(seg.Text) {
+			tokens = append(tokens, pdfToken{text: word, format: seg.Format})
 		}
-		for _, word := range splitOnSpaceRuns(d.textRange(i, j)) {
-			tokens = append(tokens, pdfToken{text: word, format: f})
-		}
-		i = j
 	}
 	return tokens
 }
@@ -209,12 +195,12 @@ func splitOnSpaceRuns(s string) []string {
 // setPDFTokenFont selects f's own effective style -- forceBold/
 // forceItalic apply a block-level style (e.g. a heading is always
 // bold) on top of, not instead of, the run's own Bold/Italic, the same
-// way ExportRTF's paragraph-level `\b`/`\i` prefix and its own
-// run-level wrapRTFRunFormatting compose. mono ignores all of that:
-// a code block's text is always plain monospace, no inline formatting
-// applied, matching every other ExportX's own "code is verbatim
+// way RTF's paragraph-level `\b`/`\i` prefix and its own run-level
+// wrapRTFRunFormatting compose. mono ignores all of that: a code
+// block's text is always plain monospace, no inline formatting
+// applied, matching every other format's own "code is verbatim
 // content" treatment.
-func setPDFTokenFont(pdf *gopdf.GoPdf, f charFormat, mono, forceBold, forceItalic bool, size float64) error {
+func setPDFTokenFont(pdf *gopdf.GoPdf, f Format, mono, forceBold, forceItalic bool, size float64) error {
 	if mono {
 		return pdf.SetFont(pdfMonoFontFamily, "", size)
 	}
@@ -240,7 +226,7 @@ func setPDFTokenFont(pdf *gopdf.GoPdf, f charFormat, mono, forceBold, forceItali
 // tokens force a line break regardless of remaining width. An empty
 // token stream still produces one (empty) line, so an empty block
 // still consumes its own blank line -- the same "every block gets a
-// line" invariant every other ExportX's block loop keeps.
+// line" invariant every other format's own block loop keeps.
 func wrapPDFTokens(pdf *gopdf.GoPdf, tokens []pdfToken, width float64, mono, forceBold, forceItalic bool, size float64) ([][]pdfToken, error) {
 	var lines [][]pdfToken
 	var cur []pdfToken
@@ -285,29 +271,29 @@ func trimTrailingSpaceToken(line []pdfToken) []pdfToken {
 }
 
 // renderPDFBlock draws one block: resolving its own font size/style/
-// indent/prefix by BlockKind (mirroring ExportRTF's own per-Kind
-// switch), tokenizing and wrapping its text, then drawing each wrapped
-// line via drawPDFWrappedBlock. BlockImage skips text wrapping
-// entirely in favor of renderPDFImage.
-func renderPDFBlock(pdf *gopdf.GoPdf, d *document, b BlockMeta, li int, line lineRange, contentWidth float64) error {
-	if b.Kind == BlockImage {
-		return renderPDFImage(pdf, d, b, contentWidth)
+// indent/prefix by BlockKind (mirroring RTF's own per-Kind switch),
+// tokenizing and wrapping its text, then drawing each wrapped line via
+// drawPDFWrappedBlock. Image skips text wrapping entirely in favor of
+// renderPDFImage.
+func renderPDFBlock(pdf *gopdf.GoPdf, snap Snapshot, b Block, contentWidth float64) error {
+	if b.Kind == Image {
+		return renderPDFImage(pdf, snap, b, contentWidth)
 	}
-	if b.Kind == BlockTableCell {
-		// See exportmodel.go's ExportMarkdown's own BlockTableCell case
-		// for why this is a single placeholder rather than the table's
-		// real content -- every cell after the first draws nothing at
-		// all (unlike BlockImage, there's no equivalent "draw this
-		// block's own content" call to make for it).
+	if b.Kind == TableCell {
+		// See Markdown's own TableCell case for why this is a single
+		// placeholder rather than the table's real content -- every
+		// cell after the first draws nothing at all (unlike Image,
+		// there's no equivalent "draw this block's own content" call
+		// to make for it).
 		if b.TableRow != 0 || b.TableCol != 0 {
 			return nil
 		}
-		tokens := []pdfToken{{text: "[Table]", format: charFormat{Italic: true}}}
+		tokens := []pdfToken{{text: "[Table]", format: Format{Italic: true}}}
 		wrapped, err := wrapPDFTokens(pdf, tokens, contentWidth, false, false, true, pdfBaseFontSize)
 		if err != nil {
 			return err
 		}
-		return drawPDFWrappedBlock(pdf, wrapped, pxToPt(d.marginLeft()), pdfBaseFontSize, false, false, true, "", 0)
+		return drawPDFWrappedBlock(pdf, wrapped, pxToPt(snap.MarginLeft), pdfBaseFontSize, false, false, true, "", 0)
 	}
 
 	fontSize := pdfBaseFontSize
@@ -316,32 +302,32 @@ func renderPDFBlock(pdf *gopdf.GoPdf, d *document, b BlockMeta, li int, line lin
 	var prefix string
 
 	switch b.Kind {
-	case BlockHeading1:
+	case Heading1:
 		fontSize, forceBold = pdfHeading1Size, true
-	case BlockHeading2:
+	case Heading2:
 		fontSize, forceBold = pdfHeading2Size, true
-	case BlockHeading3:
+	case Heading3:
 		fontSize, forceBold = pdfHeading3Size, true
-	case BlockQuote:
+	case Quote:
 		forceItalic, indent = true, pdfQuoteIndent
-	case BlockBulletItem:
+	case BulletItem:
 		indent = pdfListIndentPerLevel * float64(b.Level+1)
 		hang = pdfListIndentPerLevel
 		prefix = "•"
-	case BlockNumberedItem:
+	case NumberedItem:
 		indent = pdfListIndentPerLevel * float64(b.Level+1)
 		hang = pdfListIndentPerLevel
-		prefix = strconv.Itoa(numberedItemIndex(d.Blocks, li)) + "."
-	case BlockCode:
+		prefix = strconv.Itoa(b.NumberedIndex) + "."
+	case Code:
 		mono = true
 	}
 
-	tokens := pdfTokenize(d, line.Start, line.End)
+	tokens := pdfTokenize(b.Segments)
 	wrapped, err := wrapPDFTokens(pdf, tokens, contentWidth-indent, mono, forceBold, forceItalic, fontSize)
 	if err != nil {
 		return err
 	}
-	return drawPDFWrappedBlock(pdf, wrapped, pxToPt(d.marginLeft())+indent, fontSize, mono, forceBold, forceItalic, prefix, hang)
+	return drawPDFWrappedBlock(pdf, wrapped, pxToPt(snap.MarginLeft)+indent, fontSize, mono, forceBold, forceItalic, prefix, hang)
 }
 
 // drawPDFWrappedBlock draws tokenLines starting at x0 (the block's own
@@ -359,7 +345,7 @@ func drawPDFWrappedBlock(pdf *gopdf.GoPdf, tokenLines [][]pdfToken, x0, fontSize
 		y := pdf.GetY()
 
 		if li == 0 && prefix != "" {
-			if err := setPDFTokenFont(pdf, charFormat{}, mono, forceBold, forceItalic, fontSize); err != nil {
+			if err := setPDFTokenFont(pdf, Format{}, mono, forceBold, forceItalic, fontSize); err != nil {
 				return err
 			}
 			pw, err := pdf.MeasureTextWidth(prefix)
@@ -385,7 +371,7 @@ func drawPDFWrappedBlock(pdf *gopdf.GoPdf, tokenLines [][]pdfToken, x0, fontSize
 			if err := pdf.Cell(&gopdf.Rect{W: w, H: lineHeight}, tok.text); err != nil {
 				return err
 			}
-			isLink := tok.format.StyleName == "Link" && tok.format.Href != ""
+			isLink := tok.format.Href != ""
 			if !mono && (tok.format.Underline || isLink) {
 				// A link gets the same underline treatment even when
 				// its own run isn't explicitly underlined: HTML's <a>/
@@ -412,23 +398,22 @@ func drawPDFWrappedBlock(pdf *gopdf.GoPdf, tokenLines [][]pdfToken, x0, fontSize
 	return nil
 }
 
-// renderPDFImage draws a BlockImage's own decoded picture, scaled down
-// (preserving aspect ratio) to fit contentWidth when it would
+// renderPDFImage draws an Image block's own decoded picture, scaled
+// down (preserving aspect ratio) to fit contentWidth when it would
 // otherwise overflow it -- gopdf's own ImageFrom takes a decoded
-// image.Image directly, so the data: URL (already just base64 bytes,
-// see BlockMeta.ImageSrc's own doc comment) only needs an ordinary
-// stdlib image.Decode, no third-party decoder. An undecodable image
-// (a format image.Decode doesn't recognize, e.g. an SVG) falls back to
-// the same "[Image]" placeholder ExportText/ExportRTF already use
-// rather than failing the whole export over one image.
-func renderPDFImage(pdf *gopdf.GoPdf, d *document, b BlockMeta, contentWidth float64) error {
+// image.Image directly, so the data: URL (already just base64 bytes)
+// only needs an ordinary stdlib image.Decode, no third-party decoder.
+// An undecodable image (a format image.Decode doesn't recognize, e.g.
+// an SVG) falls back to the same "[Image]" placeholder PlainText/RTF
+// already use rather than failing the whole export over one image.
+func renderPDFImage(pdf *gopdf.GoPdf, snap Snapshot, b Block, contentWidth float64) error {
 	img, err := decodeDataURLImage(b.ImageSrc)
 	if err != nil {
 		wrapped, werr := wrapPDFTokens(pdf, []pdfToken{{text: "[Image]"}}, contentWidth, false, false, true, pdfBaseFontSize)
 		if werr != nil {
 			return werr
 		}
-		return drawPDFWrappedBlock(pdf, wrapped, pxToPt(d.marginLeft()), pdfBaseFontSize, false, false, true, "", 0)
+		return drawPDFWrappedBlock(pdf, wrapped, pxToPt(snap.MarginLeft), pdfBaseFontSize, false, false, true, "", 0)
 	}
 
 	w, h := pxToPt(b.ImageW), pxToPt(b.ImageH)
@@ -443,7 +428,7 @@ func renderPDFImage(pdf *gopdf.GoPdf, d *document, b BlockMeta, contentWidth flo
 
 	pdf.SetNewY(pdf.GetY(), h)
 	y := pdf.GetY()
-	if err := pdf.ImageFrom(img, pxToPt(d.marginLeft()), y, &gopdf.Rect{W: w, H: h}); err != nil {
+	if err := pdf.ImageFrom(img, pxToPt(snap.MarginLeft), y, &gopdf.Rect{W: w, H: h}); err != nil {
 		return err
 	}
 	pdf.SetY(y + h + pdfBaseFontSize*pdfLineHeightMult*0.3)
@@ -451,10 +436,9 @@ func renderPDFImage(pdf *gopdf.GoPdf, d *document, b BlockMeta, contentWidth flo
 }
 
 // decodeDataURLImage decodes b.ImageSrc's own base64 payload (the part
-// after the data: URL's first comma -- see InsertImage/ReadAsDataURL,
-// the only place ImageSrc is ever produced) into an image.Image via
-// the standard library's own format sniffing (image.Decode, backed by
-// the blank-imported image/png, image/jpeg, and image/gif decoders).
+// after the data: URL's first comma) into an image.Image via the
+// standard library's own format sniffing (image.Decode, backed by the
+// blank-imported image/png, image/jpeg, and image/gif decoders).
 func decodeDataURLImage(dataURL string) (image.Image, error) {
 	_, b64, ok := strings.Cut(dataURL, ",")
 	if !ok {

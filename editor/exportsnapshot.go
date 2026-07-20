@@ -1,0 +1,179 @@
+// exportsnapshot.go is document's own half of task #72's export
+// feature: exportSnapshot walks a document exactly once into an
+// editor/export.Snapshot -- a plain, format-agnostic data structure
+// built entirely from that package's own exported types, with no
+// dependency on document's internal representation (a gap buffer plus
+// per-character formatting, read via runeAt/fmtAt) at all. The seven
+// ExportX methods below are then one-line adapters: build the
+// Snapshot, hand it to the matching editor/export.Exporter, unwrap the
+// result. All the real format-specific logic -- what Markdown/HTML/
+// RTF/EPUB/PDF/DOCX actually look like -- lives in editor/export
+// instead, genuinely independent of document and separately
+// importable/testable, rather than as a set of methods that could only
+// ever live in the same package document itself does.
+package main
+
+import "github.com/elaous/OnDesign/editor/export"
+
+// exportSnapshot builds a complete, self-contained Snapshot of d's
+// current content -- see export.Snapshot's own doc comment for what
+// it carries and why. Called once per ExportX call below; nothing
+// here is cached, since a Snapshot reflects d at one specific moment
+// and every export starts from the live document as it stands right
+// now.
+func (d *document) exportSnapshot() export.Snapshot {
+	lines := d.logicalLines()
+	w, h := d.pageDimensions()
+
+	blocks := make([]export.Block, len(d.Blocks))
+	for li, b := range d.Blocks {
+		line := lines[li]
+		eb := export.Block{
+			Kind:     exportBlockKind(b.Kind),
+			Level:    b.Level,
+			ImageSrc: b.ImageSrc,
+			ImageW:   b.ImageW,
+			ImageH:   b.ImageH,
+			TableRow: b.TableRow,
+			TableCol: b.TableCol,
+		}
+		if b.Kind != BlockImage && b.Kind != BlockTableCell {
+			eb.Segments = exportSegments(d, line.Start, line.End)
+		}
+		if b.Kind == BlockNumberedItem {
+			eb.NumberedIndex = numberedItemIndex(d.Blocks, li)
+		}
+		blocks[li] = eb
+	}
+
+	return export.Snapshot{
+		Title:        documentTitle(d),
+		ID:           d.replica,
+		Blocks:       blocks,
+		PageWidth:    w,
+		PageHeight:   h,
+		MarginLeft:   d.marginLeft(),
+		MarginTop:    d.marginTop(),
+		MarginRight:  d.marginRight(),
+		MarginBottom: d.marginBottom(),
+	}
+}
+
+// exportBlockKind translates document's own BlockKind to
+// editor/export's independent equivalent -- see export.BlockKind's
+// own doc comment for why the two types aren't just aliased.
+func exportBlockKind(k BlockKind) export.BlockKind {
+	switch k {
+	case BlockHeading1:
+		return export.Heading1
+	case BlockHeading2:
+		return export.Heading2
+	case BlockHeading3:
+		return export.Heading3
+	case BlockBulletItem:
+		return export.BulletItem
+	case BlockNumberedItem:
+		return export.NumberedItem
+	case BlockQuote:
+		return export.Quote
+	case BlockCode:
+		return export.Code
+	case BlockImage:
+		return export.Image
+	case BlockTableCell:
+		return export.TableCell
+	default:
+		return export.Paragraph
+	}
+}
+
+// exportSegments splits d's characters in [lo, hi) into maximal runs
+// of identical charFormat, exactly like every ExportX function used
+// to do independently before Snapshot existed -- computed once here
+// instead of five times, once per format. A soft line break becomes
+// its own SoftBreak segment rather than a character inside a text
+// run, so a format-specific Exporter never has to special-case
+// scanning for it itself.
+func exportSegments(d *document, lo, hi int) []export.Segment {
+	var segs []export.Segment
+	i := lo
+	for i < hi {
+		if d.runeAt(i) == softLineBreak {
+			segs = append(segs, export.Segment{SoftBreak: true})
+			i++
+			continue
+		}
+		f := d.fmtAt(i)
+		j := i + 1
+		for j < hi && d.runeAt(j) != softLineBreak && d.fmtAt(j) == f {
+			j++
+		}
+		segs = append(segs, export.Segment{
+			Text:   d.textRange(i, j),
+			Format: exportFormat(f),
+		})
+		i = j
+	}
+	return segs
+}
+
+// exportFormat translates document's own charFormat to
+// editor/export's own narrower Format -- only the fields any Exporter
+// actually reads (Color/Highlight/FontSize/FontFamily/CommentID have
+// no Exporter that renders them -- see export.Format's own doc
+// comment). Href is only ever carried across when StyleName is
+// "Link", the same condition every Exporter used to check directly
+// against charFormat before Snapshot existed.
+func exportFormat(f charFormat) export.Format {
+	ef := export.Format{
+		Bold:          f.Bold,
+		Italic:        f.Italic,
+		Underline:     f.Underline,
+		Strikethrough: f.Strikethrough,
+		Superscript:   f.Superscript,
+	}
+	if f.StyleName == "Link" {
+		ef.Href = f.Href
+	}
+	return ef
+}
+
+// ExportMarkdown serializes d's entire content to Markdown.
+func (d *document) ExportMarkdown() string {
+	data, _ := export.Markdown{}.Export(d.exportSnapshot())
+	return string(data)
+}
+
+// ExportText serializes d's entire content to plain text.
+func (d *document) ExportText() string {
+	data, _ := export.PlainText{}.Export(d.exportSnapshot())
+	return string(data)
+}
+
+// ExportHTML serializes d's entire content to a standalone HTML
+// document.
+func (d *document) ExportHTML() string {
+	data, _ := export.HTML{}.Export(d.exportSnapshot())
+	return string(data)
+}
+
+// ExportRTF serializes d's entire content to RTF.
+func (d *document) ExportRTF() string {
+	data, _ := export.RTF{}.Export(d.exportSnapshot())
+	return string(data)
+}
+
+// ExportEPUB serializes d to a minimal, valid EPUB3 package.
+func (d *document) ExportEPUB() ([]byte, error) {
+	return export.EPUB{}.Export(d.exportSnapshot())
+}
+
+// ExportPDF serializes d to a paginated PDF document.
+func (d *document) ExportPDF() ([]byte, error) {
+	return export.PDF{}.Export(d.exportSnapshot())
+}
+
+// ExportDOCX serializes d to a DOCX document.
+func (d *document) ExportDOCX() ([]byte, error) {
+	return export.DOCX{}.Export(d.exportSnapshot())
+}

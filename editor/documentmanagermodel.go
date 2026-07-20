@@ -255,7 +255,7 @@ func newDocumentID() string {
 
 // formatByteSize renders n bytes as a short human-readable size
 // (B/KB/MB/...) for the document manager's own list -- a document with
-// an embedded image (an ImageSrc data URL, see exportmodel.go's own
+// an embedded image (an ImageSrc data URL, see exportsnapshot.go's own
 // doc comment on that same encoding) can run well past what a raw
 // byte count reads comfortably as.
 func formatByteSize(n int) string {
