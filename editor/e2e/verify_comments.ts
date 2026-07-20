@@ -165,6 +165,66 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, refocus, repo
   await page.click('#toolbar-viewmode');
   await page.waitForTimeout(150);
 
+  // --- Clean up the "view mode check" comment above before starting
+  // a fresh section -- otherwise it'd sit alongside every comment
+  // added below and throw off the plain single-comment counts the
+  // filter-tab assertions rely on. ---
+  await page.click('#toolbar-comments');
+  await page.waitForSelector('#comments-panel:not(.hidden)');
+  while ((await page.locator('.comment-item').count()) > 0) {
+    await page.locator('.comment-actions button', { hasText: 'Delete' }).first().click();
+    await page.waitForTimeout(150);
+  }
+  await page.click('#comments-close');
+
+  // --- Task #138: an @mention in a comment's own text renders as a
+  // highlighted span, not just plain text. ---
+  await refocus(page);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('hello world');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight'); // "hello"
+  await page.click('#toolbar-add-comment');
+  await page.waitForSelector('#comment-panel:not(.hidden)');
+  await page.fill('#comment-text', 'cc @alice@example.com please take a look');
+  await page.click('#comment-insert');
+  await page.waitForTimeout(150);
+  await page.click('#toolbar-comments');
+  await page.waitForSelector('#comments-panel:not(.hidden)');
+  const mentionText = await page.locator('.comment-mention').first().textContent();
+  assert(mentionText === '@alice@example.com', `expected the mention highlighted as its own span, got ${JSON.stringify(mentionText)}`);
+  const fullCommentText = await page.locator('.comment-text').first().textContent();
+  assert(fullCommentText === 'cc @alice@example.com please take a look', `expected the mention span to still read as part of the comment's own full text, got ${JSON.stringify(fullCommentText)}`);
+
+  // --- Task #137: filter tabs. All starts active and shows
+  // everything; Open/Resolved split on Comment.Resolved; To Me (with
+  // nobody signed in, the normal case for this e2e run -- there's no
+  // live docstore/auth server here) matches nothing at all, rather
+  // than either everything or throwing, since filterComments' own
+  // mentionsUser never matches an empty "who am I". ---
+  assert(await page.locator('#comments-filter-all').evaluate(el => el.classList.contains('active')), 'expected All to start as the active filter tab');
+  assert(await page.locator('.comment-item').count() === 1, 'expected the one comment under the default All filter');
+
+  await page.click('#comments-filter-resolved');
+  await page.waitForTimeout(150);
+  assert(await page.locator('#comments-filter-resolved').evaluate(el => el.classList.contains('active')), 'expected Resolved to become the active tab');
+  assert(!(await page.locator('#comments-filter-all').evaluate(el => el.classList.contains('active'))), 'expected All to lose active once Resolved is picked');
+  assert((await page.locator('#comments-list').textContent())!.includes('No comments match this filter'), 'expected the still-open comment hidden under Resolved');
+
+  await page.click('#comments-filter-open');
+  await page.waitForTimeout(150);
+  assert(await page.locator('.comment-item').count() === 1, 'expected the still-open comment to show under Open');
+
+  await page.click('#comments-filter-tome');
+  await page.waitForTimeout(150);
+  assert((await page.locator('#comments-list').textContent())!.includes('No comments match this filter'), 'expected To Me to match nothing with nobody signed in');
+
+  await page.click('#comments-filter-all');
+  await page.waitForTimeout(150);
+  assert(await page.locator('.comment-item').count() === 1, 'expected All to show the comment again');
+  await page.click('#comments-close');
+
   report(errors);
   await browser.close();
 })();

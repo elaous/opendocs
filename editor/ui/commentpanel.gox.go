@@ -25,10 +25,27 @@ func CommentPanel() gox.Node {
 // CommentsPanel renders #comments-panel: the review-comments sidebar
 // (comment.go's renderComments), populated live from
 // #comments-list -- the same shape OutlinePanel gives its own
-// #outline-list.
+// #outline-list. commentFilterTab renders task #137's own filter
+// tabs above it (All/To Me/Open/Resolved) -- mutually exclusive
+// (comment.go's own setCommentsFilter toggles "active" across all
+// four, the same single-active-tab convention #toolbar button.active
+// already uses elsewhere), filtering #comments-list in place
+// (commentfiltermodel.go's own filterComments) rather than hiding
+// items with CSS, so an empty result renders the panel's own real
+// empty-state message instead of a blank list.
 func CommentsPanel() gox.Node {
 	children := append(panelHeading("comments-close", "Comments"),
+		gox.El("div", []gox.Attr{gox.A("id", "comments-filter-tabs"), gox.A("class", "comments-filter-tabs")},
+			commentFilterTab("comments-filter-all", "All"),
+			commentFilterTab("comments-filter-tome", "To Me"),
+			commentFilterTab("comments-filter-open", "Open"),
+			commentFilterTab("comments-filter-resolved", "Resolved"),
+		),
 		gox.El("div", []gox.Attr{gox.A("id", "comments-list")}),
 	)
 	return modalPanel("comments-panel", "comments-inner", children...)
+}
+
+func commentFilterTab(id, label string) gox.Node {
+	return gox.El("button", []gox.Attr{gox.A("id", id), gox.A("class", "comment-filter-tab")}, gox.Text(label))
 }

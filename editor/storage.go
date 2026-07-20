@@ -197,10 +197,27 @@ func (a *remoteAdapter) docURL(id string) string {
 	return strings.TrimSuffix(a.baseURL, "/") + "/docs/" + id
 }
 
+// remoteAuthHeaders returns the Authorization header every
+// remoteAdapter request below sends, if a session token is stored --
+// see identity.go's own authTokenStorageKey. nil (no header added)
+// when signed out, so an unshared/no-ACL document -- the overwhelming
+// common case -- keeps working exactly as it did before task #140's
+// docstore ACL existed. Read fresh on every call rather than cached,
+// since signing in/out mid-session (identity.go) should take effect
+// on the very next request, not just after a reload.
+func remoteAuthHeaders() map[string]string {
+	token, ok := browser.LocalStorage.Get(authTokenStorageKey)
+	if !ok || token == "" {
+		return nil
+	}
+	return map[string]string{"Authorization": "Bearer " + token}
+}
+
 func (a *remoteAdapter) Save(id string, data []byte) error {
 	resp, err := browser.FetchOpts(a.docURL(id), browser.FetchOptions{
-		Method: "PUT",
-		Body:   string(data),
+		Method:  "PUT",
+		Body:    string(data),
+		Headers: remoteAuthHeaders(),
 	})
 	if err != nil {
 		return err
@@ -212,7 +229,7 @@ func (a *remoteAdapter) Save(id string, data []byte) error {
 }
 
 func (a *remoteAdapter) Load(id string) ([]byte, bool, error) {
-	resp, err := browser.Fetch(a.docURL(id))
+	resp, err := browser.FetchOpts(a.docURL(id), browser.FetchOptions{Headers: remoteAuthHeaders()})
 	if err != nil {
 		return nil, false, err
 	}
@@ -230,7 +247,7 @@ func (a *remoteAdapter) Load(id string) ([]byte, bool, error) {
 }
 
 func (a *remoteAdapter) Delete(id string) error {
-	resp, err := browser.FetchOpts(a.docURL(id), browser.FetchOptions{Method: "DELETE"})
+	resp, err := browser.FetchOpts(a.docURL(id), browser.FetchOptions{Method: "DELETE", Headers: remoteAuthHeaders()})
 	if err != nil {
 		return err
 	}
@@ -249,7 +266,7 @@ type remoteMeta struct {
 }
 
 func (a *remoteAdapter) List() ([]StorageMeta, error) {
-	resp, err := browser.Fetch(strings.TrimSuffix(a.baseURL, "/") + "/docs")
+	resp, err := browser.FetchOpts(strings.TrimSuffix(a.baseURL, "/")+"/docs", browser.FetchOptions{Headers: remoteAuthHeaders()})
 	if err != nil {
 		return nil, err
 	}

@@ -7,6 +7,12 @@
 // sidebar (#comments-panel, listing every comment with Resolve/
 // Reopen/Delete actions and a click-to-jump body, the same shape
 // outline.go's own renderOutline gives the document outline).
+//
+// Task #137's own filter tabs (All/To Me/Open/Resolved,
+// commentfiltermodel.go's filterComments) and task #138's own
+// @mention highlighting (mentionmodel.go's commentSegments) both live
+// here too, in renderComments -- both are rendering-only additions to
+// the same list, not separate panels of their own.
 package main
 
 import "github.com/elaous/gojiberry/domrt/browser"
@@ -48,6 +54,44 @@ func (ed *editor) openCommentsPanel() {
 	ed.element("comments-panel").ClassListRemove("hidden")
 }
 
+// commentFilterTabIDs maps each commentfiltermodel.go filter value
+// onto its own tab button's id -- the single place that mapping lives,
+// so wireCommentFilterTabs/setCommentsFilter never drift apart.
+var commentFilterTabIDs = map[string]string{
+	commentFilterAll:      "comments-filter-all",
+	commentFilterToMe:     "comments-filter-tome",
+	commentFilterOpen:     "comments-filter-open",
+	commentFilterResolved: "comments-filter-resolved",
+}
+
+// wireCommentFilterTabs hooks up each of the four filter tabs to
+// setCommentsFilter, and marks the default tab (ed.commentsFilter,
+// seeded to defaultCommentFilter in newEditor) active up front --
+// directly, not via setCommentsFilter itself, since that would also
+// trigger a renderComments() call before the panel's ever been
+// opened.
+func (ed *editor) wireCommentFilterTabs() {
+	for filter, id := range commentFilterTabIDs {
+		filter := filter
+		ed.on(id, "click", func() { ed.setCommentsFilter(filter) })
+	}
+	ed.element(commentFilterTabIDs[ed.commentsFilter]).ClassListAdd("active")
+}
+
+// setCommentsFilter switches which of the four tabs is active
+// (commentFilterTabIDs) and re-renders the list against it.
+func (ed *editor) setCommentsFilter(filter string) {
+	ed.commentsFilter = filter
+	for f, id := range commentFilterTabIDs {
+		if f == filter {
+			ed.element(id).ClassListAdd("active")
+		} else {
+			ed.element(id).ClassListRemove("active")
+		}
+	}
+	ed.renderComments()
+}
+
 // editComment prompts for comment id's own new text, prefilled with
 // its current text (current, passed by the caller rather than looked
 // up again here, since renderComments' own loop already has it to
@@ -65,23 +109,42 @@ func (ed *editor) editComment(id, current string) {
 	ed.save()
 }
 
-// renderComments rebuilds #comments-list from scratch against
-// ed.doc.Comments -- an empty-state message with nothing to list, the
-// same posture renderOutline's own empty state takes. Each entry
-// shows its own author/text, a Resolve/Reopen toggle, a Delete
-// button, and jumps the cursor to the comment's own anchor range
-// (commentRange) when its text is clicked.
+// commentAuthorEmail is the "me" task #137's own To Me filter checks
+// mentions against -- the signed-in user's own email (identity.go),
+// or "" with nobody signed in, in which case filterComments' own
+// mentionsUser never matches anything.
+func (ed *editor) commentAuthorEmail() string {
+	if ed.currentUser == nil {
+		return ""
+	}
+	return ed.currentUser.Email
+}
+
+// renderComments rebuilds #comments-list from ed.doc.Comments,
+// filtered through ed.commentsFilter (task #137, commentfiltermodel.go's
+// filterComments) -- an empty-state message reflecting which filter
+// produced it (no comments at all, versus none matching this
+// particular tab), the same posture renderOutline's own empty state
+// takes. Each entry shows its own author/text (task #138's own
+// @mention highlighting, mentionmodel.go's commentSegments), a
+// Resolve/Reopen toggle, a Delete button, and jumps the cursor to the
+// comment's own anchor range (commentRange) when its text is clicked.
 func (ed *editor) renderComments() {
 	list := ed.element("comments-list")
 	list.SetInnerHTML("")
-	if len(ed.doc.Comments) == 0 {
+	filtered := filterComments(ed.doc.Comments, ed.commentsFilter, ed.commentAuthorEmail())
+	if len(filtered) == 0 {
 		empty := ed.document.CreateElement("div")
-		empty.SetTextContent("No comments yet")
+		if len(ed.doc.Comments) == 0 {
+			empty.SetTextContent("No comments yet")
+		} else {
+			empty.SetTextContent("No comments match this filter")
+		}
 		empty.ClassListAdd("outline-empty")
 		list.AppendChild(empty)
 		return
 	}
-	for _, c := range ed.doc.Comments {
+	for _, c := range filtered {
 		c := c
 		item := ed.document.CreateElement("div")
 		item.ClassListAdd("comment-item")
@@ -96,7 +159,16 @@ func (ed *editor) renderComments() {
 
 		text := ed.document.CreateElement("div")
 		text.ClassListAdd("comment-text")
-		text.SetTextContent(c.Text)
+		for _, seg := range commentSegments(c.Text) {
+			if seg.IsMention {
+				mention := ed.document.CreateElement("span")
+				mention.ClassListAdd("comment-mention")
+				mention.SetTextContent(seg.Text)
+				text.AppendChild(mention)
+			} else {
+				text.AppendChild(ed.document.CreateTextNode(seg.Text))
+			}
+		}
 		text.AddEventListener("click", jsFuncOf(func() {
 			lo, _, ok := ed.doc.commentRange(c.ID)
 			if !ok {

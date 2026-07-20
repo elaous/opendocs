@@ -1812,6 +1812,99 @@ depends on what:
   both stayed visible at once); fixed by adding
   `#share-unavailable.hidden, #share-available.hidden,
   #share-copied-hint.hidden { display: none; }` alongside the others.
+- **Document sharing: invite users with Owner/Editor/Viewer permission
+  (task #140).** **Done, v1.** Real, server-enforced per-user
+  permissions, layered on top of #86's link and #141's identity: a
+  document's own Share panel now has a "People with access" section
+  (`ui/sharepanel.gox`/`collaborators.go`) listing its Owner plus any
+  Editor/Viewer grants, with an invite-by-email row and a Remove button
+  per grant.
+
+  Enforcement lives server-side (`gojiberry/docstore/acl.go`, a new
+  file), not just in the client: an `ACL{Owner, Grants map[email]Role}`
+  is stored as an ordinary document in the *same* pluggable `Adapter`
+  every real document already uses, under a reserved `"acl:" + id` key
+  -- no new backend-specific code needed for Postgres/Mongo/S3/LocalFS/
+  Memory to support it, per this project's standing rule that external
+  resources (storage included) always go through an adapter so the
+  operator can choose where data lives. `GET`/`PUT /docs/{id}/acl`
+  (`handleACL`) are the only routes that touch that keyspace directly;
+  every other `/docs/{id}` GET/PUT/DELETE now calls `checkPermission`
+  first, which is a pure no-op (always allowed) both when no
+  `auth.Manager` is configured at all and when a document simply has no
+  ACL yet -- the overwhelmingly common case, so this is fully
+  backward-compatible and opt-in, exactly like #141's own auth mount.
+  Ownership bootstraps on first `PUT .../acl`: the server always
+  overwrites the request body's own `Owner` field with the caller's own
+  authenticated identity, never trusting client input for it. Accepted
+  v1 gap: since `Adapter` has no concept of document authorship, the
+  *first* signed-in user to `PUT` a given document's ACL becomes its
+  Owner, whoever they are -- there's no "creator" record to check
+  against. Arguably still a net improvement over pre-ACL docstore
+  (anyone who knew a document's ID could already read/write it
+  unconditionally; now that access is at least gated once claimed), but
+  a real fix needs `Adapter` itself to carry a creator/owner field,
+  which is a larger storage-layer change than this task's own scope.
+
+  Client side, `aclmodel.go` mirrors `docstore.ACL`'s JSON shape (the
+  same hand-kept-in-sync relationship `identitymodel.go`'s
+  `identityUser` already has with `gojiberry/auth.User`) and
+  `collaborators.go` wires four mutually exclusive People-with-access
+  states (sign-in required, owner-only/403, error, real content) plus
+  invite/remove, rendering collaborator emails via
+  `CreateElement`/`AppendChild` rather than `SetInnerHTML(htmlString)`
+  since they're untrusted server-supplied text (same reasoning
+  `identity.go`'s account panel already documents). Caught during this
+  task, not by a test: `storage.go`'s `remoteAdapter` sent no
+  `Authorization` header on `Save`/`Load`/`Delete`/`List` at all, so a
+  legitimately-invited Editor/Viewer's completely ordinary "open this
+  document" flow would have 401'd against any ACL'd document even after
+  signing in -- fixed by adding `remoteAuthHeaders()` and threading it
+  into all four methods, before any test caught it live.
+
+  Deliberately out of scope: revoking/transferring ownership itself (an
+  Owner can invite/remove Editors and Viewers, but there's no "make
+  someone else Owner" or "Owner leaves" flow); a directory/search of
+  existing users to invite by name rather than typing a full email;
+  invite-by-link-with-signup for someone who doesn't have an account
+  yet at all.
+- **Comments panel: filter tabs (task #137).** **Done, v1.** Four
+  mutually exclusive tabs above the comments list -- All (default), To
+  Me, Open, Resolved -- backed by a pure `filterComments(comments,
+  filter, myEmail)` (`commentfiltermodel.go`) so the filtering logic
+  itself has no browser/DOM dependency to test around. Open/Resolved
+  split on the existing `Comment.Resolved` bool; To Me reuses task
+  #138's own `mentionsUser` (see below) against the signed-in user's
+  email, and deliberately matches *nothing* -- not everything -- when
+  nobody's signed in, since there's no identity to check a mention
+  against. An unrecognized filter value falls back to behaving like
+  All, defensively.
+- **Comments: @mention collaborators (task #138).** **Done, v1** for
+  the visual/filterable half; email notification is a deliberate scope
+  cut (see below). `mentionmodel.go` is pure: `parseMentions` finds
+  every `@user@domain.tld`-shaped mention in a comment's text (deliberately
+  anchored to a real email shape via regex, not a bare `@word`, so "the
+  meeting @ 3pm" or an X/Twitter-style handle never misparses as a
+  mention), `mentionsUser` checks whether a given email is among them
+  (an empty/no-one-signed-in email never matches), and
+  `commentSegments` splits a comment's text into plain/mention pieces
+  for rendering. `comment.go`'s `renderComments` builds each comment's
+  text as a mix of plain text nodes and `<span class="comment-mention">`
+  elements per those segments, rather than one `SetTextContent` call.
+
+  Deliberately out of scope: bare-handle mentions (`@alice` with no
+  real directory to resolve against -- task #140's own grant list is
+  the closest thing to a directory, but nothing requires using it, so
+  this task didn't build on that assumption); autocomplete while typing
+  `@`; and actual email notification on mention, the biggest cut --
+  this stack has zero outbound-email-sending infrastructure anywhere (a
+  pre-existing gap this roadmap already named before this task started),
+  and standing one up (real SMTP/transactional-email integration, with
+  all the deliverability/abuse-prevention concerns that come with it)
+  was judged a materially larger, security-sensitive undertaking than
+  this task's own slice. Today a mention is purely visual (a
+  highlighted span) and filterable (task #137's own To Me tab) --
+  nothing else observes it yet.
 - **Signing.** Digital signatures via both a web-standard signing path
   and regional signature systems reached through the plugin API (not
   baked into the core app, since those systems vary a lot by

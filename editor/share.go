@@ -9,15 +9,19 @@
 // sharemodel.go holds the pure logic (canShareByLink/buildShareURL/
 // parseShareParams) this file wires up to the DOM.
 //
-// Deliberately not real access control: gojiberry/docstore's /docs/*
-// routes don't check a request's own identity (task #141's auth
-// package) against anything yet, so a "View only" link is a client-
-// side default -- what mode a recipient's own browser opens the
-// document in -- not a security boundary; nothing stops a recipient
-// from flipping the Edit/View toggle (task #133) locally, the same
-// way that toggle was never a security boundary either. Real per-user
-// permission enforcement is task #140's job, layered on top of #141's
-// identity once it exists.
+// The link itself is deliberately not real access control: a "View
+// only" link is a client-side default -- what mode a recipient's own
+// browser opens the document in -- not a security boundary; nothing
+// stops a recipient from flipping the Edit/View toggle (task #133)
+// locally, the same way that toggle was never a security boundary
+// either. Real, server-enforced per-user permissions now exist as of
+// task #140 -- see this panel's own "People with access" section,
+// collaborators.go -- layered on top of task #141's identity; the
+// link above and that section are independent mechanisms, and a
+// document with an ACL set via the People section rejects an
+// anonymous share-link visitor who isn't on that list, even with a
+// valid "View only" link (see collaborators.go's own top doc comment,
+// and gojiberry/docstore's acl.go, for the actual enforcement).
 package main
 
 import "github.com/elaous/gojiberry/domrt/browser"
@@ -44,6 +48,7 @@ func (ed *editor) openSharePanel() {
 		ed.element("share-unavailable").ClassListAdd("hidden")
 		ed.element("share-available").ClassListRemove("hidden")
 		ed.refreshShareLink()
+		ed.refreshPeopleSection()
 	} else {
 		ed.element("share-unavailable").ClassListRemove("hidden")
 		ed.element("share-available").ClassListAdd("hidden")

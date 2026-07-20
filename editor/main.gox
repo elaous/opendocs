@@ -246,6 +246,22 @@ type editor struct {
 	// button per entry, rendered by renderAccountPanel.
 	authProviders []identityProviderInfo
 
+	// shareACL caches the last successfully-fetched (or saved) ACL for
+	// the currently-open document's own Share panel (task #140,
+	// collaborators.go) -- nil until first fetched, or whenever
+	// fetching/saving it fails. invite/removeCollaborator mutate a
+	// copy of it, never this field in place, so a failed PUT can't
+	// leave it out of sync with what the server actually holds.
+	shareACL *aclData
+
+	// commentsFilter is task #137's own filter-tab state (All/To Me/
+	// Open/Resolved, commentfiltermodel.go) -- which of #comments-list's
+	// four tabs is active, checked by renderComments. Seeded to
+	// defaultCommentFilter (All) in newEditor so the very first render
+	// shows every comment, the same behavior this panel always had
+	// before this task existed.
+	commentsFilter string
+
 	// plugin is the currently-loaded scripting plugin (nil with none
 	// loaded) -- see plugin.go's own doc comment for the sandboxed
 	// Worker/exposed-API design.
@@ -389,6 +405,7 @@ func newEditor(doc *html.Document) *editor {
 		config:          cfg,
 		storage:         storage,
 		findCurrent:     -1,
+		commentsFilter:  defaultCommentFilter,
 	}
 	if syncURL != "" {
 		ed.docSync = newDocSync(replica)
@@ -2398,6 +2415,7 @@ func (ed *editor) wire() {
 	ed.on("comments-close", "click", func() {
 		ed.element("comments-panel").ClassListAdd("hidden")
 	})
+	ed.wireCommentFilterTabs()
 	ed.on("toolbar-background", "click", ed.openBackgroundPanel)
 	ed.on("background-close", "click", func() {
 		ed.element("background-panel").ClassListAdd("hidden")
@@ -2855,6 +2873,7 @@ func main() {
 	ed.wireFileMenu()
 	ed.wireAccountPanel()
 	ed.wireSharePanel()
+	ed.wirePeopleSection()
 	ed.wireCanvasContextMenu()
 	ed.consumeAuthTokenFromLocation()
 	ed.refreshCurrentUser()
