@@ -3,9 +3,20 @@
 // pageelements.go is the browser-side half of task #84's page numbers
 // and running header/footer: the manager panel's own open/save wiring
 // (#pageelements-panel, pageelementsmodel.go's own pure logic).
-// Rendering the actual page numbers/header/footer text is main.gox's
-// own drawPageElements, called from drawPages once per visible page.
+// Rendering the actual page numbers/header/footer text is
+// rendering.go's own drawPageElements, called from drawPages once per
+// visible page.
 package main
+
+// wirePageElementsPanel wires the toolbar's Page Elements button and
+// the panel's own Close/Save controls.
+func (ed *editor) wirePageElementsPanel() {
+	ed.on("toolbar-pageelements", "click", ed.openPageElementsPanel)
+	ed.on("pageelements-close", "click", func() {
+		ed.element("pageelements-panel").ClassListAdd("hidden")
+	})
+	ed.on("pageelements-save", "click", ed.savePageElementsPanel)
+}
 
 // openPageElementsPanel loads #pageelements-panel's own fields fresh
 // from ed.doc every time it opens -- the same "never show a stale

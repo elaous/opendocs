@@ -2023,60 +2023,85 @@ depends on what:
   Verified id-for-id/class-for-class against the file it replaced, and
   by the full e2e suite (which exercises nearly every element in it)
   passing unchanged.
-- **`package main` everywhere.** Every file in `editor/` -- roughly 60
-  of them, `model.go`/`layoutmodel.go`/`main.gox` among the largest --
-  declares `package main`, required only for the *one* file that
-  defines a real entry point (`main.gox`'s `func main`, `js`/`wasm`-
-  only; `native_stub.go`'s no-op stand-in on every other platform).
-  That's Go-legal -- every file in a directory must share one package,
-  and a WASM binary needs exactly one `main` -- but it's not the usual
-  shape: idiomatic Go keeps `package main` to a thin entry point and
-  puts real logic in importable subpackages a directory each (compare
-  gojiberry's own `crdt`/`domrt`/`fontserver`/`gox` split, or this PR's
-  own new `editor/ui`). Decomposing `editor/`'s ~60 files into
-  subpackages (`editor/model`, `editor/layout`, `editor/styles`, and
-  so on, mirroring the very groupings
-  `docs/architecture/document-model.md`/`feature-panels.md` already
-  use) would let `go doc`/`go vet`/IDE navigation reason about each
-  area's public surface independently, and make circular-dependency
-  mistakes a compile error instead of just bad file organization --
-  but it's a large, mechanical, high-risk-of-import-cycle rewrite
-  touching every file, not attempted yet.
-- **`main.gox` itself, 2196 lines, is the single largest refactor
-  candidate in the codebase** (`editor/model.go` is next at 1143, then
-  a steep drop to `blocks.go` at 810) -- every other feature already
-  has its own `featurename.go` (DOM wiring) +
-  `featurenamemodel.go` (pure logic) pair kept small by construction;
-  `main.gox` is the one file that never got that split, since it also
-  owns cross-feature concerns no single feature file can (element
-  lookups/`wire()`, the keyboard/mouse/wheel event dispatch, canvas
-  drawing/`drawDesignOverlay`, and `editor` struct's own fields). A
-  natural split mirrors what's already true in spirit: pull each
-  feature's own event-wiring block out into that feature's `.go` file
-  (most already take `*editor` as a receiver-shaped parameter, so this
-  is closer to a move than a rewrite), leaving `main.gox` with just
-  `wire()`'s own top-level dispatch, the canvas draw loop, and
-  `editor`'s struct definition. The actual file-split above is still
-  open, but the repetition that made it worth flagging in the first
-  place -- `ed.document.GetElementByID(id).AddEventListener(event,
-  jsFuncOf(fn))` repeated at some 90 call sites across `main.gox` and
-  every `wireX`-style feature file (`fontpicker.go`, `styleeditor.go`,
-  `config.go`, `findreplace.go`, `plugin.go`, `outline.go`,
-  `bulletlist.go`, `specialchar.go`, `link.go`, `wordcount.go`) -- is
-  **Done**: two new `*editor` methods, `element(id)` (a short alias
-  for the `GetElementByID` chain) and `on(id, event, fn)` (wraps
-  `element(id).AddEventListener(event, jsFuncOf(fn))`), collapse
-  `ed.document.GetElementByID("toolbar-undo").AddEventListener("click",
-  jsFuncOf(func() { ed.undo() }))` to `ed.on("toolbar-undo", "click",
-  ed.undo)` everywhere that pattern occurred. Dynamically created
-  elements with no id of their own (a font-picker list item, a style
-  list entry) still use `AddEventListener`/`jsFuncOf` directly, since
-  `on`'s whole point is the id lookup `element` does internally --
-  there's nothing to alias for an element that was just built in
-  memory. `element` also caches by id now: every id it looks up names
-  a fixed node that's never re-created, only ever cleared and
-  rebuilt from the inside (the font/style/special-char lists' own
-  `SetInnerHTML("")` calls), so a cached reference never goes stale.
+- **`main.gox` itself was the single largest refactor candidate in the
+  codebase, 2888 lines by the time this got done.** **Done, v1**: split
+  down to 1909 lines by pulling each feature's own event-wiring block
+  out into a real home, matching the `featurename.go` (DOM wiring) +
+  `featurenamemodel.go` (pure logic) pair every other feature already
+  had -- `main.gox` was the one file that never got that split, since
+  it also owned cross-feature concerns no single feature file could
+  (element lookups/`wire()`, keyboard/mouse/wheel dispatch, canvas
+  drawing, `editor` struct's own fields). Five new files: `images.go`
+  (image insert/decode/contour-scan + its own toolbar wiring, pulled
+  out from being inline in `main.gox`), `design.go` (Design mode's
+  frame overlay/hit-test/Explode tool, `dragFrameState`), `rendering.go`
+  (`drawPages`/`drawPageBackground`/`drawPageElements`/
+  `drawBlockDecorations` -- the actual per-frame canvas paint, as
+  opposed to `main.gox`'s own `redrawImpl` which orchestrates *when* a
+  frame paints), `formatting.go` (every character/paragraph toolbar
+  control -- bold/italic/color/highlight/case/lists/indent/alignment/
+  line-spacing/column-count -- previously ~250 lines with no home of
+  their own), `viewport.go` (page size/zoom/Pageless/View Margins/View
+  mode/shortcuts-panel -- "how the document is displayed" as opposed to
+  formatting's "what the document contains"). Existing feature files
+  (`link.go`, `table.go`, `comment.go`, `tag.go`, `background.go`,
+  `pageelements.go`, `margins.go`, `outline.go`) each gained their own
+  `wireXPanel()`/`wireXUI()` method for wiring that used to sit inline
+  in `main.gox`'s `wire()`, matching `fontpicker.go`'s pre-existing
+  `wireFontPicker()`/`comment.go`'s `wireCommentFilterTabs()`
+  convention rather than inventing a new one. What's left in
+  `main.gox` is genuinely cross-cutting and has nowhere else to live:
+  `element`/`on`/`jsFuncOf`, the `editor` struct and `newEditor`/
+  `loadDocument`, the save/redraw lifecycle
+  (`save`/`flushSave`/`redraw`/`redrawImpl`), `updateDebugState`/
+  `updateToolbarState` (read nearly every feature's own state to
+  populate `#doc-state`/toolbar button classes, so can't be owned by
+  any one feature), `canvasLocal`/`resizeCanvas`/`scrollToCursor`/
+  `moveVertical`, `wire()`'s own top-level dispatch (mouse/wheel/drag/
+  keyboard, plus now mostly a flat list of `ed.wireX()` calls into the
+  files above), and `wireSync`/`syncTick`. Verified by the full native
+  + 16-script e2e suite passing with zero regressions both immediately
+  after the split and again once more after further edits, exactly as
+  strictly as any feature-adding task on this roadmap.
+- **`package main` everywhere, and whether `editor/` (108 files, ~29k
+  lines as of this pass) should become real subpackages.** Investigated
+  this pass, **not attempted** -- what the investigation actually found
+  changes the shape of the task from what it looked like before anyone
+  checked. `editor/` splits cleanly in half by a mechanical test (33
+  files with zero `*editor` references and no `js`/`wasm` build tag,
+  vs. 36 wasm-only DOM-wiring files that all reference `*editor`,
+  mirroring `main.gox`'s own split above) -- but that pure-logic half
+  is not a set of independent feature slices the way the wiring half
+  is. It's one thing: `document` (`model.go`) and its methods, spread
+  across every `*model.go` file plus `blocks.go`/`linewise.go`/
+  `layout.go`/`styles.go`/`undomodel.go`/`frames.go`/`sync.go` --
+  `exportmodel.go`'s own `ExportMarkdown`/`ExportHTML`/etc., e.g., are
+  literally `func (d *document) ExportX()`, not a separate consumer
+  calling into `document` from outside. The original plan here was to
+  pilot the subpackage split on something small and self-contained
+  first (export was the candidate) before committing to the full
+  rewrite -- that plan doesn't actually work, because there is no
+  small self-contained piece to pilot on. `document`'s methods being
+  scattered across 30-plus files *is* the org scheme already (one
+  `.go` file per feature's own slice of `document`'s method set,
+  exactly like `main.gox`'s own wiring half now does one file per
+  feature's own wiring) -- it just isn't expressed as a package
+  boundary Go itself enforces. A real `editor/model` subpackage is
+  still available as future work, but it means moving that entire
+  ~33-file, zero-`*editor` cluster together in one pass (nothing
+  smaller is separable), exporting every currently-unexported type/
+  method the wasm-wiring half reaches into (`document`, `layout`,
+  `charFormat`, block-kind constants, etc. -- Go requires exported
+  names to cross a package boundary), and rewriting every `ed.doc.X`/
+  bare-type reference across all 36+ wiring files (main.gox included)
+  to a `model.X`-qualified form. That's genuinely the large,
+  mechanical, high-risk-of-import-cycle rewrite the previous version of
+  this bullet already warned about -- confirmed, not resolved, by this
+  pass's own audit -- and a poor fit for incremental, verify-after-
+  every-step progress the way the wiring-file split above was: there's
+  no safe halfway point where only some of the 33 files have moved and
+  the build still passes. Best attempted as its own dedicated pass with
+  a full session's budget, not folded into unrelated feature work.
 - **Go toolchain: `go 1.25.0` kept deliberately, dev tools tracked via
   `go get -tool`, a linter adopted.** **Done**, both here and in
   gojiberry: `go.mod`'s `go 1.25.0` directive stays as-is (not pinned

@@ -4,11 +4,21 @@
 // #margins-panel's own open/save wiring (marginsmodel.go's own pure
 // logic -- the actual inch<->px conversion and per-document
 // resolution). Every margin-aware rendering/layout/export call site
-// (layout.go, frames.go, main.gox's drawPages/drawPageElements,
+// (layout.go, frames.go, rendering.go's drawPages/drawPageElements,
 // exportpdfmodel.go) reads document.marginLeft()/marginTop()/
 // marginRight()/marginBottom() instead of a fixed constant now -- see
 // marginsmodel.go's own doc comment.
 package main
+
+// wireMarginsPanel wires the toolbar's Margins button and the panel's
+// own Close/Save controls.
+func (ed *editor) wireMarginsPanel() {
+	ed.on("toolbar-margins", "click", ed.openMarginsPanel)
+	ed.on("margins-close", "click", func() {
+		ed.element("margins-panel").ClassListAdd("hidden")
+	})
+	ed.on("margins-save", "click", ed.saveMarginsPanel)
+}
 
 // openMarginsPanel loads #margins-panel's own fields fresh from
 // ed.doc every time it opens -- the same "never show a stale value"

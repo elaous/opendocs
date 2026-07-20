@@ -1,0 +1,272 @@
+//go:build js && wasm
+
+// rendering.go paints one frame of the canvas: page rectangles and
+// margin guides, each page's own background image and header/footer/
+// page-number furniture, and every logical line's gutter/background
+// decoration (bullets, numbering, quote bars, code shading, column
+// rules, inline images, table cells). Called from redrawImpl
+// (main.gox) once per redraw, after layoutDocument has produced the
+// *layout this frame paints against.
+package main
+
+import "strconv"
+
+// drawPages paints every page rectangle spanning the current
+// viewport -- white fill, background image (task #82), border, an
+// optional margin guide (task #85's View Margins toggle), and header/
+// footer/page-number furniture (task #84) -- or, in Pageless mode, a
+// single endless white band with none of that page furniture at all.
+func (ed *editor) drawPages(viewportH float64) {
+	w, h := ed.doc.pageDimensions()
+	if ed.doc.Pageless {
+		// Continuous view: one endless sheet of paper -- no page
+		// rectangles, borders, or gaps to draw at all, just white
+		// under the whole content band for as far as the viewport
+		// can see.
+		ed.ctx.SetFillStyle("rgb(255, 255, 255)")
+		ed.ctx.FillRect(0, 0, w, viewportH)
+		return
+	}
+	first, last := ed.doc.pagesSpanning(ed.scrollY, viewportH)
+	for p := first; p <= last; p++ {
+		y := ed.doc.pageTop(p) - ed.scrollY
+		ed.ctx.SetFillStyle("rgb(255, 255, 255)")
+		ed.ctx.FillRect(0, y, w, h)
+		ed.drawPageBackground(p, 0, y, w, h)
+		ed.ctx.SetStrokeStyle("rgb(209, 213, 219)")
+		ed.ctx.SetLineWidth(1)
+		ed.ctx.StrokeRect(0, y, w, h)
+		if ed.showMargins {
+			ed.ctx.SetStrokeStyle("rgb(191, 219, 254)")
+			ed.ctx.SetLineWidth(1)
+			ml, mt, mr, mb := ed.doc.marginLeft(), ed.doc.marginTop(), ed.doc.marginRight(), ed.doc.marginBottom()
+			ed.ctx.StrokeRect(ml, y+mt, w-ml-mr, h-mt-mb)
+		}
+		ed.drawPageElements(p, 0, y, w, h)
+	}
+}
+
+// drawPageBackground paints page's own background image (task #82),
+// if one is configured, at rect (x, y, w, h) -- called from drawPages
+// right after that page's own white fill and before its border, so
+// the background sits under the border/margin-guide strokes and
+// under all real content but over the plain white base. A no-op with
+// no image (backgroundImageForPage's own "" result) or before the
+// image has finished decoding (ed.imageFor's own Complete() check,
+// the same "pops in a frame later" tolerance every other image draw
+// in this app already has). coverFit's own overflow is clipped to
+// the page rect (Save/Rect/Clip/Restore) rather than left to paint
+// outside it, since "cover" by definition scales past the box in
+// whichever dimension doesn't match the image's own aspect ratio.
+func (ed *editor) drawPageBackground(page int, x, y, w, h float64) {
+	src := backgroundImageForPage(parseBackgroundMode(ed.doc.BackgroundMode), ed.doc.BackgroundImages, page)
+	if src == "" {
+		return
+	}
+	img := ed.imageFor(src)
+	if !img.Complete() {
+		return
+	}
+	dw, dh, ox, oy := coverFit(float64(img.NaturalWidth()), float64(img.NaturalHeight()), w, h)
+	if dw <= 0 || dh <= 0 {
+		return
+	}
+	ed.ctx.Save()
+	ed.ctx.BeginPath()
+	ed.ctx.Rect(x, y, w, h)
+	ed.ctx.Clip()
+	ed.ctx.DrawImageScaled(img.JSValue(), x+ox, y+oy, dw, dh)
+	ed.ctx.Restore()
+}
+
+// pageElementFontSize/pageElementInset are drawPageElements' own fixed
+// styling -- deliberately independent of the document's own body
+// font/style (the same "page furniture, not document content" posture
+// the margin guide's own fixed light-blue stroke already takes): a
+// small sans-serif line, inset from the page's own top/bottom edge so
+// it lands roughly centered inside the document's own top/bottom
+// margin band (marginTop/marginBottom -- task #85, marginsmodel.go)
+// rather than crowding the border or the content start.
+const (
+	pageElementFontSize = 10.0
+	pageElementInset    = 50.0
+)
+
+// drawPageElements paints page's own header/footer text and page
+// number (task #84), if configured, at rect (x, y, w, h) -- called
+// from drawPages right after that page's own border/margin-guide
+// strokes, so the text sits on top of both. A no-op for whichever
+// piece isn't configured (empty HeaderText/FooterText,
+// PageNumberPosition == pageNumberOff), the same "pay for only what
+// you use" posture drawPageBackground's own doc comment describes.
+// Save/Restore brackets the whole draw since SetTextAlign/
+// SetTextBaseline are otherwise never touched anywhere else in this
+// file (every character glyph draws at the canvas's own default
+// start/alphabetic alignment) -- without it, this function's own
+// center/right alignment would leak into every subsequent glyph
+// FillText call for the rest of this redraw pass.
+func (ed *editor) drawPageElements(page int, x, y, w, h float64) {
+	total := ed.lastLayout.Pages
+	header := resolveHeaderFooterText(ed.doc.HeaderText, page, total)
+	footer := resolveHeaderFooterText(ed.doc.FooterText, page, total)
+	pos := parsePageNumberPosition(ed.doc.PageNumberPosition)
+	if header == "" && footer == "" && pos == pageNumberOff {
+		return
+	}
+
+	ed.ctx.Save()
+	ed.ctx.SetFont(strconv.Itoa(int(pageElementFontSize)) + "px sans-serif")
+	ed.ctx.SetFillStyle("rgb(107, 114, 128)")
+	ed.ctx.SetTextBaseline("middle")
+
+	if header != "" {
+		ed.ctx.SetTextAlign("center")
+		ed.ctx.FillText(header, x+w/2, y+pageElementInset)
+	}
+	if footer != "" {
+		ed.ctx.SetTextAlign("center")
+		ed.ctx.FillText(footer, x+w/2, y+h-pageElementInset)
+	}
+
+	if pos != pageNumberOff {
+		text := formatPageNumber(parsePageNumberFormat(ed.doc.PageNumberFormat), page, total)
+		ml, mr := ed.doc.marginLeft(), ed.doc.marginRight()
+		var tx, ty float64
+		switch pos {
+		case pageNumberTopLeft:
+			ed.ctx.SetTextAlign("left")
+			tx, ty = x+ml, y+pageElementInset
+		case pageNumberTopCenter:
+			ed.ctx.SetTextAlign("center")
+			tx, ty = x+w/2, y+pageElementInset
+		case pageNumberTopRight:
+			ed.ctx.SetTextAlign("right")
+			tx, ty = x+w-mr, y+pageElementInset
+		case pageNumberBottomLeft:
+			ed.ctx.SetTextAlign("left")
+			tx, ty = x+ml, y+h-pageElementInset
+		case pageNumberBottomRight:
+			ed.ctx.SetTextAlign("right")
+			tx, ty = x+w-mr, y+h-pageElementInset
+		default: // pageNumberBottomCenter
+			ed.ctx.SetTextAlign("center")
+			tx, ty = x+w/2, y+h-pageElementInset
+		}
+		ed.ctx.FillText(text, tx, ty)
+	}
+
+	ed.ctx.Restore()
+}
+
+// drawBlockDecorations paints each logical line's gutter/background
+// decoration -- a bullet or sequence number to the left of a list
+// item, a vertical bar left of a quote, a tinted background behind a
+// code block, and (when that line's own effective column count is
+// more than 1) a light vertical rule at each internal column boundary,
+// spanning just that one row -- before any text, since the code
+// background must sit underneath it. Every decoration's X position/
+// width is anchored to the specific column that logical line's first
+// character actually laid out into (lay.Chars[l.Start].Column) using
+// that SAME line's own column count (columnCountsByLine(ed.doc.Blocks)
+// -- computed once for every line up front, not a single page-wide
+// value): a page can have one region in two columns and another in
+// one, so there is no single n that would be correct for every line on
+// the page.
+func (ed *editor) drawBlockDecorations(lay *layout) {
+	lines := ed.doc.logicalLines()
+	lineCols := columnCountsByLine(ed.doc.Blocks)
+	lineMaxSizes := ed.doc.maxFontSizeByLine()
+	for li, l := range lines {
+		kind := ed.doc.Blocks[li].Kind
+		style := ed.doc.styleForBlock(li)
+		cl := lay.Chars[l.Start]
+		y := cl.Y - ed.scrollY
+		maxSize := 0.0
+		if li < len(lineMaxSizes) {
+			maxSize = lineMaxSizes[li]
+		}
+		rh := rowHeightForLine(style, maxSize)
+		if kind == BlockImage {
+			rh = imageRowHeight(ed.doc.Blocks[li], ed.doc.columnContentWidth(lineCols[li]))
+		}
+		if kind == BlockTableCell {
+			// A cell's own row height is shared with every other cell in
+			// its table row (tableRowHeightsAt), not just this one
+			// line's own rowHeightForLine -- the same "row height as a
+			// table concept, not a per-cell one" rule layout.go's own
+			// table branch applies when reserving the row's vertical
+			// space in the outer flow.
+			if start, rows, tblCols, ok := ed.doc.tableBoundsAt(li); ok && ed.doc.tableGeometryOK(start, rows, tblCols) {
+				rh = ed.doc.tableRowHeightsAt(start, rows, tblCols, lineMaxSizes)[ed.doc.Blocks[li].TableRow]
+			}
+		}
+		if y < ed.doc.marginTop()-rh*2 || y > float64(ed.canvas.Height())/ed.zoom+rh*2 {
+			continue
+		}
+		n := lineCols[li]
+		colX := ed.doc.columnLeft(n, cl.Column)
+
+		boxTop := rowBoxTop(y, rh)
+		if n > 1 {
+			ed.ctx.SetStrokeStyle("rgb(229, 231, 235)")
+			for c := 0; c < n-1; c++ {
+				gutterX := ed.doc.columnLeft(n, c) + ed.doc.columnContentWidth(n) + columnGap/2
+				ed.ctx.BeginPath()
+				ed.ctx.MoveTo(gutterX, boxTop)
+				ed.ctx.LineTo(gutterX, boxTop+rh)
+				ed.ctx.Stroke()
+			}
+		}
+
+		switch kind {
+		case BlockBulletItem:
+			ed.ctx.SetFillStyle("rgb(55, 65, 81)")
+			ed.ctx.SetFont(fontFor(BlockParagraph, normalStyle(), charFormat{}))
+			level := ed.doc.Blocks[li].Level
+			bulletX := colX + float64(level)*bulletLevelIndentPx
+			ed.ctx.FillText(bulletSymbolForLevel(ed.doc, ed.config, level), bulletX, y)
+		case BlockNumberedItem:
+			ed.ctx.SetFillStyle("rgb(55, 65, 81)")
+			ed.ctx.SetFont(fontFor(BlockParagraph, normalStyle(), charFormat{}))
+			ed.ctx.FillText(strconv.Itoa(numberedItemIndex(ed.doc.Blocks, li))+".", colX, y)
+		case BlockQuote:
+			ed.ctx.SetFillStyle("rgb(148, 163, 184)")
+			ed.ctx.FillRect(colX+4, boxTop, 3, rh)
+		case BlockCode:
+			ed.ctx.SetFillStyle("rgba(243, 244, 246, 1)")
+			ed.ctx.FillRect(colX, boxTop, ed.doc.columnContentWidth(n), rh)
+		case BlockImage:
+			meta := ed.doc.Blocks[li]
+			w, h := imageDisplaySize(meta, ed.doc.columnContentWidth(n))
+			img := ed.imageFor(meta.ImageSrc)
+			top := boxTop
+			if meta.ImageFloat != floatNone {
+				// A float's '\n' is laid out at the exclusion rect's
+				// top-left plus one fontSize of baseline offset (see
+				// layout.go's floatCharPos), so the rect's own top is
+				// exactly fontSize above the char's baseline.
+				top = y - fontSize
+			}
+			if w > 0 && img.Complete() {
+				// Drawn at the row's own box (see rowBoxTop -- a tall
+				// image row's space is reserved above its baseline),
+				// using the line's actual laid-out X so the image
+				// follows its column, not just the column's computed
+				// left edge.
+				ed.ctx.DrawImageScaled(img.JSValue(), cl.X, top, w, h)
+			}
+		case BlockTableCell:
+			// cl.X is already this cell's own true left edge (see
+			// layout.go's table branch); tableCellRect only needs to
+			// supply the matching width, computed against the same
+			// column content width imageDisplaySize/imageRowHeight
+			// already use for their own frame-width approximation.
+			meta := ed.doc.Blocks[li]
+			_, cellW := tableCellRect(meta, 0, ed.doc.columnContentWidth(n))
+			ed.ctx.SetFillStyle("rgb(249, 250, 251)")
+			ed.ctx.FillRect(cl.X, boxTop, cellW, rh)
+			ed.ctx.SetStrokeStyle("rgb(209, 213, 219)")
+			ed.ctx.StrokeRect(cl.X, boxTop, cellW, rh)
+		}
+	}
+}

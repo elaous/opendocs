@@ -6,6 +6,15 @@
 // entry's own position when clicked.
 package main
 
+// wireOutlinePanel wires the toolbar's Outline button and the panel's
+// own Close control.
+func (ed *editor) wireOutlinePanel() {
+	ed.on("toolbar-outline", "click", ed.openOutlinePanel)
+	ed.on("outline-close", "click", func() {
+		ed.element("outline-panel").ClassListAdd("hidden")
+	})
+}
+
 // openOutlinePanel renders the outline fresh (in case the document
 // changed since it was last open) and shows the panel.
 func (ed *editor) openOutlinePanel() {

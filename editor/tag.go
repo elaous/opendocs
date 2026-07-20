@@ -11,6 +11,11 @@ package main
 
 import "github.com/elaous/gojiberry/domrt/browser"
 
+// wireBlockTag wires the toolbar's Tag button.
+func (ed *editor) wireBlockTag() {
+	ed.on("toolbar-tag", "click", ed.openBlockTagPrompt)
+}
+
 // openBlockTagPrompt prompts for a tag to apply to every block the
 // current selection spans (SetBlockTag's own span), prefilled with
 // that span's own first block's current tag, if any. A cancelled or

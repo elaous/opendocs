@@ -1,0 +1,177 @@
+//go:build js && wasm
+
+// formatting.go wires the toolbar's character- and paragraph-level
+// formatting controls: bold/italic/underline/strikethrough/color/
+// highlight/superscript, title/sentence case, bullet/numbered list
+// toggles, line spacing/indent/alignment/space-before/first-line-
+// indent, font size, and column count. The actual mutations these
+// call into live in blocks.go/model.go/layoutmodel.go, reachable from
+// a native test with no browser at all -- this file is only the
+// toolbar element lookups and event registration.
+package main
+
+import "strconv"
+
+// wireFormattingToolbar wires every plain character/paragraph
+// formatting control on the toolbar. Font family has its own wiring
+// (fontpicker.go's wireFontPicker) since it opens a whole picker
+// panel rather than a single control.
+func (ed *editor) wireFormattingToolbar() {
+	sizeSelect := ed.element("toolbar-fontsize")
+	ed.on("toolbar-fontsize", "change", func() {
+		// "0" is the picker's "Size" placeholder/default entry --
+		// setSelectionFontSize treats 0 as "clear the override", so
+		// re-picking it restores the style-driven size.
+		px, err := strconv.ParseFloat(sizeSelect.GetValue(), 64)
+		if err != nil {
+			return
+		}
+		ed.doc.setSelectionFontSizeAllCursors(px)
+		ed.redraw()
+		ed.save()
+	})
+	ed.on("toolbar-bold", "click", func() {
+		ed.doc.toggleSelectionFormatAllCursors(formatBold)
+		ed.redraw()
+		ed.save()
+	})
+	ed.on("toolbar-italic", "click", func() {
+		ed.doc.toggleSelectionFormatAllCursors(formatItalic)
+		ed.redraw()
+		ed.save()
+	})
+	ed.on("toolbar-underline", "click", func() {
+		ed.doc.toggleSelectionFormatAllCursors(formatUnderline)
+		ed.redraw()
+		ed.save()
+	})
+	ed.on("toolbar-strikethrough", "click", func() {
+		ed.doc.toggleSelectionFormatAllCursors(formatStrikethrough)
+		ed.redraw()
+		ed.save()
+	})
+	colorInput := ed.element("toolbar-color")
+	ed.on("toolbar-color", "change", func() {
+		ed.doc.setSelectionColorAllCursors(colorInput.GetValue())
+		ed.redraw()
+		ed.save()
+	})
+	ed.on("toolbar-color-clear", "click", func() {
+		ed.doc.setSelectionColorAllCursors("")
+		ed.redraw()
+		ed.save()
+	})
+	highlightInput := ed.element("toolbar-highlight")
+	ed.on("toolbar-highlight", "change", func() {
+		ed.doc.setSelectionHighlightAllCursors(highlightInput.GetValue())
+		ed.redraw()
+		ed.save()
+	})
+	ed.on("toolbar-highlight-clear", "click", func() {
+		ed.doc.setSelectionHighlightAllCursors("")
+		ed.redraw()
+		ed.save()
+	})
+	ed.on("toolbar-superscript", "click", func() {
+		ed.doc.toggleSelectionFormatAllCursors(formatSuperscript)
+		ed.redraw()
+		ed.save()
+	})
+	ed.on("toolbar-titlecase", "click", func() {
+		ed.doc.transformSelectionCaseAllCursors(caseTitle)
+		ed.redraw()
+		ed.save()
+	})
+	ed.on("toolbar-sentencecase", "click", func() {
+		ed.doc.transformSelectionCaseAllCursors(caseSentence)
+		ed.redraw()
+		ed.save()
+	})
+	ed.on("toolbar-bullet", "click", func() {
+		ed.doc.toggleListKind(BlockBulletItem)
+		ed.redraw()
+		ed.save()
+	})
+	ed.on("toolbar-numbered", "click", func() {
+		ed.doc.toggleListKind(BlockNumberedItem)
+		ed.redraw()
+		ed.save()
+	})
+	lineHeightSelect := ed.element("toolbar-lineheight")
+	ed.on("toolbar-lineheight", "change", func() {
+		// "0" is the picker's "Line spacing" placeholder/default entry --
+		// SetBlockLineHeightMultiplier treats 0 as "clear the override",
+		// same convention the Size picker's own "0" entry uses.
+		v, err := strconv.ParseFloat(lineHeightSelect.GetValue(), 64)
+		if err != nil {
+			return
+		}
+		ed.doc.SetBlockLineHeightMultiplier(v)
+		ed.redraw()
+		ed.save()
+	})
+	ed.on("toolbar-indent-increase", "click", func() {
+		ed.doc.IncreaseBlockIndent()
+		ed.redraw()
+		ed.save()
+	})
+	ed.on("toolbar-indent-decrease", "click", func() {
+		ed.doc.DecreaseBlockIndent()
+		ed.redraw()
+		ed.save()
+	})
+	ed.on("toolbar-indentright-increase", "click", func() {
+		ed.doc.IncreaseBlockIndentRight()
+		ed.redraw()
+		ed.save()
+	})
+	ed.on("toolbar-indentright-decrease", "click", func() {
+		ed.doc.DecreaseBlockIndentRight()
+		ed.redraw()
+		ed.save()
+	})
+	for _, align := range []string{alignLeft, alignCenter, alignRight, alignJustify} {
+		align := align
+		ed.on("toolbar-align-"+align, "click", func() {
+			ed.doc.SetBlockAlignment(align)
+			ed.redraw()
+			ed.save()
+		})
+	}
+	spaceBeforeSelect := ed.element("toolbar-spacebefore")
+	ed.on("toolbar-spacebefore", "change", func() {
+		// "0" is the picker's "Space before" placeholder/default entry --
+		// SetBlockSpaceBefore treats 0 as "clear the override", same
+		// convention the Line Spacing/Size pickers' own "0" entries use.
+		v, err := strconv.ParseFloat(spaceBeforeSelect.GetValue(), 64)
+		if err != nil {
+			return
+		}
+		ed.doc.SetBlockSpaceBefore(v)
+		ed.redraw()
+		ed.save()
+	})
+	firstLineIndentSelect := ed.element("toolbar-firstlineindent")
+	ed.on("toolbar-firstlineindent", "change", func() {
+		// "0" is the picker's "First-line indent" placeholder/default
+		// entry -- SetBlockFirstLineIndent treats 0 as "the first line
+		// matches the rest of the paragraph", same 0-means-inherit
+		// convention every other paragraph-format picker here uses.
+		v, err := strconv.ParseFloat(firstLineIndentSelect.GetValue(), 64)
+		if err != nil {
+			return
+		}
+		ed.doc.SetBlockFirstLineIndent(v)
+		ed.redraw()
+		ed.save()
+	})
+
+	for n := 1; n <= 4; n++ {
+		count := n
+		ed.on("toolbar-columns-"+itoa(count), "click", func() {
+			ed.doc.SetColumnCount(count)
+			ed.redraw()
+			ed.save()
+		})
+	}
+}

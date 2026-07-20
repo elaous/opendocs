@@ -10,6 +10,31 @@ package main
 
 import "github.com/elaous/gojiberry/domrt/browser"
 
+// wireBackgroundPanel wires the toolbar's Background button, the
+// panel's own close control, the mode picker, and the Add Image file
+// picker.
+func (ed *editor) wireBackgroundPanel() {
+	ed.on("toolbar-background", "click", ed.openBackgroundPanel)
+	ed.on("background-close", "click", func() {
+		ed.element("background-panel").ClassListAdd("hidden")
+	})
+	ed.on("background-mode", "change", func() {
+		ed.setBackgroundMode(ed.element("background-mode").GetValue())
+	})
+	backgroundInput := ed.element("background-file-input")
+	ed.on("background-add", "click", func() {
+		backgroundInput.Click()
+	})
+	ed.on("background-file-input", "change", func() {
+		files := backgroundInput.AsInput().Files()
+		if len(files) == 0 {
+			return
+		}
+		ed.addBackgroundImageFile(browser.WrapFile(files[0]))
+		backgroundInput.SetValue("") // so re-picking the same file fires change again
+	})
+}
+
 // openBackgroundPanel loads #background-panel's own mode picker fresh
 // from ed.doc (never show a stale value, the same rule every other
 // panel's own open function follows) and renders the image list, then

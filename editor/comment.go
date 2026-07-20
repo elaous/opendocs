@@ -17,6 +17,25 @@ package main
 
 import "github.com/elaous/gojiberry/domrt/browser"
 
+// wireCommentUI wires the toolbar's Add Comment button, the Add
+// Comment dialog's own Insert/Cancel controls, and the comments
+// sidebar's own open/close toggle. wireCommentFilterTabs (below) wires
+// the sidebar's own filter tabs separately, since that's a distinct
+// static id per tab rather than one open/close pair.
+func (ed *editor) wireCommentUI() {
+	ed.on("toolbar-add-comment", "click", ed.openCommentPanel)
+	ed.on("comment-insert", "click", ed.commitCommentPanel)
+	ed.on("comment-cancel", "click", func() {
+		ed.element("comment-panel").ClassListAdd("hidden")
+		ed.hidden.Focus()
+	})
+	ed.on("toolbar-comments", "click", ed.openCommentsPanel)
+	ed.on("comments-close", "click", func() {
+		ed.element("comments-panel").ClassListAdd("hidden")
+	})
+	ed.wireCommentFilterTabs()
+}
+
 // openCommentPanel resets #comment-panel's own text field and shows
 // it -- a no-op with no selection, since a comment needs a real range
 // to anchor to (addComment's own guard would reject it anyway; this
