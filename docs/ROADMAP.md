@@ -2157,3 +2157,42 @@ depends on what:
   next addition alongside a linter; `gofumpt` (a stricter superset of
   `gofmt`, already the formatting baseline both repos hold to) would
   be a purely mechanical style tightening, not urgent on its own.
+- **A Docker container (or compose stack) to run the whole app --
+  not started.** Today, running this for real means building the
+  client by hand (`make wasm`, or `make run`) and separately starting
+  whichever `gojiberry` backend binaries a given deployment actually
+  wants (`docstore` -- now optionally serving `/auth/*` too, task
+  #141 -- `fontserver`, `syncserver`, `translateserver`), each its own
+  env-var-configured process with no shared entrypoint tying them
+  together. `legacy/docker-compose.yml` is a real Docker Compose file
+  in this repo already, but it's the *old*, pre-WASM Encore-based
+  implementation's own Postgres container -- unrelated to `editor/`,
+  the app every task on this roadmap actually targets. Nothing here
+  containerizes the current app at all yet.
+
+  A real "run the entire thing" stack needs: a Dockerfile per
+  `gojiberry` binary (a standard two-stage Go build -- `golang:1.25`
+  builder, a minimal `scratch`/`distroless` runtime image, matching
+  the single-static-binary shape each of `docstore`/`fontserver`/
+  `syncserver`/`translateserver` already has); a Dockerfile (or a
+  build stage) that runs `make wasm` and serves the resulting
+  `editor/` directory as static files (nginx or Caddy, or reusing
+  Go's own `http.FileServer` the way `editor_test.go`'s own e2e
+  harness already does for tests); and a `docker-compose.yml` wiring
+  all of them onto one Docker network with real container-hostname
+  URLs, then getting those URLs into the client -- most of them are
+  already runtime-configurable via `?sync=`/`?fonts=` URL query
+  params or the Settings panel's own `StorageRemoteURL`/
+  `TranslateBackendURL` fields (no rebuild needed), but there's no
+  single place today that assembles "here's the compose-network
+  hostname for each service" into the URLs the static bundle actually
+  ships with, so a deployer still has to configure each by hand
+  post-deploy (or template `index.html` at container-build time,
+  itself a new step). `docstore`'s own optional `/auth/*` mounting
+  (`GOJIBERRY_DOCSTORE_AUTH_PROVIDERS`/`_BASE_URL`) adds a second
+  layer to that same problem: an OIDC provider's own registered
+  redirect URI has to be the compose stack's real externally-reachable
+  address, not a container-internal hostname, so local/self-hosted
+  sign-in needs either a fixed public URL or documented instructions
+  for registering a provider against whatever address the deployer
+  actually exposes.
