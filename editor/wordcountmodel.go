@@ -5,7 +5,7 @@
 // (wasm-only) is the thin status-bar wiring on top: which text
 // (selection, if any, else the whole document) gets counted, and
 // where the result is written.
-package main
+package editor
 
 import "unicode"
 

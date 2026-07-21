@@ -7,7 +7,7 @@
 // rather than just a convention). Pure logic, no js/wasm dependency,
 // so it gets a plain native unit test the same way every other model
 // file in this package does.
-package main
+package editor
 
 import "strings"
 

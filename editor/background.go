@@ -6,7 +6,7 @@
 // <input type=file> trick toolbar-insert-image already uses), and a
 // live thumbnail list with a per-image Remove button, the same shape
 // comment.go's own renderComments gives the comments sidebar.
-package main
+package editor
 
 import "github.com/elaous/gojiberry/domrt/browser"
 

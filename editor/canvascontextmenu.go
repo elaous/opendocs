@@ -27,7 +27,7 @@
 // doc comment (main.gox) for what Edit/View mode covers more broadly.
 // Link-editing (Edit Link/Remove Link) is still deliberately left out
 // -- see docs/ROADMAP.md's own entry for why.
-package main
+package editor
 
 import (
 	"fmt"

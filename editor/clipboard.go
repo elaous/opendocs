@@ -17,7 +17,7 @@
 // configured (task #106, ed.config.TranslateBackendURL,
 // editor/translate's Fetch), it replaces the selection with the
 // actual translated text instead.
-package main
+package editor
 
 import (
 	"net/url"

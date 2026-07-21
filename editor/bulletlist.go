@@ -7,7 +7,7 @@
 // bulletLevelIndentPx-per-level step -- not something this panel
 // exposes, the same way a numbered list's own numbering scheme isn't
 // user-configurable either.
-package main
+package editor
 
 import "strconv"
 

@@ -14,7 +14,7 @@
 // English never reaches any of this -- it's embedded in the wasm
 // binary itself (spellmodel.go's enDictGz) and always available
 // offline.
-package main
+package editor
 
 import (
 	"github.com/elaous/gojiberry/domrt/browser"

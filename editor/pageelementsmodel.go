@@ -26,7 +26,7 @@
 // "different first page" / "different odd and even pages" -- a
 // running header/footer here is the same text on every page, no
 // per-section model at all).
-package main
+package editor
 
 import "strconv"
 import "strings"

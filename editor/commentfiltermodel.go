@@ -5,7 +5,7 @@
 // establishes. See comment.go for the browser-side wiring
 // (renderComments' own call to filterComments, and the tab buttons
 // themselves, ui/commentpanel.gox) built on top of this.
-package main
+package editor
 
 const (
 	commentFilterAll      = "all"

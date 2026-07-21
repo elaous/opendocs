@@ -17,7 +17,7 @@
 // menu's "Language…" item) -- a real network download/IndexedDB cache
 // (langpack.go) is enough of its own concern to deserve a dedicated
 // panel rather than two more rows on this general form.
-package main
+package editor
 
 import (
 	"encoding/json"

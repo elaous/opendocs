@@ -15,7 +15,7 @@
 // afterward: inserting several special characters in a row without
 // reopening the panel each time is the whole point, the same way a
 // real word processor's own symbol dialog behaves.
-package main
+package editor
 
 import (
 	"net/url"

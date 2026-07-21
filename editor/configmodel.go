@@ -3,7 +3,7 @@
 // build tag, the same "pure logic gets a plain native unit test" split
 // layoutmodel.go's own doc comment establishes for layout.go/main.gox.
 // config.go (wasm-only) is the thin LocalStorage/DOM wiring on top.
-package main
+package editor
 
 import (
 	"encoding/json"

@@ -22,7 +22,7 @@
 // commentAuthorName (below) is what comment.go's own commentAuthor
 // constant became once there was a real signed-in user to name a
 // comment's author after instead.
-package main
+package editor
 
 import (
 	"github.com/elaous/gojiberry/domrt/browser"

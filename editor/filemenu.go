@@ -40,7 +40,7 @@
 // anywhere -- see docs/ROADMAP.md's own File-menu entry for why they
 // were left out of this menu rather than added as dead/disabled
 // entries pointing at nothing.
-package main
+package editor
 
 // wireFileMenu hooks up the File button, the backdrop's outside-click
 // close, and every item's own click.

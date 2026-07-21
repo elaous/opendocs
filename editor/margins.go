@@ -8,7 +8,7 @@
 // exportsnapshot.go/export/pdf.go) reads document.marginLeft()/marginTop()/
 // marginRight()/marginBottom() instead of a fixed constant now -- see
 // marginsmodel.go's own doc comment.
-package main
+package editor
 
 // wireMarginsPanel wires the toolbar's Margins button and the panel's
 // own Close/Save controls.

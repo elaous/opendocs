@@ -2093,8 +2093,9 @@ depends on what:
   built entirely from `editor/export`'s own exported types, with zero
   dependency on `document`'s internal representation (a gap buffer
   plus per-character formatting, read via `runeAt`/`fmtAt`).
-  `document.exportSnapshot()` (a new `exportsnapshot.go`, still in
-  `main`) walks the live document exactly once into a `Snapshot`; the
+  `document.exportSnapshot()` (a new `exportsnapshot.go`, staying in
+  the same package `document` itself lives in) walks the live document
+  exactly once into a `Snapshot`; the
   seven `ExportX` methods every call site already used become one-line
   adapters (`export.Markdown{}.Export(d.exportSnapshot())`) rather
   than disappearing, so `export.go` (the wasm download-trigger file)
@@ -2125,8 +2126,9 @@ depends on what:
   `remoteAdapter`'s package-level `remoteAuthHeaders` call) became
   constructor fields instead (`LocalStorageAdapter.LegacyDefaultKey`,
   `RemoteAdapter.AuthHeaders func() map[string]string`) -- the package
-  itself now knows nothing app-specific, `storageadapter.go` (still in
-  `package main`) supplies both. `translate.go`'s `fetchTranslation`
+  itself now knows nothing app-specific, `storageadapter.go` (back in
+  `editor`, the app's own package) supplies both. `translate.go`'s
+  `fetchTranslation`
   needed even less: already just `func(backend, text, targetLang
   string) (string, error)`, no interface at all (there's only one real
   implementation, an HTTP POST -- the "pluggable" part is the backend
@@ -2137,23 +2139,50 @@ depends on what:
   share/canvascontextmenu e2e coverage) passed unchanged once updated
   to import the new package's own names.
 
-  What neither this nor export's own win unlocks is the *rest* of
-  `document`'s own ~33-file cluster (`model.go`/`blocks.go`/
-  `layout.go`/comments/tags/margins/etc.) -- those aren't pluggable
-  strategies with multiple interchangeable implementations the way
-  export/storage/translate are, they're `document`'s own core,
-  intrinsic behavior, and forcing an `Exporter`-style interface onto
-  something with exactly one real implementation would be
-  over-abstraction, not the same win. Moving *that* cluster into a
-  real `editor/model` subpackage is still the large, mechanical,
-  high-risk-of-import-cycle rewrite the previous version of this
-  bullet described, genuinely unrelated to what unlocked export:
-  exporting every currently-unexported type/method the wasm-wiring
-  half reaches into, and rewriting every `ed.doc.X`/bare-type reference
-  across all 36+ wiring files to a `model.X`-qualified form, with no
-  safe halfway point along the way. Best attempted as its own
-  dedicated pass with a full session's budget, not folded into
-  unrelated feature work.
+  **Done, v1: `editor/` itself is no longer `package main`.** Once
+  export/storage/translate had already carved three real subpackages
+  out, the rest of `editor/`'s own ~104 files -- `document`'s core,
+  every wiring file, `main.gox` -- turned out not to need the
+  `Snapshot`-style interface trick at all to stop being `package
+  main`: they're all *one* package regardless, so nothing was actually
+  crossing a boundary that needed decoupling. The whole directory
+  became `package editor` in a single mechanical rename (every file's
+  own `package main` line, `main.gox`'s own top doc comment, and its
+  `func main` becoming exported `func Main`), because Go's only real
+  constraint is that *some* package be named `main` to produce a
+  buildable binary -- it doesn't have to be this one. A new
+  `editor/cmd/ondesign/main.go`, five lines, is that package now: it
+  just imports `editor` and calls `editor.Main()`, the same "thin
+  shim, real logic lives in the imported package" shape
+  `editor/cmd/genindex` already had over `editor/ui`. `native_stub.go`
+  (renamed `generate.go`) lost its own `func main(){}` stand-in
+  entirely -- an ordinary importable package never needed one; it only
+  existed so this directory could keep satisfying `package main` on
+  non-wasm platforms. `Makefile`'s `wasm` target and
+  `editor_test.go`'s own `buildWASM` now build `./cmd/ondesign` instead
+  of `.`; nothing else about the build/serve/test path changed, since
+  `-o main.wasm` still controls where the binary lands regardless of
+  which directory it's built from.
+
+  This doesn't touch the *organization* problem `document`'s own
+  ~33-file cluster still has -- `go doc`/IDE navigation still sees one
+  105-file package, and nothing here made blocks.go's own mutation
+  logic any more independently testable or import-cycle-safe than it
+  was. What it does fix is the narrower, purely nominal complaint this
+  bullet originally opened with: `editor/` no longer declares itself
+  `package main` (a name Go tooling treats as "this isn't a real,
+  documented library," `go doc` skips it by convention), and a
+  hypothetical future tool could `import "github.com/elaous/OnDesign/
+  editor"` the way `editor/cmd/genindex` already imports `editor/ui`,
+  something flatly impossible before this rename. Splitting
+  `document`'s own core into a real `editor/model` subpackage --
+  exporting every currently-unexported type/method the wiring files
+  reach into, rewriting every `ed.doc.X`/bare-type reference to a
+  `model.X`-qualified form, with no safe halfway point along the way
+  -- is still the large, mechanical, high-risk-of-import-cycle rewrite
+  described above, genuinely unrelated to and not shrunk by this
+  rename. Best attempted as its own dedicated pass with a full
+  session's budget, not folded into unrelated feature work.
 - **Go toolchain: `go 1.25.0` kept deliberately, dev tools tracked via
   `go get -tool`, a linter adopted.** **Done**, both here and in
   gojiberry: `go.mod`'s `go 1.25.0` directive stays as-is (not pinned

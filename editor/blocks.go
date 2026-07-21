@@ -6,7 +6,7 @@
 // property of any character in it -- see BlockMeta's doc comment for
 // the invariant every mutating method in model.go/linewise.go
 // maintains.
-package main
+package editor
 
 import "strings"
 

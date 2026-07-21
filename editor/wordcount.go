@@ -5,7 +5,7 @@
 // counted (the active selection if there is one, else the whole
 // document -- wordcountmodel.go's countWords/countCharacters do the
 // actual counting either way) and writing the result into the DOM.
-package main
+package editor
 
 // updateWordCount refreshes #wc-count from ed.doc's current state --
 // called once per redraw (updateDebugState's own neighbor) so it's

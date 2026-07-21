@@ -4,7 +4,7 @@
 // comment establishes for undo.go. outline.go (wasm-only) is the
 // panel wiring on top: rendering the list and jumping the cursor when
 // an entry is clicked.
-package main
+package editor
 
 // outlineEntry is one heading's own entry in the document outline:
 // Level (1/2/3, matching BlockHeading1/2/3), Text (that heading's own

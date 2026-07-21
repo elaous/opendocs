@@ -9,7 +9,7 @@
 // constant, the same "ask the document, don't assume a fixed number"
 // shift task #56's own PageSize/pageDimensions already made for page
 // dimensions themselves.
-package main
+package editor
 
 const (
 	// defaultMargin is every page's own left/top/right/bottom margin

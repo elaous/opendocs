@@ -16,7 +16,7 @@
 // one override. Phase 1's own per-block column count has no such
 // caveat; this is specific to layering explicit frame overrides on
 // top of it.
-package main
+package editor
 
 import "sort"
 

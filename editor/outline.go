@@ -4,7 +4,7 @@
 // (#outline-panel): rendering the current heading list
 // (outlinemodel.go's document.outline()) and jumping the cursor to an
 // entry's own position when clicked.
-package main
+package editor
 
 // wireOutlinePanel wires the toolbar's Outline button and the panel's
 // own Close control.

@@ -5,7 +5,7 @@
 // with. See undomodel.go's own doc comment for why this is
 // snapshot-based rather than teaching every mutating method its own
 // inverse.
-package main
+package editor
 
 import "time"
 

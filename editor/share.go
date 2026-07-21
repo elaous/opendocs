@@ -22,7 +22,7 @@
 // anonymous share-link visitor who isn't on that list, even with a
 // valid "View only" link (see collaborators.go's own top doc comment,
 // and gojiberry/docstore's acl.go, for the actual enforcement).
-package main
+package editor
 
 import "github.com/elaous/gojiberry/domrt/browser"
 

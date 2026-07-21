@@ -20,7 +20,7 @@
 // mechanism layered on top of the existing one; revision history
 // needs persisted snapshots over time, storage-layer work this
 // package doesn't touch at all.
-package main
+package editor
 
 import (
 	"strconv"

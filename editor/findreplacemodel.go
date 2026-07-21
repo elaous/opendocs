@@ -12,7 +12,7 @@
 // between individual matches (next/prev, replace-one), so it needs
 // their positions kept around between redraws -- hence a distinct
 // findMatch/findMatches pair here rather than reusing that function.
-package main
+package editor
 
 import (
 	"regexp"

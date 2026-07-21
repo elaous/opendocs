@@ -15,7 +15,7 @@
 // see its own CSS comment in index.html for why: search-as-you-type
 // highlighting only matters if the document underneath stays visible
 // while typing.
-package main
+package editor
 
 import "github.com/elaous/gojiberry/domrt/html"
 

@@ -8,7 +8,7 @@
 // cell navigation) lives in blocks.go, pure logic reachable from a
 // native test with no browser at all; this file is only the dialog's
 // open/commit wiring plus the context menu's own table actions.
-package main
+package editor
 
 import "strconv"
 

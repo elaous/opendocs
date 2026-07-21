@@ -27,7 +27,7 @@
 // visual: highlighted in the comments sidebar (commentSegments,
 // rendered by comment.go), and filterable via task #137's own "To Me"
 // tab (commentfiltermodel.go) -- nothing else observes it.
-package main
+package editor
 
 import (
 	"regexp"

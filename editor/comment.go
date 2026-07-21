@@ -13,7 +13,7 @@
 // @mention highlighting (mentionmodel.go's commentSegments) both live
 // here too, in renderComments -- both are rendering-only additions to
 // the same list, not separate panels of their own.
-package main
+package editor
 
 import "github.com/elaous/gojiberry/domrt/browser"
 

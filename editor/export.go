@@ -15,7 +15,7 @@
 // switch, one new entry in filemenu.gox's fileMenuExportFormats, and
 // (only if the format is text-based, the way EPUB/PDF/DOCX are not) a
 // call to downloadFile rather than downloadBinaryFile.
-package main
+package editor
 
 import (
 	"syscall/js"

@@ -15,7 +15,7 @@
 // -- is the one place that calls record, so every edit gets undo
 // coverage automatically rather than requiring each new mutating
 // method to remember to wire itself in.
-package main
+package editor
 
 import "time"
 

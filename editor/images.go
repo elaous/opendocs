@@ -1,6 +1,6 @@
 //go:build js && wasm
 
-package main
+package editor
 
 import (
 	"github.com/elaous/gojiberry/domrt/browser"

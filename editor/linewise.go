@@ -7,7 +7,7 @@
 // line wrapped across three rows is still one line to Alt+Up/Down or
 // Shift+Alt+Down, the same distinction a real editor with soft wrap
 // makes).
-package main
+package editor
 
 import "unicode"
 

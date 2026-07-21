@@ -11,7 +11,7 @@
 // instead, genuinely independent of document and separately
 // importable/testable, rather than as a set of methods that could only
 // ever live in the same package document itself does.
-package main
+package editor
 
 import "github.com/elaous/OnDesign/editor/export"
 

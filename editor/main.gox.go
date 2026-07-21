@@ -2,7 +2,7 @@
 
 //go:build js && wasm
 
-// Package main wires model.go's document, blocks.go's block-kind
+// Package editor wires model.go's document, blocks.go's block-kind
 // commands, linewise.go's line/word commands, and layout.go's
 // word-wrap engine to a real canvas element and a hidden input element
 // that captures actual keyboard input (including paste and IME
@@ -34,7 +34,7 @@
 // at the start of an otherwise-empty line. Enter continues a list
 // item's kind into the new line, or exits the list (back to a plain
 // paragraph) when pressed on an empty item.
-package main
+package editor
 
 import (
 	"encoding/json"
@@ -1881,7 +1881,15 @@ func lineEnd(lay *layout, idx int) int {
 	return len(lay.Chars) - 1
 }
 
-func main() {
+// Main is the WASM binary's real entry point -- called by
+// editor/cmd/ondesign's own package main, which exists purely to
+// satisfy Go's "the binary's package must be named main" rule so this
+// package itself can stay a normal, importable, non-main package
+// (idiomatic Go keeps package main to a thin shim; everything else,
+// including the real logic here, lives in an ordinary package a tool
+// like editor/cmd/genindex could import too, the same way it already
+// imports editor/ui).
+func Main() {
 	doc := browser.Document()
 	ed := newEditor(doc)
 	ed.caretOn = true

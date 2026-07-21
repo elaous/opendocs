@@ -8,7 +8,7 @@
 // than duplicating it), committing via linkmodel.go's
 // document.insertLink(), and showing a small tooltip with a link's own
 // href whenever the pointer sits over one (document.linkAt()).
-package main
+package editor
 
 // wireLinkPanel wires the toolbar's Insert Link button and the panel's
 // own Insert/Cancel/heading-picker controls.

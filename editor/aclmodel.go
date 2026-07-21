@@ -2,7 +2,7 @@
 // tag, the same "pure logic gets a plain native unit test" split
 // identitymodel.go/sharemodel.go already establish. See
 // collaborators.go for the browser-side wiring built on top of this.
-package main
+package editor
 
 const (
 	aclRoleEditor = "editor"

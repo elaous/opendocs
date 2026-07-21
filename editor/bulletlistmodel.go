@@ -5,7 +5,7 @@
 // for undo.go. bulletlist.go (wasm-only) is the Bullet List Editor
 // panel wiring on top: reading/writing document.BulletSymbols and
 // wiring Tab/Shift+Tab.
-package main
+package editor
 
 // builtinBulletSymbols is the glyph a nested bullet level cycles
 // through with no custom document override of its own: a solid

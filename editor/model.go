@@ -14,7 +14,7 @@
 // a plain `go test`, fast and without a browser; editor_test.go
 // separately drives the real, GOOS=js GOARCH=wasm-built binary through
 // Playwright for true end-to-end coverage.
-package main
+package editor
 
 import (
 	"encoding/json"

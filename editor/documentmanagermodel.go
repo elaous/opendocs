@@ -7,7 +7,7 @@
 // panel wiring: rendering the list against whatever storage.Adapter is
 // configured, and the open/duplicate/delete/new-document actions
 // themselves.
-package main
+package editor
 
 import (
 	"math/rand"

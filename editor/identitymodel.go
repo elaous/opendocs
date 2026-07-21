@@ -3,7 +3,7 @@
 // native unit test" split configmodel.go's own doc comment describes.
 // See identity.go for the browser-side wiring (fetch calls, the
 // stored session token, DOM rendering) built on top of this.
-package main
+package editor
 
 import (
 	"net/url"

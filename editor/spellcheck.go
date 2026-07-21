@@ -15,7 +15,7 @@
 // meaning, bullet-level indent). langpack.go is the "download and
 // cache a non-English dictionary" layer this file's activeSpellDict
 // draws on.
-package main
+package editor
 
 import "strings"
 

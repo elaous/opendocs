@@ -8,7 +8,7 @@
 // call into live in blocks.go/model.go/layoutmodel.go, reachable from
 // a native test with no browser at all -- this file is only the
 // toolbar element lookups and event registration.
-package main
+package editor
 
 import "strconv"
 

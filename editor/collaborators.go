@@ -20,7 +20,7 @@
 // manage its own sharing -- GET/PUT /docs/{id}/acl are Owner-only
 // server-side, not just hidden client-side), a network/other failure,
 // or the real management UI.
-package main
+package editor
 
 import (
 	"encoding/json"

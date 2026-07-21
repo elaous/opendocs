@@ -6,7 +6,7 @@
 // reference panel. Design mode and its Explode tool have their own
 // wiring (design.go's wireDesignMode) since they're a distinct,
 // larger interaction mode rather than a single toggle/picker.
-package main
+package editor
 
 import (
 	"strconv"

@@ -15,7 +15,7 @@
 // already exist; everything else the API exposes reuses toolbar
 // commands that already existed (toggleSelectionFormatAllCursors,
 // transformSelectionCaseAllCursors, SetBlockStyle, insert).
-package main
+package editor
 
 import (
 	"fmt"

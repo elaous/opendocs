@@ -12,7 +12,7 @@
 // feature. Fixed/random cover the two modes that need nothing beyond
 // a document-level image list; by-tag is deferred to whenever #83
 // actually lands (see docs/ROADMAP.md's own entry for this task).
-package main
+package editor
 
 // backgroundMode is document.BackgroundMode's own parsed form.
 type backgroundMode string

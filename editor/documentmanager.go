@@ -29,7 +29,7 @@
 // comment), which is its own scope, not just UI. Multi-select is
 // similarly still open -- see docs/ROADMAP.md's own Document
 // lifecycle entry for both.
-package main
+package editor
 
 import (
 	"fmt"

@@ -2,7 +2,7 @@
 // sizing helpers and the layout/charLayout/hitTest types -- split out
 // so they carry no js/wasm build tag: only layoutDocument itself
 // (layout.go) actually needs a real Context2D to measure text.
-package main
+package editor
 
 import "fmt"
 

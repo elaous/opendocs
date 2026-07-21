@@ -5,7 +5,7 @@
 // undo.go. specialchar.go (wasm-only) is the panel wiring on top:
 // rendering the (possibly filtered) grid and inserting a clicked
 // character at every live cursor.
-package main
+package editor
 
 import (
 	"fmt"

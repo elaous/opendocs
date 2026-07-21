@@ -2,7 +2,7 @@
 // tag, the same "pure logic gets a plain native unit test" split
 // configmodel.go/identitymodel.go already establish. See share.go for
 // the browser-side wiring built on top of this.
-package main
+package editor
 
 import (
 	"net/url"

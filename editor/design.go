@@ -8,7 +8,7 @@
 // OnMouseMove/OnMouseUp) stays in main.gox's wire(), since it's one
 // case within canvas input dispatch shared with ordinary cursor
 // placement/selection -- not a thing Design mode owns on its own.
-package main
+package editor
 
 import (
 	"strconv"

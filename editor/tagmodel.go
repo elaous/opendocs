@@ -21,7 +21,7 @@
 // resolution logic without a real consumer (the by-tag background
 // mode itself) would be speculative infrastructure, not this task's
 // own job. See docs/ROADMAP.md's own Tag system entry.
-package main
+package editor
 
 import "strings"
 

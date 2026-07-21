@@ -7,7 +7,7 @@
 // rather than building a whole new panel for a single text field).
 // Document-level tags (document.Tags) are the document manager's own
 // job instead -- see documentmanager.go's editDocumentTags.
-package main
+package editor
 
 import "github.com/elaous/gojiberry/domrt/browser"
 

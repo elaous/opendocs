@@ -17,7 +17,7 @@
 // because the panel opened -- narrowing the search is how you reach
 // anything past the cap, the same tradeoff Google Fonts' own
 // virtualized list makes less visibly.
-package main
+package editor
 
 import (
 	"fmt"

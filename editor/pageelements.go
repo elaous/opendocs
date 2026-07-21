@@ -6,7 +6,7 @@
 // Rendering the actual page numbers/header/footer text is
 // rendering.go's own drawPageElements, called from drawPages once per
 // visible page.
-package main
+package editor
 
 // wirePageElementsPanel wires the toolbar's Page Elements button and
 // the panel's own Close/Save controls.

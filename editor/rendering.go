@@ -7,7 +7,7 @@
 // rules, inline images, table cells). Called from redrawImpl
 // (main.gox) once per redraw, after layoutDocument has produced the
 // *layout this frame paints against.
-package main
+package editor
 
 import "strconv"
 

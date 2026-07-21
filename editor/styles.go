@@ -20,7 +20,7 @@
 // "Heading 5", the same way a real word processor lets you apply any
 // paragraph style regardless of how the paragraph happens to be
 // structured.
-package main
+package editor
 
 import "sort"
 

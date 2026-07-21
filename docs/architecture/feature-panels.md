@@ -105,7 +105,7 @@ wired to a real canvas.
   the existing theme/autosave/page-size fields. `browser.go`
   (wasm-only, inside `editor/storage`) implements the three concrete
   backends `storageadapter.go`'s `storageAdapterFor(cfg)` (back in
-  `package main`) chooses between:
+  `editor`, the app's own package -- see below) chooses between:
   - **LocalStorage** (`LocalStorageAdapter`, still the default --
     upgrading this editor never silently switches an existing user's
     storage) -- `DefaultDocID` (today's one and only document ID) maps

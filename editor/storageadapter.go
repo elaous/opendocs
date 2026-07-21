@@ -11,7 +11,7 @@
 // legacy default-document key, RemoteAdapter's auth header). This
 // file supplies those two app-specific pieces and picks a concrete
 // adapter from appConfig.StorageBackend.
-package main
+package editor
 
 import (
 	"github.com/elaous/OnDesign/editor/storage"

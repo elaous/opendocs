@@ -4,7 +4,7 @@
 // undomodel.go's own doc comment establishes for undo.go. link.go
 // (wasm-only) is the panel wiring on top: the dialog itself and the
 // hover-preview tooltip.
-package main
+package editor
 
 // insertLink replaces the primary cursor's own selection (or inserts at
 // its collapsed position, if there is none) with label text carrying

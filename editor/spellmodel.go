@@ -13,7 +13,7 @@
 // selected (langpack.go's ensureLanguageLoaded) rather than embedded,
 // so picking a language you never use never costs the binary's own
 // download size -- see availableLanguages' own doc comment.
-package main
+package editor
 
 import (
 	"bufio"

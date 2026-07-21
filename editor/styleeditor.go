@@ -12,7 +12,7 @@
 // the font picker (fontpicker.go) rather than a second implementation
 // -- see pickFontForStyleEditor and onFontPicked's own doc comment on
 // the editor struct.
-package main
+package editor
 
 import (
 	"strconv"

@@ -16,7 +16,7 @@
 // untouched line keeps its exact formatted chars). Extending
 // crdt.Block itself to carry formatting would fix this properly, but
 // is out of scope for wiring up the engine that already exists.
-package main
+package editor
 
 import (
 	"github.com/elaous/gojiberry/buffer"
