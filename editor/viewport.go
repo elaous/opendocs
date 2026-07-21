@@ -52,9 +52,11 @@ func (ed *editor) wireViewportControls() {
 		ed.redrawPreservingScroll()
 	})
 	ed.on("toolbar-shortcuts", "click", func() {
+		ed.refreshKeyBindingsPanel()
 		ed.element("shortcuts-panel").ClassListRemove("hidden")
 	})
 	ed.on("shortcuts-close", "click", func() {
+		ed.cancelRebinding()
 		ed.element("shortcuts-panel").ClassListAdd("hidden")
 	})
 

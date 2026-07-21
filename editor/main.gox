@@ -274,6 +274,17 @@ type editor struct {
 	// than an inverse recorded per mutating method.
 	history *model.UndoState
 
+	// keyBindings is task #125's own rebindable-shortcut table --
+	// loaded once in newEditor, before wire() sets up OnKeyDown, so
+	// the very first keypress already dispatches against whatever the
+	// user last saved (keybindings.go's own loadKeyBindings) rather
+	// than the built-in defaults. rebindingCommand is the
+	// key-binding editor panel's own "waiting for the next keydown to
+	// become this command's new binding" state -- "" when the panel
+	// isn't actively capturing one.
+	keyBindings     []model.KeyBinding
+	rebindingCommand string
+
 	// storage is the currently-configured storage.Adapter (config's
 	// StorageBackend -- see editor/storage's/storageadapter.go's own
 	// doc comments) that flushSave/loadDocument persist the document
@@ -389,6 +400,7 @@ func newEditor(doc *html.Document) *editor {
 		storage:         adapter,
 		findCurrent:     -1,
 		commentsFilter:  model.DefaultCommentFilter,
+		keyBindings:     loadKeyBindings(),
 	}
 	if syncURL != "" {
 		ed.docSync = model.NewDocSync(replica)
@@ -1590,10 +1602,7 @@ func (ed *editor) wire() {
 		case "ArrowUp":
 			e.PreventDefault()
 			if e.AltKey {
-				if ed.viewMode {
-					return
-				}
-				ed.doc.MoveLineUp()
+				ed.runCommand(model.CommandMoveLineUp)
 			} else {
 				ed.moveVertical(-1, e.ShiftKey)
 			}
@@ -1601,15 +1610,9 @@ func (ed *editor) wire() {
 			e.PreventDefault()
 			switch {
 			case e.AltKey && e.ShiftKey:
-				if ed.viewMode {
-					return
-				}
-				ed.doc.DuplicateLine()
+				ed.runCommand(model.CommandDuplicateLine)
 			case e.AltKey:
-				if ed.viewMode {
-					return
-				}
-				ed.doc.MoveLineDown()
+				ed.runCommand(model.CommandMoveLineDown)
 			default:
 				ed.moveVertical(1, e.ShiftKey)
 			}
@@ -1640,106 +1643,39 @@ func (ed *editor) wire() {
 			} else {
 				ed.doc.IncreaseBulletLevel()
 			}
-		case "a", "A":
-			if e.CtrlKey || e.MetaKey {
-				e.PreventDefault()
-				ed.doc.SelectAll()
-			} else {
-				return
-			}
-		case "b", "B":
-			if e.CtrlKey || e.MetaKey {
-				e.PreventDefault()
-				if ed.viewMode {
-					return
-				}
-				ed.doc.ToggleSelectionFormatAllCursors(model.FormatBold)
-			} else {
-				return
-			}
-		case "i", "I":
-			if e.CtrlKey || e.MetaKey {
-				e.PreventDefault()
-				if ed.viewMode {
-					return
-				}
-				ed.doc.ToggleSelectionFormatAllCursors(model.FormatItalic)
-			} else {
-				return
-			}
-		case ".":
-			if e.CtrlKey || e.MetaKey {
-				e.PreventDefault()
-				if ed.viewMode {
-					return
-				}
-				ed.doc.ToggleSelectionFormatAllCursors(model.FormatSuperscript)
-			} else {
-				return
-			}
-		case "u", "U":
-			switch {
-			case (e.CtrlKey || e.MetaKey) && e.ShiftKey:
-				e.PreventDefault()
-				if ed.viewMode {
-					return
-				}
-				ed.doc.TransformSelectionCaseAllCursors(model.CaseUpper)
-			case e.CtrlKey || e.MetaKey:
-				e.PreventDefault()
-				if ed.viewMode {
-					return
-				}
-				ed.doc.ToggleSelectionFormatAllCursors(model.FormatUnderline)
-			default:
-				return
-			}
-		case "l", "L":
-			if (e.CtrlKey || e.MetaKey) && e.ShiftKey {
-				e.PreventDefault()
-				if ed.viewMode {
-					return
-				}
-				ed.doc.TransformSelectionCaseAllCursors(model.CaseLower)
-			} else {
-				return
-			}
-		case "z", "Z":
-			switch {
-			case (e.CtrlKey || e.MetaKey) && e.ShiftKey:
-				e.PreventDefault()
-				if ed.viewMode {
-					return
-				}
-				ed.redo()
-			case e.CtrlKey || e.MetaKey:
-				e.PreventDefault()
-				if ed.viewMode {
-					return
-				}
-				ed.undo()
-			default:
-				return
-			}
 		case "y", "Y":
+			// Redo's traditional alternate binding -- kept as a fixed
+			// alias outside the rebindable table itself, rather than a
+			// second table row for the same command (see
+			// model.DefaultKeyBindings' own doc comment for why).
 			if e.CtrlKey || e.MetaKey {
 				e.PreventDefault()
-				if ed.viewMode {
-					return
-				}
-				ed.redo()
-			} else {
-				return
-			}
-		case "f", "F":
-			if e.CtrlKey || e.MetaKey {
-				e.PreventDefault()
-				ed.openFindPanel()
+				ed.runCommand(model.CommandRedo)
 			} else {
 				return
 			}
 		default:
-			return
+			// Every remaining rebindable command (Select All/Bold/
+			// Italic/Underline/Superscript/Uppercase/Lowercase/Undo/
+			// Redo/Open Find) is a single modifier-triggered letter or
+			// punctuation key -- looked up in ed.keyBindings rather
+			// than matched in a hardcoded case per command, so a user's
+			// own rebinding (keybindings.go, #keybindings-panel) takes
+			// effect without this switch needing to change at all.
+			// Single-letter keys are lower-cased first so "B" (Shift
+			// held) and "b" both match one binding's own Key -- Shift
+			// itself is still checked separately, exactly as it always
+			// was ("u" vs Shift+"u" meaning Underline vs Uppercase).
+			key := e.Key
+			if len(key) == 1 && key[0] >= 'A' && key[0] <= 'Z' {
+				key = string(key[0] - 'A' + 'a')
+			}
+			command, ok := model.FindCommand(ed.keyBindings, key, e.CtrlKey || e.MetaKey, e.ShiftKey, e.AltKey)
+			if !ok {
+				return
+			}
+			e.PreventDefault()
+			ed.runCommand(command)
 		}
 		ed.caretOn = true
 		ed.redraw()
@@ -1763,6 +1699,7 @@ func (ed *editor) wire() {
 	ed.wirePageElementsPanel()
 	ed.wireMarginsPanel()
 	ed.wireOutlinePanel()
+	ed.wireKeyBindingsPanel()
 
 	ed.onFontPicked = ed.applyFontToSelection
 	ed.wireFontPicker()
