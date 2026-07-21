@@ -36,9 +36,9 @@ import (
 // lineHeightFor) are pure logic and live in layoutmodel.go instead, so
 // model_test.go/layoutmodel_test.go can exercise them natively without
 // a browser.
-func layoutDocument(ctx *html.Context2D, d *document) *layout {
+func layoutDocument(ctx *html.Context2D, d *document) *Layout {
 	n := d.Len()
-	lay := &layout{Chars: make([]charLayout, n+1)}
+	lay := &Layout{Chars: make([]CharLayout, n+1)}
 
 	logicalLine := 0
 	kindOf := func(li int) BlockKind {
@@ -47,8 +47,8 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 		}
 		return BlockParagraph
 	}
-	lineCols := columnCountsByLine(d.Blocks)
-	lineMaxSizes := d.maxFontSizeByLine()
+	lineCols := ColumnCountsByLine(d.Blocks)
+	lineMaxSizes := d.MaxFontSizeByLine()
 	// availWidth is the frame width the row will flow in -- an image
 	// line's height depends on it (imageRowHeight scales the image down
 	// to fit), while text rows ignore it. Passed by the caller since
@@ -60,16 +60,16 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 			// an ordinary thin row height for the bookkeeping that still
 			// wants one, while an in-flow image's row takes the image's
 			// scaled height.
-			if d.Blocks[li].ImageFloat != floatNone {
-				return lineHeight
+			if d.Blocks[li].ImageFloat != FloatNone {
+				return LineHeight
 			}
-			return imageRowHeight(d.Blocks[li], availWidth)
+			return ImageRowHeight(d.Blocks[li], availWidth)
 		}
 		maxSize := 0.0
 		if li >= 0 && li < len(lineMaxSizes) {
 			maxSize = lineMaxSizes[li]
 		}
-		return rowHeightForLine(d.styleForBlock(li), maxSize)
+		return RowHeightForLine(d.StyleForBlock(li), maxSize)
 	}
 	colsAt := func(li int) int {
 		// Pageless view ignores per-block column counts entirely (see
@@ -126,16 +126,16 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 		// frame overrides don't apply here (they're positioned against
 		// page geometry that pageless doesn't have).
 		if d.Pageless {
-			w, _ := d.pageDimensions()
+			w, _ := d.PageDimensions()
 			return []Frame{{
-				X: d.marginLeft(), Y: d.marginTop(),
-				W: w - d.marginLeft() - d.marginRight(),
+				X: d.EffectiveMarginLeft(), Y: d.EffectiveMarginTop(),
+				W: w - d.EffectiveMarginLeft() - d.EffectiveMarginRight(),
 				H: 1e18,
 			}}
 		}
-		fr := d.effectiveFrames(page, col, cols)
+		fr := d.EffectiveFrames(page, col, cols)
 		if page == regionStartPage {
-			fr = clampFrameChainTop(fr, regionTop)
+			fr = ClampFrameChainTop(fr, regionTop)
 		}
 		return fr
 	}
@@ -150,13 +150,13 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	frames := framesFor(pageOf(slot), colOf(slot))
 	frameIdx := 0
 
-	ind := indentFor(kindOf(0), d.styleForBlock(0), d.Blocks[0].Level)
+	ind := IndentFor(kindOf(0), d.StyleForBlock(0), d.Blocks[0].Level)
 	// indR is the current block's own extra right margin
 	// (Style.IndentRight), IndentExtra's mirror image -- unlike ind,
 	// it has no gutterIndentFor-style intrinsic component, so it's
 	// just the resolved Style value directly, updated alongside ind at
 	// every block transition (see the '\n' branch below).
-	indR := d.styleForBlock(0).IndentRight
+	indR := d.StyleForBlock(0).IndentRight
 	rowHeight := rowHeightAtLine(0, frames[frameIdx].W-ind-indR)
 	x, y, line := frames[frameIdx].X+ind, frames[frameIdx].Y, 0
 
@@ -200,7 +200,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	// entirely (advanceRow's own retry loop) doesn't burn the flag
 	// before a usable row is found. true here so the document's very
 	// first block gets it too, exactly like every later block does.
-	firstLineExtra := d.styleForBlock(0).FirstLineIndent
+	firstLineExtra := d.StyleForBlock(0).FirstLineIndent
 	firstLineIndentPending := true
 
 	// pendingBlockGap is the vertical space owed before the next row --
@@ -243,21 +243,21 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	floatCharPos := map[int][2]float64{}
 	isFloatLine := func(li int) bool {
 		return li >= 0 && li < len(d.Blocks) &&
-			d.Blocks[li].Kind == BlockImage && d.Blocks[li].ImageFloat != floatNone
+			d.Blocks[li].Kind == BlockImage && d.Blocks[li].ImageFloat != FloatNone
 	}
 	registerFloat := func(li int, anchorTop float64) {
 		meta := d.Blocks[li]
-		ex := floatExclusion(meta, frames[frameIdx], anchorTop)
+		ex := FloatExclusion(meta, frames[frameIdx], anchorTop)
 		if bands := d.contours[meta.ImageSrc]; meta.WrapContour && len(bands) > 0 {
 			// Contour wrap: one tighter rect per opaque band of the
 			// image's alpha channel instead of the whole bounding box
 			// (see contourExclusions) -- rowIntervals consumes either
 			// form identically.
-			exclusions = append(exclusions, contourExclusions(meta, frames[frameIdx], anchorTop, bands)...)
+			exclusions = append(exclusions, ContourExclusions(meta, frames[frameIdx], anchorTop, bands)...)
 		} else {
 			exclusions = append(exclusions, ex)
 		}
-		floatCharPos[li] = [2]float64{ex.X, ex.Y + fontSize}
+		floatCharPos[li] = [2]float64{ex.X, ex.Y + FontSize}
 	}
 
 	// intervals is the current row's set of available horizontal spans
@@ -279,8 +279,8 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 		return ind
 	}
 	rowIntervalsHere := func(baseline float64) [][2]float64 {
-		top := rowBoxTop(baseline, rowHeight)
-		return rowIntervals(frames[frameIdx].X+curInd(), frames[frameIdx].X+frames[frameIdx].W-indR,
+		top := RowBoxTop(baseline, rowHeight)
+		return RowIntervals(frames[frameIdx].X+curInd(), frames[frameIdx].X+frames[frameIdx].W-indR,
 			top, top+rowHeight, exclusions)
 	}
 	// startRow resets the interval state for a row at baseline; the
@@ -359,7 +359,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	if isFloatLine(0) {
 		// A document that *starts* with a floating image: anchor it at
 		// the very top of the first frame's content band.
-		registerFloat(0, rowBoxTop(y, lineHeight))
+		registerFloat(0, RowBoxTop(y, LineHeight))
 	}
 
 	if kindOf(0) == BlockTableCell {
@@ -370,12 +370,12 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 		// since it's the lowest index any block of the table could
 		// have) -- the same row-start handling the '\n' branch below
 		// gives every later row's own first cell.
-		if start, rows, tblCols, ok := d.tableBoundsAt(0); ok && d.tableGeometryOK(start, rows, tblCols) {
-			tableRowHeights = d.tableRowHeightsAt(start, rows, tblCols, lineMaxSizes)
+		if start, rows, tblCols, ok := d.TableBoundsAt(0); ok && d.TableGeometryOK(start, rows, tblCols) {
+			tableRowHeights = d.TableRowHeightsAt(start, rows, tblCols, lineMaxSizes)
 			lastTableStart = start
 			rowHeight = tableRowHeights[0]
-			cellX, cellW := tableCellRect(d.Blocks[0], frames[frameIdx].X, frames[frameIdx].W)
-			intervals = [][2]float64{{cellX, cellX + tableCellOverflowSlack}}
+			cellX, cellW := TableCellRect(d.Blocks[0], frames[frameIdx].X, frames[frameIdx].W)
+			intervals = [][2]float64{{cellX, cellX + TableCellOverflowSlack}}
 			x = cellX
 			iv = 0
 			tableRowY = y
@@ -384,7 +384,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 	}
 
 	for i := 0; i < n; i++ {
-		ch := d.runeAt(i)
+		ch := d.RuneAt(i)
 		if ch == '\n' {
 			cx, cy := x, y
 			closeRow()
@@ -395,13 +395,13 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 				// the image's line.
 				cx, cy = p[0], p[1]
 			}
-			lay.Chars[i] = charLayout{X: cx, Y: cy, Line: line, Page: pageOf(slot), Column: colOf(slot)}
+			lay.Chars[i] = CharLayout{X: cx, Y: cy, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 			// Captured before logicalLine++ -- SpaceAfter belongs to the
 			// block flow is *leaving*, not the one it's entering.
-			outgoingSpaceAfter := d.styleForBlock(logicalLine).SpaceAfter
+			outgoingSpaceAfter := d.StyleForBlock(logicalLine).SpaceAfter
 			logicalLine++
-			incoming := d.styleForBlock(logicalLine)
-			ind = indentFor(kindOf(logicalLine), incoming, d.Blocks[logicalLine].Level)
+			incoming := d.StyleForBlock(logicalLine)
+			ind = IndentFor(kindOf(logicalLine), incoming, d.Blocks[logicalLine].Level)
 			indR = incoming.IndentRight
 			firstLineExtra = incoming.FirstLineIndent
 			firstLineIndentPending = true
@@ -425,10 +425,10 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 				// this deliberately simple (no word-wrap, so no need to
 				// look ahead at what a wrapped cell's own row would need).
 				b := d.Blocks[logicalLine]
-				start, rows, tblCols, ok := d.tableBoundsAt(logicalLine)
-				if ok && d.tableGeometryOK(start, rows, tblCols) {
+				start, rows, tblCols, ok := d.TableBoundsAt(logicalLine)
+				if ok && d.TableGeometryOK(start, rows, tblCols) {
 					if start != lastTableStart {
-						tableRowHeights = d.tableRowHeightsAt(start, rows, tblCols, lineMaxSizes)
+						tableRowHeights = d.TableRowHeightsAt(start, rows, tblCols, lineMaxSizes)
 						lastTableStart = start
 					}
 					if b.TableCol == 0 {
@@ -452,8 +452,8 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 						y = tableRowY
 						openRow()
 					}
-					cellX, cellW := tableCellRect(b, frames[frameIdx].X, frames[frameIdx].W)
-					intervals = [][2]float64{{cellX, cellX + tableCellOverflowSlack}}
+					cellX, cellW := TableCellRect(b, frames[frameIdx].X, frames[frameIdx].W)
+					intervals = [][2]float64{{cellX, cellX + TableCellOverflowSlack}}
 					x = cellX
 					iv = 0
 					_ = cellW
@@ -520,24 +520,24 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 				// handling advances the flow as if the float's line
 				// weren't in it at all, and its rows then wrap around
 				// the exclusion just registered.
-				registerFloat(logicalLine, y+(lineHeight-fontSize))
+				registerFloat(logicalLine, y+(LineHeight-FontSize))
 				continue
 			}
 
 			advanceRow()
 			continue
 		}
-		if ch == softLineBreak {
+		if ch == SoftLineBreak {
 			// A soft break (Shift+Enter) forces a new visual row without
 			// starting a new logical line/block -- unlike '\n' above,
 			// logicalLine/ind/rowHeight stay put, since it's still the
 			// same BlockMeta.
-			lay.Chars[i] = charLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
+			lay.Chars[i] = CharLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 			closeRow()
 			advanceRow()
 			continue
 		}
-		ctx.SetFont(fontFor(kindOf(logicalLine), d.effectiveStyle(logicalLine, i), d.fmtAt(i)))
+		ctx.SetFont(FontFor(kindOf(logicalLine), d.EffectiveStyle(logicalLine, i), d.FmtAt(i)))
 		w := ctx.MeasureTextWidth(string(ch))
 		if x+w > intervals[iv][1] && x > intervals[iv][0] {
 			// Overflowing the current span: move to the row's next span
@@ -553,17 +553,17 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 				advanceRow()
 			}
 		}
-		lay.Chars[i] = charLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
+		lay.Chars[i] = CharLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 		x += w
 	}
-	lay.Chars[n] = charLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
+	lay.Chars[n] = CharLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 	closeRow()
 	lay.Lines = line + 1
 	lay.Pages = pageOf(slot) + 1
 	alignmentByLine := make([]string, len(d.Blocks))
 	for li := range d.Blocks {
-		alignmentByLine[li] = normalizeAlignment(d.styleForBlock(li).Alignment)
+		alignmentByLine[li] = NormalizeAlignment(d.StyleForBlock(li).Alignment)
 	}
-	applyRowAlignment(lay.Chars, []rune(d.String()), rowLogicalLine, alignmentByLine, rowLeft, rowContentRight, rowWidth)
+	ApplyRowAlignment(lay.Chars, []rune(d.String()), rowLogicalLine, alignmentByLine, rowLeft, rowContentRight, rowWidth)
 	return lay
 }

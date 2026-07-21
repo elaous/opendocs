@@ -3,25 +3,25 @@ package editor
 import "testing"
 
 func TestOutlineEmptyDocumentHasNoEntries(t *testing.T) {
-	d := newDocumentWithReplica("r1")
-	if entries := d.outline(); len(entries) != 0 {
+	d := NewDocumentWithReplica("r1")
+	if entries := d.Outline(); len(entries) != 0 {
 		t.Fatalf("outline() on an empty (paragraph-only) document = %v, want empty", entries)
 	}
 }
 
 func TestOutlineListsHeadingsInOrderWithCorrectLevels(t *testing.T) {
-	d := newDocumentWithReplica("r1")
-	d.insert("Title")
+	d := NewDocumentWithReplica("r1")
+	d.Insert("Title")
 	d.Blocks[0].Kind = BlockHeading1
 	d.newlineSmart()
-	d.insert("intro text")
+	d.Insert("intro text")
 	d.newlineSmart()
-	d.insert("Section")
+	d.Insert("Section")
 	d.Blocks[2].Kind = BlockHeading2
 	d.newlineSmart()
-	d.insert("more text")
+	d.Insert("more text")
 
-	entries := d.outline()
+	entries := d.Outline()
 	if len(entries) != 2 {
 		t.Fatalf("outline() = %v, want 2 entries (the two headings, not the plain paragraphs)", entries)
 	}
@@ -34,17 +34,17 @@ func TestOutlineListsHeadingsInOrderWithCorrectLevels(t *testing.T) {
 }
 
 func TestOutlineEntryPosPointsAtTheHeadingsOwnStart(t *testing.T) {
-	d := newDocumentWithReplica("r1")
-	d.insert("first")
+	d := NewDocumentWithReplica("r1")
+	d.Insert("first")
 	d.newlineSmart()
-	d.insert("Heading")
+	d.Insert("Heading")
 	d.Blocks[1].Kind = BlockHeading1
 
-	entries := d.outline()
+	entries := d.Outline()
 	if len(entries) != 1 {
 		t.Fatalf("outline() = %v, want 1 entry", entries)
 	}
-	lines := d.logicalLines()
+	lines := d.LogicalLines()
 	want := lines[1].Start // the second logical line, where "Heading" starts
 	if entries[0].Pos != want {
 		t.Fatalf("entries[0].Pos = %d, want %d", entries[0].Pos, want)

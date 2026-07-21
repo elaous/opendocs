@@ -9,43 +9,43 @@ const (
 	aclRoleViewer = "viewer"
 )
 
-// aclData mirrors gojiberry/docstore.ACL's own JSON shape -- this app
+// AclData mirrors gojiberry/docstore.ACL's own JSON shape -- this app
 // can't import that package (server-only: OIDC/storage-backend code
 // with no business in a WASM client), so this is a hand-kept-in-sync
 // copy of its wire format, the exact same relationship
 // identitymodel.go's identityUser already has with gojiberry/auth.User.
-type aclData struct {
+type AclData struct {
 	Owner  string            `json:"owner"`
 	Grants map[string]string `json:"grants,omitempty"`
 }
 
-// aclURL builds the GET/PUT target for docID's own ACL -- matches
+// AclURL builds the GET/PUT target for docID's own ACL -- matches
 // gojiberry/docstore's own GET/PUT /docs/{id}/acl route, and
 // editor/storage's RemoteAdapter.docURL's own "no escaping" convention
 // for joining a configured base URL to a document ID.
-func aclURL(baseURL, docID string) string {
+func AclURL(baseURL, docID string) string {
 	return trimBaseURL(baseURL) + "/docs/" + docID + "/acl"
 }
 
-// roleLabel is what the People-with-access list shows for a Grant's
+// RoleLabel is what the People-with-access list shows for a Grant's
 // own role -- "Viewer" for any value that isn't literally
 // aclRoleEditor, including an unrecognized one, so a future server-
 // side role this client doesn't know about yet degrades to the safer
 // (read-only) label rather than an empty or misleading one.
-func roleLabel(role string) string {
+func RoleLabel(role string) string {
 	if role == aclRoleEditor {
 		return "Editor"
 	}
 	return "Viewer"
 }
 
-// cloneACLGrants returns a shallow copy of acl's own Grants map (or a
+// CloneACLGrants returns a shallow copy of acl's own Grants map (or a
 // fresh empty one for a nil/never-shared ACL) -- inviteCollaborator/
 // removeCollaborator (collaborators.go) both mutate a copy before
 // PUTting it back, never the cached ed.shareACL in place, so a failed
 // PUT can't leave the in-memory cache out of sync with what the
 // server actually holds.
-func cloneACLGrants(acl aclData) map[string]string {
+func CloneACLGrants(acl AclData) map[string]string {
 	out := make(map[string]string, len(acl.Grants))
 	for email, role := range acl.Grants {
 		out[email] = role

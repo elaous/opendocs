@@ -22,8 +22,8 @@ func (ed *editor) wirePageElementsPanel() {
 // from ed.doc every time it opens -- the same "never show a stale
 // value" rule openSettingsPanel/openBackgroundPanel already take.
 func (ed *editor) openPageElementsPanel() {
-	ed.element("pageelements-position").SetValue(string(parsePageNumberPosition(ed.doc.PageNumberPosition)))
-	ed.element("pageelements-format").SetValue(string(parsePageNumberFormat(ed.doc.PageNumberFormat)))
+	ed.element("pageelements-position").SetValue(string(ParsePageNumberPosition(ed.doc.PageNumberPosition)))
+	ed.element("pageelements-format").SetValue(string(ParsePageNumberFormat(ed.doc.PageNumberFormat)))
 	ed.element("pageelements-header").SetValue(ed.doc.HeaderText)
 	ed.element("pageelements-footer").SetValue(ed.doc.FooterText)
 	ed.element("pageelements-panel").ClassListRemove("hidden")
@@ -35,8 +35,8 @@ func (ed *editor) openPageElementsPanel() {
 // saveSettingsPanel's own doc comment describes for a form with
 // several fields saved together via one explicit button.
 func (ed *editor) savePageElementsPanel() {
-	ed.doc.PageNumberPosition = string(parsePageNumberPosition(ed.element("pageelements-position").GetValue()))
-	ed.doc.PageNumberFormat = string(parsePageNumberFormat(ed.element("pageelements-format").GetValue()))
+	ed.doc.PageNumberPosition = string(ParsePageNumberPosition(ed.element("pageelements-position").GetValue()))
+	ed.doc.PageNumberFormat = string(ParsePageNumberFormat(ed.element("pageelements-format").GetValue()))
 	ed.doc.HeaderText = ed.element("pageelements-header").GetValue()
 	ed.doc.FooterText = ed.element("pageelements-footer").GetValue()
 	ed.element("pageelements-panel").ClassListAdd("hidden")

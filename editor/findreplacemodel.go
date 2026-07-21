@@ -20,21 +20,21 @@ import (
 	"unicode/utf8"
 )
 
-// findMatch is one match's rune-index range in the document's flat
+// FindMatch is one match's rune-index range in the document's flat
 // text (document.String()), half-open like every other range in this
 // codebase: [Start, End).
-type findMatch struct {
+type FindMatch struct {
 	Start, End int
 }
 
-// findMatches returns every non-overlapping match of query in text, in
+// FindMatches returns every non-overlapping match of query in text, in
 // left-to-right order. matchCase off (the default) compares
 // case-insensitively; wholeWord on additionally requires a non-word
 // rune (or the text boundary) on both sides of the match, the same
 // notion of a "word" isWordRune defines. An empty query matches
 // nothing, the same "nothing to do" posture pluginapi.go's findReplace
 // already takes for an empty old string.
-func findMatches(text, query []rune, matchCase, wholeWord bool) []findMatch {
+func FindMatches(text, query []rune, matchCase, wholeWord bool) []FindMatch {
 	if len(query) == 0 {
 		return nil
 	}
@@ -43,7 +43,7 @@ func findMatches(text, query []rune, matchCase, wholeWord bool) []findMatch {
 		hay = toLowerRunes(text)
 		needle = toLowerRunes(query)
 	}
-	var matches []findMatch
+	var matches []FindMatch
 	for from := 0; ; {
 		idx := indexRunes(hay, needle, from)
 		if idx < 0 {
@@ -51,7 +51,7 @@ func findMatches(text, query []rune, matchCase, wholeWord bool) []findMatch {
 		}
 		end := idx + len(needle)
 		if !wholeWord || isWholeWordMatch(text, idx, end) {
-			matches = append(matches, findMatch{Start: idx, End: end})
+			matches = append(matches, FindMatch{Start: idx, End: end})
 		}
 		from = idx + len(needle)
 	}
@@ -84,12 +84,12 @@ func isWordRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
 }
 
-// findAll returns every match of query against d's current text.
-func (d *document) findAll(query string, matchCase, wholeWord bool) []findMatch {
-	return findMatches([]rune(d.String()), []rune(query), matchCase, wholeWord)
+// FindAll returns every match of query against d's current text.
+func (d *document) FindAll(query string, matchCase, wholeWord bool) []FindMatch {
+	return FindMatches([]rune(d.String()), []rune(query), matchCase, wholeWord)
 }
 
-// findMatchesRegex is findMatches' regex-mode counterpart: pattern is
+// FindMatchesRegex is findMatches' regex-mode counterpart: pattern is
 // a Go regular expression (RE2 syntax) rather than a literal
 // substring, matched against text's own string form. matchCase off
 // prepends "(?i)", Go's own inline case-insensitivity flag, rather
@@ -105,7 +105,7 @@ func (d *document) findAll(query string, matchCase, wholeWord bool) []findMatch 
 // offsets from Go's own regexp package are converted to rune offsets
 // since every other range in this file (and findMatch itself) indexes
 // by rune, not byte.
-func findMatchesRegex(text []rune, pattern string, matchCase bool) ([]findMatch, error) {
+func FindMatchesRegex(text []rune, pattern string, matchCase bool) ([]FindMatch, error) {
 	if pattern == "" {
 		return nil, nil
 	}
@@ -118,21 +118,21 @@ func findMatchesRegex(text []rune, pattern string, matchCase bool) ([]findMatch,
 	}
 	s := string(text)
 	pairs := re.FindAllStringIndex(s, -1)
-	matches := make([]findMatch, 0, len(pairs))
+	matches := make([]FindMatch, 0, len(pairs))
 	for _, p := range pairs {
 		start := utf8.RuneCountInString(s[:p[0]])
-		matches = append(matches, findMatch{Start: start, End: start + utf8.RuneCountInString(s[p[0]:p[1]])})
+		matches = append(matches, FindMatch{Start: start, End: start + utf8.RuneCountInString(s[p[0]:p[1]])})
 	}
 	return matches, nil
 }
 
-// findAllRegex is findMatchesRegex applied to d's current text, the
+// FindAllRegex is findMatchesRegex applied to d's current text, the
 // regex-mode counterpart to findAll.
-func (d *document) findAllRegex(pattern string, matchCase bool) ([]findMatch, error) {
-	return findMatchesRegex([]rune(d.String()), pattern, matchCase)
+func (d *document) FindAllRegex(pattern string, matchCase bool) ([]FindMatch, error) {
+	return FindMatchesRegex([]rune(d.String()), pattern, matchCase)
 }
 
-// scopeMatches filters matches down to just those entirely within
+// ScopeMatches filters matches down to just those entirely within
 // [lo, hi) -- the find panel's own "search within selection" toggle,
 // applied as a plain filter over whole-document matches rather than
 // re-deriving them against a narrowed substring, so every surviving
@@ -142,8 +142,8 @@ func (d *document) findAllRegex(pattern string, matchCase bool) ([]findMatch, er
 // past it, or vice versa) is excluded entirely rather than clipped --
 // a partial match is not a match a user searching "within this
 // selection" asked for.
-func scopeMatches(matches []findMatch, lo, hi int) []findMatch {
-	var out []findMatch
+func ScopeMatches(matches []FindMatch, lo, hi int) []FindMatch {
+	var out []FindMatch
 	for _, m := range matches {
 		if m.Start >= lo && m.End <= hi {
 			out = append(out, m)
@@ -152,21 +152,21 @@ func scopeMatches(matches []findMatch, lo, hi int) []findMatch {
 	return out
 }
 
-// replaceMatch replaces exactly the text at m with newText, rebasing
+// ReplaceMatch replaces exactly the text at m with newText, rebasing
 // every live cursor the same way pluginapi.go's own findReplace does
 // per match. m must be valid against the document's *current* text --
 // callers replacing more than one match at a time (replaceAllMatches)
 // must apply them highest-position-first so an earlier replace's
 // length change never invalidates a later one's still-pending
 // position.
-func (d *document) replaceMatch(m findMatch, newText string) {
+func (d *document) ReplaceMatch(m FindMatch, newText string) {
 	newRunes := []rune(newText)
-	f := d.fmtAt(m.Start)
-	items := make([]char, len(newRunes))
+	f := d.FmtAt(m.Start)
+	items := make([]Char, len(newRunes))
 	for i, r := range newRunes {
-		items[i] = char{Rune: r, Fmt: f}
+		items[i] = Char{Rune: r, Fmt: f}
 	}
-	cs := d.cursors()
+	cs := d.Cursors()
 	d.deleteRange(m.Start, m.End)
 	d.buf.InsertAt(m.Start, items...)
 	for i := range cs {
@@ -176,25 +176,25 @@ func (d *document) replaceMatch(m findMatch, newText string) {
 	d.setCursors(cs)
 }
 
-// selectMatch collapses to a single cursor selecting exactly m -- the
+// SelectMatch collapses to a single cursor selecting exactly m -- the
 // same collapse-to-primary posture document.selectAll uses -- so the
 // find panel's navigation/replace always act on one unambiguous
 // target regardless of how many cursors happened to be live when the
 // panel opened.
 //
 //nolint:unused // called from main.gox (js/wasm-only); invisible to a native-only lint pass, see ../.golangci.yml
-func (d *document) selectMatch(m findMatch) {
+func (d *document) SelectMatch(m FindMatch) {
 	d.Anchor, d.Cursor = m.Start, m.End
 	d.ExtraCursors = nil
 }
 
-// replaceAllMatches replaces every match in matches with newText,
+// ReplaceAllMatches replaces every match in matches with newText,
 // applying highest-position-first (replaceMatch's own doc comment) so
 // they can be a plain snapshot taken once up front rather than
 // recomputed between each replace. Returns how many were replaced.
-func (d *document) replaceAllMatches(matches []findMatch, newText string) int {
+func (d *document) ReplaceAllMatches(matches []FindMatch, newText string) int {
 	for i := len(matches) - 1; i >= 0; i-- {
-		d.replaceMatch(matches[i], newText)
+		d.ReplaceMatch(matches[i], newText)
 	}
 	return len(matches)
 }

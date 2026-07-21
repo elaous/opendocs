@@ -36,18 +36,18 @@ func (ed *editor) recomputeFindMatches() {
 	matchCase := ed.element("find-match-case").ClassListContains("active")
 	regex := ed.element("find-regex").ClassListContains("active")
 
-	var matches []findMatch
+	var matches []FindMatch
 	if regex {
-		m, err := ed.doc.findAllRegex(query, matchCase)
+		m, err := ed.doc.FindAllRegex(query, matchCase)
 		ed.findRegexErr = err
 		matches = m
 	} else {
 		wholeWord := ed.element("find-whole-word").ClassListContains("active")
 		ed.findRegexErr = nil
-		matches = ed.doc.findAll(query, matchCase, wholeWord)
+		matches = ed.doc.FindAll(query, matchCase, wholeWord)
 	}
 	if ed.findScoped {
-		matches = scopeMatches(matches, ed.findScopeLo, ed.findScopeHi)
+		matches = ScopeMatches(matches, ed.findScopeLo, ed.findScopeHi)
 	}
 
 	ed.findMatches = matches
@@ -126,8 +126,8 @@ func (ed *editor) toggleFindScope() {
 	if el.ClassListContains("active") {
 		el.ClassListRemove("active")
 		ed.findScoped = false
-	} else if ed.doc.hasSelection() {
-		lo, hi := ed.doc.selection()
+	} else if ed.doc.HasSelection() {
+		lo, hi := ed.doc.Selection()
 		ed.findScopeLo, ed.findScopeHi = lo, hi
 		ed.findScoped = true
 		el.ClassListAdd("active")
@@ -145,7 +145,7 @@ func (ed *editor) gotoFindCurrent() {
 		ed.redraw()
 		return
 	}
-	ed.doc.selectMatch(ed.findMatches[ed.findCurrent])
+	ed.doc.SelectMatch(ed.findMatches[ed.findCurrent])
 	ed.redraw()
 }
 
@@ -184,7 +184,7 @@ func (ed *editor) replaceCurrentMatch() {
 	}
 	m := ed.findMatches[ed.findCurrent]
 	newText := ed.element("find-replacement").GetValue()
-	ed.doc.replaceMatch(m, newText)
+	ed.doc.ReplaceMatch(m, newText)
 	ed.doc.Cursor = m.Start + len([]rune(newText))
 	ed.doc.Anchor = ed.doc.Cursor
 	ed.recomputeFindMatches()
@@ -201,7 +201,7 @@ func (ed *editor) replaceAll() {
 		return
 	}
 	newText := ed.element("find-replacement").GetValue()
-	ed.doc.replaceAllMatches(ed.findMatches, newText)
+	ed.doc.ReplaceAllMatches(ed.findMatches, newText)
 	ed.recomputeFindMatches()
 	ed.redraw()
 	ed.save()
@@ -302,16 +302,16 @@ func (ed *editor) wireFindReplace() {
 // selection-highlight loop uses: walking m.Start..m.End per match
 // (rather than one O(document length) sweep) is fine since the number
 // of matches, and their lengths, stay small in practice.
-func (ed *editor) drawFindHighlights(lay *layout, rowHeightOfLine func(int) float64) {
+func (ed *editor) drawFindHighlights(lay *Layout, rowHeightOfLine func(int) float64) {
 	for idx, m := range ed.findMatches {
 		color := "rgba(250, 204, 21, 0.45)" // amber -- every match
 		if idx == ed.findCurrent {
 			color = "rgba(249, 115, 22, 0.65)" // stronger orange -- the current one
 		}
 		ed.ctx.SetFillStyle(color)
-		lineOfChar := ed.doc.lineOf(m.Start)
+		lineOfChar := ed.doc.LineOf(m.Start)
 		for i := m.Start; i < m.End; i++ {
-			if ed.doc.runeAt(i) == '\n' {
+			if ed.doc.RuneAt(i) == '\n' {
 				lineOfChar++
 				continue
 			}
@@ -321,7 +321,7 @@ func (ed *editor) drawFindHighlights(lay *layout, rowHeightOfLine func(int) floa
 				width = 8
 			}
 			rh := rowHeightOfLine(lineOfChar)
-			ed.ctx.FillRect(cl.X, rowBoxTop(cl.Y, rh)-ed.scrollY, width, rh)
+			ed.ctx.FillRect(cl.X, RowBoxTop(cl.Y, rh)-ed.scrollY, width, rh)
 		}
 	}
 }

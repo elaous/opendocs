@@ -20,7 +20,7 @@ func idsOf(comments []Comment) []string {
 }
 
 func TestFilterCommentsAll(t *testing.T) {
-	got := idsOf(filterComments(testComments(), commentFilterAll, ""))
+	got := idsOf(FilterComments(testComments(), CommentFilterAll, ""))
 	want := []string{"c1", "c2", "c3", "c4"}
 	if len(got) != len(want) {
 		t.Fatalf("filterComments(all) = %v, want %v", got, want)
@@ -33,7 +33,7 @@ func TestFilterCommentsAll(t *testing.T) {
 }
 
 func TestFilterCommentsResolved(t *testing.T) {
-	got := idsOf(filterComments(testComments(), commentFilterResolved, ""))
+	got := idsOf(FilterComments(testComments(), CommentFilterResolved, ""))
 	want := []string{"c2", "c4"}
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("filterComments(resolved) = %v, want %v", got, want)
@@ -41,7 +41,7 @@ func TestFilterCommentsResolved(t *testing.T) {
 }
 
 func TestFilterCommentsOpen(t *testing.T) {
-	got := idsOf(filterComments(testComments(), commentFilterOpen, ""))
+	got := idsOf(FilterComments(testComments(), CommentFilterOpen, ""))
 	want := []string{"c1", "c3"}
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("filterComments(open) = %v, want %v", got, want)
@@ -49,7 +49,7 @@ func TestFilterCommentsOpen(t *testing.T) {
 }
 
 func TestFilterCommentsToMe(t *testing.T) {
-	got := idsOf(filterComments(testComments(), commentFilterToMe, "carol@example.com"))
+	got := idsOf(FilterComments(testComments(), CommentFilterToMe, "carol@example.com"))
 	want := []string{"c3"}
 	if len(got) != 1 || got[0] != want[0] {
 		t.Fatalf("filterComments(tome, carol@example.com) = %v, want %v", got, want)
@@ -57,21 +57,21 @@ func TestFilterCommentsToMe(t *testing.T) {
 }
 
 func TestFilterCommentsToMeWithNoSignedInUser(t *testing.T) {
-	got := filterComments(testComments(), commentFilterToMe, "")
+	got := FilterComments(testComments(), CommentFilterToMe, "")
 	if len(got) != 0 {
 		t.Fatalf("filterComments(tome, \"\") = %v, want empty (nobody signed in)", got)
 	}
 }
 
 func TestFilterCommentsUnrecognizedFilterActsLikeAll(t *testing.T) {
-	got := filterComments(testComments(), "bogus", "")
+	got := FilterComments(testComments(), "bogus", "")
 	if len(got) != 4 {
 		t.Fatalf("filterComments(bogus) = %v, want all 4 comments", got)
 	}
 }
 
 func TestFilterCommentsEmptyInput(t *testing.T) {
-	got := filterComments(nil, commentFilterAll, "")
+	got := FilterComments(nil, CommentFilterAll, "")
 	if len(got) != 0 {
 		t.Fatalf("filterComments(nil) = %v, want empty", got)
 	}

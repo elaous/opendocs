@@ -4,7 +4,7 @@ import "testing"
 
 func TestCurrentFormatNoSelectionEmptyDocument(t *testing.T) {
 	d := newTestDoc("")
-	got := d.currentFormat()
+	got := d.CurrentFormat()
 	if got.Bold.OK || got.FontFamily.OK || got.Color.OK {
 		t.Fatalf("currentFormat() on an empty document = %+v, want every field mixed/unset", got)
 	}
@@ -12,16 +12,16 @@ func TestCurrentFormatNoSelectionEmptyDocument(t *testing.T) {
 
 func TestCurrentFormatNoSelectionReflectsCharacterToTheLeft(t *testing.T) {
 	d := newTestDoc("hello world")
-	d.toggleSelectionFormat(0, 5, formatBold) // "hello" bold
+	d.toggleSelectionFormat(0, 5, FormatBold) // "hello" bold
 	d.Anchor, d.Cursor = 5, 5                 // no selection, cursor right after "hello"
 
-	got := d.currentFormat()
+	got := d.CurrentFormat()
 	if !got.Bold.OK || !got.Bold.Value {
 		t.Fatalf("currentFormat().Bold = %+v, want OK true Value true (typing here inherits from the left)", got.Bold)
 	}
 
 	d.Anchor, d.Cursor = 6, 6 // cursor after the space, before "world" (not bold)
-	got = d.currentFormat()
+	got = d.CurrentFormat()
 	if !got.Bold.OK || got.Bold.Value {
 		t.Fatalf("currentFormat().Bold at pos 6 = %+v, want OK true Value false", got.Bold)
 	}
@@ -29,10 +29,10 @@ func TestCurrentFormatNoSelectionReflectsCharacterToTheLeft(t *testing.T) {
 
 func TestCurrentFormatUniformSelection(t *testing.T) {
 	d := newTestDoc("hello world")
-	d.toggleSelectionFormat(0, 5, formatBold) // "hello" bold
+	d.toggleSelectionFormat(0, 5, FormatBold) // "hello" bold
 	d.Anchor, d.Cursor = 0, 5
 
-	got := d.currentFormat()
+	got := d.CurrentFormat()
 	if !got.Bold.OK || !got.Bold.Value {
 		t.Fatalf("currentFormat().Bold = %+v, want OK true Value true", got.Bold)
 	}
@@ -43,10 +43,10 @@ func TestCurrentFormatUniformSelection(t *testing.T) {
 
 func TestCurrentFormatMixedSelectionIsBlank(t *testing.T) {
 	d := newTestDoc("hello world")
-	d.toggleSelectionFormat(0, 5, formatBold) // only "hello" is bold
+	d.toggleSelectionFormat(0, 5, FormatBold) // only "hello" is bold
 	d.Anchor, d.Cursor = 0, 11                // whole string: mixed Bold
 
-	got := d.currentFormat()
+	got := d.CurrentFormat()
 	if got.Bold.OK {
 		t.Fatalf("currentFormat().Bold over a mixed selection = %+v, want OK false", got.Bold)
 	}
@@ -61,7 +61,7 @@ func TestCurrentFormatColorFontFamilyMixedAndUniform(t *testing.T) {
 	d.setSelectionFontFamily(0, 4, "Georgia")
 
 	d.Anchor, d.Cursor = 0, 2
-	got := d.currentFormat()
+	got := d.CurrentFormat()
 	if !got.Color.OK || got.Color.Value != "#ff0000" {
 		t.Fatalf("currentFormat().Color over uniform \"ab\" = %+v, want OK true Value #ff0000", got.Color)
 	}
@@ -70,7 +70,7 @@ func TestCurrentFormatColorFontFamilyMixedAndUniform(t *testing.T) {
 	}
 
 	d.Anchor, d.Cursor = 0, 4
-	got = d.currentFormat()
+	got = d.CurrentFormat()
 	if got.Color.OK {
 		t.Fatalf("currentFormat().Color over \"abcd\" (only \"ab\" colored) = %+v, want OK false (mixed)", got.Color)
 	}
@@ -84,7 +84,7 @@ func TestCurrentBlockFormatUniformAcrossOneBlock(t *testing.T) {
 	d.Anchor, d.Cursor = 0, 0
 	d.SetBlockLineHeightMultiplier(1.5)
 
-	got := d.currentBlockFormat()
+	got := d.CurrentBlockFormat()
 	if !got.LineHeightMultiplier.OK || got.LineHeightMultiplier.Value != 1.5 {
 		t.Fatalf("currentBlockFormat().LineHeightMultiplier = %+v, want OK true Value 1.5", got.LineHeightMultiplier)
 	}
@@ -103,7 +103,7 @@ func TestCurrentBlockFormatMixedAcrossDifferingBlocks(t *testing.T) {
 	d.SetBlockStyle("Normal")
 
 	d.Anchor, d.Cursor = 0, d.Len() // selection spans both blocks
-	got := d.currentBlockFormat()
+	got := d.CurrentBlockFormat()
 	if got.StyleName.OK {
 		t.Fatalf("currentBlockFormat().StyleName across differing blocks = %+v, want OK false (mixed)", got.StyleName)
 	}
@@ -114,7 +114,7 @@ func TestCurrentBlockFormatResolvesDefaultStyleNameForKind(t *testing.T) {
 	d.Anchor, d.Cursor = 0, 0
 	d.Blocks[0].Kind = BlockHeading2 // raw StyleName left "" -- resolves via Kind
 
-	got := d.currentBlockFormat()
+	got := d.CurrentBlockFormat()
 	if !got.StyleName.OK || got.StyleName.Value != "Heading 2" {
 		t.Fatalf("currentBlockFormat().StyleName for an unstyled BlockHeading2 = %+v, want OK true Value \"Heading 2\"", got.StyleName)
 	}
@@ -122,9 +122,9 @@ func TestCurrentBlockFormatResolvesDefaultStyleNameForKind(t *testing.T) {
 
 func TestSpannedBlockRangeDoesNotCollapseExtraCursors(t *testing.T) {
 	d := newTestDoc("hello world")
-	d.ExtraCursors = []cursor{{Anchor: 6, Pos: 6}}
+	d.ExtraCursors = []Cursor{{Anchor: 6, Pos: 6}}
 
-	d.currentBlockFormat() // must not mutate cursor state
+	d.CurrentBlockFormat() // must not mutate cursor state
 
 	if len(d.ExtraCursors) != 1 {
 		t.Fatalf("ExtraCursors after currentBlockFormat() = %d, want 1 (unchanged -- spannedBlockRange must not collapse cursors)", len(d.ExtraCursors))

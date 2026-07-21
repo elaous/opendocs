@@ -7,8 +7,8 @@ package editor
 import "fmt"
 
 const (
-	fontSize   = 16.0
-	lineHeight = 22.0
+	FontSize   = 16.0
+	LineHeight = 22.0
 
 	// Page geometry: content is laid out onto discrete, fixed-size
 	// pages (not the viewport-width-based single continuous flow this
@@ -29,10 +29,10 @@ const (
 	// one seamless strip.
 	pageGap = 24.0
 
-	// columnGap is the horizontal whitespace between two adjacent
+	// ColumnGap is the horizontal whitespace between two adjacent
 	// columns, wherever a block's own effective column count (see
 	// blocks.go's BlockMeta.ColumnCount) is more than 1.
-	columnGap = 24.0
+	ColumnGap = 24.0
 )
 
 // pageSizeName is a document's page-size choice: one of the two named
@@ -61,10 +61,10 @@ var pageSizePresets = map[pageSizeName][2]float64{
 	pageSizeA4:     {794, 1123},
 }
 
-// parsePageSizeName maps the toolbar picker's string values to a
+// ParsePageSizeName maps the toolbar picker's string values to a
 // pageSizeName, unrecognized strings degrading to Letter the same way
 // parseBlockKind degrades to paragraph.
-func parsePageSizeName(s string) pageSizeName {
+func ParsePageSizeName(s string) pageSizeName {
 	switch pageSizeName(s) {
 	case pageSizeA4:
 		return pageSizeA4
@@ -75,13 +75,13 @@ func parsePageSizeName(s string) pageSizeName {
 	}
 }
 
-// pageDimensions resolves d's own page-size choice to actual pixel
+// PageDimensions resolves d's own page-size choice to actual pixel
 // width/height: a named preset's fixed values, or (pageSizeCustom) the
 // document's own PageW/PageH -- falling back to Letter if those are
 // somehow unset (0), the same "never a degenerate 0x0 page" guarantee
 // resolveStyle's Normal fallback provides for styles.
-func (d *document) pageDimensions() (w, h float64) {
-	switch parsePageSizeName(d.PageSize) {
+func (d *document) PageDimensions() (w, h float64) {
+	switch ParsePageSizeName(d.PageSize) {
 	case pageSizeA4:
 		p := pageSizePresets[pageSizeA4]
 		return p[0], p[1]
@@ -96,23 +96,23 @@ func (d *document) pageDimensions() (w, h float64) {
 	}
 }
 
-// columnContentWidth returns the width of one column when a page's
+// ColumnContentWidth returns the width of one column when a page's
 // content area (this document's own page width minus its left/right
 // margins) is divided into n even columns with columnGap of
 // whitespace between each.
-func (d *document) columnContentWidth(n int) float64 {
-	w, _ := d.pageDimensions()
-	total := w - d.marginLeft() - d.marginRight()
-	return (total - float64(n-1)*columnGap) / float64(n)
+func (d *document) ColumnContentWidth(n int) float64 {
+	w, _ := d.PageDimensions()
+	total := w - d.EffectiveMarginLeft() - d.EffectiveMarginRight()
+	return (total - float64(n-1)*ColumnGap) / float64(n)
 }
 
-// columnLeft returns the absolute X coordinate of column index c's own
+// ColumnLeft returns the absolute X coordinate of column index c's own
 // left edge (0-based) when a page is divided into n columns. Degenerate
 // case n=1 reduces to exactly d.marginLeft(), the single-column
 // position this editor started with -- so a ColumnCount-1 document
 // lays out identically to before columns existed.
-func (d *document) columnLeft(n, c int) float64 {
-	return d.marginLeft() + float64(c)*(d.columnContentWidth(n)+columnGap)
+func (d *document) ColumnLeft(n, c int) float64 {
+	return d.EffectiveMarginLeft() + float64(c)*(d.ColumnContentWidth(n)+ColumnGap)
 }
 
 // pageForY returns which page absolute Y coordinate y falls within --
@@ -122,7 +122,7 @@ func (d *document) columnLeft(n, c int) float64 {
 // (or the visual gap between two pages) instead of the page actually
 // clicked.
 func (d *document) pageForY(y float64) int {
-	_, h := d.pageDimensions()
+	_, h := d.PageDimensions()
 	p := int(y / (h + pageGap))
 	if p < 0 {
 		p = 0
@@ -130,45 +130,45 @@ func (d *document) pageForY(y float64) int {
 	return p
 }
 
-// pageAt is the document-aware wrapper mouse handlers actually use:
+// PageAt is the document-aware wrapper mouse handlers actually use:
 // pageless view has exactly one endless "page" (see document.Pageless),
 // so every Y belongs to page 0 there -- raw pageForY division would
 // invent page numbers for coordinates deep in a continuous document,
 // making hitTest filter out every real character.
-func (d *document) pageAt(y float64) int {
+func (d *document) PageAt(y float64) int {
 	if d.Pageless {
 		return 0
 	}
 	return d.pageForY(y)
 }
 
-// pageTop returns the absolute Y coordinate of page index p's own top
+// PageTop returns the absolute Y coordinate of page index p's own top
 // edge -- page 0 sits at Y=0, and every subsequent page starts
 // pageHeight+pageGap further down, so the whole document lays out as
 // one tall vertical strip of pages stacked with a visible gap between
 // them (the same "continuous scroll, discrete pages" model Google
 // Docs' page view or Word's print layout use) rather than needing any
 // separate per-page canvas or coordinate space.
-func (d *document) pageTop(p int) float64 {
-	_, h := d.pageDimensions()
+func (d *document) PageTop(p int) float64 {
+	_, h := d.PageDimensions()
 	return float64(p) * (h + pageGap)
 }
 
-// pageContentBottom returns the Y coordinate below which page p's
+// PageContentBottom returns the Y coordinate below which page p's
 // content must not be laid out: a row whose bottom would cross this
 // line advances to the next page's top instead (see layoutDocument).
-func (d *document) pageContentBottom(p int) float64 {
-	_, h := d.pageDimensions()
-	return d.pageTop(p) + h - d.marginBottom()
+func (d *document) PageContentBottom(p int) float64 {
+	_, h := d.PageDimensions()
+	return d.PageTop(p) + h - d.EffectiveMarginBottom()
 }
 
-// pagesSpanning returns the inclusive range of page indices at least
+// PagesSpanning returns the inclusive range of page indices at least
 // partially visible within the viewport [scrollY, scrollY+viewportH)
 // -- the pages (*editor).redrawImpl needs to paint a background/border
 // for, so pages well outside the current scroll position aren't drawn
 // (and measured/cleared) at all.
-func (d *document) pagesSpanning(scrollY, viewportH float64) (first, last int) {
-	_, h := d.pageDimensions()
+func (d *document) PagesSpanning(scrollY, viewportH float64) (first, last int) {
+	_, h := d.PageDimensions()
 	first = int(scrollY / (h + pageGap))
 	if first < 0 {
 		first = 0
@@ -177,7 +177,7 @@ func (d *document) pagesSpanning(scrollY, viewportH float64) (first, last int) {
 	return first, last
 }
 
-// fontFor returns the CSS font string Context2D.SetFont expects for a
+// FontFor returns the CSS font string Context2D.SetFont expects for a
 // character with format f under style -- style's own Bold/Italic/
 // FontSizeMultiplier (see styles.go) cascade the same way a paragraph's
 // or character's named style resolved them, ORed with f's own manual
@@ -192,7 +192,7 @@ func (d *document) pagesSpanning(scrollY, viewportH float64) (first, last int) {
 // cascade: BlockCode's monospace family (when neither the style nor
 // an explicit character format overrides it) and BlockQuote's
 // always-italic text.
-func fontFor(k BlockKind, style Style, f charFormat) string {
+func FontFor(k BlockKind, style Style, f CharFormat) string {
 	weight := ""
 	if f.Bold || style.Bold {
 		weight = "bold "
@@ -201,7 +201,7 @@ func fontFor(k BlockKind, style Style, f charFormat) string {
 	if f.Italic || style.Italic || k == BlockQuote {
 		fontStyle = "italic "
 	}
-	size := fontSize * style.FontSizeMultiplier
+	size := FontSize * style.FontSizeMultiplier
 	if f.FontSize > 0 {
 		size = f.FontSize
 	}
@@ -241,7 +241,7 @@ func cssFontFamily(name string) string {
 	return name
 }
 
-// gutterIndentFor is the extra left margin a block kind reserves for its
+// GutterIndentFor is the extra left margin a block kind reserves for its
 // own intrinsic gutter decoration (a bullet/number, a quote bar) -- see
 // (*editor).drawBlockDecorations in main.gox. Kind-intrinsic and
 // unrelated to the named-style system; indentFor adds a style's own
@@ -249,10 +249,10 @@ func cssFontFamily(name string) string {
 // depth (bulletlistmodel.go's BlockMeta.Level) -- meaningless, and
 // ignored, for every other Kind; a nested bullet steps in by one
 // bulletLevelIndentPx per level on top of its own base 20px gutter.
-func gutterIndentFor(k BlockKind, level int) float64 {
+func GutterIndentFor(k BlockKind, level int) float64 {
 	switch k {
 	case BlockBulletItem:
-		return 20 + float64(level)*bulletLevelIndentPx
+		return 20 + float64(level)*BulletLevelIndentPx
 	case BlockNumberedItem:
 		return 20
 	case BlockQuote:
@@ -264,26 +264,26 @@ func gutterIndentFor(k BlockKind, level int) float64 {
 	}
 }
 
-// indentFor is the total extra left margin a line needs: k's own
+// IndentFor is the total extra left margin a line needs: k's own
 // intrinsic gutter reservation (gutterIndentFor), plus style's own
 // IndentExtra (paragraph indentation, from the "paragraph formatting"
 // roadmap item) on top -- the two are independent and additive, one
 // Kind-driven and structural, the other Style-driven and visual.
-func indentFor(k BlockKind, style Style, level int) float64 {
-	return gutterIndentFor(k, level) + style.IndentExtra
+func IndentFor(k BlockKind, style Style, level int) float64 {
+	return GutterIndentFor(k, level) + style.IndentExtra
 }
 
-// lineHeightFor is the vertical space a line needs, driven entirely by
+// LineHeightFor is the vertical space a line needs, driven entirely by
 // style's own LineHeightMultiplier (see styles.go) rather than by
 // BlockKind directly -- Heading 1/2/3's built-in multipliers
 // (1.6/1.35/1.15) exactly match what used to be a BlockKind switch here,
 // so a document that's never touched styles lays out identically to
 // before this function resolved through the style system.
-func lineHeightFor(style Style) float64 {
-	return lineHeight * style.LineHeightMultiplier
+func LineHeightFor(style Style) float64 {
+	return LineHeight * style.LineHeightMultiplier
 }
 
-// rowHeightForLine is lineHeightFor plus the per-character font-size
+// RowHeightForLine is lineHeightFor plus the per-character font-size
 // override's effect on the row: a run set to an explicit size larger
 // than the style's own (maxCharSize, the biggest charFormat.FontSize
 // anywhere on the line -- see maxFontSizeByLine) needs the row to grow
@@ -292,15 +292,15 @@ func lineHeightFor(style Style) float64 {
 // style run never *shrinks* the row below the style's own height --
 // the same "the tallest thing on the line sets the line's height" rule
 // every text engine uses.
-func rowHeightForLine(style Style, maxCharSize float64) float64 {
-	h := lineHeightFor(style)
-	if scaled := maxCharSize * (lineHeight / fontSize); scaled > h {
+func RowHeightForLine(style Style, maxCharSize float64) float64 {
+	h := LineHeightFor(style)
+	if scaled := maxCharSize * (LineHeight / FontSize); scaled > h {
 		h = scaled
 	}
 	return h
 }
 
-// rowBoxTop is the top edge of the row box for a row whose baseline
+// RowBoxTop is the top edge of the row box for a row whose baseline
 // sits at baselineY with row height rh. Rows hang *above* their
 // baseline: layoutDocument's advanceRow moves the baseline down by the
 // *new* row's own height, so the vertical band a row occupies is the
@@ -314,11 +314,11 @@ func rowHeightForLine(style Style, maxCharSize float64) float64 {
 // below.
 //
 //nolint:unused // called from main.gox (js/wasm-only); invisible to a native-only lint pass, see ../.golangci.yml
-func rowBoxTop(baselineY, rh float64) float64 {
-	return baselineY - rh + (lineHeight - fontSize)
+func RowBoxTop(baselineY, rh float64) float64 {
+	return baselineY - rh + (LineHeight - FontSize)
 }
 
-// imageRowHeight is the row height a BlockImage line needs: the
+// ImageRowHeight is the row height a BlockImage line needs: the
 // image's natural height, scaled down proportionally when its natural
 // width exceeds the available frame width (never scaled up -- a small
 // image stays its own size), and never below lineHeight, so the
@@ -326,17 +326,17 @@ func rowBoxTop(baselineY, rh float64) float64 {
 // a text row to work with even for a sliver of an image.
 // imageDisplaySize is the matching width/height pair the renderer
 // draws at, from the same math, so layout and drawing can't disagree.
-func imageRowHeight(meta BlockMeta, availWidth float64) float64 {
-	_, h := imageDisplaySize(meta, availWidth)
-	if h < lineHeight {
-		h = lineHeight
+func ImageRowHeight(meta BlockMeta, availWidth float64) float64 {
+	_, h := ImageDisplaySize(meta, availWidth)
+	if h < LineHeight {
+		h = LineHeight
 	}
 	return h
 }
 
-// imageDisplaySize returns the on-page width/height for meta's image
+// ImageDisplaySize returns the on-page width/height for meta's image
 // within availWidth -- natural size, scaled down to fit when wider.
-func imageDisplaySize(meta BlockMeta, availWidth float64) (w, h float64) {
+func ImageDisplaySize(meta BlockMeta, availWidth float64) (w, h float64) {
 	if meta.ImageW <= 0 || meta.ImageH <= 0 {
 		return 0, 0
 	}
@@ -347,7 +347,7 @@ func imageDisplaySize(meta BlockMeta, availWidth float64) (w, h float64) {
 	return meta.ImageW * scale, meta.ImageH * scale
 }
 
-// tableCellOverflowSlack is how far past a table cell's own nominal
+// TableCellOverflowSlack is how far past a table cell's own nominal
 // right edge layoutDocument lets a character land before it would
 // otherwise trigger the ordinary word-wrap-to-a-new-row path -- v1's
 // cells don't wrap (BlockMeta's own TableRow doc comment), so text
@@ -356,9 +356,9 @@ func imageDisplaySize(meta BlockMeta, availWidth float64) (w, h float64) {
 // main.gox's own table-drawing step clips each cell's own text to its
 // real rect instead, so the visual result still reads as "this cell,"
 // just without a hard content limit inside the layout math itself.
-const tableCellOverflowSlack = 1e7
+const TableCellOverflowSlack = 1e7
 
-// tableCellRect returns cell (meta.TableRow, meta.TableCol)'s own X
+// TableCellRect returns cell (meta.TableRow, meta.TableCol)'s own X
 // offset and width within a table frame frameX/frameW wide --
 // TableColWidths' own fractions (falling back to an even split when
 // they don't match TableCols, the same defensive fallback retagTable
@@ -367,7 +367,7 @@ const tableCellOverflowSlack = 1e7
 // don't word-wrap (see BlockTableCell's own doc comment on
 // blocks.go), so a cell's width never depends on its own content, the
 // same reasoning that lets imageDisplaySize be pure math too.
-func tableCellRect(meta BlockMeta, frameX, frameW float64) (x, w float64) {
+func TableCellRect(meta BlockMeta, frameX, frameW float64) (x, w float64) {
 	widths := meta.TableColWidths
 	if len(widths) != meta.TableCols {
 		widths = equalColWidths(meta.TableCols)
@@ -382,7 +382,7 @@ func tableCellRect(meta BlockMeta, frameX, frameW float64) (x, w float64) {
 	return x, w
 }
 
-// tableGeometryOK guards every table-aware layout branch against a
+// TableGeometryOK guards every table-aware layout branch against a
 // table whose own BlockMeta bookkeeping doesn't actually describe
 // start..start+rows*cols consecutive blocks that exist -- corrupted or
 // desynced table metadata (e.g. a live sync merge with a remote peer;
@@ -391,11 +391,11 @@ func tableCellRect(meta BlockMeta, frameX, frameW float64) (x, w float64) {
 // ImageSrc, a pre-existing, documented gap this simply inherits)
 // degrades to laying the cell out like an ordinary paragraph line
 // instead of indexing past the end of d.Blocks.
-func (d *document) tableGeometryOK(start, rows, cols int) bool {
+func (d *document) TableGeometryOK(start, rows, cols int) bool {
 	return start >= 0 && rows > 0 && cols > 0 && start+rows*cols <= len(d.Blocks)
 }
 
-// tableRowHeightsAt computes, for the table of rows*cols cells
+// TableRowHeightsAt computes, for the table of rows*cols cells
 // starting at block index start, the shared height each row needs --
 // the max rowHeightForLine across that row's own cols cells, the same
 // "the tallest thing on the row sets the row's height" rule
@@ -404,7 +404,7 @@ func (d *document) tableGeometryOK(start, rows, cols int) bool {
 // line's own characters sharing one baseline. lineMaxSizes is
 // maxFontSizeByLine's own result -- computed once by the caller
 // (layoutDocument) and reused here rather than recomputed per table.
-func (d *document) tableRowHeightsAt(start, rows, cols int, lineMaxSizes []float64) []float64 {
+func (d *document) TableRowHeightsAt(start, rows, cols int, lineMaxSizes []float64) []float64 {
 	heights := make([]float64, rows)
 	for r := 0; r < rows; r++ {
 		h := 0.0
@@ -414,7 +414,7 @@ func (d *document) tableRowHeightsAt(start, rows, cols int, lineMaxSizes []float
 			if li < len(lineMaxSizes) {
 				maxSize = lineMaxSizes[li]
 			}
-			if ch := rowHeightForLine(d.styleForBlock(li), maxSize); ch > h {
+			if ch := RowHeightForLine(d.StyleForBlock(li), maxSize); ch > h {
 				h = ch
 			}
 		}
@@ -434,7 +434,7 @@ const floatStandoff = 8.0
 // and the text moves on to the next interval (or row) instead.
 const minWrapSpan = 24.0
 
-// rowIntervals returns the horizontal spans within [spanLo, spanHi]
+// RowIntervals returns the horizontal spans within [spanLo, spanHi]
 // that a text row occupying the vertical band [bandTop, bandBot) may
 // flow through, subtracting every exclusion rect (a floating image,
 // padded by floatStandoff) that vertically overlaps the band --
@@ -450,7 +450,7 @@ const minWrapSpan = 24.0
 // deliberately shape-agnostic: step 4 (wrapping an image's alpha
 // contour) will feed *tighter per-band rects* for the same image
 // instead of one bounding box, and nothing here changes.
-func rowIntervals(spanLo, spanHi, bandTop, bandBot float64, exclusions []Frame) [][2]float64 {
+func RowIntervals(spanLo, spanHi, bandTop, bandBot float64, exclusions []Frame) [][2]float64 {
 	spans := [][2]float64{{spanLo, spanHi}}
 	for _, ex := range exclusions {
 		if ex.Y-floatStandoff >= bandBot || ex.Y+ex.H+floatStandoff <= bandTop {
@@ -481,7 +481,7 @@ func rowIntervals(spanLo, spanHi, bandTop, bandBot float64, exclusions []Frame) 
 	return out
 }
 
-// alphaBand is one horizontal slice of an image's opaque extent, in
+// AlphaBand is one horizontal slice of an image's opaque extent, in
 // the image's own natural pixel space: source rows [Y0, Y1) have
 // opaque pixels (alpha above the scan's threshold) spanning [Lo, Hi).
 // A fully transparent slice simply has no band at all, so text may
@@ -489,11 +489,11 @@ func rowIntervals(spanLo, spanHi, bandTop, bandBot float64, exclusions []Frame) 
 // wasm-side alpha scan (main.gox's scanAlphaBands, needing a real
 // canvas readback) and consumed by pure layout math, which is why the
 // type lives here rather than behind the js/wasm build tag.
-type alphaBand struct {
+type AlphaBand struct {
 	Y0, Y1, Lo, Hi float64
 }
 
-// contourExclusions is the alpha-contour counterpart of
+// ContourExclusions is the alpha-contour counterpart of
 // floatExclusion: instead of one bounding-box rect, one rect per
 // opaque band, each scaled from the image's natural pixel space to
 // its display size and offset by the float's own placement -- exactly
@@ -502,8 +502,8 @@ type alphaBand struct {
 // second layout engine). Text then hugs the image's actual shape:
 // wider spans beside a circle's narrow top and bottom, the full span
 // through any fully transparent slice.
-func contourExclusions(meta BlockMeta, frame Frame, anchorY float64, bands []alphaBand) []Frame {
-	box := floatExclusion(meta, frame, anchorY)
+func ContourExclusions(meta BlockMeta, frame Frame, anchorY float64, bands []AlphaBand) []Frame {
+	box := FloatExclusion(meta, frame, anchorY)
 	if meta.ImageW <= 0 {
 		return []Frame{box}
 	}
@@ -529,46 +529,46 @@ func contourExclusions(meta BlockMeta, frame Frame, anchorY float64, bands []alp
 	return out
 }
 
-// floatExclusion computes the on-page rect a floating image occupies:
+// FloatExclusion computes the on-page rect a floating image occupies:
 // anchored at anchorY (the flow position where its line sat when
 // layout reached it), placed against the frame's left or right edge
 // or centered between them, sized by the same scale-to-fit math an
 // in-flow image row uses.
-func floatExclusion(meta BlockMeta, frame Frame, anchorY float64) Frame {
-	w, h := imageDisplaySize(meta, frame.W)
+func FloatExclusion(meta BlockMeta, frame Frame, anchorY float64) Frame {
+	w, h := ImageDisplaySize(meta, frame.W)
 	x := frame.X
 	switch meta.ImageFloat {
-	case floatRight:
+	case FloatRight:
 		x = frame.X + frame.W - w
-	case floatCenter:
+	case FloatCenter:
 		x = frame.X + (frame.W-w)/2
 	}
 	return Frame{X: x, Y: anchorY, W: w, H: h}
 }
 
-// maxFontSizeByLine returns, per logical line, the largest explicit
+// MaxFontSizeByLine returns, per logical line, the largest explicit
 // charFormat.FontSize anywhere on that line (0 for a line with no
 // per-character size overrides at all) -- computed for every line in
 // one forward pass over the buffer, the same single-sweep shape
 // columnCountsByLine uses, since layout needs it per line and a
 // per-line rescan would be O(n^2).
-func (d *document) maxFontSizeByLine() []float64 {
+func (d *document) MaxFontSizeByLine() []float64 {
 	out := make([]float64, len(d.Blocks))
 	li := 0
 	n := d.Len()
 	for i := 0; i < n && li < len(out); i++ {
-		if d.runeAt(i) == '\n' {
+		if d.RuneAt(i) == '\n' {
 			li++
 			continue
 		}
-		if s := d.fmtAt(i).FontSize; s > out[li] {
+		if s := d.FmtAt(i).FontSize; s > out[li] {
 			out[li] = s
 		}
 	}
 	return out
 }
 
-// charLayout is where character i is drawn: X is its left edge, Y its
+// CharLayout is where character i is drawn: X is its left edge, Y its
 // baseline (an absolute coordinate in the whole tall multi-page
 // document, not relative to Page's own top), Line the index into
 // layout's Lines, Page which page (see pageTop) it's laid out on, and
@@ -577,14 +577,14 @@ func (d *document) maxFontSizeByLine() []float64 {
 // blocks.go's BlockMeta.ColumnCount), not a single page-wide number,
 // so Column's range varies by row rather than being fixed for the
 // whole document.
-type charLayout struct {
+type CharLayout struct {
 	X, Y   float64
 	Line   int
 	Page   int
 	Column int
 }
 
-// layout is the computed position of every character in a document,
+// Layout is the computed position of every character in a document,
 // word-wrapped to a page's content width and broken onto a new page
 // (Pages) whenever a row wouldn't fit within the current one's content
 // bottom. Line breaks within a page happen on '\n' (an explicit
@@ -592,23 +592,23 @@ type charLayout struct {
 // this is a character-based wrap, not word-based, so very long
 // unbroken words can still overflow a line; a real editor would look
 // ahead to the next space before committing to a break.
-type layout struct {
-	Chars []charLayout // parallel to document's characters, plus one extra trailing entry for the end-of-document caret position
+type Layout struct {
+	Chars []CharLayout // parallel to document's characters, plus one extra trailing entry for the end-of-document caret position
 	Lines int
 	Pages int // total page count (at least 1, even for an empty document)
 }
 
-// abs is float64's absolute value -- small enough (and used often
+// Abs is float64's absolute value -- small enough (and used often
 // enough in this file's distance comparisons) that pulling in "math"
 // for it isn't worth it.
-func abs(f float64) float64 {
+func Abs(f float64) float64 {
 	if f < 0 {
 		return -f
 	}
 	return f
 }
 
-// zoomMode is how the toolbar's Zoom picker (main.gox's resizeCanvas)
+// ZoomMode is how the toolbar's Zoom picker (main.gox's resizeCanvas)
 // decides the canvas's current scale factor. zoomFixed (100%/50%)
 // leaves it exactly as picked, independent of window size;
 // zoomFitWidth/zoomFitHeight recompute it (resolveZoom) against
@@ -618,15 +618,15 @@ func abs(f float64) float64 {
 // zoomFixed at zoom 1 (100%), not a fit mode, so a document's canvas
 // is exactly page-width wide at startup regardless of window size --
 // see newEditor.
-type zoomMode int
+type ZoomMode int
 
 const (
-	zoomFixed zoomMode = iota
-	zoomFitWidth
-	zoomFitHeight
+	ZoomFixed ZoomMode = iota
+	ZoomFitWidth
+	ZoomFitHeight
 )
 
-// resolveZoom computes the effective zoom factor for mode:
+// ResolveZoom computes the effective zoom factor for mode:
 // zoomFitWidth divides the available width by the page's own width,
 // zoomFitHeight divides the available height by the page's own
 // height, and zoomFixed (or an invalid availW for Fit Width, e.g. 0
@@ -636,13 +636,13 @@ const (
 // number be" decision -- has a plain native unit test, the same
 // pure-logic-out-of-main.gox split every other sizing helper in this
 // file already gets.
-func resolveZoom(mode zoomMode, current, availW, availH, pageW, pageH float64) float64 {
+func ResolveZoom(mode ZoomMode, current, availW, availH, pageW, pageH float64) float64 {
 	switch mode {
-	case zoomFitWidth:
+	case ZoomFitWidth:
 		if availW > 0 && pageW > 0 {
 			return availW / pageW
 		}
-	case zoomFitHeight:
+	case ZoomFitHeight:
 		if pageH > 0 {
 			return availH / pageH
 		}
@@ -651,29 +651,29 @@ func resolveZoom(mode zoomMode, current, availW, availH, pageW, pageH float64) f
 }
 
 // Alignment values a paragraph's Style/BlockMeta.Alignment can hold --
-// alignLeft is also what "" (unset) normalizes to, so a document/style
+// AlignLeft is also what "" (unset) normalizes to, so a document/style
 // that's never touched alignment renders exactly as before this
 // feature existed.
 const (
-	alignLeft    = "left"
-	alignCenter  = "center"
-	alignRight   = "right"
-	alignJustify = "justify"
+	AlignLeft    = "left"
+	AlignCenter  = "center"
+	AlignRight   = "right"
+	AlignJustify = "justify"
 )
 
-// normalizeAlignment maps "" (unset) and any unrecognized value to
+// NormalizeAlignment maps "" (unset) and any unrecognized value to
 // alignLeft, the same graceful-degrade parsePageSizeName's own doc
 // comment describes for an unrecognized page-size string.
-func normalizeAlignment(s string) string {
+func NormalizeAlignment(s string) string {
 	switch s {
-	case alignCenter, alignRight, alignJustify:
+	case AlignCenter, AlignRight, AlignJustify:
 		return s
 	default:
-		return alignLeft
+		return AlignLeft
 	}
 }
 
-// applyRowAlignment shifts a non-left-aligned row's characters
+// ApplyRowAlignment shifts a non-left-aligned row's characters
 // horizontally to match its resolved alignment -- layoutDocument's own
 // character-by-character stream only ever produces a left-aligned
 // position (text starting flush at the row's own available left
@@ -703,8 +703,8 @@ func normalizeAlignment(s string) string {
 // than respecting the narrower gap. Floats combined with non-left
 // alignment is a rare enough combination that this is an accepted,
 // documented gap rather than a reason to thread interval-level
-// tracking through applyRowAlignment too.
-func applyRowAlignment(chars []charLayout, runes []rune, rowLogicalLine []int, alignmentByLine []string, rowLeft, rowContentRight, rowWidth []float64) []charLayout {
+// tracking through ApplyRowAlignment too.
+func ApplyRowAlignment(chars []CharLayout, runes []rune, rowLogicalLine []int, alignmentByLine []string, rowLeft, rowContentRight, rowWidth []float64) []CharLayout {
 	numRows := len(rowLeft)
 	if numRows == 0 {
 		return chars
@@ -726,11 +726,11 @@ func applyRowAlignment(chars []charLayout, runes []rune, rowLogicalLine []int, a
 	rowEnd[cur] = len(chars)
 
 	for row := 0; row < numRows; row++ {
-		align := alignLeft
+		align := AlignLeft
 		if li := rowLogicalLine[row]; li >= 0 && li < len(alignmentByLine) {
 			align = alignmentByLine[li]
 		}
-		if align == alignLeft {
+		if align == AlignLeft {
 			continue
 		}
 		lo, hi := rowStart[row], rowEnd[row]
@@ -739,11 +739,11 @@ func applyRowAlignment(chars []charLayout, runes []rune, rowLogicalLine []int, a
 			continue // the row already fills (or overflows) its own available width
 		}
 		switch align {
-		case alignCenter:
+		case AlignCenter:
 			shiftRange(chars, lo, hi, extra/2)
-		case alignRight:
+		case AlignRight:
 			shiftRange(chars, lo, hi, extra)
-		case alignJustify:
+		case AlignJustify:
 			// The last row of a justified paragraph stays left-aligned
 			// -- every real word processor's own convention, since
 			// stretching a short final line out to the full margin
@@ -758,7 +758,7 @@ func applyRowAlignment(chars []charLayout, runes []rune, rowLogicalLine []int, a
 }
 
 // shiftRange adds dx to every character's X in chars[lo:hi).
-func shiftRange(chars []charLayout, lo, hi int, dx float64) {
+func shiftRange(chars []CharLayout, lo, hi int, dx float64) {
 	for i := lo; i < hi; i++ {
 		chars[i].X += dx
 	}
@@ -770,7 +770,7 @@ func shiftRange(chars []charLayout, lo, hi int, dx float64) {
 // them. A row with no interior space (one long word/run) is left
 // exactly as laid out: there's nothing to stretch that wouldn't distort
 // the word itself.
-func justifyRange(chars []charLayout, runes []rune, lo, hi int, extra float64) {
+func justifyRange(chars []CharLayout, runes []rune, lo, hi int, extra float64) {
 	var spaces []int
 	for i := lo; i < hi; i++ {
 		if i < len(runes) && runes[i] == ' ' {
@@ -791,11 +791,11 @@ func justifyRange(chars []charLayout, runes []rune, lo, hi int, extra float64) {
 	}
 }
 
-// hitTest returns the index of the character position closest to
+// HitTest returns the index of the character position closest to
 // (clickX, clickY) within the given page -- the same index space as
 // document.Cursor, so its result can be assigned directly to Cursor/
 // Anchor on a click. The caller resolves the page first (pageForY),
-// rather than hitTest inferring it from clickY itself, so a click
+// rather than HitTest inferring it from clickY itself, so a click
 // below the whole document (or in the visual gap between two pages)
 // still resolves to a sensible page instead of whatever a raw
 // nearest-Y search across the whole tall document happens to prefer.
@@ -820,15 +820,15 @@ func justifyRange(chars []charLayout, runes []rune, lo, hi int, extra float64) {
 // computed (not a fixed-lineHeight guess), since a heading's row is
 // taller than a plain paragraph's -- guessing from a constant would
 // misidentify which row a click below a heading landed on.
-func hitTest(lay *layout, page int, clickX, clickY float64) int {
+func HitTest(lay *Layout, page int, clickX, clickY float64) int {
 	targetLine := -1
 	bestYDist, bestXDist := 1e18, 1e18
 	for _, cl := range lay.Chars {
 		if cl.Page != page {
 			continue
 		}
-		yDist := abs(cl.Y - clickY)
-		xDist := abs(cl.X - clickX)
+		yDist := Abs(cl.Y - clickY)
+		xDist := Abs(cl.X - clickX)
 		if yDist < bestYDist || (yDist == bestYDist && xDist < bestXDist) {
 			bestYDist, bestXDist = yDist, xDist
 			targetLine = cl.Line
@@ -846,7 +846,7 @@ func hitTest(lay *layout, page int, clickX, clickY float64) int {
 		if cl.Line != targetLine {
 			continue
 		}
-		dist := abs(cl.X - clickX)
+		dist := Abs(cl.X - clickX)
 		if dist < bestDist {
 			best, bestDist = i, dist
 		}

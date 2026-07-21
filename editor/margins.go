@@ -28,10 +28,10 @@ func (ed *editor) wireMarginsPanel() {
 // document that's never touched a margin still shows the real 1in
 // default it's actually laying out with, not a blank/zero field.
 func (ed *editor) openMarginsPanel() {
-	ed.element("margins-left").SetValue(formatNumber(pxToInches(ed.doc.marginLeft())))
-	ed.element("margins-top").SetValue(formatNumber(pxToInches(ed.doc.marginTop())))
-	ed.element("margins-right").SetValue(formatNumber(pxToInches(ed.doc.marginRight())))
-	ed.element("margins-bottom").SetValue(formatNumber(pxToInches(ed.doc.marginBottom())))
+	ed.element("margins-left").SetValue(formatNumber(PxToInches(ed.doc.EffectiveMarginLeft())))
+	ed.element("margins-top").SetValue(formatNumber(PxToInches(ed.doc.EffectiveMarginTop())))
+	ed.element("margins-right").SetValue(formatNumber(PxToInches(ed.doc.EffectiveMarginRight())))
+	ed.element("margins-bottom").SetValue(formatNumber(PxToInches(ed.doc.EffectiveMarginBottom())))
 	ed.element("margins-panel").ClassListRemove("hidden")
 }
 
@@ -46,10 +46,10 @@ func (ed *editor) openMarginsPanel() {
 // doesn't clobber a good value" rule, styleeditor.go, reused here
 // rather than duplicated.
 func (ed *editor) saveMarginsPanel() {
-	left := parseStyleNumberOr("margins-left", ed, pxToInches(ed.doc.marginLeft()))
-	top := parseStyleNumberOr("margins-top", ed, pxToInches(ed.doc.marginTop()))
-	right := parseStyleNumberOr("margins-right", ed, pxToInches(ed.doc.marginRight()))
-	bottom := parseStyleNumberOr("margins-bottom", ed, pxToInches(ed.doc.marginBottom()))
+	left := parseStyleNumberOr("margins-left", ed, PxToInches(ed.doc.EffectiveMarginLeft()))
+	top := parseStyleNumberOr("margins-top", ed, PxToInches(ed.doc.EffectiveMarginTop()))
+	right := parseStyleNumberOr("margins-right", ed, PxToInches(ed.doc.EffectiveMarginRight()))
+	bottom := parseStyleNumberOr("margins-bottom", ed, PxToInches(ed.doc.EffectiveMarginBottom()))
 	ed.doc.SetMargins(left, top, right, bottom)
 	ed.element("margins-panel").ClassListAdd("hidden")
 	ed.resizeCanvas()

@@ -60,11 +60,11 @@ func parseMentions(text string) []string {
 	return out
 }
 
-// mentionsUser reports whether text mentions email -- "" (nobody
+// MentionsUser reports whether text mentions email -- "" (nobody
 // signed in) never matches anything, so task #137's own "To Me" tab
 // degrades to "no results" rather than matching every unmentioned
 // comment when there's no real "me" to check against.
-func mentionsUser(text, email string) bool {
+func MentionsUser(text, email string) bool {
 	if email == "" {
 		return false
 	}
@@ -89,10 +89,10 @@ type commentSegment struct {
 	IsMention bool
 }
 
-// commentSegments splits text into commentSegment values covering the
+// CommentSegments splits text into commentSegment values covering the
 // whole string, in order -- a single non-mention segment for text
 // with no "@email" mentions at all, the common case.
-func commentSegments(text string) []commentSegment {
+func CommentSegments(text string) []commentSegment {
 	matches := mentionPattern.FindAllStringIndex(text, -1)
 	if len(matches) == 0 {
 		return []commentSegment{{Text: text}}

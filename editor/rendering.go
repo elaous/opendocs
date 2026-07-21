@@ -17,7 +17,7 @@ import "strconv"
 // footer/page-number furniture (task #84) -- or, in Pageless mode, a
 // single endless white band with none of that page furniture at all.
 func (ed *editor) drawPages(viewportH float64) {
-	w, h := ed.doc.pageDimensions()
+	w, h := ed.doc.PageDimensions()
 	if ed.doc.Pageless {
 		// Continuous view: one endless sheet of paper -- no page
 		// rectangles, borders, or gaps to draw at all, just white
@@ -27,9 +27,9 @@ func (ed *editor) drawPages(viewportH float64) {
 		ed.ctx.FillRect(0, 0, w, viewportH)
 		return
 	}
-	first, last := ed.doc.pagesSpanning(ed.scrollY, viewportH)
+	first, last := ed.doc.PagesSpanning(ed.scrollY, viewportH)
 	for p := first; p <= last; p++ {
-		y := ed.doc.pageTop(p) - ed.scrollY
+		y := ed.doc.PageTop(p) - ed.scrollY
 		ed.ctx.SetFillStyle("rgb(255, 255, 255)")
 		ed.ctx.FillRect(0, y, w, h)
 		ed.drawPageBackground(p, 0, y, w, h)
@@ -39,7 +39,7 @@ func (ed *editor) drawPages(viewportH float64) {
 		if ed.showMargins {
 			ed.ctx.SetStrokeStyle("rgb(191, 219, 254)")
 			ed.ctx.SetLineWidth(1)
-			ml, mt, mr, mb := ed.doc.marginLeft(), ed.doc.marginTop(), ed.doc.marginRight(), ed.doc.marginBottom()
+			ml, mt, mr, mb := ed.doc.EffectiveMarginLeft(), ed.doc.EffectiveMarginTop(), ed.doc.EffectiveMarginRight(), ed.doc.EffectiveMarginBottom()
 			ed.ctx.StrokeRect(ml, y+mt, w-ml-mr, h-mt-mb)
 		}
 		ed.drawPageElements(p, 0, y, w, h)
@@ -59,7 +59,7 @@ func (ed *editor) drawPages(viewportH float64) {
 // outside it, since "cover" by definition scales past the box in
 // whichever dimension doesn't match the image's own aspect ratio.
 func (ed *editor) drawPageBackground(page int, x, y, w, h float64) {
-	src := backgroundImageForPage(parseBackgroundMode(ed.doc.BackgroundMode), ed.doc.BackgroundImages, page)
+	src := BackgroundImageForPage(ParseBackgroundMode(ed.doc.BackgroundMode), ed.doc.BackgroundImages, page)
 	if src == "" {
 		return
 	}
@@ -67,7 +67,7 @@ func (ed *editor) drawPageBackground(page int, x, y, w, h float64) {
 	if !img.Complete() {
 		return
 	}
-	dw, dh, ox, oy := coverFit(float64(img.NaturalWidth()), float64(img.NaturalHeight()), w, h)
+	dw, dh, ox, oy := CoverFit(float64(img.NaturalWidth()), float64(img.NaturalHeight()), w, h)
 	if dw <= 0 || dh <= 0 {
 		return
 	}
@@ -107,10 +107,10 @@ const (
 // FillText call for the rest of this redraw pass.
 func (ed *editor) drawPageElements(page int, x, y, w, h float64) {
 	total := ed.lastLayout.Pages
-	header := resolveHeaderFooterText(ed.doc.HeaderText, page, total)
-	footer := resolveHeaderFooterText(ed.doc.FooterText, page, total)
-	pos := parsePageNumberPosition(ed.doc.PageNumberPosition)
-	if header == "" && footer == "" && pos == pageNumberOff {
+	header := ResolveHeaderFooterText(ed.doc.HeaderText, page, total)
+	footer := ResolveHeaderFooterText(ed.doc.FooterText, page, total)
+	pos := ParsePageNumberPosition(ed.doc.PageNumberPosition)
+	if header == "" && footer == "" && pos == PageNumberOff {
 		return
 	}
 
@@ -128,24 +128,24 @@ func (ed *editor) drawPageElements(page int, x, y, w, h float64) {
 		ed.ctx.FillText(footer, x+w/2, y+h-pageElementInset)
 	}
 
-	if pos != pageNumberOff {
-		text := formatPageNumber(parsePageNumberFormat(ed.doc.PageNumberFormat), page, total)
-		ml, mr := ed.doc.marginLeft(), ed.doc.marginRight()
+	if pos != PageNumberOff {
+		text := FormatPageNumber(ParsePageNumberFormat(ed.doc.PageNumberFormat), page, total)
+		ml, mr := ed.doc.EffectiveMarginLeft(), ed.doc.EffectiveMarginRight()
 		var tx, ty float64
 		switch pos {
-		case pageNumberTopLeft:
+		case PageNumberTopLeft:
 			ed.ctx.SetTextAlign("left")
 			tx, ty = x+ml, y+pageElementInset
-		case pageNumberTopCenter:
+		case PageNumberTopCenter:
 			ed.ctx.SetTextAlign("center")
 			tx, ty = x+w/2, y+pageElementInset
-		case pageNumberTopRight:
+		case PageNumberTopRight:
 			ed.ctx.SetTextAlign("right")
 			tx, ty = x+w-mr, y+pageElementInset
-		case pageNumberBottomLeft:
+		case PageNumberBottomLeft:
 			ed.ctx.SetTextAlign("left")
 			tx, ty = x+ml, y+h-pageElementInset
-		case pageNumberBottomRight:
+		case PageNumberBottomRight:
 			ed.ctx.SetTextAlign("right")
 			tx, ty = x+w-mr, y+h-pageElementInset
 		default: // pageNumberBottomCenter
@@ -172,22 +172,22 @@ func (ed *editor) drawPageElements(page int, x, y, w, h float64) {
 // value): a page can have one region in two columns and another in
 // one, so there is no single n that would be correct for every line on
 // the page.
-func (ed *editor) drawBlockDecorations(lay *layout) {
-	lines := ed.doc.logicalLines()
-	lineCols := columnCountsByLine(ed.doc.Blocks)
-	lineMaxSizes := ed.doc.maxFontSizeByLine()
+func (ed *editor) drawBlockDecorations(lay *Layout) {
+	lines := ed.doc.LogicalLines()
+	lineCols := ColumnCountsByLine(ed.doc.Blocks)
+	lineMaxSizes := ed.doc.MaxFontSizeByLine()
 	for li, l := range lines {
 		kind := ed.doc.Blocks[li].Kind
-		style := ed.doc.styleForBlock(li)
+		style := ed.doc.StyleForBlock(li)
 		cl := lay.Chars[l.Start]
 		y := cl.Y - ed.scrollY
 		maxSize := 0.0
 		if li < len(lineMaxSizes) {
 			maxSize = lineMaxSizes[li]
 		}
-		rh := rowHeightForLine(style, maxSize)
+		rh := RowHeightForLine(style, maxSize)
 		if kind == BlockImage {
-			rh = imageRowHeight(ed.doc.Blocks[li], ed.doc.columnContentWidth(lineCols[li]))
+			rh = ImageRowHeight(ed.doc.Blocks[li], ed.doc.ColumnContentWidth(lineCols[li]))
 		}
 		if kind == BlockTableCell {
 			// A cell's own row height is shared with every other cell in
@@ -196,21 +196,21 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 			// table concept, not a per-cell one" rule layout.go's own
 			// table branch applies when reserving the row's vertical
 			// space in the outer flow.
-			if start, rows, tblCols, ok := ed.doc.tableBoundsAt(li); ok && ed.doc.tableGeometryOK(start, rows, tblCols) {
-				rh = ed.doc.tableRowHeightsAt(start, rows, tblCols, lineMaxSizes)[ed.doc.Blocks[li].TableRow]
+			if start, rows, tblCols, ok := ed.doc.TableBoundsAt(li); ok && ed.doc.TableGeometryOK(start, rows, tblCols) {
+				rh = ed.doc.TableRowHeightsAt(start, rows, tblCols, lineMaxSizes)[ed.doc.Blocks[li].TableRow]
 			}
 		}
-		if y < ed.doc.marginTop()-rh*2 || y > float64(ed.canvas.Height())/ed.zoom+rh*2 {
+		if y < ed.doc.EffectiveMarginTop()-rh*2 || y > float64(ed.canvas.Height())/ed.zoom+rh*2 {
 			continue
 		}
 		n := lineCols[li]
-		colX := ed.doc.columnLeft(n, cl.Column)
+		colX := ed.doc.ColumnLeft(n, cl.Column)
 
-		boxTop := rowBoxTop(y, rh)
+		boxTop := RowBoxTop(y, rh)
 		if n > 1 {
 			ed.ctx.SetStrokeStyle("rgb(229, 231, 235)")
 			for c := 0; c < n-1; c++ {
-				gutterX := ed.doc.columnLeft(n, c) + ed.doc.columnContentWidth(n) + columnGap/2
+				gutterX := ed.doc.ColumnLeft(n, c) + ed.doc.ColumnContentWidth(n) + ColumnGap/2
 				ed.ctx.BeginPath()
 				ed.ctx.MoveTo(gutterX, boxTop)
 				ed.ctx.LineTo(gutterX, boxTop+rh)
@@ -221,31 +221,31 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 		switch kind {
 		case BlockBulletItem:
 			ed.ctx.SetFillStyle("rgb(55, 65, 81)")
-			ed.ctx.SetFont(fontFor(BlockParagraph, normalStyle(), charFormat{}))
+			ed.ctx.SetFont(FontFor(BlockParagraph, NormalStyle(), CharFormat{}))
 			level := ed.doc.Blocks[li].Level
-			bulletX := colX + float64(level)*bulletLevelIndentPx
-			ed.ctx.FillText(bulletSymbolForLevel(ed.doc, ed.config, level), bulletX, y)
+			bulletX := colX + float64(level)*BulletLevelIndentPx
+			ed.ctx.FillText(BulletSymbolForLevel(ed.doc, ed.config, level), bulletX, y)
 		case BlockNumberedItem:
 			ed.ctx.SetFillStyle("rgb(55, 65, 81)")
-			ed.ctx.SetFont(fontFor(BlockParagraph, normalStyle(), charFormat{}))
-			ed.ctx.FillText(strconv.Itoa(numberedItemIndex(ed.doc.Blocks, li))+".", colX, y)
+			ed.ctx.SetFont(FontFor(BlockParagraph, NormalStyle(), CharFormat{}))
+			ed.ctx.FillText(strconv.Itoa(NumberedItemIndex(ed.doc.Blocks, li))+".", colX, y)
 		case BlockQuote:
 			ed.ctx.SetFillStyle("rgb(148, 163, 184)")
 			ed.ctx.FillRect(colX+4, boxTop, 3, rh)
 		case BlockCode:
 			ed.ctx.SetFillStyle("rgba(243, 244, 246, 1)")
-			ed.ctx.FillRect(colX, boxTop, ed.doc.columnContentWidth(n), rh)
+			ed.ctx.FillRect(colX, boxTop, ed.doc.ColumnContentWidth(n), rh)
 		case BlockImage:
 			meta := ed.doc.Blocks[li]
-			w, h := imageDisplaySize(meta, ed.doc.columnContentWidth(n))
+			w, h := ImageDisplaySize(meta, ed.doc.ColumnContentWidth(n))
 			img := ed.imageFor(meta.ImageSrc)
 			top := boxTop
-			if meta.ImageFloat != floatNone {
+			if meta.ImageFloat != FloatNone {
 				// A float's '\n' is laid out at the exclusion rect's
 				// top-left plus one fontSize of baseline offset (see
 				// layout.go's floatCharPos), so the rect's own top is
 				// exactly fontSize above the char's baseline.
-				top = y - fontSize
+				top = y - FontSize
 			}
 			if w > 0 && img.Complete() {
 				// Drawn at the row's own box (see rowBoxTop -- a tall
@@ -262,7 +262,7 @@ func (ed *editor) drawBlockDecorations(lay *layout) {
 			// column content width imageDisplaySize/imageRowHeight
 			// already use for their own frame-width approximation.
 			meta := ed.doc.Blocks[li]
-			_, cellW := tableCellRect(meta, 0, ed.doc.columnContentWidth(n))
+			_, cellW := TableCellRect(meta, 0, ed.doc.ColumnContentWidth(n))
 			ed.ctx.SetFillStyle("rgb(249, 250, 251)")
 			ed.ctx.FillRect(cl.X, boxTop, cellW, rh)
 			ed.ctx.SetStrokeStyle("rgb(209, 213, 219)")

@@ -5,22 +5,22 @@ import "testing"
 // syncOnce exchanges each side's pending delta with the other,
 // mirroring gojiberry/crdt's own doc_test.go helper of the same name:
 // only what changed since the last call crosses the "wire".
-func syncOnce(t *testing.T, aDoc *document, aSync *docSync, bDoc *document, bSync *docSync) {
+func syncOnce(t *testing.T, aDoc *document, aSync *DocSync, bDoc *document, bSync *DocSync) {
 	t.Helper()
-	aOps := aSync.pushLocalChanges(aDoc)
-	bOps := bSync.pushLocalChanges(bDoc)
-	aSync.pullRemoteChanges(aDoc, bOps)
-	bSync.pullRemoteChanges(bDoc, aOps)
+	aOps := aSync.PushLocalChanges(aDoc)
+	bOps := bSync.PushLocalChanges(bDoc)
+	aSync.PullRemoteChanges(aDoc, bOps)
+	bSync.PullRemoteChanges(bDoc, aOps)
 }
 
 func TestSyncConvergesDisjointEdits(t *testing.T) {
-	a := newDocumentWithReplica("a")
-	aSync := newDocSync("a")
-	b := newDocumentWithReplica("b")
-	bSync := newDocSync("b")
+	a := NewDocumentWithReplica("a")
+	aSync := NewDocSync("a")
+	b := NewDocumentWithReplica("b")
+	bSync := NewDocSync("b")
 
-	a.insert("hello from a")
-	b.insert("hello from b")
+	a.Insert("hello from a")
+	b.Insert("hello from b")
 
 	syncOnce(t, a, aSync, b, bSync)
 
@@ -40,13 +40,13 @@ func TestSyncConvergesConcurrentEditsToSameLine(t *testing.T) {
 	// sides genuinely share the same BlockMeta.ID for that line --
 	// exactly what two tabs opening the same document would do before
 	// ever editing concurrently.
-	a := newDocumentWithReplica("a")
-	aSync := newDocSync("a")
-	a.insert("hello")
+	a := NewDocumentWithReplica("a")
+	aSync := NewDocSync("a")
+	a.Insert("hello")
 
-	b := newDocumentWithReplica("b")
-	bSync := newDocSync("b")
-	bSync.pullRemoteChanges(b, aSync.pushLocalChanges(a))
+	b := NewDocumentWithReplica("b")
+	bSync := NewDocSync("b")
+	bSync.PullRemoteChanges(b, aSync.PushLocalChanges(a))
 
 	if b.String() != "hello" {
 		t.Fatalf("expected b to onboard %q, got %q", "hello", b.String())
@@ -60,9 +60,9 @@ func TestSyncConvergesConcurrentEditsToSameLine(t *testing.T) {
 	// merging both edits rather than one clobbering the other (see
 	// gojiberry/crdt's TestConcurrentEditSameBlockConvergesRegardlessOfOrder).
 	a.Cursor, a.Anchor = a.Len(), a.Len()
-	a.insert(" there")
+	a.Insert(" there")
 	b.Cursor, b.Anchor = 0, 0
-	b.insert("well ")
+	b.Insert("well ")
 
 	syncOnce(t, a, aSync, b, bSync)
 
@@ -91,30 +91,30 @@ func containsSubstring(s, sub string) bool {
 // Bold/Italic back to plain -- only a line whose merged Content/Kind
 // actually changed gets rebuilt from crdt's plain-text Content.
 func TestPullRemoteChangesPreservesFormattingOnUntouchedLines(t *testing.T) {
-	a := newDocumentWithReplica("a")
-	aSync := newDocSync("a")
-	a.insert("bold line")
+	a := NewDocumentWithReplica("a")
+	aSync := NewDocSync("a")
+	a.Insert("bold line")
 	a.Cursor, a.Anchor = 0, a.Len()
-	a.toggleSelectionFormatAllCursors(formatBold)
+	a.ToggleSelectionFormatAllCursors(FormatBold)
 	a.Cursor, a.Anchor = a.Len(), a.Len()
 	a.newlineSmart()
-	a.insert("plain line")
+	a.Insert("plain line")
 
-	b := newDocumentWithReplica("b")
-	bSync := newDocSync("b")
-	bSync.pullRemoteChanges(b, aSync.pushLocalChanges(a))
+	b := NewDocumentWithReplica("b")
+	bSync := NewDocSync("b")
+	bSync.PullRemoteChanges(b, aSync.PushLocalChanges(a))
 
 	// b now edits only the second line; a pulls that single-line change.
 	b.Cursor, b.Anchor = b.Len(), b.Len()
-	b.insert(" edited")
-	aSync.pullRemoteChanges(a, bSync.pushLocalChanges(b))
+	b.Insert(" edited")
+	aSync.PullRemoteChanges(a, bSync.PushLocalChanges(b))
 
 	if got, want := a.String(), "bold line\nplain line edited"; got != want {
 		t.Fatalf("text: got %q, want %q", got, want)
 	}
 	for i := 0; i < len("bold line"); i++ {
-		if !a.fmtAt(i).Bold {
-			t.Errorf("index %d: expected the untouched first line to keep its Bold formatting, got %+v", i, a.fmtAt(i))
+		if !a.FmtAt(i).Bold {
+			t.Errorf("index %d: expected the untouched first line to keep its Bold formatting, got %+v", i, a.FmtAt(i))
 		}
 	}
 }
@@ -125,16 +125,16 @@ func TestPullRemoteChangesPreservesFormattingOnUntouchedLines(t *testing.T) {
 // a's two existing lines, the cursor must still point into the same
 // line's same column, even though that line's numeric index shifted.
 func TestPullRemoteChangesRebasesCursorOnUnaffectedLine(t *testing.T) {
-	a := newDocumentWithReplica("a")
-	aSync := newDocSync("a")
-	a.insert("line one")
+	a := NewDocumentWithReplica("a")
+	aSync := NewDocSync("a")
+	a.Insert("line one")
 	a.newlineSmart()
-	a.insert("line two")
+	a.Insert("line two")
 	secondLineID := a.Blocks[1].ID
 
-	b := newDocumentWithReplica("b")
-	bSync := newDocSync("b")
-	bSync.pullRemoteChanges(b, aSync.pushLocalChanges(a))
+	b := NewDocumentWithReplica("b")
+	bSync := NewDocSync("b")
+	bSync.PullRemoteChanges(b, aSync.PushLocalChanges(a))
 
 	// a's cursor sits 3 characters into "line two".
 	a.Cursor, a.Anchor = 8+1+3, 8+1+3 // len("line one")+1(\n)+3
@@ -146,18 +146,18 @@ func TestPullRemoteChangesRebasesCursorOnUnaffectedLine(t *testing.T) {
 	// the original ID" rule, not what this test means to exercise).
 	b.Cursor, b.Anchor = len("line one"), len("line one")
 	b.newlineSmart()
-	b.insert("inserted line")
+	b.Insert("inserted line")
 
-	aSync.pullRemoteChanges(a, bSync.pushLocalChanges(b))
+	aSync.PullRemoteChanges(a, bSync.PushLocalChanges(b))
 
 	if got, want := a.String(), "line one\ninserted line\nline two"; got != want {
 		t.Fatalf("text: got %q, want %q", got, want)
 	}
-	li := a.lineOf(a.Cursor)
+	li := a.LineOf(a.Cursor)
 	if a.Blocks[li].ID != secondLineID {
 		t.Fatalf("expected cursor to still be on the original second line (ID %q), got line index %d (ID %q)", secondLineID, li, a.Blocks[li].ID)
 	}
-	lines := a.logicalLines()
+	lines := a.LogicalLines()
 	if col := a.Cursor - lines[li].Start; col != 3 {
 		t.Fatalf("expected cursor to stay at column 3 within its line, got column %d", col)
 	}
@@ -169,15 +169,15 @@ func TestPullRemoteChangesRebasesCursorOnUnaffectedLine(t *testing.T) {
 // sane (a valid index within the surviving document), not panic or
 // point past the end of the buffer.
 func TestPullRemoteChangesFallsBackWhenCursorsLineWasDeletedRemotely(t *testing.T) {
-	a := newDocumentWithReplica("a")
-	aSync := newDocSync("a")
-	a.insert("keep me")
+	a := NewDocumentWithReplica("a")
+	aSync := NewDocSync("a")
+	a.Insert("keep me")
 	a.newlineSmart()
-	a.insert("delete me")
+	a.Insert("delete me")
 
-	b := newDocumentWithReplica("b")
-	bSync := newDocSync("b")
-	bSync.pullRemoteChanges(b, aSync.pushLocalChanges(a))
+	b := NewDocumentWithReplica("b")
+	bSync := NewDocSync("b")
+	bSync.PullRemoteChanges(b, aSync.PushLocalChanges(a))
 
 	// a's cursor sits on the line that's about to be deleted remotely.
 	a.Cursor, a.Anchor = a.Len(), a.Len()
@@ -185,9 +185,9 @@ func TestPullRemoteChangesFallsBackWhenCursorsLineWasDeletedRemotely(t *testing.
 	// b deletes its second line entirely (backspace across the whole
 	// line plus the separating '\n').
 	b.Cursor, b.Anchor = len("keep me"), b.Len()
-	b.backspace()
+	b.Backspace()
 
-	aSync.pullRemoteChanges(a, bSync.pushLocalChanges(b))
+	aSync.PullRemoteChanges(a, bSync.PushLocalChanges(b))
 
 	if got, want := a.String(), "keep me"; got != want {
 		t.Fatalf("text: got %q, want %q", got, want)
@@ -205,22 +205,22 @@ func TestPullRemoteChangesFallsBackWhenCursorsLineWasDeletedRemotely(t *testing.
 // locally returns no ops, and a push after touching only one of
 // several lines returns ops for just that line.
 func TestPushLocalChangesOnlyPushesChangedLines(t *testing.T) {
-	d := newDocumentWithReplica("solo")
-	s := newDocSync("solo")
-	d.insert("line one")
+	d := NewDocumentWithReplica("solo")
+	s := NewDocSync("solo")
+	d.Insert("line one")
 	d.newlineSmart()
-	d.insert("line two")
+	d.Insert("line two")
 
-	if ops := s.pushLocalChanges(d); len(ops) != 2 {
+	if ops := s.PushLocalChanges(d); len(ops) != 2 {
 		t.Fatalf("expected 2 ops for 2 brand-new lines, got %d", len(ops))
 	}
-	if ops := s.pushLocalChanges(d); len(ops) != 0 {
+	if ops := s.PushLocalChanges(d); len(ops) != 0 {
 		t.Fatalf("expected no ops when nothing changed since the last push, got %d", len(ops))
 	}
 
 	d.Cursor, d.Anchor = d.Len(), d.Len()
-	d.insert("!")
-	ops := s.pushLocalChanges(d)
+	d.Insert("!")
+	ops := s.PushLocalChanges(d)
 	if len(ops) != 1 {
 		t.Fatalf("expected exactly 1 op for the single changed line, got %d", len(ops))
 	}

@@ -23,10 +23,10 @@ import (
 	"github.com/elaous/gojiberry/crdt"
 )
 
-// docSync is one document's link to a shared crdt.Doc. Not
+// DocSync is one document's link to a shared crdt.Doc. Not
 // concurrency-safe on its own -- same expectation as document itself,
 // single-goroutine access (main.gox's WASM event loop).
-type docSync struct {
+type DocSync struct {
 	crdtDoc *crdt.Doc
 	// lastSeen tracks what was last Put for each block ID, so
 	// pushLocalChanges only calls Put for lines that actually changed
@@ -46,18 +46,18 @@ type blockSnapshot struct {
 	Order   float64
 }
 
-// newDocSync creates a docSync for replica -- pass the same replica
+// NewDocSync creates a docSync for replica -- pass the same replica
 // identity the document itself uses (document.replica), so a synced
 // document's block IDs and its crdt.Doc's Lamport-clock identity agree
 // on who's who.
-func newDocSync(replica string) *docSync {
-	return &docSync{
+func NewDocSync(replica string) *DocSync {
+	return &DocSync{
 		crdtDoc:  crdt.NewDocWithStrategy(replica, crdt.MergeCharCRDT),
 		lastSeen: make(map[string]blockSnapshot),
 	}
 }
 
-// pushLocalChanges diffs d's current logical lines against what was
+// PushLocalChanges diffs d's current logical lines against what was
 // last pushed, calling crdtDoc.Put for any line whose Content or Kind
 // changed and crdt.Doc.Delete for any line that no longer exists,
 // then returns the resulting Ops (already drained from crdtDoc's
@@ -73,12 +73,12 @@ func newDocSync(replica string) *docSync {
 // a metered connection would want gap-preserving fractional reordering
 // instead; accepted as out of scope for this integration, the same way
 // diffRunes' O(n*m) cost is accepted for gojiberry's Doc.Put itself.
-func (s *docSync) pushLocalChanges(d *document) []crdt.Op {
-	lines := d.logicalLines()
+func (s *DocSync) PushLocalChanges(d *document) []crdt.Op {
+	lines := d.LogicalLines()
 	seenIDs := make(map[string]bool, len(lines))
 	for i, l := range lines {
 		meta := d.Blocks[i]
-		content := d.textRange(l.Start, l.End)
+		content := d.TextRange(l.Start, l.End)
 		_, alreadyKnown := s.lastSeen[meta.ID]
 		if len(lines) == 1 && content == "" && meta.Kind == BlockParagraph && !alreadyKnown {
 			// A brand-new (or freshly-onboarded) document's sole
@@ -123,7 +123,7 @@ type cursorAnchor struct {
 	lineIndex int    // that line's index at snapshot time, for the deleted-line fallback
 }
 
-// pullRemoteChanges applies ops received from a peer/relay into
+// PullRemoteChanges applies ops received from a peer/relay into
 // crdtDoc, then rewrites d's buffer and Blocks to match crdtDoc's own
 // merged, ordered state -- but only for lines whose merged Content or
 // Kind actually differs from what d already shows, preserving every
@@ -131,7 +131,7 @@ type cursorAnchor struct {
 // rather than flattening the whole document to plain text on every
 // pull (see this file's own doc comment on the formatting trade-off).
 // A no-op if ops is empty.
-func (s *docSync) pullRemoteChanges(d *document, ops []crdt.Op) {
+func (s *DocSync) PullRemoteChanges(d *document, ops []crdt.Op) {
 	if len(ops) == 0 {
 		return
 	}
@@ -144,12 +144,12 @@ func (s *docSync) pullRemoteChanges(d *document, ops []crdt.Op) {
 	// Snapshot every live cursor's (line ID, column, line index)
 	// before rebuilding -- the position to rebase back from once the
 	// new line layout is known.
-	curLines := d.logicalLines()
+	curLines := d.LogicalLines()
 	anchorFor := func(pos int) cursorAnchor {
-		li := lineContaining(curLines, pos)
+		li := LineContaining(curLines, pos)
 		return cursorAnchor{id: d.Blocks[li].ID, col: pos - curLines[li].Start, lineIndex: li}
 	}
-	cursors := d.cursors()
+	cursors := d.Cursors()
 	posAnchors := make([]cursorAnchor, len(cursors))
 	anchorAnchors := make([]cursorAnchor, len(cursors))
 	for i, c := range cursors {
@@ -165,24 +165,24 @@ func (s *docSync) pullRemoteChanges(d *document, ops []crdt.Op) {
 	newBlocks := make([]BlockMeta, len(merged))
 	lineStarts := make(map[string]int, len(merged))
 	lineLens := make(map[string]int, len(merged))
-	var newChars []char
+	var newChars []Char
 	for i, b := range merged {
 		kind := parseBlockKind(b.Kind)
 		newBlocks[i] = BlockMeta{ID: b.ID, Kind: kind}
 
-		var chars []char
+		var chars []Char
 		if ci, ok := curByID[b.ID]; ok {
 			l := curLines[ci]
-			if d.textRange(l.Start, l.End) == b.Content && d.Blocks[ci].Kind == kind {
+			if d.TextRange(l.Start, l.End) == b.Content && d.Blocks[ci].Kind == kind {
 				// Unchanged -- keep the existing chars (formatting
 				// included) verbatim instead of flattening them.
 				chars = d.buf.Slice(l.Start, l.End)
 			}
 		}
 		if chars == nil {
-			chars = make([]char, 0, len(b.Content))
+			chars = make([]Char, 0, len(b.Content))
 			for _, r := range b.Content {
-				chars = append(chars, char{Rune: r})
+				chars = append(chars, Char{Rune: r})
 			}
 		}
 
@@ -190,11 +190,11 @@ func (s *docSync) pullRemoteChanges(d *document, ops []crdt.Op) {
 		lineLens[b.ID] = len(chars)
 		newChars = append(newChars, chars...)
 		if i < len(merged)-1 {
-			newChars = append(newChars, char{Rune: '\n'})
+			newChars = append(newChars, Char{Rune: '\n'})
 		}
 	}
 
-	d.buf = buffer.GapBuffer[char]{}
+	d.buf = buffer.GapBuffer[Char]{}
 	d.buf.InsertAt(0, newChars...)
 	d.Blocks = newBlocks
 
@@ -236,9 +236,9 @@ func (s *docSync) pullRemoteChanges(d *document, ops []crdt.Op) {
 		return lineStarts[newBlocks[li].ID]
 	}
 
-	newCursors := make([]cursor, len(cursors))
+	newCursors := make([]Cursor, len(cursors))
 	for i := range cursors {
-		newCursors[i] = cursor{Pos: resolve(posAnchors[i]), Anchor: resolve(anchorAnchors[i])}
+		newCursors[i] = Cursor{Pos: resolve(posAnchors[i]), Anchor: resolve(anchorAnchors[i])}
 	}
 	d.setCursors(newCursors)
 }

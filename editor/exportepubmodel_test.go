@@ -124,17 +124,17 @@ func TestExportEPUBTitleAppearsInOPFAndNav(t *testing.T) {
 
 func TestExportEPUBNestedBulletThenNumberedList(t *testing.T) {
 	d := newDocument()
-	d.insert("first")
+	d.Insert("first")
 	d.Blocks[0].Kind = BlockBulletItem
 	d.newlineSmart()
-	d.insert("nested")
+	d.Insert("nested")
 	d.Blocks[1].Kind = BlockBulletItem
 	d.Blocks[1].Level = 1
 	d.newlineSmart()
-	d.insert("one")
+	d.Insert("one")
 	d.Blocks[2].Kind = BlockNumberedItem
 	d.newlineSmart()
-	d.insert("two")
+	d.Insert("two")
 	d.Blocks[3].Kind = BlockNumberedItem
 
 	data, err := d.ExportEPUB()
@@ -151,9 +151,9 @@ func TestExportEPUBNestedBulletThenNumberedList(t *testing.T) {
 
 func TestExportEPUBVoidElementsSelfClose(t *testing.T) {
 	d := newDocument()
-	d.insert("line one")
-	d.insert(string(softLineBreak))
-	d.insert("line two")
+	d.Insert("line one")
+	d.Insert(string(SoftLineBreak))
+	d.Insert("line two")
 
 	data, err := d.ExportEPUB()
 	if err != nil {
@@ -194,7 +194,7 @@ func TestExportEPUBTableBecomesSinglePlaceholder(t *testing.T) {
 func TestExportEPUBInlineFormattingAndEscaping(t *testing.T) {
 	d := newTestDoc("bold & <risky>")
 	d.Anchor, d.Cursor = 0, 4 // "bold"
-	d.toggleSelectionFormatAllCursors(formatBold)
+	d.ToggleSelectionFormatAllCursors(FormatBold)
 
 	data, err := d.ExportEPUB()
 	if err != nil {
@@ -208,7 +208,7 @@ func TestExportEPUBInlineFormattingAndEscaping(t *testing.T) {
 
 func TestExportEPUBLink(t *testing.T) {
 	d := newDocument()
-	d.insertLink("gojiberry", "https://github.com/elaous/gojiberry")
+	d.InsertLink("gojiberry", "https://github.com/elaous/gojiberry")
 
 	data, err := d.ExportEPUB()
 	if err != nil {
@@ -221,8 +221,8 @@ func TestExportEPUBLink(t *testing.T) {
 }
 
 func TestExportEPUBUniqueIdentifierUsesReplica(t *testing.T) {
-	d := newDocumentWithReplica("test-replica-42")
-	d.insert("hello")
+	d := NewDocumentWithReplica("test-replica-42")
+	d.Insert("hello")
 
 	data, err := d.ExportEPUB()
 	if err != nil {

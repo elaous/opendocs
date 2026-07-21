@@ -39,11 +39,11 @@ func looksLikeURL(s string) bool {
 // selectedText is the primary cursor's own selected text, or "" with
 // none.
 func (ed *editor) selectedText() string {
-	if !ed.doc.hasSelection() {
+	if !ed.doc.HasSelection() {
 		return ""
 	}
-	lo, hi := ed.doc.selection()
-	return ed.doc.textRange(lo, hi)
+	lo, hi := ed.doc.Selection()
+	return ed.doc.TextRange(lo, hi)
 }
 
 // copySelection writes the selected text to the system clipboard -- a
@@ -74,11 +74,11 @@ func (ed *editor) copySelection() {
 // finish -- WriteClipboardText only reads text, which selectedText
 // already captured before either happens.
 func (ed *editor) cutSelection() {
-	if !ed.doc.hasSelection() {
+	if !ed.doc.HasSelection() {
 		return
 	}
 	ed.copySelection()
-	ed.doc.delete()
+	ed.doc.Delete()
 	ed.redraw()
 	ed.save()
 }
@@ -95,7 +95,7 @@ func (ed *editor) pasteClipboard() {
 		if err != nil || text == "" {
 			return
 		}
-		ed.doc.insert(text)
+		ed.doc.Insert(text)
 		ed.redraw()
 		ed.save()
 	}()
@@ -111,7 +111,7 @@ func (ed *editor) pasteAsText() {
 		if err != nil || text == "" {
 			return
 		}
-		ed.doc.insertPlain(text)
+		ed.doc.InsertPlain(text)
 		ed.redraw()
 		ed.save()
 	}()
@@ -121,10 +121,10 @@ func (ed *editor) pasteAsText() {
 // The context menu's own "Clear" item; unlike Cut, nothing is copied
 // first.
 func (ed *editor) clearSelection() {
-	if !ed.doc.hasSelection() {
+	if !ed.doc.HasSelection() {
 		return
 	}
-	ed.doc.delete()
+	ed.doc.Delete()
 	ed.redraw()
 	ed.save()
 }
@@ -182,14 +182,14 @@ func (ed *editor) translateSelection() {
 		openLinkURL("https://translate.google.com/?text=" + url.QueryEscape(text))
 		return
 	}
-	lo, hi := ed.doc.selection()
+	lo, hi := ed.doc.Selection()
 	target := ed.config.TranslateTargetLang
 	go func() {
 		translated, err := translate.Fetch(backend, text, target)
 		if err != nil || translated == "" {
 			return
 		}
-		ed.doc.replaceRange(lo, hi, translated)
+		ed.doc.ReplaceRange(lo, hi, translated)
 		ed.redraw()
 		ed.save()
 	}()

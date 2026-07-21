@@ -88,7 +88,7 @@ func (ed *editor) renderStyleEditorList() {
 // real style/paragraph dialog has.
 func (ed *editor) loadStyleIntoEditor(name string) {
 	ed.styleEditorName = name
-	ed.styleEditorForm = ed.doc.resolveStyle(name)
+	ed.styleEditorForm = ed.doc.ResolveStyle(name)
 
 	ed.element("style-editor-name").SetTextContent(name)
 	ed.populateStyleEditorForm(ed.styleEditorForm)
@@ -96,7 +96,7 @@ func (ed *editor) loadStyleIntoEditor(name string) {
 	ed.element("style-editor-form").ClassListRemove("hidden")
 
 	deleteBtn := ed.element("style-editor-delete")
-	if isBuiltinStyleName(name) {
+	if IsBuiltinStyleName(name) {
 		deleteBtn.SetTextContent("Reset to Default")
 	} else {
 		deleteBtn.SetTextContent("Delete Style")
@@ -255,10 +255,10 @@ func (ed *editor) refreshStyleOptions() {
 		sel.SetValue(prev)
 		return
 	}
-	block := ed.doc.Blocks[ed.doc.lineOf(ed.doc.Cursor)]
+	block := ed.doc.Blocks[ed.doc.LineOf(ed.doc.Cursor)]
 	name := block.StyleName
 	if name == "" {
-		name = defaultStyleNameForKind(block.Kind)
+		name = DefaultStyleNameForKind(block.Kind)
 	}
 	sel.SetValue(name)
 }

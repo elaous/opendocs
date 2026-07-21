@@ -38,23 +38,23 @@ type languagePack struct {
 	File string
 }
 
-// availableLanguages is the Settings panel's own "Spell check
+// AvailableLanguages is the Settings panel's own "Spell check
 // language" picker list (settingspanel.gox hardcodes the same codes
 // as <option> values). Every non-English entry is sourced from
 // lorenbrichter/Words (CC0 -- public domain; see dict/README.md), one
 // plain lowercase, newline-separated, gzip-compressed word list per
 // language -- the same shape dict/en.txt.gz's own embedded copy has,
 // so parseWordList/gunzipToString handle either one identically.
-var availableLanguages = []languagePack{
+var AvailableLanguages = []languagePack{
 	{"en", "English", "dict/en.txt.gz"},
 	{"es", "Spanish (Español)", "dict/es.txt.gz"},
 	{"fr", "French (Français)", "dict/fr.txt.gz"},
 	{"de", "German (Deutsch)", "dict/de.txt.gz"},
 }
 
-// languagePackByCode looks up availableLanguages by Code.
-func languagePackByCode(code string) (languagePack, bool) {
-	for _, p := range availableLanguages {
+// LanguagePackByCode looks up availableLanguages by Code.
+func LanguagePackByCode(code string) (languagePack, bool) {
+	for _, p := range AvailableLanguages {
 		if p.Code == code {
 			return p, true
 		}
@@ -116,7 +116,7 @@ func parseWordList(gz []byte) map[string]struct{} {
 	return set
 }
 
-// gunzipToString decompresses gz (a gzip-compressed word list, the
+// GunzipToString decompresses gz (a gzip-compressed word list, the
 // wire format every download in availableLanguages arrives in) into
 // its plain text -- langpack.go's own fetch path needs the text form,
 // not just a parsed set, so it can cache it in IndexedDB for next
@@ -124,7 +124,7 @@ func parseWordList(gz []byte) map[string]struct{} {
 // don't round-trip through syscall/js the way a string does, the same
 // reason gojiberry's browser.Response.Bytes() exists at all instead
 // of just Text() -- see that method's own doc comment).
-func gunzipToString(gz []byte) (string, error) {
+func GunzipToString(gz []byte) (string, error) {
 	r, err := gzip.NewReader(bytes.NewReader(gz))
 	if err != nil {
 		return "", err
@@ -153,14 +153,14 @@ func parseWordListText(text string) map[string]struct{} {
 	return set
 }
 
-// languageDicts caches every *non-English* language's parsed
+// LanguageDicts caches every *non-English* language's parsed
 // dictionary, keyed by code -- English lives in spellDict/
 // loadSpellDictionary instead (it's always available, so it doesn't
 // need the "is this one loaded yet" question dictFor answers for
 // everything else).
-var languageDicts = map[string]map[string]struct{}{}
+var LanguageDicts = map[string]map[string]struct{}{}
 
-// dictFor returns lang's currently-loaded dictionary and whether it's
+// DictFor returns lang's currently-loaded dictionary and whether it's
 // available yet. English ("en", or "" for whatever hasn't been
 // explicitly configured) is always available, seeded lazily from the
 // embedded word list on first use. Any other language must be loaded
@@ -169,20 +169,20 @@ var languageDicts = map[string]map[string]struct{}{}
 // bytes; until that's happened (never selected yet, still
 // downloading, or the download failed), this returns ok=false rather
 // than silently falling back to a different language's dictionary.
-func dictFor(lang string) (dict map[string]struct{}, ok bool) {
+func DictFor(lang string) (dict map[string]struct{}, ok bool) {
 	if lang == "" || lang == "en" {
 		return loadSpellDictionary(), true
 	}
-	dict, ok = languageDicts[lang]
+	dict, ok = LanguageDicts[lang]
 	return dict, ok
 }
 
-// loadLanguageDictText parses text (gunzipToString's own output, or a
+// LoadLanguageDictText parses text (gunzipToString's own output, or a
 // dictCacheGet hit) and caches it under lang, replacing whatever was
 // cached before -- langpack.go's own "the download/cache-read
 // finished" step.
-func loadLanguageDictText(lang, text string) {
-	languageDicts[lang] = parseWordListText(text)
+func LoadLanguageDictText(lang, text string) {
+	LanguageDicts[lang] = parseWordListText(text)
 }
 
 // isSpellWordRune reports whether r can appear inside a spell-checked word
@@ -217,7 +217,7 @@ func isKnownWord(lower string, dict, custom map[string]struct{}) bool {
 	return false
 }
 
-// spellCheckRanges tokenizes text into words (runs of letters, with an
+// SpellCheckRanges tokenizes text into words (runs of letters, with an
 // internal apostrophe allowed so contractions/possessives tokenize as
 // one word instead of splitting on it) and returns the [lo, hi) rune-
 // index range of every one isKnownWord doesn't recognize -- case-
@@ -225,7 +225,7 @@ func isKnownWord(lower string, dict, custom map[string]struct{}) bool {
 // itself. Numbers, punctuation-only runs, and whitespace are never a
 // spelling target. Ranges are returned in ascending, non-overlapping
 // order.
-func spellCheckRanges(text string, dict, custom map[string]struct{}) [][2]int {
+func SpellCheckRanges(text string, dict, custom map[string]struct{}) [][2]int {
 	var ranges [][2]int
 	runes := []rune(text)
 	n := len(runes)
@@ -247,7 +247,7 @@ func spellCheckRanges(text string, dict, custom map[string]struct{}) [][2]int {
 	return ranges
 }
 
-// spellSuggestions returns up to max candidate corrections for word
+// SpellSuggestions returns up to max candidate corrections for word
 // (assumed already confirmed misspelled), preferring edits one
 // character away (a single deletion/insertion/substitution/adjacent-
 // transposition -- covers the large majority of real typos) and only
@@ -258,7 +258,7 @@ func spellCheckRanges(text string, dict, custom map[string]struct{}) [][2]int {
 // distance from scratch. Suggestions are returned sorted, for
 // deterministic output (there's no frequency data behind this
 // dictionary to rank "most likely correct" by), capped at max.
-func spellSuggestions(word string, dict, custom map[string]struct{}, max int) []string {
+func SpellSuggestions(word string, dict, custom map[string]struct{}, max int) []string {
 	lower := strings.ToLower(word)
 	found := map[string]struct{}{}
 	for _, cand := range editDistance1(lower) {
@@ -342,14 +342,14 @@ func sortStrings(s []string) {
 	}
 }
 
-// autocompleteMinPrefix is how many letters Tab-autocomplete requires
+// AutocompleteMinPrefix is how many letters Tab-autocomplete requires
 // before it offers a completion -- short enough to be useful ("wor" ->
 // "world"), long enough that it doesn't fire on every other keystroke
 // against an enormous, mostly-irrelevant candidate set ("a" alone
 // matches thousands of words).
-const autocompleteMinPrefix = 3
+const AutocompleteMinPrefix = 3
 
-// wordBeforeCursor returns the run of letters (with the same internal-
+// WordBeforeCursor returns the run of letters (with the same internal-
 // apostrophe rule spellCheckRanges' own tokenizer uses, so
 // "wouldn'" mid-contraction still reads as one word) immediately
 // before pos in text, and its own start index -- Tab-autocomplete's
@@ -358,7 +358,7 @@ const autocompleteMinPrefix = 3
 // of a word (nothing to complete: the cursor is at the start of the
 // document, right after whitespace/punctuation, or right after a
 // completed word with a space already typed).
-func wordBeforeCursor(text []rune, pos int) (start int, word string, ok bool) {
+func WordBeforeCursor(text []rune, pos int) (start int, word string, ok bool) {
 	if pos <= 0 || pos > len(text) || !isSpellWordRune(text[pos-1]) {
 		return 0, "", false
 	}
@@ -374,13 +374,13 @@ func wordBeforeCursor(text []rune, pos int) (start int, word string, ok bool) {
 	return i, string(text[i:pos]), true
 }
 
-// completionFor returns the alphabetically-first word in dict/custom
+// CompletionFor returns the alphabetically-first word in dict/custom
 // that starts with prefix (case-insensitively) and is strictly longer
 // than it -- Tab-autocomplete's "what should this complete to" lookup.
 // Alphabetical, not frequency-ranked, for the same reason
 // spellSuggestions' own doc comment gives: this dictionary carries no
 // frequency data to rank candidates by. ok is false with no such word.
-func completionFor(prefix string, dict, custom map[string]struct{}) (word string, ok bool) {
+func CompletionFor(prefix string, dict, custom map[string]struct{}) (word string, ok bool) {
 	lower := strings.ToLower(prefix)
 	best := ""
 	consider := func(w string) {

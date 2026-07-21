@@ -4,14 +4,14 @@ import "testing"
 
 func TestParseFormatKindRecognizesEveryName(t *testing.T) {
 	cases := map[string]formatKind{
-		"bold":          formatBold,
-		"italic":        formatItalic,
-		"underline":     formatUnderline,
-		"strikethrough": formatStrikethrough,
-		"superscript":   formatSuperscript,
+		"bold":          FormatBold,
+		"italic":        FormatItalic,
+		"underline":     FormatUnderline,
+		"strikethrough": FormatStrikethrough,
+		"superscript":   FormatSuperscript,
 	}
 	for name, want := range cases {
-		got, ok := parseFormatKind(name)
+		got, ok := ParseFormatKind(name)
 		if !ok || got != want {
 			t.Fatalf("parseFormatKind(%q) = (%v, %v), want (%v, true)", name, got, ok, want)
 		}
@@ -19,20 +19,20 @@ func TestParseFormatKindRecognizesEveryName(t *testing.T) {
 }
 
 func TestParseFormatKindRejectsUnknownName(t *testing.T) {
-	if _, ok := parseFormatKind("not-a-real-kind"); ok {
+	if _, ok := ParseFormatKind("not-a-real-kind"); ok {
 		t.Fatalf("parseFormatKind(\"not-a-real-kind\") ok = true, want false")
 	}
 }
 
 func TestParseCaseKindRecognizesEveryName(t *testing.T) {
 	cases := map[string]caseKind{
-		"upper":    caseUpper,
-		"lower":    caseLower,
-		"title":    caseTitle,
-		"sentence": caseSentence,
+		"upper":    CaseUpper,
+		"lower":    CaseLower,
+		"title":    CaseTitle,
+		"sentence": CaseSentence,
 	}
 	for name, want := range cases {
-		got, ok := parseCaseKind(name)
+		got, ok := ParseCaseKind(name)
 		if !ok || got != want {
 			t.Fatalf("parseCaseKind(%q) = (%v, %v), want (%v, true)", name, got, ok, want)
 		}
@@ -40,7 +40,7 @@ func TestParseCaseKindRecognizesEveryName(t *testing.T) {
 }
 
 func TestParseCaseKindRejectsUnknownName(t *testing.T) {
-	if _, ok := parseCaseKind("not-a-real-kind"); ok {
+	if _, ok := ParseCaseKind("not-a-real-kind"); ok {
 		t.Fatalf("parseCaseKind(\"not-a-real-kind\") ok = true, want false")
 	}
 }
@@ -89,7 +89,7 @@ func TestIndexRunesNoMatchReturnsNegativeOne(t *testing.T) {
 
 func TestFindReplaceCountsAndAppliesEveryMatch(t *testing.T) {
 	d := newTestDoc("the cat sat on the mat")
-	n := d.findReplace("at", "og")
+	n := d.FindReplace("at", "og")
 	if n != 3 {
 		t.Fatalf("findReplace count = %v, want 3", n)
 	}
@@ -100,7 +100,7 @@ func TestFindReplaceCountsAndAppliesEveryMatch(t *testing.T) {
 
 func TestFindReplaceNoMatchIsNoOp(t *testing.T) {
 	d := newTestDoc("hello world")
-	if n := d.findReplace("xyz", "abc"); n != 0 {
+	if n := d.FindReplace("xyz", "abc"); n != 0 {
 		t.Fatalf("findReplace count = %v, want 0", n)
 	}
 	if got := d.String(); got != "hello world" {
@@ -110,24 +110,24 @@ func TestFindReplaceNoMatchIsNoOp(t *testing.T) {
 
 func TestFindReplaceEmptyOldIsNoOp(t *testing.T) {
 	d := newTestDoc("hello")
-	if n := d.findReplace("", "x"); n != 0 {
+	if n := d.FindReplace("", "x"); n != 0 {
 		t.Fatalf("findReplace(\"\", ...) count = %v, want 0", n)
 	}
 }
 
 func TestFindReplaceRejectsNewlinesInOldOrNew(t *testing.T) {
 	d := newTestDoc("hello\nworld")
-	if n := d.findReplace("hello\nworld", "x"); n != 0 {
+	if n := d.FindReplace("hello\nworld", "x"); n != 0 {
 		t.Fatalf("findReplace with a newline in old = %v, want 0 (rejected)", n)
 	}
-	if n := d.findReplace("hello", "a\nb"); n != 0 {
+	if n := d.FindReplace("hello", "a\nb"); n != 0 {
 		t.Fatalf("findReplace with a newline in new = %v, want 0 (rejected)", n)
 	}
 }
 
 func TestFindReplaceHandlesGrowingReplacementWithoutInfiniteLoop(t *testing.T) {
 	d := newTestDoc("a a a")
-	n := d.findReplace("a", "aa")
+	n := d.FindReplace("a", "aa")
 	if n != 3 {
 		t.Fatalf("findReplace count = %v, want 3 (growing replacement must not re-match its own output)", n)
 	}
@@ -138,9 +138,9 @@ func TestFindReplaceHandlesGrowingReplacementWithoutInfiniteLoop(t *testing.T) {
 
 func TestFindReplacePreservesFormatOfFirstReplacedCharacter(t *testing.T) {
 	d := newTestDoc("hello world")
-	d.toggleSelectionFormat(0, 5, formatBold) // "hello" bold
-	d.findReplace("hello", "hi")
-	if f := d.fmtAt(0); !f.Bold {
+	d.toggleSelectionFormat(0, 5, FormatBold) // "hello" bold
+	d.FindReplace("hello", "hi")
+	if f := d.FmtAt(0); !f.Bold {
 		t.Fatalf("fmtAt(0) after replacing bold text = %+v, want Bold true (inherited from the first replaced character)", f)
 	}
 }
@@ -151,9 +151,9 @@ func TestFindReplaceRebasesCursorsAfterAndInsideMatches(t *testing.T) {
 	d.Cursor, d.Anchor = len("the cat sat"), len("the cat sat")
 	// "cat"'s own "at" match is at [5, 7) (t-h-e-space-c-a-t); index 6
 	// ('t') is strictly inside it.
-	d.ExtraCursors = []cursor{{Pos: 6, Anchor: 6}}
+	d.ExtraCursors = []Cursor{{Pos: 6, Anchor: 6}}
 
-	n := d.findReplace("at", "og")
+	n := d.FindReplace("at", "og")
 	if n != 2 {
 		t.Fatalf("findReplace count = %v, want 2", n)
 	}
@@ -168,7 +168,7 @@ func TestFindReplaceRebasesCursorsAfterAndInsideMatches(t *testing.T) {
 	if d.Cursor != 5 {
 		t.Fatalf("primary cursor after findReplace = %v, want 5 (the cursor snapped to the match it was inside, now the lowest position)", d.Cursor)
 	}
-	if got := d.cursors()[1].Pos; got != len("the cog sog") {
+	if got := d.Cursors()[1].Pos; got != len("the cog sog") {
 		t.Fatalf("second cursor after findReplace = %v, want %v (the original end-of-document cursor, unaffected by the same-length replacement)", got, len("the cog sog"))
 	}
 }

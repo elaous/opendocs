@@ -10,17 +10,17 @@ func TestParsePageNumberPositionDegradesUnrecognizedToOff(t *testing.T) {
 		in   string
 		want pageNumberPosition
 	}{
-		{"top-left", pageNumberTopLeft},
-		{"top-center", pageNumberTopCenter},
-		{"top-right", pageNumberTopRight},
-		{"bottom-left", pageNumberBottomLeft},
-		{"bottom-center", pageNumberBottomCenter},
-		{"bottom-right", pageNumberBottomRight},
-		{"", pageNumberOff},
-		{"bogus", pageNumberOff},
+		{"top-left", PageNumberTopLeft},
+		{"top-center", PageNumberTopCenter},
+		{"top-right", PageNumberTopRight},
+		{"bottom-left", PageNumberBottomLeft},
+		{"bottom-center", PageNumberBottomCenter},
+		{"bottom-right", PageNumberBottomRight},
+		{"", PageNumberOff},
+		{"bogus", PageNumberOff},
 	}
 	for _, tc := range tests {
-		if got := parsePageNumberPosition(tc.in); got != tc.want {
+		if got := ParsePageNumberPosition(tc.in); got != tc.want {
 			t.Errorf("parsePageNumberPosition(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
@@ -38,7 +38,7 @@ func TestParsePageNumberFormatDegradesUnrecognizedToPlain(t *testing.T) {
 		{"bogus", pageNumberFormatPlain},
 	}
 	for _, tc := range tests {
-		if got := parsePageNumberFormat(tc.in); got != tc.want {
+		if got := ParsePageNumberFormat(tc.in); got != tc.want {
 			t.Errorf("parsePageNumberFormat(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
@@ -58,14 +58,14 @@ func TestFormatPageNumber(t *testing.T) {
 		{pageNumberFormatOfTotal, 2, 5, "3 of 5"},
 	}
 	for _, tc := range tests {
-		if got := formatPageNumber(tc.format, tc.page, tc.total); got != tc.want {
+		if got := FormatPageNumber(tc.format, tc.page, tc.total); got != tc.want {
 			t.Errorf("formatPageNumber(%q, %d, %d) = %q, want %q", tc.format, tc.page, tc.total, got, tc.want)
 		}
 	}
 }
 
 func TestResolveHeaderFooterTextSubstitutesTokens(t *testing.T) {
-	got := resolveHeaderFooterText("Page {page} of {pages} - Draft", 0, 5)
+	got := ResolveHeaderFooterText("Page {page} of {pages} - Draft", 0, 5)
 	want := "Page 1 of 5 - Draft"
 	if got != want {
 		t.Fatalf("resolveHeaderFooterText() = %q, want %q", got, want)
@@ -73,13 +73,13 @@ func TestResolveHeaderFooterTextSubstitutesTokens(t *testing.T) {
 }
 
 func TestResolveHeaderFooterTextEmptyTemplateStaysEmpty(t *testing.T) {
-	if got := resolveHeaderFooterText("", 0, 5); got != "" {
+	if got := ResolveHeaderFooterText("", 0, 5); got != "" {
 		t.Fatalf("resolveHeaderFooterText(\"\", ...) = %q, want empty", got)
 	}
 }
 
 func TestResolveHeaderFooterTextNoTokensPassesThrough(t *testing.T) {
-	got := resolveHeaderFooterText("Confidential", 2, 10)
+	got := ResolveHeaderFooterText("Confidential", 2, 10)
 	if got != "Confidential" {
 		t.Fatalf("resolveHeaderFooterText() = %q, want unchanged", got)
 	}
@@ -92,7 +92,7 @@ func TestPageElementsRoundTripThroughMarshalUnmarshal(t *testing.T) {
 	d.HeaderText = "My Doc"
 	d.FooterText = "Page {page}"
 
-	data, err := marshalDocument(d)
+	data, err := MarshalDocument(d)
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}
@@ -100,7 +100,7 @@ func TestPageElementsRoundTripThroughMarshalUnmarshal(t *testing.T) {
 		t.Fatalf("marshaled output missing pageNumberPosition: %s", data)
 	}
 
-	got, err := unmarshalDocument(data, "replica")
+	got, err := UnmarshalDocument(data, "replica")
 	if err != nil {
 		t.Fatalf("unmarshalDocument: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestPageElementsRoundTripThroughMarshalUnmarshal(t *testing.T) {
 
 func TestPageElementsOmittedFromJSONWhenUnused(t *testing.T) {
 	d := newTestDoc("just some plain text")
-	data, err := marshalDocument(d)
+	data, err := MarshalDocument(d)
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/elaous/OnDesign/editor/storage"
 )
 
-// appConfig is the settings panel's own persisted state: Theme
+// AppConfig is the settings panel's own persisted state: Theme
 // ("light"/"dark", config.go's applyConfig toggles a <body> class off
 // it), AutosaveDelayMs (main.gox's save() debounce, milliseconds), and
 // DefaultPageSize ("letter"/"a4", applied only at new-document
@@ -19,7 +19,7 @@ import (
 // is never actually used on its own -- defaultConfig fills in real
 // defaults, and parseConfig falls back to them wholesale whenever
 // nothing's saved yet or a saved value fails to parse.
-type appConfig struct {
+type AppConfig struct {
 	Theme           string `json:"theme"`
 	AutosaveDelayMs int    `json:"autosaveDelayMs"`
 	DefaultPageSize string `json:"defaultPageSize"`
@@ -87,10 +87,10 @@ type appConfig struct {
 // BlockBulletItem rendered before this setting existed.
 const defaultBulletSymbol = "•"
 
-// effectiveBulletSymbol is cfg.DefaultBulletSymbol with the
+// EffectiveBulletSymbol is cfg.DefaultBulletSymbol with the
 // empty-string fallback applied -- the one place drawBlockDecorations
 // needs to call, rather than repeating the fallback check itself.
-func effectiveBulletSymbol(cfg appConfig) string {
+func EffectiveBulletSymbol(cfg AppConfig) string {
 	if cfg.DefaultBulletSymbol == "" {
 		return defaultBulletSymbol
 	}
@@ -106,8 +106,8 @@ func effectiveBulletSymbol(cfg appConfig) string {
 // directly from then on.
 const defaultAutosaveDelayMs = 1500
 
-func defaultConfig() appConfig {
-	return appConfig{
+func DefaultConfig() AppConfig {
+	return AppConfig{
 		Theme:               "light",
 		AutosaveDelayMs:     defaultAutosaveDelayMs,
 		DefaultPageSize:     "letter",
@@ -119,7 +119,7 @@ func defaultConfig() appConfig {
 	}
 }
 
-// parseConfig decodes raw (whatever config.go's saveConfig last wrote
+// ParseConfig decodes raw (whatever config.go's saveConfig last wrote
 // to LocalStorage) on top of defaultConfig's own values, so a saved
 // object missing a field (an older save, from before that field
 // existed) still gets a sane value for it rather than Go's own zero.
@@ -127,18 +127,18 @@ func defaultConfig() appConfig {
 // write) degrades to defaultConfig wholesale rather than erroring --
 // the same "don't crash startup over a bad save" posture
 // unmarshalDocument's own error handling uses.
-func parseConfig(raw string) appConfig {
-	cfg := defaultConfig()
+func ParseConfig(raw string) AppConfig {
+	cfg := DefaultConfig()
 	if raw == "" {
 		return cfg
 	}
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
-		return defaultConfig()
+		return DefaultConfig()
 	}
 	if !storage.IsValidBackend(cfg.StorageBackend) {
 		cfg.StorageBackend = storage.DefaultBackend
 	}
-	if _, ok := languagePackByCode(cfg.SpellCheckLanguage); !ok {
+	if _, ok := LanguagePackByCode(cfg.SpellCheckLanguage); !ok {
 		cfg.SpellCheckLanguage = "en"
 	}
 	return cfg

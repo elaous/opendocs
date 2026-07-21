@@ -9,7 +9,7 @@ import "testing"
 // that invariant exists to catch a mistake in.
 func assertBlocksInvariant(t *testing.T, d *document) {
 	t.Helper()
-	if got, want := len(d.Blocks), len(d.logicalLines()); got != want {
+	if got, want := len(d.Blocks), len(d.LogicalLines()); got != want {
 		t.Fatalf("len(d.Blocks) = %d, len(d.logicalLines()) = %d, want equal", got, want)
 	}
 }
@@ -19,9 +19,9 @@ func assertBlocksInvariant(t *testing.T, d *document) {
 // a test helper for reading a specific cell's own content back.
 func cellText(d *document, start, cols, row, col int) string {
 	li := start + row*cols + col
-	lines := d.logicalLines()
+	lines := d.LogicalLines()
 	l := lines[li]
-	return d.textRange(l.Start, l.End)
+	return d.TextRange(l.Start, l.End)
 }
 
 // setCellText moves the cursor to (row, col) of the table starting at
@@ -29,14 +29,14 @@ func cellText(d *document, start, cols, row, col int) string {
 // multi-cell content before exercising a row/column mutation.
 func setCellText(t *testing.T, d *document, row, col int, text string) {
 	t.Helper()
-	start, _, cols, ok := d.tableBoundsAt(0)
+	start, _, cols, ok := d.TableBoundsAt(0)
 	if !ok {
 		t.Fatalf("block 0 is not a table cell")
 	}
 	li := start + row*cols + col
-	pos := d.logicalLines()[li].Start
+	pos := d.LogicalLines()[li].Start
 	d.Cursor, d.Anchor = pos, pos
-	d.insert(text)
+	d.Insert(text)
 }
 
 func TestInsertTableConvertsAnEmptyParagraphInPlace(t *testing.T) {
@@ -88,11 +88,11 @@ func TestInsertTableSplitsANonEmptyLine(t *testing.T) {
 	if d.Blocks[1].Kind != BlockTableCell || d.Blocks[2].Kind != BlockTableCell {
 		t.Fatalf("middle blocks should be BlockTableCell, got %v / %v", d.Blocks[1].Kind, d.Blocks[2].Kind)
 	}
-	lines := d.logicalLines()
-	if got := d.textRange(lines[0].Start, lines[0].End); got != "hello" {
+	lines := d.LogicalLines()
+	if got := d.TextRange(lines[0].Start, lines[0].End); got != "hello" {
 		t.Fatalf("first block text = %q, want %q", got, "hello")
 	}
-	if got := d.textRange(lines[3].Start, lines[3].End); got != " world" {
+	if got := d.TextRange(lines[3].Start, lines[3].End); got != " world" {
 		t.Fatalf("last block text = %q, want %q", got, " world")
 	}
 	assertBlocksInvariant(t, d)
@@ -136,7 +136,7 @@ func TestInsertTableRowBeforeAndAfter(t *testing.T) {
 	}
 
 	// Insert a row after row 2 (the last row, where b0 lives).
-	d.Cursor, d.Anchor = d.logicalLines()[0+2*2].Start, d.logicalLines()[0+2*2].Start
+	d.Cursor, d.Anchor = d.LogicalLines()[0+2*2].Start, d.LogicalLines()[0+2*2].Start
 	d.InsertTableRow(false)
 	assertBlocksInvariant(t, d)
 	if got, want := len(d.Blocks), 4*2+1; got != want {
@@ -158,7 +158,7 @@ func TestInsertTableColumnBeforeAndAfter(t *testing.T) {
 	setCellText(t, d, 1, 0, "b0")
 	setCellText(t, d, 1, 1, "b1")
 
-	li := d.lineOf(0) // cell (0,0)
+	li := d.LineOf(0) // cell (0,0)
 	d.Cursor, d.Anchor = 0, 0
 	_ = li
 	d.InsertTableColumn(true) // insert before column 0
@@ -181,7 +181,7 @@ func TestInsertTableColumnBeforeAndAfter(t *testing.T) {
 
 	// Insert a column after the last column (col 2, where a1/b1 -- wait b1 -- live).
 	lastCellLi := 0 + 0*3 + 2 // row0 col2
-	pos := d.logicalLines()[lastCellLi].Start
+	pos := d.LogicalLines()[lastCellLi].Start
 	d.Cursor, d.Anchor = pos, pos
 	d.InsertTableColumn(false)
 	assertBlocksInvariant(t, d)
@@ -202,7 +202,7 @@ func TestDeleteTableRow(t *testing.T) {
 	setCellText(t, d, 1, 0, "keep-me")
 
 	li := 0 + 0*2 // row 0
-	pos := d.logicalLines()[li].Start
+	pos := d.LogicalLines()[li].Start
 	d.Cursor, d.Anchor = pos, pos
 	d.DeleteTableRow()
 	assertBlocksInvariant(t, d)
@@ -233,7 +233,7 @@ func TestDeleteTableColumn(t *testing.T) {
 	d.InsertTable(2, 3)
 	setCellText(t, d, 0, 2, "keep-me")
 
-	pos := d.logicalLines()[0].Start // (0,0)
+	pos := d.LogicalLines()[0].Start // (0,0)
 	d.Cursor, d.Anchor = pos, pos
 	d.DeleteTableColumn()
 	assertBlocksInvariant(t, d)
@@ -267,13 +267,13 @@ func TestDeleteTableBlock(t *testing.T) {
 	// cell -- no need to (and, since "before" occupies positions
 	// [0,6), definitely should not) move it back to 0.
 
-	li := d.lineOf(d.Cursor)
-	start, _, _, ok := d.tableBoundsAt(li)
+	li := d.LineOf(d.Cursor)
+	start, _, _, ok := d.TableBoundsAt(li)
 	if !ok {
 		t.Fatalf("cursor should be inside the table's first cell")
 	}
 	_ = start
-	d.deleteTableBlock()
+	d.DeleteTableBlock()
 	assertBlocksInvariant(t, d)
 	for _, b := range d.Blocks {
 		if b.Kind == BlockTableCell {
@@ -287,7 +287,7 @@ func TestDeleteTableBlockWholeDocument(t *testing.T) {
 	d.InsertTable(2, 2)
 	// Remove the trailing paragraph so the table really is the whole document.
 	d.Cursor, d.Anchor = d.Len(), d.Len()
-	d.backspace() // merges the empty trailing paragraph away... but that's guarded now (table boundary)
+	d.Backspace() // merges the empty trailing paragraph away... but that's guarded now (table boundary)
 	// The guard blocks merging across a table boundary, so the trailing
 	// paragraph survives; delete via its own line-select instead: since
 	// deleteTableBlock has its own "whole document" fallback, exercise it
@@ -297,10 +297,10 @@ func TestDeleteTableBlockWholeDocument(t *testing.T) {
 	// InsertTable always leaves a trailing paragraph, so simulate a
 	// table-only document by dropping it directly.
 	d2.Blocks = d2.Blocks[:1]
-	d2.buf.DeleteAt(d2.logicalLines()[0].End, d2.buf.Len()-d2.logicalLines()[0].End)
+	d2.buf.DeleteAt(d2.LogicalLines()[0].End, d2.buf.Len()-d2.LogicalLines()[0].End)
 	d2.Cursor, d2.Anchor = 0, 0
 
-	d2.deleteTableBlock()
+	d2.DeleteTableBlock()
 	assertBlocksInvariant(t, d2)
 	if got := len(d2.Blocks); got != 1 {
 		t.Fatalf("len(d2.Blocks) = %d, want 1", got)
@@ -318,15 +318,15 @@ func TestTableTabMovesForwardAndWraps(t *testing.T) {
 	d.InsertTable(2, 2)
 	d.Cursor, d.Anchor = 0, 0 // (0,0)
 
-	if !d.tableTab(false) {
+	if !d.TableTab(false) {
 		t.Fatalf("tableTab should report true inside a table")
 	}
-	if got := d.Blocks[d.lineOf(d.Cursor)]; got.TableRow != 0 || got.TableCol != 1 {
+	if got := d.Blocks[d.LineOf(d.Cursor)]; got.TableRow != 0 || got.TableCol != 1 {
 		t.Fatalf("after one Tab, cell = row%d col%d, want row0 col1", got.TableRow, got.TableCol)
 	}
 
-	d.tableTab(false) // -> (1,0)
-	if got := d.Blocks[d.lineOf(d.Cursor)]; got.TableRow != 1 || got.TableCol != 0 {
+	d.TableTab(false) // -> (1,0)
+	if got := d.Blocks[d.LineOf(d.Cursor)]; got.TableRow != 1 || got.TableCol != 0 {
 		t.Fatalf("after two Tabs, cell = row%d col%d, want row1 col0", got.TableRow, got.TableCol)
 	}
 }
@@ -335,13 +335,13 @@ func TestTableTabBackward(t *testing.T) {
 	d := newDocument()
 	d.InsertTable(2, 2)
 	li := 0 + 1*2 + 0 // (1,0)
-	pos := d.logicalLines()[li].Start
+	pos := d.LogicalLines()[li].Start
 	d.Cursor, d.Anchor = pos, pos
 
-	if !d.tableTab(true) {
+	if !d.TableTab(true) {
 		t.Fatalf("tableTab(true) should report true inside a table")
 	}
-	if got := d.Blocks[d.lineOf(d.Cursor)]; got.TableRow != 0 || got.TableCol != 1 {
+	if got := d.Blocks[d.LineOf(d.Cursor)]; got.TableRow != 0 || got.TableCol != 1 {
 		t.Fatalf("after Shift+Tab from (1,0), cell = row%d col%d, want row0 col1", got.TableRow, got.TableCol)
 	}
 }
@@ -350,19 +350,19 @@ func TestTableTabFromLastCellAppendsRow(t *testing.T) {
 	d := newDocument()
 	d.InsertTable(1, 2)
 	li := 0 + 0*2 + 1 // (0,1), the last cell
-	pos := d.logicalLines()[li].Start
+	pos := d.LogicalLines()[li].Start
 	d.Cursor, d.Anchor = pos, pos
 
-	d.tableTab(false)
+	d.TableTab(false)
 	assertBlocksInvariant(t, d)
-	start, rows, cols, ok := d.tableBoundsAt(d.lineOf(d.Cursor))
+	start, rows, cols, ok := d.TableBoundsAt(d.LineOf(d.Cursor))
 	if !ok {
 		t.Fatalf("cursor should have landed in a table cell")
 	}
 	if rows != 2 || cols != 2 {
 		t.Fatalf("table shape after Tab-from-last-cell = %dx%d, want 2x2 (a row was appended)", rows, cols)
 	}
-	b := d.Blocks[d.lineOf(d.Cursor)]
+	b := d.Blocks[d.LineOf(d.Cursor)]
 	if b.TableRow != 1 || b.TableCol != 0 {
 		t.Fatalf("cursor cell = row%d col%d, want row1 col0 (the new row's first cell)", b.TableRow, b.TableCol)
 	}
@@ -372,7 +372,7 @@ func TestTableTabFromLastCellAppendsRow(t *testing.T) {
 func TestTableTabReturnsFalseOutsideTable(t *testing.T) {
 	d := newTestDoc("hello")
 	d.Cursor, d.Anchor = 2, 2
-	if d.tableTab(false) {
+	if d.TableTab(false) {
 		t.Fatalf("tableTab should report false outside a table")
 	}
 }
@@ -381,14 +381,14 @@ func TestNewlineSmartInsertsSoftBreakInTableCell(t *testing.T) {
 	d := newDocument()
 	d.InsertTable(1, 1)
 	d.Cursor, d.Anchor = 0, 0
-	d.insert("ab")
+	d.Insert("ab")
 	d.Cursor, d.Anchor = 1, 1
 	d.newlineSmart()
 	assertBlocksInvariant(t, d)
 	if got, want := len(d.Blocks), 1+1; got != want { // still just the one cell + trailing paragraph
 		t.Fatalf("len(d.Blocks) = %d, want %d (Enter in a cell must not create a new block)", got, want)
 	}
-	if got, want := d.String(), "a"+string(softLineBreak)+"b\n"; got != want {
+	if got, want := d.String(), "a"+string(SoftLineBreak)+"b\n"; got != want {
 		t.Fatalf("cell text = %q, want %q (a soft break, not a hard newline)", got, want)
 	}
 }
@@ -399,10 +399,10 @@ func TestBackspaceNoOpAtTableCellStart(t *testing.T) {
 	setCellText(t, d, 0, 0, "x")
 	// Cursor at the very start of cell (0,1): backspace must not merge
 	// it into cell (0,0).
-	pos := d.logicalLines()[1].Start
+	pos := d.LogicalLines()[1].Start
 	d.Cursor, d.Anchor = pos, pos
 	before := len(d.Blocks)
-	d.backspace()
+	d.Backspace()
 	assertBlocksInvariant(t, d)
 	if got := len(d.Blocks); got != before {
 		t.Fatalf("len(d.Blocks) changed from %d to %d; backspace at a cell's own start must be a no-op", before, got)
@@ -418,10 +418,10 @@ func TestDeleteNoOpAtTableCellEnd(t *testing.T) {
 	setCellText(t, d, 0, 1, "y")
 	// Cursor at the very end of cell (0,0): delete must not merge it
 	// with cell (0,1).
-	pos := d.logicalLines()[0].End
+	pos := d.LogicalLines()[0].End
 	d.Cursor, d.Anchor = pos, pos
 	before := len(d.Blocks)
-	d.delete()
+	d.Delete()
 	assertBlocksInvariant(t, d)
 	if got := len(d.Blocks); got != before {
 		t.Fatalf("len(d.Blocks) changed from %d to %d; delete at a cell's own end must be a no-op", before, got)
@@ -435,9 +435,9 @@ func TestTryMarkdownShortcutSkippedInTableCell(t *testing.T) {
 	d := newDocument()
 	d.InsertTable(1, 1)
 	d.Cursor, d.Anchor = 0, 0
-	d.insert("#")
+	d.Insert("#")
 	d.Cursor, d.Anchor = 1, 1
-	if d.tryMarkdownShortcut(' ') {
+	if d.TryMarkdownShortcut(' ') {
 		t.Fatalf("tryMarkdownShortcut should report false (no conversion) inside a table cell")
 	}
 	if d.Blocks[0].Kind != BlockTableCell {
@@ -449,7 +449,7 @@ func TestToggleListKindNoOpInTableCell(t *testing.T) {
 	d := newDocument()
 	d.InsertTable(1, 1)
 	d.Cursor, d.Anchor = 0, 0
-	d.toggleListKind(BlockBulletItem)
+	d.ToggleListKind(BlockBulletItem)
 	if d.Blocks[0].Kind != BlockTableCell {
 		t.Fatalf("cell Kind = %v, want unchanged BlockTableCell", d.Blocks[0].Kind)
 	}
@@ -460,9 +460,9 @@ func TestMoveLineUpDownNoOpAcrossTableCell(t *testing.T) {
 	d.InsertTable(1, 2)
 	before := append([]BlockMeta{}, d.Blocks...)
 
-	pos := d.logicalLines()[1].Start
+	pos := d.LogicalLines()[1].Start
 	d.Cursor, d.Anchor = pos, pos
-	d.moveLineUp()
+	d.MoveLineUp()
 	assertBlocksInvariant(t, d)
 	for i := range before {
 		if d.Blocks[i].Kind != before[i].Kind {
@@ -470,7 +470,7 @@ func TestMoveLineUpDownNoOpAcrossTableCell(t *testing.T) {
 		}
 	}
 
-	d.moveLineDown()
+	d.MoveLineDown()
 	assertBlocksInvariant(t, d)
 	for i := range before {
 		if d.Blocks[i].Kind != before[i].Kind {
@@ -484,7 +484,7 @@ func TestDuplicateLineNoOpInTableCell(t *testing.T) {
 	d.InsertTable(1, 1)
 	before := len(d.Blocks)
 	d.Cursor, d.Anchor = 0, 0
-	d.duplicateLine()
+	d.DuplicateLine()
 	assertBlocksInvariant(t, d)
 	if got := len(d.Blocks); got != before {
 		t.Fatalf("len(d.Blocks) changed from %d to %d; duplicateLine should be a no-op on a table cell", before, got)

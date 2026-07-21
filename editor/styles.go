@@ -121,26 +121,26 @@ var builtinStyles = map[string]Style{
 	},
 }
 
-// normalStyle is resolveStyle's ultimate fallback -- an unrecognized
+// NormalStyle is resolveStyle's ultimate fallback -- an unrecognized
 // or empty style name (a stale save referencing a since-deleted
 // custom style, say) degrades to plain Normal rather than a zero
 // Style{} (whose FontSizeMultiplier/LineHeightMultiplier of 0 would
 // collapse every font/row to nothing).
-func normalStyle() Style { return builtinStyles["Normal"] }
+func NormalStyle() Style { return builtinStyles["Normal"] }
 
-// resolveStyle looks up name in d's own overrides first (a user can
+// ResolveStyle looks up name in d's own overrides first (a user can
 // redefine a built-in or add a wholly new custom style, both stored
 // the same way), falling back to the built-in table, and finally to
 // Normal for a name neither has -- see this file's own doc comment
 // for why an unrecognized name shouldn't error or panic.
-func (d *document) resolveStyle(name string) Style {
+func (d *document) ResolveStyle(name string) Style {
 	if s, ok := d.Styles[name]; ok {
 		return s
 	}
 	if s, ok := builtinStyles[name]; ok {
 		return s
 	}
-	return normalStyle()
+	return NormalStyle()
 }
 
 // SetStyle adds a wholly new named style to d's own style sheet, or
@@ -171,12 +171,12 @@ func (d *document) DeleteStyle(name string) {
 	delete(d.Styles, name)
 }
 
-// styleOrder is builtinStyles' own logical order, matching the
+// StyleOrder is builtinStyles' own logical order, matching the
 // original toolbar <select>'s hardcoded option order -- AllStyleNames
 // sorts by this first, so the built-in styles a user already knows
 // keep their familiar position instead of scrambling alphabetically
 // the moment a custom style beginning with an early letter exists.
-var styleOrder = []string{
+var StyleOrder = []string{
 	"Normal", "Title", "Subtitle",
 	"Heading 1", "Heading 2", "Heading 3", "Heading 4", "Heading 5", "Heading 6",
 	"Link",
@@ -190,10 +190,10 @@ var styleOrder = []string{
 // created custom style becomes choosable everywhere a style name is
 // picked, not just inside the editor that created it.
 func (d *document) AllStyleNames() []string {
-	names := make([]string, len(styleOrder))
-	copy(names, styleOrder)
-	seen := make(map[string]bool, len(styleOrder))
-	for _, n := range styleOrder {
+	names := make([]string, len(StyleOrder))
+	copy(names, StyleOrder)
+	seen := make(map[string]bool, len(StyleOrder))
+	for _, n := range StyleOrder {
 		seen[n] = true
 	}
 	custom := make([]string, 0, len(d.Styles))
@@ -206,14 +206,14 @@ func (d *document) AllStyleNames() []string {
 	return append(names, custom...)
 }
 
-// isBuiltinStyleName reports whether name is one of the shipped
+// IsBuiltinStyleName reports whether name is one of the shipped
 // defaults (styleOrder) -- the style editor uses this to decide
 // whether its Delete action means "reset to shipped default" or
 // "remove this wholly custom style entirely" (see DeleteStyle's own
 // doc comment for why the underlying operation is identical either
 // way; only the button's label and the user's expectation differ).
-func isBuiltinStyleName(name string) bool {
-	for _, n := range styleOrder {
+func IsBuiltinStyleName(name string) bool {
+	for _, n := range StyleOrder {
 		if n == name {
 			return true
 		}
@@ -221,11 +221,11 @@ func isBuiltinStyleName(name string) bool {
 	return false
 }
 
-// defaultStyleNameForKind is the Style a block resolves to when its
+// DefaultStyleNameForKind is the Style a block resolves to when its
 // own StyleName is empty -- Heading 1/2/3 for the matching BlockKind
 // (so typing "# " visually looks like Heading 1 immediately, with no
 // separate style-picker step required), Normal for everything else.
-func defaultStyleNameForKind(k BlockKind) string {
+func DefaultStyleNameForKind(k BlockKind) string {
 	switch k {
 	case BlockHeading1:
 		return "Heading 1"
@@ -238,12 +238,12 @@ func defaultStyleNameForKind(k BlockKind) string {
 	}
 }
 
-// styleForBlock resolves the Style in effect for logical line li:
+// StyleForBlock resolves the Style in effect for logical line li:
 // its own explicit StyleName if it set one, else the default implied
 // by its Kind -- with the block's own direct LineHeightMultiplier/
 // IndentExtra/SpaceBefore/FirstLineIndent overrides (see BlockMeta's
 // doc comment) applied on top, the paragraph-formatting cascade's most
-// specific layer. Every caller of styleForBlock (indentFor/
+// specific layer. Every caller of StyleForBlock (indentFor/
 // lineHeightFor/rowHeightForLine via layoutDocument,
 // drawBlockDecorations, effectiveStyle, ...) picks this up for free,
 // the same way they already pick up a StyleName change with no
@@ -251,16 +251,16 @@ func defaultStyleNameForKind(k BlockKind) string {
 // asked for; the Style Editor's own field remains its only source),
 // but is still returned as part of the resolved Style unchanged, so
 // layoutDocument reads it here too.
-func (d *document) styleForBlock(li int) Style {
+func (d *document) StyleForBlock(li int) Style {
 	if li < 0 || li >= len(d.Blocks) {
-		return normalStyle()
+		return NormalStyle()
 	}
 	b := d.Blocks[li]
 	name := b.StyleName
 	if name == "" {
-		name = defaultStyleNameForKind(b.Kind)
+		name = DefaultStyleNameForKind(b.Kind)
 	}
-	style := d.resolveStyle(name)
+	style := d.ResolveStyle(name)
 	if b.LineHeightMultiplier != 0 {
 		style.LineHeightMultiplier = b.LineHeightMultiplier
 	}
@@ -282,7 +282,7 @@ func (d *document) styleForBlock(li int) Style {
 	return style
 }
 
-// effectiveStyle resolves the Style actually in effect for character
+// EffectiveStyle resolves the Style actually in effect for character
 // i within logical line li: block's own paragraph style, cascaded
 // with a character style (Link, currently the only built-in one) if
 // that specific character's charFormat references one. A character
@@ -291,13 +291,13 @@ func (d *document) styleForBlock(li int) Style {
 // properties (IndentExtra/LineHeightMultiplier/SpaceBefore/
 // SpaceAfter) always come from the block style alone, since those
 // describe the whole paragraph's layout, not one run within it.
-func (d *document) effectiveStyle(li, i int) Style {
-	block := d.styleForBlock(li)
-	styleName := d.fmtAt(i).StyleName
+func (d *document) EffectiveStyle(li, i int) Style {
+	block := d.StyleForBlock(li)
+	styleName := d.FmtAt(i).StyleName
 	if styleName == "" {
 		return block
 	}
-	char := d.resolveStyle(styleName)
+	char := d.ResolveStyle(styleName)
 	block.Bold = block.Bold || char.Bold
 	block.Italic = block.Italic || char.Italic
 	block.Underline = block.Underline || char.Underline

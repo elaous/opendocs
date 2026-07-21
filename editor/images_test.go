@@ -20,10 +20,10 @@ func TestInsertImageConvertsAnEmptyParagraphInPlace(t *testing.T) {
 	if d.Blocks[1].Kind != BlockParagraph {
 		t.Fatalf("Blocks[1].Kind = %v, want a fresh paragraph after the image", d.Blocks[1].Kind)
 	}
-	if li := lineContaining(d.logicalLines(), d.Cursor); li != 1 {
+	if li := LineContaining(d.LogicalLines(), d.Cursor); li != 1 {
 		t.Fatalf("cursor on line %d, want 1 (the paragraph after the image)", li)
 	}
-	if got := len(d.logicalLines()); got != len(d.Blocks) {
+	if got := len(d.LogicalLines()); got != len(d.Blocks) {
 		t.Fatalf("len(logicalLines()) = %d != len(Blocks) = %d, the invariant must hold", got, len(d.Blocks))
 	}
 }
@@ -46,7 +46,7 @@ func TestInsertImageSplitsANonEmptyLineAroundTheImage(t *testing.T) {
 	if d.Blocks[1].ImageSrc != testImageSrc {
 		t.Fatalf("Blocks[1].ImageSrc = %q, want the inserted src", d.Blocks[1].ImageSrc)
 	}
-	if li := lineContaining(d.logicalLines(), d.Cursor); li != 2 {
+	if li := LineContaining(d.LogicalLines(), d.Cursor); li != 2 {
 		t.Fatalf("cursor on line %d, want 2 (the tail after the image)", li)
 	}
 }
@@ -63,27 +63,27 @@ func TestInsertImageRejectsInvalidInput(t *testing.T) {
 
 func TestImageDisplaySizeScalesDownToFitNeverUp(t *testing.T) {
 	meta := BlockMeta{ImageW: 1000, ImageH: 500}
-	w, h := imageDisplaySize(meta, 250)
+	w, h := ImageDisplaySize(meta, 250)
 	if w != 250 || h != 125 {
 		t.Fatalf("imageDisplaySize(1000x500, avail 250) = %vx%v, want 250x125 (scaled down proportionally)", w, h)
 	}
-	w, h = imageDisplaySize(BlockMeta{ImageW: 100, ImageH: 80}, 250)
+	w, h = ImageDisplaySize(BlockMeta{ImageW: 100, ImageH: 80}, 250)
 	if w != 100 || h != 80 {
 		t.Fatalf("imageDisplaySize(100x80, avail 250) = %vx%v, want natural size (never scaled up)", w, h)
 	}
-	if w, h = imageDisplaySize(BlockMeta{}, 250); w != 0 || h != 0 {
+	if w, h = ImageDisplaySize(BlockMeta{}, 250); w != 0 || h != 0 {
 		t.Fatalf("imageDisplaySize(no image) = %vx%v, want 0x0", w, h)
 	}
 }
 
 func TestImageRowHeightFloorsAtALineAndUsesScaledHeight(t *testing.T) {
-	if got, want := imageRowHeight(BlockMeta{ImageW: 400, ImageH: 300}, 624), 300.0; got != want {
+	if got, want := ImageRowHeight(BlockMeta{ImageW: 400, ImageH: 300}, 624), 300.0; got != want {
 		t.Fatalf("imageRowHeight(400x300, avail 624) = %v, want %v (natural height fits)", got, want)
 	}
-	if got, want := imageRowHeight(BlockMeta{ImageW: 1248, ImageH: 600}, 624), 300.0; got != want {
+	if got, want := ImageRowHeight(BlockMeta{ImageW: 1248, ImageH: 600}, 624), 300.0; got != want {
 		t.Fatalf("imageRowHeight(1248x600, avail 624) = %v, want %v (scaled to half)", got, want)
 	}
-	if got, want := imageRowHeight(BlockMeta{ImageW: 100, ImageH: 4}, 624), lineHeight; got != want {
+	if got, want := ImageRowHeight(BlockMeta{ImageW: 100, ImageH: 4}, 624), LineHeight; got != want {
 		t.Fatalf("imageRowHeight(sliver) = %v, want the %v floor", got, want)
 	}
 }
@@ -92,11 +92,11 @@ func TestImageBlockRoundTripsThroughMarshalUnmarshal(t *testing.T) {
 	d := newDocument()
 	d.InsertImage(testImageSrc, 320, 240)
 
-	data, err := marshalDocument(d)
+	data, err := MarshalDocument(d)
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}
-	got, err := unmarshalDocument(data, "replica-img")
+	got, err := UnmarshalDocument(data, "replica-img")
 	if err != nil {
 		t.Fatalf("unmarshalDocument: %v", err)
 	}
@@ -111,8 +111,8 @@ func TestImageBlockRoundTripsThroughMarshalUnmarshal(t *testing.T) {
 func TestResetBlockIfEmptyDocClearsImageFields(t *testing.T) {
 	d := newDocument()
 	d.InsertImage(testImageSrc, 100, 100)
-	d.selectAll()
-	d.backspace()
+	d.SelectAll()
+	d.Backspace()
 
 	if d.Len() != 0 {
 		t.Fatalf("document should be empty, got %q", d.String())
@@ -133,7 +133,7 @@ func TestBlockImageKindStringRoundTrips(t *testing.T) {
 }
 
 func TestRowIntervalsFullSpanWithNoExclusions(t *testing.T) {
-	got := rowIntervals(96, 720, 100, 122, nil)
+	got := RowIntervals(96, 720, 100, 122, nil)
 	if len(got) != 1 || got[0] != [2]float64{96, 720} {
 		t.Fatalf("rowIntervals(no exclusions) = %v, want the single full span", got)
 	}
@@ -142,7 +142,7 @@ func TestRowIntervalsFullSpanWithNoExclusions(t *testing.T) {
 func TestRowIntervalsSubtractsOverlappingExclusionWithStandoff(t *testing.T) {
 	// A left float: text keeps only the span right of it (plus standoff).
 	ex := []Frame{{X: 96, Y: 90, W: 200, H: 100}}
-	got := rowIntervals(96, 720, 100, 122, ex)
+	got := RowIntervals(96, 720, 100, 122, ex)
 	if len(got) != 1 {
 		t.Fatalf("rowIntervals(left float) = %v, want one right-side span", got)
 	}
@@ -152,7 +152,7 @@ func TestRowIntervalsSubtractsOverlappingExclusionWithStandoff(t *testing.T) {
 
 	// A centered float splits the row into two spans.
 	center := []Frame{{X: 300, Y: 90, W: 200, H: 100}}
-	got = rowIntervals(96, 720, 100, 122, center)
+	got = RowIntervals(96, 720, 100, 122, center)
 	if len(got) != 2 {
 		t.Fatalf("rowIntervals(centered float) = %v, want two spans", got)
 	}
@@ -163,7 +163,7 @@ func TestRowIntervalsSubtractsOverlappingExclusionWithStandoff(t *testing.T) {
 
 func TestRowIntervalsIgnoresExclusionsOutsideTheBand(t *testing.T) {
 	ex := []Frame{{X: 96, Y: 300, W: 200, H: 100}} // well below the band
-	got := rowIntervals(96, 720, 100, 122, ex)
+	got := RowIntervals(96, 720, 100, 122, ex)
 	if len(got) != 1 || got[0] != [2]float64{96, 720} {
 		t.Fatalf("rowIntervals(non-overlapping band) = %v, want the untouched span", got)
 	}
@@ -172,14 +172,14 @@ func TestRowIntervalsIgnoresExclusionsOutsideTheBand(t *testing.T) {
 func TestRowIntervalsDropsSliversAndCanBeEmpty(t *testing.T) {
 	// A float leaving a 10px sliver on its left: the sliver is dropped.
 	ex := []Frame{{X: 96 + 10 + floatStandoff, Y: 90, W: 300, H: 100}}
-	got := rowIntervals(96, 720, 100, 122, ex)
+	got := RowIntervals(96, 720, 100, 122, ex)
 	if len(got) != 1 || got[0][0] <= 200 {
 		t.Fatalf("rowIntervals(sliver left) = %v, want only the right span", got)
 	}
 
 	// A float (plus standoff) swallowing the whole span: no intervals.
 	huge := []Frame{{X: 0, Y: 90, W: 1000, H: 100}}
-	if got := rowIntervals(96, 720, 100, 122, huge); len(got) != 0 {
+	if got := RowIntervals(96, 720, 100, 122, huge); len(got) != 0 {
 		t.Fatalf("rowIntervals(full-width float) = %v, want empty", got)
 	}
 }
@@ -188,24 +188,24 @@ func TestFloatExclusionPlacesAgainstFrameEdgesOrCenter(t *testing.T) {
 	frame := Frame{X: 96, Y: 96, W: 624, H: 864}
 	meta := BlockMeta{Kind: BlockImage, ImageW: 200, ImageH: 100}
 
-	meta.ImageFloat = floatLeft
-	if ex := floatExclusion(meta, frame, 300); ex.X != 96 || ex.Y != 300 || ex.W != 200 || ex.H != 100 {
+	meta.ImageFloat = FloatLeft
+	if ex := FloatExclusion(meta, frame, 300); ex.X != 96 || ex.Y != 300 || ex.W != 200 || ex.H != 100 {
 		t.Fatalf("floatExclusion(left) = %+v", ex)
 	}
-	meta.ImageFloat = floatRight
-	if ex := floatExclusion(meta, frame, 300); ex.X != 96+624-200 {
+	meta.ImageFloat = FloatRight
+	if ex := FloatExclusion(meta, frame, 300); ex.X != 96+624-200 {
 		t.Fatalf("floatExclusion(right).X = %v, want against the right edge", ex.X)
 	}
-	meta.ImageFloat = floatCenter
-	if ex := floatExclusion(meta, frame, 300); ex.X != 96+(624-200)/2 {
+	meta.ImageFloat = FloatCenter
+	if ex := FloatExclusion(meta, frame, 300); ex.X != 96+(624-200)/2 {
 		t.Fatalf("floatExclusion(center).X = %v, want centered", ex.X)
 	}
 }
 
 func TestSetImageFloatOnlyAffectsImageLines(t *testing.T) {
 	d := newTestDoc("text line")
-	d.SetImageFloat(floatCenter)
-	if d.Blocks[0].ImageFloat != floatNone {
+	d.SetImageFloat(FloatCenter)
+	if d.Blocks[0].ImageFloat != FloatNone {
 		t.Fatalf("SetImageFloat on a text line changed it: %+v", d.Blocks[0])
 	}
 
@@ -214,8 +214,8 @@ func TestSetImageFloatOnlyAffectsImageLines(t *testing.T) {
 	// Cursor is on the paragraph after the image -- move it onto the
 	// image line first, the same thing clicking the image does.
 	d.Cursor, d.Anchor = 0, 0
-	d.SetImageFloat(floatCenter)
-	if d.Blocks[0].ImageFloat != floatCenter {
+	d.SetImageFloat(FloatCenter)
+	if d.Blocks[0].ImageFloat != FloatCenter {
 		t.Fatalf("SetImageFloat on the image line didn't stick: %+v", d.Blocks[0])
 	}
 }
@@ -224,28 +224,28 @@ func TestImageFloatRoundTripsThroughMarshalUnmarshal(t *testing.T) {
 	d := newDocument()
 	d.InsertImage(testImageSrc, 100, 100)
 	d.Cursor, d.Anchor = 0, 0
-	d.SetImageFloat(floatRight)
+	d.SetImageFloat(FloatRight)
 
-	data, err := marshalDocument(d)
+	data, err := MarshalDocument(d)
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}
-	got, err := unmarshalDocument(data, "replica-float")
+	got, err := UnmarshalDocument(data, "replica-float")
 	if err != nil {
 		t.Fatalf("unmarshalDocument: %v", err)
 	}
-	if got.Blocks[0].ImageFloat != floatRight {
+	if got.Blocks[0].ImageFloat != FloatRight {
 		t.Fatalf("ImageFloat didn't round-trip: %+v", got.Blocks[0])
 	}
 }
 
 func TestParseImageFloatRoundTrips(t *testing.T) {
-	for _, f := range []imageFloat{floatNone, floatLeft, floatRight, floatCenter} {
-		if got := parseImageFloat(f.String()); got != f {
+	for _, f := range []ImageFloat{FloatNone, FloatLeft, FloatRight, FloatCenter} {
+		if got := ParseImageFloat(f.String()); got != f {
 			t.Fatalf("parseImageFloat(%q) = %v, want %v", f.String(), got, f)
 		}
 	}
-	if got := parseImageFloat("bogus"); got != floatNone {
+	if got := ParseImageFloat("bogus"); got != FloatNone {
 		t.Fatalf("parseImageFloat(bogus) = %v, want floatNone", got)
 	}
 }
@@ -257,14 +257,14 @@ func TestContourExclusionsScalesBandsAndSkipsTransparentSlices(t *testing.T) {
 	frame := Frame{X: 100, Y: 96, W: 100, H: 864}
 	meta := BlockMeta{
 		Kind: BlockImage, ImageW: 200, ImageH: 200,
-		ImageFloat: floatLeft, WrapContour: true,
+		ImageFloat: FloatLeft, WrapContour: true,
 	}
-	bands := []alphaBand{
+	bands := []AlphaBand{
 		{Y0: 0, Y1: 50, Lo: 0, Hi: 0},       // transparent -- skipped
 		{Y0: 50, Y1: 100, Lo: 80, Hi: 120},  // narrow top
 		{Y0: 100, Y1: 150, Lo: 20, Hi: 180}, // wide middle
 	}
-	got := contourExclusions(meta, frame, 300, bands)
+	got := ContourExclusions(meta, frame, 300, bands)
 	if len(got) != 2 {
 		t.Fatalf("contourExclusions = %v, want 2 rects (transparent band skipped)", got)
 	}
@@ -278,9 +278,9 @@ func TestContourExclusionsScalesBandsAndSkipsTransparentSlices(t *testing.T) {
 
 func TestContourExclusionsFallsBackToBoundingBoxWithoutBands(t *testing.T) {
 	frame := Frame{X: 96, Y: 96, W: 624, H: 864}
-	meta := BlockMeta{Kind: BlockImage, ImageW: 200, ImageH: 100, ImageFloat: floatCenter, WrapContour: true}
-	got := contourExclusions(meta, frame, 300, nil)
-	if len(got) != 1 || got[0] != floatExclusion(meta, frame, 300) {
+	meta := BlockMeta{Kind: BlockImage, ImageW: 200, ImageH: 100, ImageFloat: FloatCenter, WrapContour: true}
+	got := ContourExclusions(meta, frame, 300, nil)
+	if len(got) != 1 || got[0] != FloatExclusion(meta, frame, 300) {
 		t.Fatalf("contourExclusions(no bands) = %v, want just the bounding box", got)
 	}
 }
@@ -290,7 +290,7 @@ func TestDeleteImageBlockRemovesTheImageAndKeepsTheFollowingParagraph(t *testing
 	d.InsertImage(testImageSrc, 100, 60)
 	d.Cursor, d.Anchor = 0, 0 // onto the image line, off the paragraph after it
 
-	d.deleteImageBlock()
+	d.DeleteImageBlock()
 
 	if got := len(d.Blocks); got != 1 {
 		t.Fatalf("len(Blocks) = %d, want 1 (only the paragraph after the image survives)", got)
@@ -298,7 +298,7 @@ func TestDeleteImageBlockRemovesTheImageAndKeepsTheFollowingParagraph(t *testing
 	if d.Blocks[0].Kind != BlockParagraph {
 		t.Fatalf("Blocks[0].Kind = %v, want BlockParagraph -- the image's own block, not its neighbor's, must be the one removed", d.Blocks[0].Kind)
 	}
-	if got := len(d.logicalLines()); got != len(d.Blocks) {
+	if got := len(d.LogicalLines()); got != len(d.Blocks) {
 		t.Fatalf("len(logicalLines()) = %d != len(Blocks) = %d, the invariant must hold", got, len(d.Blocks))
 	}
 }
@@ -311,13 +311,13 @@ func TestDeleteImageBlockOnALastImageKeepsThePrecedingParagraph(t *testing.T) {
 	// (cursor lands on it, at position 7); backspace once to merge that
 	// empty paragraph back into the image's own line, so the image ends
 	// up last -- the fallback branch this test targets.
-	d.backspace()
+	d.Backspace()
 
 	if got := len(d.Blocks); got != 2 || d.Blocks[1].Kind != BlockImage {
 		t.Fatalf("setup: Blocks = %+v, want [paragraph, image] with the image last", d.Blocks)
 	}
 
-	d.deleteImageBlock() // cursor is already on the image's own line after the merge
+	d.DeleteImageBlock() // cursor is already on the image's own line after the merge
 
 	if got := len(d.Blocks); got != 1 {
 		t.Fatalf("len(Blocks) = %d, want 1 (only \"hello\"'s paragraph survives)", got)
@@ -346,7 +346,7 @@ func TestDeleteImageBlockOnTheOnlyBlockCollapsesToAnEmptyParagraph(t *testing.T)
 		t.Fatalf("setup: Blocks = %+v, want a single image block", d.Blocks)
 	}
 
-	d.deleteImageBlock()
+	d.DeleteImageBlock()
 
 	if got := len(d.Blocks); got != 1 {
 		t.Fatalf("len(Blocks) = %d, want 1 (the block collapses in place, never disappears)", got)
@@ -359,7 +359,7 @@ func TestDeleteImageBlockOnTheOnlyBlockCollapsesToAnEmptyParagraph(t *testing.T)
 func TestDeleteImageBlockIsANoOpOffAnImageLine(t *testing.T) {
 	d := newTestDoc("hello")
 	before := append([]BlockMeta(nil), d.Blocks...)
-	d.deleteImageBlock()
+	d.DeleteImageBlock()
 	if got := d.String(); got != "hello" {
 		t.Fatalf("text = %q after no-op delete, want unchanged \"hello\"", got)
 	}
@@ -389,11 +389,11 @@ func TestWrapContourRoundTripsThroughMarshalUnmarshal(t *testing.T) {
 	d.Cursor, d.Anchor = 0, 0
 	d.SetImageWrapContour(true)
 
-	data, err := marshalDocument(d)
+	data, err := MarshalDocument(d)
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}
-	got, err := unmarshalDocument(data, "replica-wrap")
+	got, err := UnmarshalDocument(data, "replica-wrap")
 	if err != nil {
 		t.Fatalf("unmarshalDocument: %v", err)
 	}

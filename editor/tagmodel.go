@@ -25,11 +25,11 @@ package editor
 
 import "strings"
 
-// normalizeTag trims a tag's own leading/trailing whitespace -- the
+// NormalizeTag trims a tag's own leading/trailing whitespace -- the
 // one normalization step every tag (document- or block-level) gets;
 // tags are otherwise stored exactly as typed, case and all, so every
 // match/filter in this file is a plain exact-string comparison.
-func normalizeTag(tag string) string {
+func NormalizeTag(tag string) string {
 	return strings.TrimSpace(tag)
 }
 
@@ -37,7 +37,7 @@ func normalizeTag(tag string) string {
 // after normalizeTag) and skipped entirely for an empty/whitespace-
 // only tag.
 func (d *document) AddDocumentTag(tag string) {
-	tag = normalizeTag(tag)
+	tag = NormalizeTag(tag)
 	if tag == "" {
 		return
 	}
@@ -52,7 +52,7 @@ func (d *document) AddDocumentTag(tag string) {
 // RemoveDocumentTag removes tag from d.Tags if present -- a no-op for
 // a tag that isn't there.
 func (d *document) RemoveDocumentTag(tag string) {
-	tag = normalizeTag(tag)
+	tag = NormalizeTag(tag)
 	for i, t := range d.Tags {
 		if t == tag {
 			d.Tags = append(d.Tags[:i], d.Tags[i+1:]...)
@@ -71,7 +71,7 @@ func (d *document) RemoveDocumentTag(tag string) {
 func (d *document) SetDocumentTags(commaSeparated string) {
 	var tags []string
 	for _, part := range strings.Split(commaSeparated, ",") {
-		t := normalizeTag(part)
+		t := NormalizeTag(part)
 		if t == "" {
 			continue
 		}
@@ -94,31 +94,31 @@ func (d *document) SetDocumentTags(commaSeparated string) {
 // resolve) with tag, trimmed; an empty tag clears it across that same
 // span.
 func (d *document) SetBlockTag(tag string) {
-	tag = normalizeTag(tag)
+	tag = NormalizeTag(tag)
 	first, last := d.spannedBlocks()
 	for li := first; li <= last; li++ {
 		d.Blocks[li].Tag = tag
 	}
 }
 
-// clearBlockTag clears block index li's own tag directly, independent
+// ClearBlockTag clears block index li's own tag directly, independent
 // of the current selection -- the canvas context menu's own "Clear
 // Tag" item (canvascontextmenu.go) targets whichever block the
 // right-click actually landed on, which may not be the block(s)
 // SetBlockTag's selection-driven span would resolve to. A no-op for
 // li out of range.
-func (d *document) clearBlockTag(li int) {
+func (d *document) ClearBlockTag(li int) {
 	if li < 0 || li >= len(d.Blocks) {
 		return
 	}
 	d.Blocks[li].Tag = ""
 }
 
-// blockTagAt returns block index li's own tag ("" if none, or li is
+// BlockTagAt returns block index li's own tag ("" if none, or li is
 // out of range) -- the toolbar Tag button's own "what's already
 // there" prefill, and the canvas context menu's own "does this block
 // have a tag to clear" check.
-func (d *document) blockTagAt(li int) string {
+func (d *document) BlockTagAt(li int) string {
 	if li < 0 || li >= len(d.Blocks) {
 		return ""
 	}

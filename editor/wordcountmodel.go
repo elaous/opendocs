@@ -15,13 +15,13 @@ import "unicode"
 // '\n' (a block/paragraph boundary) and softLineBreak (Shift+Enter's
 // own forced line wrap within a block -- see its own doc comment).
 func isWordBreakRune(r rune) bool {
-	return r == '\n' || r == softLineBreak || unicode.IsSpace(r)
+	return r == '\n' || r == SoftLineBreak || unicode.IsSpace(r)
 }
 
-// countWords returns how many words are in s -- the same notion of
+// CountWords returns how many words are in s -- the same notion of
 // "word" an ordinary word processor's own count uses: a maximal run
 // of non-word-break runes, wherever it falls in s.
-func countWords(s string) int {
+func CountWords(s string) int {
 	n := 0
 	inWord := false
 	for _, r := range s {
@@ -37,15 +37,15 @@ func countWords(s string) int {
 	return n
 }
 
-// countCharacters returns how many visible characters are in s --
+// CountCharacters returns how many visible characters are in s --
 // every rune except the two structural separators isWordBreakRune's
 // own doc comment already excludes from being a word themselves
 // ('\n', softLineBreak). Plain spaces still count, matching Google
 // Docs'/Word's own "characters" (not "characters, no spaces") count.
-func countCharacters(s string) int {
+func CountCharacters(s string) int {
 	n := 0
 	for _, r := range s {
-		if r == '\n' || r == softLineBreak {
+		if r == '\n' || r == SoftLineBreak {
 			continue
 		}
 		n++

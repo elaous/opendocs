@@ -29,7 +29,7 @@ func (ed *editor) openOutlinePanel() {
 func (ed *editor) renderOutline() {
 	list := ed.element("outline-list")
 	list.SetInnerHTML("")
-	entries := ed.doc.outline()
+	entries := ed.doc.Outline()
 	if len(entries) == 0 {
 		empty := ed.document.CreateElement("div")
 		empty.SetTextContent("No headings yet")

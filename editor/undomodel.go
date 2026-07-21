@@ -34,20 +34,20 @@ const undoCoalesceWindow = 700 * time.Millisecond
 // memory each string snapshot costs) without limit.
 const maxUndoDepth = 100
 
-// undoState is the undo/redo stacks plus enough bookkeeping to decide
+// UndoState is the undo/redo stacks plus enough bookkeeping to decide
 // whether a new snapshot coalesces into the in-progress edit group or
 // starts a fresh checkpoint. current is always the most recently
 // recorded snapshot (the document's own state as of the last call to
 // record, undo, or redo) -- callers restore *stack/redoStack*
 // entries, never current itself.
-type undoState struct {
+type UndoState struct {
 	stack      []string
 	redoStack  []string
 	current    string
 	lastEditAt time.Time
 }
 
-// record considers a fresh snapshot next taken at time now: a no-op if
+// Record considers a fresh snapshot next taken at time now: a no-op if
 // it's identical to the already-recorded current (nothing actually
 // changed -- a toggle that ended up back where it started, say), a
 // same-group coalesce if now falls within undoCoalesceWindow of the
@@ -56,7 +56,7 @@ type undoState struct {
 // (capped at maxUndoDepth, dropping the oldest) and clearing
 // redoStack, since a new edit branches away from whatever redo
 // history existed.
-func (u *undoState) record(next string, now time.Time) {
+func (u *UndoState) Record(next string, now time.Time) {
 	if next == u.current {
 		return
 	}
@@ -74,13 +74,13 @@ func (u *undoState) record(next string, now time.Time) {
 	u.lastEditAt = now
 }
 
-// undo pops the most recent checkpoint (ok=false with nothing to
-// undo), pushes the pre-undo current onto redoStack, and returns the
+// Undo pops the most recent checkpoint (ok=false with nothing to
+// Undo), pushes the pre-Undo current onto redoStack, and returns the
 // popped snapshot for the caller to actually restore. Clears
-// lastEditAt so the very next edit after an undo always starts a
+// lastEditAt so the very next edit after an Undo always starts a
 // fresh group rather than silently coalescing into whatever was
-// happening before the undo.
-func (u *undoState) undo() (string, bool) {
+// happening before the Undo.
+func (u *UndoState) Undo() (string, bool) {
 	if len(u.stack) == 0 {
 		return "", false
 	}
@@ -92,10 +92,10 @@ func (u *undoState) undo() (string, bool) {
 	return prev, true
 }
 
-// redo is undo's mirror: pops the most recently undone snapshot,
-// pushes the pre-redo current back onto stack, and returns the
+// Redo is undo's mirror: pops the most recently undone snapshot,
+// pushes the pre-Redo current back onto stack, and returns the
 // snapshot to restore.
-func (u *undoState) redo() (string, bool) {
+func (u *UndoState) Redo() (string, bool) {
 	if len(u.redoStack) == 0 {
 		return "", false
 	}

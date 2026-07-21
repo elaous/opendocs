@@ -93,10 +93,10 @@ func (ed *editor) ensureLanguageLoaded(lang string) {
 	if lang == "" || lang == "en" {
 		return
 	}
-	if _, ok := languageDicts[lang]; ok {
+	if _, ok := LanguageDicts[lang]; ok {
 		return
 	}
-	pack, ok := languagePackByCode(lang)
+	pack, ok := LanguagePackByCode(lang)
 	if !ok {
 		return
 	}
@@ -110,7 +110,7 @@ func (ed *editor) ensureLanguageLoaded(lang string) {
 		}()
 
 		if text, ok := dictCacheGet(lang); ok {
-			loadLanguageDictText(lang, text)
+			LoadLanguageDictText(lang, text)
 			ed.spellLanguageError = ""
 			return
 		}
@@ -125,12 +125,12 @@ func (ed *editor) ensureLanguageLoaded(lang string) {
 			ed.spellLanguageError = "couldn't download " + pack.Name
 			return
 		}
-		text, err := gunzipToString(gz)
+		text, err := GunzipToString(gz)
 		if err != nil {
 			ed.spellLanguageError = "couldn't decompress " + pack.Name
 			return
 		}
-		loadLanguageDictText(lang, text)
+		LoadLanguageDictText(lang, text)
 		dictCachePut(lang, text)
 		ed.spellLanguageError = ""
 	}()

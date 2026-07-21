@@ -11,39 +11,39 @@ package editor
 
 import "strings"
 
-// parseFormatKind maps a plugin's own string argument (the "kind" it
+// ParseFormatKind maps a plugin's own string argument (the "kind" it
 // passed to OnDesign.toggleFormat) to a formatKind -- the plugin API's
 // wire format for what's otherwise an internal enum. (false) for
 // anything else, so plugin.go's dispatcher can report the plugin's own
 // mistake back as an apiError instead of silently doing nothing.
-func parseFormatKind(name string) (formatKind, bool) {
+func ParseFormatKind(name string) (formatKind, bool) {
 	switch name {
 	case "bold":
-		return formatBold, true
+		return FormatBold, true
 	case "italic":
-		return formatItalic, true
+		return FormatItalic, true
 	case "underline":
-		return formatUnderline, true
+		return FormatUnderline, true
 	case "strikethrough":
-		return formatStrikethrough, true
+		return FormatStrikethrough, true
 	case "superscript":
-		return formatSuperscript, true
+		return FormatSuperscript, true
 	}
 	return 0, false
 }
 
-// parseCaseKind is parseFormatKind's counterpart for
+// ParseCaseKind is parseFormatKind's counterpart for
 // OnDesign.transformCase's own "kind" argument.
-func parseCaseKind(name string) (caseKind, bool) {
+func ParseCaseKind(name string) (caseKind, bool) {
 	switch name {
 	case "upper":
-		return caseUpper, true
+		return CaseUpper, true
 	case "lower":
-		return caseLower, true
+		return CaseLower, true
 	case "title":
-		return caseTitle, true
+		return CaseTitle, true
 	case "sentence":
-		return caseSentence, true
+		return CaseSentence, true
 	}
 	return 0, false
 }
@@ -90,7 +90,7 @@ func indexRunes(haystack, needle []rune, from int) int {
 	return -1
 }
 
-// findReplace replaces every non-overlapping occurrence of old with
+// FindReplace replaces every non-overlapping occurrence of old with
 // new across the *whole* document -- not scoped to any selection,
 // unlike every other formatting command in this package, since a
 // plugin's find-replace call has no cursor of its own to speak of.
@@ -107,12 +107,12 @@ func indexRunes(haystack, needle []rune, from int) int {
 // gives): applying a lower match can never invalidate a higher one
 // that's already been placed, and every live cursor is rebased
 // (rebasePosition) against each match as it's applied, so a plugin
-// calling findReplace mid-selection doesn't leave cursors pointing at
+// calling FindReplace mid-selection doesn't leave cursors pointing at
 // nonsense afterward. Every newly-inserted rune adopts the format of
 // the first character it replaced -- a deliberate simplification
 // rather than attempting to preserve per-character formatting across a
 // substitution whose length rarely matches what it replaced.
-func (d *document) findReplace(old, new string) int {
+func (d *document) FindReplace(old, new string) int {
 	if old == "" || strings.ContainsRune(old, '\n') || strings.ContainsRune(new, '\n') {
 		return 0
 	}
@@ -132,13 +132,13 @@ func (d *document) findReplace(old, new string) int {
 		return 0
 	}
 
-	cs := d.cursors()
+	cs := d.Cursors()
 	for i := len(matches) - 1; i >= 0; i-- {
 		matchStart := matches[i]
-		fmt := d.fmtAt(matchStart)
-		items := make([]char, len(newRunes))
+		fmt := d.FmtAt(matchStart)
+		items := make([]Char, len(newRunes))
 		for j, r := range newRunes {
-			items[j] = char{Rune: r, Fmt: fmt}
+			items[j] = Char{Rune: r, Fmt: fmt}
 		}
 		d.deleteRange(matchStart, matchStart+len(oldRunes))
 		d.buf.InsertAt(matchStart, items...)

@@ -15,8 +15,8 @@ import "time"
 // to compare against instead of treating a blank "" as a valid prior
 // state.
 func (ed *editor) initUndo() {
-	ed.history = &undoState{}
-	if s, err := marshalDocument(ed.doc); err == nil {
+	ed.history = &UndoState{}
+	if s, err := MarshalDocument(ed.doc); err == nil {
 		ed.history.current = s
 	}
 }
@@ -30,11 +30,11 @@ func (ed *editor) recordUndoPoint() {
 	if ed.history == nil {
 		return
 	}
-	s, err := marshalDocument(ed.doc)
+	s, err := MarshalDocument(ed.doc)
 	if err != nil {
 		return
 	}
-	ed.history.record(s, time.Now())
+	ed.history.Record(s, time.Now())
 }
 
 // undo/redo are the toolbar Undo/Redo buttons' and Ctrl/Cmd+Z's/
@@ -44,7 +44,7 @@ func (ed *editor) undo() {
 	if ed.history == nil {
 		return
 	}
-	if snapshot, ok := ed.history.undo(); ok {
+	if snapshot, ok := ed.history.Undo(); ok {
 		ed.restoreSnapshot(snapshot)
 	}
 }
@@ -53,7 +53,7 @@ func (ed *editor) redo() {
 	if ed.history == nil {
 		return
 	}
-	if snapshot, ok := ed.history.redo(); ok {
+	if snapshot, ok := ed.history.Redo(); ok {
 		ed.restoreSnapshot(snapshot)
 	}
 }
@@ -65,7 +65,7 @@ func (ed *editor) redo() {
 // save's own debounce: undo/redo is a single decisive action, not a
 // typing burst that benefits from coalescing writes).
 func (ed *editor) restoreSnapshot(data string) {
-	d, err := unmarshalDocument(data, ed.doc.replica)
+	d, err := UnmarshalDocument(data, ed.doc.replica)
 	if err != nil {
 		return
 	}

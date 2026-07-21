@@ -12,24 +12,24 @@ import (
 	"strings"
 )
 
-// specialChar is one entry in the picker's own curated table: Char is
+// SpecialChar is one entry in the picker's own curated table: Char is
 // what actually gets inserted, Name is what filterSpecialChars matches
 // search text against and what a hover title shows -- a picker of raw
 // glyphs with no label would be nearly unusable for anything not
 // already memorized by its Unicode name.
-type specialChar struct {
+type SpecialChar struct {
 	Char string
 	Name string
 }
 
-// specialChars is the picker's fixed table: a deliberately curated
+// SpecialChars is the picker's fixed table: a deliberately curated
 // set of the characters someone actually reaches for while writing
 // (typographic punctuation, common symbols/currency/arrows/math, and
 // the Greek alphabet), not an exhaustive Unicode browser -- the same
 // "reasonable UI surface, not everything technically possible"
 // tradeoff bulletlistmodel.go's own bulletListEditorLevels doc comment
 // describes for the Bullet List Editor.
-var specialChars = []specialChar{
+var SpecialChars = []SpecialChar{
 	{"—", "Em Dash"},
 	{"–", "En Dash"},
 	{"…", "Ellipsis"},
@@ -84,19 +84,19 @@ var specialChars = []specialChar{
 	{"Ω", "Omega (Greek Capital Letter)"},
 }
 
-// filterSpecialChars narrows specialChars down to entries whose own
+// FilterSpecialChars narrows specialChars down to entries whose own
 // Name contains query, case-insensitively -- the same search-as-you-
 // type convention the font picker's own filtering already uses. An
 // empty (or all-whitespace) query returns the full table, matching
 // what the panel shows before anyone's typed anything.
-func filterSpecialChars(query string) []specialChar {
+func FilterSpecialChars(query string) []SpecialChar {
 	query = strings.TrimSpace(query)
 	if query == "" {
-		return specialChars
+		return SpecialChars
 	}
 	query = strings.ToLower(query)
-	var out []specialChar
-	for _, sc := range specialChars {
+	var out []SpecialChar
+	for _, sc := range SpecialChars {
 		if strings.Contains(strings.ToLower(sc.Name), query) {
 			out = append(out, sc)
 		}
@@ -104,16 +104,16 @@ func filterSpecialChars(query string) []specialChar {
 	return out
 }
 
-// symbolRange mirrors gojiberry/fontserver's own /local/symbols wire
+// SymbolRange mirrors gojiberry/fontserver's own /local/symbols wire
 // format ({"lo":N,"hi":N} inclusive rune ranges) -- decoded directly
 // by field name (specialchar.go's browser.Fetch/resp.JSON) rather
 // than sharing a type across module boundaries.
-type symbolRange struct {
+type SymbolRange struct {
 	Lo rune `json:"lo"`
 	Hi rune `json:"hi"`
 }
 
-// expandSymbolRanges flattens ranges (as returned by fontserver's own
+// ExpandSymbolRanges flattens ranges (as returned by fontserver's own
 // /local/symbols, a font's real cmap-derived character repertoire)
 // into individual specialChar entries, capped at limit total entries
 // so browsing a CJK font with tens of thousands of glyphs doesn't try
@@ -125,7 +125,7 @@ type symbolRange struct {
 // curated specialChars table's own entries do. Also reports how many
 // entries were left out past the cap (0 if none were), so a caller
 // can show "N more not shown" rather than silently truncating.
-func expandSymbolRanges(ranges []symbolRange, limit int) (entries []specialChar, truncated int) {
+func ExpandSymbolRanges(ranges []SymbolRange, limit int) (entries []SpecialChar, truncated int) {
 	total := 0
 	for _, r := range ranges {
 		if r.Hi < r.Lo {
@@ -134,7 +134,7 @@ func expandSymbolRanges(ranges []symbolRange, limit int) (entries []specialChar,
 		for c := r.Lo; c <= r.Hi; c++ {
 			total++
 			if len(entries) < limit {
-				entries = append(entries, specialChar{Char: string(c), Name: fmt.Sprintf("U+%04X", c)})
+				entries = append(entries, SpecialChar{Char: string(c), Name: fmt.Sprintf("U+%04X", c)})
 			}
 		}
 	}

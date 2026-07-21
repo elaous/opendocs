@@ -26,9 +26,9 @@ const (
 	pxPerInch = 96.0
 )
 
-// pxToInches/inchesToPx convert between this editor's own internal
+// PxToInches/inchesToPx convert between this editor's own internal
 // CSS-px geometry and the Margins panel's own inch fields.
-func pxToInches(px float64) float64 { return px / pxPerInch }
+func PxToInches(px float64) float64 { return px / pxPerInch }
 func inchesToPx(in float64) float64 { return in * pxPerInch }
 
 // resolveMargin returns v if it's a real override (> 0) or
@@ -43,10 +43,10 @@ func resolveMargin(v float64) float64 {
 	return defaultMargin
 }
 
-func (d *document) marginLeft() float64   { return resolveMargin(d.MarginLeft) }
-func (d *document) marginTop() float64    { return resolveMargin(d.MarginTop) }
-func (d *document) marginRight() float64  { return resolveMargin(d.MarginRight) }
-func (d *document) marginBottom() float64 { return resolveMargin(d.MarginBottom) }
+func (d *document) EffectiveMarginLeft() float64   { return resolveMargin(d.MarginLeft) }
+func (d *document) EffectiveMarginTop() float64    { return resolveMargin(d.MarginTop) }
+func (d *document) EffectiveMarginRight() float64  { return resolveMargin(d.MarginRight) }
+func (d *document) EffectiveMarginBottom() float64 { return resolveMargin(d.MarginBottom) }
 
 // SetMargins applies four new margins, given in inches (the Margins
 // panel's own unit) -- a non-positive value degrades to 0 (meaning

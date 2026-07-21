@@ -6,28 +6,28 @@ import (
 )
 
 func TestFilterSpecialCharsEmptyQueryReturnsFullTable(t *testing.T) {
-	got := filterSpecialChars("")
-	if len(got) != len(specialChars) {
-		t.Fatalf("filterSpecialChars(\"\") returned %d entries, want the full table (%d)", len(got), len(specialChars))
+	got := FilterSpecialChars("")
+	if len(got) != len(SpecialChars) {
+		t.Fatalf("filterSpecialChars(\"\") returned %d entries, want the full table (%d)", len(got), len(SpecialChars))
 	}
 }
 
 func TestFilterSpecialCharsWhitespaceOnlyQueryReturnsFullTable(t *testing.T) {
-	got := filterSpecialChars("   ")
-	if len(got) != len(specialChars) {
-		t.Fatalf("filterSpecialChars(whitespace) returned %d entries, want the full table (%d)", len(got), len(specialChars))
+	got := FilterSpecialChars("   ")
+	if len(got) != len(SpecialChars) {
+		t.Fatalf("filterSpecialChars(whitespace) returned %d entries, want the full table (%d)", len(got), len(SpecialChars))
 	}
 }
 
 func TestFilterSpecialCharsMatchesCaseInsensitively(t *testing.T) {
-	got := filterSpecialChars("EM DASH")
+	got := FilterSpecialChars("EM DASH")
 	if len(got) != 1 || got[0].Char != "—" {
 		t.Fatalf("filterSpecialChars(\"EM DASH\") = %v, want just the em dash entry", got)
 	}
 }
 
 func TestFilterSpecialCharsMatchesSubstring(t *testing.T) {
-	got := filterSpecialChars("arrow")
+	got := FilterSpecialChars("arrow")
 	if len(got) == 0 {
 		t.Fatalf("filterSpecialChars(\"arrow\") = empty, want every arrow entry")
 	}
@@ -39,18 +39,18 @@ func TestFilterSpecialCharsMatchesSubstring(t *testing.T) {
 }
 
 func TestFilterSpecialCharsNoMatchReturnsEmpty(t *testing.T) {
-	got := filterSpecialChars("xyzzy-not-a-real-symbol-name")
+	got := FilterSpecialChars("xyzzy-not-a-real-symbol-name")
 	if len(got) != 0 {
 		t.Fatalf("filterSpecialChars(no match) = %v, want empty", got)
 	}
 }
 
 func TestExpandSymbolRangesFlattensToIndividualEntries(t *testing.T) {
-	entries, truncated := expandSymbolRanges([]symbolRange{{Lo: 0x41, Hi: 0x43}, {Lo: 0x2014, Hi: 0x2014}}, 100)
+	entries, truncated := ExpandSymbolRanges([]SymbolRange{{Lo: 0x41, Hi: 0x43}, {Lo: 0x2014, Hi: 0x2014}}, 100)
 	if truncated != 0 {
 		t.Fatalf("truncated = %d, want 0 (well under the cap)", truncated)
 	}
-	want := []specialChar{
+	want := []SpecialChar{
 		{Char: "A", Name: "U+0041"},
 		{Char: "B", Name: "U+0042"},
 		{Char: "C", Name: "U+0043"},
@@ -67,7 +67,7 @@ func TestExpandSymbolRangesFlattensToIndividualEntries(t *testing.T) {
 }
 
 func TestExpandSymbolRangesRespectsCapAndReportsTruncation(t *testing.T) {
-	entries, truncated := expandSymbolRanges([]symbolRange{{Lo: 0x41, Hi: 0x5A}}, 5) // 26 letters, cap 5
+	entries, truncated := ExpandSymbolRanges([]SymbolRange{{Lo: 0x41, Hi: 0x5A}}, 5) // 26 letters, cap 5
 	if len(entries) != 5 {
 		t.Fatalf("len(entries) = %d, want the 5-entry cap", len(entries))
 	}
@@ -80,14 +80,14 @@ func TestExpandSymbolRangesSkipsInvertedRange(t *testing.T) {
 	// Hi < Lo shouldn't happen from a well-formed fontserver response,
 	// but a malformed one shouldn't spin an unbounded/negative loop
 	// either -- it's just skipped.
-	entries, truncated := expandSymbolRanges([]symbolRange{{Lo: 10, Hi: 5}}, 100)
+	entries, truncated := ExpandSymbolRanges([]SymbolRange{{Lo: 10, Hi: 5}}, 100)
 	if len(entries) != 0 || truncated != 0 {
 		t.Fatalf("expandSymbolRanges(inverted range) = entries=%v truncated=%d, want both empty/zero", entries, truncated)
 	}
 }
 
 func TestExpandSymbolRangesEmptyInput(t *testing.T) {
-	entries, truncated := expandSymbolRanges(nil, 100)
+	entries, truncated := ExpandSymbolRanges(nil, 100)
 	if entries != nil || truncated != 0 {
 		t.Fatalf("expandSymbolRanges(nil) = entries=%v truncated=%d, want nil/0", entries, truncated)
 	}

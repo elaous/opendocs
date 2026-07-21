@@ -102,7 +102,7 @@ func (ed *editor) renderSpecialCharGrid(query string) {
 	search := ed.element("specialchar-search")
 	if family == "" {
 		search.AsInput().SetDisabled(false)
-		ed.renderSpecialCharEntries(filterSpecialChars(query), "No matching characters")
+		ed.renderSpecialCharEntries(FilterSpecialChars(query), "No matching characters")
 		return
 	}
 	search.AsInput().SetDisabled(true)
@@ -133,7 +133,7 @@ func (ed *editor) renderFontSymbols(family string) {
 
 	go func() {
 		var body struct {
-			Ranges []symbolRange `json:"ranges"`
+			Ranges []SymbolRange `json:"ranges"`
 		}
 		if resp, err := browser.Fetch(ed.fontsBase + "/local/symbols?family=" + url.QueryEscape(family)); err == nil && resp.OK {
 			_ = resp.JSON(&body) // a decode failure leaves body zero-valued -- showSymbolRanges' own empty-state message covers it
@@ -148,8 +148,8 @@ func (ed *editor) renderFontSymbols(family string) {
 // showSymbolRanges expands ranges (capped, specialCharFontBrowseCap)
 // into the grid, appending a "N more not shown" note when the cap
 // actually cut something off.
-func (ed *editor) showSymbolRanges(ranges []symbolRange) {
-	entries, truncated := expandSymbolRanges(ranges, specialCharFontBrowseCap)
+func (ed *editor) showSymbolRanges(ranges []SymbolRange) {
+	entries, truncated := ExpandSymbolRanges(ranges, specialCharFontBrowseCap)
 	ed.renderSpecialCharEntries(entries, "This font has no symbols to show")
 	if truncated <= 0 {
 		return
@@ -165,7 +165,7 @@ func (ed *editor) showSymbolRanges(ranges []symbolRange) {
 // "don't just show a blank panel" posture the font picker's own "No
 // matching fonts" empty state takes. Shared by both Common Symbols
 // and font-browse mode; only the empty-state wording differs.
-func (ed *editor) renderSpecialCharEntries(entries []specialChar, emptyText string) {
+func (ed *editor) renderSpecialCharEntries(entries []SpecialChar, emptyText string) {
 	grid := ed.element("specialchar-grid")
 	grid.SetInnerHTML("")
 	if len(entries) == 0 {
@@ -182,7 +182,7 @@ func (ed *editor) renderSpecialCharEntries(entries []specialChar, emptyText stri
 		item.SetAttribute("title", sc.Name)
 		item.ClassListAdd("specialchar-item")
 		item.AddEventListener("click", jsFuncOf(func() {
-			ed.doc.insert(sc.Char)
+			ed.doc.Insert(sc.Char)
 			ed.redraw()
 			ed.save()
 		}))

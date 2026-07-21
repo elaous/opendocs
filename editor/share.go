@@ -44,7 +44,7 @@ func (ed *editor) wireSharePanel() {
 // document isn't on a server a share link could ever reach -- see
 // sharemodel.go's own doc comment.
 func (ed *editor) openSharePanel() {
-	if canShareByLink(ed.config) {
+	if CanShareByLink(ed.config) {
 		ed.element("share-unavailable").ClassListAdd("hidden")
 		ed.element("share-available").ClassListRemove("hidden")
 		ed.refreshShareLink()
@@ -64,7 +64,7 @@ func (ed *editor) openSharePanel() {
 func (ed *editor) refreshShareLink() {
 	mode := ed.element("share-mode").GetValue()
 	href := browser.Window().Location().Get("href").String()
-	ed.element("share-link").SetValue(buildShareURL(href, ed.docID, ed.config.StorageRemoteURL, mode))
+	ed.element("share-link").SetValue(BuildShareURL(href, ed.docID, ed.config.StorageRemoteURL, mode))
 }
 
 // copyShareLink writes #share-link's own current value to the system

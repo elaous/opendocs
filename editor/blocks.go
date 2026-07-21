@@ -152,45 +152,45 @@ func (k BlockKind) isListKind() bool {
 // BlockParagraph while its Style is "Heading 5", the same way real
 // word processors let you apply any paragraph style regardless of
 // how the paragraph happens to be structured.
-// imageFloat is where a BlockImage sits relative to the text flow:
+// ImageFloat is where a BlockImage sits relative to the text flow:
 // in it (floatNone, the default -- the image takes a row of its own),
 // or floating at its column's left/right edge or center, taken out of
 // the linear row flow entirely and wrapped by the surrounding text
 // instead (see layout.go's exclusion handling) -- the word-processor
 // float-plus-wrap model, with a centered float wrapped on BOTH sides.
-type imageFloat int
+type ImageFloat int
 
 const (
-	floatNone imageFloat = iota
-	floatLeft
-	floatRight
-	floatCenter
+	FloatNone ImageFloat = iota
+	FloatLeft
+	FloatRight
+	FloatCenter
 )
 
-// parseImageFloat maps the toolbar picker's string values to an
+// ParseImageFloat maps the toolbar picker's string values to an
 // imageFloat, unrecognized strings degrading to floatNone the same
 // way parseBlockKind degrades to paragraph.
-func parseImageFloat(s string) imageFloat {
+func ParseImageFloat(s string) ImageFloat {
 	switch s {
 	case "left":
-		return floatLeft
+		return FloatLeft
 	case "right":
-		return floatRight
+		return FloatRight
 	case "center":
-		return floatCenter
+		return FloatCenter
 	default:
-		return floatNone
+		return FloatNone
 	}
 }
 
 // String names f the way #doc-state reports it.
-func (f imageFloat) String() string {
+func (f ImageFloat) String() string {
 	switch f {
-	case floatLeft:
+	case FloatLeft:
 		return "left"
-	case floatRight:
+	case FloatRight:
 		return "right"
-	case floatCenter:
+	case FloatCenter:
 		return "center"
 	default:
 		return "none"
@@ -218,7 +218,7 @@ type BlockMeta struct {
 	ImageSrc    string
 	ImageW      float64
 	ImageH      float64
-	ImageFloat  imageFloat
+	ImageFloat  ImageFloat
 	WrapContour bool
 	// LineHeightMultiplier/IndentExtra/SpaceBefore/FirstLineIndent are
 	// direct per-block overrides of the same-named Style fields -- the
@@ -304,7 +304,7 @@ var markdownShortcut = map[string]BlockKind{
 	">":   BlockQuote,
 }
 
-// tryMarkdownShortcut checks whether the line containing the primary
+// TryMarkdownShortcut checks whether the line containing the primary
 // cursor now reads as one of markdownShortcut's triggers (a recognized
 // prefix immediately followed by triggerRune, a space -- or three
 // backticks for code, triggerRune being the third) and, if so,
@@ -323,9 +323,9 @@ var markdownShortcut = map[string]BlockKind{
 // collapses to the primary cursor when a shortcut actually fires (not
 // unconditionally), so plain multi-cursor typing that never happens to
 // match a trigger is unaffected.
-func (d *document) tryMarkdownShortcut(triggerRune rune) bool {
-	lines := d.logicalLines()
-	li := lineContaining(lines, d.Cursor)
+func (d *document) TryMarkdownShortcut(triggerRune rune) bool {
+	lines := d.LogicalLines()
+	li := LineContaining(lines, d.Cursor)
 	line := lines[li]
 
 	// A table cell's Kind is load-bearing grid structure (every other
@@ -339,8 +339,8 @@ func (d *document) tryMarkdownShortcut(triggerRune rune) bool {
 	}
 
 	if triggerRune == '`' {
-		if d.textRange(line.Start, d.Cursor) == "```" {
-			d.collapseCursors()
+		if d.TextRange(line.Start, d.Cursor) == "```" {
+			d.CollapseCursors()
 			d.removeRange(line.Start, d.Cursor)
 			d.Blocks[li].Kind = BlockCode
 			return true
@@ -348,12 +348,12 @@ func (d *document) tryMarkdownShortcut(triggerRune rune) bool {
 		return false
 	}
 
-	prefix := d.textRange(line.Start, d.Cursor-1)
+	prefix := d.TextRange(line.Start, d.Cursor-1)
 	kind, ok := markdownShortcut[prefix]
 	if !ok {
 		return false
 	}
-	d.collapseCursors()
+	d.CollapseCursors()
 	d.removeRange(line.Start, d.Cursor)
 	d.Blocks[li].Kind = kind
 	return true
@@ -389,9 +389,9 @@ func (d *document) removeRange(lo, hi int) {
 // that a visible, documented effect (multi-cursor Enter drops to
 // single-cursor mode) instead of a latent bug.
 func (d *document) newlineSmart() {
-	d.collapseCursors()
-	lines := d.logicalLines()
-	li := lineContaining(lines, d.Cursor)
+	d.CollapseCursors()
+	lines := d.LogicalLines()
+	li := LineContaining(lines, d.Cursor)
 	line := lines[li]
 	kind := d.Blocks[li].Kind
 
@@ -403,7 +403,7 @@ func (d *document) newlineSmart() {
 	// inserts everywhere else), growing the cell's own text without
 	// touching Blocks at all.
 	if kind == BlockTableCell {
-		d.insert(string(softLineBreak))
+		d.Insert(string(SoftLineBreak))
 		return
 	}
 
@@ -416,28 +416,28 @@ func (d *document) newlineSmart() {
 	if kind.isListKind() {
 		next = kind
 	}
-	d.insert("\n")
+	d.Insert("\n")
 	if next != BlockParagraph {
 		d.Blocks[li+1].Kind = next
 	}
 }
 
-// lineOf returns the logical line index containing character position
+// LineOf returns the logical line index containing character position
 // idx.
-func (d *document) lineOf(idx int) int {
-	return lineContaining(d.logicalLines(), idx)
+func (d *document) LineOf(idx int) int {
+	return LineContaining(d.LogicalLines(), idx)
 }
 
-// toggleListKind converts the primary cursor's line to kind, or back
+// ToggleListKind converts the primary cursor's line to kind, or back
 // to BlockParagraph if it's already that kind -- the toolbar Bullet/
 // Numbered List buttons' effect, a direct alternative to typing "- "/
 // "1. " (tryMarkdownShortcut). Collapses any active multi-cursor state
 // first, same reasoning as newlineSmart/tryMarkdownShortcut (see their
 // own doc comments): converting a line's Kind is inherently a
 // single-line, single-cursor operation.
-func (d *document) toggleListKind(kind BlockKind) {
-	d.collapseCursors()
-	li := d.lineOf(d.Cursor)
+func (d *document) ToggleListKind(kind BlockKind) {
+	d.CollapseCursors()
+	li := d.LineOf(d.Cursor)
 	// Same reasoning as tryMarkdownShortcut's own table-cell guard:
 	// a cell's Kind must stay BlockTableCell for the table's grid math
 	// to keep working.
@@ -451,7 +451,7 @@ func (d *document) toggleListKind(kind BlockKind) {
 	}
 }
 
-// effectiveColumnCount returns the column count actually in effect at
+// EffectiveColumnCount returns the column count actually in effect at
 // block li: its own ColumnCount if it explicitly set one, otherwise
 // the nearest explicit value at or before li, or 1 if none of blocks[0:li+1]
 // ever set one. A one-off, random-access query (used by SetColumnCount
@@ -460,7 +460,7 @@ func (d *document) toggleListKind(kind BlockKind) {
 // columnCountsByLine instead, which computes the same thing for every
 // line in one forward pass rather than paying this backward scan once
 // per line.
-func effectiveColumnCount(blocks []BlockMeta, li int) int {
+func EffectiveColumnCount(blocks []BlockMeta, li int) int {
 	for i := li; i >= 0; i-- {
 		if blocks[i].ColumnCount > 0 {
 			return blocks[i].ColumnCount
@@ -469,12 +469,12 @@ func effectiveColumnCount(blocks []BlockMeta, li int) int {
 	return 1
 }
 
-// columnCountsByLine returns, for every block in blocks, the column
+// ColumnCountsByLine returns, for every block in blocks, the column
 // count actually in effect there -- the same value effectiveColumnCount
 // would return for that index, computed for all of them together in a
 // single forward pass (each block either sets a new value or carries
 // the previous one forward) instead of a backward scan per line.
-func columnCountsByLine(blocks []BlockMeta) []int {
+func ColumnCountsByLine(blocks []BlockMeta) []int {
 	out := make([]int, len(blocks))
 	cols := 1
 	for i, b := range blocks {
@@ -509,17 +509,17 @@ func (d *document) SetColumnCount(n int) {
 	if n > 4 {
 		n = 4
 	}
-	d.collapseCursors()
-	lines := d.logicalLines()
-	lo, hi := d.selection()
-	first := lineContaining(lines, lo)
+	d.CollapseCursors()
+	lines := d.LogicalLines()
+	lo, hi := d.Selection()
+	first := LineContaining(lines, lo)
 	last := first
-	bounded := d.hasSelection()
+	bounded := d.HasSelection()
 	if bounded {
-		last = lineContaining(lines, hi)
+		last = LineContaining(lines, hi)
 	}
 	if bounded && last+1 < len(d.Blocks) && d.Blocks[last+1].ColumnCount == 0 {
-		d.Blocks[last+1].ColumnCount = effectiveColumnCount(d.Blocks, last)
+		d.Blocks[last+1].ColumnCount = EffectiveColumnCount(d.Blocks, last)
 	}
 	d.Blocks[first].ColumnCount = n
 }
@@ -535,13 +535,13 @@ func (d *document) SetColumnCount(n int) {
 // toggleListKind/SetColumnCount: which blocks a selection spans is a
 // single, primary-cursor-specific notion.
 func (d *document) SetBlockStyle(name string) {
-	d.collapseCursors()
-	lines := d.logicalLines()
-	lo, hi := d.selection()
-	first := lineContaining(lines, lo)
+	d.CollapseCursors()
+	lines := d.LogicalLines()
+	lo, hi := d.Selection()
+	first := LineContaining(lines, lo)
 	last := first
-	if d.hasSelection() {
-		last = lineContaining(lines, hi)
+	if d.HasSelection() {
+		last = LineContaining(lines, hi)
 	}
 	for li := first; li <= last; li++ {
 		d.Blocks[li].StyleName = name
@@ -559,21 +559,21 @@ func (d *document) SetBlockStyle(name string) {
 // span but must not mutate state on every redraw, so it calls
 // spannedBlockRange directly instead.
 func (d *document) spannedBlocks() (first, last int) {
-	d.collapseCursors()
-	return d.spannedBlockRange()
+	d.CollapseCursors()
+	return d.SpannedBlockRange()
 }
 
-// spannedBlockRange is spannedBlocks without the collapseCursors call
+// SpannedBlockRange is spannedBlocks without the collapseCursors call
 // -- safe to call from a read-only query (currentBlockFormat) that
 // runs on every redraw and must not discard extra cursors as a side
 // effect.
-func (d *document) spannedBlockRange() (first, last int) {
-	lines := d.logicalLines()
-	lo, hi := d.selection()
-	first = lineContaining(lines, lo)
+func (d *document) SpannedBlockRange() (first, last int) {
+	lines := d.LogicalLines()
+	lo, hi := d.Selection()
+	first = LineContaining(lines, lo)
 	last = first
-	if d.hasSelection() {
-		last = lineContaining(lines, hi)
+	if d.HasSelection() {
+		last = LineContaining(lines, hi)
 	}
 	return first, last
 }
@@ -630,7 +630,7 @@ const indentStepPx = 20.0
 func (d *document) IncreaseBlockIndent() {
 	first, last := d.spannedBlocks()
 	for li := first; li <= last; li++ {
-		d.Blocks[li].IndentExtra = d.styleForBlock(li).IndentExtra + indentStepPx
+		d.Blocks[li].IndentExtra = d.StyleForBlock(li).IndentExtra + indentStepPx
 	}
 }
 
@@ -640,7 +640,7 @@ func (d *document) IncreaseBlockIndent() {
 func (d *document) DecreaseBlockIndent() {
 	first, last := d.spannedBlocks()
 	for li := first; li <= last; li++ {
-		v := d.styleForBlock(li).IndentExtra - indentStepPx
+		v := d.StyleForBlock(li).IndentExtra - indentStepPx
 		if v < 0 {
 			v = 0
 		}
@@ -656,14 +656,14 @@ func (d *document) DecreaseBlockIndent() {
 func (d *document) IncreaseBlockIndentRight() {
 	first, last := d.spannedBlocks()
 	for li := first; li <= last; li++ {
-		d.Blocks[li].IndentRight = d.styleForBlock(li).IndentRight + indentStepPx
+		d.Blocks[li].IndentRight = d.StyleForBlock(li).IndentRight + indentStepPx
 	}
 }
 
 func (d *document) DecreaseBlockIndentRight() {
 	first, last := d.spannedBlocks()
 	for li := first; li <= last; li++ {
-		v := d.styleForBlock(li).IndentRight - indentStepPx
+		v := d.StyleForBlock(li).IndentRight - indentStepPx
 		if v < 0 {
 			v = 0
 		}
@@ -689,17 +689,17 @@ func (d *document) SetBlockAlignment(align string) {
 // "mixed" result (OK=false) if it differs anywhere in the span or the
 // span is out of range -- spannedBlockRange/blockUniform's block-level
 // counterpart to model.go's selectionUniform.
-func blockUniform[T comparable](d *document, first, last int, get func(li int) T) uniform[T] {
+func blockUniform[T comparable](d *document, first, last int, get func(li int) T) Uniform[T] {
 	if first < 0 || last >= len(d.Blocks) || first > last {
-		return uniform[T]{}
+		return Uniform[T]{}
 	}
 	firstVal := get(first)
 	for li := first + 1; li <= last; li++ {
 		if get(li) != firstVal {
-			return uniform[T]{}
+			return Uniform[T]{}
 		}
 	}
-	return uniform[T]{Value: firstVal, OK: true}
+	return Uniform[T]{Value: firstVal, OK: true}
 }
 
 // blockFormatState summarizes the paragraph formatting the toolbar
@@ -712,46 +712,46 @@ func blockUniform[T comparable](d *document, first, last int, get func(li int) T
 // updateDebugState's existing "resolved, not raw" convention for
 // LineHeightMultiplier/IndentExtra.
 type blockFormatState struct {
-	StyleName            uniform[string]
-	LineHeightMultiplier uniform[float64]
-	IndentExtra          uniform[float64]
-	IndentRight          uniform[float64]
-	SpaceBefore          uniform[float64]
-	FirstLineIndent      uniform[float64]
-	Alignment            uniform[string]
+	StyleName            Uniform[string]
+	LineHeightMultiplier Uniform[float64]
+	IndentExtra          Uniform[float64]
+	IndentRight          Uniform[float64]
+	SpaceBefore          Uniform[float64]
+	FirstLineIndent      Uniform[float64]
+	Alignment            Uniform[string]
 }
 
-// currentBlockFormat computes blockFormatState for d's primary
+// CurrentBlockFormat computes blockFormatState for d's primary
 // cursor. Uses spannedBlockRange, not spannedBlocks, since this runs
 // on every redraw and must not collapse extra cursors as a side
 // effect of merely querying state.
-func (d *document) currentBlockFormat() blockFormatState {
-	first, last := d.spannedBlockRange()
+func (d *document) CurrentBlockFormat() blockFormatState {
+	first, last := d.SpannedBlockRange()
 	return blockFormatState{
 		StyleName: blockUniform(d, first, last, func(li int) string {
 			name := d.Blocks[li].StyleName
 			if name == "" {
-				name = defaultStyleNameForKind(d.Blocks[li].Kind)
+				name = DefaultStyleNameForKind(d.Blocks[li].Kind)
 			}
 			return name
 		}),
 		LineHeightMultiplier: blockUniform(d, first, last, func(li int) float64 {
-			return d.styleForBlock(li).LineHeightMultiplier
+			return d.StyleForBlock(li).LineHeightMultiplier
 		}),
 		IndentExtra: blockUniform(d, first, last, func(li int) float64 {
-			return d.styleForBlock(li).IndentExtra
+			return d.StyleForBlock(li).IndentExtra
 		}),
 		IndentRight: blockUniform(d, first, last, func(li int) float64 {
-			return d.styleForBlock(li).IndentRight
+			return d.StyleForBlock(li).IndentRight
 		}),
 		SpaceBefore: blockUniform(d, first, last, func(li int) float64 {
-			return d.styleForBlock(li).SpaceBefore
+			return d.StyleForBlock(li).SpaceBefore
 		}),
 		FirstLineIndent: blockUniform(d, first, last, func(li int) float64 {
-			return d.styleForBlock(li).FirstLineIndent
+			return d.StyleForBlock(li).FirstLineIndent
 		}),
 		Alignment: blockUniform(d, first, last, func(li int) string {
-			return normalizeAlignment(d.styleForBlock(li).Alignment)
+			return NormalizeAlignment(d.StyleForBlock(li).Alignment)
 		}),
 	}
 }
@@ -774,17 +774,17 @@ func (d *document) InsertImage(src string, w, h float64) {
 	if src == "" || w <= 0 || h <= 0 {
 		return
 	}
-	d.collapseCursors()
-	lines := d.logicalLines()
-	li := lineContaining(lines, d.Cursor)
+	d.CollapseCursors()
+	lines := d.LogicalLines()
+	li := LineContaining(lines, d.Cursor)
 	if lines[li].Start == lines[li].End && d.Blocks[li].Kind == BlockParagraph {
 		d.Blocks[li].Kind = BlockImage
 		d.Blocks[li].ImageSrc, d.Blocks[li].ImageW, d.Blocks[li].ImageH = src, w, h
-		d.insert("\n") // a fresh paragraph after the image, where the cursor lands
+		d.Insert("\n") // a fresh paragraph after the image, where the cursor lands
 		return
 	}
-	d.insert("\n\n")
-	mid := lineContaining(d.logicalLines(), d.Cursor) - 1 // the empty line between the two breaks
+	d.Insert("\n\n")
+	mid := LineContaining(d.LogicalLines(), d.Cursor) - 1 // the empty line between the two breaks
 	d.Blocks[mid].Kind = BlockImage
 	d.Blocks[mid].ImageSrc, d.Blocks[mid].ImageW, d.Blocks[mid].ImageH = src, w, h
 }
@@ -794,9 +794,9 @@ func (d *document) InsertImage(src string, w, h float64) {
 // when the cursor's line isn't a BlockImage: float is a property of an
 // image, not of text. Collapses multi-cursor state first, same
 // reasoning as every other single-line structural operation here.
-func (d *document) SetImageFloat(f imageFloat) {
-	d.collapseCursors()
-	li := lineContaining(d.logicalLines(), d.Cursor)
+func (d *document) SetImageFloat(f ImageFloat) {
+	d.CollapseCursors()
+	li := LineContaining(d.LogicalLines(), d.Cursor)
 	if li < 0 || li >= len(d.Blocks) || d.Blocks[li].Kind != BlockImage {
 		return
 	}
@@ -808,15 +808,15 @@ func (d *document) SetImageFloat(f imageFloat) {
 // rectangular bounds -- the toolbar Wrap picker's effect, a no-op on
 // non-image lines like SetImageFloat.
 func (d *document) SetImageWrapContour(contour bool) {
-	d.collapseCursors()
-	li := lineContaining(d.logicalLines(), d.Cursor)
+	d.CollapseCursors()
+	li := LineContaining(d.LogicalLines(), d.Cursor)
 	if li < 0 || li >= len(d.Blocks) || d.Blocks[li].Kind != BlockImage {
 		return
 	}
 	d.Blocks[li].WrapContour = contour
 }
 
-// deleteImageBlock removes the image block the primary cursor is on
+// DeleteImageBlock removes the image block the primary cursor is on
 // entirely -- the canvas context menu's own Delete Image action, and a
 // no-op on non-image lines like SetImageFloat/SetImageWrapContour.
 // This can't go through deleteRange: that helper always keeps the
@@ -838,10 +838,10 @@ func (d *document) SetImageWrapContour(contour bool) {
 // a plain empty paragraph" shape is used directly instead, since the
 // block can't disappear without leaving zero blocks, an invariant
 // nothing else in this file allows.
-func (d *document) deleteImageBlock() {
-	d.collapseCursors()
-	lines := d.logicalLines()
-	li := lineContaining(lines, d.Cursor)
+func (d *document) DeleteImageBlock() {
+	d.CollapseCursors()
+	lines := d.LogicalLines()
+	li := LineContaining(lines, d.Cursor)
 	if li < 0 || li >= len(d.Blocks) || d.Blocks[li].Kind != BlockImage {
 		return
 	}
@@ -917,13 +917,13 @@ func (d *document) retagTable(start, rows, cols int, widths []float64) {
 	}
 }
 
-// tableBoundsAt reports the table li belongs to, as the index of its
+// TableBoundsAt reports the table li belongs to, as the index of its
 // first cell (row 0, col 0) plus its own Rows/Cols -- O(1), computed
 // directly from li's own TableRow/TableCol rather than scanning for
 // the table's edges, since every cell already carries its own
 // position within the whole grid. ok is false when li isn't a table
 // cell at all.
-func (d *document) tableBoundsAt(li int) (start, rows, cols int, ok bool) {
+func (d *document) TableBoundsAt(li int) (start, rows, cols int, ok bool) {
 	if li < 0 || li >= len(d.Blocks) || d.Blocks[li].Kind != BlockTableCell {
 		return 0, 0, 0, false
 	}
@@ -943,7 +943,7 @@ func (d *document) tableBoundsAt(li int) (start, rows, cols int, ok bool) {
 // in this file allows -- deleteTableBlock's own "whole document" case
 // handles that separately, the same way deleteImageBlock's does).
 func (d *document) deleteBlockLines(li, count int) {
-	lines := d.logicalLines()
+	lines := d.LogicalLines()
 	first, last := lines[li], lines[li+count-1]
 	var lo, hi int
 	if li+count < len(lines) {
@@ -969,22 +969,22 @@ func (d *document) deleteBlockLines(li, count int) {
 // Collapses multi-cursor state first, same reasoning as every other
 // single-line structural operation here.
 func (d *document) InsertTable(rows, cols int) {
-	rows = clamp(rows, 1, maxTableRows)
-	cols = clamp(cols, 1, maxTableCols)
-	d.collapseCursors()
+	rows = Clamp(rows, 1, maxTableRows)
+	cols = Clamp(cols, 1, maxTableCols)
+	d.CollapseCursors()
 	n := rows * cols
-	lines := d.logicalLines()
-	li := lineContaining(lines, d.Cursor)
+	lines := d.LogicalLines()
+	li := LineContaining(lines, d.Cursor)
 	var start int
 	if lines[li].Start == lines[li].End && d.Blocks[li].Kind == BlockParagraph {
 		start = li
-		d.insert(strings.Repeat("\n", n))
+		d.Insert(strings.Repeat("\n", n))
 	} else {
 		start = li + 1
-		d.insert("\n" + strings.Repeat("\n", n))
+		d.Insert("\n" + strings.Repeat("\n", n))
 	}
 	d.retagTable(start, rows, cols, nil)
-	startPos := d.logicalLines()[start].Start
+	startPos := d.LogicalLines()[start].Start
 	d.Cursor, d.Anchor = startPos, startPos
 }
 
@@ -996,9 +996,9 @@ func (d *document) InsertTable(rows, cols int) {
 // Above/Below actions, and tableTab's own "Tab from the last cell
 // appends a row" fallback.
 func (d *document) InsertTableRow(before bool) {
-	d.collapseCursors()
-	li := d.lineOf(d.Cursor)
-	start, rows, cols, ok := d.tableBoundsAt(li)
+	d.CollapseCursors()
+	li := d.LineOf(d.Cursor)
+	start, rows, cols, ok := d.TableBoundsAt(li)
 	if !ok {
 		return
 	}
@@ -1007,14 +1007,14 @@ func (d *document) InsertTableRow(before bool) {
 		insertRow++
 	}
 	widths := d.Blocks[start].TableColWidths
-	lines := d.logicalLines()
+	lines := d.LogicalLines()
 	targetLi := start + insertRow*cols
 	pos := d.buf.Len()
 	if targetLi < len(lines) {
 		pos = lines[targetLi].Start
 	}
 	d.Cursor, d.Anchor = pos, pos
-	d.insert(strings.Repeat("\n", cols))
+	d.Insert(strings.Repeat("\n", cols))
 	d.retagTable(start, rows+1, cols, widths)
 }
 
@@ -1030,9 +1030,9 @@ func (d *document) InsertTableRow(before bool) {
 // is never disturbed by a later row's insertion -- the same descending
 // order forEachCursorDescending uses, and for the same reason.
 func (d *document) InsertTableColumn(before bool) {
-	d.collapseCursors()
-	li := d.lineOf(d.Cursor)
-	start, rows, cols, ok := d.tableBoundsAt(li)
+	d.CollapseCursors()
+	li := d.LineOf(d.Cursor)
+	start, rows, cols, ok := d.TableBoundsAt(li)
 	if !ok {
 		return
 	}
@@ -1043,13 +1043,13 @@ func (d *document) InsertTableColumn(before bool) {
 	for r := rows - 1; r >= 0; r-- {
 		rowStart := start + r*cols
 		targetLi := rowStart + insertCol
-		lines := d.logicalLines()
+		lines := d.LogicalLines()
 		pos := d.buf.Len()
 		if targetLi < len(lines) {
 			pos = lines[targetLi].Start
 		}
 		d.Cursor, d.Anchor = pos, pos
-		d.insert("\n")
+		d.Insert("\n")
 	}
 	d.retagTable(start, rows, cols+1, nil)
 }
@@ -1062,14 +1062,14 @@ func (d *document) InsertTableColumn(before bool) {
 // shrink to zero rows and still be a table" reasoning DeleteTableColumn
 // applies to columns.
 func (d *document) DeleteTableRow() {
-	d.collapseCursors()
-	li := d.lineOf(d.Cursor)
-	start, rows, cols, ok := d.tableBoundsAt(li)
+	d.CollapseCursors()
+	li := d.LineOf(d.Cursor)
+	start, rows, cols, ok := d.TableBoundsAt(li)
 	if !ok {
 		return
 	}
 	if rows <= 1 {
-		d.deleteTableBlock()
+		d.DeleteTableBlock()
 		return
 	}
 	row := d.Blocks[li].TableRow
@@ -1077,8 +1077,8 @@ func (d *document) DeleteTableRow() {
 	d.deleteBlockLines(rowStart, cols)
 	widths := d.Blocks[start].TableColWidths
 	d.retagTable(start, rows-1, cols, widths)
-	lines := d.logicalLines()
-	targetLi := clamp(rowStart, start, len(d.Blocks)-1)
+	lines := d.LogicalLines()
+	targetLi := Clamp(rowStart, start, len(d.Blocks)-1)
 	pos := lines[targetLi].Start
 	d.Cursor, d.Anchor = pos, pos
 }
@@ -1091,14 +1091,14 @@ func (d *document) DeleteTableRow() {
 // column deletes the whole table instead (deleteTableBlock). Rows are
 // processed last-to-first, the same reasoning as InsertTableColumn.
 func (d *document) DeleteTableColumn() {
-	d.collapseCursors()
-	li := d.lineOf(d.Cursor)
-	start, rows, cols, ok := d.tableBoundsAt(li)
+	d.CollapseCursors()
+	li := d.LineOf(d.Cursor)
+	start, rows, cols, ok := d.TableBoundsAt(li)
 	if !ok {
 		return
 	}
 	if cols <= 1 {
-		d.deleteTableBlock()
+		d.DeleteTableBlock()
 		return
 	}
 	col := d.Blocks[li].TableCol
@@ -1107,22 +1107,22 @@ func (d *document) DeleteTableColumn() {
 		d.deleteBlockLines(rowStart+col, 1)
 	}
 	d.retagTable(start, rows, cols-1, nil)
-	lines := d.logicalLines()
-	targetLi := clamp(start, 0, len(d.Blocks)-1)
+	lines := d.LogicalLines()
+	targetLi := Clamp(start, 0, len(d.Blocks)-1)
 	pos := lines[targetLi].Start
 	d.Cursor, d.Anchor = pos, pos
 }
 
-// deleteTableBlock removes the whole table the primary cursor's cell
+// DeleteTableBlock removes the whole table the primary cursor's cell
 // belongs to -- the context menu's own Delete Table action, a no-op
 // when the cursor isn't in a table cell. A table that's the document's
 // only content collapses to one empty paragraph instead of leaving
 // zero blocks, the same fallback resetBlockIfEmptyDoc/deleteImageBlock
 // both take for the same reason.
-func (d *document) deleteTableBlock() {
-	d.collapseCursors()
-	li := d.lineOf(d.Cursor)
-	start, rows, cols, ok := d.tableBoundsAt(li)
+func (d *document) DeleteTableBlock() {
+	d.CollapseCursors()
+	li := d.LineOf(d.Cursor)
+	start, rows, cols, ok := d.TableBoundsAt(li)
 	if !ok {
 		return
 	}
@@ -1134,13 +1134,13 @@ func (d *document) deleteTableBlock() {
 		return
 	}
 	d.deleteBlockLines(start, n)
-	lines := d.logicalLines()
-	targetLi := clamp(start, 0, len(d.Blocks)-1)
+	lines := d.LogicalLines()
+	targetLi := Clamp(start, 0, len(d.Blocks)-1)
 	pos := lines[targetLi].Start
 	d.Cursor, d.Anchor = pos, pos
 }
 
-// tableTab moves the primary cursor to the next (or, backward, the
+// TableTab moves the primary cursor to the next (or, backward, the
 // previous) cell of the table it's currently in -- Tab/Shift+Tab's
 // effect inside a table, wrapping a row's last cell to the next row's
 // first (or the previous row's last, going backward). Tab from the
@@ -1151,13 +1151,13 @@ func (d *document) deleteTableBlock() {
 // Reports whether the cursor was in a table cell at all: false is the
 // signal callers (main.gox's Tab handler) use to fall through to this
 // app's other Tab behaviors (spell-check autocomplete, bullet indent).
-func (d *document) tableTab(backward bool) bool {
-	li := d.lineOf(d.Cursor)
-	start, rows, cols, ok := d.tableBoundsAt(li)
+func (d *document) TableTab(backward bool) bool {
+	li := d.LineOf(d.Cursor)
+	start, rows, cols, ok := d.TableBoundsAt(li)
 	if !ok {
 		return false
 	}
-	d.collapseCursors()
+	d.CollapseCursors()
 	idx := li - start
 	switch {
 	case backward && idx == 0:
@@ -1170,7 +1170,7 @@ func (d *document) tableTab(backward bool) bool {
 	default:
 		idx++
 	}
-	lines := d.logicalLines()
+	lines := d.LogicalLines()
 	target := start + idx
 	if target >= 0 && target < len(lines) {
 		pos := lines[target].Start
@@ -1186,7 +1186,7 @@ func (d *document) tableTab(backward bool) bool {
 // no reason to clear (and potentially lose) whatever custom dimensions
 // were last set.
 func (d *document) SetPageSize(name string) {
-	d.PageSize = string(parsePageSizeName(name))
+	d.PageSize = string(ParsePageSizeName(name))
 }
 
 // SetCustomPageSize sets the document to a custom page size of w x h
@@ -1203,44 +1203,44 @@ func (d *document) SetCustomPageSize(w, h float64) {
 	d.PageW, d.PageH = w, h
 }
 
-// rowHeightAt returns the line-height of the logical line containing
+// RowHeightAt returns the line-height of the logical line containing
 // character position idx -- for drawing a selection rect or caret at
 // the correct height on a heading line, not just fontSize's plain
 // height. O(n) (via lineOf); callers looping over every character
 // should track the logical line incrementally instead (see
 // (*editor).redrawImpl in main.gox) rather than call this per
 // character.
-func (d *document) rowHeightAt(idx int) float64 {
-	li := d.lineOf(idx)
+func (d *document) RowHeightAt(idx int) float64 {
+	li := d.LineOf(idx)
 	if li < len(d.Blocks) {
 		if d.Blocks[li].Kind == BlockImage {
 			// A floating image's line is a thin anchor line, not an
 			// image-tall row (see layout.go's float handling).
-			if d.Blocks[li].ImageFloat != floatNone {
-				return lineHeight
+			if d.Blocks[li].ImageFloat != FloatNone {
+				return LineHeight
 			}
 			// Sized against the line's own column width (the same
 			// default geometry layout would use absent Design-mode
 			// overrides) -- close enough for the caret/scroll uses this
 			// serves; the layout pass itself uses the real frame width.
-			cols := effectiveColumnCount(d.Blocks, li)
-			return imageRowHeight(d.Blocks[li], d.columnContentWidth(cols))
+			cols := EffectiveColumnCount(d.Blocks, li)
+			return ImageRowHeight(d.Blocks[li], d.ColumnContentWidth(cols))
 		}
-		sizes := d.maxFontSizeByLine()
+		sizes := d.MaxFontSizeByLine()
 		maxSize := 0.0
 		if li < len(sizes) {
 			maxSize = sizes[li]
 		}
-		return rowHeightForLine(d.styleForBlock(li), maxSize)
+		return RowHeightForLine(d.StyleForBlock(li), maxSize)
 	}
-	return lineHeight
+	return LineHeight
 }
 
-// numberedItemIndex returns li's 1-based position within the run of
+// NumberedItemIndex returns li's 1-based position within the run of
 // consecutive BlockNumberedItem lines ending at li (for rendering
 // "1.", "2.", "3.", ...; resets whenever a non-numbered-item line
 // interrupts the run, the same as every other numbered-list editor).
-func numberedItemIndex(blocks []BlockMeta, li int) int {
+func NumberedItemIndex(blocks []BlockMeta, li int) int {
 	n := 1
 	for i := li - 1; i >= 0 && blocks[i].Kind == BlockNumberedItem; i-- {
 		n++

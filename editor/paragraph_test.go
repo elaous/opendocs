@@ -39,28 +39,28 @@ func TestStyleForBlockMergesLineHeightMultiplierOverride(t *testing.T) {
 	d.SetStyle("Wide", Style{FontSizeMultiplier: 1, LineHeightMultiplier: 1.2})
 	d.Blocks[0].StyleName = "Wide"
 
-	if got := d.styleForBlock(0).LineHeightMultiplier; got != 1.2 {
+	if got := d.StyleForBlock(0).LineHeightMultiplier; got != 1.2 {
 		t.Fatalf("styleForBlock(0).LineHeightMultiplier = %v, want the style's own 1.2 with no override", got)
 	}
 
 	d.Blocks[0].LineHeightMultiplier = 3
-	if got := d.styleForBlock(0).LineHeightMultiplier; got != 3 {
+	if got := d.StyleForBlock(0).LineHeightMultiplier; got != 3 {
 		t.Fatalf("styleForBlock(0).LineHeightMultiplier = %v, want the block's own override (3) to win over the style's 1.2", got)
 	}
 
 	d.Blocks[0].LineHeightMultiplier = 0
-	if got := d.styleForBlock(0).LineHeightMultiplier; got != 1.2 {
+	if got := d.StyleForBlock(0).LineHeightMultiplier; got != 1.2 {
 		t.Fatalf("styleForBlock(0).LineHeightMultiplier after clearing = %v, want it to fall back to the style's own 1.2", got)
 	}
 }
 
 func TestStyleForBlockMergesIndentExtraOverride(t *testing.T) {
 	d := newTestDoc("one")
-	if got := d.styleForBlock(0).IndentExtra; got != 0 {
+	if got := d.StyleForBlock(0).IndentExtra; got != 0 {
 		t.Fatalf("styleForBlock(0).IndentExtra = %v, want 0 (Normal has none)", got)
 	}
 	d.Blocks[0].IndentExtra = 40
-	if got := d.styleForBlock(0).IndentExtra; got != 40 {
+	if got := d.StyleForBlock(0).IndentExtra; got != 40 {
 		t.Fatalf("styleForBlock(0).IndentExtra = %v, want the block's own override (40)", got)
 	}
 }
@@ -103,11 +103,11 @@ func TestBlockParagraphOverridesRoundTripThroughMarshalUnmarshal(t *testing.T) {
 	d.Blocks[0].SpaceBefore = 16
 	d.Blocks[0].FirstLineIndent = 24
 
-	data, err := marshalDocument(d)
+	data, err := MarshalDocument(d)
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}
-	got, err := unmarshalDocument(data, "replica-para")
+	got, err := UnmarshalDocument(data, "replica-para")
 	if err != nil {
 		t.Fatalf("unmarshalDocument: %v", err)
 	}
@@ -123,11 +123,11 @@ func TestBlockParagraphOverridesRoundTripThroughMarshalUnmarshal(t *testing.T) {
 
 func TestStyleForBlockMergesIndentRightOverride(t *testing.T) {
 	d := newTestDoc("one")
-	if got := d.styleForBlock(0).IndentRight; got != 0 {
+	if got := d.StyleForBlock(0).IndentRight; got != 0 {
 		t.Fatalf("styleForBlock(0).IndentRight = %v, want 0 (Normal has none)", got)
 	}
 	d.Blocks[0].IndentRight = 40
-	if got := d.styleForBlock(0).IndentRight; got != 40 {
+	if got := d.StyleForBlock(0).IndentRight; got != 40 {
 		t.Fatalf("styleForBlock(0).IndentRight = %v, want the block's own override (40)", got)
 	}
 }
@@ -167,13 +167,13 @@ func TestCurrentBlockFormatReflectsIndentRight(t *testing.T) {
 	d.Anchor, d.Cursor = 0, 0
 	d.IncreaseBlockIndentRight()
 
-	got := d.currentBlockFormat()
+	got := d.CurrentBlockFormat()
 	if !got.IndentRight.OK || got.IndentRight.Value != indentStepPx {
 		t.Fatalf("currentBlockFormat().IndentRight = %+v, want OK true Value %v", got.IndentRight, indentStepPx)
 	}
 
 	d.Anchor, d.Cursor = 0, d.Len() // spans both blocks -- block 1 never got the override
-	got = d.currentBlockFormat()
+	got = d.CurrentBlockFormat()
 	if got.IndentRight.OK {
 		t.Fatalf("currentBlockFormat().IndentRight across differing blocks = %+v, want OK false (mixed)", got.IndentRight)
 	}
@@ -225,28 +225,28 @@ func TestStyleForBlockMergesSpaceBeforeAndFirstLineIndentOverrides(t *testing.T)
 	d.SetStyle("Boxed", Style{FontSizeMultiplier: 1, LineHeightMultiplier: 1, SpaceBefore: 10, FirstLineIndent: 5})
 	d.Blocks[0].StyleName = "Boxed"
 
-	if got := d.styleForBlock(0).SpaceBefore; got != 10 {
+	if got := d.StyleForBlock(0).SpaceBefore; got != 10 {
 		t.Fatalf("styleForBlock(0).SpaceBefore = %v, want the style's own 10 with no override", got)
 	}
-	if got := d.styleForBlock(0).FirstLineIndent; got != 5 {
+	if got := d.StyleForBlock(0).FirstLineIndent; got != 5 {
 		t.Fatalf("styleForBlock(0).FirstLineIndent = %v, want the style's own 5 with no override", got)
 	}
 
 	d.Blocks[0].SpaceBefore = 30
 	d.Blocks[0].FirstLineIndent = -15
-	if got := d.styleForBlock(0).SpaceBefore; got != 30 {
+	if got := d.StyleForBlock(0).SpaceBefore; got != 30 {
 		t.Fatalf("styleForBlock(0).SpaceBefore = %v, want the block's own override (30) to win over the style's 10", got)
 	}
-	if got := d.styleForBlock(0).FirstLineIndent; got != -15 {
+	if got := d.StyleForBlock(0).FirstLineIndent; got != -15 {
 		t.Fatalf("styleForBlock(0).FirstLineIndent = %v, want the block's own override (-15) to win over the style's 5", got)
 	}
 
 	d.Blocks[0].SpaceBefore = 0
 	d.Blocks[0].FirstLineIndent = 0
-	if got := d.styleForBlock(0).SpaceBefore; got != 10 {
+	if got := d.StyleForBlock(0).SpaceBefore; got != 10 {
 		t.Fatalf("styleForBlock(0).SpaceBefore after clearing = %v, want it to fall back to the style's own 10", got)
 	}
-	if got := d.styleForBlock(0).FirstLineIndent; got != 5 {
+	if got := d.StyleForBlock(0).FirstLineIndent; got != 5 {
 		t.Fatalf("styleForBlock(0).FirstLineIndent after clearing = %v, want it to fall back to the style's own 5", got)
 	}
 }
@@ -257,7 +257,7 @@ func TestCurrentBlockFormatReflectsSpaceBeforeAndFirstLineIndent(t *testing.T) {
 	d.SetBlockSpaceBefore(16)
 	d.SetBlockFirstLineIndent(24)
 
-	got := d.currentBlockFormat()
+	got := d.CurrentBlockFormat()
 	if !got.SpaceBefore.OK || got.SpaceBefore.Value != 16 {
 		t.Fatalf("currentBlockFormat().SpaceBefore = %+v, want OK true Value 16", got.SpaceBefore)
 	}
@@ -266,7 +266,7 @@ func TestCurrentBlockFormatReflectsSpaceBeforeAndFirstLineIndent(t *testing.T) {
 	}
 
 	d.Anchor, d.Cursor = 0, d.Len() // spans both blocks -- block 1 never got either override
-	got = d.currentBlockFormat()
+	got = d.CurrentBlockFormat()
 	if got.SpaceBefore.OK {
 		t.Fatalf("currentBlockFormat().SpaceBefore across differing blocks = %+v, want OK false (mixed)", got.SpaceBefore)
 	}

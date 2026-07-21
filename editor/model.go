@@ -26,7 +26,7 @@ import (
 	"github.com/elaous/gojiberry/buffer"
 )
 
-// softLineBreak (U+2028 LINE SEPARATOR) is Shift+Enter's character: a
+// SoftLineBreak (U+2028 LINE SEPARATOR) is Shift+Enter's character: a
 // forced visual line wrap that, unlike '\n', does not start a new
 // logical line or BlockMeta -- still the same paragraph/heading/list
 // item, just wrapped onto its own row. Ordinary insert/backspace/
@@ -36,9 +36,9 @@ import (
 // never matches it); only layout.go's layoutDocument (word-wrap) and
 // main.gox's render loop treat it specially, forcing a row break
 // without incrementing the logical line index.
-const softLineBreak = ' '
+const SoftLineBreak = ' '
 
-// charFormat is the formatting applied to a single character.
+// CharFormat is the formatting applied to a single character.
 // StyleName references a *character*-scoped named style (Link is the
 // only built-in one -- see styles.go's Style.CharacterStyle) the same
 // way BlockMeta.StyleName references a paragraph-scoped one; empty
@@ -57,7 +57,7 @@ const softLineBreak = ' '
 // "24" in a font-size menu means exactly 24px regardless of which
 // paragraph style the run sits in, matching what every word
 // processor's size picker does.
-type charFormat struct {
+type CharFormat struct {
 	Bold          bool
 	Italic        bool
 	Underline     bool
@@ -96,19 +96,19 @@ type charFormat struct {
 	CommentID string
 }
 
-// char pairs a rune with its own format in a single buffer.GapBuffer
+// Char pairs a rune with its own format in a single buffer.GapBuffer
 // element -- deliberately one buffer, not two parallel ones, since two
 // structures that must always agree on length and index is a real,
 // avoidable bug class; one struct per position can't drift out of sync
 // with itself.
-type char struct {
+type Char struct {
 	Rune rune
-	Fmt  charFormat
+	Fmt  CharFormat
 }
 
-// cursor is one caret plus its selection anchor (Anchor == Pos means
+// Cursor is one caret plus its selection anchor (Anchor == Pos means
 // no selection).
-type cursor struct {
+type Cursor struct {
 	Pos, Anchor int
 }
 
@@ -141,11 +141,11 @@ type cursor struct {
 // (a '\n' deleted, merging two lines), or reordered (moveLineUp/Down,
 // duplicateLine).
 type document struct {
-	buf    buffer.GapBuffer[char]
+	buf    buffer.GapBuffer[Char]
 	Blocks []BlockMeta
 
 	Cursor, Anchor int
-	ExtraCursors   []cursor
+	ExtraCursors   []Cursor
 
 	// replica prefixes every block ID this document generates
 	// (nextBlockID), and is also the identity sync.go's docSync
@@ -179,7 +179,7 @@ type document struct {
 	// document that's never used Design mode, so the common case pays
 	// nothing beyond the two nil map headers.
 	ColumnFrames map[int][]Frame
-	PageFrames   map[frameKey][]Frame
+	PageFrames   map[FrameKey][]Frame
 
 	// Styles holds only the named styles this document has explicitly
 	// added or modified -- see styles.go's own doc comment for the
@@ -204,7 +204,7 @@ type document struct {
 	// scanAlphaBands) -- which is also why it lives on the document at
 	// all: layoutDocument takes only (ctx, d), and the bands must reach
 	// its float handling. Native tests populate it directly.
-	contours map[string][]alphaBand
+	contours map[string][]AlphaBand
 
 	// Pageless switches the document from discrete fixed-size pages
 	// (the default -- Word's print layout, Google Docs' pages view) to
@@ -280,15 +280,15 @@ type document struct {
 // independent documents that might actually sync with each other (see
 // newDocumentWithReplica).
 func newDocument() *document {
-	return newDocumentWithReplica(nextLocalReplica())
+	return NewDocumentWithReplica(nextLocalReplica())
 }
 
-// newDocumentWithReplica is newDocument's sync-aware sibling: replica
+// NewDocumentWithReplica is newDocument's sync-aware sibling: replica
 // must be unique across every document this one might ever sync with
 // (e.g. a fresh random string generated once per browser session) --
 // see document.replica's doc comment.
-func newDocumentWithReplica(replica string) *document {
-	d := &document{replica: replica, contours: map[string][]alphaBand{}}
+func NewDocumentWithReplica(replica string) *document {
+	d := &document{replica: replica, contours: map[string][]AlphaBand{}}
 	d.Blocks = []BlockMeta{{ID: d.nextBlockID(), Kind: BlockParagraph}}
 	return d
 }
@@ -316,14 +316,14 @@ func nextLocalReplica() string {
 // Len returns the number of characters in the document.
 func (d *document) Len() int { return d.buf.Len() }
 
-// runeAt returns the rune at index i (0 <= i < Len()).
-func (d *document) runeAt(i int) rune { return d.buf.At(i).Rune }
+// RuneAt returns the rune at index i (0 <= i < Len()).
+func (d *document) RuneAt(i int) rune { return d.buf.At(i).Rune }
 
-// fmtAt returns the format at index i (0 <= i < Len()).
-func (d *document) fmtAt(i int) charFormat { return d.buf.At(i).Fmt }
+// FmtAt returns the format at index i (0 <= i < Len()).
+func (d *document) FmtAt(i int) CharFormat { return d.buf.At(i).Fmt }
 
-// setFmtAt overwrites the format at index i (0 <= i < Len()).
-func (d *document) setFmtAt(i int, f charFormat) {
+// SetFmtAt overwrites the format at index i (0 <= i < Len()).
+func (d *document) SetFmtAt(i int, f CharFormat) {
 	c := d.buf.At(i)
 	c.Fmt = f
 	d.buf.Set(i, c)
@@ -334,15 +334,15 @@ func (d *document) String() string {
 	n := d.buf.Len()
 	runes := make([]rune, n)
 	for i := 0; i < n; i++ {
-		runes[i] = d.runeAt(i)
+		runes[i] = d.RuneAt(i)
 	}
 	return string(runes)
 }
 
-// textRange returns the text of buf[lo:hi) -- used by blocks.go's
+// TextRange returns the text of buf[lo:hi) -- used by blocks.go's
 // Markdown-shortcut matching, which needs an actual string to compare
 // against its trigger-prefix map.
-func (d *document) textRange(lo, hi int) string {
+func (d *document) TextRange(lo, hi int) string {
 	chars := d.buf.Slice(lo, hi)
 	runes := make([]rune, len(chars))
 	for i, c := range chars {
@@ -372,7 +372,7 @@ func (d *document) deleteRange(lo, hi int) {
 		return
 	}
 	if removedLines := d.countNewlines(lo, hi); removedLines > 0 {
-		start := lineContaining(d.logicalLines(), lo) + 1
+		start := LineContaining(d.LogicalLines(), lo) + 1
 		d.Blocks = append(d.Blocks[:start], d.Blocks[start+removedLines:]...)
 	}
 	d.buf.DeleteAt(lo, hi-lo)
@@ -397,28 +397,28 @@ func (d *document) resetBlockIfEmptyDoc() {
 	}
 }
 
-// selection returns the primary cursor's selection as an ordered
+// Selection returns the primary cursor's Selection as an ordered
 // [lo, hi) range (possibly empty, when Anchor == Cursor).
-func (d *document) selection() (lo, hi int) {
+func (d *document) Selection() (lo, hi int) {
 	if d.Anchor < d.Cursor {
 		return d.Anchor, d.Cursor
 	}
 	return d.Cursor, d.Anchor
 }
 
-// hasSelection reports whether the primary cursor has a non-empty
+// HasSelection reports whether the primary cursor has a non-empty
 // selection.
-func (d *document) hasSelection() bool {
-	lo, hi := d.selection()
+func (d *document) HasSelection() bool {
+	lo, hi := d.Selection()
 	return hi > lo
 }
 
-// cursors returns every live cursor (primary first, then
+// Cursors returns every live cursor (primary first, then
 // ExtraCursors) as a fresh slice -- mutate freely and pass to
 // setCursors to write changes back.
-func (d *document) cursors() []cursor {
-	out := make([]cursor, 0, 1+len(d.ExtraCursors))
-	out = append(out, cursor{Pos: d.Cursor, Anchor: d.Anchor})
+func (d *document) Cursors() []Cursor {
+	out := make([]Cursor, 0, 1+len(d.ExtraCursors))
+	out = append(out, Cursor{Pos: d.Cursor, Anchor: d.Anchor})
 	out = append(out, d.ExtraCursors...)
 	return out
 }
@@ -428,7 +428,7 @@ func (d *document) cursors() []cursor {
 // same Pos (the common outcome of two cursors' edits ending up in the
 // same place) down to one. The lowest-Pos survivor becomes the
 // primary Cursor/Anchor; the rest become ExtraCursors.
-func (d *document) setCursors(cs []cursor) {
+func (d *document) setCursors(cs []Cursor) {
 	sort.Slice(cs, func(i, j int) bool { return cs[i].Pos < cs[j].Pos })
 	merged := cs[:0]
 	for _, c := range cs {
@@ -439,69 +439,69 @@ func (d *document) setCursors(cs []cursor) {
 	}
 	d.Cursor, d.Anchor = merged[0].Pos, merged[0].Anchor
 	if len(merged) > 1 {
-		d.ExtraCursors = append([]cursor{}, merged[1:]...)
+		d.ExtraCursors = append([]Cursor{}, merged[1:]...)
 	} else {
 		d.ExtraCursors = nil
 	}
 }
 
-// addCursorAt appends a new, unselected cursor at pos (clamped into
+// AddCursorAt appends a new, unselected cursor at pos (clamped into
 // range) -- Alt+Click's effect.
-func (d *document) addCursorAt(pos int) {
-	pos = clamp(pos, 0, d.Len())
-	d.setCursors(append(d.cursors(), cursor{Pos: pos, Anchor: pos}))
+func (d *document) AddCursorAt(pos int) {
+	pos = Clamp(pos, 0, d.Len())
+	d.setCursors(append(d.Cursors(), Cursor{Pos: pos, Anchor: pos}))
 }
 
-// resetCursorTo collapses every cursor to a single one at pos, with no
+// ResetCursorTo collapses every cursor to a single one at pos, with no
 // selection -- a plain (non-modifier) click's effect.
-func (d *document) resetCursorTo(pos int) {
-	pos = clamp(pos, 0, d.Len())
+func (d *document) ResetCursorTo(pos int) {
+	pos = Clamp(pos, 0, d.Len())
 	d.Cursor, d.Anchor = pos, pos
 	d.ExtraCursors = nil
 }
 
-// collapseCursors drops every ExtraCursor, keeping only the primary
+// CollapseCursors drops every ExtraCursor, keeping only the primary
 // (always the leftmost live cursor -- see setCursors) where it already
 // is -- Escape's effect, and the first step of any structurally
 // complex per-line command that isn't multi-cursor aware (see
 // blocks.go/linewise.go).
-func (d *document) collapseCursors() {
+func (d *document) CollapseCursors() {
 	d.ExtraCursors = nil
 }
 
-// selectAll collapses to a single cursor selecting the whole document
+// SelectAll collapses to a single cursor selecting the whole document
 // -- Ctrl/Cmd+A's effect. Matches most editors in discarding any
 // additional cursors rather than selecting everything under each one.
-func (d *document) selectAll() {
+func (d *document) SelectAll() {
 	d.Anchor, d.Cursor = 0, d.Len()
 	d.ExtraCursors = nil
 }
 
-// moveCursor sets the *primary* cursor to idx (clamped in range),
+// MoveCursor sets the *primary* cursor to idx (clamped in range),
 // extending its selection instead of collapsing it when extend is
 // true. Used only for mouse-drag selection, which can only ever follow
 // one pointer path and so only ever extends the primary regardless of
 // how many other cursors are active -- everywhere else (arrow keys,
 // word jumps, Home/End) uses moveCursors instead, to move every live
 // cursor at once.
-func (d *document) moveCursor(idx int, extend bool) {
-	idx = clamp(idx, 0, d.Len())
+func (d *document) MoveCursor(idx int, extend bool) {
+	idx = Clamp(idx, 0, d.Len())
 	d.Cursor = idx
 	if !extend {
 		d.Anchor = idx
 	}
 }
 
-// moveCursors moves every live cursor to newPos(currentPos), extending
+// MoveCursors moves every live cursor to newPos(currentPos), extending
 // each one's own selection instead of collapsing it when extend is
 // true -- moveCursor's single-cursor rule, applied independently to
 // every cursor. No buffer mutation happens here, so (unlike insert/
 // backspace/delete) cursors never need processing in any particular
 // order relative to each other.
-func (d *document) moveCursors(newPos func(pos int) int, extend bool) {
-	cs := d.cursors()
+func (d *document) MoveCursors(newPos func(pos int) int, extend bool) {
+	cs := d.Cursors()
 	for i := range cs {
-		p := clamp(newPos(cs[i].Pos), 0, d.Len())
+		p := Clamp(newPos(cs[i].Pos), 0, d.Len())
 		cs[i].Pos = p
 		if !extend {
 			cs[i].Anchor = p
@@ -540,7 +540,7 @@ func (d *document) moveCursors(newPos func(pos int) int, extend bool) {
 // produce surprising results -- the same edge case most editors handle
 // by merging overlapping cursors on creation, not implemented here.
 func (d *document) forEachCursorDescending(edit func(pos, anchor int) (int, int)) {
-	cs := d.cursors()
+	cs := d.Cursors()
 	sort.Slice(cs, func(i, j int) bool {
 		return max(cs[i].Pos, cs[i].Anchor) > max(cs[j].Pos, cs[j].Anchor)
 	})
@@ -558,7 +558,7 @@ func (d *document) forEachCursorDescending(edit func(pos, anchor int) (int, int)
 	d.setCursors(cs)
 }
 
-func clamp(v, lo, hi int) int {
+func Clamp(v, lo, hi int) int {
 	if v < lo {
 		return lo
 	}
@@ -578,7 +578,7 @@ func countRune(rs []rune, target rune) int {
 	return n
 }
 
-// insert inserts text at every live cursor (replacing each one's own
+// Insert inserts text at every live cursor (replacing each one's own
 // selection first, if any), formatted like the character immediately
 // before each insertion point (or unformatted, at the very start of
 // the document). Any '\n' within text grows Blocks with a new,
@@ -587,11 +587,11 @@ func countRune(rs []rune, target rune) int {
 // multi-line paste -- newlineSmart (blocks.go) is the dedicated
 // Enter-key path that overrides this default with real
 // list-continuation behavior.
-func (d *document) insert(text string) {
-	d.insertText(text, true)
+func (d *document) Insert(text string) {
+	d.InsertText(text, true)
 }
 
-// insertPlain is insert's counterpart for text that should never
+// InsertPlain is insert's counterpart for text that should never
 // inherit whatever formatting already sits at the cursor -- always a
 // blank charFormat{} instead. "Paste as text"/"paste without styles"'s
 // own entry point: there's no *rich* clipboard format for this app to
@@ -599,14 +599,14 @@ func (d *document) insert(text string) {
 // browser.ReadClipboardText's own doc comment), so the only formatting
 // a "without styles" paste can meaningfully strip is exactly this
 // inherited-from-the-cursor default plain typing/insert already apply.
-func (d *document) insertPlain(text string) {
-	d.insertText(text, false)
+func (d *document) InsertPlain(text string) {
+	d.InsertText(text, false)
 }
 
-// insertText is insert/insertPlain's shared body; inherit selects
+// InsertText is insert/insertPlain's shared body; inherit selects
 // which of their two format rules applies -- see each one's own doc
 // comment.
-func (d *document) insertText(text string, inherit bool) {
+func (d *document) InsertText(text string, inherit bool) {
 	runes := []rune(text)
 	newLines := countRune(runes, '\n')
 	d.forEachCursorDescending(func(pos, anchor int) (int, int) {
@@ -618,15 +618,15 @@ func (d *document) insertText(text string, inherit bool) {
 			d.deleteRange(lo, hi)
 			pos = lo
 		}
-		format := charFormat{}
+		format := CharFormat{}
 		if inherit && pos > 0 {
-			format = d.fmtAt(pos - 1)
+			format = d.FmtAt(pos - 1)
 		}
-		li := lineContaining(d.logicalLines(), pos)
+		li := LineContaining(d.LogicalLines(), pos)
 
-		items := make([]char, 0, utf8.RuneCountInString(text))
+		items := make([]Char, 0, utf8.RuneCountInString(text))
 		for _, r := range text {
-			items = append(items, char{Rune: r, Fmt: format})
+			items = append(items, Char{Rune: r, Fmt: format})
 		}
 		d.buf.InsertAt(pos, items...)
 
@@ -648,7 +648,7 @@ func (d *document) insertText(text string, inherit bool) {
 	d.resetBlockIfEmptyDoc()
 }
 
-// replaceRange replaces buf[lo:hi) with replacement's own runes,
+// ReplaceRange replaces buf[lo:hi) with replacement's own runes,
 // inheriting formatting from the character immediately before lo (the
 // same "formatted like the character immediately before each
 // insertion point" rule insert() itself follows) and collapsing the
@@ -659,29 +659,29 @@ func (d *document) insertText(text string, inherit bool) {
 // with plain text chosen once, not a per-cursor operation, so both
 // discard every other live cursor, the same posture insertLink
 // already takes for the same reason.
-func (d *document) replaceRange(lo, hi int, replacement string) {
+func (d *document) ReplaceRange(lo, hi int, replacement string) {
 	if hi > lo {
 		d.deleteRange(lo, hi)
 	}
-	format := charFormat{}
+	format := CharFormat{}
 	if lo > 0 {
-		format = d.fmtAt(lo - 1)
+		format = d.FmtAt(lo - 1)
 	}
 	runes := []rune(replacement)
-	items := make([]char, len(runes))
+	items := make([]Char, len(runes))
 	for i, r := range runes {
-		items[i] = char{Rune: r, Fmt: format}
+		items[i] = Char{Rune: r, Fmt: format}
 	}
 	d.buf.InsertAt(lo, items...)
 	d.Cursor, d.Anchor = lo+len(runes), lo+len(runes)
 	d.ExtraCursors = nil
 }
 
-// backspace deletes, at every live cursor, that cursor's own selection
+// Backspace deletes, at every live cursor, that cursor's own selection
 // -- or the character before it if it has none -- removing the
 // BlockMeta for any line that gets merged away when that character is
 // a '\n'.
-func (d *document) backspace() {
+func (d *document) Backspace() {
 	d.forEachCursorDescending(func(pos, anchor int) (int, int) {
 		lo, hi := pos, anchor
 		if lo > hi {
@@ -695,8 +695,8 @@ func (d *document) backspace() {
 			return pos, anchor
 		}
 		mergedLine := -1
-		if d.runeAt(pos-1) == '\n' {
-			li := lineContaining(d.logicalLines(), pos)
+		if d.RuneAt(pos-1) == '\n' {
+			li := LineContaining(d.LogicalLines(), pos)
 			// Merging a table cell's own line into its predecessor (or a
 			// predecessor's line into a cell) would fold two of the
 			// table's own grid slots into one without any of the
@@ -718,10 +718,10 @@ func (d *document) backspace() {
 	d.resetBlockIfEmptyDoc()
 }
 
-// delete deletes, at every live cursor, that cursor's own selection --
+// Delete deletes, at every live cursor, that cursor's own selection --
 // or the character after it if it has none -- removing the BlockMeta
 // for any line that gets merged away when that character is a '\n'.
-func (d *document) delete() {
+func (d *document) Delete() {
 	d.forEachCursorDescending(func(pos, anchor int) (int, int) {
 		lo, hi := pos, anchor
 		if lo > hi {
@@ -735,8 +735,8 @@ func (d *document) delete() {
 			return pos, anchor
 		}
 		mergedLine := -1
-		if d.runeAt(pos) == '\n' {
-			li := lineContaining(d.logicalLines(), pos+1)
+		if d.RuneAt(pos) == '\n' {
+			li := LineContaining(d.LogicalLines(), pos+1)
 			// See backspace's own doc comment for why a table cell boundary
 			// blocks this merge.
 			if d.Blocks[li].Kind == BlockTableCell || (li > 0 && d.Blocks[li-1].Kind == BlockTableCell) {
@@ -757,25 +757,25 @@ func (d *document) delete() {
 type formatKind int
 
 const (
-	formatBold formatKind = iota
-	formatItalic
-	formatUnderline
-	formatSuperscript
-	formatStrikethrough
+	FormatBold formatKind = iota
+	FormatItalic
+	FormatUnderline
+	FormatSuperscript
+	FormatStrikethrough
 )
 
 // fieldOf returns a pointer to the field kind selects within f, so
 // toggleSelectionFormat/toggleSelectionFormatAllCursors can read and
 // flip it generically instead of an if/else chain repeated per kind.
-func (kind formatKind) fieldOf(f *charFormat) *bool {
+func (kind formatKind) fieldOf(f *CharFormat) *bool {
 	switch kind {
-	case formatBold:
+	case FormatBold:
 		return &f.Bold
-	case formatItalic:
+	case FormatItalic:
 		return &f.Italic
-	case formatUnderline:
+	case FormatUnderline:
 		return &f.Underline
-	case formatStrikethrough:
+	case FormatStrikethrough:
 		return &f.Strikethrough
 	default:
 		return &f.Superscript
@@ -791,21 +791,21 @@ func (d *document) toggleSelectionFormat(lo, hi int, kind formatKind) {
 	if hi <= lo || lo < 0 || hi > d.Len() {
 		return
 	}
-	first := d.fmtAt(lo)
+	first := d.FmtAt(lo)
 	target := !*kind.fieldOf(&first)
 	for i := lo; i < hi; i++ {
-		f := d.fmtAt(i)
+		f := d.FmtAt(i)
 		*kind.fieldOf(&f) = target
-		d.setFmtAt(i, f)
+		d.SetFmtAt(i, f)
 	}
 }
 
-// toggleSelectionFormatAllCursors flips the field kind selects across
+// ToggleSelectionFormatAllCursors flips the field kind selects across
 // every live cursor's own selection (a no-op for any cursor with
 // none) -- the toolbar Bold/Italic/Underline/Superscript buttons'
 // effect.
-func (d *document) toggleSelectionFormatAllCursors(kind formatKind) {
-	for _, c := range d.cursors() {
+func (d *document) ToggleSelectionFormatAllCursors(kind formatKind) {
+	for _, c := range d.Cursors() {
 		lo, hi := c.Pos, c.Anchor
 		if lo > hi {
 			lo, hi = hi, lo
@@ -827,13 +827,13 @@ func (d *document) toggleCharacterStyle(lo, hi int, name string) {
 		return
 	}
 	target := name
-	if d.fmtAt(lo).StyleName == name {
+	if d.FmtAt(lo).StyleName == name {
 		target = ""
 	}
 	for i := lo; i < hi; i++ {
-		f := d.fmtAt(i)
+		f := d.FmtAt(i)
 		f.StyleName = target
-		d.setFmtAt(i, f)
+		d.SetFmtAt(i, f)
 	}
 }
 
@@ -841,7 +841,7 @@ func (d *document) toggleCharacterStyle(lo, hi int, name string) {
 // every live cursor's own selection (a no-op for any cursor with none)
 // -- the toolbar Link button's effect.
 func (d *document) toggleCharacterStyleAllCursors(name string) {
-	for _, c := range d.cursors() {
+	for _, c := range d.Cursors() {
 		lo, hi := c.Pos, c.Anchor
 		if lo > hi {
 			lo, hi = hi, lo
@@ -850,32 +850,32 @@ func (d *document) toggleCharacterStyleAllCursors(name string) {
 	}
 }
 
-// setSelectionFontSize sets (not toggles) charFormat.FontSize across
+// SetSelectionFontSize sets (not toggles) charFormat.FontSize across
 // every character in [lo, hi) -- px 0 clears the override back to
 // "inherit from the block style" (see charFormat's own doc comment).
 // A set, unlike Bold's toggle, because a size picker names a target
 // state, not a flip: picking "24" twice should still mean 24.
-func (d *document) setSelectionFontSize(lo, hi int, px float64) {
+func (d *document) SetSelectionFontSize(lo, hi int, px float64) {
 	if hi <= lo || lo < 0 || hi > d.Len() {
 		return
 	}
 	for i := lo; i < hi; i++ {
-		f := d.fmtAt(i)
+		f := d.FmtAt(i)
 		f.FontSize = px
-		d.setFmtAt(i, f)
+		d.SetFmtAt(i, f)
 	}
 }
 
-// setSelectionFontSizeAllCursors applies setSelectionFontSize across
+// SetSelectionFontSizeAllCursors applies setSelectionFontSize across
 // every live cursor's own selection -- the toolbar font-size picker's
 // effect.
-func (d *document) setSelectionFontSizeAllCursors(px float64) {
-	for _, c := range d.cursors() {
+func (d *document) SetSelectionFontSizeAllCursors(px float64) {
+	for _, c := range d.Cursors() {
 		lo, hi := c.Pos, c.Anchor
 		if lo > hi {
 			lo, hi = hi, lo
 		}
-		d.setSelectionFontSize(lo, hi, px)
+		d.SetSelectionFontSize(lo, hi, px)
 	}
 }
 
@@ -888,17 +888,17 @@ func (d *document) setSelectionFontFamily(lo, hi int, family string) {
 		return
 	}
 	for i := lo; i < hi; i++ {
-		f := d.fmtAt(i)
+		f := d.FmtAt(i)
 		f.FontFamily = family
-		d.setFmtAt(i, f)
+		d.SetFmtAt(i, f)
 	}
 }
 
-// setSelectionFontFamilyAllCursors applies setSelectionFontFamily
+// SetSelectionFontFamilyAllCursors applies setSelectionFontFamily
 // across every live cursor's own selection -- the toolbar font-family
 // picker's effect.
-func (d *document) setSelectionFontFamilyAllCursors(family string) {
-	for _, c := range d.cursors() {
+func (d *document) SetSelectionFontFamilyAllCursors(family string) {
+	for _, c := range d.Cursors() {
 		lo, hi := c.Pos, c.Anchor
 		if lo > hi {
 			lo, hi = hi, lo
@@ -915,17 +915,17 @@ func (d *document) setSelectionColor(lo, hi int, color string) {
 		return
 	}
 	for i := lo; i < hi; i++ {
-		f := d.fmtAt(i)
+		f := d.FmtAt(i)
 		f.Color = color
-		d.setFmtAt(i, f)
+		d.SetFmtAt(i, f)
 	}
 }
 
-// setSelectionColorAllCursors applies setSelectionColor across every
+// SetSelectionColorAllCursors applies setSelectionColor across every
 // live cursor's own selection -- the toolbar text-color picker's
 // effect.
-func (d *document) setSelectionColorAllCursors(color string) {
-	for _, c := range d.cursors() {
+func (d *document) SetSelectionColorAllCursors(color string) {
+	for _, c := range d.Cursors() {
 		lo, hi := c.Pos, c.Anchor
 		if lo > hi {
 			lo, hi = hi, lo
@@ -942,17 +942,17 @@ func (d *document) setSelectionHighlight(lo, hi int, color string) {
 		return
 	}
 	for i := lo; i < hi; i++ {
-		f := d.fmtAt(i)
+		f := d.FmtAt(i)
 		f.Highlight = color
-		d.setFmtAt(i, f)
+		d.SetFmtAt(i, f)
 	}
 }
 
-// setSelectionHighlightAllCursors applies setSelectionHighlight across
+// SetSelectionHighlightAllCursors applies setSelectionHighlight across
 // every live cursor's own selection -- the toolbar highlight-color
 // picker's effect.
-func (d *document) setSelectionHighlightAllCursors(color string) {
-	for _, c := range d.cursors() {
+func (d *document) SetSelectionHighlightAllCursors(color string) {
+	for _, c := range d.Cursors() {
 		lo, hi := c.Pos, c.Anchor
 		if lo > hi {
 			lo, hi = hi, lo
@@ -966,10 +966,10 @@ func (d *document) setSelectionHighlightAllCursors(color string) {
 type caseKind int
 
 const (
-	caseUpper caseKind = iota
-	caseLower
-	caseTitle
-	caseSentence
+	CaseUpper caseKind = iota
+	CaseLower
+	CaseTitle
+	CaseSentence
 )
 
 // transformCaseRange transforms buf[lo:hi) in place per kind: caseUpper
@@ -982,17 +982,17 @@ const (
 // processors offer alongside plain upper/lowercase.
 func (d *document) transformCaseRange(lo, hi int, kind caseKind) {
 	switch kind {
-	case caseUpper, caseLower:
+	case CaseUpper, CaseLower:
 		for i := lo; i < hi; i++ {
 			c := d.buf.At(i)
-			if kind == caseUpper {
+			if kind == CaseUpper {
 				c.Rune = unicode.ToUpper(c.Rune)
 			} else {
 				c.Rune = unicode.ToLower(c.Rune)
 			}
 			d.buf.Set(i, c)
 		}
-	case caseTitle:
+	case CaseTitle:
 		atWordStart := true
 		for i := lo; i < hi; i++ {
 			c := d.buf.At(i)
@@ -1008,7 +1008,7 @@ func (d *document) transformCaseRange(lo, hi int, kind caseKind) {
 			}
 			d.buf.Set(i, c)
 		}
-	case caseSentence:
+	case CaseSentence:
 		atSentenceStart := true
 		for i := lo; i < hi; i++ {
 			c := d.buf.At(i)
@@ -1028,11 +1028,11 @@ func (d *document) transformCaseRange(lo, hi int, kind caseKind) {
 	}
 }
 
-// transformSelectionCaseAllCursors applies kind's case transform to
+// TransformSelectionCaseAllCursors applies kind's case transform to
 // every live cursor's own selection in place (a no-op for any cursor
 // with none).
-func (d *document) transformSelectionCaseAllCursors(kind caseKind) {
-	for _, c := range d.cursors() {
+func (d *document) TransformSelectionCaseAllCursors(kind caseKind) {
+	for _, c := range d.Cursors() {
 		lo, hi := c.Pos, c.Anchor
 		if lo > hi {
 			lo, hi = hi, lo
@@ -1041,11 +1041,11 @@ func (d *document) transformSelectionCaseAllCursors(kind caseKind) {
 	}
 }
 
-// run is a maximal span of consecutive characters sharing the same
+// Run is a maximal span of consecutive characters sharing the same
 // format -- the unit a document (de)serializes to/from, and the unit
 // layout.go measures/draws in one font-switch instead of
 // per-character.
-type run struct {
+type Run struct {
 	Text          string  `json:"text"`
 	Bold          bool    `json:"bold"`
 	Italic        bool    `json:"italic"`
@@ -1071,7 +1071,7 @@ type run struct {
 // than marshaling document's own maps directly (a struct map key, like
 // frameKey, isn't valid JSON).
 type serializedDocument struct {
-	Runs         []run                   `json:"runs"`
+	Runs         []Run                   `json:"runs"`
 	Blocks       []BlockMeta             `json:"blocks"`
 	ColumnFrames []serializedColumnFrame `json:"columnFrames,omitempty"`
 	PageFrames   []serializedPageFrame   `json:"pageFrames,omitempty"`
@@ -1133,10 +1133,10 @@ type serializedDocument struct {
 	MarginBottom float64 `json:"marginBottom,omitempty"`
 }
 
-// runs merges d's per-character format into the fewest runs that
+// Runs merges d's per-character format into the fewest Runs that
 // reproduce it exactly.
-func (d *document) runs() []run {
-	var out []run
+func (d *document) Runs() []Run {
+	var out []Run
 	n := d.Len()
 	for i := 0; i < n; i++ {
 		c := d.buf.At(i)
@@ -1151,7 +1151,7 @@ func (d *document) runs() []run {
 			out[m-1].Text += string(c.Rune)
 			continue
 		}
-		out = append(out, run{
+		out = append(out, Run{
 			Text: string(c.Rune), Bold: c.Fmt.Bold, Italic: c.Fmt.Italic,
 			Underline: c.Fmt.Underline, Strikethrough: c.Fmt.Strikethrough, Superscript: c.Fmt.Superscript,
 			StyleName: c.Fmt.StyleName,
@@ -1163,13 +1163,13 @@ func (d *document) runs() []run {
 	return out
 }
 
-// marshalDocument serializes d to JSON via its run-length encoding
+// MarshalDocument serializes d to JSON via its run-length encoding
 // plus its block kinds. Cursors (beyond the primary, which the caller
 // resets on load anyway -- see loadDocument) aren't persisted; a
 // reload always starts back at a single cursor.
-func marshalDocument(d *document) (string, error) {
+func MarshalDocument(d *document) (string, error) {
 	b, err := json.Marshal(serializedDocument{
-		Runs: d.runs(), Blocks: d.Blocks,
+		Runs: d.Runs(), Blocks: d.Blocks,
 		ColumnFrames:  serializeColumnFrames(d.ColumnFrames),
 		PageFrames:    serializePageFrames(d.PageFrames),
 		Styles:        d.Styles,
@@ -1195,22 +1195,22 @@ func marshalDocument(d *document) (string, error) {
 	return string(b), nil
 }
 
-// unmarshalDocument rebuilds a document from marshalDocument's output,
+// UnmarshalDocument rebuilds a document from marshalDocument's output,
 // using replica as the restored document's block-ID/sync identity
 // (see newDocumentWithReplica) -- pass a fresh one each reload
 // (main.gox does), since reusing a previous session's replica ID
 // isn't required for correctness and generating a new one is simpler
 // than persisting and restoring the old one.
-func unmarshalDocument(data, replica string) (*document, error) {
+func UnmarshalDocument(data, replica string) (*document, error) {
 	var sd serializedDocument
 	if err := json.Unmarshal([]byte(data), &sd); err != nil {
 		return nil, err
 	}
-	d := newDocumentWithReplica(replica)
-	var items []char
+	d := NewDocumentWithReplica(replica)
+	var items []Char
 	for _, r := range sd.Runs {
 		for _, ch := range r.Text {
-			items = append(items, char{Rune: ch, Fmt: charFormat{
+			items = append(items, Char{Rune: ch, Fmt: CharFormat{
 				Bold: r.Bold, Italic: r.Italic, Underline: r.Underline, Strikethrough: r.Strikethrough, Superscript: r.Superscript,
 				StyleName: r.StyleName, FontSize: r.FontSize, FontFamily: r.FontFamily,
 				Color: r.Color, Highlight: r.Highlight, Href: r.Href, CommentID: r.CommentID,
@@ -1250,7 +1250,7 @@ func unmarshalDocument(data, replica string) (*document, error) {
 	}
 	// Guard against a corrupt/truncated save rather than panic on a
 	// length mismatch later -- pad or trim Blocks back to invariant.
-	want := len(d.logicalLines())
+	want := len(d.LogicalLines())
 	for len(d.Blocks) < want {
 		d.Blocks = append(d.Blocks, BlockMeta{ID: d.nextBlockID(), Kind: BlockParagraph})
 	}
@@ -1260,12 +1260,12 @@ func unmarshalDocument(data, replica string) (*document, error) {
 	return d, nil
 }
 
-// uniform is selectionUniform/blockUniform's result: Value is only
+// Uniform is selectionUniform/blockUniform's result: Value is only
 // meaningful when OK is true. OK false is "mixed" -- Google Docs' own
 // convention for a selection/span where the property differs
 // somewhere within it, at which point a toolbar control shows blank/
 // unpressed rather than any one of the differing values.
-type uniform[T comparable] struct {
+type Uniform[T comparable] struct {
 	Value T
 	OK    bool
 }
@@ -1274,60 +1274,60 @@ type uniform[T comparable] struct {
 // every character in [lo, hi), returning that shared value (OK=true),
 // or a "mixed" result (the zero value, OK=false) if it differs
 // anywhere in the range or the range is empty.
-func selectionUniform[T comparable](d *document, lo, hi int, get func(charFormat) T) uniform[T] {
+func selectionUniform[T comparable](d *document, lo, hi int, get func(CharFormat) T) Uniform[T] {
 	if hi <= lo || lo < 0 || hi > d.Len() {
-		return uniform[T]{}
+		return Uniform[T]{}
 	}
-	first := get(d.fmtAt(lo))
+	first := get(d.FmtAt(lo))
 	for i := lo + 1; i < hi; i++ {
-		if get(d.fmtAt(i)) != first {
-			return uniform[T]{}
+		if get(d.FmtAt(i)) != first {
+			return Uniform[T]{}
 		}
 	}
-	return uniform[T]{Value: first, OK: true}
+	return Uniform[T]{Value: first, OK: true}
 }
 
-// formatState summarizes the character formatting the toolbar should
+// FormatState summarizes the character formatting the toolbar should
 // reflect: the primary cursor's own selection, or -- with no selection
 // -- the character immediately to its left (the same "typing inherits
 // from the left" rule insert() itself applies at pos-1), matching what
 // typing right now would produce. Each field is "mixed" (OK=false)
 // when the selection spans more than one value, the same way Google
 // Docs blanks a toolbar control rather than showing an arbitrary pick.
-type formatState struct {
-	Bold          uniform[bool]
-	Italic        uniform[bool]
-	Underline     uniform[bool]
-	Strikethrough uniform[bool]
-	Superscript   uniform[bool]
-	StyleName     uniform[string]
-	FontSize      uniform[float64]
-	FontFamily    uniform[string]
-	Color         uniform[string]
-	Highlight     uniform[string]
+type FormatState struct {
+	Bold          Uniform[bool]
+	Italic        Uniform[bool]
+	Underline     Uniform[bool]
+	Strikethrough Uniform[bool]
+	Superscript   Uniform[bool]
+	StyleName     Uniform[string]
+	FontSize      Uniform[float64]
+	FontFamily    Uniform[string]
+	Color         Uniform[string]
+	Highlight     Uniform[string]
 }
 
-// currentFormat computes formatState for d's primary cursor. See
+// CurrentFormat computes formatState for d's primary cursor. See
 // formatState's own doc comment for the no-selection fallback.
-func (d *document) currentFormat() formatState {
-	lo, hi := d.selection()
+func (d *document) CurrentFormat() FormatState {
+	lo, hi := d.Selection()
 	if hi <= lo {
 		pos := d.Cursor - 1
 		if pos < 0 || pos >= d.Len() {
-			return formatState{}
+			return FormatState{}
 		}
 		lo, hi = pos, pos+1
 	}
-	return formatState{
-		Bold:          selectionUniform(d, lo, hi, func(f charFormat) bool { return f.Bold }),
-		Italic:        selectionUniform(d, lo, hi, func(f charFormat) bool { return f.Italic }),
-		Underline:     selectionUniform(d, lo, hi, func(f charFormat) bool { return f.Underline }),
-		Strikethrough: selectionUniform(d, lo, hi, func(f charFormat) bool { return f.Strikethrough }),
-		Superscript:   selectionUniform(d, lo, hi, func(f charFormat) bool { return f.Superscript }),
-		StyleName:     selectionUniform(d, lo, hi, func(f charFormat) string { return f.StyleName }),
-		FontSize:      selectionUniform(d, lo, hi, func(f charFormat) float64 { return f.FontSize }),
-		FontFamily:    selectionUniform(d, lo, hi, func(f charFormat) string { return f.FontFamily }),
-		Color:         selectionUniform(d, lo, hi, func(f charFormat) string { return f.Color }),
-		Highlight:     selectionUniform(d, lo, hi, func(f charFormat) string { return f.Highlight }),
+	return FormatState{
+		Bold:          selectionUniform(d, lo, hi, func(f CharFormat) bool { return f.Bold }),
+		Italic:        selectionUniform(d, lo, hi, func(f CharFormat) bool { return f.Italic }),
+		Underline:     selectionUniform(d, lo, hi, func(f CharFormat) bool { return f.Underline }),
+		Strikethrough: selectionUniform(d, lo, hi, func(f CharFormat) bool { return f.Strikethrough }),
+		Superscript:   selectionUniform(d, lo, hi, func(f CharFormat) bool { return f.Superscript }),
+		StyleName:     selectionUniform(d, lo, hi, func(f CharFormat) string { return f.StyleName }),
+		FontSize:      selectionUniform(d, lo, hi, func(f CharFormat) float64 { return f.FontSize }),
+		FontFamily:    selectionUniform(d, lo, hi, func(f CharFormat) string { return f.FontFamily }),
+		Color:         selectionUniform(d, lo, hi, func(f CharFormat) string { return f.Color }),
+		Highlight:     selectionUniform(d, lo, hi, func(f CharFormat) string { return f.Highlight }),
 	}
 }

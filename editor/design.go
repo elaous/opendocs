@@ -29,7 +29,7 @@ import (
 // a modifier decided at the start of a drag stays decided for it.
 type dragFrameState struct {
 	Page, Column, FrameIdx int
-	Handle                 frameHandle
+	Handle                 FrameHandle
 	StartX, StartY         float64
 	OrigFrames             []Frame
 	ScopeToPage            bool
@@ -65,19 +65,19 @@ func (ed *editor) wireDesignMode() {
 // pair actually visible at the current scroll position -- the set
 // drawDesignOverlay paints handles for and designHitTest hit-tests
 // against.
-func (ed *editor) visibleFrameInstances(lay *layout, viewportH float64) []frameInstance {
-	firstPage, lastPage := ed.doc.pagesSpanning(ed.scrollY, viewportH)
-	lineCols := columnCountsByLine(ed.doc.Blocks)
-	lines := ed.doc.logicalLines()
+func (ed *editor) visibleFrameInstances(lay *Layout, viewportH float64) []FrameInstance {
+	firstPage, lastPage := ed.doc.PagesSpanning(ed.scrollY, viewportH)
+	lineCols := ColumnCountsByLine(ed.doc.Blocks)
+	lines := ed.doc.LogicalLines()
 
-	seen := map[frameKey]bool{}
-	var out []frameInstance
+	seen := map[FrameKey]bool{}
+	var out []FrameInstance
 	for li, l := range lines {
 		cl := lay.Chars[l.Start]
 		if cl.Page < firstPage || cl.Page > lastPage {
 			continue
 		}
-		key := frameKey{Page: cl.Page, Column: cl.Column}
+		key := FrameKey{Page: cl.Page, Column: cl.Column}
 		if seen[key] {
 			continue
 		}
@@ -86,9 +86,9 @@ func (ed *editor) visibleFrameInstances(lay *layout, viewportH float64) []frameI
 		if li < len(lineCols) {
 			cols = lineCols[li]
 		}
-		out = append(out, frameInstance{
+		out = append(out, FrameInstance{
 			Page: cl.Page, Column: cl.Column, Cols: cols,
-			Frames: ed.doc.effectiveFrames(cl.Page, cl.Column, cols),
+			Frames: ed.doc.EffectiveFrames(cl.Page, cl.Column, cols),
 		})
 	}
 	return out
@@ -111,7 +111,7 @@ const (
 // interactions this makes possible). Drawn after all of a page's own
 // text, so borders/handles stay visible on top of content rather than
 // being painted over by it.
-func (ed *editor) drawDesignOverlay(lay *layout, viewportH float64) {
+func (ed *editor) drawDesignOverlay(lay *Layout, viewportH float64) {
 	if !ed.designMode {
 		return
 	}
@@ -142,59 +142,59 @@ func (ed *editor) drawDesignOverlay(lay *layout, viewportH float64) {
 // it instead of moving the whole thing. Reports ok=false when the
 // point isn't within (or within designEdgeZone of) any visible frame
 // at all.
-func (ed *editor) designHitTest(lay *layout, viewportH, docX, docY float64) (fi frameInstance, frameIdx int, handle frameHandle, ok bool) {
+func (ed *editor) designHitTest(lay *Layout, viewportH, docX, docY float64) (fi FrameInstance, frameIdx int, handle FrameHandle, ok bool) {
 	for _, cand := range ed.visibleFrameInstances(lay, viewportH) {
 		for idx, f := range cand.Frames {
 			if docX < f.X-designEdgeZone || docX > f.X+f.W+designEdgeZone ||
 				docY < f.Y-designEdgeZone || docY > f.Y+f.H+designEdgeZone {
 				continue
 			}
-			nearLeft := abs(docX-f.X) <= designEdgeZone
-			nearRight := abs(docX-(f.X+f.W)) <= designEdgeZone
-			nearTop := abs(docY-f.Y) <= designEdgeZone
-			nearBottom := abs(docY-(f.Y+f.H)) <= designEdgeZone
+			nearLeft := Abs(docX-f.X) <= designEdgeZone
+			nearRight := Abs(docX-(f.X+f.W)) <= designEdgeZone
+			nearTop := Abs(docY-f.Y) <= designEdgeZone
+			nearBottom := Abs(docY-(f.Y+f.H)) <= designEdgeZone
 
 			switch {
 			case nearLeft && nearTop:
-				handle = frameHandleCornerTL
+				handle = FrameHandleCornerTL
 			case nearRight && nearTop:
-				handle = frameHandleCornerTR
+				handle = FrameHandleCornerTR
 			case nearLeft && nearBottom:
-				handle = frameHandleCornerBL
+				handle = FrameHandleCornerBL
 			case nearRight && nearBottom:
-				handle = frameHandleCornerBR
+				handle = FrameHandleCornerBR
 			case nearTop:
-				handle = frameHandleEdgeTop
+				handle = FrameHandleEdgeTop
 			case nearBottom:
-				handle = frameHandleEdgeBottom
+				handle = FrameHandleEdgeBottom
 			case nearLeft:
-				handle = frameHandleEdgeLeft
+				handle = FrameHandleEdgeLeft
 			case nearRight:
-				handle = frameHandleEdgeRight
+				handle = FrameHandleEdgeRight
 			default:
 				if docX < f.X || docX > f.X+f.W || docY < f.Y || docY > f.Y+f.H {
 					continue // within designEdgeZone of the rect but not actually inside it, and not near any edge either
 				}
-				handle = frameHandleBody
+				handle = FrameHandleBody
 			}
 			return cand, idx, handle, true
 		}
 	}
-	return frameInstance{}, 0, frameHandleBody, false
+	return FrameInstance{}, 0, FrameHandleBody, false
 }
 
 // cursorForHandle is the CSS cursor style designHitTest's handle
 // implies -- move for the body, the matching resize cursor for an edge
 // or corner.
-func cursorForHandle(h frameHandle) string {
+func cursorForHandle(h FrameHandle) string {
 	switch h {
-	case frameHandleBody:
+	case FrameHandleBody:
 		return "move"
-	case frameHandleEdgeTop, frameHandleEdgeBottom:
+	case FrameHandleEdgeTop, FrameHandleEdgeBottom:
 		return "ns-resize"
-	case frameHandleEdgeLeft, frameHandleEdgeRight:
+	case FrameHandleEdgeLeft, FrameHandleEdgeRight:
 		return "ew-resize"
-	case frameHandleCornerTL, frameHandleCornerBR:
+	case FrameHandleCornerTL, FrameHandleCornerBR:
 		return "nwse-resize"
 	default: // frameHandleCornerTR, frameHandleCornerBL
 		return "nesw-resize"
@@ -214,7 +214,7 @@ const explodeMaxBoxes = 8
 // to it. scopeToPage (Ctrl held at click-time) chooses whether the new
 // chain becomes the column's template (every page) or just this one
 // page's override, the same choice move/resize/reshape make.
-func (ed *editor) explodeColumn(fi frameInstance, scopeToPage bool) {
+func (ed *editor) explodeColumn(fi FrameInstance, scopeToPage bool) {
 	answer := browser.Window().Prompt("Split into how many boxes?", "2")
 	if answer == "" {
 		return // cancelled
@@ -244,7 +244,7 @@ func (ed *editor) explodeColumn(fi frameInstance, scopeToPage bool) {
 	for i := 0; i < n; i++ {
 		chain[i] = Frame{X: x, Y: top + float64(i)*h, W: w, H: h}
 	}
-	ed.doc.setFramesForColumn(fi.Page, fi.Column, chain, scopeToPage)
+	ed.doc.SetFramesForColumn(fi.Page, fi.Column, chain, scopeToPage)
 }
 
 // frameAtCursor returns the specific Frame -- within effectiveFrames'
@@ -257,8 +257,8 @@ func (ed *editor) explodeColumn(fi frameInstance, scopeToPage bool) {
 // wide field to read instead.
 func (ed *editor) frameAtCursor() Frame {
 	cl := ed.lastLayout.Chars[ed.doc.Cursor]
-	cols := effectiveColumnCount(ed.doc.Blocks, ed.doc.lineOf(ed.doc.Cursor))
-	frames := ed.doc.effectiveFrames(cl.Page, cl.Column, cols)
+	cols := EffectiveColumnCount(ed.doc.Blocks, ed.doc.LineOf(ed.doc.Cursor))
+	frames := ed.doc.EffectiveFrames(cl.Page, cl.Column, cols)
 	for _, f := range frames {
 		if cl.Y >= f.Y && cl.Y <= f.Y+f.H {
 			return f

@@ -54,13 +54,13 @@ func TestExportDOCXHasValidZipStructure(t *testing.T) {
 
 func TestExportDOCXHeadingsUseHeadingStyles(t *testing.T) {
 	d := newDocument()
-	d.insert("Title")
+	d.Insert("Title")
 	d.Blocks[0].Kind = BlockHeading1
 	d.newlineSmart()
-	d.insert("Subtitle")
+	d.Insert("Subtitle")
 	d.Blocks[1].Kind = BlockHeading2
 	d.newlineSmart()
-	d.insert("Sub-subtitle")
+	d.Insert("Sub-subtitle")
 	d.Blocks[2].Kind = BlockHeading3
 
 	data, err := d.ExportDOCX()
@@ -87,13 +87,13 @@ func TestExportDOCXHeadingsUseHeadingStyles(t *testing.T) {
 func TestExportDOCXInlineFormatting(t *testing.T) {
 	d := newTestDoc("bold italic strike under")
 	d.Anchor, d.Cursor = 0, 4 // "bold"
-	d.toggleSelectionFormatAllCursors(formatBold)
+	d.ToggleSelectionFormatAllCursors(FormatBold)
 	d.Anchor, d.Cursor = 5, 11 // "italic"
-	d.toggleSelectionFormatAllCursors(formatItalic)
+	d.ToggleSelectionFormatAllCursors(FormatItalic)
 	d.Anchor, d.Cursor = 12, 18 // "strike"
-	d.toggleSelectionFormatAllCursors(formatStrikethrough)
+	d.ToggleSelectionFormatAllCursors(FormatStrikethrough)
 	d.Anchor, d.Cursor = 19, 24 // "under"
-	d.toggleSelectionFormatAllCursors(formatUnderline)
+	d.ToggleSelectionFormatAllCursors(FormatUnderline)
 
 	data, err := d.ExportDOCX()
 	if err != nil {
@@ -119,14 +119,14 @@ func TestExportDOCXInlineFormatting(t *testing.T) {
 
 func TestExportDOCXNestedBulletAndNumberedLists(t *testing.T) {
 	d := newDocument()
-	d.insert("first")
+	d.Insert("first")
 	d.Blocks[0].Kind = BlockBulletItem
 	d.newlineSmart()
-	d.insert("nested")
+	d.Insert("nested")
 	d.Blocks[1].Kind = BlockBulletItem
 	d.Blocks[1].Level = 1
 	d.newlineSmart()
-	d.insert("one")
+	d.Insert("one")
 	d.Blocks[2].Kind = BlockNumberedItem
 
 	data, err := d.ExportDOCX()
@@ -216,7 +216,7 @@ func TestExportDOCXTableBecomesSinglePlaceholder(t *testing.T) {
 
 func TestExportDOCXLinkDegradesToUnderlinedTextWithHref(t *testing.T) {
 	d := newDocument()
-	d.insertLink("gojiberry", "https://github.com/elaous/gojiberry")
+	d.InsertLink("gojiberry", "https://github.com/elaous/gojiberry")
 
 	data, err := d.ExportDOCX()
 	if err != nil {
@@ -236,9 +236,9 @@ func TestExportDOCXLinkDegradesToUnderlinedTextWithHref(t *testing.T) {
 
 func TestExportDOCXSoftLineBreakBecomesRealBreak(t *testing.T) {
 	d := newDocument()
-	d.insert("line one")
-	d.insert(string(softLineBreak))
-	d.insert("line two")
+	d.Insert("line one")
+	d.Insert(string(SoftLineBreak))
+	d.Insert("line two")
 
 	data, err := d.ExportDOCX()
 	if err != nil {

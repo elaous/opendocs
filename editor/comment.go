@@ -42,7 +42,7 @@ func (ed *editor) wireCommentUI() {
 // just skips opening the dialog at all rather than opening one whose
 // own Add button would do nothing).
 func (ed *editor) openCommentPanel() {
-	if !ed.doc.hasSelection() {
+	if !ed.doc.HasSelection() {
 		return
 	}
 	ed.element("comment-text").SetValue("")
@@ -58,7 +58,7 @@ func (ed *editor) commitCommentPanel() {
 	if text == "" {
 		return
 	}
-	ed.doc.addComment(text, ed.commentAuthorName())
+	ed.doc.AddComment(text, ed.commentAuthorName())
 	ed.element("comment-panel").ClassListAdd("hidden")
 	ed.hidden.Focus()
 	ed.redraw()
@@ -77,10 +77,10 @@ func (ed *editor) openCommentsPanel() {
 // onto its own tab button's id -- the single place that mapping lives,
 // so wireCommentFilterTabs/setCommentsFilter never drift apart.
 var commentFilterTabIDs = map[string]string{
-	commentFilterAll:      "comments-filter-all",
-	commentFilterToMe:     "comments-filter-tome",
-	commentFilterOpen:     "comments-filter-open",
-	commentFilterResolved: "comments-filter-resolved",
+	CommentFilterAll:      "comments-filter-all",
+	CommentFilterToMe:     "comments-filter-tome",
+	CommentFilterOpen:     "comments-filter-open",
+	CommentFilterResolved: "comments-filter-resolved",
 }
 
 // wireCommentFilterTabs hooks up each of the four filter tabs to
@@ -123,7 +123,7 @@ func (ed *editor) editComment(id, current string) {
 	if answer == "" {
 		return
 	}
-	ed.doc.setCommentText(id, answer)
+	ed.doc.SetCommentText(id, answer)
 	ed.renderComments()
 	ed.save()
 }
@@ -151,7 +151,7 @@ func (ed *editor) commentAuthorEmail() string {
 func (ed *editor) renderComments() {
 	list := ed.element("comments-list")
 	list.SetInnerHTML("")
-	filtered := filterComments(ed.doc.Comments, ed.commentsFilter, ed.commentAuthorEmail())
+	filtered := FilterComments(ed.doc.Comments, ed.commentsFilter, ed.commentAuthorEmail())
 	if len(filtered) == 0 {
 		empty := ed.document.CreateElement("div")
 		if len(ed.doc.Comments) == 0 {
@@ -178,7 +178,7 @@ func (ed *editor) renderComments() {
 
 		text := ed.document.CreateElement("div")
 		text.ClassListAdd("comment-text")
-		for _, seg := range commentSegments(c.Text) {
+		for _, seg := range CommentSegments(c.Text) {
 			if seg.IsMention {
 				mention := ed.document.CreateElement("span")
 				mention.ClassListAdd("comment-mention")
@@ -189,7 +189,7 @@ func (ed *editor) renderComments() {
 			}
 		}
 		text.AddEventListener("click", jsFuncOf(func() {
-			lo, _, ok := ed.doc.commentRange(c.ID)
+			lo, _, ok := ed.doc.CommentRange(c.ID)
 			if !ok {
 				return
 			}
@@ -210,7 +210,7 @@ func (ed *editor) renderComments() {
 			resolveBtn.SetTextContent("Resolve")
 		}
 		resolveBtn.AddEventListener("click", jsFuncOf(func() {
-			ed.doc.setCommentResolved(c.ID, !c.Resolved)
+			ed.doc.SetCommentResolved(c.ID, !c.Resolved)
 			ed.renderComments()
 			ed.redraw()
 			ed.save()
@@ -227,7 +227,7 @@ func (ed *editor) renderComments() {
 		deleteBtn := ed.document.CreateElement("button")
 		deleteBtn.SetTextContent("Delete")
 		deleteBtn.AddEventListener("click", jsFuncOf(func() {
-			ed.doc.deleteComment(c.ID)
+			ed.doc.DeleteComment(c.ID)
 			ed.renderComments()
 			ed.redraw()
 			ed.save()

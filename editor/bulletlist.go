@@ -47,7 +47,7 @@ func (ed *editor) wireBulletListEditor() {
 // level 0), not a blank field.
 func (ed *editor) openBulletListEditor() {
 	for level := 0; level < bulletListEditorLevels; level++ {
-		ed.element("bulletlist-level-" + strconv.Itoa(level)).SetValue(bulletSymbolForLevel(ed.doc, ed.config, level))
+		ed.element("bulletlist-level-" + strconv.Itoa(level)).SetValue(BulletSymbolForLevel(ed.doc, ed.config, level))
 	}
 	ed.element("bulletlist-panel").ClassListRemove("hidden")
 }

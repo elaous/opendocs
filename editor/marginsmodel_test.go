@@ -19,16 +19,16 @@ func TestResolveMarginFallsBackToDefault(t *testing.T) {
 
 func TestDocumentMarginAccessorsDefaultToDefaultMargin(t *testing.T) {
 	d := newDocument()
-	if got := d.marginLeft(); got != defaultMargin {
+	if got := d.EffectiveMarginLeft(); got != defaultMargin {
 		t.Fatalf("marginLeft() = %v, want %v", got, defaultMargin)
 	}
-	if got := d.marginTop(); got != defaultMargin {
+	if got := d.EffectiveMarginTop(); got != defaultMargin {
 		t.Fatalf("marginTop() = %v, want %v", got, defaultMargin)
 	}
-	if got := d.marginRight(); got != defaultMargin {
+	if got := d.EffectiveMarginRight(); got != defaultMargin {
 		t.Fatalf("marginRight() = %v, want %v", got, defaultMargin)
 	}
-	if got := d.marginBottom(); got != defaultMargin {
+	if got := d.EffectiveMarginBottom(); got != defaultMargin {
 		t.Fatalf("marginBottom() = %v, want %v", got, defaultMargin)
 	}
 }
@@ -36,16 +36,16 @@ func TestDocumentMarginAccessorsDefaultToDefaultMargin(t *testing.T) {
 func TestSetMarginsConvertsInchesToPxAndResolves(t *testing.T) {
 	d := newDocument()
 	d.SetMargins(0.5, 1, 1.5, 2)
-	if got, want := d.marginLeft(), 48.0; got != want {
+	if got, want := d.EffectiveMarginLeft(), 48.0; got != want {
 		t.Fatalf("marginLeft() = %v, want %v", got, want)
 	}
-	if got, want := d.marginTop(), 96.0; got != want {
+	if got, want := d.EffectiveMarginTop(), 96.0; got != want {
 		t.Fatalf("marginTop() = %v, want %v", got, want)
 	}
-	if got, want := d.marginRight(), 144.0; got != want {
+	if got, want := d.EffectiveMarginRight(), 144.0; got != want {
 		t.Fatalf("marginRight() = %v, want %v", got, want)
 	}
-	if got, want := d.marginBottom(), 192.0; got != want {
+	if got, want := d.EffectiveMarginBottom(), 192.0; got != want {
 		t.Fatalf("marginBottom() = %v, want %v", got, want)
 	}
 }
@@ -54,36 +54,36 @@ func TestSetMarginsNonPositiveDegradesToDefault(t *testing.T) {
 	d := newDocument()
 	d.SetMargins(1, 1, 1, 1) // establish real overrides first
 	d.SetMargins(0, -1, 1, 1)
-	if got := d.marginLeft(); got != defaultMargin {
+	if got := d.EffectiveMarginLeft(); got != defaultMargin {
 		t.Fatalf("marginLeft() after a 0 input = %v, want defaultMargin (%v)", got, defaultMargin)
 	}
-	if got := d.marginTop(); got != defaultMargin {
+	if got := d.EffectiveMarginTop(); got != defaultMargin {
 		t.Fatalf("marginTop() after a negative input = %v, want defaultMargin (%v)", got, defaultMargin)
 	}
-	if got, want := d.marginRight(), 96.0; got != want {
+	if got, want := d.EffectiveMarginRight(), 96.0; got != want {
 		t.Fatalf("marginRight() = %v, want %v", got, want)
 	}
 }
 
 func TestPxToInchesInchesToPxRoundTrip(t *testing.T) {
-	if got, want := pxToInches(96), 1.0; got != want {
+	if got, want := PxToInches(96), 1.0; got != want {
 		t.Fatalf("pxToInches(96) = %v, want %v", got, want)
 	}
 	if got, want := inchesToPx(1), 96.0; got != want {
 		t.Fatalf("inchesToPx(1) = %v, want %v", got, want)
 	}
-	if got, want := inchesToPx(pxToInches(240)), 240.0; got != want {
+	if got, want := inchesToPx(PxToInches(240)), 240.0; got != want {
 		t.Fatalf("round trip = %v, want %v", got, want)
 	}
 }
 
 func TestMarginsAffectColumnAndPageGeometry(t *testing.T) {
 	d := newDocument()
-	w, _ := d.pageDimensions()
-	defaultWidth := d.columnContentWidth(1)
+	w, _ := d.PageDimensions()
+	defaultWidth := d.ColumnContentWidth(1)
 
 	d.SetMargins(2, 1, 2, 1) // wider left/right margins
-	narrowerWidth := d.columnContentWidth(1)
+	narrowerWidth := d.ColumnContentWidth(1)
 	if narrowerWidth >= defaultWidth {
 		t.Fatalf("columnContentWidth(1) = %v after widening margins, want less than the default %v", narrowerWidth, defaultWidth)
 	}
@@ -97,7 +97,7 @@ func TestMarginsRoundTripThroughMarshalUnmarshal(t *testing.T) {
 	d := newTestDoc("hello")
 	d.SetMargins(0.5, 0.75, 1, 1.25)
 
-	data, err := marshalDocument(d)
+	data, err := MarshalDocument(d)
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}
@@ -105,19 +105,19 @@ func TestMarginsRoundTripThroughMarshalUnmarshal(t *testing.T) {
 		t.Fatalf("marshaled output missing marginLeft: %s", data)
 	}
 
-	got, err := unmarshalDocument(data, "replica")
+	got, err := UnmarshalDocument(data, "replica")
 	if err != nil {
 		t.Fatalf("unmarshalDocument: %v", err)
 	}
-	if got.marginLeft() != 48 || got.marginTop() != 72 || got.marginRight() != 96 || got.marginBottom() != 120 {
+	if got.EffectiveMarginLeft() != 48 || got.EffectiveMarginTop() != 72 || got.EffectiveMarginRight() != 96 || got.EffectiveMarginBottom() != 120 {
 		t.Fatalf("margins did not round-trip: left=%v top=%v right=%v bottom=%v",
-			got.marginLeft(), got.marginTop(), got.marginRight(), got.marginBottom())
+			got.EffectiveMarginLeft(), got.EffectiveMarginTop(), got.EffectiveMarginRight(), got.EffectiveMarginBottom())
 	}
 }
 
 func TestMarginsOmittedFromJSONWhenUnused(t *testing.T) {
 	d := newTestDoc("just some plain text")
-	data, err := marshalDocument(d)
+	data, err := MarshalDocument(d)
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}

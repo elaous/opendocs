@@ -56,14 +56,14 @@ func TestMentionsUser(t *testing.T) {
 		{"no mentions at all", "just some text", "alice@example.com", false},
 	}
 	for _, tt := range tests {
-		if got := mentionsUser(tt.text, tt.email); got != tt.want {
+		if got := MentionsUser(tt.text, tt.email); got != tt.want {
 			t.Errorf("%s: mentionsUser(%q, %q) = %v, want %v", tt.name, tt.text, tt.email, got, tt.want)
 		}
 	}
 }
 
 func TestCommentSegmentsNoMentions(t *testing.T) {
-	got := commentSegments("plain text, nothing special")
+	got := CommentSegments("plain text, nothing special")
 	want := []commentSegment{{Text: "plain text, nothing special"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("commentSegments = %+v, want %+v", got, want)
@@ -71,7 +71,7 @@ func TestCommentSegmentsNoMentions(t *testing.T) {
 }
 
 func TestCommentSegmentsSingleMentionMidText(t *testing.T) {
-	got := commentSegments("hey @alice@example.com take a look")
+	got := CommentSegments("hey @alice@example.com take a look")
 	want := []commentSegment{
 		{Text: "hey "},
 		{Text: "@alice@example.com", IsMention: true},
@@ -83,7 +83,7 @@ func TestCommentSegmentsSingleMentionMidText(t *testing.T) {
 }
 
 func TestCommentSegmentsMentionAtStartAndEnd(t *testing.T) {
-	got := commentSegments("@alice@example.com and @bob@example.com")
+	got := CommentSegments("@alice@example.com and @bob@example.com")
 	want := []commentSegment{
 		{Text: "@alice@example.com", IsMention: true},
 		{Text: " and "},
@@ -95,7 +95,7 @@ func TestCommentSegmentsMentionAtStartAndEnd(t *testing.T) {
 }
 
 func TestCommentSegmentsEmptyText(t *testing.T) {
-	got := commentSegments("")
+	got := CommentSegments("")
 	want := []commentSegment{{Text: ""}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("commentSegments = %+v, want %+v", got, want)

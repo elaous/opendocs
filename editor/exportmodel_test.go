@@ -16,13 +16,13 @@ func TestExportMarkdownPlainParagraph(t *testing.T) {
 
 func TestExportMarkdownHeadings(t *testing.T) {
 	d := newDocument()
-	d.insert("Title")
+	d.Insert("Title")
 	d.Blocks[0].Kind = BlockHeading1
 	d.newlineSmart()
-	d.insert("Subtitle")
+	d.Insert("Subtitle")
 	d.Blocks[1].Kind = BlockHeading2
 	d.newlineSmart()
-	d.insert("Sub-subtitle")
+	d.Insert("Sub-subtitle")
 	d.Blocks[2].Kind = BlockHeading3
 
 	got := d.ExportMarkdown()
@@ -34,17 +34,17 @@ func TestExportMarkdownHeadings(t *testing.T) {
 
 func TestExportMarkdownBulletAndNumberedLists(t *testing.T) {
 	d := newDocument()
-	d.insert("first")
+	d.Insert("first")
 	d.Blocks[0].Kind = BlockBulletItem
 	d.newlineSmart()
-	d.insert("nested")
+	d.Insert("nested")
 	d.Blocks[1].Kind = BlockBulletItem
 	d.Blocks[1].Level = 1
 	d.newlineSmart()
-	d.insert("one")
+	d.Insert("one")
 	d.Blocks[2].Kind = BlockNumberedItem
 	d.newlineSmart()
-	d.insert("two")
+	d.Insert("two")
 	d.Blocks[3].Kind = BlockNumberedItem
 
 	got := d.ExportMarkdown()
@@ -56,9 +56,9 @@ func TestExportMarkdownBulletAndNumberedLists(t *testing.T) {
 
 func TestExportMarkdownQuoteBlockContinuesMarkerAcrossSoftBreaks(t *testing.T) {
 	d := newDocument()
-	d.insert("line one")
-	d.insert(string(softLineBreak))
-	d.insert("line two")
+	d.Insert("line one")
+	d.Insert(string(SoftLineBreak))
+	d.Insert("line two")
 	d.Blocks[0].Kind = BlockQuote
 
 	got := d.ExportMarkdown()
@@ -105,15 +105,15 @@ func TestExportMarkdownTableBlock(t *testing.T) {
 func TestExportMarkdownInlineFormatting(t *testing.T) {
 	d := newTestDoc("bold italic strike under super")
 	d.Anchor, d.Cursor = 0, 4 // "bold"
-	d.toggleSelectionFormatAllCursors(formatBold)
+	d.ToggleSelectionFormatAllCursors(FormatBold)
 	d.Anchor, d.Cursor = 5, 11 // "italic"
-	d.toggleSelectionFormatAllCursors(formatItalic)
+	d.ToggleSelectionFormatAllCursors(FormatItalic)
 	d.Anchor, d.Cursor = 12, 18 // "strike"
-	d.toggleSelectionFormatAllCursors(formatStrikethrough)
+	d.ToggleSelectionFormatAllCursors(FormatStrikethrough)
 	d.Anchor, d.Cursor = 19, 24 // "under"
-	d.toggleSelectionFormatAllCursors(formatUnderline)
+	d.ToggleSelectionFormatAllCursors(FormatUnderline)
 	d.Anchor, d.Cursor = 25, 30 // "super"
-	d.toggleSelectionFormatAllCursors(formatSuperscript)
+	d.ToggleSelectionFormatAllCursors(FormatSuperscript)
 
 	got := d.ExportMarkdown()
 	want := "**bold** *italic* ~~strike~~ <u>under</u> <sup>super</sup>\n"
@@ -124,7 +124,7 @@ func TestExportMarkdownInlineFormatting(t *testing.T) {
 
 func TestExportMarkdownLink(t *testing.T) {
 	d := newDocument()
-	d.insertLink("gojiberry", "https://github.com/elaous/gojiberry")
+	d.InsertLink("gojiberry", "https://github.com/elaous/gojiberry")
 
 	got := d.ExportMarkdown()
 	want := "[gojiberry](https://github.com/elaous/gojiberry)\n"
@@ -153,16 +153,16 @@ func TestExportTextPlainParagraph(t *testing.T) {
 
 func TestExportTextDropsAllBlockAndInlineFormatting(t *testing.T) {
 	d := newDocument()
-	d.insert("Title")
+	d.Insert("Title")
 	d.Blocks[0].Kind = BlockHeading1
 	d.Anchor, d.Cursor = 0, 5
-	d.toggleSelectionFormatAllCursors(formatBold)
+	d.ToggleSelectionFormatAllCursors(FormatBold)
 	d.Cursor, d.Anchor = 5, 5
 	d.newlineSmart()
-	d.insert("bullet item")
+	d.Insert("bullet item")
 	d.Blocks[1].Kind = BlockBulletItem
 	d.newlineSmart()
-	d.insert("func f() {}")
+	d.Insert("func f() {}")
 	d.Blocks[2].Kind = BlockCode
 
 	got := d.ExportText()
@@ -174,9 +174,9 @@ func TestExportTextDropsAllBlockAndInlineFormatting(t *testing.T) {
 
 func TestExportTextSoftLineBreakBecomesPlainNewline(t *testing.T) {
 	d := newDocument()
-	d.insert("line one")
-	d.insert(string(softLineBreak))
-	d.insert("line two")
+	d.Insert("line one")
+	d.Insert(string(SoftLineBreak))
+	d.Insert("line two")
 
 	got := d.ExportText()
 	want := "line one\nline two\n"
@@ -187,12 +187,12 @@ func TestExportTextSoftLineBreakBecomesPlainNewline(t *testing.T) {
 
 func TestExportTextImageBlockBecomesPlaceholder(t *testing.T) {
 	d := newDocument()
-	d.insert("before")
+	d.Insert("before")
 	d.InsertImage("data:image/png;base64,AAAA", 10, 10)
 	// InsertImage's own cursor already lands on a fresh empty paragraph
 	// right after the image -- no newlineSmart needed before inserting
 	// "after" (see InsertImage's own doc comment).
-	d.insert("after")
+	d.Insert("after")
 
 	got := d.ExportText()
 	want := "before\n\n[Image]\n\nafter\n"
@@ -203,10 +203,10 @@ func TestExportTextImageBlockBecomesPlaceholder(t *testing.T) {
 
 func TestExportTextTableBlockBecomesSinglePlaceholder(t *testing.T) {
 	d := newDocument()
-	d.insert("before")
+	d.Insert("before")
 	d.InsertTable(2, 2)
 	d.Cursor, d.Anchor = d.Len(), d.Len()
-	d.insert("after")
+	d.Insert("after")
 
 	got := d.ExportText()
 	want := "before\n\n[Table]\n\nafter\n"
@@ -217,9 +217,9 @@ func TestExportTextTableBlockBecomesSinglePlaceholder(t *testing.T) {
 
 func TestExportTextMultipleBlocksSeparatedByBlankLine(t *testing.T) {
 	d := newDocument()
-	d.insert("first")
+	d.Insert("first")
 	d.newlineSmart()
-	d.insert("second")
+	d.Insert("second")
 
 	got := d.ExportText()
 	want := "first\n\nsecond\n"
@@ -254,17 +254,17 @@ func TestExportHTMLHeadingsAndTitle(t *testing.T) {
 
 func TestExportHTMLNestedBulletThenNumberedList(t *testing.T) {
 	d := newDocument()
-	d.insert("first")
+	d.Insert("first")
 	d.Blocks[0].Kind = BlockBulletItem
 	d.newlineSmart()
-	d.insert("nested")
+	d.Insert("nested")
 	d.Blocks[1].Kind = BlockBulletItem
 	d.Blocks[1].Level = 1
 	d.newlineSmart()
-	d.insert("one")
+	d.Insert("one")
 	d.Blocks[2].Kind = BlockNumberedItem
 	d.newlineSmart()
-	d.insert("two")
+	d.Insert("two")
 	d.Blocks[3].Kind = BlockNumberedItem
 
 	got := d.ExportHTML()
@@ -317,7 +317,7 @@ func TestExportHTMLTableBlockBecomesSinglePlaceholder(t *testing.T) {
 func TestExportHTMLInlineFormattingAndEscaping(t *testing.T) {
 	d := newTestDoc("bold & <risky>")
 	d.Anchor, d.Cursor = 0, 4 // "bold"
-	d.toggleSelectionFormatAllCursors(formatBold)
+	d.ToggleSelectionFormatAllCursors(FormatBold)
 
 	got := d.ExportHTML()
 	if !strings.Contains(got, "<strong>bold</strong> &amp; &lt;risky&gt;") {
@@ -327,7 +327,7 @@ func TestExportHTMLInlineFormattingAndEscaping(t *testing.T) {
 
 func TestExportHTMLLink(t *testing.T) {
 	d := newDocument()
-	d.insertLink("gojiberry", "https://github.com/elaous/gojiberry")
+	d.InsertLink("gojiberry", "https://github.com/elaous/gojiberry")
 
 	got := d.ExportHTML()
 	if !strings.Contains(got, `<a href="https://github.com/elaous/gojiberry">gojiberry</a>`) {
@@ -361,14 +361,14 @@ func TestExportRTFHeadingIsBoldAndLarger(t *testing.T) {
 
 func TestExportRTFBulletAndNumberedLists(t *testing.T) {
 	d := newDocument()
-	d.insert("first")
+	d.Insert("first")
 	d.Blocks[0].Kind = BlockBulletItem
 	d.newlineSmart()
-	d.insert("nested")
+	d.Insert("nested")
 	d.Blocks[1].Kind = BlockBulletItem
 	d.Blocks[1].Level = 1
 	d.newlineSmart()
-	d.insert("one")
+	d.Insert("one")
 	d.Blocks[2].Kind = BlockNumberedItem
 
 	got := d.ExportRTF()
@@ -425,15 +425,15 @@ func TestExportRTFTableBlockBecomesSinglePlaceholder(t *testing.T) {
 func TestExportRTFInlineFormatting(t *testing.T) {
 	d := newTestDoc("bold italic strike under super")
 	d.Anchor, d.Cursor = 0, 4 // "bold"
-	d.toggleSelectionFormatAllCursors(formatBold)
+	d.ToggleSelectionFormatAllCursors(FormatBold)
 	d.Anchor, d.Cursor = 5, 11 // "italic"
-	d.toggleSelectionFormatAllCursors(formatItalic)
+	d.ToggleSelectionFormatAllCursors(FormatItalic)
 	d.Anchor, d.Cursor = 12, 18 // "strike"
-	d.toggleSelectionFormatAllCursors(formatStrikethrough)
+	d.ToggleSelectionFormatAllCursors(FormatStrikethrough)
 	d.Anchor, d.Cursor = 19, 24 // "under"
-	d.toggleSelectionFormatAllCursors(formatUnderline)
+	d.ToggleSelectionFormatAllCursors(FormatUnderline)
 	d.Anchor, d.Cursor = 25, 30 // "super"
-	d.toggleSelectionFormatAllCursors(formatSuperscript)
+	d.ToggleSelectionFormatAllCursors(FormatSuperscript)
 
 	got := d.ExportRTF()
 	want := `{\b bold} {\i italic} {\strike strike} {\ul under} {\super super}`
@@ -444,7 +444,7 @@ func TestExportRTFInlineFormatting(t *testing.T) {
 
 func TestExportRTFLink(t *testing.T) {
 	d := newDocument()
-	d.insertLink("gojiberry", "https://github.com/elaous/gojiberry")
+	d.InsertLink("gojiberry", "https://github.com/elaous/gojiberry")
 
 	got := d.ExportRTF()
 	want := `{\field{\*\fldinst HYPERLINK "https://github.com/elaous/gojiberry"}{\fldrslt gojiberry}}`

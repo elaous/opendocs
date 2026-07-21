@@ -37,26 +37,26 @@ import "strings"
 type pageNumberPosition string
 
 const (
-	pageNumberOff          pageNumberPosition = ""
-	pageNumberTopLeft      pageNumberPosition = "top-left"
-	pageNumberTopCenter    pageNumberPosition = "top-center"
-	pageNumberTopRight     pageNumberPosition = "top-right"
-	pageNumberBottomLeft   pageNumberPosition = "bottom-left"
-	pageNumberBottomCenter pageNumberPosition = "bottom-center"
-	pageNumberBottomRight  pageNumberPosition = "bottom-right"
+	PageNumberOff          pageNumberPosition = ""
+	PageNumberTopLeft      pageNumberPosition = "top-left"
+	PageNumberTopCenter    pageNumberPosition = "top-center"
+	PageNumberTopRight     pageNumberPosition = "top-right"
+	PageNumberBottomLeft   pageNumberPosition = "bottom-left"
+	PageNumberBottomCenter pageNumberPosition = "bottom-center"
+	PageNumberBottomRight  pageNumberPosition = "bottom-right"
 )
 
-// parsePageNumberPosition maps the picker's string values to a
+// ParsePageNumberPosition maps the picker's string values to a
 // pageNumberPosition, unrecognized strings degrading to off -- the
 // same graceful-degrade parseBackgroundMode/parsePageSizeName already
 // establish for their own string-backed enums.
-func parsePageNumberPosition(s string) pageNumberPosition {
+func ParsePageNumberPosition(s string) pageNumberPosition {
 	switch pageNumberPosition(s) {
-	case pageNumberTopLeft, pageNumberTopCenter, pageNumberTopRight,
-		pageNumberBottomLeft, pageNumberBottomCenter, pageNumberBottomRight:
+	case PageNumberTopLeft, PageNumberTopCenter, PageNumberTopRight,
+		PageNumberBottomLeft, PageNumberBottomCenter, PageNumberBottomRight:
 		return pageNumberPosition(s)
 	default:
-		return pageNumberOff
+		return PageNumberOff
 	}
 }
 
@@ -69,11 +69,11 @@ const (
 	pageNumberFormatOfTotal pageNumberFormat = "n-of-total"
 )
 
-// parsePageNumberFormat degrades an unrecognized value to
+// ParsePageNumberFormat degrades an unrecognized value to
 // pageNumberFormatPlain (just the number) -- the simplest, always-
 // meaningful default, the same way parsePageSizeName degrades to
 // Letter.
-func parsePageNumberFormat(s string) pageNumberFormat {
+func ParsePageNumberFormat(s string) pageNumberFormat {
 	switch pageNumberFormat(s) {
 	case pageNumberFormatPage, pageNumberFormatOfTotal:
 		return pageNumberFormat(s)
@@ -82,11 +82,11 @@ func parsePageNumberFormat(s string) pageNumberFormat {
 	}
 }
 
-// formatPageNumber renders page (0-indexed, the same indexing
+// FormatPageNumber renders page (0-indexed, the same indexing
 // pagesSpanning/pageTop already use) out of total pages per format --
 // page+1 throughout, since a document's own first page reads as "1"
 // to a reader, not "0".
-func formatPageNumber(format pageNumberFormat, page, total int) string {
+func FormatPageNumber(format pageNumberFormat, page, total int) string {
 	n := strconv.Itoa(page + 1)
 	switch format {
 	case pageNumberFormatPage:
@@ -98,14 +98,14 @@ func formatPageNumber(format pageNumberFormat, page, total int) string {
 	}
 }
 
-// resolveHeaderFooterText substitutes "{page}"/"{pages}" tokens in a
+// ResolveHeaderFooterText substitutes "{page}"/"{pages}" tokens in a
 // header/footer template with page's own 1-based number and the
 // document's own total page count -- the one piece of per-page
 // variation a running header/footer gets without a real per-section
 // model (see this file's own top doc comment). An empty template
 // resolves to "" without a ReplaceAll pass, so a document that never
 // set a header/footer pays nothing extra per page drawn.
-func resolveHeaderFooterText(template string, page, total int) string {
+func ResolveHeaderFooterText(template string, page, total int) string {
 	if template == "" {
 		return ""
 	}

@@ -18,13 +18,13 @@ type lineRange struct {
 	Start, End int
 }
 
-// logicalLines splits d's characters on '\n' into lineRanges.
-func (d *document) logicalLines() []lineRange {
+// LogicalLines splits d's characters on '\n' into lineRanges.
+func (d *document) LogicalLines() []lineRange {
 	lines := make([]lineRange, 0, 1)
 	start := 0
 	n := d.Len()
 	for i := 0; i < n; i++ {
-		if d.runeAt(i) == '\n' {
+		if d.RuneAt(i) == '\n' {
 			lines = append(lines, lineRange{Start: start, End: i})
 			start = i + 1
 		}
@@ -32,11 +32,11 @@ func (d *document) logicalLines() []lineRange {
 	return append(lines, lineRange{Start: start, End: n})
 }
 
-// lineContaining returns the index into lines of the line containing
+// LineContaining returns the index into lines of the line containing
 // character position idx (idx == a line's End -- the position right
 // before its '\n', or end of document -- still belongs to that line,
 // not the next one).
-func lineContaining(lines []lineRange, idx int) int {
+func LineContaining(lines []lineRange, idx int) int {
 	for i, l := range lines {
 		if idx >= l.Start && idx <= l.End {
 			return i
@@ -45,7 +45,7 @@ func lineContaining(lines []lineRange, idx int) int {
 	return len(lines) - 1
 }
 
-// moveLineUp swaps the logical line containing the primary cursor with
+// MoveLineUp swaps the logical line containing the primary cursor with
 // the one immediately above it (VSCode's Alt+Up), keeping the cursor
 // at the same column within its line's content and moving that line's
 // BlockMeta along with it. No-op on the first line.
@@ -60,10 +60,10 @@ func lineContaining(lines []lineRange, idx int) int {
 // just the primary first: using one of them while multiple cursors are
 // active drops back to single-cursor mode, a clearly-visible effect
 // instead of a silent bug.
-func (d *document) moveLineUp() {
-	d.collapseCursors()
-	lines := d.logicalLines()
-	li := lineContaining(lines, d.Cursor)
+func (d *document) MoveLineUp() {
+	d.CollapseCursors()
+	lines := d.LogicalLines()
+	li := LineContaining(lines, d.Cursor)
 	if li == 0 {
 		return
 	}
@@ -79,13 +79,13 @@ func (d *document) moveLineUp() {
 	d.swapLines(lines[li-1], lines[li], li-1, li)
 }
 
-// moveLineDown is moveLineUp's mirror (VSCode's Alt+Down). No-op on
+// MoveLineDown is moveLineUp's mirror (VSCode's Alt+Down). No-op on
 // the last line. See moveLineUp's doc comment for why this collapses
 // to the primary cursor first.
-func (d *document) moveLineDown() {
-	d.collapseCursors()
-	lines := d.logicalLines()
-	li := lineContaining(lines, d.Cursor)
+func (d *document) MoveLineDown() {
+	d.CollapseCursors()
+	lines := d.LogicalLines()
+	li := LineContaining(lines, d.Cursor)
 	if li >= len(lines)-1 {
 		return
 	}
@@ -110,9 +110,9 @@ func (d *document) swapLines(a, b lineRange, ai, bi int) {
 	bChars := d.buf.Slice(b.Start, b.End)
 
 	d.buf.DeleteAt(a.Start, b.End-a.Start)
-	replacement := make([]char, 0, len(aChars)+len(bChars)+1)
+	replacement := make([]Char, 0, len(aChars)+len(bChars)+1)
 	replacement = append(replacement, bChars...)
-	replacement = append(replacement, char{Rune: '\n'})
+	replacement = append(replacement, Char{Rune: '\n'})
 	replacement = append(replacement, aChars...)
 	d.buf.InsertAt(a.Start, replacement...)
 
@@ -128,15 +128,15 @@ func (d *document) swapLines(a, b lineRange, ai, bi int) {
 	d.Anchor = d.Cursor
 }
 
-// duplicateLine inserts a copy of the logical line containing the
+// DuplicateLine inserts a copy of the logical line containing the
 // primary cursor (text and BlockMeta both) directly below itself
 // (VSCode's Shift+Alt+Down), leaving the cursor at the same column in
 // the new copy. See moveLineUp's doc comment for why this collapses to
 // the primary cursor first.
-func (d *document) duplicateLine() {
-	d.collapseCursors()
-	lines := d.logicalLines()
-	li := lineContaining(lines, d.Cursor)
+func (d *document) DuplicateLine() {
+	d.CollapseCursors()
+	lines := d.LogicalLines()
+	li := LineContaining(lines, d.Cursor)
 	// A duplicated table cell would be an extra BlockTableCell the
 	// table's own TableRows*TableCols shape doesn't account for --
 	// InsertTableRow/InsertTableColumn are the table-aware way to add
@@ -149,8 +149,8 @@ func (d *document) duplicateLine() {
 	col := d.Cursor - l.Start
 
 	lineChars := d.buf.Slice(l.Start, l.End)
-	insert := make([]char, 0, len(lineChars)+1)
-	insert = append(insert, char{Rune: '\n'})
+	insert := make([]Char, 0, len(lineChars)+1)
+	insert = append(insert, Char{Rune: '\n'})
 	insert = append(insert, lineChars...)
 	d.buf.InsertAt(l.End, insert...)
 
@@ -176,28 +176,28 @@ func isWordChar(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
 }
 
-// wordBoundaryForward returns the index just past the end of the next
+// WordBoundaryForward returns the index just past the end of the next
 // word in d after idx (skipping any non-word run first) -- Ctrl+
 // Right's target.
-func wordBoundaryForward(d *document, idx int) int {
+func WordBoundaryForward(d *document, idx int) int {
 	n := d.Len()
 	i := idx
-	for i < n && !isWordChar(d.runeAt(i)) {
+	for i < n && !isWordChar(d.RuneAt(i)) {
 		i++
 	}
-	for i < n && isWordChar(d.runeAt(i)) {
+	for i < n && isWordChar(d.RuneAt(i)) {
 		i++
 	}
 	return i
 }
 
-// wordBoundaryBackward is wordBoundaryForward's mirror for Ctrl+Left.
-func wordBoundaryBackward(d *document, idx int) int {
+// WordBoundaryBackward is wordBoundaryForward's mirror for Ctrl+Left.
+func WordBoundaryBackward(d *document, idx int) int {
 	i := idx
-	for i > 0 && !isWordChar(d.runeAt(i-1)) {
+	for i > 0 && !isWordChar(d.RuneAt(i-1)) {
 		i--
 	}
-	for i > 0 && isWordChar(d.runeAt(i-1)) {
+	for i > 0 && isWordChar(d.RuneAt(i-1)) {
 		i--
 	}
 	return i

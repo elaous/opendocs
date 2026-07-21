@@ -30,10 +30,10 @@ type Frame struct {
 	X, Y, W, H float64
 }
 
-// frameKey identifies one page's occurrence of a column -- the
+// FrameKey identifies one page's occurrence of a column -- the
 // granularity a Ctrl-held Design-mode edit scopes an override to (see
 // document.PageFrames's own doc comment).
-type frameKey struct {
+type FrameKey struct {
 	Page, Column int
 }
 
@@ -45,7 +45,7 @@ type frameKey struct {
 // PageFrames takes precedence: a one-off per-page exception should
 // win over the column's own general template.
 func (d *document) framesForColumn(page, col int) []Frame {
-	if fr, ok := d.PageFrames[frameKey{Page: page, Column: col}]; ok {
+	if fr, ok := d.PageFrames[FrameKey{Page: page, Column: col}]; ok {
 		return fr
 	}
 	if fr, ok := d.ColumnFrames[col]; ok {
@@ -54,7 +54,7 @@ func (d *document) framesForColumn(page, col int) []Frame {
 	return nil
 }
 
-// setFramesForColumn writes chain as col's frame chain: to PageFrames,
+// SetFramesForColumn writes chain as col's frame chain: to PageFrames,
 // scoped to just page, when scopeToPage is true (a Ctrl-held Design-
 // mode edit), or to ColumnFrames -- applying to every page using this
 // column index -- otherwise (the default: dragging/resizing/exploding
@@ -62,12 +62,12 @@ func (d *document) framesForColumn(page, col int) []Frame {
 // appears, the same way editing a paragraph style changes every
 // paragraph using it, not just one). Lazily allocates whichever map is
 // needed, since a document that's never used Design mode has neither.
-func (d *document) setFramesForColumn(page, col int, chain []Frame, scopeToPage bool) {
+func (d *document) SetFramesForColumn(page, col int, chain []Frame, scopeToPage bool) {
 	if scopeToPage {
 		if d.PageFrames == nil {
-			d.PageFrames = make(map[frameKey][]Frame)
+			d.PageFrames = make(map[FrameKey][]Frame)
 		}
-		d.PageFrames[frameKey{Page: page, Column: col}] = chain
+		d.PageFrames[FrameKey{Page: page, Column: col}] = chain
 		return
 	}
 	if d.ColumnFrames == nil {
@@ -84,28 +84,28 @@ func (d *document) setFramesForColumn(page, col int, chain []Frame, scopeToPage 
 // hit-testing can treat "no override yet" and "an explicit chain"
 // identically once effectiveFrames wraps it.
 func (d *document) defaultFrame(page, col, cols int) Frame {
-	top := d.pageTop(page) + d.marginTop()
+	top := d.PageTop(page) + d.EffectiveMarginTop()
 	return Frame{
-		X: d.columnLeft(cols, col),
+		X: d.ColumnLeft(cols, col),
 		Y: top,
-		W: d.columnContentWidth(cols),
-		H: d.pageContentBottom(page) - top,
+		W: d.ColumnContentWidth(cols),
+		H: d.PageContentBottom(page) - top,
 	}
 }
 
-// effectiveFrames returns col's frame chain on page (an explicit
+// EffectiveFrames returns col's frame chain on page (an explicit
 // override if Design mode has ever set one, else a single synthesized
 // default spanning the whole column) -- always at least one Frame,
 // never nil, so callers never need their own separate "no override
 // yet" fallback branch.
-func (d *document) effectiveFrames(page, col, cols int) []Frame {
+func (d *document) EffectiveFrames(page, col, cols int) []Frame {
 	if fr := d.framesForColumn(page, col); fr != nil {
 		return fr
 	}
 	return []Frame{d.defaultFrame(page, col, cols)}
 }
 
-// clampFrameChainTop clips every frame in frames to start no higher
+// ClampFrameChainTop clips every frame in frames to start no higher
 // than top, dropping any frame that lies entirely above it. This is
 // how a column-count region that begins partway down a page (see
 // layout.go's region-transition handling) keeps its *later* columns
@@ -118,7 +118,7 @@ func (d *document) effectiveFrames(page, col, cols int) []Frame {
 // least one frame (a degenerate 1px-tall one at top if the whole chain
 // was above it), matching effectiveFrames' own ">= 1 Frame" guarantee
 // so layout's advanceRow never has to handle an empty chain.
-func clampFrameChainTop(frames []Frame, top float64) []Frame {
+func ClampFrameChainTop(frames []Frame, top float64) []Frame {
 	out := make([]Frame, 0, len(frames))
 	for _, f := range frames {
 		bottom := f.Y + f.H
@@ -138,25 +138,25 @@ func clampFrameChainTop(frames []Frame, top float64) []Frame {
 	return out
 }
 
-// frameHandle is which part of a frame the pointer is over in Design
+// FrameHandle is which part of a frame the pointer is over in Design
 // mode -- what determines both the hover cursor style and what a drag
 // starting there actually does (see main.gox's designHitTest, the
 // wasm-only counterpart to this pure enum: hit-testing itself needs
 // live mouse/canvas state, but the handle type and the resize math
 // that consumes it -- applyHandleDelta -- don't, so both stay
 // natively testable here rather than living in main.gox).
-type frameHandle int
+type FrameHandle int
 
 const (
-	frameHandleBody frameHandle = iota
-	frameHandleEdgeTop
-	frameHandleEdgeBottom
-	frameHandleEdgeLeft
-	frameHandleEdgeRight
-	frameHandleCornerTL
-	frameHandleCornerTR
-	frameHandleCornerBL
-	frameHandleCornerBR
+	FrameHandleBody FrameHandle = iota
+	FrameHandleEdgeTop
+	FrameHandleEdgeBottom
+	FrameHandleEdgeLeft
+	FrameHandleEdgeRight
+	FrameHandleCornerTL
+	FrameHandleCornerTR
+	FrameHandleCornerBL
+	FrameHandleCornerBR
 )
 
 // minFrameSize is the smallest width/height a Design-mode resize/
@@ -167,7 +167,7 @@ const (
 // aren't a meaningful text container anyway.
 const minFrameSize = 24.0
 
-// applyHandleDelta returns orig resized/moved by (dx, dy) according to
+// ApplyHandleDelta returns orig resized/moved by (dx, dy) according to
 // which part of it a Design-mode drag grabbed: the whole frame
 // (frameHandleBody, position only), one edge (the opposite edge stays
 // fixed), or one corner (both adjoining edges move at once, the same
@@ -175,18 +175,18 @@ const minFrameSize = 24.0
 // minFrameSize -- when a resize would shrink past it, the far edge
 // that's supposed to stay fixed is honored (the near edge simply stops
 // retreating) rather than the frame silently collapsing or inverting.
-func applyHandleDelta(orig Frame, handle frameHandle, dx, dy float64) Frame {
+func ApplyHandleDelta(orig Frame, handle FrameHandle, dx, dy float64) Frame {
 	f := orig
-	if handle == frameHandleBody {
+	if handle == FrameHandleBody {
 		f.X += dx
 		f.Y += dy
 		return f
 	}
 
-	left := handle == frameHandleEdgeLeft || handle == frameHandleCornerTL || handle == frameHandleCornerBL
-	right := handle == frameHandleEdgeRight || handle == frameHandleCornerTR || handle == frameHandleCornerBR
-	top := handle == frameHandleEdgeTop || handle == frameHandleCornerTL || handle == frameHandleCornerTR
-	bottom := handle == frameHandleEdgeBottom || handle == frameHandleCornerBL || handle == frameHandleCornerBR
+	left := handle == FrameHandleEdgeLeft || handle == FrameHandleCornerTL || handle == FrameHandleCornerBL
+	right := handle == FrameHandleEdgeRight || handle == FrameHandleCornerTR || handle == FrameHandleCornerBR
+	top := handle == FrameHandleEdgeTop || handle == FrameHandleCornerTL || handle == FrameHandleCornerTR
+	bottom := handle == FrameHandleEdgeBottom || handle == FrameHandleCornerBL || handle == FrameHandleCornerBR
 
 	if left {
 		origRight := orig.X + orig.W
@@ -221,7 +221,7 @@ func applyHandleDelta(orig Frame, handle frameHandle, dx, dy float64) Frame {
 	return f
 }
 
-// frameInstance is one column's occurrence on one page, discovered by
+// FrameInstance is one column's occurrence on one page, discovered by
 // walking the document's actual laid-out content (see (*editor).
 // visibleFrameInstances in main.gox) -- Cols is however many columns
 // were in effect for whatever block(s) landed in this column, needed
@@ -229,7 +229,7 @@ func applyHandleDelta(orig Frame, handle frameHandle, dx, dy float64) Frame {
 // never been explicitly overridden.
 //
 //nolint:unused // used from main.gox (js/wasm-only); invisible to a native-only lint pass, see ../.golangci.yml
-type frameInstance struct {
+type FrameInstance struct {
 	Page, Column, Cols int
 	Frames             []Frame
 }
@@ -267,7 +267,7 @@ func serializeColumnFrames(m map[int][]Frame) []serializedColumnFrame {
 	return out
 }
 
-func serializePageFrames(m map[frameKey][]Frame) []serializedPageFrame {
+func serializePageFrames(m map[FrameKey][]Frame) []serializedPageFrame {
 	if len(m) == 0 {
 		return nil
 	}
@@ -300,13 +300,13 @@ func deserializeColumnFrames(s []serializedColumnFrame) map[int][]Frame {
 	return m
 }
 
-func deserializePageFrames(s []serializedPageFrame) map[frameKey][]Frame {
+func deserializePageFrames(s []serializedPageFrame) map[FrameKey][]Frame {
 	if len(s) == 0 {
 		return nil
 	}
-	m := make(map[frameKey][]Frame, len(s))
+	m := make(map[FrameKey][]Frame, len(s))
 	for _, e := range s {
-		m[frameKey{Page: e.Page, Column: e.Column}] = e.Frames
+		m[FrameKey{Page: e.Page, Column: e.Column}] = e.Frames
 	}
 	return m
 }

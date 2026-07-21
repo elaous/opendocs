@@ -25,7 +25,7 @@ func wrapModeName(contour bool) string {
 func (ed *editor) wireImages() {
 	floatSelect := ed.element("toolbar-float")
 	ed.on("toolbar-float", "change", func() {
-		ed.doc.SetImageFloat(parseImageFloat(floatSelect.GetValue()))
+		ed.doc.SetImageFloat(ParseImageFloat(floatSelect.GetValue()))
 		ed.redraw()
 		ed.save()
 	})
@@ -137,7 +137,7 @@ const alphaThreshold = 16
 // contributes nothing, so text may flow straight through it. One-time
 // per src (see ensureContour); the scan is O(pixels) on a decode-sized
 // canvas, well under a frame for document-scale images.
-func scanAlphaBands(doc *html.Document, img *html.ImageElement) []alphaBand {
+func scanAlphaBands(doc *html.Document, img *html.ImageElement) []AlphaBand {
 	w, h := img.NaturalWidth(), img.NaturalHeight()
 	if w <= 0 || h <= 0 {
 		return nil
@@ -153,7 +153,7 @@ func scanAlphaBands(doc *html.Document, img *html.ImageElement) []alphaBand {
 	if bandRows < 1 {
 		bandRows = 1
 	}
-	var bands []alphaBand
+	var bands []AlphaBand
 	for y0 := 0; y0 < h; y0 += bandRows {
 		y1 := y0 + bandRows
 		if y1 > h {
@@ -174,7 +174,7 @@ func scanAlphaBands(doc *html.Document, img *html.ImageElement) []alphaBand {
 			}
 		}
 		if hi > lo {
-			bands = append(bands, alphaBand{
+			bands = append(bands, AlphaBand{
 				Y0: float64(y0), Y1: float64(y1),
 				Lo: float64(lo), Hi: float64(hi),
 			})

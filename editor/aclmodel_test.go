@@ -11,7 +11,7 @@ func TestACLURL(t *testing.T) {
 		{"https://docs.example.com/", "abc123", "https://docs.example.com/docs/abc123/acl"},
 	}
 	for _, tt := range tests {
-		if got := aclURL(tt.base, tt.docID); got != tt.want {
+		if got := AclURL(tt.base, tt.docID); got != tt.want {
 			t.Errorf("aclURL(%q, %q) = %q, want %q", tt.base, tt.docID, got, tt.want)
 		}
 	}
@@ -25,15 +25,15 @@ func TestRoleLabel(t *testing.T) {
 		{"bogus", "Viewer"},
 	}
 	for _, tt := range tests {
-		if got := roleLabel(tt.role); got != tt.want {
+		if got := RoleLabel(tt.role); got != tt.want {
 			t.Errorf("roleLabel(%q) = %q, want %q", tt.role, got, tt.want)
 		}
 	}
 }
 
 func TestCloneACLGrantsIsIndependentCopy(t *testing.T) {
-	original := aclData{Owner: "owner@example.com", Grants: map[string]string{"a@example.com": aclRoleEditor}}
-	clone := cloneACLGrants(original)
+	original := AclData{Owner: "owner@example.com", Grants: map[string]string{"a@example.com": aclRoleEditor}}
+	clone := CloneACLGrants(original)
 	if !reflect.DeepEqual(clone, original.Grants) {
 		t.Fatalf("clone = %+v, want a copy equal to %+v", clone, original.Grants)
 	}
@@ -44,7 +44,7 @@ func TestCloneACLGrantsIsIndependentCopy(t *testing.T) {
 }
 
 func TestCloneACLGrantsHandlesNilGrants(t *testing.T) {
-	clone := cloneACLGrants(aclData{})
+	clone := CloneACLGrants(AclData{})
 	if clone == nil {
 		t.Fatal("cloneACLGrants should never return a nil map -- callers add to it immediately")
 	}

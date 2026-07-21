@@ -14,29 +14,29 @@
 // actually lands (see docs/ROADMAP.md's own entry for this task).
 package editor
 
-// backgroundMode is document.BackgroundMode's own parsed form.
-type backgroundMode string
+// BackgroundMode is document.BackgroundMode's own parsed form.
+type BackgroundMode string
 
 const (
-	backgroundNone   backgroundMode = ""
-	backgroundFixed  backgroundMode = "fixed"
-	backgroundRandom backgroundMode = "random"
+	backgroundNone   BackgroundMode = ""
+	backgroundFixed  BackgroundMode = "fixed"
+	backgroundRandom BackgroundMode = "random"
 )
 
-// parseBackgroundMode maps the Settings picker's string values to a
+// ParseBackgroundMode maps the Settings picker's string values to a
 // backgroundMode, unrecognized strings degrading to backgroundNone --
 // the same graceful-degrade parsePageSizeName/normalizeAlignment
 // already establish for their own string-backed enums.
-func parseBackgroundMode(s string) backgroundMode {
-	switch backgroundMode(s) {
+func ParseBackgroundMode(s string) BackgroundMode {
+	switch BackgroundMode(s) {
 	case backgroundFixed, backgroundRandom:
-		return backgroundMode(s)
+		return BackgroundMode(s)
 	default:
 		return backgroundNone
 	}
 }
 
-// backgroundImageForPage returns the background image src (a data:
+// BackgroundImageForPage returns the background image src (a data:
 // URL, the same self-contained scheme BlockMeta.ImageSrc already
 // uses) page should render, given mode and the document's own image
 // pool -- "" when backgrounds are off or the pool is empty, meaning
@@ -48,7 +48,7 @@ func parseBackgroundMode(s string) backgroundMode {
 // elsewhere in the document all trigger a redraw) -- a background
 // that changed underneath the reader on every repaint would read as
 // broken, not "random."
-func backgroundImageForPage(mode backgroundMode, images []string, page int) string {
+func BackgroundImageForPage(mode BackgroundMode, images []string, page int) string {
 	if mode == backgroundNone || len(images) == 0 {
 		return ""
 	}
@@ -78,7 +78,7 @@ func pageBackgroundHash(page, n int) int {
 // canonical form of mode -- the Settings panel's own Background mode
 // picker's effect.
 func (d *document) SetBackgroundMode(mode string) {
-	d.BackgroundMode = string(parseBackgroundMode(mode))
+	d.BackgroundMode = string(ParseBackgroundMode(mode))
 }
 
 // AddBackgroundImage appends src to document.BackgroundImages -- a
@@ -101,7 +101,7 @@ func (d *document) RemoveBackgroundImage(i int) {
 	d.BackgroundImages = append(d.BackgroundImages[:i], d.BackgroundImages[i+1:]...)
 }
 
-// coverFit scales an image of natural size (imgW, imgH) up or down to
+// CoverFit scales an image of natural size (imgW, imgH) up or down to
 // fully cover a box of size (boxW, boxH) -- CSS's own
 // "background-size: cover" (fill the box entirely, cropping whichever
 // dimension overflows), the opposite tradeoff from
@@ -112,7 +112,7 @@ func (d *document) RemoveBackgroundImage(i int) {
 // drawPageBackground draws at exactly this rect, clipped to the box
 // so the overflow never paints outside it. A degenerate (<=0) input
 // in any dimension returns all zeros rather than dividing by zero.
-func coverFit(imgW, imgH, boxW, boxH float64) (drawW, drawH, offsetX, offsetY float64) {
+func CoverFit(imgW, imgH, boxW, boxH float64) (drawW, drawH, offsetX, offsetY float64) {
 	if imgW <= 0 || imgH <= 0 || boxW <= 0 || boxH <= 0 {
 		return 0, 0, 0, 0
 	}

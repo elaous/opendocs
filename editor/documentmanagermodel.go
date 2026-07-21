@@ -18,12 +18,12 @@ import (
 	"github.com/elaous/OnDesign/editor/storage"
 )
 
-// documentSummary is one entry in the document manager's own grid:
+// DocumentSummary is one entry in the document manager's own grid:
 // storage.Meta's identity/bookkeeping plus a human-readable Title and a
 // longer Preview snippet, both derived from the document's own content
 // -- documents have no separate title field of their own (see
 // documentTitle/documentPreview).
-type documentSummary struct {
+type DocumentSummary struct {
 	ID        string
 	Title     string
 	Preview   string
@@ -44,15 +44,15 @@ type documentSummary struct {
 // this package take (e.g. specialCharFontBrowseCap).
 const documentTitleMaxRunes = 60
 
-// documentTitle derives a display title from a document's own first
+// DocumentTitle derives a display title from a document's own first
 // non-empty line of text -- documents have no title field of their
 // own, so the document manager falls back to a document's own
 // content, the same way a file browser without a filename might show
 // a snippet instead. "Untitled" for a document with no text at all (a
 // brand new, still-empty document, or every line whitespace-only).
-func documentTitle(d *document) string {
-	for _, lr := range d.logicalLines() {
-		text := strings.TrimSpace(d.textRange(lr.Start, lr.End))
+func DocumentTitle(d *document) string {
+	for _, lr := range d.LogicalLines() {
+		text := strings.TrimSpace(d.TextRange(lr.Start, lr.End))
 		if text == "" {
 			continue
 		}
@@ -93,7 +93,7 @@ const documentPreviewMaxLines = 8
 // blank line in the preview.
 func documentPreview(d *document) string {
 	var lines []string
-	for i, lr := range d.logicalLines() {
+	for i, lr := range d.LogicalLines() {
 		if i >= len(d.Blocks) {
 			break
 		}
@@ -101,7 +101,7 @@ func documentPreview(d *document) string {
 		if d.Blocks[i].Kind == BlockImage {
 			text = "[Image]"
 		} else {
-			text = strings.TrimSpace(d.textRange(lr.Start, lr.End))
+			text = strings.TrimSpace(d.TextRange(lr.Start, lr.End))
 		}
 		if text == "" {
 			continue
@@ -119,26 +119,26 @@ func documentPreview(d *document) string {
 	return preview
 }
 
-// summarizeDocument derives a documentSummary from one storage entry's
+// SummarizeDocument derives a documentSummary from one storage entry's
 // own metadata plus its raw saved bytes. Data unparseable by
 // unmarshalDocument (a corrupt save) still gets a summary, just with
 // Title "Untitled" and an empty Preview rather than failing the whole
 // list over one bad entry -- the same "don't let one bad save block
 // everything else" posture parseConfig's own doc comment takes for
 // settings.
-func summarizeDocument(meta storage.Meta, data []byte) documentSummary {
+func SummarizeDocument(meta storage.Meta, data []byte) DocumentSummary {
 	title := "Untitled"
 	preview := ""
 	var tags []string
-	if d, err := unmarshalDocument(string(data), "docmanager-summary"); err == nil {
-		title = documentTitle(d)
+	if d, err := UnmarshalDocument(string(data), "docmanager-summary"); err == nil {
+		title = DocumentTitle(d)
 		preview = documentPreview(d)
 		tags = d.Tags
 	}
-	return documentSummary{ID: meta.ID, Title: title, Preview: preview, UpdatedAt: meta.UpdatedAt, Size: meta.Size, Tags: tags}
+	return DocumentSummary{ID: meta.ID, Title: title, Preview: preview, UpdatedAt: meta.UpdatedAt, Size: meta.Size, Tags: tags}
 }
 
-// filterDocumentSummaries returns the entries whose own Title contains
+// FilterDocumentSummaries returns the entries whose own Title contains
 // query, case-insensitively -- the document manager's own search box,
 // re-run against the already-loaded list on every keystroke rather
 // than a fresh List/Load round trip each time (the same "filter what's
@@ -146,12 +146,12 @@ func summarizeDocument(meta storage.Meta, data []byte) documentSummary {
 // own search boxes already take). An empty/whitespace-only query
 // matches everything, so clearing the box restores the full list
 // rather than showing nothing.
-func filterDocumentSummaries(summaries []documentSummary, query string) []documentSummary {
+func FilterDocumentSummaries(summaries []DocumentSummary, query string) []DocumentSummary {
 	query = strings.TrimSpace(strings.ToLower(query))
 	if query == "" {
 		return summaries
 	}
-	var out []documentSummary
+	var out []DocumentSummary
 	for _, s := range summaries {
 		if strings.Contains(strings.ToLower(s.Title), query) {
 			out = append(out, s)
@@ -160,18 +160,18 @@ func filterDocumentSummaries(summaries []documentSummary, query string) []docume
 	return out
 }
 
-// filterDocumentSummariesByTag returns the entries that carry tag
+// FilterDocumentSummariesByTag returns the entries that carry tag
 // exactly (case-sensitive, matching AddDocumentTag's own exact-string
 // footing) -- the document manager's own tag filter dropdown, applied
 // alongside filterDocumentSummaries' text search rather than instead
 // of it (applyDocumentManagerFilter runs both). An empty tag matches
 // everything, the same "no filter selected" convention
 // filterDocumentSummaries' own empty query takes.
-func filterDocumentSummariesByTag(summaries []documentSummary, tag string) []documentSummary {
+func FilterDocumentSummariesByTag(summaries []DocumentSummary, tag string) []DocumentSummary {
 	if tag == "" {
 		return summaries
 	}
-	var out []documentSummary
+	var out []DocumentSummary
 	for _, s := range summaries {
 		for _, t := range s.Tags {
 			if t == tag {
@@ -183,12 +183,12 @@ func filterDocumentSummariesByTag(summaries []documentSummary, tag string) []doc
 	return out
 }
 
-// allDocumentTags collects every distinct tag across summaries,
+// AllDocumentTags collects every distinct tag across summaries,
 // sorted -- the document manager's own tag filter dropdown builds its
 // option list from this each render, rather than keeping a separate
 // cross-document tag registry: whatever tags are actually in use
 // right now are the only ones worth offering as a filter.
-func allDocumentTags(summaries []documentSummary) []string {
+func AllDocumentTags(summaries []DocumentSummary) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, s := range summaries {
@@ -203,7 +203,7 @@ func allDocumentTags(summaries []documentSummary) []string {
 	return out
 }
 
-// sortDocumentSummariesByModified orders a document manager's own list
+// SortDocumentSummariesByModified orders a document manager's own list
 // most-recently-updated first -- the default order, matching Google
 // Drive's own default "Last modified" sort. UpdatedAt is an RFC3339
 // string, which sorts correctly as plain text; empty (LocalStorage
@@ -213,7 +213,7 @@ func allDocumentTags(summaries []documentSummary) []string {
 // entry on a backend with no timestamps at all -- fall back to ID,
 // for a stable, deterministic order rather than whatever List happened
 // to return them in.
-func sortDocumentSummariesByModified(summaries []documentSummary) {
+func SortDocumentSummariesByModified(summaries []DocumentSummary) {
 	sort.SliceStable(summaries, func(i, j int) bool {
 		a, b := summaries[i], summaries[j]
 		if a.UpdatedAt != b.UpdatedAt {
@@ -229,13 +229,13 @@ func sortDocumentSummariesByModified(summaries []documentSummary) {
 	})
 }
 
-// sortDocumentSummariesByName orders a document manager's own list
+// SortDocumentSummariesByName orders a document manager's own list
 // alphabetically by Title (case-insensitive, so "apple" and "Banana"
 // interleave the way a user expects rather than every capital letter
 // sorting before every lowercase one) -- the document manager's other
 // sort option, alongside sortDocumentSummariesByModified. Ties fall
 // back to ID for a stable, deterministic order.
-func sortDocumentSummariesByName(summaries []documentSummary) {
+func SortDocumentSummariesByName(summaries []DocumentSummary) {
 	sort.SliceStable(summaries, func(i, j int) bool {
 		a, b := summaries[i], summaries[j]
 		al, bl := strings.ToLower(a.Title), strings.ToLower(b.Title)
@@ -246,12 +246,12 @@ func sortDocumentSummariesByName(summaries []documentSummary) {
 	})
 }
 
-// newDocumentID generates a fresh, unique document identity for the
+// NewDocumentID generates a fresh, unique document identity for the
 // document manager's "New Document"/"Duplicate" actions -- the same
 // pattern newReplicaID (main.gox) uses for a document's own replica
 // identity, just prefixed distinctly so the two ID spaces (documents
 // vs. sync replicas) are never confused reading a saved storage key.
-func newDocumentID() string {
+func NewDocumentID() string {
 	return "doc" + strconv.FormatInt(rand.Int63(), 36)
 }
 
@@ -273,12 +273,12 @@ func formatByteSize(n int) string {
 	return strconv.FormatFloat(float64(n)/float64(div), 'f', 1, 64) + " " + string("KMGTPE"[exp]) + "B"
 }
 
-// documentManagerMetaText formats a documentSummary's own UpdatedAt/
+// DocumentManagerMetaText formats a documentSummary's own UpdatedAt/
 // Size into the one-line caption the document manager panel shows
 // under each entry's own title -- just the size when the backend
 // tracks no timestamp (LocalStorage -- see storage.Meta's own doc
 // comment), "<timestamp> · <size>" once it does.
-func documentManagerMetaText(s documentSummary) string {
+func DocumentManagerMetaText(s DocumentSummary) string {
 	size := formatByteSize(s.Size)
 	if s.UpdatedAt == "" {
 		return size

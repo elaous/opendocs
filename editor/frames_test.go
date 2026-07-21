@@ -7,7 +7,7 @@ import (
 
 func TestApplyHandleDeltaBodyMovesPositionOnly(t *testing.T) {
 	orig := Frame{X: 100, Y: 200, W: 300, H: 400}
-	got := applyHandleDelta(orig, frameHandleBody, 10, -20)
+	got := ApplyHandleDelta(orig, FrameHandleBody, 10, -20)
 	want := Frame{X: 110, Y: 180, W: 300, H: 400}
 	if got != want {
 		t.Fatalf("applyHandleDelta(body, +10,-20) = %+v, want %+v", got, want)
@@ -17,31 +17,31 @@ func TestApplyHandleDeltaBodyMovesPositionOnly(t *testing.T) {
 func TestApplyHandleDeltaEdgesResizeOneDimensionKeepingOppositeEdgeFixed(t *testing.T) {
 	orig := Frame{X: 100, Y: 200, W: 300, H: 400}
 	cases := []struct {
-		handle frameHandle
+		handle FrameHandle
 		dx, dy float64
 		want   Frame
 	}{
 		// Right edge: only W changes.
-		{frameHandleEdgeRight, 50, 0, Frame{X: 100, Y: 200, W: 350, H: 400}},
+		{FrameHandleEdgeRight, 50, 0, Frame{X: 100, Y: 200, W: 350, H: 400}},
 		// Bottom edge: only H changes.
-		{frameHandleEdgeBottom, 0, 50, Frame{X: 100, Y: 200, W: 300, H: 450}},
+		{FrameHandleEdgeBottom, 0, 50, Frame{X: 100, Y: 200, W: 300, H: 450}},
 		// Left edge: X and W change, right edge (400) stays fixed.
-		{frameHandleEdgeLeft, 50, 0, Frame{X: 150, Y: 200, W: 250, H: 400}},
+		{FrameHandleEdgeLeft, 50, 0, Frame{X: 150, Y: 200, W: 250, H: 400}},
 		// Top edge: Y and H change, bottom edge (600) stays fixed.
-		{frameHandleEdgeTop, 0, 50, Frame{X: 100, Y: 250, W: 300, H: 350}},
+		{FrameHandleEdgeTop, 0, 50, Frame{X: 100, Y: 250, W: 300, H: 350}},
 	}
 	for _, tc := range cases {
-		got := applyHandleDelta(orig, tc.handle, tc.dx, tc.dy)
+		got := ApplyHandleDelta(orig, tc.handle, tc.dx, tc.dy)
 		if got != tc.want {
 			t.Fatalf("applyHandleDelta(%v, %v,%v) = %+v, want %+v", tc.handle, tc.dx, tc.dy, got, tc.want)
 		}
 		// The edge opposite the one dragged must never move.
 		switch tc.handle {
-		case frameHandleEdgeLeft:
+		case FrameHandleEdgeLeft:
 			if got.X+got.W != orig.X+orig.W {
 				t.Fatalf("dragging the left edge moved the right edge: got right=%v, want %v", got.X+got.W, orig.X+orig.W)
 			}
-		case frameHandleEdgeTop:
+		case FrameHandleEdgeTop:
 			if got.Y+got.H != orig.Y+orig.H {
 				t.Fatalf("dragging the top edge moved the bottom edge: got bottom=%v, want %v", got.Y+got.H, orig.Y+orig.H)
 			}
@@ -52,14 +52,14 @@ func TestApplyHandleDeltaEdgesResizeOneDimensionKeepingOppositeEdgeFixed(t *test
 func TestApplyHandleDeltaCornersResizeBothDimensions(t *testing.T) {
 	orig := Frame{X: 100, Y: 200, W: 300, H: 400}
 	// Bottom-right corner: right and bottom edges move; top-left stays fixed.
-	got := applyHandleDelta(orig, frameHandleCornerBR, 50, -50)
+	got := ApplyHandleDelta(orig, FrameHandleCornerBR, 50, -50)
 	want := Frame{X: 100, Y: 200, W: 350, H: 350}
 	if got != want {
 		t.Fatalf("applyHandleDelta(cornerBR, +50,-50) = %+v, want %+v", got, want)
 	}
 
 	// Top-left corner: left and top edges move; bottom-right stays fixed.
-	got = applyHandleDelta(orig, frameHandleCornerTL, 50, -50)
+	got = ApplyHandleDelta(orig, FrameHandleCornerTL, 50, -50)
 	want = Frame{X: 150, Y: 150, W: 250, H: 450}
 	if got != want {
 		t.Fatalf("applyHandleDelta(cornerTL, +50,-50) = %+v, want %+v", got, want)
@@ -75,7 +75,7 @@ func TestApplyHandleDeltaClampsToMinimumSizeKeepingFixedEdge(t *testing.T) {
 
 	// Dragging the right edge far enough left to collapse the frame
 	// clamps W to minFrameSize instead of going to zero or negative.
-	got := applyHandleDelta(orig, frameHandleEdgeRight, -1000, 0)
+	got := ApplyHandleDelta(orig, FrameHandleEdgeRight, -1000, 0)
 	if got.W != minFrameSize {
 		t.Fatalf("applyHandleDelta(edgeRight, -1000,0).W = %v, want %v (clamped)", got.W, minFrameSize)
 	}
@@ -87,7 +87,7 @@ func TestApplyHandleDeltaClampsToMinimumSizeKeepingFixedEdge(t *testing.T) {
 	// clamps W to minFrameSize while keeping the *right* edge fixed
 	// (not silently leaving X wrong, which would visually jump the
 	// frame instead of just stopping the shrink).
-	got = applyHandleDelta(orig, frameHandleEdgeLeft, 1000, 0)
+	got = ApplyHandleDelta(orig, FrameHandleEdgeLeft, 1000, 0)
 	if got.W != minFrameSize {
 		t.Fatalf("applyHandleDelta(edgeLeft, +1000,0).W = %v, want %v (clamped)", got.W, minFrameSize)
 	}
@@ -100,10 +100,10 @@ func TestApplyHandleDeltaClampsToMinimumSizeKeepingFixedEdge(t *testing.T) {
 func TestDefaultFrameMatchesColumnGeometry(t *testing.T) {
 	d := newDocument()
 	f := d.defaultFrame(1, 2, 3)
-	wantX := d.columnLeft(3, 2)
-	wantY := d.pageTop(1) + d.marginTop()
-	wantW := d.columnContentWidth(3)
-	wantH := d.pageContentBottom(1) - wantY
+	wantX := d.ColumnLeft(3, 2)
+	wantY := d.PageTop(1) + d.EffectiveMarginTop()
+	wantW := d.ColumnContentWidth(3)
+	wantH := d.PageContentBottom(1) - wantY
 	if f.X != wantX || f.Y != wantY || f.W != wantW || f.H != wantH {
 		t.Fatalf("defaultFrame(1, 2, 3) = %+v, want {X:%v Y:%v W:%v H:%v}", f, wantX, wantY, wantW, wantH)
 	}
@@ -118,7 +118,7 @@ func TestFramesForColumnNilWhenNeverTouched(t *testing.T) {
 
 func TestEffectiveFramesFallsBackToDefault(t *testing.T) {
 	d := newDocument()
-	got := d.effectiveFrames(0, 0, 1)
+	got := d.EffectiveFrames(0, 0, 1)
 	want := d.defaultFrame(0, 0, 1)
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("effectiveFrames on an untouched document = %+v, want [%+v]", got, want)
@@ -128,9 +128,9 @@ func TestEffectiveFramesFallsBackToDefault(t *testing.T) {
 func TestEffectiveFramesReturnsTheOverrideWhenOneExists(t *testing.T) {
 	d := newDocument()
 	chain := []Frame{{X: 1, Y: 2, W: 3, H: 4}}
-	d.setFramesForColumn(0, 0, chain, false)
+	d.SetFramesForColumn(0, 0, chain, false)
 
-	got := d.effectiveFrames(0, 0, 1)
+	got := d.EffectiveFrames(0, 0, 1)
 	if len(got) != 1 || got[0] != chain[0] {
 		t.Fatalf("effectiveFrames after an override = %+v, want %+v (the override, not a synthesized default)", got, chain)
 	}
@@ -140,7 +140,7 @@ func TestSetFramesForColumnTemplateAppliesToEveryPage(t *testing.T) {
 	d := newDocument()
 	chain := []Frame{{X: 10, Y: 20, W: 100, H: 200}}
 
-	d.setFramesForColumn(0, 1, chain, false) // no Ctrl: a template, every page
+	d.SetFramesForColumn(0, 1, chain, false) // no Ctrl: a template, every page
 
 	for _, page := range []int{0, 1, 5} {
 		got := d.framesForColumn(page, 1)
@@ -160,8 +160,8 @@ func TestSetFramesForColumnPageOverrideAppliesToJustThatPage(t *testing.T) {
 	template := []Frame{{X: 10, Y: 20, W: 100, H: 200}}
 	override := []Frame{{X: 99, Y: 99, W: 50, H: 50}}
 
-	d.setFramesForColumn(0, 1, template, false) // template: every page
-	d.setFramesForColumn(2, 1, override, true)  // Ctrl: just page 2
+	d.SetFramesForColumn(0, 1, template, false) // template: every page
+	d.SetFramesForColumn(2, 1, override, true)  // Ctrl: just page 2
 
 	if got := d.framesForColumn(2, 1); len(got) != 1 || got[0] != override[0] {
 		t.Fatalf("framesForColumn(2, 1) = %+v, want %+v (the page-specific override wins)", got, override)
@@ -176,14 +176,14 @@ func TestSetFramesForColumnPageOverrideAppliesToJustThatPage(t *testing.T) {
 
 func TestColumnFramesRoundTripThroughMarshalUnmarshal(t *testing.T) {
 	d := newDocument()
-	d.setFramesForColumn(0, 1, []Frame{{X: 1, Y: 2, W: 3, H: 4}}, false)
-	d.setFramesForColumn(3, 2, []Frame{{X: 5, Y: 6, W: 7, H: 8}, {X: 9, Y: 10, W: 11, H: 12}}, true)
+	d.SetFramesForColumn(0, 1, []Frame{{X: 1, Y: 2, W: 3, H: 4}}, false)
+	d.SetFramesForColumn(3, 2, []Frame{{X: 5, Y: 6, W: 7, H: 8}, {X: 9, Y: 10, W: 11, H: 12}}, true)
 
-	data, err := marshalDocument(d)
+	data, err := MarshalDocument(d)
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}
-	got, err := unmarshalDocument(data, "replica-frames")
+	got, err := UnmarshalDocument(data, "replica-frames")
 	if err != nil {
 		t.Fatalf("unmarshalDocument: %v", err)
 	}
@@ -212,11 +212,11 @@ func TestColumnFramesRoundTripThroughMarshalUnmarshal(t *testing.T) {
 // have overrides.
 func TestPageFramesSerializationSortsByPageThenColumn(t *testing.T) {
 	d := newDocument()
-	d.setFramesForColumn(1, 2, []Frame{{X: 1}}, true)
-	d.setFramesForColumn(0, 5, []Frame{{X: 2}}, true)
-	d.setFramesForColumn(1, 0, []Frame{{X: 3}}, true) // same page as the first, lower column
+	d.SetFramesForColumn(1, 2, []Frame{{X: 1}}, true)
+	d.SetFramesForColumn(0, 5, []Frame{{X: 2}}, true)
+	d.SetFramesForColumn(1, 0, []Frame{{X: 3}}, true) // same page as the first, lower column
 
-	data, err := marshalDocument(d)
+	data, err := MarshalDocument(d)
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}
@@ -224,7 +224,7 @@ func TestPageFramesSerializationSortsByPageThenColumn(t *testing.T) {
 	// were missing (or map iteration leaked through), repeated
 	// marshals of the same document could differ.
 	for i := 0; i < 2; i++ {
-		again, err := marshalDocument(d)
+		again, err := MarshalDocument(d)
 		if err != nil {
 			t.Fatalf("marshalDocument (repeat %d): %v", i, err)
 		}
@@ -233,7 +233,7 @@ func TestPageFramesSerializationSortsByPageThenColumn(t *testing.T) {
 		}
 	}
 
-	got, err := unmarshalDocument(data, "replica-sort")
+	got, err := UnmarshalDocument(data, "replica-sort")
 	if err != nil {
 		t.Fatalf("unmarshalDocument: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestPageFramesSerializationSortsByPageThenColumn(t *testing.T) {
 func TestFramesOmittedFromSaveWhenDesignModeNeverUsed(t *testing.T) {
 	d := newTestDoc("plain document, no frames ever touched")
 
-	data, err := marshalDocument(d)
+	data, err := MarshalDocument(d)
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestClampFrameChainTopClipsFramesToTheRegionTop(t *testing.T) {
 		{X: 10, Y: 124, W: 300, H: 200}, // straddles top -- clipped
 		{X: 10, Y: 324, W: 300, H: 100}, // entirely below top -- untouched
 	}
-	got := clampFrameChainTop(chain, 200)
+	got := ClampFrameChainTop(chain, 200)
 	if len(got) != 2 {
 		t.Fatalf("clampFrameChainTop kept %d frames, want 2 (the fully-above frame dropped): %+v", len(got), got)
 	}
@@ -276,7 +276,7 @@ func TestClampFrameChainTopClipsFramesToTheRegionTop(t *testing.T) {
 
 func TestClampFrameChainTopNoOpWhenNothingIsAboveTop(t *testing.T) {
 	chain := []Frame{{X: 12, Y: 224, W: 302, H: 400}}
-	got := clampFrameChainTop(chain, 100)
+	got := ClampFrameChainTop(chain, 100)
 	if len(got) != 1 || got[0] != chain[0] {
 		t.Fatalf("clampFrameChainTop(chain fully below top) = %+v, want the chain unchanged", got)
 	}
@@ -284,7 +284,7 @@ func TestClampFrameChainTopNoOpWhenNothingIsAboveTop(t *testing.T) {
 
 func TestClampFrameChainTopAlwaysReturnsAtLeastOneFrame(t *testing.T) {
 	chain := []Frame{{X: 12, Y: 24, W: 302, H: 50}}
-	got := clampFrameChainTop(chain, 500) // whole chain above the region top
+	got := ClampFrameChainTop(chain, 500) // whole chain above the region top
 	if len(got) != 1 {
 		t.Fatalf("clampFrameChainTop must keep effectiveFrames' >=1-frame guarantee, got %+v", got)
 	}

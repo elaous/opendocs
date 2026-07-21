@@ -28,7 +28,7 @@ import "strings"
 // being off, rather than silently falling back to a different
 // language's dictionary.
 func (ed *editor) activeSpellDict() (map[string]struct{}, bool) {
-	return dictFor(ed.config.SpellCheckLanguage)
+	return DictFor(ed.config.SpellCheckLanguage)
 }
 
 // spellRanges returns the current document's misspelled-word ranges,
@@ -52,7 +52,7 @@ func (ed *editor) spellRanges() [][2]int {
 	if text == ed.spellCacheText && ed.config.SpellCheckLanguage == ed.spellCacheLang {
 		return ed.spellCacheRanges
 	}
-	ranges := spellCheckRanges(text, dict, ed.customSpellWords())
+	ranges := SpellCheckRanges(text, dict, ed.customSpellWords())
 	ed.spellCacheText = text
 	ed.spellCacheLang = ed.config.SpellCheckLanguage
 	ed.spellCacheRanges = ranges
@@ -129,7 +129,7 @@ func (ed *editor) addToDictionary(word string) {
 // typed -- completing "Wor" against the dictionary's own lowercase
 // "world" appends "ld", giving "World", not "world".
 func (ed *editor) tryAutocomplete() bool {
-	if !ed.config.SpellCheckEnabled || ed.doc.hasSelection() || len(ed.doc.ExtraCursors) > 0 {
+	if !ed.config.SpellCheckEnabled || ed.doc.HasSelection() || len(ed.doc.ExtraCursors) > 0 {
 		return false
 	}
 	dict, ok := ed.activeSpellDict()
@@ -137,15 +137,15 @@ func (ed *editor) tryAutocomplete() bool {
 		return false
 	}
 	text := []rune(ed.doc.String())
-	_, word, ok := wordBeforeCursor(text, ed.doc.Cursor)
-	if !ok || len(word) < autocompleteMinPrefix {
+	_, word, ok := WordBeforeCursor(text, ed.doc.Cursor)
+	if !ok || len(word) < AutocompleteMinPrefix {
 		return false
 	}
-	completion, ok := completionFor(word, dict, ed.customSpellWords())
+	completion, ok := CompletionFor(word, dict, ed.customSpellWords())
 	if !ok {
 		return false
 	}
-	ed.doc.insert(completion[len(word):])
+	ed.doc.Insert(completion[len(word):])
 	ed.redraw()
 	ed.save()
 	return true
@@ -174,7 +174,7 @@ func (ed *editor) spellLanguageStatusText() string {
 	if ed.spellLanguageError != "" {
 		return ed.spellLanguageError
 	}
-	if _, ok := dictFor(lang); ok {
+	if _, ok := DictFor(lang); ok {
 		return "Ready (downloaded)"
 	}
 	return "Not downloaded yet"

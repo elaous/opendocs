@@ -8,31 +8,31 @@ import (
 )
 
 func TestParseConfigEmptyReturnsDefaults(t *testing.T) {
-	got := parseConfig("")
-	want := defaultConfig()
+	got := ParseConfig("")
+	want := DefaultConfig()
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseConfig(\"\") = %+v, want defaultConfig() %+v", got, want)
 	}
 }
 
 func TestParseConfigInvalidJSONReturnsDefaults(t *testing.T) {
-	got := parseConfig("{not json")
-	want := defaultConfig()
+	got := ParseConfig("{not json")
+	want := DefaultConfig()
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseConfig(invalid) = %+v, want defaultConfig() %+v", got, want)
 	}
 }
 
 func TestParseConfigDecodesEveryField(t *testing.T) {
-	got := parseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com","defaultBulletSymbol":"-","spellCheckEnabled":false,"spellCheckCustomWords":["gojiberry"],"spellCheckLanguage":"fr","translateBackendURL":"https://translate.example.com","translateTargetLang":"JA"}`)
-	want := appConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com", DefaultBulletSymbol: "-", SpellCheckEnabled: false, SpellCheckCustomWords: []string{"gojiberry"}, SpellCheckLanguage: "fr", TranslateBackendURL: "https://translate.example.com", TranslateTargetLang: "JA"}
+	got := ParseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com","defaultBulletSymbol":"-","spellCheckEnabled":false,"spellCheckCustomWords":["gojiberry"],"spellCheckLanguage":"fr","translateBackendURL":"https://translate.example.com","translateTargetLang":"JA"}`)
+	want := AppConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com", DefaultBulletSymbol: "-", SpellCheckEnabled: false, SpellCheckCustomWords: []string{"gojiberry"}, SpellCheckLanguage: "fr", TranslateBackendURL: "https://translate.example.com", TranslateTargetLang: "JA"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseConfig(full) = %+v, want %+v", got, want)
 	}
 }
 
 func TestParseConfigInvalidSpellCheckLanguageFallsBackToEnglish(t *testing.T) {
-	got := parseConfig(`{"spellCheckLanguage":"some-removed-language"}`)
+	got := ParseConfig(`{"spellCheckLanguage":"some-removed-language"}`)
 	if got.SpellCheckLanguage != "en" {
 		t.Fatalf("parseConfig(invalid language).SpellCheckLanguage = %q, want \"en\"", got.SpellCheckLanguage)
 	}
@@ -42,7 +42,7 @@ func TestParseConfigInvalidStorageBackendFallsBackToDefault(t *testing.T) {
 	// A saved value from a since-removed backend, or plain corruption --
 	// storage.IsValidBackend's own doc comment describes why this
 	// degrades to storage.DefaultBackend rather than erroring.
-	got := parseConfig(`{"storageBackend":"some-removed-backend"}`)
+	got := ParseConfig(`{"storageBackend":"some-removed-backend"}`)
 	if got.StorageBackend != storage.DefaultBackend {
 		t.Fatalf("parseConfig(invalid storage backend).StorageBackend = %q, want storage.DefaultBackend (%q)", got.StorageBackend, storage.DefaultBackend)
 	}
@@ -51,12 +51,12 @@ func TestParseConfigInvalidStorageBackendFallsBackToDefault(t *testing.T) {
 func TestParseConfigMissingFieldFallsBackToDefault(t *testing.T) {
 	// An older save from before DefaultPageSize existed -- the field
 	// missing from the JSON entirely, not present-but-empty.
-	got := parseConfig(`{"theme":"dark","autosaveDelayMs":3000}`)
+	got := ParseConfig(`{"theme":"dark","autosaveDelayMs":3000}`)
 	if got.Theme != "dark" || got.AutosaveDelayMs != 3000 {
 		t.Fatalf("parseConfig(partial) = %+v, want the two present fields decoded as-is", got)
 	}
-	if got.DefaultPageSize != defaultConfig().DefaultPageSize {
-		t.Fatalf("parseConfig(partial).DefaultPageSize = %q, want defaultConfig()'s own %q for the missing field", got.DefaultPageSize, defaultConfig().DefaultPageSize)
+	if got.DefaultPageSize != DefaultConfig().DefaultPageSize {
+		t.Fatalf("parseConfig(partial).DefaultPageSize = %q, want defaultConfig()'s own %q for the missing field", got.DefaultPageSize, DefaultConfig().DefaultPageSize)
 	}
 	if got.DefaultBulletSymbol != defaultBulletSymbol {
 		t.Fatalf("parseConfig(partial).DefaultBulletSymbol = %q, want defaultBulletSymbol (%q) for the missing field", got.DefaultBulletSymbol, defaultBulletSymbol)
@@ -73,7 +73,7 @@ func TestParseConfigMissingFieldFallsBackToDefault(t *testing.T) {
 }
 
 func TestDefaultConfigValues(t *testing.T) {
-	got := defaultConfig()
+	got := DefaultConfig()
 	if got.Theme != "light" {
 		t.Fatalf("defaultConfig().Theme = %q, want \"light\"", got.Theme)
 	}
@@ -107,10 +107,10 @@ func TestDefaultConfigValues(t *testing.T) {
 }
 
 func TestEffectiveBulletSymbol(t *testing.T) {
-	if got := effectiveBulletSymbol(appConfig{DefaultBulletSymbol: "-"}); got != "-" {
+	if got := EffectiveBulletSymbol(AppConfig{DefaultBulletSymbol: "-"}); got != "-" {
 		t.Fatalf("effectiveBulletSymbol(custom) = %q, want %q", got, "-")
 	}
-	if got := effectiveBulletSymbol(appConfig{}); got != defaultBulletSymbol {
+	if got := EffectiveBulletSymbol(AppConfig{}); got != defaultBulletSymbol {
 		t.Fatalf("effectiveBulletSymbol(empty) = %q, want defaultBulletSymbol (%q)", got, defaultBulletSymbol)
 	}
 }

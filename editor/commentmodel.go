@@ -49,7 +49,7 @@ func (d *document) nextCommentID() string {
 	return id
 }
 
-// addComment anchors a new comment to the primary cursor's own
+// AddComment anchors a new comment to the primary cursor's own
 // selection -- a no-op (returns "") with none, since a comment needs
 // a real range to attach to. Every character in the selection gets
 // the new comment's own ID (collapsing multi-cursor state first: like
@@ -61,17 +61,17 @@ func (d *document) nextCommentID() string {
 // the same "last write wins" rule every other per-character format
 // field here already has (Bold, Highlight, ...); Word/Docs-style
 // multiple simultaneous comments on one run is out of scope for v1.
-func (d *document) addComment(text, author string) string {
-	d.collapseCursors()
-	lo, hi := d.selection()
+func (d *document) AddComment(text, author string) string {
+	d.CollapseCursors()
+	lo, hi := d.Selection()
 	if hi <= lo {
 		return ""
 	}
 	id := d.nextCommentID()
 	for i := lo; i < hi; i++ {
-		f := d.fmtAt(i)
+		f := d.FmtAt(i)
 		f.CommentID = id
-		d.setFmtAt(i, f)
+		d.SetFmtAt(i, f)
 	}
 	d.Comments = append(d.Comments, Comment{
 		ID: id, Author: author, Text: text, CreatedAt: time.Now().UTC().Format(time.RFC3339),
@@ -79,9 +79,9 @@ func (d *document) addComment(text, author string) string {
 	return id
 }
 
-// commentIndex returns the index into d.Comments of the comment with
+// CommentIndex returns the index into d.Comments of the comment with
 // the given id, or -1 if none matches.
-func (d *document) commentIndex(id string) int {
+func (d *document) CommentIndex(id string) int {
 	for i, c := range d.Comments {
 		if c.ID == id {
 			return i
@@ -90,7 +90,7 @@ func (d *document) commentIndex(id string) int {
 	return -1
 }
 
-// setCommentResolved sets the Resolved field of comment id -- the
+// SetCommentResolved sets the Resolved field of comment id -- the
 // comments panel's own Resolve/Reopen buttons' effect. A no-op for an
 // unknown id. Resolving deliberately leaves the anchor (charFormat.CommentID)
 // in place rather than clearing it: a resolved comment's own
@@ -98,48 +98,48 @@ func (d *document) commentIndex(id string) int {
 // own rendering) is what lets a reader see what text a resolved
 // discussion was actually about, the same way Word/Google Docs keep a
 // resolved comment's own highlight around instead of erasing it.
-func (d *document) setCommentResolved(id string, resolved bool) {
-	i := d.commentIndex(id)
+func (d *document) SetCommentResolved(id string, resolved bool) {
+	i := d.CommentIndex(id)
 	if i < 0 {
 		return
 	}
 	d.Comments[i].Resolved = resolved
 }
 
-// setCommentText overwrites comment id's own Text -- the comments
+// SetCommentText overwrites comment id's own Text -- the comments
 // panel's own Edit action (comment.go's editComment). A no-op for an
 // unknown id or an empty text (editComment's own Prompt dialog already
 // treats an empty/cancelled result as "no change", the same posture
 // tag.go's openBlockTagPrompt takes for its own Prompt).
-func (d *document) setCommentText(id, text string) {
-	i := d.commentIndex(id)
+func (d *document) SetCommentText(id, text string) {
+	i := d.CommentIndex(id)
 	if i < 0 || text == "" {
 		return
 	}
 	d.Comments[i].Text = text
 }
 
-// deleteComment removes comment id entirely -- both its own entry in
+// DeleteComment removes comment id entirely -- both its own entry in
 // d.Comments and every character's anchor to it (cleared back to "",
 // the same "no comment" zero value every other character starts
 // with). A no-op for an unknown id.
-func (d *document) deleteComment(id string) {
-	i := d.commentIndex(id)
+func (d *document) DeleteComment(id string) {
+	i := d.CommentIndex(id)
 	if i < 0 {
 		return
 	}
 	d.Comments = append(d.Comments[:i], d.Comments[i+1:]...)
 	n := d.Len()
 	for j := 0; j < n; j++ {
-		f := d.fmtAt(j)
+		f := d.FmtAt(j)
 		if f.CommentID == id {
 			f.CommentID = ""
-			d.setFmtAt(j, f)
+			d.SetFmtAt(j, f)
 		}
 	}
 }
 
-// commentRange returns the first and last character position
+// CommentRange returns the first and last character position
 // currently anchored to comment id (a linear scan) -- the comments
 // panel's own "jump to this comment" action, and main.gox's own
 // hover/click detection. ok is false for an id with no anchored
@@ -152,11 +152,11 @@ func (d *document) deleteComment(id string) {
 // matching character regardless, so the visual result is still
 // correct; only "jump to" cares about a single representative
 // position, and the first character is exactly that.
-func (d *document) commentRange(id string) (lo, hi int, ok bool) {
+func (d *document) CommentRange(id string) (lo, hi int, ok bool) {
 	n := d.Len()
 	lo, hi = -1, -1
 	for i := 0; i < n; i++ {
-		if d.fmtAt(i).CommentID == id {
+		if d.FmtAt(i).CommentID == id {
 			if lo < 0 {
 				lo = i
 			}
@@ -169,16 +169,16 @@ func (d *document) commentRange(id string) (lo, hi int, ok bool) {
 	return lo, hi, true
 }
 
-// commentAt reports the comment ID anchored to the character
+// CommentAt reports the comment ID anchored to the character
 // immediately before pos, if any -- the same "immediately before"
 // convention linkAt already uses for a hover/click position, since a
 // click lands *between* two characters and the one just typed/visible
 // to its left is the one a cursor at pos would actually be editing.
-func (d *document) commentAt(pos int) (id string, ok bool) {
+func (d *document) CommentAt(pos int) (id string, ok bool) {
 	if pos <= 0 || pos > d.Len() {
 		return "", false
 	}
-	f := d.fmtAt(pos - 1)
+	f := d.FmtAt(pos - 1)
 	if f.CommentID == "" {
 		return "", false
 	}

@@ -16,14 +16,14 @@ type outlineEntry struct {
 	Pos   int
 }
 
-// outline returns one entry per heading block, in document order --
-// the data a document-outline/navigator panel lists to jump around a
+// Outline returns one entry per heading block, in document order --
+// the data a document-Outline/navigator panel lists to jump around a
 // long document by its own heading structure, distinct from a
 // generated table of contents (real document content, inserted into
 // the document itself) -- this is editor chrome, closer to an IDE's
-// own outline view.
-func (d *document) outline() []outlineEntry {
-	lines := d.logicalLines()
+// own Outline view.
+func (d *document) Outline() []outlineEntry {
+	lines := d.LogicalLines()
 	var entries []outlineEntry
 	for li, b := range d.Blocks {
 		var level int
@@ -42,7 +42,7 @@ func (d *document) outline() []outlineEntry {
 		}
 		entries = append(entries, outlineEntry{
 			Level: level,
-			Text:  d.textRange(lines[li].Start, lines[li].End),
+			Text:  d.TextRange(lines[li].Start, lines[li].End),
 			Pos:   lines[li].Start,
 		})
 	}

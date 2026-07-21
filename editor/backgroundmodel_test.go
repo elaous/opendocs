@@ -8,7 +8,7 @@ import (
 func TestParseBackgroundModeDegradesUnrecognizedToNone(t *testing.T) {
 	tests := []struct {
 		in   string
-		want backgroundMode
+		want BackgroundMode
 	}{
 		{"fixed", backgroundFixed},
 		{"random", backgroundRandom},
@@ -16,20 +16,20 @@ func TestParseBackgroundModeDegradesUnrecognizedToNone(t *testing.T) {
 		{"bogus", backgroundNone},
 	}
 	for _, tc := range tests {
-		if got := parseBackgroundMode(tc.in); got != tc.want {
+		if got := ParseBackgroundMode(tc.in); got != tc.want {
 			t.Errorf("parseBackgroundMode(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }
 
 func TestBackgroundImageForPageNoneOrEmptyPoolReturnsEmpty(t *testing.T) {
-	if got := backgroundImageForPage(backgroundNone, []string{"a", "b"}, 0); got != "" {
+	if got := BackgroundImageForPage(backgroundNone, []string{"a", "b"}, 0); got != "" {
 		t.Fatalf("backgroundImageForPage(backgroundNone, ...) = %q, want empty", got)
 	}
-	if got := backgroundImageForPage(backgroundFixed, nil, 0); got != "" {
+	if got := BackgroundImageForPage(backgroundFixed, nil, 0); got != "" {
 		t.Fatalf("backgroundImageForPage(backgroundFixed, nil, 0) = %q, want empty", got)
 	}
-	if got := backgroundImageForPage(backgroundRandom, []string{}, 3); got != "" {
+	if got := BackgroundImageForPage(backgroundRandom, []string{}, 3); got != "" {
 		t.Fatalf("backgroundImageForPage(backgroundRandom, [], 3) = %q, want empty", got)
 	}
 }
@@ -37,7 +37,7 @@ func TestBackgroundImageForPageNoneOrEmptyPoolReturnsEmpty(t *testing.T) {
 func TestBackgroundImageForPageFixedAlwaysUsesFirstImage(t *testing.T) {
 	images := []string{"data:a", "data:b", "data:c"}
 	for page := 0; page < 5; page++ {
-		if got := backgroundImageForPage(backgroundFixed, images, page); got != "data:a" {
+		if got := BackgroundImageForPage(backgroundFixed, images, page); got != "data:a" {
 			t.Fatalf("backgroundImageForPage(backgroundFixed, images, %d) = %q, want %q (always the first image)", page, got, "data:a")
 		}
 	}
@@ -46,8 +46,8 @@ func TestBackgroundImageForPageFixedAlwaysUsesFirstImage(t *testing.T) {
 func TestBackgroundImageForPageRandomIsDeterministicAcrossCalls(t *testing.T) {
 	images := []string{"data:a", "data:b", "data:c", "data:d"}
 	for page := 0; page < 10; page++ {
-		first := backgroundImageForPage(backgroundRandom, images, page)
-		second := backgroundImageForPage(backgroundRandom, images, page)
+		first := BackgroundImageForPage(backgroundRandom, images, page)
+		second := BackgroundImageForPage(backgroundRandom, images, page)
 		if first != second {
 			t.Fatalf("backgroundImageForPage(backgroundRandom, images, %d) returned %q then %q -- must be stable across repeated calls (redraws), not re-rolled", page, first, second)
 		}
@@ -71,7 +71,7 @@ func TestBackgroundImageForPageRandomVariesAcrossPages(t *testing.T) {
 	images := []string{"data:a", "data:b", "data:c", "data:d"}
 	seen := map[string]bool{}
 	for page := 0; page < 20; page++ {
-		seen[backgroundImageForPage(backgroundRandom, images, page)] = true
+		seen[BackgroundImageForPage(backgroundRandom, images, page)] = true
 	}
 	if len(seen) < 2 {
 		t.Fatalf("backgroundImageForPage(backgroundRandom, ...) only ever returned %d distinct image(s) across 20 pages, want more variety: %v", len(seen), seen)
@@ -121,7 +121,7 @@ func TestCoverFitScalesToFillAndCentersOverflow(t *testing.T) {
 	// A wide image (200x100) covering a taller-relative-to-width box
 	// (100x100) must scale by height (the binding dimension for
 	// "cover"), overflowing width and getting horizontally centered.
-	w, h, ox, oy := coverFit(200, 100, 100, 100)
+	w, h, ox, oy := CoverFit(200, 100, 100, 100)
 	if w != 200 || h != 100 {
 		t.Fatalf("coverFit(200,100,100,100) draw size = %v,%v, want 200,100 (scale=1, height is the binding dimension)", w, h)
 	}
@@ -131,7 +131,7 @@ func TestCoverFitScalesToFillAndCentersOverflow(t *testing.T) {
 
 	// A tall image (100x200) covering a wide box (200x100): width is
 	// the binding dimension this time.
-	w, h, ox, oy = coverFit(100, 200, 200, 100)
+	w, h, ox, oy = CoverFit(100, 200, 200, 100)
 	if w != 200 || h != 400 {
 		t.Fatalf("coverFit(100,200,200,100) draw size = %v,%v, want 200,400", w, h)
 	}
@@ -142,7 +142,7 @@ func TestCoverFitScalesToFillAndCentersOverflow(t *testing.T) {
 
 func TestCoverFitDegenerateInputsReturnZero(t *testing.T) {
 	for _, tc := range [][4]float64{{0, 100, 100, 100}, {100, 0, 100, 100}, {100, 100, 0, 100}, {100, 100, 100, 0}, {-1, 100, 100, 100}} {
-		w, h, ox, oy := coverFit(tc[0], tc[1], tc[2], tc[3])
+		w, h, ox, oy := CoverFit(tc[0], tc[1], tc[2], tc[3])
 		if w != 0 || h != 0 || ox != 0 || oy != 0 {
 			t.Fatalf("coverFit%v = %v,%v,%v,%v, want all zero for a degenerate input", tc, w, h, ox, oy)
 		}
@@ -155,11 +155,11 @@ func TestBackgroundRoundTripsThroughMarshalUnmarshal(t *testing.T) {
 	d.AddBackgroundImage("data:a")
 	d.AddBackgroundImage("data:b")
 
-	data, err := marshalDocument(d)
+	data, err := MarshalDocument(d)
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}
-	got, err := unmarshalDocument(data, "replica-bg")
+	got, err := UnmarshalDocument(data, "replica-bg")
 	if err != nil {
 		t.Fatalf("unmarshalDocument: %v", err)
 	}
@@ -171,7 +171,7 @@ func TestBackgroundRoundTripsThroughMarshalUnmarshal(t *testing.T) {
 	}
 
 	plain := newTestDoc("just some plain text")
-	data, err = marshalDocument(plain)
+	data, err = MarshalDocument(plain)
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}

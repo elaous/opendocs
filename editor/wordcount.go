@@ -15,11 +15,11 @@ package editor
 // selection's own readout drops it rather than showing a number that
 // isn't actually about the selection.
 func (ed *editor) updateWordCount() {
-	if ed.doc.hasSelection() {
-		lo, hi := ed.doc.selection()
-		text := ed.doc.textRange(lo, hi)
+	if ed.doc.HasSelection() {
+		lo, hi := ed.doc.Selection()
+		text := ed.doc.TextRange(lo, hi)
 		ed.element("wc-count").SetTextContent(
-			"selection: " + itoa(countWords(text)) + " words, " + itoa(countCharacters(text)) + " characters")
+			"selection: " + itoa(CountWords(text)) + " words, " + itoa(CountCharacters(text)) + " characters")
 		return
 	}
 	text := ed.doc.String()
@@ -28,5 +28,5 @@ func (ed *editor) updateWordCount() {
 		pages = ed.lastLayout.Pages
 	}
 	ed.element("wc-count").SetTextContent(
-		itoa(countWords(text)) + " words, " + itoa(countCharacters(text)) + " characters, " + itoa(pages) + " pages")
+		itoa(CountWords(text)) + " words, " + itoa(CountCharacters(text)) + " characters, " + itoa(pages) + " pages")
 }

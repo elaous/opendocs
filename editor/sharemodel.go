@@ -11,11 +11,11 @@ import (
 )
 
 const (
-	shareModeView = "view"
+	ShareModeView = "view"
 	shareModeEdit = "edit"
 )
 
-// canShareByLink reports whether cfg's own storage configuration
+// CanShareByLink reports whether cfg's own storage configuration
 // supports a working share link at all -- a link only means anything
 // once the document actually lives on a server URL the recipient's
 // own, entirely separate browser can independently reach, which only
@@ -23,11 +23,11 @@ const (
 // LocalStorage/IndexedDB never leave the sender's own browser, so a
 // link to a document saved through either one would just 404 for
 // anyone else.
-func canShareByLink(cfg appConfig) bool {
+func CanShareByLink(cfg AppConfig) bool {
 	return cfg.StorageBackend == storage.Remote && cfg.StorageRemoteURL != ""
 }
 
-// buildShareURL builds a link that reopens docID directly from
+// BuildShareURL builds a link that reopens docID directly from
 // server, in mode (shareModeView/shareModeEdit) -- regardless of
 // whatever document or Edit/View state the recipient's own browser
 // last had. pageURL is this page's own current URL; its query string
@@ -35,7 +35,7 @@ func canShareByLink(cfg appConfig) bool {
 // a shared link should reopen exactly this one document, not compound
 // onto whatever params/hash the sharer's own tab happened to have at
 // share time.
-func buildShareURL(pageURL, docID, server, mode string) string {
+func BuildShareURL(pageURL, docID, server, mode string) string {
 	u, err := url.Parse(pageURL)
 	if err != nil {
 		return ""
@@ -49,7 +49,7 @@ func buildShareURL(pageURL, docID, server, mode string) string {
 	return u.String()
 }
 
-// parseShareParams reads a share link's own ?doc=/&server=/&share=
+// ParseShareParams reads a share link's own ?doc=/&server=/&share=
 // params off href. docID == "" means this isn't a share link at all
 // (the ordinary case) -- the caller falls back to
 // loadCurrentDocID/the configured storage.Adapter exactly as before
@@ -57,7 +57,7 @@ func buildShareURL(pageURL, docID, server, mode string) string {
 // unrecognized or missing mode value defaults to shareModeView, not
 // shareModeEdit -- a garbled or hand-edited link should degrade to the
 // safer read-only default, not the more permissive one.
-func parseShareParams(href string) (docID, server, mode string) {
+func ParseShareParams(href string) (docID, server, mode string) {
 	u, err := url.Parse(href)
 	if err != nil {
 		return "", "", ""
@@ -69,8 +69,8 @@ func parseShareParams(href string) (docID, server, mode string) {
 	}
 	server = q.Get("server")
 	mode = q.Get("share")
-	if mode != shareModeView && mode != shareModeEdit {
-		mode = shareModeView
+	if mode != ShareModeView && mode != shareModeEdit {
+		mode = ShareModeView
 	}
 	return docID, server, mode
 }

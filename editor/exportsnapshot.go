@@ -22,8 +22,8 @@ import "github.com/elaous/OnDesign/editor/export"
 // and every export starts from the live document as it stands right
 // now.
 func (d *document) exportSnapshot() export.Snapshot {
-	lines := d.logicalLines()
-	w, h := d.pageDimensions()
+	lines := d.LogicalLines()
+	w, h := d.PageDimensions()
 
 	blocks := make([]export.Block, len(d.Blocks))
 	for li, b := range d.Blocks {
@@ -41,21 +41,21 @@ func (d *document) exportSnapshot() export.Snapshot {
 			eb.Segments = exportSegments(d, line.Start, line.End)
 		}
 		if b.Kind == BlockNumberedItem {
-			eb.NumberedIndex = numberedItemIndex(d.Blocks, li)
+			eb.NumberedIndex = NumberedItemIndex(d.Blocks, li)
 		}
 		blocks[li] = eb
 	}
 
 	return export.Snapshot{
-		Title:        documentTitle(d),
+		Title:        DocumentTitle(d),
 		ID:           d.replica,
 		Blocks:       blocks,
 		PageWidth:    w,
 		PageHeight:   h,
-		MarginLeft:   d.marginLeft(),
-		MarginTop:    d.marginTop(),
-		MarginRight:  d.marginRight(),
-		MarginBottom: d.marginBottom(),
+		MarginLeft:   d.EffectiveMarginLeft(),
+		MarginTop:    d.EffectiveMarginTop(),
+		MarginRight:  d.EffectiveMarginRight(),
+		MarginBottom: d.EffectiveMarginBottom(),
 	}
 }
 
@@ -98,18 +98,18 @@ func exportSegments(d *document, lo, hi int) []export.Segment {
 	var segs []export.Segment
 	i := lo
 	for i < hi {
-		if d.runeAt(i) == softLineBreak {
+		if d.RuneAt(i) == SoftLineBreak {
 			segs = append(segs, export.Segment{SoftBreak: true})
 			i++
 			continue
 		}
-		f := d.fmtAt(i)
+		f := d.FmtAt(i)
 		j := i + 1
-		for j < hi && d.runeAt(j) != softLineBreak && d.fmtAt(j) == f {
+		for j < hi && d.RuneAt(j) != SoftLineBreak && d.FmtAt(j) == f {
 			j++
 		}
 		segs = append(segs, export.Segment{
-			Text:   d.textRange(i, j),
+			Text:   d.TextRange(i, j),
 			Format: exportFormat(f),
 		})
 		i = j
@@ -124,7 +124,7 @@ func exportSegments(d *document, lo, hi int) []export.Segment {
 // comment). Href is only ever carried across when StyleName is
 // "Link", the same condition every Exporter used to check directly
 // against charFormat before Snapshot existed.
-func exportFormat(f charFormat) export.Format {
+func exportFormat(f CharFormat) export.Format {
 	ef := export.Format{
 		Bold:          f.Bold,
 		Italic:        f.Italic,

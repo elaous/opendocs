@@ -49,17 +49,17 @@ func (ed *editor) wirePeopleSection() {
 // Share panel opens (share.go's openSharePanel), so it never shows a
 // stale state left over from a previously-open document.
 func (ed *editor) refreshPeopleSection() {
-	if !canShareByLink(ed.config) {
+	if !CanShareByLink(ed.config) {
 		return
 	}
 	if ed.currentUser == nil {
-		ed.showPeopleState(peopleStateSignInRequired, aclData{})
+		ed.showPeopleState(peopleStateSignInRequired, AclData{})
 		return
 	}
 	go func() {
 		acl, status, err := ed.fetchACL()
 		if err != nil {
-			ed.showPeopleState(peopleStateError, aclData{})
+			ed.showPeopleState(peopleStateError, AclData{})
 			return
 		}
 		switch status {
@@ -67,11 +67,11 @@ func (ed *editor) refreshPeopleSection() {
 			ed.shareACL = &acl
 			ed.showPeopleState(peopleStateContent, acl)
 		case 401:
-			ed.showPeopleState(peopleStateSignInRequired, aclData{})
+			ed.showPeopleState(peopleStateSignInRequired, AclData{})
 		case 403:
-			ed.showPeopleState(peopleStateOwnerOnly, aclData{})
+			ed.showPeopleState(peopleStateOwnerOnly, AclData{})
 		default:
-			ed.showPeopleState(peopleStateError, aclData{})
+			ed.showPeopleState(peopleStateError, AclData{})
 		}
 	}()
 }
@@ -79,7 +79,7 @@ func (ed *editor) refreshPeopleSection() {
 // showPeopleState shows exactly one of the four People-with-access
 // states, hiding the other three -- the single place that toggling
 // happens, so a caller never has to remember to hide siblings itself.
-func (ed *editor) showPeopleState(state string, acl aclData) {
+func (ed *editor) showPeopleState(state string, acl AclData) {
 	for _, id := range []string{"people-signin-required", "people-owner-only", "people-error", "people-content"} {
 		ed.element(id).ClassListAdd("hidden")
 	}
@@ -100,7 +100,7 @@ func (ed *editor) showPeopleState(state string, acl aclData) {
 // AppendChild, not SetInnerHTML(htmlString), the same reasoning
 // identity.go's renderAccountPanel already documents: a collaborator's
 // own email is untrusted server-supplied text.
-func (ed *editor) renderPeopleList(acl aclData) {
+func (ed *editor) renderPeopleList(acl AclData) {
 	list := ed.element("people-list")
 	list.SetInnerHTML("")
 
@@ -121,7 +121,7 @@ func (ed *editor) renderPeopleList(acl aclData) {
 		item.ClassListAdd("people-item")
 
 		label := ed.document.CreateElement("span")
-		label.SetTextContent(email + " — " + roleLabel(role))
+		label.SetTextContent(email + " — " + RoleLabel(role))
 		item.AppendChild(label)
 
 		removeBtn := ed.document.CreateElement("button")
@@ -142,10 +142,10 @@ func (ed *editor) inviteCollaborator() {
 	if email == "" {
 		return
 	}
-	acl := aclData{Grants: cloneACLGrants(aclData{})}
+	acl := AclData{Grants: CloneACLGrants(AclData{})}
 	if ed.shareACL != nil {
 		acl.Owner = ed.shareACL.Owner
-		acl.Grants = cloneACLGrants(*ed.shareACL)
+		acl.Grants = CloneACLGrants(*ed.shareACL)
 	}
 	acl.Grants[email] = role
 	ed.saveACL(acl)
@@ -159,7 +159,7 @@ func (ed *editor) removeCollaborator(email string) {
 	if ed.shareACL == nil {
 		return
 	}
-	acl := aclData{Owner: ed.shareACL.Owner, Grants: cloneACLGrants(*ed.shareACL)}
+	acl := AclData{Owner: ed.shareACL.Owner, Grants: CloneACLGrants(*ed.shareACL)}
 	delete(acl.Grants, email)
 	ed.saveACL(acl)
 }
@@ -167,11 +167,11 @@ func (ed *editor) removeCollaborator(email string) {
 // saveACL PUTs acl to the server and repaints from the response --
 // see fetchACL's own doc comment on why this runs in its own
 // goroutine.
-func (ed *editor) saveACL(acl aclData) {
+func (ed *editor) saveACL(acl AclData) {
 	go func() {
 		status, err := ed.putACL(acl)
 		if err != nil || status != 204 {
-			ed.showPeopleState(peopleStateError, aclData{})
+			ed.showPeopleState(peopleStateError, AclData{})
 			return
 		}
 		ed.shareACL = &acl
@@ -184,28 +184,28 @@ func (ed *editor) saveACL(acl aclData) {
 // goroutine (refreshPeopleSection/saveACL), never directly from a DOM
 // event callback, per copySelection's own doc comment (clipboard.go)
 // on why a blocking Fetch can't run there.
-func (ed *editor) fetchACL() (acl aclData, status int, err error) {
+func (ed *editor) fetchACL() (acl AclData, status int, err error) {
 	base := ed.authBaseURL()
 	token, ok := ed.authToken()
 	if base == "" || !ok {
-		return aclData{}, 0, errors.New("acl: not signed in or no server configured")
+		return AclData{}, 0, errors.New("acl: not signed in or no server configured")
 	}
-	resp, err := browser.FetchOpts(aclURL(base, ed.docID), browser.FetchOptions{
+	resp, err := browser.FetchOpts(AclURL(base, ed.docID), browser.FetchOptions{
 		Headers: map[string]string{"Authorization": "Bearer " + token},
 	})
 	if err != nil {
-		return aclData{}, 0, err
+		return AclData{}, 0, err
 	}
 	if resp.Status != 200 {
-		return aclData{}, resp.Status, nil
+		return AclData{}, resp.Status, nil
 	}
 	if err := resp.JSON(&acl); err != nil {
-		return aclData{}, resp.Status, err
+		return AclData{}, resp.Status, err
 	}
 	return acl, resp.Status, nil
 }
 
-func (ed *editor) putACL(acl aclData) (status int, err error) {
+func (ed *editor) putACL(acl AclData) (status int, err error) {
 	base := ed.authBaseURL()
 	token, ok := ed.authToken()
 	if base == "" || !ok {
@@ -215,7 +215,7 @@ func (ed *editor) putACL(acl aclData) (status int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	resp, err := browser.FetchOpts(aclURL(base, ed.docID), browser.FetchOptions{
+	resp, err := browser.FetchOpts(AclURL(base, ed.docID), browser.FetchOptions{
 		Method:  "PUT",
 		Body:    string(data),
 		Headers: map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json"},

@@ -173,7 +173,7 @@ func (ed *editor) wireFontPicker() {
 // by wire) -- pick a font with no style editor involved, and it goes
 // straight to the current selection's charFormat.FontFamily override.
 func (ed *editor) applyFontToSelection(family string) {
-	ed.doc.setSelectionFontFamilyAllCursors(family)
+	ed.doc.SetSelectionFontFamilyAllCursors(family)
 	ed.redraw()
 	ed.save()
 }

@@ -70,13 +70,13 @@ func TestSetBlockTagAppliesAcrossSelectionSpan(t *testing.T) {
 	d.Anchor, d.Cursor = 2, 8
 
 	d.SetBlockTag("Chapter 1")
-	if got := d.blockTagAt(0); got != "Chapter 1" {
+	if got := d.BlockTagAt(0); got != "Chapter 1" {
 		t.Fatalf("blockTagAt(0) = %q, want %q", got, "Chapter 1")
 	}
-	if got := d.blockTagAt(1); got != "Chapter 1" {
+	if got := d.BlockTagAt(1); got != "Chapter 1" {
 		t.Fatalf("blockTagAt(1) = %q, want %q", got, "Chapter 1")
 	}
-	if got := d.blockTagAt(2); got != "" {
+	if got := d.BlockTagAt(2); got != "" {
 		t.Fatalf("blockTagAt(2) = %q, want empty (outside the selection span)", got)
 	}
 }
@@ -86,12 +86,12 @@ func TestSetBlockTagTrimsAndEmptyClears(t *testing.T) {
 	d.Cursor, d.Anchor = 0, 0
 
 	d.SetBlockTag("  Notes  ")
-	if got := d.blockTagAt(0); got != "Notes" {
+	if got := d.BlockTagAt(0); got != "Notes" {
 		t.Fatalf("blockTagAt(0) = %q, want %q", got, "Notes")
 	}
 
 	d.SetBlockTag("")
-	if got := d.blockTagAt(0); got != "" {
+	if got := d.BlockTagAt(0); got != "" {
 		t.Fatalf("blockTagAt(0) = %q, want empty after clearing", got)
 	}
 }
@@ -101,21 +101,21 @@ func TestClearBlockTagAndOutOfRangeNoOp(t *testing.T) {
 	d.Cursor, d.Anchor = 0, 0
 	d.SetBlockTag("Notes")
 
-	d.clearBlockTag(0)
-	if got := d.blockTagAt(0); got != "" {
+	d.ClearBlockTag(0)
+	if got := d.BlockTagAt(0); got != "" {
 		t.Fatalf("blockTagAt(0) = %q, want empty after clearBlockTag", got)
 	}
 
-	d.clearBlockTag(-1)            // no-op, must not panic
-	d.clearBlockTag(len(d.Blocks)) // no-op, must not panic
+	d.ClearBlockTag(-1)            // no-op, must not panic
+	d.ClearBlockTag(len(d.Blocks)) // no-op, must not panic
 }
 
 func TestBlockTagAtOutOfRangeReturnsEmpty(t *testing.T) {
 	d := newTestDoc("hello")
-	if got := d.blockTagAt(-1); got != "" {
+	if got := d.BlockTagAt(-1); got != "" {
 		t.Fatalf("blockTagAt(-1) = %q, want empty", got)
 	}
-	if got := d.blockTagAt(len(d.Blocks)); got != "" {
+	if got := d.BlockTagAt(len(d.Blocks)); got != "" {
 		t.Fatalf("blockTagAt(len(Blocks)) = %q, want empty", got)
 	}
 }
@@ -127,7 +127,7 @@ func TestTagsRoundTripThroughMarshalUnmarshal(t *testing.T) {
 	d.Cursor, d.Anchor = 0, 0
 	d.SetBlockTag("Intro")
 
-	data, err := marshalDocument(d)
+	data, err := MarshalDocument(d)
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}
@@ -135,21 +135,21 @@ func TestTagsRoundTripThroughMarshalUnmarshal(t *testing.T) {
 		t.Fatalf("marshaled output missing tags field: %s", data)
 	}
 
-	got, err := unmarshalDocument(data, "replica")
+	got, err := UnmarshalDocument(data, "replica")
 	if err != nil {
 		t.Fatalf("unmarshalDocument: %v", err)
 	}
 	if len(got.Tags) != 2 || got.Tags[0] != "Work" || got.Tags[1] != "Draft" {
 		t.Fatalf("got.Tags = %v, want [Work Draft]", got.Tags)
 	}
-	if got.blockTagAt(0) != "Intro" {
-		t.Fatalf("got.blockTagAt(0) = %q, want %q", got.blockTagAt(0), "Intro")
+	if got.BlockTagAt(0) != "Intro" {
+		t.Fatalf("got.blockTagAt(0) = %q, want %q", got.BlockTagAt(0), "Intro")
 	}
 }
 
 func TestTagsOmittedFromJSONWhenUnused(t *testing.T) {
 	d := newTestDoc("just some plain text")
-	data, err := marshalDocument(d)
+	data, err := MarshalDocument(d)
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}

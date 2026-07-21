@@ -66,10 +66,10 @@ func TestExportPDFMediaBoxMatchesA4PageSize(t *testing.T) {
 
 func TestExportPDFMultiPageDocumentGetsMultiplePageObjects(t *testing.T) {
 	d := newDocument()
-	d.insert("first line")
+	d.Insert("first line")
 	for i := 0; i < 80; i++ {
 		d.newlineSmart()
-		d.insert("filler line number " + strconv.Itoa(i))
+		d.Insert("filler line number " + strconv.Itoa(i))
 	}
 	data, err := d.ExportPDF()
 	if err != nil {
@@ -116,7 +116,7 @@ func TestExportPDFRegistersAllFontVariants(t *testing.T) {
 
 func TestExportPDFLinkBecomesClickableAnnotationWithHref(t *testing.T) {
 	d := newDocument()
-	d.insertLink("gojiberry", "https://github.com/elaous/gojiberry")
+	d.InsertLink("gojiberry", "https://github.com/elaous/gojiberry")
 	data, err := d.ExportPDF()
 	if err != nil {
 		t.Fatalf("ExportPDF: %v", err)
@@ -224,22 +224,22 @@ func TestExportPDFContentTextRendersCorrectly(t *testing.T) {
 	}
 
 	d := newDocument()
-	d.insert("My Heading")
+	d.Insert("My Heading")
 	d.Blocks[0].Kind = BlockHeading1
 	d.newlineSmart()
-	d.insert("first bullet")
+	d.Insert("first bullet")
 	d.Blocks[len(d.Blocks)-1].Kind = BlockBulletItem
 	d.newlineSmart()
-	d.insert("one")
+	d.Insert("one")
 	d.Blocks[len(d.Blocks)-1].Kind = BlockNumberedItem
 	d.newlineSmart()
-	d.insert("a quoted line")
+	d.Insert("a quoted line")
 	d.Blocks[len(d.Blocks)-1].Kind = BlockQuote
 	d.newlineSmart()
-	d.insert("func f() {}")
+	d.Insert("func f() {}")
 	d.Blocks[len(d.Blocks)-1].Kind = BlockCode
 	d.newlineSmart()
-	d.insertLink("gojiberry", "https://github.com/elaous/gojiberry")
+	d.InsertLink("gojiberry", "https://github.com/elaous/gojiberry")
 
 	data, err := d.ExportPDF()
 	if err != nil {

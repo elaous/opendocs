@@ -8,39 +8,39 @@
 package editor
 
 const (
-	commentFilterAll      = "all"
-	commentFilterToMe     = "tome"
-	commentFilterResolved = "resolved"
-	commentFilterOpen     = "open"
+	CommentFilterAll      = "all"
+	CommentFilterToMe     = "tome"
+	CommentFilterResolved = "resolved"
+	CommentFilterOpen     = "open"
 )
 
-// defaultCommentFilter is what the comments sidebar starts on --
+// DefaultCommentFilter is what the comments sidebar starts on --
 // every comment, the same list it always showed before this task
 // existed, so opening the panel is never a behavior change on its
 // own.
-const defaultCommentFilter = commentFilterAll
+const DefaultCommentFilter = CommentFilterAll
 
-// filterComments returns the subset of comments filter selects, in
+// FilterComments returns the subset of comments filter selects, in
 // their original order -- myEmail is only consulted for
 // commentFilterToMe (mentionmodel.go's own mentionsUser); an
 // unrecognized filter value (should never happen once the tab
 // buttons' own ids are the only way to set it, but defensive here
 // too) behaves like commentFilterAll rather than silently returning
 // nothing.
-func filterComments(comments []Comment, filter, myEmail string) []Comment {
+func FilterComments(comments []Comment, filter, myEmail string) []Comment {
 	out := make([]Comment, 0, len(comments))
 	for _, c := range comments {
 		switch filter {
-		case commentFilterResolved:
+		case CommentFilterResolved:
 			if !c.Resolved {
 				continue
 			}
-		case commentFilterOpen:
+		case CommentFilterOpen:
 			if c.Resolved {
 				continue
 			}
-		case commentFilterToMe:
-			if !mentionsUser(c.Text, myEmail) {
+		case CommentFilterToMe:
+			if !MentionsUser(c.Text, myEmail) {
 				continue
 			}
 		}

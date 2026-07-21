@@ -28,10 +28,10 @@ func (ed *editor) wireBlockTag() {
 // instead (canvascontextmenu.go), which acts on a specific
 // right-clicked block rather than carrying this same ambiguity.
 func (ed *editor) openBlockTagPrompt() {
-	first, _ := ed.doc.spannedBlockRange()
-	current := ed.doc.blockTagAt(first)
+	first, _ := ed.doc.SpannedBlockRange()
+	current := ed.doc.BlockTagAt(first)
 	answer := browser.Window().Prompt("Tag this paragraph", current)
-	tag := normalizeTag(answer)
+	tag := NormalizeTag(answer)
 	if tag == "" {
 		return
 	}
