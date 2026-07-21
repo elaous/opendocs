@@ -223,6 +223,7 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			item("format_bold", "Bold", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatBold); ed.redraw(); ed.save() })
 			item("format_italic", "Italic", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatItalic); ed.redraw(); ed.save() })
 			item("format_underlined", "Underline", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatUnderline); ed.redraw(); ed.save() })
+			item("format_clear", "Clear Formatting", "", func() { ed.doc.ClearSelectionFormatAllCursors(); ed.redraw(); ed.save() })
 		}
 		item("content_copy", "Copy", "Copy the selection to the clipboard", ed.copySelection)
 		if !ed.viewMode {

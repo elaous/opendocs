@@ -11,26 +11,65 @@ func shortcutRow(shortcut, action string) gox.Node {
 	)
 }
 
-// ShortcutsPanel renders #shortcuts-panel: the static keyboard
-// shortcut reference table (toolbar's Shortcuts button).
+// keyBindingRow renders one rebindable command's own row in the
+// editable Commands table: its label, a placeholder cell for its
+// current binding (keybindings.go's own refreshKeyBindingsPanel fills
+// this in every time the panel opens, since the live value lives in
+// ed.keyBindings, not anything this static markup could know), and a
+// "Change" button that starts capturing the next keydown as this
+// command's new binding (wireKeyBindingsPanel). command becomes both
+// this row's own id suffix and the data attribute the click handler
+// reads to know which command it's rebinding.
+func keyBindingRow(command, label string) gox.Node {
+	return gox.El("tr", nil,
+		gox.El("td", nil, gox.Text(label)),
+		gox.El("td", []gox.Attr{gox.A("id", "keybinding-"+command+"-value")}),
+		gox.El("td", nil, gox.El("button", []gox.Attr{
+			gox.A("id", "keybinding-"+command+"-change"),
+			gox.A("data-command", command),
+			gox.A("class", "keybinding-change"),
+		}, gox.Text("Change"))),
+	)
+}
+
+// ShortcutsPanel renders #shortcuts-panel: task #125's own editable
+// Commands table (one row per rebindable command -- see
+// keybindings.go, editor/model/keybinding.go) above the static
+// keyboard-shortcut reference table for everything else (navigation,
+// markdown shortcuts, mouse gestures) that isn't rebindable at all
+// (toolbar's Shortcuts button opens this same panel it always did).
 func ShortcutsPanel() gox.Node {
 	heading := panelHeading("shortcuts-close", "Keyboard Shortcuts")
-	table := gox.El("table", []gox.Attr{gox.A("class", "shortcuts-table")},
+
+	commandsTable := gox.El("table", []gox.Attr{gox.A("class", "shortcuts-table")},
+		gox.El("tr", nil, gox.El("th", nil, gox.Text("Command")), gox.El("th", nil, gox.Text("Binding")), gox.El("th", nil)),
+		keyBindingRow("selectAll", "Select all"),
+		keyBindingRow("bold", "Bold"),
+		keyBindingRow("italic", "Italic"),
+		keyBindingRow("underline", "Underline"),
+		keyBindingRow("superscript", "Superscript"),
+		keyBindingRow("clearFormatting", "Clear Formatting"),
+		keyBindingRow("uppercase", "UPPERCASE selection"),
+		keyBindingRow("lowercase", "lowercase selection"),
+		keyBindingRow("undo", "Undo"),
+		keyBindingRow("redo", "Redo"),
+		keyBindingRow("openFindPanel", "Open Find & Replace"),
+		keyBindingRow("moveLineUp", "Move current line up"),
+		keyBindingRow("moveLineDown", "Move current line down"),
+		keyBindingRow("duplicateLine", "Duplicate current line"),
+	)
+	resetRow := gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
+		btn("keybindings-reset", "Restore every command above to its original binding", "Reset to Defaults"),
+	)
+	recordingHint := gox.El("p", []gox.Attr{gox.A("id", "keybinding-recording-hint"), gox.A("class", "keybinding-hint hidden")},
+		gox.Text("Press the new key combination for this command (Escape to cancel)…"),
+	)
+
+	referenceTable := gox.El("table", []gox.Attr{gox.A("class", "shortcuts-table")},
 		gox.El("tr", nil, gox.El("th", nil, gox.Text("Shortcut")), gox.El("th", nil, gox.Text("Action"))),
-		shortcutRow("Ctrl/Cmd+B", "Bold"),
-		shortcutRow("Ctrl/Cmd+I", "Italic"),
-		shortcutRow("Ctrl/Cmd+U", "Underline"),
-		shortcutRow("Ctrl/Cmd+.", "Superscript"),
-		shortcutRow("Ctrl/Cmd+Shift+U", "UPPERCASE selection"),
-		shortcutRow("Ctrl/Cmd+Shift+L", "lowercase selection"),
-		shortcutRow("Ctrl/Cmd+A", "Select all"),
-		shortcutRow("Ctrl/Cmd+Z", "Undo"),
-		shortcutRow("Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y", "Redo"),
-		shortcutRow("Ctrl/Cmd+F", "Find & Replace"),
+		shortcutRow("Ctrl/Cmd+Y", "Redo (fixed alternate binding)"),
 		shortcutRow("Alt+C / Alt+W / Alt+R (in the Find field)", "Toggle Match Case / Whole Word / Regex"),
 		shortcutRow("Ctrl/Cmd+Left/Right", "Jump by word (hold Shift to select)"),
-		shortcutRow("Alt+Up/Down", "Move the current line up/down"),
-		shortcutRow("Shift+Alt+Down", "Duplicate the current line"),
 		shortcutRow("Alt+Click", "Add another cursor"),
 		shortcutRow("Escape", "Collapse to one cursor, or close an open panel"),
 		shortcutRow("Shift+Enter", "Soft line break within a paragraph"),
@@ -41,6 +80,13 @@ func ShortcutsPanel() gox.Node {
 		shortcutRow("> then space", "Quote block"),
 		shortcutRow("``` ", "Code block"),
 	)
-	children := append(heading, table)
+
+	children := append(heading,
+		commandsTable,
+		recordingHint,
+		resetRow,
+		gox.El("h3", nil, gox.Text("Other Shortcuts (not rebindable)")),
+		referenceTable,
+	)
 	return modalPanel("shortcuts-panel", "shortcuts-inner", children...)
 }

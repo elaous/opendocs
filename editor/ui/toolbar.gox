@@ -155,6 +155,7 @@ func Toolbar() gox.Node {
 		iconBtn("toolbar-underline", "format_underlined", "Underline (Ctrl/Cmd+U)", ""),
 		iconBtn("toolbar-strikethrough", "strikethrough_s", "Strikethrough", ""),
 		iconBtn("toolbar-superscript", "superscript", "Superscript (Ctrl/Cmd+.)", ""),
+		iconBtn("toolbar-clearformat", "format_clear", "Clear Formatting (Ctrl/Cmd+\\)", ""),
 		iconBtn("toolbar-link", "link", "Insert or edit a link", ""),
 		gox.El("label", []gox.Attr{gox.A("title", "Text color")},
 			iconSpan("format_color_text"),

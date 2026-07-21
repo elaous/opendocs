@@ -116,9 +116,13 @@ export async function hasActiveClass(page: Page, id: string): Promise<boolean> {
 // accessible-name computation does, and is also the more correct
 // query for an icon+label button in the first place). container is
 // typically a class locator scoping to one open menu, e.g.
-// page.locator('.canvas-contextmenu').
+// page.locator('.canvas-contextmenu'). exact: true because every
+// caller already passes a full, literal label -- without it, a label
+// that's a substring of another one in the same menu (e.g. "Clear" vs.
+// "Clear Formatting") resolves to both and throws a strict-mode
+// violation instead of picking either.
 export function menuItem(container: Locator, name: string): Locator {
-  return container.getByRole('button', { name });
+  return container.getByRole('button', { name, exact: true });
 }
 
 // refocus returns keyboard focus to the hidden capture input a

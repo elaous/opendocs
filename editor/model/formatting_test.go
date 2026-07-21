@@ -44,6 +44,52 @@ func TestSetSelectionColorAndHighlightSetAndClear(t *testing.T) {
 	}
 }
 
+func TestClearSelectionFormatAllCursorsResetsVisualFieldsOnly(t *testing.T) {
+	d := newTestDoc("hello world")
+	d.toggleSelectionFormat(0, 11, FormatBold)
+	d.toggleSelectionFormat(0, 11, FormatItalic)
+	d.setSelectionColor(0, 11, "#ff0000")
+	d.setSelectionHighlight(0, 11, "#fff59d")
+	d.SetSelectionFontSize(0, 11, 24)
+	d.setSelectionFontFamily(0, 11, "Georgia")
+	d.toggleCharacterStyle(0, 11, "Link")
+	f := d.FmtAt(0)
+	f.Href = "https://example.com"
+	f.CommentID = "c1"
+	d.SetFmtAt(0, f)
+
+	d.Anchor, d.Cursor = 0, 5 // "hello"
+	d.ClearSelectionFormatAllCursors()
+
+	got := d.FmtAt(0)
+	want := CharFormat{Href: "https://example.com", CommentID: "c1"}
+	if got != want {
+		t.Fatalf("fmtAt(0) after ClearSelectionFormatAllCursors = %+v, want %+v (Href/CommentID untouched, everything else reset)", got, want)
+	}
+
+	// "world" (outside the selection) is untouched.
+	if f := d.FmtAt(6); !f.Bold || !f.Italic || f.Color != "#ff0000" {
+		t.Fatalf("fmtAt(6) outside the selection = %+v, want untouched", f)
+	}
+}
+
+func TestClearSelectionFormatAllCursorsAcrossMultipleCursors(t *testing.T) {
+	d := newTestDoc("hello world")
+	d.toggleSelectionFormat(0, 5, FormatBold)  // "hello"
+	d.toggleSelectionFormat(6, 11, FormatBold) // "world"
+
+	d.Anchor, d.Cursor = 0, 5
+	d.ExtraCursors = []Cursor{{Pos: 11, Anchor: 6}}
+	d.ClearSelectionFormatAllCursors()
+
+	if f := d.FmtAt(0); f.Bold {
+		t.Fatalf("fmtAt(0) after clearing across both cursors = %+v, want Bold false", f)
+	}
+	if f := d.FmtAt(6); f.Bold {
+		t.Fatalf("fmtAt(6) after clearing across both cursors = %+v, want Bold false", f)
+	}
+}
+
 func TestFontForUnaffectedByStrikethroughColorHighlight(t *testing.T) {
 	// These three render as manual draw-pass extras (main.gox), not
 	// through the CSS font string fontFor builds -- confirming that

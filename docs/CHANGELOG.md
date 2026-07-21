@@ -1217,3 +1217,91 @@ unedited from its original text.
   `make generate` regenerating every `.gox.go` file from its
   now-updated `.gox` source for real rather than trusting a manual
   text copy.
+
+- **Configurable key bindings.** Every shortcut used to be a hardcoded
+  `switch e.Key` in `main.gox`'s `OnKeyDown` handler (~25 cases keyed
+  directly on `e.Key`, each with its own inline `e.CtrlKey`/
+  `e.MetaKey`/`e.ShiftKey`/`e.AltKey` checks), and the Keyboard Shortcut
+  Reference panel (`#shortcuts-panel`) was only a static table
+  *describing* those hardcoded cases -- no way to see a binding and
+  actually change it. Now there's a real rebindable-command layer:
+
+  `editor/model/keybinding.go` (pure logic, native-tested) defines a
+  `KeyBinding{Command, Key, Ctrl, Shift, Alt}` table -- deliberately no
+  separate `Meta` field, since this codebase has always treated Ctrl
+  and Cmd/Meta as interchangeable via `e.CtrlKey || e.MetaKey`, so a
+  distinct field would just be permanently mirrored and add nothing.
+  `DefaultKeyBindings()` gives each of the 13 rebindable commands
+  (Select All, Bold/Italic/Underline/Superscript, UPPERCASE/lowercase,
+  Undo/Redo, Open Find & Replace, Move Line Up/Down, Duplicate Line)
+  exactly one row, and `ReplaceBinding` always replaces a command's
+  existing row rather than appending a second one, so "record a new
+  binding" has clean, unambiguous semantics -- Ctrl+Y for Redo stays a
+  fixed, non-rebindable hardcoded alias in `OnKeyDown` itself rather
+  than fighting that one-row-per-command invariant. `FindCommand`
+  matches all three modifier booleans exactly (not "at least these
+  held"), so e.g. Alt+ArrowUp (Move Line Up) and a hypothetical
+  Alt+Shift+ArrowUp don't collide on a shared Alt bit. `ParseKeyBindings`
+  mirrors `parseConfig`'s own established contract: empty/corrupt saved
+  JSON falls back to the built-in defaults wholesale; a saved row whose
+  `Command` isn't recognized is silently dropped rather than failing
+  the whole load; if every row ends up unrecognized, it falls back to
+  defaults wholesale too.
+
+  `editor/keybindings.go` (wasm-only) is the thin browser-side layer on
+  top: `loadKeyBindings()` restores a saved table from LocalStorage
+  before `wire()` sets up `OnKeyDown`, so the very first keypress
+  already dispatches against whatever the user last saved; `OnKeyDown`'s
+  own `default` case now looks up the pressed combination via
+  `model.FindCommand` and dispatches the matched command through a
+  `commandRegistry() map[string]func()` instead of matching `e.Key`
+  inline -- the old `switch` cases became that registry's own values
+  almost unchanged. The Shortcuts panel (`shortcutspanel.gox`) grew a
+  Commands table above the existing static reference table: each row
+  shows a command's live current binding and a "Change" button that
+  puts the panel into a capture mode (via a keydown listener on
+  `document.Body()`, not any one panel element, so it fires regardless
+  of which descendant happens to hold focus) -- the next keydown is
+  recorded as the new binding, with a conflict check that keeps
+  recording active and names whichever other command already holds
+  that combination rather than silently double-binding it, Escape
+  cancels an in-progress capture, and a "Reset to Defaults" button
+  restores every command at once. All of it round-trips through the
+  same `ondesign-keybindings` LocalStorage key, so a rebind survives a
+  reload.
+
+  Caught along the way: a real, non-obvious browser-event-model bug.
+  Pressing a modifier+key combination (e.g. Ctrl+M) fires *two* separate
+  keydown events -- first one with `e.Key == "Control"` (the modifier
+  alone), then a second with `e.Key == "m"` (`CtrlKey` already `true`).
+  The first version of the capture handler treated that first,
+  modifier-only keydown as the actual binding being recorded, producing
+  a nonsensical `"Ctrl+Control"` binding and ending capture mode before
+  the real "m" keydown ever arrived -- every rebind attempt silently
+  no-op'd. Diagnosed by standing up a disposable Playwright script
+  (served directly over `python3 -m http.server`, bypassing the full Go
+  e2e harness) with extra `console.log`/`page.evaluate` instrumentation
+  to inspect the actual post-press binding value, which is what
+  revealed the bogus `"Ctrl+Control"` result. Fixed with an explicit
+  early-return guard for bare-modifier `e.Key` values (`"Control"`,
+  `"Shift"`, `"Alt"`, `"Meta"`, `"OS"`) during capture, ignoring them and
+  continuing to wait for the real key.
+
+  Deliberately not built: a plugin-facing slot in the same binding
+  table for the scripting API's own `OnDesign.registerCommand`
+  (`plugin.go`) commands -- worth designing alongside a future pass on
+  that API, not required to make the built-in commands above
+  rebindable.
+
+  Verified by 15 new native tests in `editor/model/keybinding_test.go`
+  (default-bindings coverage, conflict-free defaults, every
+  `ParseKeyBindings` fallback path, exact-modifier matching,
+  replace-not-append semantics, conflict detection, formatting,
+  marshal round-trip), a new `verify_keybindings.ts` e2e script
+  (default display, successful rebind with both the old key no longer
+  firing and the new key working, conflict rejection, Escape
+  cancelling capture, Reset to Defaults, and persistence across a
+  reload), the full native + 17-script e2e suite (zero failures), and
+  both `go build`/`go vet`/`gofmt`/`golangci-lint` passes, native and
+  `GOOS=js GOARCH=wasm` (clean except the two already-known
+  pre-existing `errcheck` hits in `editor/model/spell.go`).

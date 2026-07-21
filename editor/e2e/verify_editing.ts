@@ -235,6 +235,43 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   state = await docState(page);
   assert(field(state, 'selHighlight') === '', 'the highlight Clear button cleared the override, got selHighlight=' + field(state, 'selHighlight'));
 
+  // --- Clear Formatting (task #111): stacks several direct overrides
+  // on the selection, then confirms one toolbar click (and separately
+  // the Ctrl+\ shortcut) resets all of them at once. ---
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('clear me');
+  await page.keyboard.press('Control+a');
+  await page.click('#toolbar-bold');
+  await page.click('#toolbar-italic');
+  await page.$eval('#toolbar-color', el => { (el as HTMLInputElement).value = '#ff0000'; el.dispatchEvent(new Event('change')); });
+  await page.$eval('#toolbar-highlight', el => { (el as HTMLInputElement).value = '#fff59d'; el.dispatchEvent(new Event('change')); });
+  state = await docState(page);
+  assert(
+    field(state, 'selBold') === 'true' && field(state, 'selItalic') === 'true' && field(state, 'selColor') === '#ff0000' && field(state, 'selHighlight') === '#fff59d',
+    'the selection carries every override Clear Formatting is about to remove, got: ' + JSON.stringify(state),
+  );
+  await page.click('#toolbar-clearformat');
+  state = await docState(page);
+  assert(
+    field(state, 'selBold') === 'false' && field(state, 'selItalic') === 'false' && field(state, 'selColor') === '' && field(state, 'selHighlight') === '',
+    'the toolbar Clear Formatting button reset Bold/Italic/Color/Highlight, got: ' + JSON.stringify(state),
+  );
+
+  // Same, via the Ctrl+\ shortcut instead of the toolbar button.
+  // refocus (not a mouse click) restores focus to the hidden input
+  // the toolbar click stole it from, without collapsing the Ctrl+A
+  // selection the way a canvas click would.
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await page.keyboard.press('Control+a');
+  await page.click('#toolbar-bold');
+  await refocus(page);
+  state = await docState(page);
+  assert(field(state, 'selBold') === 'true', 'Bold re-applied ahead of the keyboard-shortcut check, got selBold=' + field(state, 'selBold'));
+  await page.keyboard.press('Control+\\');
+  state = await docState(page);
+  assert(field(state, 'selBold') === 'false', 'Ctrl+\\ (Clear Formatting) reset Bold too, got selBold=' + field(state, 'selBold'));
+
   await page.mouse.click(box.x + 10, box.y + 10); // re-focus the hidden input after toolbar clicks
   await clearDoc(page, box);
   await page.keyboard.type('a title HERE');

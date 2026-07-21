@@ -5,7 +5,7 @@ package ui
 import "github.com/elaous/gojiberry/gox"
 
 // LinkPanel renders #link-panel: the Insert Link dialog
-// (link.go/link.go).
+// (link.go/model/link.go).
 func LinkPanel() gox.Node {
 	return gox.El("div", []gox.Attr{gox.A("id", "link-panel"), gox.A("class", "find-panel hidden")},
 		gox.El("label", nil,

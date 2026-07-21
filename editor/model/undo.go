@@ -1,8 +1,9 @@
-// undo.go holds undo/redo's pure bookkeeping -- undo.go
-// (wasm-only) is the thin glue that actually snapshots/restores
-// ed.doc via marshalDocument/unmarshalDocument. Split the same way
-// layout.go/layout.go and config.go/config.go already are:
-// no js/wasm dependency here, so it gets a plain native unit test.
+// undo.go (this file, in editor/model) holds undo/redo's pure
+// bookkeeping -- editor's own undo.go (wasm-only) is the thin glue
+// that actually snapshots/restores ed.doc via marshalDocument/
+// unmarshalDocument. Split the same way layout.go and config.go are
+// each split between editor/model and editor: no js/wasm dependency
+// here, so it gets a plain native unit test.
 //
 // Snapshot-based, not command/operation-based: rather than teaching
 // every one of this package's dozens of document-mutating methods to
