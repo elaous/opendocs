@@ -1,10 +1,10 @@
-// commentmodel.go is task #80's own "collaboration review" slice --
+// comment.go is task #80's own "collaboration review" slice --
 // inline comments anchored to a text range, the first (and most
 // self-contained) of the three pieces docs/ROADMAP.md's own
 // "Collaboration beyond live sync" entry describes (comments, track
 // changes, revision history). A comment's own anchor lives on the
 // characters it covers (charFormat.CommentID, see its own doc
-// comment on model.go) rather than a separately-tracked [lo,hi) pair,
+// comment on document.go) rather than a separately-tracked [lo,hi) pair,
 // the same trick a Link's own href already uses -- so a comment
 // survives ordinary editing (typing inside it grows it, deleting from
 // it shrinks it) with no extra position-rebasing logic anywhere

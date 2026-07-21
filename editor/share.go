@@ -6,7 +6,7 @@
 // a shared link's own target document instead of the browser's usual
 // last-open one -- see main.gox's newEditor, where parseShareParams'
 // own result overrides docID/storage before loadDocument ever runs.
-// sharemodel.go holds the pure logic (canShareByLink/buildShareURL/
+// share.go holds the pure logic (canShareByLink/buildShareURL/
 // parseShareParams) this file wires up to the DOM.
 //
 // The link itself is deliberately not real access control: a "View
@@ -45,7 +45,7 @@ func (ed *editor) wireSharePanel() {
 // openSharePanel shows #share-unavailable (with an explanation) in
 // place of the actual mode picker/link when canShareByLink says this
 // document isn't on a server a share link could ever reach -- see
-// sharemodel.go's own doc comment.
+// share.go's own doc comment.
 func (ed *editor) openSharePanel() {
 	if model.CanShareByLink(ed.config) {
 		ed.element("share-unavailable").ClassListAdd("hidden")

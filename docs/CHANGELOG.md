@@ -68,16 +68,16 @@ unedited from its original text.
   Explode tool's own dialog uses).
 
 - **Editing fundamentals.** Undo/redo is **Done** (see
-  `undomodel.go`/`undo.go` above). Find & Replace is also **Done**
-  (see `findreplacemodel.go`/`findreplace.go` above) -- Ctrl+F,
+  `undo.go`/`model/undo.go` above). Find & Replace is also **Done**
+  (see `findreplace.go`/`model/findreplace.go` above) -- Ctrl+F,
   search-as-you-type highlighting, next/prev (wrapping),
   Replace/Replace All, and Match Case/Whole Word/Regex/Find in
   Selection VSCode-style toggle buttons (Alt+C/Alt+W/Alt+R). Regex
   mode and scoping a search to the current selection are both also
-  **Done** now (see `findreplacemodel.go`/`findreplace.go` above) --
+  **Done** now (see `findreplace.go`/`model/findreplace.go` above) --
   the two natural follow-ons flagged when Find & Replace first
   shipped. Word/character/page count is
-  also **Done** (see `wordcountmodel.go`/`wordcount.go` above) --
+  also **Done** (see `wordcount.go`/`model/wordcount.go` above) --
   `#wc-count`, live in the toolbar area near `#save-status`, switching
   to a selection-only count whenever there is one.
 
@@ -166,7 +166,7 @@ unedited from its original text.
      a minimal hand-written valid RTF file here, an environment
      limitation, not a content problem -- confirmed by testing a
      trivial known-good file the same way); correctness instead rests
-     on `exportmodel_test.go`'s per-control-word assertions, a
+     on `export_test.go`'s per-control-word assertions, a
      brace-balance sanity check, and the RTF spec's own group-scoping
      rules followed carefully during design. Worth a real open/render
      check in an actual Word/LibreOffice/TextEdit install outside this
@@ -254,7 +254,7 @@ unedited from its original text.
      image (e.g. an SVG) falls back to the same `"[Image]"` placeholder
      RTF/EPUB already use rather than failing the whole export.
      Verified two ways: structural native tests
-     (`exportpdfmodel_test.go`) asserting on the PDF's own
+     (`exportpdf_test.go`) asserting on the PDF's own
      never-stream-compressed object dictionaries (`%PDF-`/`%%EOF`,
      `/MediaBox`, page-object count, `/BaseFont` registrations,
      `/URI` link hrefs, `/Subtype /Image` presence/absence) -- gopdf's
@@ -323,7 +323,7 @@ unedited from its original text.
      conversion hit the same sandbox limitation RTF's own validation
      already ran into in this environment -- confirmed independent of
      this change's own content, same as before) -- native tests
-     (`exportdocxmodel_test.go`) and `e2e/verify_export.ts`'s own DOCX
+     (`exportdocx_test.go`) and `e2e/verify_export.ts`'s own DOCX
      coverage both do the same real-file unzip-and-inspect rather than
      reading it as UTF-8 text.
 
@@ -448,7 +448,7 @@ unedited from its original text.
   escape hatch, like `DragEvent`/`KeyEvent` elsewhere in this file).
 
   Covered by `TestInsertInheritsFormatButInsertPlainDoesNot`
-  (model_test.go, the `insert`/`insertPlain` format-inheritance
+  (document_test.go, the `insert`/`insertPlain` format-inheritance
   difference) and a substantial e2e addition to
   `verify_canvascontextmenu.ts`: the View mode toggle's own toolbar-
   disabling and menu-narrowing, Copy/Cut/Paste/Paste as text against a
@@ -535,10 +535,10 @@ unedited from its original text.
   right/bottom margin -- fixed at a single 96px (1in) package constant
   for every page regardless of page size before this task -- is now a
   per-document override (`document.MarginLeft`/`MarginTop`/
-  `MarginRight`/`MarginBottom`, `marginsmodel.go`), resolved via
+  `MarginRight`/`MarginBottom`, `margins.go`), resolved via
   `marginLeft()`/`marginTop()`/`marginRight()`/`marginBottom()`
   wherever margin geometry is needed: `columnContentWidth`/
-  `columnLeft`/`pageContentBottom` (`layoutmodel.go`), the Pageless
+  `columnLeft`/`pageContentBottom` (`layout.go`), the Pageless
   frame and `defaultFrame` (`layout.go`/`frames.go`), page/margin-guide/
   page-element rendering (`main.gox`'s `drawPages`/`drawPageElements`),
   and PDF export margins/content-width/image placement
@@ -601,7 +601,7 @@ unedited from its original text.
   existing `/docs/*`; unset (the default) leaves docstore's own
   behavior completely unchanged.
 
-  Client side (OnDesign): `identitymodel.go` (pure -- URL builders,
+  Client side (OnDesign): `identity.go` (pure -- URL builders,
   `parseAuthTokenFragment` for pulling `auth_token` back out of the
   callback's own URL fragment) and `identity.go` (browser wiring).
   Reuses `config.StorageRemoteURL` as the auth server's own base URL
@@ -649,7 +649,7 @@ unedited from its original text.
   item in the File menu (`ui/sharepanel.gox`/`share.go`, next to
   Duplicate) generates a link that reopens *this exact document*
   directly, in a chosen mode (View only, the default, or Can edit) --
-  `?doc={id}&server={remoteURL}&share={view|edit}` (`sharemodel.go`'s
+  `?doc={id}&server={remoteURL}&share={view|edit}` (`share.go`'s
   `buildShareURL`/`parseShareParams`). Only meaningful with the Remote
   storage backend configured (`canShareByLink`): a document saved
   through LocalStorage/IndexedDB never leaves the sender's own
@@ -718,8 +718,8 @@ unedited from its original text.
   a real fix needs `Adapter` itself to carry a creator/owner field,
   which is a larger storage-layer change than this task's own scope.
 
-  Client side, `aclmodel.go` mirrors `docstore.ACL`'s JSON shape (the
-  same hand-kept-in-sync relationship `identitymodel.go`'s
+  Client side, `acl.go` mirrors `docstore.ACL`'s JSON shape (the
+  same hand-kept-in-sync relationship `identity.go`'s
   `identityUser` already has with `gojiberry/auth.User`) and
   `collaborators.go` wires four mutually exclusive People-with-access
   states (sign-in required, owner-only/403, error, real content) plus
@@ -744,7 +744,7 @@ unedited from its original text.
 - **Comments panel: filter tabs (task #137).** **Done, v1.** Four
   mutually exclusive tabs above the comments list -- All (default), To
   Me, Open, Resolved -- backed by a pure `filterComments(comments,
-  filter, myEmail)` (`commentfiltermodel.go`) so the filtering logic
+  filter, myEmail)` (`commentfilter.go`) so the filtering logic
   itself has no browser/DOM dependency to test around. Open/Resolved
   split on the existing `Comment.Resolved` bool; To Me reuses task
   #138's own `mentionsUser` (see below) against the signed-in user's
@@ -755,7 +755,7 @@ unedited from its original text.
 
 - **Comments: @mention collaborators (task #138).** **Done, v1** for
   the visual/filterable half; email notification is a deliberate scope
-  cut (see below). `mentionmodel.go` is pure: `parseMentions` finds
+  cut (see below). `mention.go` is pure: `parseMentions` finds
   every `@user@domain.tld`-shaped mention in a comment's text (deliberately
   anchored to a real email shape via regex, not a bare `@word`, so "the
   meeting @ 3pm" or an X/Twitter-style handle never misparses as a
@@ -869,9 +869,9 @@ unedited from its original text.
   `js`/`wasm` build tag, vs. 36 wasm-only DOM-wiring files that all
   reference `*editor`) -- but that the pure-logic half isn't a set of
   independent feature slices the way the wiring half is: it's one
-  thing, `document` (`model.go`) and its methods, spread across every
-  `*model.go` file plus `blocks.go`/`linewise.go`/`layout.go`/
-  `styles.go`/`undomodel.go`/`frames.go`/`sync.go`. Export's own
+  thing, `document` (`document.go`) and its methods, spread across every
+  `*document.go` file plus `blocks.go`/`linewise.go`/`layout.go`/
+  `styles.go`/`undo.go`/`frames.go`/`sync.go`. Export's own
   `ExportMarkdown`/`ExportHTML`/etc. were literally `func (d
   *document) ExportX()` at the time, not a separate consumer calling
   into `document` from outside -- which seemed to rule out piloting
@@ -964,10 +964,10 @@ unedited from its original text.
   which directory it's built from.
 
   **Done, v1: `document`'s own core is now a real `editor/model`
-  subpackage.** The remaining piece: `document` (`model.go`) and every
+  subpackage.** The remaining piece: `document` (`document.go`) and every
   other file in its own ~28-file pure-logic cluster (`blocks.go`,
-  `linewise.go`, `layout.go`/`layoutmodel.go`, `styles.go`,
-  `undomodel.go`, `frames.go`, `sync.go`, every remaining `*model.go`
+  `linewise.go`, `layout.go`/`model/layout.go`, `styles.go`,
+  `undo.go`, `frames.go`, `sync.go`, every remaining `*document.go`
   file, plus `exportsnapshot.go` -- `document`'s own `ExportX` methods
   have to live in whichever package `document` itself does) moved into
   `editor/model`, taking their 37 native test files with them.
@@ -1001,7 +1001,7 @@ unedited from its original text.
   mistakenly treated as if it had also been applied with `-w` --
   caught by the compiler itself once the physical package split made
   every un-renamed `document` reference a real cross-package error,
-  not a silent no-op; (2) `identitymodel.go` was missed entirely from
+  not a silent no-op; (2) `identity.go` was missed entirely from
   the original file inventory that drove the rename list (a plain
   oversight, not a build-tag edge case), so `trimBaseURL`/
   `parseAuthTokenFragment`/`identityUser`/`identityProviderInfo` and
@@ -1029,10 +1029,10 @@ unedited from its original text.
   expected identifier actually sat at the computed column before
   editing, rather than trusting the arithmetic blindly.
 
-  `spellmodel.go`'s `//go:embed dict/en.txt.gz` directive also had to
+  `spell.go`'s `//go:embed dict/en.txt.gz` directive also had to
   move: an `embed` pattern can't reach outside the directory tree
   rooted at its own file (no `..` allowed), so `en.txt.gz` physically
-  moved into `editor/model/dict/` alongside `spellmodel.go`, while
+  moved into `editor/model/dict/` alongside `spell.go`, while
   `es.txt.gz`/`fr.txt.gz`/`de.txt.gz` (fetched over HTTP at runtime,
   never embedded) stayed in `editor/dict/`, served as static files
   alongside `index.html`/`main.wasm` the way they always were --
@@ -1040,7 +1040,7 @@ unedited from its original text.
 
   Verified by `go build`/`go vet` (native and `GOOS=js GOARCH=wasm`),
   both `golangci-lint` passes (zero new issues -- the two pre-existing
-  `errcheck` hits in `spellmodel.go` predate this move), and the full
+  `errcheck` hits in `spell.go` predate this move), and the full
   native + 16-script e2e suite passing unchanged throughout, including
   once more after `make generate` regenerated `main.gox.go` from
   `main.gox` for real (every manual edit during the rename had gone
@@ -1167,3 +1167,53 @@ unedited from its original text.
   browser launch, rather than interleaved with the slow e2e ones in one
   `go test ./...` invocation -- that one's independent of all the
   above and still worth doing.
+
+- **`editor/model`'s own filenames dropped their now-redundant `model`
+  suffix.** `configmodel.go`/`layoutmodel.go`/`model.go`/etc. (and
+  their `_test.go` counterparts) only ever needed that suffix to avoid
+  colliding with their wiring counterparts (`config.go`/`layout.go`)
+  back when both lived in the same flat `editor/` package -- see this
+  file's own "package main everywhere" entry above for that split's
+  history. Once the pure-logic half had its own `editor/model`
+  package/directory, two files could never collide by name regardless,
+  so the suffix was pure noise: a plain `git mv` dropped it across all
+  46 files (`aclmodel.go` -> `acl.go`, `layoutmodel.go` -> `layout.go`,
+  and so on). `model.go`/`model_test.go` were the one extra wrinkle --
+  a file named after the *package* it's already in reads oddly
+  regardless of the suffix question -- renamed to `document.go`/
+  `document_test.go` instead, matching the `Document` type they
+  define.
+
+  A pure rename needs no code changes (Go doesn't care about
+  filenames), but this codebase's own extensive "see `xmodel.go`'s own
+  doc comment" self-references needed updating across every `.go`
+  file, both `.gox` sources (`main.gox`, `editor/ui/*.gox`) and their
+  generated `.gox.go` counterparts, and several architecture docs --
+  applied as one scripted find-and-replace across all of them, since
+  the mapping (46 old-name/new-name pairs) is fully mechanical and
+  string-literal, not identifier-level (no risk of the short-common-
+  word collisions the actual code rename had to worry about, since
+  these are `.go`-suffixed filename tokens in comments/prose, not bare
+  identifiers).
+
+  Caught along the way: several docs (`docs/architecture/
+  feature-panels.md`, `document-model.md`, `docs/ARCHITECTURE.md`,
+  `docs/ROADMAP.md`) described a wiring file and its model-file pair by
+  name together, e.g. "`config.go`/`configmodel.go`" -- after the
+  blind rename both halves read as the literal same name
+  ("`config.go`/`config.go`"), silently losing the distinction the
+  prose was making. Fixed by qualifying the second (model-package) name
+  with its own path (`config.go`/`model/config.go`) everywhere this
+  pattern appeared, rather than leaving the duplicate text in place.
+
+  Verified by `go build`/`go vet` (native and `GOOS=js GOARCH=wasm`,
+  Go doesn't care about filenames so this was never expected to catch
+  anything -- confirmed clean anyway), both `golangci-lint` passes (the
+  same two pre-existing `errcheck` hits, now in `spell.go`), and the
+  full native + 16-script e2e suite passing (one full run hit the
+  already-documented `verify_spellcheck.ts`/full-suite-contention flake
+  and a `verify_sync.ts` timeout from the same cause; both passed clean
+  re-run in isolation, confirming neither was a real regression), plus
+  `make generate` regenerating every `.gox.go` file from its
+  now-updated `.gox` source for real rather than trusting a manual
+  text copy.

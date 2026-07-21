@@ -1,7 +1,7 @@
-// specialcharmodel.go holds the special-character/symbol picker's
+// specialchar.go holds the special-character/symbol picker's
 // pure data -- the curated character table and its search filter --
 // with no js/wasm build tag, the same "pure logic gets a plain native
-// unit test" split undomodel.go's own doc comment establishes for
+// unit test" split undo.go's own doc comment establishes for
 // undo.go. specialchar.go (wasm-only) is the panel wiring on top:
 // rendering the (possibly filtered) grid and inserting a clicked
 // character at every live cursor.
@@ -27,7 +27,7 @@ type SpecialChar struct {
 // (typographic punctuation, common symbols/currency/arrows/math, and
 // the Greek alphabet), not an exhaustive Unicode browser -- the same
 // "reasonable UI surface, not everything technically possible"
-// tradeoff bulletlistmodel.go's own bulletListEditorLevels doc comment
+// tradeoff bulletlist.go's own bulletListEditorLevels doc comment
 // describes for the Bullet List Editor.
 var SpecialChars = []SpecialChar{
 	{"—", "Em Dash"},

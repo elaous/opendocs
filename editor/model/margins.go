@@ -1,4 +1,4 @@
-// marginsmodel.go is task #85's own pure logic -- per-document page
+// margins.go is task #85's own pure logic -- per-document page
 // margins (left/top/right/bottom), letting a document override the
 // fixed 96px (1in) default every page used regardless of page size
 // before this task existed. marginLeft/marginTop/marginRight/

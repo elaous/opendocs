@@ -1,7 +1,7 @@
-// linkmodel.go holds the Insert Link dialog's pure logic --
+// link.go holds the Insert Link dialog's pure logic --
 // document.insertLink() and document.linkAt() -- with no js/wasm build
 // tag, the same "pure logic gets a plain native unit test" split
-// undomodel.go's own doc comment establishes for undo.go. link.go
+// undo.go's own doc comment establishes for undo.go. link.go
 // (wasm-only) is the panel wiring on top: the dialog itself and the
 // hover-preview tooltip.
 package model
@@ -12,7 +12,7 @@ package model
 // right after the inserted label -- the Insert Link dialog's commit
 // action. Unlike insert()/toggleCharacterStyleAllCursors, this only
 // ever acts on the primary cursor and discards every other live one,
-// the same collapse-to-primary posture findreplacemodel.go's own
+// the same collapse-to-primary posture findreplace.go's own
 // selectMatch takes: a link's own label and destination are chosen
 // once through a single dialog, not a per-cursor multi-cursor
 // operation, so there's no well-defined per-cursor result for a

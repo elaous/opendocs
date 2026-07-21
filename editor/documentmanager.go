@@ -7,7 +7,7 @@
 // exactly the multi-document manager editor/storage's own doc
 // comment anticipated ("every adapter already speaks in terms of IDs
 // so a future multi-document manager (task 81) can reuse this same
-// interface unchanged"). documentmanagermodel.go (no js/wasm
+// interface unchanged"). documentmanager.go (no js/wasm
 // dependency) carries the pure logic: deriving a title from a
 // document's own content, ordering the list, and generating fresh
 // document IDs.

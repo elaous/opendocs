@@ -1,6 +1,6 @@
-// mentionmodel.go is task #138's own pure logic -- @mention syntax in
+// mention.go is task #138's own pure logic -- @mention syntax in
 // a comment's own text. No js/wasm build tag, the same "pure logic
-// gets a plain native unit test" split every other *model.go file in
+// gets a plain native unit test" split every other *document.go file in
 // this package already establishes.
 //
 // Scoped to email mentions only ("@alice@example.com"), not a bare
@@ -26,7 +26,7 @@
 // proportion to this task's own slice. A mention today is purely
 // visual: highlighted in the comments sidebar (commentSegments,
 // rendered by comment.go), and filterable via task #137's own "To Me"
-// tab (commentfiltermodel.go) -- nothing else observes it.
+// tab (commentfilter.go) -- nothing else observes it.
 package model
 
 import (

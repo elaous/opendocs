@@ -1,6 +1,6 @@
-// outlinemodel.go holds the document outline/navigator's pure logic
+// outline.go holds the document outline/navigator's pure logic
 // -- document.outline() -- with no js/wasm build tag, the same "pure
-// logic gets a plain native unit test" split undomodel.go's own doc
+// logic gets a plain native unit test" split undo.go's own doc
 // comment establishes for undo.go. outline.go (wasm-only) is the
 // panel wiring on top: rendering the list and jumping the cursor when
 // an entry is clicked.

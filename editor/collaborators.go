@@ -7,7 +7,7 @@
 // people, backed by real server-side enforcement
 // (gojiberry/docstore's ACL, checked on every GET/PUT/DELETE
 // /docs/{id} -- see that package's own acl.go) rather than a
-// client-side-only toggle. aclmodel.go holds the pure logic
+// client-side-only toggle. acl.go holds the pure logic
 // (aclURL/roleLabel/cloneACLGrants) this file wires up to the DOM and
 // network.
 //

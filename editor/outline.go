@@ -2,7 +2,7 @@
 
 // outline.go is the browser-side half of the document outline panel
 // (#outline-panel): rendering the current heading list
-// (outlinemodel.go's document.outline()) and jumping the cursor to an
+// (outline.go's document.outline()) and jumping the cursor to an
 // entry's own position when clicked.
 package editor
 

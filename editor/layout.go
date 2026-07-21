@@ -11,7 +11,7 @@ import (
 // font metrics rendering will) and returns where every character (and
 // the position just past the last one) ends up, indenting and sizing
 // each logical line according to its own BlockMeta.Kind, and flowing
-// onto discrete, fixed-width/height pages (see layoutmodel.go's page
+// onto discrete, fixed-width/height pages (see layout.go's page
 // geometry constants) -- each divided into that block's own effective
 // column count (BlockMeta.ColumnCount, resolved via
 // columnCountsByLine) side-by-side columns -- rather than one
@@ -34,8 +34,8 @@ import (
 // The only part of layout genuinely wasm-only is this function's
 // dependency on a real Context2D to measure text -- charLayout/layout/
 // hitTest and the kind-aware sizing helpers (fontFor/indentFor/
-// lineHeightFor) are pure logic and live in layoutmodel.go instead, so
-// model_test.go/layoutmodel_test.go can exercise them natively without
+// lineHeightFor) are pure logic and live in layout.go instead, so
+// document_test.go/layout_test.go can exercise them natively without
 // a browser.
 func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 	n := d.Len()
@@ -162,7 +162,7 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 	x, y, line := frames[frameIdx].X+ind, frames[frameIdx].Y, 0
 
 	// rowLeft/rowContentRight/rowWidth/rowLogicalLine are per-visual-row
-	// bookkeeping for applyRowAlignment (layoutmodel.go), the second
+	// bookkeeping for applyRowAlignment (layout.go), the second
 	// pass that shifts a non-left-aligned row's characters: rowLeft is
 	// each row's own actual left-aligned start X (already reflecting
 	// indent/first-line-indent), rowContentRight is the X immediately
@@ -446,7 +446,7 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 						// A later cell in the same row: no additional
 						// vertical space to reserve, just a fresh visual
 						// row (so hitTest's own Y-then-X tie-break --
-						// layoutmodel.go's own doc comment -- can tell
+						// layout.go's own doc comment -- can tell
 						// this cell apart from its row-mates sharing the
 						// same Y) at the row's already-reserved Y.
 						line++

@@ -3,7 +3,7 @@
 // wordcount.go is the browser-side half of the word/character/page
 // count readout (#wc-count, next to #save-status): which text gets
 // counted (the active selection if there is one, else the whole
-// document -- wordcountmodel.go's countWords/countCharacters do the
+// document -- wordcount.go's countWords/countCharacters do the
 // actual counting either way) and writing the result into the DOM.
 package editor
 

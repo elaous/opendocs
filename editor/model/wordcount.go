@@ -1,7 +1,7 @@
-// wordcountmodel.go holds the word/character count status readout's
+// wordcount.go holds the word/character count status readout's
 // pure logic -- countWords/countCharacters -- with no js/wasm build
 // tag, the same "pure logic gets a plain native unit test" split
-// undomodel.go's own doc comment establishes for undo.go. wordcount.go
+// undo.go's own doc comment establishes for undo.go. wordcount.go
 // (wasm-only) is the thin status-bar wiring on top: which text
 // (selection, if any, else the whole document) gets counted, and
 // where the result is written.

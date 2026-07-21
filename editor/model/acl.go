@@ -1,6 +1,6 @@
-// aclmodel.go holds task #140's own pure logic -- no js/wasm build
+// acl.go holds task #140's own pure logic -- no js/wasm build
 // tag, the same "pure logic gets a plain native unit test" split
-// identitymodel.go/sharemodel.go already establish. See
+// identity.go/share.go already establish. See
 // collaborators.go for the browser-side wiring built on top of this.
 package model
 
@@ -13,7 +13,7 @@ const (
 // can't import that package (server-only: OIDC/storage-backend code
 // with no business in a WASM client), so this is a hand-kept-in-sync
 // copy of its wire format, the exact same relationship
-// identitymodel.go's identityUser already has with gojiberry/auth.User.
+// identity.go's identityUser already has with gojiberry/auth.User.
 type AclData struct {
 	Owner  string            `json:"owner"`
 	Grants map[string]string `json:"grants,omitempty"`

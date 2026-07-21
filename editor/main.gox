@@ -217,7 +217,7 @@ type editor struct {
 	styleEditorForm model.Style
 
 	// zoom/zoomMode drive the canvas's backing-store scale -- see
-	// zoomMode's own doc comment (layoutmodel.go) for how the two
+	// zoomMode's own doc comment (layout.go) for how the two
 	// relate, resizeCanvas for what sets the backing store's pixel
 	// size, and redrawImpl for the matching Context2D transform.
 	zoom     float64
@@ -257,7 +257,7 @@ type editor struct {
 	shareACL *model.AclData
 
 	// commentsFilter is task #137's own filter-tab state (All/To Me/
-	// Open/Resolved, commentfiltermodel.go) -- which of #comments-list's
+	// Open/Resolved, commentfilter.go) -- which of #comments-list's
 	// four tabs is active, checked by renderComments. Seeded to
 	// defaultCommentFilter (All) in newEditor so the very first render
 	// shows every comment, the same behavior this panel always had
@@ -269,7 +269,7 @@ type editor struct {
 	// Worker/exposed-API design.
 	plugin *editorPlugin
 
-	// history is undo/redo's own state -- see undomodel.go's own doc
+	// history is undo/redo's own state -- see undo.go's own doc
 	// comment for why this is whole-document JSON snapshots rather
 	// than an inverse recorded per mutating method.
 	history *model.UndoState
@@ -353,7 +353,7 @@ func newEditor(doc *html.Document) *editor {
 	cfg := loadConfig()
 	adapter := storageAdapterFor(cfg)
 	docID := loadCurrentDocID()
-	// A share link (task #86, sharemodel.go's own doc comment)
+	// A share link (task #86, share.go's own doc comment)
 	// overrides both which document opens and which server it loads
 	// from -- deliberately not persisted via saveCurrentDocID/
 	// ed.config, so visiting one is a one-time detour: reloading the
@@ -726,7 +726,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			// character -- an edge case rare enough not to need a
 			// two-tone rect). A resolved comment stays markedly fainter
 			// than an open one -- still visible (so a reader can see what
-			// the resolved discussion was about, commentmodel.go's own
+			// the resolved discussion was about, comment.go's own
 			// setCommentResolved doc comment), but visually
 			// de-emphasized against anything still open.
 			rh := rowHeightOfLine(lineOfChar)
@@ -942,7 +942,7 @@ func (ed *editor) updateDebugState() {
 			" indentExtra=" + formatNumber(ed.doc.StyleForBlock(ed.doc.LineOf(ed.doc.Cursor)).IndentExtra) +
 			" indentRight=" + formatNumber(ed.doc.StyleForBlock(ed.doc.LineOf(ed.doc.Cursor)).IndentRight) +
 			" alignment=" + model.NormalizeAlignment(ed.doc.StyleForBlock(ed.doc.LineOf(ed.doc.Cursor)).Alignment) +
-			// bulletLevel is BlockMeta.Level directly (bulletlistmodel.go),
+			// bulletLevel is BlockMeta.Level directly (bulletlist.go),
 			// not resolved through styleForBlock -- Level is a raw
 			// per-block nesting depth, not a Style-cascaded property.
 			" bulletLevel=" + itoa(ed.doc.Blocks[ed.doc.LineOf(ed.doc.Cursor)].Level) +
@@ -1007,7 +1007,7 @@ func (ed *editor) updateDebugState() {
 // character to its left, with none); a picker (Style/Size/Font/Line
 // spacing) shows the uniform value, or resets to blank when the
 // selection spans more than one differing value ("mixed" -- see
-// uniform's own doc comment in model.go). Color/Highlight are the one
+// uniform's own doc comment in document.go). Color/Highlight are the one
 // exception: a native <input type="color"> always requires some
 // value, so a mixed or unset color leaves the swatch showing whatever
 // it last did rather than faking a blank. Called every redraw

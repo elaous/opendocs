@@ -1,13 +1,13 @@
 //go:build js && wasm
 
 // margins.go is the browser-side half of task #85's margins editor:
-// #margins-panel's own open/save wiring (marginsmodel.go's own pure
+// #margins-panel's own open/save wiring (margins.go's own pure
 // logic -- the actual inch<->px conversion and per-document
 // resolution). Every margin-aware rendering/layout/export call site
 // (layout.go, frames.go, rendering.go's drawPages/drawPageElements,
 // exportsnapshot.go/export/pdf.go) reads document.marginLeft()/marginTop()/
 // marginRight()/marginBottom() instead of a fixed constant now -- see
-// marginsmodel.go's own doc comment.
+// margins.go's own doc comment.
 package editor
 
 import "github.com/elaous/OnDesign/editor/model"

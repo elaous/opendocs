@@ -5,7 +5,7 @@
 // InDesign separate "what role does this text play" from "what does
 // that role look like". Ships with built-in defaults (Normal, Title,
 // Subtitle, Heading 1-6, Link) that fontFor/indentFor/lineHeightFor
-// (layoutmodel.go) resolve through instead of switching on BlockKind
+// (layout.go) resolve through instead of switching on BlockKind
 // directly, so adding or changing a style is a data change, not a
 // code change.
 //
@@ -73,7 +73,7 @@ type Style struct {
 	// Alignment is a paragraph's own text alignment: "" (the zero
 	// value, matching StyleName's own "not set" convention) means
 	// alignLeft, so a style that's never touched this renders exactly
-	// as before this field existed -- see layoutmodel.go's
+	// as before this field existed -- see layout.go's
 	// normalizeAlignment/applyRowAlignment for how it actually shifts
 	// a row's own laid-out characters.
 	Alignment string
@@ -84,7 +84,7 @@ type Style struct {
 // matter roles, not tied to any BlockKind), Heading 1-6 (six levels,
 // even though only three have Markdown shortcuts -- see this file's
 // own doc comment), and Link (the one character-scoped style).
-// Heading 1-3's multipliers deliberately match layoutmodel.go's
+// Heading 1-3's multipliers deliberately match layout.go's
 // pre-styles hardcoded values exactly (1.6/1.35/1.15), so a document
 // that's never touched styles renders identically to before this
 // system existed.

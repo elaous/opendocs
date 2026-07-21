@@ -15,7 +15,7 @@ func bulletLevelField(id, label string) gox.Node {
 }
 
 // BulletListPanel renders #bulletlist-panel: per-level bullet symbol
-// customization (bulletlistmodel.go/bulletlist.go).
+// customization (bulletlist.go/bulletlist.go).
 func BulletListPanel() gox.Node {
 	children := append(panelHeading("bulletlist-close", "Bullet List Levels"),
 		gox.El("p", []gox.Attr{gox.A("class", "bulletlist-hint")}, gox.Text(

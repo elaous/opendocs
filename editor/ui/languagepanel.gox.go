@@ -5,14 +5,14 @@ package ui
 import "github.com/elaous/gojiberry/gox"
 
 // LanguagePanel renders #language-panel: the spell checker's own
-// enable toggle and language picker (configmodel.go/config.go/
+// enable toggle and language picker (config.go/config.go/
 // langpack.go), opened from the File menu's "Language…" item
 // (filemenu.go) rather than buried in the general Settings panel --
 // language selection also drives a real network download (a language
 // pack's own .gz file, cached in IndexedDB the first time it's
 // picked), which is enough of its own concern to deserve a dedicated
 // panel and status line rather than two more rows in that form. The
-// language <option> list mirrors spellmodel.go's own
+// language <option> list mirrors spell.go's own
 // availableLanguages -- this package carries no js/wasm build tag, so
 // it can't range over that Go slice directly, the same reason
 // SettingsPanel's own storage-backend/page-size <select>s are

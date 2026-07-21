@@ -1,8 +1,8 @@
-// spellmodel.go holds the spell checker's pure logic -- dictionary
+// spell.go holds the spell checker's pure logic -- dictionary
 // loading, word tokenization, misspelled-range detection, suggestion
 // generation, and Tab-autocomplete -- with no js/wasm build tag, the
 // same "pure logic gets a plain native unit test" split
-// layoutmodel.go's own doc comment establishes. spellcheck.go/
+// layout.go's own doc comment establishes. spellcheck.go/
 // langpack.go (wasm-only) are the thin rendering/context-menu/
 // settings/network wiring on top; see dict/README.md for every
 // dictionary's own provenance and license.

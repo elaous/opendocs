@@ -1,4 +1,4 @@
-// sync.go bridges document's line-oriented buffer (model.go/
+// sync.go bridges document's line-oriented buffer (document.go/
 // blocks.go) to gojiberry/crdt's block-registry CRDT: each logical
 // line becomes one crdt.Block, keyed by its own stable BlockMeta.ID,
 // merged with the MergeCharCRDT strategy so concurrent edits to

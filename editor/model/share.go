@@ -1,6 +1,6 @@
-// sharemodel.go holds task #86's own pure logic -- no js/wasm build
+// share.go holds task #86's own pure logic -- no js/wasm build
 // tag, the same "pure logic gets a plain native unit test" split
-// configmodel.go/identitymodel.go already establish. See share.go for
+// config.go/identity.go already establish. See share.go for
 // the browser-side wiring built on top of this.
 package model
 

@@ -49,11 +49,11 @@ wired to a real canvas.
   the style editor's full-viewport modal backdrop specifically so this
   works -- opened from inside the modal, it would otherwise render
   underneath it.
-- **`configmodel.go`**/**`config.go`** — the settings panel
+- **`config.go`**/**`model/config.go`** — the settings panel
   (`#settings-panel`): theme (light/dark), the autosave debounce
   interval (`main.gox`'s `save()`), and the default page size a brand
   new document starts with. Split the same way `layout.go`/
-  `layoutmodel.go` are: `configmodel.go` carries `appConfig` itself,
+  `layout.go` are: `config.go` carries `appConfig` itself,
   `defaultConfig`, and `parseConfig` (JSON decoded on top of
   `defaultConfig`'s own values, so a saved object missing a field --
   an older save, from before that field existed -- still gets a sane
@@ -98,7 +98,7 @@ wired to a real canvas.
   (`LocalStorage`/`IndexedDB`/`Remote`) plus `IsValidBackend`, the same
   "a corrupt or outdated saved value degrades to a safe default rather
   than erroring" posture `parseConfig` already has for the rest of
-  `appConfig`. `configmodel.go`'s `appConfig` gained two fields for
+  `appConfig`. `config.go`'s `appConfig` gained two fields for
   this -- `StorageBackend` (the "default adapter" a document manager's
   own config would otherwise carry, until task 81 exists to hold it)
   and `StorageRemoteURL` -- both surfaced in `#settings-panel` next to
@@ -148,9 +148,9 @@ wired to a real canvas.
   next autosave without a reload) instead of calling
   `browser.LocalStorage` directly -- the only change to either
   function beyond the interface indirection itself.
-- **`findreplacemodel.go`**/**`findreplace.go`** — Find & Replace
+- **`findreplace.go`**/**`model/findreplace.go`** — Find & Replace
   (`#find-panel`, opened by the toolbar's Find button or Ctrl+F), split
-  the same way `undomodel.go`/`undo.go` are: `findreplacemodel.go` (no
+  the same way `undo.go`/`model/undo.go` are: `findreplace.go` (no
   js/wasm dependency) carries `findMatch`/`findMatches` (a plain
   substring scan honoring `matchCase`/`wholeWord`, non-overlapping the
   same way `pluginapi.go`'s own `findReplace` already is), its
@@ -208,21 +208,21 @@ wired to a real canvas.
   is a floating bar with no full-viewport backdrop -- the whole point
   of live highlighting is seeing it land on the document underneath,
   which a modal's dark overlay would hide.
-- **`linkmodel.go`**/**`link.go`** — Insert Link (`#link-panel`, opened
+- **`link.go`**/**`model/link.go`** — Insert Link (`#link-panel`, opened
   by the toolbar's Link button) and its hover-preview tooltip
-  (`#link-preview`), split the same way `undomodel.go`/`undo.go` are.
+  (`#link-preview`), split the same way `undo.go`/`model/undo.go` are.
   `charFormat` gained a real `Href` field alongside the pre-existing
   `StyleName == "Link"` character style (round-tripped through
   `run`/`marshalDocument`/`unmarshalDocument` like every other
   per-character field) -- before this, the toolbar Link button only
   ever toggled the visual style with nowhere for a destination to
-  live at all. `linkmodel.go` (no js/wasm dependency, natively tested)
+  live at all. `link.go` (no js/wasm dependency, natively tested)
   carries `document.insertLink(label, href)`, which replaces the
   primary cursor's own selection (or inserts fresh text at its
   collapsed position) with `label`, styled `Link` with `Href` set to
   `href`, then collapses to a single cursor right after it -- a
   single-target dialog action, the same collapse-to-primary posture
-  `findreplacemodel.go`'s own `selectMatch` takes, not a per-cursor
+  `findreplace.go`'s own `selectMatch` takes, not a per-cursor
   multi-cursor one; and `document.linkAt(pos)`, which reports the href
   of the character immediately before `pos` if it's a non-empty Link
   run, the same "character immediately before" convention `insert`'s
@@ -230,7 +230,7 @@ wired to a real canvas.
   the panel wiring: `openLinkPanel` prefills the label field from the
   current selection's own text (empty for a collapsed cursor) and
   rebuilds a "link to a heading in this document" dropdown from
-  `outlinemodel.go`'s `document.outline()` -- a lightweight,
+  `outline.go`'s `document.outline()` -- a lightweight,
   no-navigation-required stand-in for a real cross-document link
   search, since picking a heading just fills the href field with an
   internal anchor (`outline:<pos>`) a hover preview shows like any
@@ -246,13 +246,13 @@ wired to a real canvas.
   on the same `""`-means-inherit footing `StyleName` itself uses (not
   `IndentExtra`'s 0-means-inherit, since `"left"` -- the meaningful
   default -- isn't Go's own zero value for a string); `normalizeAlignment`
-  (`layoutmodel.go`) degrades an unset or unrecognized value to `alignLeft`
+  (`layout.go`) degrades an unset or unrecognized value to `alignLeft`
   the same way `parsePageSizeName` degrades an unrecognized page size.
   `SetBlockAlignment` (`blocks.go`) sets it across every block a
   selection spans, the same `spannedBlocks`-based pattern
   `SetBlockLineHeightMultiplier`/`IncreaseBlockIndent` already use.
   Actually shifting a row's characters is a genuinely separate second
-  pass, `applyRowAlignment` (`layoutmodel.go`, pure and natively
+  pass, `applyRowAlignment` (`layout.go`, pure and natively
   tested): `layoutDocument` (`layout.go`) itself only ever produces a
   left-aligned position (text starting flush at a row's own available
   left edge) in its single character-by-character streaming pass, so
@@ -334,9 +334,9 @@ wired to a real canvas.
   says so; logging it synchronously instead raced the Worker's own
   necessarily-asynchronous first message, intermittently showing
   `"plugin loaded"` before a single command had actually registered.
-- **`wordcountmodel.go`**/**`wordcount.go`** — the word/character/page
+- **`wordcount.go`**/**`model/wordcount.go`** — the word/character/page
   count readout (`#wc-count`, next to `#save-status`), split the same
-  way `undomodel.go`/`undo.go` are: `wordcountmodel.go` (no js/wasm
+  way `undo.go`/`model/undo.go` are: `wordcount.go` (no js/wasm
   dependency) carries `countWords`/`countCharacters`, both natively
   tested; `wordcount.go` (wasm-only) decides *what* text gets counted
   and writes the result, called once per redraw so it never needs its
@@ -359,7 +359,7 @@ wired to a real canvas.
   intentionally not the (not yet built) Margins Editor that would let
   the margin itself be changed -- just a way to see the existing
   fixed `leftMargin`/`topMargin`/`pageMarginRight`/`pageMarginBottom`
-  constants (`layoutmodel.go`) at a glance. Pageless view has no page
+  constants (`layout.go`) at a glance. Pageless view has no page
   rectangles to draw a per-page guide against, so `drawPages` skips
   the guide there regardless of the flag; toggling it never affects
   pagination itself, only what gets painted on top.
@@ -369,10 +369,10 @@ wired to a real canvas.
   Find & Replace, cursor/selection movement, multi-cursor, the
   Markdown block shortcuts) in a plain table. No document state of
   its own -- open/close (`#shortcuts-close`) is the whole feature.
-- **`outlinemodel.go`**/**`outline.go`** — the document outline/
+- **`outline.go`**/**`model/outline.go`** — the document outline/
   navigator (`#outline-panel`, opened by the toolbar's Outline
-  button), split the same way `undomodel.go`/`undo.go` are:
-  `outlinemodel.go` (no js/wasm dependency) carries `document.outline()`,
+  button), split the same way `undo.go`/`model/undo.go` are:
+  `outline.go` (no js/wasm dependency) carries `document.outline()`,
   natively tested, which walks `d.Blocks` for heading blocks
   (`BlockHeading1`/`2`/`3`) and returns one `outlineEntry` per heading
   (its level, its own text via `logicalLines()`/`textRange`, and the
@@ -388,8 +388,8 @@ wired to a real canvas.
   structure, distinct from a generated table of contents (real
   document content inserted into the document itself, task #87,
   still pending) -- closer to an IDE's own outline view.
-- **`bulletlistmodel.go`**/**`bulletlist.go`** — nested bullet lists:
-  per-level indent and symbol, split the same way `outlinemodel.go`/
+- **`bulletlist.go`**/**`model/bulletlist.go`** — nested bullet lists:
+  per-level indent and symbol, split the same way `outline.go`/
   `outline.go` are. `BlockMeta` gained a `Level` field (0 = top level,
   meaningless for every `Kind` but `BlockBulletItem`), stepped by
   `IncreaseBulletLevel`/`DecreaseBulletLevel` -- Tab/Shift+Tab while
@@ -397,7 +397,7 @@ wired to a real canvas.
   buttons, clamped to `[0, maxBulletLevel]` and silently skipping any
   spanned block that isn't a `BlockBulletItem` (a selection spanning a
   list item and an ordinary paragraph should only ever nest the item).
-  `gutterIndentFor`/`indentFor` (`layoutmodel.go`) gained a `level`
+  `gutterIndentFor`/`indentFor` (`layout.go`) gained a `level`
   parameter: a `BlockBulletItem`'s own gutter reservation now steps by
   `bulletLevelIndentPx` (20px, matching the existing paragraph-indent
   step) per level on top of its base 20px, so level 0 -- every bullet
@@ -419,9 +419,9 @@ wired to a real canvas.
   open-ended list, since nesting past that still works (up to
   `maxBulletLevel`), it just keeps cycling the built-in glyphs with no
   customization of its own past level 4.
-- **`specialcharmodel.go`**/**`specialchar.go`** — the special-
+- **`specialchar.go`**/**`model/specialchar.go`** — the special-
   character/symbol picker (`#specialchar-panel`), split the same way
-  `outlinemodel.go`/`outline.go` are. `specialcharmodel.go` carries a
+  `outline.go`/`model/outline.go` are. `specialchar.go` carries a
   fixed, curated `specialChars` table (typographic punctuation, common
   symbols/currency/arrows/math, and the Greek alphabet -- deliberately
   not an exhaustive Unicode browser, the same "reasonable UI surface"
@@ -448,7 +448,7 @@ wired to a real canvas.
   session (`ed.symbolCache`, a plain in-memory map -- not persisted
   across reloads; re-fetching once per session is cheap enough not to
   need LocalStorage/IndexedDB involved). `symbolRange`
-  (`specialcharmodel.go`) mirrors fontserver's own `{"lo":N,"hi":N}`
+  (`specialchar.go`) mirrors fontserver's own `{"lo":N,"hi":N}`
   wire format, and `expandSymbolRanges` flattens the returned ranges
   into individual grid entries -- capped (`specialCharFontBrowseCap`,
   300) so browsing a CJK font with tens of thousands of glyphs doesn't
@@ -563,7 +563,7 @@ wired to a real canvas.
   pixels through gopdf's own `ImageFrom`; an undecodable image falls
   back to RTF/EPUB's own `"[Image]"` placeholder. `editor/export/
   pdf_test.go` carries `TestSplitOnSpaceRuns`, the one native test that
-  had to move here from `editor`'s own `exportpdfmodel_test.go` when
+  had to move here from `editor`'s own `exportpdf_test.go` when
   `splitOnSpaceRuns` became package-private to `editor/export`.
 
   `editor/export/docx.go` (`DOCX`) is the last format and the second
@@ -620,21 +620,21 @@ wired to a real canvas.
   extractor can recover legible content -- rather than reading any of
   them as UTF-8 text the way the plain-text formats' own assertions
   do), rather than only checking that clicking the button didn't
-  throw. `editor`'s own `exportpdfmodel_test.go` (still testing the
+  throw. `editor`'s own `exportpdf_test.go` (still testing the
   public `document.ExportPDF()` surface, unchanged by the subpackage
   split) leans on the same never-stream-compressed-object-dictionary
   trick (`/MediaBox`, page count, `/BaseFont`, link `/URI`) for
   structural checks, plus one `pdftotext`-gated test (skipped when it
   isn't on `PATH`, the same way `editor_test.go`'s own Playwright/
   Chromium/node lookups already skip) for real content-text
-  verification. `exportdocxmodel_test.go`'s own native tests unzip a
+  verification. `exportdocx_test.go`'s own native tests unzip a
   real generated `.docx` and assert directly on `word/document.xml`'s
-  own XML, the same approach `exportepubmodel_test.go`'s own EPUB
+  own XML, the same approach `exportepub_test.go`'s own EPUB
   tests already established for that format's zip container.
-- **`documentmanagermodel.go`**/**`documentmanager.go`** — the document
+- **`documentmanager.go`**/**`model/documentmanager.go`** — the document
   manager panel (`#docmanager-panel`, task #81): a Google-Drive-style
-  card grid, split the same way `outlinemodel.go`/`outline.go` are.
-  `documentmanagermodel.go` (no js/wasm dependency) carries
+  card grid, split the same way `outline.go`/`model/outline.go` are.
+  `documentmanager.go` (no js/wasm dependency) carries
   `documentTitle`/`documentPreview` (a display title and a longer
   multi-line snippet, both derived from a document's own text --
   documents have no title field of their own; an image block's own
@@ -762,7 +762,7 @@ wired to a real canvas.
   `OnMouseDown` when it's non-zero, leaving a right-click's cursor
   placement entirely to this file's own selection-aware logic. (2)
   `deleteImageBlock` initially tried to reuse `deleteRange`
-  (`model.go`), the same helper backspace/insert/Markdown-shortcut
+  (`document.go`), the same helper backspace/insert/Markdown-shortcut
   removal all share -- but `deleteRange` always keeps the `Blocks`
   entry containing its own `lo` argument and drops the entry(ies)
   *after* it (the shape line-merging wants, and structurally incapable
@@ -776,8 +776,8 @@ wired to a real canvas.
   the full click-driven coverage, including both bugs' own regression
   cases. Cut/Copy/Paste and Edit/Remove Link were deliberately left
   out of this first pass -- see `docs/ROADMAP.md`'s own entry for why.
-- **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
-  `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
+- **`undo.go`**/**`model/undo.go`** — undo/redo, split the same way
+  `layout.go`/`model/layout.go` and `config.go`/`model/config.go` already
   are. Snapshot-based, not command/operation-based: rather than
   teaching every one of this package's dozens of mutating methods to
   record its own inverse, undo works off whole-document JSON snapshots
@@ -789,7 +789,7 @@ wired to a real canvas.
   package, no exception -- is the *one* place that calls
   `recordUndoPoint`, so every edit gets undo coverage automatically
   rather than requiring each mutating method to remember to wire
-  itself in. `undoState.record` (`undomodel.go`, pure, natively
+  itself in. `undoState.record` (`undo.go`, pure, natively
   tested) decides, given a fresh snapshot and the current time, whether
   it coalesces into the in-progress edit group (within
   `undoCoalesceWindow`, 700ms, of the last edit -- a fast typist's

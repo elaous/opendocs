@@ -1,10 +1,10 @@
-// tagmodel.go is task #83's own pure logic -- a general tag system on
+// tag.go is task #83's own pure logic -- a general tag system on
 // both documents and blocks, with no js/wasm build tag, the same
-// "pure logic gets a plain native unit test" split commentmodel.go/
-// backgroundmodel.go already establish. A document carries a *set* of
+// "pure logic gets a plain native unit test" split comment.go/
+// background.go already establish. A document carries a *set* of
 // free-text tags (document.Tags, AddDocumentTag/RemoveDocumentTag/
 // SetDocumentTags below) -- consumed by the document manager's own
-// tag filter (documentmanagermodel.go's filterDocumentSummariesByTag),
+// tag filter (documentmanager.go's filterDocumentSummariesByTag),
 // the concrete "future document manager filter" docs/ROADMAP.md's own
 // Page/document structure entry named this feature would build. A
 // block carries at most one tag (BlockMeta.Tag, SetBlockTag/
@@ -15,7 +15,7 @@
 //
 // Deliberately not attempted here: resolving a *page's* own tag from
 // its blocks' tags, the piece task #82's own "background image by
-// page tag" mode is still waiting on (see backgroundmodel.go's own
+// page tag" mode is still waiting on (see background.go's own
 // doc comment) -- pages are a derived, layout-computed concept with
 // no natural "this page's tag" query yet, and building that
 // resolution logic without a real consumer (the by-tag background

@@ -3,7 +3,7 @@
 // specialchar.go is the browser-side half of the special-character/
 // symbol picker (#specialchar-panel). Two modes share one grid:
 // "Common Symbols" (the default), search-filtered against
-// specialcharmodel.go's curated specialChars table, and browsing one
+// specialchar.go's curated specialChars table, and browsing one
 // specific locally-registered font's own real character repertoire
 // (fetched from gojiberry/fontserver's own /local/symbols endpoint,
 // cached per family in ed.symbolCache) -- picked via the panel's own

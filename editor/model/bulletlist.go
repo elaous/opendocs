@@ -1,7 +1,7 @@
-// bulletlistmodel.go holds nested-bullet-list logic -- per-level
+// bulletlist.go holds nested-bullet-list logic -- per-level
 // indent/symbol resolution plus IncreaseBulletLevel/DecreaseBulletLevel
 // -- with no js/wasm build tag, the same "pure logic gets a plain
-// native unit test" split undomodel.go's own doc comment establishes
+// native unit test" split undo.go's own doc comment establishes
 // for undo.go. bulletlist.go (wasm-only) is the Bullet List Editor
 // panel wiring on top: reading/writing document.BulletSymbols and
 // wiring Tab/Shift+Tab.
@@ -18,7 +18,7 @@ package model
 var BuiltinBulletSymbols = []string{"•", "◦", "▪"}
 
 // BulletLevelIndentPx is the extra gutter indent one nesting level
-// adds (gutterIndentFor, layoutmodel.go), matching indentStepPx's own
+// adds (gutterIndentFor, layout.go), matching indentStepPx's own
 // 20px paragraph-indent step so a nested bullet visually steps in by
 // the same amount a manual Indent button click would.
 const BulletLevelIndentPx = 20.0

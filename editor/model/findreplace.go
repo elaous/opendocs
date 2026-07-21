@@ -1,7 +1,7 @@
-// findreplacemodel.go holds Find & Replace's pure data model --
+// findreplace.go holds Find & Replace's pure data model --
 // findMatch, findMatches, and the document methods that find/replace
 // against it -- with no js/wasm build tag, the same "pure logic gets a
-// plain native unit test" split undomodel.go's own doc comment
+// plain native unit test" split undo.go's own doc comment
 // establishes for undo.go. findreplace.go (wasm-only) is the panel UI
 // and canvas-highlight rendering on top.
 //

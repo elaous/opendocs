@@ -10,7 +10,7 @@
 // preferences that outlive any one document, the same reasoning
 // draws the line between document.Styles and a document's own text.
 // appConfig/defaultConfig/parseConfig themselves live in
-// configmodel.go, pure logic with no js/wasm dependency of its own.
+// config.go, pure logic with no js/wasm dependency of its own.
 // The spell checker's own enable toggle and language picker moved out
 // of #settings-panel into their own #language-panel (openLanguagePanel/
 // saveLanguagePanel below, ui/languagepanel.gox, opened from the File

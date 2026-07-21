@@ -10,7 +10,7 @@ package editor
 // exclude it (and any //go:generate directive on it) from an ordinary
 // non-wasm `go generate` invocation entirely. No `func main` stand-in
 // needed here (this file used to carry one, back when this whole
-// package was itself `package main`): now that model.go/blocks.go/
+// package was itself `package main`): now that document.go/blocks.go/
 // linewise.go's pure document logic lives in an ordinary importable
 // package (editor), a plain `go test`/`go generate` on it needs
 // nothing but the build tag above to exclude this one file's own

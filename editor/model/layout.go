@@ -1,4 +1,4 @@
-// layoutmodel.go holds layout.go's pure-logic pieces -- the kind-aware
+// layout.go holds layout.go's pure-logic pieces -- the kind-aware
 // sizing helpers and the layout/charLayout/hitTest types -- split out
 // so they carry no js/wasm build tag: only layoutDocument itself
 // (layout.go) actually needs a real Context2D to measure text.
@@ -18,7 +18,7 @@ const (
 	// Each page's own left/top/right/bottom margin -- where its
 	// content starts, and where layoutDocument wraps/breaks against --
 	// is a per-document choice (document.marginLeft/marginTop/
-	// marginRight/marginBottom, task #85's own marginsmodel.go),
+	// marginRight/marginBottom, task #85's own margins.go),
 	// defaulting to defaultMargin (1in) when never touched. The
 	// specific page dimensions (pageWidth/pageHeight below) are also a
 	// per-document choice -- see document.pageSize/pageSizePresets.
@@ -246,7 +246,7 @@ func cssFontFamily(name string) string {
 // (*editor).drawBlockDecorations in main.gox. Kind-intrinsic and
 // unrelated to the named-style system; indentFor adds a style's own
 // IndentExtra on top of this. level is a BlockBulletItem's own nesting
-// depth (bulletlistmodel.go's BlockMeta.Level) -- meaningless, and
+// depth (bulletlist.go's BlockMeta.Level) -- meaningless, and
 // ignored, for every other Kind; a nested bullet steps in by one
 // bulletLevelIndentPx per level on top of its own base 20px gutter.
 func GutterIndentFor(k BlockKind, level int) float64 {

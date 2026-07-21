@@ -89,7 +89,7 @@ func (ed *editor) drawPageBackground(page int, x, y, w, h float64) {
 // the margin guide's own fixed light-blue stroke already takes): a
 // small sans-serif line, inset from the page's own top/bottom edge so
 // it lands roughly centered inside the document's own top/bottom
-// margin band (marginTop/marginBottom -- task #85, marginsmodel.go)
+// margin band (marginTop/marginBottom -- task #85, margins.go)
 // rather than crowding the border or the content start.
 const (
 	pageElementFontSize = 10.0

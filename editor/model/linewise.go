@@ -1,4 +1,4 @@
-// linewise.go adds VSCode-style commands on top of model.go's
+// linewise.go adds VSCode-style commands on top of document.go's
 // GapBuffer-backed character buffer: move/duplicate the *logical* line
 // containing the cursor, transform a selection's case, and jump/select
 // by word boundary. "Logical line" here means a run of characters

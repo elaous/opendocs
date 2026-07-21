@@ -1,6 +1,6 @@
-// identitymodel.go holds the Account panel's pure data model and URL
+// identity.go holds the Account panel's pure data model and URL
 // helpers -- no js/wasm build tag, the same "pure logic gets a plain
-// native unit test" split configmodel.go's own doc comment describes.
+// native unit test" split config.go's own doc comment describes.
 // See identity.go for the browser-side wiring (fetch calls, the
 // stored session token, DOM rendering) built on top of this.
 package model

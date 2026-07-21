@@ -1,10 +1,10 @@
 // blocks.go adds Notion/Google-Docs-style block typing on top of
-// model.go's GapBuffer-backed character buffer: a BlockKind per logical line,
+// document.go's GapBuffer-backed character buffer: a BlockKind per logical line,
 // Markdown-style shortcuts ("# " -> heading, "- " -> bullet, ...) that
 // convert a line as you type, and Enter's "continue a list, exit an
 // empty one" behavior. A block's Kind is metadata about a line, not a
 // property of any character in it -- see BlockMeta's doc comment for
-// the invariant every mutating method in model.go/linewise.go
+// the invariant every mutating method in document.go/linewise.go
 // maintains.
 package model
 
@@ -116,7 +116,7 @@ func (k BlockKind) isListKind() bool {
 // BlockMeta is per-logical-line metadata, parallel to
 // document.logicalLines(): len(document.Blocks) ==
 // len(document.logicalLines()) is an invariant every mutating method
-// on document maintains (see model.go's insert/deleteRange/backspace/
+// on document maintains (see document.go's insert/deleteRange/backspace/
 // delete and linewise.go's swapLines/duplicateLine). ID is a stable
 // identity for the line itself -- assigned once, at the moment a new
 // line is created (document.nextBlockID), and carried along whenever
@@ -207,7 +207,7 @@ func (f ImageFloat) String() string {
 // WrapContour, for a floating image, switches the text wrap from the
 // image's rectangular bounds (the default) to its actual opaque
 // shape, read off the PNG's alpha channel -- InDesign's "wrap around
-// object shape, contour: alpha channel". See layoutmodel.go's
+// object shape, contour: alpha channel". See layout.go's
 // alphaBand/contourExclusions for the shape data and layout.go's
 // registerFloat for where it replaces the single bounding box.
 type BlockMeta struct {
@@ -255,7 +255,7 @@ type BlockMeta struct {
 	Alignment string
 	// Level is a BlockBulletItem's own nesting depth (0 = top level),
 	// meaningless for every other Kind. Tab/Shift+Tab
-	// (IncreaseBulletLevel/DecreaseBulletLevel, bulletlistmodel.go)
+	// (IncreaseBulletLevel/DecreaseBulletLevel, bulletlist.go)
 	// step it, clamped to [0, maxBulletLevel] -- see that file's own
 	// doc comment for how Level feeds into a nested bullet's own
 	// indent and symbol.
@@ -277,12 +277,12 @@ type BlockMeta struct {
 	TableColWidths []float64
 
 	// Tag is this block's own free-text label (task #83's Tag system,
-	// tagmodel.go) -- at most one per block, the same "singular per-
+	// tag.go) -- at most one per block, the same "singular per-
 	// block" footing StyleName/Alignment already take, unlike
 	// document.Tags below (a document carries a *set* of tags).
 	// Empty means untagged. This is the foundation task #82's own
 	// "background image by page tag" mode was deferred pending (see
-	// backgroundmodel.go's own doc comment) -- resolving a *page's*
+	// background.go's own doc comment) -- resolving a *page's*
 	// tag from its blocks' tags is still open, not attempted here; see
 	// docs/ROADMAP.md's own Tag system entry.
 	Tag string
@@ -688,7 +688,7 @@ func (d *Document) SetBlockAlignment(align string) {
 // block in [first, last], returning that shared value (OK=true), or a
 // "mixed" result (OK=false) if it differs anywhere in the span or the
 // span is out of range -- spannedBlockRange/blockUniform's block-level
-// counterpart to model.go's selectionUniform.
+// counterpart to document.go's selectionUniform.
 func blockUniform[T comparable](d *Document, first, last int, get func(li int) T) Uniform[T] {
 	if first < 0 || last >= len(d.Blocks) || first > last {
 		return Uniform[T]{}

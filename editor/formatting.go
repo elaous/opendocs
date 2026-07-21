@@ -5,7 +5,7 @@
 // highlight/superscript, title/sentence case, bullet/numbered list
 // toggles, line spacing/indent/alignment/space-before/first-line-
 // indent, font size, and column count. The actual mutations these
-// call into live in blocks.go/model.go/layoutmodel.go, reachable from
+// call into live in blocks.go/document.go/layout.go, reachable from
 // a native test with no browser at all -- this file is only the
 // toolbar element lookups and event registration.
 package editor

@@ -96,7 +96,7 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
   since nothing today lets a user force an early column boundary
   independent of where content naturally overflows one), and a
   **Column spacing** number input exposing `columnGap` (hardcoded at
-  24px today, `layoutmodel.go`) as a per-document or per-region
+  24px today, `layout.go`) as a per-document or per-region
   setting instead of a fixed constant -- most naturally another
   `BlockMeta` field alongside `ColumnCount`/`ColumnWidths`, following
   the same sparse "0 means inherit the value in effect before this
@@ -323,7 +323,7 @@ depends on what:
   (`newlineSmart`) instead of a new block (a cell is always exactly
   one logical line -- see the word-wrap note below), Backspace/Delete
   at a cell's own boundary is a no-op rather than merging it with a
-  neighbor (`model.go`), and `tryMarkdownShortcut`/`toggleListKind`/
+  neighbor (`document.go`), and `tryMarkdownShortcut`/`toggleListKind`/
   `moveLineUp`/`moveLineDown`/`duplicateLine` all skip a table cell
   outright. A selection that spans *across* more than one cell and
   gets typed over or deleted is **not** guarded -- a real, documented
@@ -333,7 +333,7 @@ depends on what:
   a broader invariant check on every `insert`/`deleteRange` call, not
   a few targeted per-command guards.
 
-  Layout (`layout.go`'s `layoutDocument`, `layoutmodel.go`'s
+  Layout (`layout.go`'s `layoutDocument`, `model/layout.go`'s
   `tableCellRect`/`tableRowHeightsAt`/`tableGeometryOK`) treats a
   table row as one reservation in the outer row/page/column flow
   (`advanceRow`, the same mechanism an image row already uses) sized
@@ -375,9 +375,9 @@ depends on what:
   remote peer -- `sync.go`'s `docSync` only carries `ID`/`Kind`
   (string)/`Content`/`Order` into a `gojiberry/crdt.Block`, a
   pre-existing, documented gap this simply inherits.
-- **Language.** A spell checker is **Done** (task #79): `spellmodel.go`
+- **Language.** A spell checker is **Done** (task #79): `spell.go`
   (no build tag, the same "pure logic gets a plain native unit test"
-  split `layoutmodel.go`/`configmodel.go` establish) embeds
+  split `layout.go`/`config.go` establish) embeds
   [dwyl/english-words](https://github.com/dwyl/english-words)'s
   `words_alpha.txt` (370,105 words, Unlicense/public domain -- see
   `dict/README.md`) gzip-compressed via `go:embed`, and holds
@@ -405,7 +405,7 @@ depends on what:
   on by default) turns the whole pass off.
 
   Tab-autocomplete and downloadable/cacheable language packs (task
-  #105) are also **Done**. `spellmodel.go`'s `wordBeforeCursor`/
+  #105) are also **Done**. `spell.go`'s `wordBeforeCursor`/
   `completionFor` (a few more pure functions, natively tested)
   implement Tab's own new meaning: with the primary cursor collapsed
   (no selection, no extra multi-cursors) right after at least
@@ -418,7 +418,7 @@ depends on what:
   selection, multiple cursors, or View mode all fall through to the
   old behavior unchanged.
 
-  `spellmodel.go`'s `availableLanguages` lists English (the only one
+  `spell.go`'s `availableLanguages` lists English (the only one
   embedded in the wasm binary, `dict/en.txt.gz` via `go:embed`, always
   available offline) plus Spanish/French/German, all three sourced
   from [lorenbrichter/Words](https://github.com/lorenbrichter/Words)
@@ -495,7 +495,7 @@ depends on what:
   `translateSelection` (`clipboard.go`) now checks
   `ed.config.TranslateBackendURL` first -- configured, it posts the
   selection, then replaces it in place with the real result via
-  `document.replaceRange` (`model.go`, renamed and generalized from the
+  `document.replaceRange` (`document.go`, renamed and generalized from the
   spell checker's own `replaceSpellWord` once Translate needed the
   identical "replace `[lo, hi)` with plain text, inheriting formatting
   from just before `lo`, collapse to one cursor after it" operation);
@@ -532,7 +532,7 @@ depends on what:
   provider, both, or neither.
 - **Internationalization: rendering non-Latin scripts.** Today's canvas
   text rendering (`main.gox`'s own per-character `Context2D.FillText`
-  loop, `layoutmodel.go`'s per-character `X`/width measurement) assumes
+  loop, `layout.go`'s per-character `X`/width measurement) assumes
   one Unicode codepoint is always one independently-positioned glyph --
   true enough for Latin, Cyrillic, Greek, and CJK (Chinese/Japanese/
   Korean are mostly monospaced ideographs or pre-composed syllable
@@ -607,7 +607,7 @@ depends on what:
   wooorm/dictionaries' and hyph-utf8's own already-normalized data.
   Two more useful shapes instead: (1) switch OnDesign's own spell
   checker from today's flat lowercase word list (task #79's
-  `spellmodel.go`) to real Hunspell `.dic`/`.aff` parsing, which taps
+  `spell.go`) to real Hunspell `.dic`/`.aff` parsing, which taps
   directly into every one of these existing sources' own affix-
   compressed data for free -- smaller downloads, far broader language
   coverage, no per-language sourcing/relicensing legwork like task
@@ -674,13 +674,13 @@ depends on what:
   separately-tracked `[lo, hi)` pair rebased on every edit (the way
   cursors themselves need `forEachCursorDescending`'s own delta
   bookkeeping), but a new `charFormat.CommentID` field carried on the
-  characters it covers (`model.go`). This is what lets a comment
+  characters it covers (`document.go`). This is what lets a comment
   survive ordinary editing for free: typing inside a commented range
   inherits `CommentID` the same way it inherits `Bold` (`insert`'s own
   "formatted like the character immediately before" rule), and
   deleting from it just shrinks the run -- no extra position-rebasing
   logic anywhere `insert`/`deleteRange`/`backspace`/`delete` didn't
-  already need for any other per-character field. `commentmodel.go`
+  already need for any other per-character field. `comment.go`
   (`addComment`/`setCommentResolved`/`deleteComment`/`commentRange`/
   `commentAt`) is the resulting pure-logic layer, natively testable
   with no browser at all -- `document.Comments []Comment` holds each
@@ -739,7 +739,7 @@ depends on what:
   inherits.
 
   **Editing a comment's own text** (added after v1 shipped, same
-  task): `setCommentText` (`commentmodel.go`) overwrites `Comment.Text`
+  task): `setCommentText` (`comment.go`) overwrites `Comment.Text`
   in place -- a no-op for an unknown id or an empty result, the same
   Cancel-is-a-no-op posture `tag.go`'s `openBlockTagPrompt` takes for
   its own single-field `Window.Prompt`, which this reuses rather than
@@ -749,12 +749,12 @@ depends on what:
   prefilled with the current one.
 - **Background images (task #82).** **Done** for Fixed and Random;
   **by page tag deliberately not attempted** -- see below.
-  `backgroundmodel.go` is the pure-logic layer: `BackgroundMode`
+  `background.go` is the pure-logic layer: `BackgroundMode`
   (`""`/`"fixed"`/`"random"`, unrecognized values degrading to `""`
   the same way `parsePageSizeName`/`parseBlockKind` degrade) and
   `BackgroundImages []string` (data URLs, the same storage shape
   `BlockImage.ImageSrc` already uses) are new per-document fields
-  (`model.go`) -- a document-wide setting like `PageSize`/`Pageless`,
+  (`document.go`) -- a document-wide setting like `PageSize`/`Pageless`,
   not a transient UI preference, since collaborators should see the
   same background. `backgroundImageForPage` resolves which image (if
   any) a given page shows: Fixed always picks `images[0]`; Random
@@ -814,15 +814,15 @@ depends on what:
 - **Tag system (task #83).** **Done, v1**: free-text tags on both
   documents (a set, `document.Tags`) and blocks (at most one,
   `BlockMeta.Tag`, the same singular-per-block footing `StyleName`/
-  `Alignment` already take) -- `tagmodel.go` is the pure-logic layer
+  `Alignment` already take) -- `tag.go` is the pure-logic layer
   (`AddDocumentTag`/`RemoveDocumentTag`/`SetDocumentTags` for the
   document-level set; `SetBlockTag`/`clearBlockTag`/`blockTagAt` for
   the block-level singular tag), natively testable with no browser at
   all, the same split every other feature this session established
-  (`commentmodel.go`, `backgroundmodel.go`) already takes.
+  (`comment.go`, `background.go`) already takes.
 
   Document tags are the document manager's own job:
-  `documentmanagermodel.go`'s `filterDocumentSummariesByTag`/
+  `documentmanager.go`'s `filterDocumentSummariesByTag`/
   `allDocumentTags` narrow and populate its new tag-filter dropdown
   (`#docmanager-tag-filter`, rebuilt each render from whatever tags
   are actually in use -- no separate cross-document tag registry to
@@ -977,7 +977,7 @@ depends on what:
      inventing a third menu shape from scratch.
 - **Document lifecycle (task #81).** **Done, core** -- a
   Google-Drive-style document manager, not just a plain list:
-  `documentmanagermodel.go`/`documentmanager.go` add a real panel
+  `documentmanager.go`/`model/documentmanager.go` add a real panel
   (`#docmanager-panel`, opened by the File menu's Open Documents… item
   -- see task #127's own entry below for why the toolbar's original
   standalone Documents button is gone) on
@@ -1066,7 +1066,7 @@ depends on what:
   `documentTitle`'s own doc comment -- which is itself new scope, not
   just new UI, since it would also mean a new field in the serialized
   document format, `marshalDocument`/`unmarshalDocument` in
-  `model.go`, with an old-save migration story falling back to the
+  `document.go`, with an old-save migration story falling back to the
   derived title when the field is absent, the same "missing field
   degrades sanely" posture `unmarshalDocument` already takes for
   `BlockMeta.ID`) and a move-to-folder action (once folders exist);
@@ -1085,11 +1085,11 @@ depends on what:
   formulas are in. A fill-out mode for actually entering/collecting
   data into those fields, distinct from editing them, follows once the
   fields themselves exist.
-- **Links** are **Done** (see the `linkmodel.go`/`link.go` entry
+- **Links** are **Done** (see the `link.go`/`model/link.go` entry
   above): a real `href` field on `charFormat`, an Insert Link dialog
   (label + href directly, `#link-panel`), a search-assisted flow for
   an in-document heading target (the dialog's own heading dropdown,
-  built from `outlinemodel.go`'s `document.outline()`), and a hover
+  built from `outline.go`'s `document.outline()`), and a hover
   preview of the target (`#link-preview`). Still open: a *web* search
   flow for an external target (today's dialog only searches this
   document's own headings) and any actual jump-on-click navigation
@@ -1098,7 +1098,7 @@ depends on what:
   by the hover preview, not acted on).
 - **Page elements: page numbers, header/footer (task #84), v1.**
   **Done** for page numbers and a running header/footer; **footnotes
-  deliberately not attempted** -- see below. `pageelementsmodel.go` is
+  deliberately not attempted** -- see below. `pageelements.go` is
   the pure-logic layer: `parsePageNumberPosition` (one of six page
   corners, or off -- `document.PageNumberPosition`, empty meaning off
   the same way `BackgroundMode` does) and `parsePageNumberFormat`
@@ -1141,12 +1141,12 @@ depends on what:
   mid-flow) rather than something `drawPageElements` can just paint
   on top of. That's materially bigger and riskier than this slice, the
   same "self-contained anchor vs. core-pipeline surgery" tradeoff
-  `commentmodel.go`'s own doc comment draws between comments (v1,
+  `comment.go`'s own doc comment draws between comments (v1,
   shipped) and track changes (still open) -- left as its own follow-up
   task. A margins editor is now **Done** (task #85, see its own entry
   below). A table of contents (auto-generated from headings; a
   **document outline/navigator** covering the in-app "jump to a
-  heading" need is **Done**, see `outlinemodel.go`/`outline.go` above,
+  heading" need is **Done**, see `outline.go`/`model/outline.go` above,
   but that's editor chrome, not real document content, so a generated
   table of contents inserted into the document itself remains a
   distinct, separate gap) and a back-of-book index (page-number
@@ -1170,7 +1170,7 @@ depends on what:
      Shift, Alt}` -- loaded from a dedicated LocalStorage JSON key
      *before* `wire()` sets up `OnKeyDown`, the same load/parse/
      fallback-to-defaults shape `loadConfig`/`parseConfig`
-     (config.go/configmodel.go) already establish for settings: a
+     (config.go/config.go) already establish for settings: a
      missing or corrupt save falls back to the built-in defaults
      rather than crashing startup, and an unrecognized/removed
      `Command` name in an old save is just skipped rather than failing
@@ -1208,7 +1208,7 @@ depends on what:
   -- the same decode-then-`InsertImage` path the toolbar's own file
   picker already used; a plain text paste, or dropping a non-image
   file, is left untouched); a special-character/
-  symbol picker is **Done** (see the `specialcharmodel.go`/
+  symbol picker is **Done** (see the `specialchar.go`/
   `specialchar.go` entry above -- a curated table plus browsing a
   locally-registered font's own real symbols; browsing a *remote*
   registry's fonts this way remains open, tracked in gojiberry's own
@@ -1233,24 +1233,6 @@ depends on what:
   including one just-for-fun idea, a Clippy-style helper offering
   unsolicited tips through the same `OnDesign.*` API any other plugin
   uses.
-- **`editor/model`'s own filenames still carry a now-redundant `model`
-  suffix.** `configmodel.go`/`layoutmodel.go`/`model.go`/etc. (and their
-  `_test.go` counterparts) only ever needed that suffix to avoid
-  colliding with their wiring counterparts (`config.go`/`layout.go`)
-  back when both lived in the same flat `editor/` package -- see
-  `docs/CHANGELOG.md`'s own "package main everywhere" entry for that
-  split's history. Now that the pure-logic half has its own
-  `editor/model` package/directory, two different files can never
-  collide by name regardless, so the suffix is pure noise:
-  `editor/model/configmodel.go` should just be
-  `editor/model/config.go`. `model.go`/`model_test.go` are the one
-  extra wrinkle -- a file named after the *package* it's already in
-  reads oddly regardless of the suffix question, so those two should
-  become `document.go`/`document_test.go` instead, matching the
-  `Document` type they define. A pure rename (`git mv`, no content
-  changes beyond updating this codebase's own many
-  "see `xmodel.go`'s own doc comment" self-references to the new
-  names) -- not started.
 - **Go toolchain/tooling debt.** Both `go.mod`s (root and `legacy/`,
   and gojiberry's own) already declare `go 1.25.0`, and every build
   this session has resolved cleanly -- but only because `GOTOOLCHAIN=

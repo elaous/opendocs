@@ -2,7 +2,7 @@
 
 // pageelements.go is the browser-side half of task #84's page numbers
 // and running header/footer: the manager panel's own open/save wiring
-// (#pageelements-panel, pageelementsmodel.go's own pure logic).
+// (#pageelements-panel, pageelements.go's own pure logic).
 // Rendering the actual page numbers/header/footer text is
 // rendering.go's own drawPageElements, called from drawPages once per
 // visible page.

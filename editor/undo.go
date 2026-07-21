@@ -1,8 +1,8 @@
 //go:build js && wasm
 
-// undo.go is undomodel.go's browser-side glue: taking/restoring the
+// undo.go is undo.go's browser-side glue: taking/restoring the
 // whole-document JSON snapshots undoState's pure bookkeeping works
-// with. See undomodel.go's own doc comment for why this is
+// with. See undo.go's own doc comment for why this is
 // snapshot-based rather than teaching every mutating method its own
 // inverse.
 package editor

@@ -1,7 +1,7 @@
-// configmodel.go holds the settings panel's pure data model --
+// config.go holds the settings panel's pure data model --
 // appConfig itself, its defaults, and JSON parsing -- with no js/wasm
 // build tag, the same "pure logic gets a plain native unit test" split
-// layoutmodel.go's own doc comment establishes for layout.go/main.gox.
+// layout.go's own doc comment establishes for layout.go/main.gox.
 // config.go (wasm-only) is the thin LocalStorage/DOM wiring on top.
 package model
 
@@ -50,12 +50,12 @@ type AppConfig struct {
 	SpellCheckEnabled bool `json:"spellCheckEnabled"`
 	// SpellCheckCustomWords is the user's own "Add to Dictionary"
 	// additions (spellcheck.go's context-menu action appends to this
-	// and persists via saveConfig) -- merged into spellmodel.go's
+	// and persists via saveConfig) -- merged into spell.go's
 	// isKnownWord/spellCheckRanges as the custom set alongside the
 	// embedded dictionary. Empty by default; order doesn't matter, it's
 	// only ever consulted as a set.
 	SpellCheckCustomWords []string `json:"spellCheckCustomWords"`
-	// SpellCheckLanguage selects which of spellmodel.go's
+	// SpellCheckLanguage selects which of spell.go's
 	// availableLanguages the spell checker/Tab-autocomplete draw their
 	// dictionary from -- one of their own Code values ("en", "es", ...).
 	// "en" is always available (embedded in the wasm binary); any other

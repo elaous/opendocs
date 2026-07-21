@@ -1,4 +1,4 @@
-// pageelementsmodel.go is task #84's own pure logic -- page numbers
+// pageelements.go is task #84's own pure logic -- page numbers
 // and a running header/footer, the two "page elements" that don't
 // need anything beyond a per-document string/enum and a per-page
 // substitution pass (main.gox's own drawPageElements does the actual
@@ -17,7 +17,7 @@
 // mid-flow), not just a fixed-position draw call the way a header/
 // footer/page-number is. That's materially bigger and riskier than
 // this slice, the same "self-contained anchor vs. core-pipeline
-// surgery" tradeoff commentmodel.go's own doc comment draws between
+// surgery" tradeoff comment.go's own doc comment draws between
 // comments (v1, shipped) and track changes (still open) -- left as
 // its own follow-up task rather than attempted alongside page
 // numbers/header/footer here.

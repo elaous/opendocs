@@ -2,13 +2,13 @@
 // the "Google Docs meets Notion" generic block model (paragraph,
 // heading, bullet/numbered list, quote, code), ported from
 // gojiberry/examples/canvas-editor-app and generalized from flat rich
-// text into typed blocks. model.go holds the document itself
+// text into typed blocks. document.go holds the document itself
 // (independent of rendering); blocks.go adds block-kind tracking and
 // Markdown-style shortcuts on top of it; linewise.go adds
 // VSCode-style line/word commands; layout.go does word-wrap/
 // hit-testing, kind-aware (a heading is bigger, a list item is
 // indented); main.gox wires it all to a real canvas, a hidden input
-// for keyboard capture, and a formatting toolbar. model.go/blocks.go/
+// for keyboard capture, and a formatting toolbar. document.go/blocks.go/
 // linewise.go carry no js/wasm-only dependency, so they -- and
 // native_stub.go's no-op func main -- build and unit-test natively via
 // a plain `go test`, fast and without a browser; editor_test.go
@@ -77,13 +77,13 @@ type CharFormat struct {
 	Color     string
 	Highlight string
 	// Href is the destination a Link-styled run points at (see
-	// linkmodel.go's insertLink) -- "" alongside StyleName == "Link"
+	// link.go's insertLink) -- "" alongside StyleName == "Link"
 	// is reachable (the pre-existing toolbar Link button only ever
 	// toggled StyleName, with no href of its own) but a hover preview
 	// has nothing to show in that case.
 	Href string
 	// CommentID marks a character as anchored to one of document.Comments'
-	// own entries (task #80, commentmodel.go) -- the same "attach
+	// own entries (task #80, comment.go) -- the same "attach
 	// metadata to the character itself, not a separately-tracked buffer
 	// position" trick Href already uses, so a comment's own anchor
 	// range survives ordinary insert/delete without any extra
@@ -92,7 +92,7 @@ type CharFormat struct {
 	// deleted from it just shrinks the run. "" means no comment. A
 	// character carries at most one CommentID -- overlapping comments
 	// (Word/Docs support several on the same run) aren't modeled, a
-	// deliberate v1 scope cut (commentmodel.go's own doc comment).
+	// deliberate v1 scope cut (comment.go's own doc comment).
 	CommentID string
 }
 
@@ -162,11 +162,11 @@ type Document struct {
 	blockSeq int
 	// commentSeq is nextCommentID's own counter, the same
 	// never-reused-per-document shape blockSeq gives nextBlockID --
-	// see commentmodel.go.
+	// see comment.go.
 	commentSeq int
 
 	// Comments holds every review comment ever added (task #80,
-	// commentmodel.go) -- both open and resolved, so a document keeps
+	// comment.go) -- both open and resolved, so a document keeps
 	// its own comment history rather than losing a resolved comment's
 	// own text/author the moment it's dealt with. Each entry's own
 	// anchor range lives on the characters it covers (charFormat.CommentID),
@@ -190,7 +190,7 @@ type Document struct {
 
 	// BulletSymbols holds this document's own per-nesting-level bullet
 	// glyph overrides, indexed by BlockMeta.Level (index 0 is level 0,
-	// and so on) -- see bulletlistmodel.go's own doc comment for the
+	// and so on) -- see bulletlist.go's own doc comment for the
 	// built-in fallback a nil/short slice (or an empty entry within it)
 	// degrades to. Absent entirely for any document that's never
 	// opened the Bullet List Editor, the same "only the override, not
@@ -232,7 +232,7 @@ type Document struct {
 	PageH    float64
 
 	// BackgroundMode/BackgroundImages are task #82's own per-page
-	// background image (backgroundmodel.go) -- a per-document setting
+	// background image (background.go) -- a per-document setting
 	// like PageSize/Pageless, not a transient UI preference, since
 	// collaborators should see the same background. BackgroundMode
 	// empty means "none" (BackgroundImages ignored entirely even if
@@ -242,15 +242,15 @@ type Document struct {
 	BackgroundImages []string
 
 	// Tags holds this document's own free-text labels (task #83's Tag
-	// system, tagmodel.go) -- a set, unlike a block's own singular Tag
+	// system, tag.go) -- a set, unlike a block's own singular Tag
 	// (BlockMeta.Tag above), consumed by the document manager's own
-	// tag filter (documentmanagermodel.go's filterDocumentSummariesByTag).
+	// tag filter (documentmanager.go's filterDocumentSummariesByTag).
 	// Nil for a document that's never used it, so an older save's
 	// "no tags" state round-trips unchanged.
 	Tags []string
 
 	// PageNumberPosition/PageNumberFormat and HeaderText/FooterText
-	// are task #84's own page elements (pageelementsmodel.go) -- a
+	// are task #84's own page elements (pageelements.go) -- a
 	// per-document setting like PageSize/BackgroundMode, not a
 	// transient UI preference, since collaborators should see the
 	// same page numbers/header/footer. PageNumberPosition empty means
@@ -262,7 +262,7 @@ type Document struct {
 	FooterText         string
 
 	// MarginLeft/MarginTop/MarginRight/MarginBottom are task #85's own
-	// per-document page margin overrides (marginsmodel.go), in the
+	// per-document page margin overrides (margins.go), in the
 	// same CSS-px units every other page-geometry field here uses. 0
 	// means "use the default" (marginLeft/marginTop/marginRight/
 	// marginBottom resolve that), the same footing PageW/PageH

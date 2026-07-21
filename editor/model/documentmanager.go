@@ -1,8 +1,8 @@
-// documentmanagermodel.go holds the document manager's pure logic --
+// documentmanager.go holds the document manager's pure logic --
 // deriving a display title from a document's own text, ordering the
 // list a document manager panel shows, and generating fresh document
 // IDs -- with no js/wasm build tag, the same "pure logic gets a plain
-// native unit test" split outlinemodel.go's own doc comment
+// native unit test" split outline.go's own doc comment
 // establishes for outline.go. documentmanager.go (wasm-only) is the
 // panel wiring: rendering the list against whatever storage.Adapter is
 // configured, and the open/duplicate/delete/new-document actions

@@ -2,15 +2,15 @@
 
 // comment.go is the browser-side half of task #80's review comments:
 // the Add Comment dialog (#comment-panel, opened only with a real
-// selection to anchor to -- see commentmodel.go's addComment doc
+// selection to anchor to -- see comment.go's addComment doc
 // comment for why a comment needs a real range) and the comments
 // sidebar (#comments-panel, listing every comment with Resolve/
 // Reopen/Delete actions and a click-to-jump body, the same shape
 // outline.go's own renderOutline gives the document outline).
 //
 // Task #137's own filter tabs (All/To Me/Open/Resolved,
-// commentfiltermodel.go's filterComments) and task #138's own
-// @mention highlighting (mentionmodel.go's commentSegments) both live
+// commentfilter.go's filterComments) and task #138's own
+// @mention highlighting (mention.go's commentSegments) both live
 // here too, in renderComments -- both are rendering-only additions to
 // the same list, not separate panels of their own.
 package editor
@@ -76,7 +76,7 @@ func (ed *editor) openCommentsPanel() {
 	ed.element("comments-panel").ClassListRemove("hidden")
 }
 
-// commentFilterTabIDs maps each commentfiltermodel.go filter value
+// commentFilterTabIDs maps each commentfilter.go filter value
 // onto its own tab button's id -- the single place that mapping lives,
 // so wireCommentFilterTabs/setCommentsFilter never drift apart.
 var commentFilterTabIDs = map[string]string{
@@ -143,12 +143,12 @@ func (ed *editor) commentAuthorEmail() string {
 }
 
 // renderComments rebuilds #comments-list from ed.doc.Comments,
-// filtered through ed.commentsFilter (task #137, commentfiltermodel.go's
+// filtered through ed.commentsFilter (task #137, commentfilter.go's
 // filterComments) -- an empty-state message reflecting which filter
 // produced it (no comments at all, versus none matching this
 // particular tab), the same posture renderOutline's own empty state
 // takes. Each entry shows its own author/text (task #138's own
-// @mention highlighting, mentionmodel.go's commentSegments), a
+// @mention highlighting, mention.go's commentSegments), a
 // Resolve/Reopen toggle, a Delete button, and jumps the cursor to the
 // comment's own anchor range (commentRange) when its text is clicked.
 func (ed *editor) renderComments() {

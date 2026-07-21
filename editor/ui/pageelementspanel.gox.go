@@ -6,7 +6,7 @@ import "github.com/elaous/gojiberry/gox"
 
 // PageElementsPanel renders #pageelements-panel: task #84's own page
 // numbers and running header/footer (main.gox's own
-// drawPageElements/pageelementsmodel.go's pure logic) -- a page-number
+// drawPageElements/pageelements.go's pure logic) -- a page-number
 // position/format pair, plus a header and footer text field each
 // optionally embedding "{page}"/"{pages}" tokens (resolved per page by
 // resolveHeaderFooterText). All four are document-wide settings, like

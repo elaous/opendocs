@@ -6,7 +6,7 @@
 // optionally mounts /auth/* alongside /docs/* -- see that package's
 // own doc comment), and remembering who's signed in. identityUser/
 // identityProviderInfo/the authXxxURL builders/parseAuthTokenFragment
-// themselves live in identitymodel.go, pure logic with no js/wasm
+// themselves live in identity.go, pure logic with no js/wasm
 // dependency of its own.
 //
 // The session is a bearer token, not a cookie -- see gojiberry/auth's

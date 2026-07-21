@@ -3,7 +3,7 @@
 // bulletlist.go is the browser-side half of the Bullet List Editor
 // panel (#bulletlist-panel): letting a user customize each nesting
 // level's own bullet glyph (document.BulletSymbols,
-// bulletlistmodel.go). Per-level indent is a fixed, unconfigurable
+// bulletlist.go). Per-level indent is a fixed, unconfigurable
 // bulletLevelIndentPx-per-level step -- not something this panel
 // exposes, the same way a numbered list's own numbering scheme isn't
 // user-configurable either.

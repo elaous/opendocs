@@ -4,7 +4,7 @@
 // (#find-panel in index.html): search-as-you-type highlighting across
 // the whole document, next/prev navigation between matches (wrapping
 // at either end), and replace-one/replace-all, all built on
-// findreplacemodel.go's pure findMatches/document methods. Distinct
+// findreplace.go's pure findMatches/document methods. Distinct
 // from the scripting API's own document.findReplace (pluginapi.go,
 // an always-case-sensitive whole-document replace-all with no notion
 // of individual match positions -- a plugin's call has no cursor of

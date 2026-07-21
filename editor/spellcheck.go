@@ -1,10 +1,10 @@
 //go:build js && wasm
 
 // spellcheck.go is the browser-side half of the spell checker (task
-// #79) and Tab-autocomplete: spellmodel.go's own dictionary/tokenizer/
+// #79) and Tab-autocomplete: spell.go's own dictionary/tokenizer/
 // suggestion engine is pure logic with no js/wasm build tag (the same
-// "pure logic gets a plain native unit test" split layoutmodel.go/
-// configmodel.go already establish) -- this file caches per-redraw
+// "pure logic gets a plain native unit test" split layout.go/
+// config.go already establish) -- this file caches per-redraw
 // misspelled-word ranges for main.gox's redrawImpl (the squiggle-
 // drawing loop itself lives there, right after Strikethrough, reusing
 // that loop's own per-character geometry), wires the canvas context

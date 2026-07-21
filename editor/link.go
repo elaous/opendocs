@@ -4,8 +4,8 @@
 // (#link-panel) and its hover-preview tooltip (#link-preview):
 // opening the dialog prefilled from the current selection, offering
 // the document's own headings as a quick "link within this document"
-// search target (reusing outlinemodel.go's document.outline() rather
-// than duplicating it), committing via linkmodel.go's
+// search target (reusing outline.go's document.outline() rather
+// than duplicating it), committing via link.go's
 // document.insertLink(), and showing a small tooltip with a link's own
 // href whenever the pointer sits over one (document.linkAt()).
 package editor

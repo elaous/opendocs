@@ -1,4 +1,4 @@
-// backgroundmodel.go is task #82's own pure logic -- a per-page
+// background.go is task #82's own pure logic -- a per-page
 // background image, in one of three modes: a single fixed image
 // behind every page, or one picked per page from a list ("random
 // from list" -- see backgroundImageForPage's own doc comment for why
