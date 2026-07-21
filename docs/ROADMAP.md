@@ -1233,6 +1233,24 @@ depends on what:
   including one just-for-fun idea, a Clippy-style helper offering
   unsolicited tips through the same `OnDesign.*` API any other plugin
   uses.
+- **`editor/model`'s own filenames still carry a now-redundant `model`
+  suffix.** `configmodel.go`/`layoutmodel.go`/`model.go`/etc. (and their
+  `_test.go` counterparts) only ever needed that suffix to avoid
+  colliding with their wiring counterparts (`config.go`/`layout.go`)
+  back when both lived in the same flat `editor/` package -- see
+  `docs/CHANGELOG.md`'s own "package main everywhere" entry for that
+  split's history. Now that the pure-logic half has its own
+  `editor/model` package/directory, two different files can never
+  collide by name regardless, so the suffix is pure noise:
+  `editor/model/configmodel.go` should just be
+  `editor/model/config.go`. `model.go`/`model_test.go` are the one
+  extra wrinkle -- a file named after the *package* it's already in
+  reads oddly regardless of the suffix question, so those two should
+  become `document.go`/`document_test.go` instead, matching the
+  `Document` type they define. A pure rename (`git mv`, no content
+  changes beyond updating this codebase's own many
+  "see `xmodel.go`'s own doc comment" self-references to the new
+  names) -- not started.
 - **Go toolchain/tooling debt.** Both `go.mod`s (root and `legacy/`,
   and gojiberry's own) already declare `go 1.25.0`, and every build
   this session has resolved cleanly -- but only because `GOTOOLCHAIN=

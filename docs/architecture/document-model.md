@@ -8,6 +8,21 @@ features built on top of this, and
 [rendering-shell.md](rendering-shell.md) for how it all gets
 wired to a real canvas.
 
+Every file this page describes (`model.go`, `blocks.go`,
+`linewise.go`, `layoutmodel.go`, `styles.go`, `undomodel.go`,
+`frames.go`, `sync.go`) now lives in `editor/model`, a real,
+independently importable subpackage -- not `editor/` directly, as
+this page (predating that move) still describes throughout. `document`
+itself is exported `Document`, and every method/function this page
+names in lowercase is correspondingly capitalized in the actual code
+today (`toggleSelectionFormat` is `ToggleSelectionFormat`, `blocks.go`
+is `editor/model/blocks.go`, and so on) -- see `docs/CHANGELOG.md`'s
+own "package main everywhere" entry for the full history of that
+split and why it happened. This page's own prose hasn't been
+re-audited name-by-name since; treat it as accurate on architecture
+and behavior, not as a literal reference for today's exact
+capitalization or file paths.
+
 - **`model.go`** — the document buffer: a `buffer.GapBuffer` of `char`
   (rune + its own format together in one element, ported from
   gojiberry's `canvas-editor-app`) for O(1)-amortized insert/delete even

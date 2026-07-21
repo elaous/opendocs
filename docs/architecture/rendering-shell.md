@@ -6,6 +6,17 @@ walkthrough of `editor/`: how the
 [feature panels](feature-panels.md) above get wired to a real
 canvas and a real page.
 
+Every file this page names lives directly in `editor/`, as described,
+*except* `model.go`/`blocks.go`/`linewise.go`/`layoutmodel.go`/
+`styles.go`/`undomodel.go`/`frames.go`/`sync.go` -- those moved into
+their own `editor/model` subpackage (see
+[document-model.md](document-model.md)'s own top note, and
+`docs/CHANGELOG.md`'s "package main everywhere" entry for why); a
+wiring file reaches into that package via `model.X` today rather than
+a bare, same-package reference, and `document` itself is exported
+`Document`. This page's own prose hasn't been re-audited for that
+either.
+
 - **`(*editor).element`/`(*editor).on`** (`main.gox`) — two small
   helpers every `wireX`-style function in this file and every feature
   file (`fontpicker.go`, `styleeditor.go`, `config.go`,
