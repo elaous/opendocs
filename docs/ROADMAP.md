@@ -1170,7 +1170,7 @@ depends on what:
      Shift, Alt}` -- loaded from a dedicated LocalStorage JSON key
      *before* `wire()` sets up `OnKeyDown`, the same load/parse/
      fallback-to-defaults shape `loadConfig`/`parseConfig`
-     (config.go/config.go) already establish for settings: a
+     (config.go/model/config.go) already establish for settings: a
      missing or corrupt save falls back to the built-in defaults
      rather than crashing startup, and an unrecognized/removed
      `Command` name in an old save is just skipped rather than failing

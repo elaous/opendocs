@@ -3,7 +3,7 @@ package ui
 import "github.com/elaous/gojiberry/gox"
 
 // SpecialCharPanel renders #specialchar-panel: the special-character/
-// symbol picker (specialchar.go/specialchar.go), including the
+// symbol picker (specialchar.go/model/specialchar.go), including the
 // #specialchar-font font-browse picker alongside the curated table.
 func SpecialCharPanel() gox.Node {
 	children := append(panelHeading("specialchar-close", "Special Characters"),

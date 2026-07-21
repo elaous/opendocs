@@ -3,7 +3,7 @@ package ui
 import "github.com/elaous/gojiberry/gox"
 
 // LanguagePanel renders #language-panel: the spell checker's own
-// enable toggle and language picker (config.go/config.go/
+// enable toggle and language picker (model/config.go/config.go/
 // langpack.go), opened from the File menu's "Language…" item
 // (filemenu.go) rather than buried in the general Settings panel --
 // language selection also drives a real network download (a language
