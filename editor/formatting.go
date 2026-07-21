@@ -81,6 +81,11 @@ func (ed *editor) wireFormattingToolbar() {
 		ed.redraw()
 		ed.save()
 	})
+	ed.on("toolbar-clearformat", "click", func() {
+		ed.doc.ClearSelectionFormatAllCursors()
+		ed.redraw()
+		ed.save()
+	})
 	ed.on("toolbar-titlecase", "click", func() {
 		ed.doc.TransformSelectionCaseAllCursors(model.CaseTitle)
 		ed.redraw()

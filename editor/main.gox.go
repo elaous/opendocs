@@ -1119,7 +1119,7 @@ var mutatingToolbarIDs = []string{
 	"toolbar-insert-image", "toolbar-insert-table", "toolbar-add-comment", "toolbar-tag", "toolbar-bold", "toolbar-italic",
 	"toolbar-underline", "toolbar-strikethrough", "toolbar-color",
 	"toolbar-color-clear", "toolbar-highlight", "toolbar-highlight-clear",
-	"toolbar-superscript", "toolbar-titlecase", "toolbar-sentencecase",
+	"toolbar-superscript", "toolbar-clearformat", "toolbar-titlecase", "toolbar-sentencecase",
 	"toolbar-bullet", "toolbar-numbered", "toolbar-lineheight",
 	"toolbar-indent-increase", "toolbar-indent-decrease",
 	"toolbar-indentright-increase", "toolbar-indentright-decrease",
@@ -1658,12 +1658,13 @@ func (ed *editor) wire() {
 			}
 		default:
 			// Every remaining rebindable command (Select All/Bold/
-			// Italic/Underline/Superscript/Uppercase/Lowercase/Undo/
-			// Redo/Open Find) is a single modifier-triggered letter or
-			// punctuation key -- looked up in ed.keyBindings rather
-			// than matched in a hardcoded case per command, so a user's
-			// own rebinding (keybindings.go, #keybindings-panel) takes
-			// effect without this switch needing to change at all.
+			// Italic/Underline/Superscript/Clear Formatting/Uppercase/
+			// Lowercase/Undo/Redo/Open Find) is a single modifier-
+			// triggered letter or punctuation key -- looked up in
+			// ed.keyBindings rather than matched in a hardcoded case
+			// per command, so a user's own rebinding (keybindings.go,
+			// #keybindings-panel) takes effect without this switch
+			// needing to change at all.
 			// Single-letter keys are lower-cased first so "B" (Shift
 			// held) and "b" both match one binding's own Key -- Shift
 			// itself is still checked separately, exactly as it always

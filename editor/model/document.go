@@ -961,6 +961,48 @@ func (d *Document) SetSelectionHighlightAllCursors(color string) {
 	}
 }
 
+// clearSelectionFormat resets every *visual* charFormat field across
+// every character in [lo, hi) back to its "inherit from the block/
+// paragraph Style" default: Bold/Italic/Underline/Strikethrough/
+// Superscript/StyleName/FontSize/FontFamily/Color/Highlight. Href and
+// CommentID are deliberately left untouched -- a hyperlink's
+// destination and a comment thread's anchor are data associations, not
+// visual formatting, the same distinction real word processors' own
+// "Clear Formatting" commands draw (it strips how a link looks, not
+// that it's a link).
+func (d *Document) clearSelectionFormat(lo, hi int) {
+	if hi <= lo || lo < 0 || hi > d.Len() {
+		return
+	}
+	for i := lo; i < hi; i++ {
+		f := d.FmtAt(i)
+		f.Bold = false
+		f.Italic = false
+		f.Underline = false
+		f.Strikethrough = false
+		f.Superscript = false
+		f.StyleName = ""
+		f.FontSize = 0
+		f.FontFamily = ""
+		f.Color = ""
+		f.Highlight = ""
+		d.SetFmtAt(i, f)
+	}
+}
+
+// ClearSelectionFormatAllCursors applies clearSelectionFormat across
+// every live cursor's own selection (a no-op for any cursor with none)
+// -- the toolbar/menu "Clear Formatting" command's effect.
+func (d *Document) ClearSelectionFormatAllCursors() {
+	for _, c := range d.Cursors() {
+		lo, hi := c.Pos, c.Anchor
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		d.clearSelectionFormat(lo, hi)
+	}
+}
+
 // caseKind selects which text-case transform transformCaseRange
 // applies.
 type caseKind int

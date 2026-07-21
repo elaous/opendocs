@@ -32,19 +32,20 @@ type KeyBinding struct {
 // cursor sits), or Ctrl+Y (kept as a fixed, non-rebindable alias for
 // CommandRedo -- see DefaultKeyBindings' own doc comment).
 const (
-	CommandSelectAll     = "selectAll"
-	CommandBold          = "bold"
-	CommandItalic        = "italic"
-	CommandUnderline     = "underline"
-	CommandSuperscript   = "superscript"
-	CommandUppercase     = "uppercase"
-	CommandLowercase     = "lowercase"
-	CommandUndo          = "undo"
-	CommandRedo          = "redo"
-	CommandOpenFindPanel = "openFindPanel"
-	CommandMoveLineUp    = "moveLineUp"
-	CommandMoveLineDown  = "moveLineDown"
-	CommandDuplicateLine = "duplicateLine"
+	CommandSelectAll       = "selectAll"
+	CommandBold            = "bold"
+	CommandItalic          = "italic"
+	CommandUnderline       = "underline"
+	CommandSuperscript     = "superscript"
+	CommandClearFormatting = "clearFormatting"
+	CommandUppercase       = "uppercase"
+	CommandLowercase       = "lowercase"
+	CommandUndo            = "undo"
+	CommandRedo            = "redo"
+	CommandOpenFindPanel   = "openFindPanel"
+	CommandMoveLineUp      = "moveLineUp"
+	CommandMoveLineDown    = "moveLineDown"
+	CommandDuplicateLine   = "duplicateLine"
 )
 
 // CommandOrder lists every rebindable command in the order the
@@ -56,6 +57,7 @@ var CommandOrder = []string{
 	CommandItalic,
 	CommandUnderline,
 	CommandSuperscript,
+	CommandClearFormatting,
 	CommandUppercase,
 	CommandLowercase,
 	CommandUndo,
@@ -71,19 +73,20 @@ var CommandOrder = []string{
 // recognized command" set ParseKeyBindings checks a saved Command
 // name against.
 var CommandLabels = map[string]string{
-	CommandSelectAll:     "Select All",
-	CommandBold:          "Bold",
-	CommandItalic:        "Italic",
-	CommandUnderline:     "Underline",
-	CommandSuperscript:   "Superscript",
-	CommandUppercase:     "UPPERCASE selection",
-	CommandLowercase:     "lowercase selection",
-	CommandUndo:          "Undo",
-	CommandRedo:          "Redo",
-	CommandOpenFindPanel: "Open Find & Replace",
-	CommandMoveLineUp:    "Move current line up",
-	CommandMoveLineDown:  "Move current line down",
-	CommandDuplicateLine: "Duplicate current line",
+	CommandSelectAll:       "Select All",
+	CommandBold:            "Bold",
+	CommandItalic:          "Italic",
+	CommandUnderline:       "Underline",
+	CommandSuperscript:     "Superscript",
+	CommandClearFormatting: "Clear Formatting",
+	CommandUppercase:       "UPPERCASE selection",
+	CommandLowercase:       "lowercase selection",
+	CommandUndo:            "Undo",
+	CommandRedo:            "Redo",
+	CommandOpenFindPanel:   "Open Find & Replace",
+	CommandMoveLineUp:      "Move current line up",
+	CommandMoveLineDown:    "Move current line down",
+	CommandDuplicateLine:   "Duplicate current line",
 }
 
 // DefaultKeyBindings is every rebindable command's own out-of-the-box
@@ -104,6 +107,7 @@ func DefaultKeyBindings() []KeyBinding {
 		{Command: CommandItalic, Key: "i", Ctrl: true},
 		{Command: CommandUnderline, Key: "u", Ctrl: true},
 		{Command: CommandSuperscript, Key: ".", Ctrl: true},
+		{Command: CommandClearFormatting, Key: "\\", Ctrl: true},
 		{Command: CommandUppercase, Key: "u", Ctrl: true, Shift: true},
 		{Command: CommandLowercase, Key: "l", Ctrl: true, Shift: true},
 		{Command: CommandUndo, Key: "z", Ctrl: true},
