@@ -11,9 +11,10 @@
 // legacy default-document key, RemoteAdapter's auth header). This
 // file supplies those two app-specific pieces and picks a concrete
 // adapter from appConfig.StorageBackend.
-package main
+package editor
 
 import (
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/OnDesign/editor/storage"
 	"github.com/elaous/gojiberry/domrt/browser"
 )
@@ -23,7 +24,7 @@ import (
 // appConfig.StorageBackend expose. An unrecognized name (should never
 // happen once parseConfig's own validation runs, but defensive here
 // too) falls back to LocalStorage rather than panicking.
-func storageAdapterFor(cfg appConfig) storage.Adapter {
+func storageAdapterFor(cfg model.AppConfig) storage.Adapter {
 	switch cfg.StorageBackend {
 	case storage.IndexedDB:
 		return &storage.IndexedDBAdapter{}

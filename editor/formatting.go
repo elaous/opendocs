@@ -5,12 +5,16 @@
 // highlight/superscript, title/sentence case, bullet/numbered list
 // toggles, line spacing/indent/alignment/space-before/first-line-
 // indent, font size, and column count. The actual mutations these
-// call into live in blocks.go/model.go/layoutmodel.go, reachable from
+// call into live in blocks.go/document.go/layout.go, reachable from
 // a native test with no browser at all -- this file is only the
 // toolbar element lookups and event registration.
-package main
+package editor
 
-import "strconv"
+import (
+	"strconv"
+
+	"github.com/elaous/OnDesign/editor/model"
+)
 
 // wireFormattingToolbar wires every plain character/paragraph
 // formatting control on the toolbar. Font family has its own wiring
@@ -26,74 +30,74 @@ func (ed *editor) wireFormattingToolbar() {
 		if err != nil {
 			return
 		}
-		ed.doc.setSelectionFontSizeAllCursors(px)
+		ed.doc.SetSelectionFontSizeAllCursors(px)
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-bold", "click", func() {
-		ed.doc.toggleSelectionFormatAllCursors(formatBold)
+		ed.doc.ToggleSelectionFormatAllCursors(model.FormatBold)
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-italic", "click", func() {
-		ed.doc.toggleSelectionFormatAllCursors(formatItalic)
+		ed.doc.ToggleSelectionFormatAllCursors(model.FormatItalic)
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-underline", "click", func() {
-		ed.doc.toggleSelectionFormatAllCursors(formatUnderline)
+		ed.doc.ToggleSelectionFormatAllCursors(model.FormatUnderline)
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-strikethrough", "click", func() {
-		ed.doc.toggleSelectionFormatAllCursors(formatStrikethrough)
+		ed.doc.ToggleSelectionFormatAllCursors(model.FormatStrikethrough)
 		ed.redraw()
 		ed.save()
 	})
 	colorInput := ed.element("toolbar-color")
 	ed.on("toolbar-color", "change", func() {
-		ed.doc.setSelectionColorAllCursors(colorInput.GetValue())
+		ed.doc.SetSelectionColorAllCursors(colorInput.GetValue())
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-color-clear", "click", func() {
-		ed.doc.setSelectionColorAllCursors("")
+		ed.doc.SetSelectionColorAllCursors("")
 		ed.redraw()
 		ed.save()
 	})
 	highlightInput := ed.element("toolbar-highlight")
 	ed.on("toolbar-highlight", "change", func() {
-		ed.doc.setSelectionHighlightAllCursors(highlightInput.GetValue())
+		ed.doc.SetSelectionHighlightAllCursors(highlightInput.GetValue())
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-highlight-clear", "click", func() {
-		ed.doc.setSelectionHighlightAllCursors("")
+		ed.doc.SetSelectionHighlightAllCursors("")
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-superscript", "click", func() {
-		ed.doc.toggleSelectionFormatAllCursors(formatSuperscript)
+		ed.doc.ToggleSelectionFormatAllCursors(model.FormatSuperscript)
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-titlecase", "click", func() {
-		ed.doc.transformSelectionCaseAllCursors(caseTitle)
+		ed.doc.TransformSelectionCaseAllCursors(model.CaseTitle)
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-sentencecase", "click", func() {
-		ed.doc.transformSelectionCaseAllCursors(caseSentence)
+		ed.doc.TransformSelectionCaseAllCursors(model.CaseSentence)
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-bullet", "click", func() {
-		ed.doc.toggleListKind(BlockBulletItem)
+		ed.doc.ToggleListKind(model.BlockBulletItem)
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-numbered", "click", func() {
-		ed.doc.toggleListKind(BlockNumberedItem)
+		ed.doc.ToggleListKind(model.BlockNumberedItem)
 		ed.redraw()
 		ed.save()
 	})
@@ -130,7 +134,7 @@ func (ed *editor) wireFormattingToolbar() {
 		ed.redraw()
 		ed.save()
 	})
-	for _, align := range []string{alignLeft, alignCenter, alignRight, alignJustify} {
+	for _, align := range []string{model.AlignLeft, model.AlignCenter, model.AlignRight, model.AlignJustify} {
 		align := align
 		ed.on("toolbar-align-"+align, "click", func() {
 			ed.doc.SetBlockAlignment(align)

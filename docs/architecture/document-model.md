@@ -8,7 +8,22 @@ features built on top of this, and
 [rendering-shell.md](rendering-shell.md) for how it all gets
 wired to a real canvas.
 
-- **`model.go`** — the document buffer: a `buffer.GapBuffer` of `char`
+Every file this page describes (`document.go`, `blocks.go`,
+`linewise.go`, `layout.go`, `styles.go`, `undo.go`,
+`frames.go`, `sync.go`) now lives in `editor/model`, a real,
+independently importable subpackage -- not `editor/` directly, as
+this page (predating that move) still describes throughout. `document`
+itself is exported `Document`, and every method/function this page
+names in lowercase is correspondingly capitalized in the actual code
+today (`toggleSelectionFormat` is `ToggleSelectionFormat`, `blocks.go`
+is `editor/model/blocks.go`, and so on) -- see `docs/CHANGELOG.md`'s
+own "package main everywhere" entry for the full history of that
+split and why it happened. This page's own prose hasn't been
+re-audited name-by-name since; treat it as accurate on architecture
+and behavior, not as a literal reference for today's exact
+capitalization or file paths.
+
+- **`document.go`** — the document buffer: a `buffer.GapBuffer` of `char`
   (rune + its own format together in one element, ported from
   gojiberry's `canvas-editor-app`) for O(1)-amortized insert/delete even
   in a large document, one or more simultaneous cursors (a primary
@@ -146,14 +161,14 @@ wired to a real canvas.
   first, same reasoning as `blocks.go`'s Enter/Markdown-shortcut
   handling. `document`'s invariant, maintained by every mutating method
   across both files: `len(Blocks) == len(logicalLines())`, always.
-- **`layout.go`**/**`layoutmodel.go`** — word-wrap/hit-testing against
+- **`layout.go`**/**`model/layout.go`** — word-wrap/hit-testing against
   the canvas's own `MeasureTextWidth` (so layout always matches what's
   actually drawn), kind-aware: a heading gets a bigger font and taller
   row, a list item/quote/code block gets extra left indent for its
   gutter decoration. `hitTest`/`moveVertical` find a target row from
   the actual per-character `Y` layout computed, not a fixed-line-height
   guess, since row heights vary once headings are involved. Split
-  across two files so the pure-logic half (`layoutmodel.go`: the sizing
+  across two files so the pure-logic half (`layout.go`: the sizing
   helpers, `hitTest`, the `layout`/`charLayout` types, and the page-math
   below) carries no js/wasm build tag — only `layoutDocument` itself
   genuinely needs a real `Context2D` to measure text.
@@ -357,7 +372,7 @@ wired to a real canvas.
   `StyleName` change with no changes of their own. `effectiveStyle` cascades a character style's own
   Bold/Italic/Underline onto the block style's ("more specific wins",
   the same rule CSS's own cascade uses) for the specific character a
-  caller's asking about. `layoutmodel.go`'s `fontFor`/`indentFor`/
+  caller's asking about. `layout.go`'s `fontFor`/`indentFor`/
   `lineHeightFor` all resolve through a `Style` now instead of
   switching on `BlockKind` directly — each keeps only the sizing quirks
   that are genuinely intrinsic to a block's structural `Kind` rather
@@ -411,7 +426,7 @@ wired to a real canvas.
   `spannedBlocks` collapses extra cursors first (a paragraph-format
   command is inherently primary-cursor-only), which makes it unsafe to
   call from a read-only query that runs on every redraw; `currentBlockFormat`
-  (the toolbar's paragraph-side reflection, alongside `model.go`'s
+  (the toolbar's paragraph-side reflection, alongside `document.go`'s
   `currentFormat`) instead calls `spannedBlockRange`, `spannedBlocks`
   minus that mutation, and `blockUniform` (the block-level counterpart
   to `selectionUniform`) to report a `blockFormatState` -- the spanned

@@ -6,6 +6,17 @@ walkthrough of `editor/`: how the
 [feature panels](feature-panels.md) above get wired to a real
 canvas and a real page.
 
+Every file this page names lives directly in `editor/`, as described,
+*except* `document.go`/`blocks.go`/`linewise.go`/`layout.go`/
+`styles.go`/`undo.go`/`frames.go`/`sync.go` -- those moved into
+their own `editor/model` subpackage (see
+[document-model.md](document-model.md)'s own top note, and
+`docs/CHANGELOG.md`'s "package main everywhere" entry for why); a
+wiring file reaches into that package via `model.X` today rather than
+a bare, same-package reference, and `document` itself is exported
+`Document`. This page's own prose hasn't been re-audited for that
+either.
+
 - **`(*editor).element`/`(*editor).on`** (`main.gox`) — two small
   helpers every `wireX`-style function in this file and every feature
   file (`fontpicker.go`, `styleeditor.go`, `config.go`,
@@ -32,7 +43,7 @@ canvas and a real page.
   Superscript, Ctrl/Cmd+Shift+U/L upper/lowercase the selection (Title
   Case/Sentence case are toolbar-button-only, to avoid the browser-chrome
   collisions a keyboard shortcut risks), Shift+Enter inserts a soft line
-  break (see `softLineBreak` in `model.go`). The toolbar mirrors all of
+  break (see `softLineBreak` in `document.go`). The toolbar mirrors all of
   this plus direct Bullet/Numbered List toggle buttons
   (`toggleListKind`), Columns:1-4 buttons (`SetColumnCount`), a
   paragraph-style picker (`<select id="toolbar-style">`, `document.
@@ -87,7 +98,7 @@ canvas and a real page.
   to need only two things, exactly as anticipated above: `resizeCanvas`
   sizes the canvas's backing store to `pageWidth * ed.zoom` (the actual
   "what should the zoom number be" decision is `resolveZoom` in
-  `layoutmodel.go`, split out the same way every other sizing helper in
+  `layout.go`, split out the same way every other sizing helper in
   that file is, purely so it has a plain native unit test: Fit
   Width/Fit Height divide the space actually available — the page
   body's own content width, or `resizeCanvas`'s own just-computed
@@ -120,7 +131,7 @@ canvas and a real page.
   **The toolbar reflects live selection/cursor state**, the same way
   Google Docs' own does: `updateToolbarState`, called every redraw
   right alongside `updateDebugState`, reads `document.currentFormat`/
-  `currentBlockFormat` (`model.go`/`blocks.go`) and applies them to the
+  `currentBlockFormat` (`document.go`/`blocks.go`) and applies them to the
   controls. A toggle button (Bold/Italic/Underline/Strikethrough/
   Superscript/Link) gets an `active` CSS class (`#toolbar button.active`
   in `index.html`, the same look `style-editor-item.active` already
@@ -237,9 +248,9 @@ canvas and a real page.
   that many equal stacked frames, replacing whatever chain existed
   before.
 - **`native_stub.go`** — a no-op `func main` for non-js/wasm platforms,
-  the same trick `canvas-editor-app` uses: `model.go`/`blocks.go`/
+  the same trick `canvas-editor-app` uses: `document.go`/`blocks.go`/
   `linewise.go` carry no js/wasm-only dependency, so they build and
-  unit-test natively via a plain `go test` (`model_test.go`), fast and
+  unit-test natively via a plain `go test` (`document_test.go`), fast and
   without a browser, while `editor_test.go` separately drives the real
   `GOOS=js GOARCH=wasm`-built binary through Playwright. Also carries
   this package's `//go:generate go run ./cmd/genindex` directive (see

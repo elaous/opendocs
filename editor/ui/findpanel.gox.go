@@ -13,7 +13,7 @@ func findToggle(id, title, label string) gox.Node {
 }
 
 // FindPanel renders #find-panel: the Ctrl+F floating Find & Replace
-// bar (findreplacemodel.go/findreplace.go).
+// bar (findreplace.go/findreplace.go).
 func FindPanel() gox.Node {
 	return gox.El("div", []gox.Attr{gox.A("id", "find-panel"), gox.A("class", "find-panel hidden")},
 		gox.El("input", []gox.Attr{

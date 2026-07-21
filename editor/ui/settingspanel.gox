@@ -4,7 +4,7 @@ import "github.com/elaous/gojiberry/gox"
 
 // SettingsPanel renders #settings-panel: theme, autosave interval,
 // default page size, storage backend, default bullet symbol, and the
-// real translate backend's own URL/target language (configmodel.go/
+// real translate backend's own URL/target language (config.go/
 // config.go). The spell checker's own enable toggle and language
 // picker live in their own LanguagePanel instead (the File menu's
 // "Language…" item) rather than as two more fields lost in this

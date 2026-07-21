@@ -2,20 +2,23 @@
 
 // comment.go is the browser-side half of task #80's review comments:
 // the Add Comment dialog (#comment-panel, opened only with a real
-// selection to anchor to -- see commentmodel.go's addComment doc
+// selection to anchor to -- see comment.go's addComment doc
 // comment for why a comment needs a real range) and the comments
 // sidebar (#comments-panel, listing every comment with Resolve/
 // Reopen/Delete actions and a click-to-jump body, the same shape
 // outline.go's own renderOutline gives the document outline).
 //
 // Task #137's own filter tabs (All/To Me/Open/Resolved,
-// commentfiltermodel.go's filterComments) and task #138's own
-// @mention highlighting (mentionmodel.go's commentSegments) both live
+// commentfilter.go's filterComments) and task #138's own
+// @mention highlighting (mention.go's commentSegments) both live
 // here too, in renderComments -- both are rendering-only additions to
 // the same list, not separate panels of their own.
-package main
+package editor
 
-import "github.com/elaous/gojiberry/domrt/browser"
+import (
+	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/gojiberry/domrt/browser"
+)
 
 // wireCommentUI wires the toolbar's Add Comment button, the Add
 // Comment dialog's own Insert/Cancel controls, and the comments
@@ -42,7 +45,7 @@ func (ed *editor) wireCommentUI() {
 // just skips opening the dialog at all rather than opening one whose
 // own Add button would do nothing).
 func (ed *editor) openCommentPanel() {
-	if !ed.doc.hasSelection() {
+	if !ed.doc.HasSelection() {
 		return
 	}
 	ed.element("comment-text").SetValue("")
@@ -58,7 +61,7 @@ func (ed *editor) commitCommentPanel() {
 	if text == "" {
 		return
 	}
-	ed.doc.addComment(text, ed.commentAuthorName())
+	ed.doc.AddComment(text, ed.commentAuthorName())
 	ed.element("comment-panel").ClassListAdd("hidden")
 	ed.hidden.Focus()
 	ed.redraw()
@@ -73,14 +76,14 @@ func (ed *editor) openCommentsPanel() {
 	ed.element("comments-panel").ClassListRemove("hidden")
 }
 
-// commentFilterTabIDs maps each commentfiltermodel.go filter value
+// commentFilterTabIDs maps each commentfilter.go filter value
 // onto its own tab button's id -- the single place that mapping lives,
 // so wireCommentFilterTabs/setCommentsFilter never drift apart.
 var commentFilterTabIDs = map[string]string{
-	commentFilterAll:      "comments-filter-all",
-	commentFilterToMe:     "comments-filter-tome",
-	commentFilterOpen:     "comments-filter-open",
-	commentFilterResolved: "comments-filter-resolved",
+	model.CommentFilterAll:      "comments-filter-all",
+	model.CommentFilterToMe:     "comments-filter-tome",
+	model.CommentFilterOpen:     "comments-filter-open",
+	model.CommentFilterResolved: "comments-filter-resolved",
 }
 
 // wireCommentFilterTabs hooks up each of the four filter tabs to
@@ -123,7 +126,7 @@ func (ed *editor) editComment(id, current string) {
 	if answer == "" {
 		return
 	}
-	ed.doc.setCommentText(id, answer)
+	ed.doc.SetCommentText(id, answer)
 	ed.renderComments()
 	ed.save()
 }
@@ -140,18 +143,18 @@ func (ed *editor) commentAuthorEmail() string {
 }
 
 // renderComments rebuilds #comments-list from ed.doc.Comments,
-// filtered through ed.commentsFilter (task #137, commentfiltermodel.go's
+// filtered through ed.commentsFilter (task #137, commentfilter.go's
 // filterComments) -- an empty-state message reflecting which filter
 // produced it (no comments at all, versus none matching this
 // particular tab), the same posture renderOutline's own empty state
 // takes. Each entry shows its own author/text (task #138's own
-// @mention highlighting, mentionmodel.go's commentSegments), a
+// @mention highlighting, mention.go's commentSegments), a
 // Resolve/Reopen toggle, a Delete button, and jumps the cursor to the
 // comment's own anchor range (commentRange) when its text is clicked.
 func (ed *editor) renderComments() {
 	list := ed.element("comments-list")
 	list.SetInnerHTML("")
-	filtered := filterComments(ed.doc.Comments, ed.commentsFilter, ed.commentAuthorEmail())
+	filtered := model.FilterComments(ed.doc.Comments, ed.commentsFilter, ed.commentAuthorEmail())
 	if len(filtered) == 0 {
 		empty := ed.document.CreateElement("div")
 		if len(ed.doc.Comments) == 0 {
@@ -178,7 +181,7 @@ func (ed *editor) renderComments() {
 
 		text := ed.document.CreateElement("div")
 		text.ClassListAdd("comment-text")
-		for _, seg := range commentSegments(c.Text) {
+		for _, seg := range model.CommentSegments(c.Text) {
 			if seg.IsMention {
 				mention := ed.document.CreateElement("span")
 				mention.ClassListAdd("comment-mention")
@@ -189,7 +192,7 @@ func (ed *editor) renderComments() {
 			}
 		}
 		text.AddEventListener("click", jsFuncOf(func() {
-			lo, _, ok := ed.doc.commentRange(c.ID)
+			lo, _, ok := ed.doc.CommentRange(c.ID)
 			if !ok {
 				return
 			}
@@ -210,7 +213,7 @@ func (ed *editor) renderComments() {
 			resolveBtn.SetTextContent("Resolve")
 		}
 		resolveBtn.AddEventListener("click", jsFuncOf(func() {
-			ed.doc.setCommentResolved(c.ID, !c.Resolved)
+			ed.doc.SetCommentResolved(c.ID, !c.Resolved)
 			ed.renderComments()
 			ed.redraw()
 			ed.save()
@@ -227,7 +230,7 @@ func (ed *editor) renderComments() {
 		deleteBtn := ed.document.CreateElement("button")
 		deleteBtn.SetTextContent("Delete")
 		deleteBtn.AddEventListener("click", jsFuncOf(func() {
-			ed.doc.deleteComment(c.ID)
+			ed.doc.DeleteComment(c.ID)
 			ed.renderComments()
 			ed.redraw()
 			ed.save()

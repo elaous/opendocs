@@ -28,7 +28,7 @@ func CommentPanel() gox.Node {
 // (comment.go's own setCommentsFilter toggles "active" across all
 // four, the same single-active-tab convention #toolbar button.active
 // already uses elsewhere), filtering #comments-list in place
-// (commentfiltermodel.go's own filterComments) rather than hiding
+// (commentfilter.go's own filterComments) rather than hiding
 // items with CSS, so an empty result renders the panel's own real
 // empty-state message instead of a blank list.
 func CommentsPanel() gox.Node {

@@ -3,7 +3,7 @@
 // specialchar.go is the browser-side half of the special-character/
 // symbol picker (#specialchar-panel). Two modes share one grid:
 // "Common Symbols" (the default), search-filtered against
-// specialcharmodel.go's curated specialChars table, and browsing one
+// specialchar.go's curated specialChars table, and browsing one
 // specific locally-registered font's own real character repertoire
 // (fetched from gojiberry/fontserver's own /local/symbols endpoint,
 // cached per family in ed.symbolCache) -- picked via the panel's own
@@ -15,11 +15,12 @@
 // afterward: inserting several special characters in a row without
 // reopening the panel each time is the whole point, the same way a
 // real word processor's own symbol dialog behaves.
-package main
+package editor
 
 import (
 	"net/url"
 
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
 )
 
@@ -102,7 +103,7 @@ func (ed *editor) renderSpecialCharGrid(query string) {
 	search := ed.element("specialchar-search")
 	if family == "" {
 		search.AsInput().SetDisabled(false)
-		ed.renderSpecialCharEntries(filterSpecialChars(query), "No matching characters")
+		ed.renderSpecialCharEntries(model.FilterSpecialChars(query), "No matching characters")
 		return
 	}
 	search.AsInput().SetDisabled(true)
@@ -133,7 +134,7 @@ func (ed *editor) renderFontSymbols(family string) {
 
 	go func() {
 		var body struct {
-			Ranges []symbolRange `json:"ranges"`
+			Ranges []model.SymbolRange `json:"ranges"`
 		}
 		if resp, err := browser.Fetch(ed.fontsBase + "/local/symbols?family=" + url.QueryEscape(family)); err == nil && resp.OK {
 			_ = resp.JSON(&body) // a decode failure leaves body zero-valued -- showSymbolRanges' own empty-state message covers it
@@ -148,8 +149,8 @@ func (ed *editor) renderFontSymbols(family string) {
 // showSymbolRanges expands ranges (capped, specialCharFontBrowseCap)
 // into the grid, appending a "N more not shown" note when the cap
 // actually cut something off.
-func (ed *editor) showSymbolRanges(ranges []symbolRange) {
-	entries, truncated := expandSymbolRanges(ranges, specialCharFontBrowseCap)
+func (ed *editor) showSymbolRanges(ranges []model.SymbolRange) {
+	entries, truncated := model.ExpandSymbolRanges(ranges, specialCharFontBrowseCap)
 	ed.renderSpecialCharEntries(entries, "This font has no symbols to show")
 	if truncated <= 0 {
 		return
@@ -165,7 +166,7 @@ func (ed *editor) showSymbolRanges(ranges []symbolRange) {
 // "don't just show a blank panel" posture the font picker's own "No
 // matching fonts" empty state takes. Shared by both Common Symbols
 // and font-browse mode; only the empty-state wording differs.
-func (ed *editor) renderSpecialCharEntries(entries []specialChar, emptyText string) {
+func (ed *editor) renderSpecialCharEntries(entries []model.SpecialChar, emptyText string) {
 	grid := ed.element("specialchar-grid")
 	grid.SetInnerHTML("")
 	if len(entries) == 0 {
@@ -182,7 +183,7 @@ func (ed *editor) renderSpecialCharEntries(entries []specialChar, emptyText stri
 		item.SetAttribute("title", sc.Name)
 		item.ClassListAdd("specialchar-item")
 		item.AddEventListener("click", jsFuncOf(func() {
-			ed.doc.insert(sc.Char)
+			ed.doc.Insert(sc.Char)
 			ed.redraw()
 			ed.save()
 		}))

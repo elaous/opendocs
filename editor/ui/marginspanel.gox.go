@@ -7,7 +7,7 @@ import "github.com/elaous/gojiberry/gox"
 // MarginsPanel renders #margins-panel: task #85's own per-document
 // margin editor (main.gox's own drawPageElements/layout.go/frames.go
 // all now read document.marginLeft/marginTop/marginRight/marginBottom
-// instead of a fixed constant -- see marginsmodel.go's own doc
+// instead of a fixed constant -- see margins.go's own doc
 // comment) -- four inch fields (a more natural unit to type than a
 // raw pixel count, the same choice the page-size picker's own
 // "Custom page width/height" prompt already makes), saved together

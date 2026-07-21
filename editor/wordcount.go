@@ -3,9 +3,11 @@
 // wordcount.go is the browser-side half of the word/character/page
 // count readout (#wc-count, next to #save-status): which text gets
 // counted (the active selection if there is one, else the whole
-// document -- wordcountmodel.go's countWords/countCharacters do the
+// document -- wordcount.go's countWords/countCharacters do the
 // actual counting either way) and writing the result into the DOM.
-package main
+package editor
+
+import "github.com/elaous/OnDesign/editor/model"
 
 // updateWordCount refreshes #wc-count from ed.doc's current state --
 // called once per redraw (updateDebugState's own neighbor) so it's
@@ -15,11 +17,11 @@ package main
 // selection's own readout drops it rather than showing a number that
 // isn't actually about the selection.
 func (ed *editor) updateWordCount() {
-	if ed.doc.hasSelection() {
-		lo, hi := ed.doc.selection()
-		text := ed.doc.textRange(lo, hi)
+	if ed.doc.HasSelection() {
+		lo, hi := ed.doc.Selection()
+		text := ed.doc.TextRange(lo, hi)
 		ed.element("wc-count").SetTextContent(
-			"selection: " + itoa(countWords(text)) + " words, " + itoa(countCharacters(text)) + " characters")
+			"selection: " + itoa(model.CountWords(text)) + " words, " + itoa(model.CountCharacters(text)) + " characters")
 		return
 	}
 	text := ed.doc.String()
@@ -28,5 +30,5 @@ func (ed *editor) updateWordCount() {
 		pages = ed.lastLayout.Pages
 	}
 	ed.element("wc-count").SetTextContent(
-		itoa(countWords(text)) + " words, " + itoa(countCharacters(text)) + " characters, " + itoa(pages) + " pages")
+		itoa(model.CountWords(text)) + " words, " + itoa(model.CountCharacters(text)) + " characters, " + itoa(pages) + " pages")
 }

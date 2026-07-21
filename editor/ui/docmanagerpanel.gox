@@ -3,7 +3,7 @@ package ui
 import "github.com/elaous/gojiberry/gox"
 
 // DocManagerPanel renders #docmanager-panel: the document manager
-// (documentmanagermodel.go/documentmanager.go, task #81) -- a
+// (documentmanager.go/documentmanager.go, task #81) -- a
 // Google-Drive-style grid of every document the configured
 // StorageAdapter holds (a text preview, title, and size/last-modified
 // caption per card), a search box, a sort-order picker, and a New

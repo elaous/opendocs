@@ -1,4 +1,4 @@
-package main
+package editor
 
 import (
 	"fmt"
@@ -193,7 +193,7 @@ func requirePlaywright(t *testing.T) (bunPath, chromiumPath string) {
 // have to know whether some other file's test already did, but with
 // `go test`'s own top-level tests (and now TestEditorEndToEnd's own
 // subtests) able to run in parallel via t.Parallel(), two of them
-// racing to `go build -o main.wasm .` at once would otherwise risk one
+// racing to `go build -o main.wasm ./cmd/ondesign` at once would otherwise risk one
 // truncating the file mid-read by an httptest server already serving
 // it to a live browser page.
 var (
@@ -204,12 +204,13 @@ var (
 	wasmExecJSErr  error
 )
 
-// buildWASM cross-compiles this package for GOOS=js GOARCH=wasm into
-// main.wasm, the same build a real `make wasm` performs.
+// buildWASM cross-compiles cmd/ondesign (the thin package main shim
+// over this package) for GOOS=js GOARCH=wasm into main.wasm, the same
+// build a real `make wasm` performs.
 func buildWASM(t *testing.T) error {
 	t.Helper()
 	wasmBuildOnce.Do(func() {
-		cmd := exec.Command("go", "build", "-o", "main.wasm", ".")
+		cmd := exec.Command("go", "build", "-o", "main.wasm", "./cmd/ondesign")
 		cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 		out, err := cmd.CombinedOutput()
 		if err != nil {

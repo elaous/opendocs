@@ -1,22 +1,23 @@
 //go:build js && wasm
 
 // langpack.go is the "make dictionaries downloadable, then cacheable"
-// layer on top of spellmodel.go's availableLanguages list:
+// layer on top of spell.go's availableLanguages list:
 // ensureLanguageLoaded fetches a non-English language pack over HTTP
 // (a same-origin static file, dict/<code>.txt.gz, served alongside
 // index.html/main.wasm -- no dedicated server needed) the first time
-// it's selected, decompresses it client-side (spellmodel.go's
+// it's selected, decompresses it client-side (spell.go's
 // gunzipToString -- Response.Bytes() is needed here, not Text(),
 // since a gzip body isn't valid UTF-8 text; see that gojiberry method's
 // own doc comment), and caches the decompressed text in its own
 // IndexedDB database (dictCacheDBName) so a later reload/re-selection
 // loads instantly from disk instead of refetching over the network.
 // English never reaches any of this -- it's embedded in the wasm
-// binary itself (spellmodel.go's enDictGz) and always available
+// binary itself (spell.go's enDictGz) and always available
 // offline.
-package main
+package editor
 
 import (
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
 )
 
@@ -82,7 +83,7 @@ func dictCachePut(lang, text string) {
 // spellRanges/tryAutocomplete, downloading (and caching) it first if
 // necessary. A no-op for English (always already loaded) or a
 // language whose dictionary is already sitting in memory
-// (spellmodel.go's languageDicts). Runs entirely in its own goroutine
+// (spell.go's languageDicts). Runs entirely in its own goroutine
 // -- like clipboard.go's own Copy/Paste, both browser.Fetch and the
 // IndexedDB calls above block on a real JS Promise/request, and
 // blocking a DOM event callback (rather than a goroutine dispatched
@@ -93,10 +94,10 @@ func (ed *editor) ensureLanguageLoaded(lang string) {
 	if lang == "" || lang == "en" {
 		return
 	}
-	if _, ok := languageDicts[lang]; ok {
+	if _, ok := model.LanguageDicts[lang]; ok {
 		return
 	}
-	pack, ok := languagePackByCode(lang)
+	pack, ok := model.LanguagePackByCode(lang)
 	if !ok {
 		return
 	}
@@ -110,7 +111,7 @@ func (ed *editor) ensureLanguageLoaded(lang string) {
 		}()
 
 		if text, ok := dictCacheGet(lang); ok {
-			loadLanguageDictText(lang, text)
+			model.LoadLanguageDictText(lang, text)
 			ed.spellLanguageError = ""
 			return
 		}
@@ -125,12 +126,12 @@ func (ed *editor) ensureLanguageLoaded(lang string) {
 			ed.spellLanguageError = "couldn't download " + pack.Name
 			return
 		}
-		text, err := gunzipToString(gz)
+		text, err := model.GunzipToString(gz)
 		if err != nil {
 			ed.spellLanguageError = "couldn't decompress " + pack.Name
 			return
 		}
-		loadLanguageDictText(lang, text)
+		model.LoadLanguageDictText(lang, text)
 		dictCachePut(lang, text)
 		ed.spellLanguageError = ""
 	}()

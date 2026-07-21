@@ -18,10 +18,10 @@ actually flows through them — data in, features on top, rendered to
 the screen:
 
 1. **[architecture/document-model.md](architecture/document-model.md)**
-   — the document buffer (`model.go`), CRDT sync bridge (`sync.go`),
+   — the document buffer (`document.go`), CRDT sync bridge (`sync.go`),
    block-kind commands (`blocks.go`), line/word commands
    (`linewise.go`), the layout/word-wrap engine
-   (`layout.go`/`layoutmodel.go`), multi-column frames (`frames.go`),
+   (`layout.go`/`model/layout.go`), multi-column frames (`frames.go`),
    and named styles (`styles.go`).
 2. **[architecture/feature-panels.md](architecture/feature-panels.md)**
    — every toolbar/panel feature built on top of the above: fonts,

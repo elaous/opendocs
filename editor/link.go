@@ -4,11 +4,11 @@
 // (#link-panel) and its hover-preview tooltip (#link-preview):
 // opening the dialog prefilled from the current selection, offering
 // the document's own headings as a quick "link within this document"
-// search target (reusing outlinemodel.go's document.outline() rather
-// than duplicating it), committing via linkmodel.go's
+// search target (reusing outline.go's document.outline() rather
+// than duplicating it), committing via link.go's
 // document.insertLink(), and showing a small tooltip with a link's own
 // href whenever the pointer sits over one (document.linkAt()).
-package main
+package editor
 
 // wireLinkPanel wires the toolbar's Insert Link button and the panel's
 // own Insert/Cancel/heading-picker controls.
@@ -34,9 +34,9 @@ func (ed *editor) wireLinkPanel() {
 // and shows the panel.
 func (ed *editor) openLinkPanel() {
 	label := ""
-	if ed.doc.hasSelection() {
-		lo, hi := ed.doc.selection()
-		label = ed.doc.textRange(lo, hi)
+	if ed.doc.HasSelection() {
+		lo, hi := ed.doc.Selection()
+		label = ed.doc.TextRange(lo, hi)
 	}
 	ed.element("link-label").SetValue(label)
 	ed.element("link-href").SetValue("")
@@ -56,7 +56,7 @@ func (ed *editor) openLinkPanel() {
 func (ed *editor) renderLinkHeadingPicker() {
 	sel := ed.element("link-heading")
 	sel.SetInnerHTML(`<option value="">Link to a heading in this document…</option>`)
-	for _, e := range ed.doc.outline() {
+	for _, e := range ed.doc.Outline() {
 		opt := ed.document.CreateElement("option")
 		opt.SetAttribute("value", "outline:"+itoa(e.Pos))
 		opt.SetTextContent(e.Text)
@@ -74,7 +74,7 @@ func (ed *editor) commitLinkPanel() {
 	if label == "" || href == "" {
 		return
 	}
-	ed.doc.insertLink(label, href)
+	ed.doc.InsertLink(label, href)
 	ed.element("link-panel").ClassListAdd("hidden")
 	ed.hidden.Focus()
 	ed.redraw()

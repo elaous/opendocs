@@ -10,19 +10,20 @@
 // preferences that outlive any one document, the same reasoning
 // draws the line between document.Styles and a document's own text.
 // appConfig/defaultConfig/parseConfig themselves live in
-// configmodel.go, pure logic with no js/wasm dependency of its own.
+// config.go, pure logic with no js/wasm dependency of its own.
 // The spell checker's own enable toggle and language picker moved out
 // of #settings-panel into their own #language-panel (openLanguagePanel/
 // saveLanguagePanel below, ui/languagepanel.gox, opened from the File
 // menu's "Language…" item) -- a real network download/IndexedDB cache
 // (langpack.go) is enough of its own concern to deserve a dedicated
 // panel rather than two more rows on this general form.
-package main
+package editor
 
 import (
 	"encoding/json"
 	"strconv"
 
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/OnDesign/editor/storage"
 	"github.com/elaous/gojiberry/domrt/browser"
 )
@@ -32,9 +33,9 @@ const configStorageKey = "ondesign-editor-config"
 // loadConfig restores settings saved by an earlier session via
 // parseConfig -- see its own doc comment for the missing-field/
 // corrupt-save fallback behavior.
-func loadConfig() appConfig {
+func loadConfig() model.AppConfig {
 	saved, _ := browser.LocalStorage.Get(configStorageKey)
-	return parseConfig(saved)
+	return model.ParseConfig(saved)
 }
 
 // saveConfig persists ed.config's current value -- called once the
@@ -90,7 +91,7 @@ func (ed *editor) openSettingsPanel() {
 	ed.element("settings-default-pagesize").SetValue(ed.config.DefaultPageSize)
 	ed.element("settings-storage-backend").SetValue(ed.config.StorageBackend)
 	ed.element("settings-storage-remote-url").SetValue(ed.config.StorageRemoteURL)
-	ed.element("settings-default-bullet").SetValue(effectiveBulletSymbol(ed.config))
+	ed.element("settings-default-bullet").SetValue(model.EffectiveBulletSymbol(ed.config))
 	ed.element("settings-translate-backend-url").SetValue(ed.config.TranslateBackendURL)
 	ed.element("settings-translate-target-lang").SetValue(ed.config.TranslateTargetLang)
 	ed.element("settings-panel").ClassListRemove("hidden")

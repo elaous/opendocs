@@ -7,9 +7,12 @@
 // rather than building a whole new panel for a single text field).
 // Document-level tags (document.Tags) are the document manager's own
 // job instead -- see documentmanager.go's editDocumentTags.
-package main
+package editor
 
-import "github.com/elaous/gojiberry/domrt/browser"
+import (
+	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/gojiberry/domrt/browser"
+)
 
 // wireBlockTag wires the toolbar's Tag button.
 func (ed *editor) wireBlockTag() {
@@ -28,10 +31,10 @@ func (ed *editor) wireBlockTag() {
 // instead (canvascontextmenu.go), which acts on a specific
 // right-clicked block rather than carrying this same ambiguity.
 func (ed *editor) openBlockTagPrompt() {
-	first, _ := ed.doc.spannedBlockRange()
-	current := ed.doc.blockTagAt(first)
+	first, _ := ed.doc.SpannedBlockRange()
+	current := ed.doc.BlockTagAt(first)
 	answer := browser.Window().Prompt("Tag this paragraph", current)
-	tag := normalizeTag(answer)
+	tag := model.NormalizeTag(answer)
 	if tag == "" {
 		return
 	}

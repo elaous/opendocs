@@ -1,13 +1,22 @@
-`en.txt.gz` is a gzip-compressed, one-word-per-line English word list --
-370,105 words, fetched from
+`en.txt.gz` lives in `../model/dict/` instead of here, since a
+`go:embed` directive's own pattern can't reach outside the directory
+tree rooted at the file that declares it (no `..` allowed) --
+`../model/spell.go` moved into `editor/model` (task #147), so its
+embedded dictionary had to move alongside it. It's a gzip-compressed,
+one-word-per-line English word list -- 370,105 words, fetched from
 [dwyl/english-words](https://github.com/dwyl/english-words)'s
 `words_alpha.txt` (alphabetic words only, no numerals/hyphens/apostrophes),
 which that repository releases under the
 [Unlicense](https://unlicense.org/) (public domain). Loaded by
-`../spellmodel.go`'s `loadSpellDictionary` via `go:embed` -- see that
+`../model/spell.go`'s `loadSpellDictionary` via `go:embed` -- see that
 file's own doc comment for how it's used. This is the only dictionary
 embedded in the wasm binary itself, so spell-check works offline with
 no setup.
+
+This directory (`editor/dict/`) holds only the three fetched-at-runtime
+dictionaries below -- they're served as ordinary static files alongside
+`index.html`/`main.wasm` from `editor/`'s own directory, which is why
+they stay here rather than moving with `en.txt.gz`.
 
 `es.txt.gz`/`fr.txt.gz`/`de.txt.gz` (Spanish/French/German) are the
 same gzip-compressed, one-lowercase-word-per-line shape, sourced from

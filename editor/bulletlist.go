@@ -3,13 +3,17 @@
 // bulletlist.go is the browser-side half of the Bullet List Editor
 // panel (#bulletlist-panel): letting a user customize each nesting
 // level's own bullet glyph (document.BulletSymbols,
-// bulletlistmodel.go). Per-level indent is a fixed, unconfigurable
+// bulletlist.go). Per-level indent is a fixed, unconfigurable
 // bulletLevelIndentPx-per-level step -- not something this panel
 // exposes, the same way a numbered list's own numbering scheme isn't
 // user-configurable either.
-package main
+package editor
 
-import "strconv"
+import (
+	"strconv"
+
+	"github.com/elaous/OnDesign/editor/model"
+)
 
 // bulletListEditorLevels is how many of document.BulletSymbols' own
 // levels the panel exposes fields for -- a document can still nest
@@ -47,7 +51,7 @@ func (ed *editor) wireBulletListEditor() {
 // level 0), not a blank field.
 func (ed *editor) openBulletListEditor() {
 	for level := 0; level < bulletListEditorLevels; level++ {
-		ed.element("bulletlist-level-" + strconv.Itoa(level)).SetValue(bulletSymbolForLevel(ed.doc, ed.config, level))
+		ed.element("bulletlist-level-" + strconv.Itoa(level)).SetValue(model.BulletSymbolForLevel(ed.doc, ed.config, level))
 	}
 	ed.element("bulletlist-panel").ClassListRemove("hidden")
 }

@@ -27,11 +27,13 @@
 // doc comment (main.gox) for what Edit/View mode covers more broadly.
 // Link-editing (Edit Link/Remove Link) is still deliberately left out
 // -- see docs/ROADMAP.md's own entry for why.
-package main
+package editor
 
 import (
 	"fmt"
 	"syscall/js"
+
+	"github.com/elaous/OnDesign/editor/model"
 )
 
 // wireCanvasContextMenu hooks up the canvas's own right-click.
@@ -51,12 +53,12 @@ func (ed *editor) wireCanvasContextMenu() {
 func (ed *editor) openCanvasContextMenu(x, y float64) {
 	lx, ly := ed.canvasLocal(x, y)
 	docY := ly + ed.scrollY
-	p := ed.doc.pageAt(docY)
-	idx := hitTest(ed.lastLayout, p, lx, docY)
+	p := ed.doc.PageAt(docY)
+	idx := model.HitTest(ed.lastLayout, p, lx, docY)
 
-	lo, hi := ed.doc.selection()
+	lo, hi := ed.doc.Selection()
 	if idx < lo || idx > hi {
-		ed.doc.resetCursorTo(idx)
+		ed.doc.ResetCursorTo(idx)
 		ed.redraw()
 	}
 
@@ -94,10 +96,10 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 		menu.AppendChild(btn)
 	}
 
-	lines := ed.doc.logicalLines()
-	li := lineContaining(lines, idx)
-	onImage := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == BlockImage
-	onTable := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == BlockTableCell
+	lines := ed.doc.LogicalLines()
+	li := model.LineContaining(lines, idx)
+	onImage := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockImage
+	onTable := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockTableCell
 
 	if onImage {
 		// Every image action mutates (float/wrap/delete) -- task #133's
@@ -105,13 +107,13 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 		// listing actions that would just be disabled the moment they're
 		// clicked; the backdrop this menu already has still closes it.
 		if !ed.viewMode {
-			item("crop_free", "Float: None", "Let the image flow in line with the surrounding text", func() { ed.doc.SetImageFloat(floatNone); ed.redraw(); ed.save() })
-			item("align_horizontal_left", "Float: Left", "Float the image against the left margin", func() { ed.doc.SetImageFloat(floatLeft); ed.redraw(); ed.save() })
-			item("align_horizontal_center", "Float: Center", "Float the image centered, text wrapping both sides", func() { ed.doc.SetImageFloat(floatCenter); ed.redraw(); ed.save() })
-			item("align_horizontal_right", "Float: Right", "Float the image against the right margin", func() { ed.doc.SetImageFloat(floatRight); ed.redraw(); ed.save() })
+			item("crop_free", "Float: None", "Let the image flow in line with the surrounding text", func() { ed.doc.SetImageFloat(model.FloatNone); ed.redraw(); ed.save() })
+			item("align_horizontal_left", "Float: Left", "Float the image against the left margin", func() { ed.doc.SetImageFloat(model.FloatLeft); ed.redraw(); ed.save() })
+			item("align_horizontal_center", "Float: Center", "Float the image centered, text wrapping both sides", func() { ed.doc.SetImageFloat(model.FloatCenter); ed.redraw(); ed.save() })
+			item("align_horizontal_right", "Float: Right", "Float the image against the right margin", func() { ed.doc.SetImageFloat(model.FloatRight); ed.redraw(); ed.save() })
 			item("wrap_text", "Wrap: Box", "Text wraps around the image's rectangular bounds", func() { ed.doc.SetImageWrapContour(false); ed.redraw(); ed.save() })
 			item("gesture", "Wrap: Contour", "Text follows the image's own transparent-alpha shape", func() { ed.doc.SetImageWrapContour(true); ed.redraw(); ed.save() })
-			item("delete", "Delete Image", "Remove this image from the document", func() { ed.doc.deleteImageBlock(); ed.redraw(); ed.save() })
+			item("delete", "Delete Image", "Remove this image from the document", func() { ed.doc.DeleteImageBlock(); ed.redraw(); ed.save() })
 		}
 	} else if onTable {
 		// Every table action mutates (row/column insert or delete, or the
@@ -124,7 +126,7 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			item("view_column", "Insert Column Right", "Insert a blank column to the right", func() { ed.doc.InsertTableColumn(false); ed.redraw(); ed.save() })
 			item("delete", "Delete Row", "Remove this row from the table", func() { ed.doc.DeleteTableRow(); ed.redraw(); ed.save() })
 			item("delete", "Delete Column", "Remove this column from the table", func() { ed.doc.DeleteTableColumn(); ed.redraw(); ed.save() })
-			item("delete_forever", "Delete Table", "Remove the whole table from the document", func() { ed.doc.deleteTableBlock(); ed.redraw(); ed.save() })
+			item("delete_forever", "Delete Table", "Remove the whole table from the document", func() { ed.doc.DeleteTableBlock(); ed.redraw(); ed.save() })
 		}
 	} else {
 		// Task #133's own Edit/View-gated menu: Copy/Select All/Define/
@@ -137,7 +139,7 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 		// Paste/Paste as text, Translate) mutates the document or (for
 		// Translate) is scoped Edit-only in the spec this task came from,
 		// so each is wrapped in its own !ed.viewMode check instead.
-		if href, ok := ed.doc.linkAt(idx); ok {
+		if href, ok := ed.doc.LinkAt(idx); ok {
 			item("open_in_new", "Open Link", "Open "+href+" in a new tab", func() { openLinkURL(href) })
 		}
 		// Task #79's own spelling-suggestion items: shown only when the
@@ -148,13 +150,13 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 		// reasoning Define/Search's own view-mode availability rests
 		// on -- it's offered in both modes.
 		if lo, hi, ok := ed.spellRangeAt(idx); ok {
-			word := ed.doc.textRange(lo, hi)
+			word := ed.doc.TextRange(lo, hi)
 			if !ed.viewMode {
 				if dict, ok := ed.activeSpellDict(); ok {
-					for _, suggestion := range spellSuggestions(word, dict, ed.customSpellWords(), 5) {
+					for _, suggestion := range model.SpellSuggestions(word, dict, ed.customSpellWords(), 5) {
 						suggestion := suggestion
 						item("spellcheck", suggestion, "Replace \""+word+"\" with \""+suggestion+"\"", func() {
-							ed.doc.replaceRange(lo, hi, suggestion)
+							ed.doc.ReplaceRange(lo, hi, suggestion)
 							ed.redraw()
 							ed.save()
 						})
@@ -173,11 +175,11 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 		// Comment.Resolved), so each is Edit-mode only, same as Bold/Cut/
 		// Paste below.
 		if !ed.viewMode {
-			if ed.doc.hasSelection() {
+			if ed.doc.HasSelection() {
 				item("add_comment", "Add Comment", "Add a comment on the selected text", ed.openCommentPanel)
 			}
-			if id, ok := ed.doc.commentAt(idx); ok {
-				i := ed.doc.commentIndex(id)
+			if id, ok := ed.doc.CommentAt(idx); ok {
+				i := ed.doc.CommentIndex(id)
 				resolved := i >= 0 && ed.doc.Comments[i].Resolved
 				current := ""
 				if i >= 0 {
@@ -191,12 +193,12 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 					ed.editComment(id, current)
 				})
 				item("check_circle", label, title, func() {
-					ed.doc.setCommentResolved(id, !resolved)
+					ed.doc.SetCommentResolved(id, !resolved)
 					ed.redraw()
 					ed.save()
 				})
 				item("delete", "Delete Comment", "Remove this comment entirely", func() {
-					ed.doc.deleteComment(id)
+					ed.doc.DeleteComment(id)
 					ed.redraw()
 					ed.save()
 				})
@@ -209,18 +211,18 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			// openBlockTagPrompt) instead -- a Prompt dialog, not a menu
 			// item, since it needs free-text input this menu has no widget
 			// for.
-			if tag := ed.doc.blockTagAt(li); tag != "" {
+			if tag := ed.doc.BlockTagAt(li); tag != "" {
 				item("sell", "Clear Tag", "Remove this paragraph's own \""+tag+"\" tag", func() {
-					ed.doc.clearBlockTag(li)
+					ed.doc.ClearBlockTag(li)
 					ed.redraw()
 					ed.save()
 				})
 			}
 		}
 		if !ed.viewMode {
-			item("format_bold", "Bold", "", func() { ed.doc.toggleSelectionFormatAllCursors(formatBold); ed.redraw(); ed.save() })
-			item("format_italic", "Italic", "", func() { ed.doc.toggleSelectionFormatAllCursors(formatItalic); ed.redraw(); ed.save() })
-			item("format_underlined", "Underline", "", func() { ed.doc.toggleSelectionFormatAllCursors(formatUnderline); ed.redraw(); ed.save() })
+			item("format_bold", "Bold", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatBold); ed.redraw(); ed.save() })
+			item("format_italic", "Italic", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatItalic); ed.redraw(); ed.save() })
+			item("format_underlined", "Underline", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatUnderline); ed.redraw(); ed.save() })
 		}
 		item("content_copy", "Copy", "Copy the selection to the clipboard", ed.copySelection)
 		if !ed.viewMode {
@@ -228,7 +230,7 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			item("content_paste", "Paste", "Paste from the clipboard", ed.pasteClipboard)
 			item("text_fields", "Paste as text", "Paste from the clipboard without formatting", ed.pasteAsText)
 		}
-		item("select_all", "Select All", "", func() { ed.doc.selectAll(); ed.redraw(); ed.save() })
+		item("select_all", "Select All", "", func() { ed.doc.SelectAll(); ed.redraw(); ed.save() })
 		item("menu_book", "Define", "Look up the selected word's definition", ed.defineSelection)
 		item("search", "Search", "Web search for the selected text", ed.searchSelection)
 		item("link", "Link…", "Insert or edit a link", ed.openLinkPanel)

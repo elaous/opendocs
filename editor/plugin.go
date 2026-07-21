@@ -15,12 +15,13 @@
 // already exist; everything else the API exposes reuses toolbar
 // commands that already existed (toggleSelectionFormatAllCursors,
 // transformSelectionCaseAllCursors, SetBlockStyle, insert).
-package main
+package editor
 
 import (
 	"fmt"
 	"syscall/js"
 
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
 )
@@ -205,24 +206,24 @@ func (ed *editor) pluginAPIDispatch(method string, args js.Value) (any, error) {
 	switch method {
 	case "toggleFormat":
 		name := args.Index(0).String()
-		kind, ok := parseFormatKind(name)
+		kind, ok := model.ParseFormatKind(name)
 		if !ok {
 			return nil, fmt.Errorf("toggleFormat: unknown kind %q", name)
 		}
-		ed.doc.toggleSelectionFormatAllCursors(kind)
+		ed.doc.ToggleSelectionFormatAllCursors(kind)
 	case "transformCase":
 		name := args.Index(0).String()
-		kind, ok := parseCaseKind(name)
+		kind, ok := model.ParseCaseKind(name)
 		if !ok {
 			return nil, fmt.Errorf("transformCase: unknown kind %q", name)
 		}
-		ed.doc.transformSelectionCaseAllCursors(kind)
+		ed.doc.TransformSelectionCaseAllCursors(kind)
 	case "applyStyle":
 		ed.doc.SetBlockStyle(args.Index(0).String())
 	case "insertText":
-		ed.doc.insert(args.Index(0).String())
+		ed.doc.Insert(args.Index(0).String())
 	case "findReplace":
-		n := ed.doc.findReplace(args.Index(0).String(), args.Index(1).String())
+		n := ed.doc.FindReplace(args.Index(0).String(), args.Index(1).String())
 		ed.redraw()
 		ed.save()
 		return float64(n), nil

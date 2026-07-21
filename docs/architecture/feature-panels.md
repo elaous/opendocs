@@ -49,11 +49,11 @@ wired to a real canvas.
   the style editor's full-viewport modal backdrop specifically so this
   works -- opened from inside the modal, it would otherwise render
   underneath it.
-- **`configmodel.go`**/**`config.go`** — the settings panel
+- **`config.go`**/**`model/config.go`** — the settings panel
   (`#settings-panel`): theme (light/dark), the autosave debounce
   interval (`main.gox`'s `save()`), and the default page size a brand
   new document starts with. Split the same way `layout.go`/
-  `layoutmodel.go` are: `configmodel.go` carries `appConfig` itself,
+  `layout.go` are: `config.go` carries `appConfig` itself,
   `defaultConfig`, and `parseConfig` (JSON decoded on top of
   `defaultConfig`'s own values, so a saved object missing a field --
   an older save, from before that field existed -- still gets a sane
@@ -98,14 +98,14 @@ wired to a real canvas.
   (`LocalStorage`/`IndexedDB`/`Remote`) plus `IsValidBackend`, the same
   "a corrupt or outdated saved value degrades to a safe default rather
   than erroring" posture `parseConfig` already has for the rest of
-  `appConfig`. `configmodel.go`'s `appConfig` gained two fields for
+  `appConfig`. `config.go`'s `appConfig` gained two fields for
   this -- `StorageBackend` (the "default adapter" a document manager's
   own config would otherwise carry, until task 81 exists to hold it)
   and `StorageRemoteURL` -- both surfaced in `#settings-panel` next to
   the existing theme/autosave/page-size fields. `browser.go`
   (wasm-only, inside `editor/storage`) implements the three concrete
   backends `storageadapter.go`'s `storageAdapterFor(cfg)` (back in
-  `package main`) chooses between:
+  `editor`, the app's own package -- see below) chooses between:
   - **LocalStorage** (`LocalStorageAdapter`, still the default --
     upgrading this editor never silently switches an existing user's
     storage) -- `DefaultDocID` (today's one and only document ID) maps
@@ -148,9 +148,9 @@ wired to a real canvas.
   next autosave without a reload) instead of calling
   `browser.LocalStorage` directly -- the only change to either
   function beyond the interface indirection itself.
-- **`findreplacemodel.go`**/**`findreplace.go`** — Find & Replace
+- **`findreplace.go`**/**`model/findreplace.go`** — Find & Replace
   (`#find-panel`, opened by the toolbar's Find button or Ctrl+F), split
-  the same way `undomodel.go`/`undo.go` are: `findreplacemodel.go` (no
+  the same way `undo.go`/`model/undo.go` are: `findreplace.go` (no
   js/wasm dependency) carries `findMatch`/`findMatches` (a plain
   substring scan honoring `matchCase`/`wholeWord`, non-overlapping the
   same way `pluginapi.go`'s own `findReplace` already is), its
@@ -208,21 +208,21 @@ wired to a real canvas.
   is a floating bar with no full-viewport backdrop -- the whole point
   of live highlighting is seeing it land on the document underneath,
   which a modal's dark overlay would hide.
-- **`linkmodel.go`**/**`link.go`** — Insert Link (`#link-panel`, opened
+- **`link.go`**/**`model/link.go`** — Insert Link (`#link-panel`, opened
   by the toolbar's Link button) and its hover-preview tooltip
-  (`#link-preview`), split the same way `undomodel.go`/`undo.go` are.
+  (`#link-preview`), split the same way `undo.go`/`model/undo.go` are.
   `charFormat` gained a real `Href` field alongside the pre-existing
   `StyleName == "Link"` character style (round-tripped through
   `run`/`marshalDocument`/`unmarshalDocument` like every other
   per-character field) -- before this, the toolbar Link button only
   ever toggled the visual style with nowhere for a destination to
-  live at all. `linkmodel.go` (no js/wasm dependency, natively tested)
+  live at all. `link.go` (no js/wasm dependency, natively tested)
   carries `document.insertLink(label, href)`, which replaces the
   primary cursor's own selection (or inserts fresh text at its
   collapsed position) with `label`, styled `Link` with `Href` set to
   `href`, then collapses to a single cursor right after it -- a
   single-target dialog action, the same collapse-to-primary posture
-  `findreplacemodel.go`'s own `selectMatch` takes, not a per-cursor
+  `findreplace.go`'s own `selectMatch` takes, not a per-cursor
   multi-cursor one; and `document.linkAt(pos)`, which reports the href
   of the character immediately before `pos` if it's a non-empty Link
   run, the same "character immediately before" convention `insert`'s
@@ -230,7 +230,7 @@ wired to a real canvas.
   the panel wiring: `openLinkPanel` prefills the label field from the
   current selection's own text (empty for a collapsed cursor) and
   rebuilds a "link to a heading in this document" dropdown from
-  `outlinemodel.go`'s `document.outline()` -- a lightweight,
+  `outline.go`'s `document.outline()` -- a lightweight,
   no-navigation-required stand-in for a real cross-document link
   search, since picking a heading just fills the href field with an
   internal anchor (`outline:<pos>`) a hover preview shows like any
@@ -246,13 +246,13 @@ wired to a real canvas.
   on the same `""`-means-inherit footing `StyleName` itself uses (not
   `IndentExtra`'s 0-means-inherit, since `"left"` -- the meaningful
   default -- isn't Go's own zero value for a string); `normalizeAlignment`
-  (`layoutmodel.go`) degrades an unset or unrecognized value to `alignLeft`
+  (`layout.go`) degrades an unset or unrecognized value to `alignLeft`
   the same way `parsePageSizeName` degrades an unrecognized page size.
   `SetBlockAlignment` (`blocks.go`) sets it across every block a
   selection spans, the same `spannedBlocks`-based pattern
   `SetBlockLineHeightMultiplier`/`IncreaseBlockIndent` already use.
   Actually shifting a row's characters is a genuinely separate second
-  pass, `applyRowAlignment` (`layoutmodel.go`, pure and natively
+  pass, `applyRowAlignment` (`layout.go`, pure and natively
   tested): `layoutDocument` (`layout.go`) itself only ever produces a
   left-aligned position (text starting flush at a row's own available
   left edge) in its single character-by-character streaming pass, so
@@ -334,9 +334,9 @@ wired to a real canvas.
   says so; logging it synchronously instead raced the Worker's own
   necessarily-asynchronous first message, intermittently showing
   `"plugin loaded"` before a single command had actually registered.
-- **`wordcountmodel.go`**/**`wordcount.go`** — the word/character/page
+- **`wordcount.go`**/**`model/wordcount.go`** — the word/character/page
   count readout (`#wc-count`, next to `#save-status`), split the same
-  way `undomodel.go`/`undo.go` are: `wordcountmodel.go` (no js/wasm
+  way `undo.go`/`model/undo.go` are: `wordcount.go` (no js/wasm
   dependency) carries `countWords`/`countCharacters`, both natively
   tested; `wordcount.go` (wasm-only) decides *what* text gets counted
   and writes the result, called once per redraw so it never needs its
@@ -359,7 +359,7 @@ wired to a real canvas.
   intentionally not the (not yet built) Margins Editor that would let
   the margin itself be changed -- just a way to see the existing
   fixed `leftMargin`/`topMargin`/`pageMarginRight`/`pageMarginBottom`
-  constants (`layoutmodel.go`) at a glance. Pageless view has no page
+  constants (`layout.go`) at a glance. Pageless view has no page
   rectangles to draw a per-page guide against, so `drawPages` skips
   the guide there regardless of the flag; toggling it never affects
   pagination itself, only what gets painted on top.
@@ -369,10 +369,10 @@ wired to a real canvas.
   Find & Replace, cursor/selection movement, multi-cursor, the
   Markdown block shortcuts) in a plain table. No document state of
   its own -- open/close (`#shortcuts-close`) is the whole feature.
-- **`outlinemodel.go`**/**`outline.go`** — the document outline/
+- **`outline.go`**/**`model/outline.go`** — the document outline/
   navigator (`#outline-panel`, opened by the toolbar's Outline
-  button), split the same way `undomodel.go`/`undo.go` are:
-  `outlinemodel.go` (no js/wasm dependency) carries `document.outline()`,
+  button), split the same way `undo.go`/`model/undo.go` are:
+  `outline.go` (no js/wasm dependency) carries `document.outline()`,
   natively tested, which walks `d.Blocks` for heading blocks
   (`BlockHeading1`/`2`/`3`) and returns one `outlineEntry` per heading
   (its level, its own text via `logicalLines()`/`textRange`, and the
@@ -388,8 +388,8 @@ wired to a real canvas.
   structure, distinct from a generated table of contents (real
   document content inserted into the document itself, task #87,
   still pending) -- closer to an IDE's own outline view.
-- **`bulletlistmodel.go`**/**`bulletlist.go`** — nested bullet lists:
-  per-level indent and symbol, split the same way `outlinemodel.go`/
+- **`bulletlist.go`**/**`model/bulletlist.go`** — nested bullet lists:
+  per-level indent and symbol, split the same way `outline.go`/
   `outline.go` are. `BlockMeta` gained a `Level` field (0 = top level,
   meaningless for every `Kind` but `BlockBulletItem`), stepped by
   `IncreaseBulletLevel`/`DecreaseBulletLevel` -- Tab/Shift+Tab while
@@ -397,7 +397,7 @@ wired to a real canvas.
   buttons, clamped to `[0, maxBulletLevel]` and silently skipping any
   spanned block that isn't a `BlockBulletItem` (a selection spanning a
   list item and an ordinary paragraph should only ever nest the item).
-  `gutterIndentFor`/`indentFor` (`layoutmodel.go`) gained a `level`
+  `gutterIndentFor`/`indentFor` (`layout.go`) gained a `level`
   parameter: a `BlockBulletItem`'s own gutter reservation now steps by
   `bulletLevelIndentPx` (20px, matching the existing paragraph-indent
   step) per level on top of its base 20px, so level 0 -- every bullet
@@ -419,9 +419,9 @@ wired to a real canvas.
   open-ended list, since nesting past that still works (up to
   `maxBulletLevel`), it just keeps cycling the built-in glyphs with no
   customization of its own past level 4.
-- **`specialcharmodel.go`**/**`specialchar.go`** — the special-
+- **`specialchar.go`**/**`model/specialchar.go`** — the special-
   character/symbol picker (`#specialchar-panel`), split the same way
-  `outlinemodel.go`/`outline.go` are. `specialcharmodel.go` carries a
+  `outline.go`/`model/outline.go` are. `specialchar.go` carries a
   fixed, curated `specialChars` table (typographic punctuation, common
   symbols/currency/arrows/math, and the Greek alphabet -- deliberately
   not an exhaustive Unicode browser, the same "reasonable UI surface"
@@ -448,7 +448,7 @@ wired to a real canvas.
   session (`ed.symbolCache`, a plain in-memory map -- not persisted
   across reloads; re-fetching once per session is cheap enough not to
   need LocalStorage/IndexedDB involved). `symbolRange`
-  (`specialcharmodel.go`) mirrors fontserver's own `{"lo":N,"hi":N}`
+  (`specialchar.go`) mirrors fontserver's own `{"lo":N,"hi":N}`
   wire format, and `expandSymbolRanges` flattens the returned ranges
   into individual grid entries -- capped (`specialCharFontBrowseCap`,
   300) so browsing a CJK font with tens of thousands of glyphs doesn't
@@ -468,66 +468,87 @@ wired to a real canvas.
   that repo's own README for the fuller reasoning, including "Google
   Fonts" itself being just the one remote registry this server happens
   to speak today, not the only one that could exist).
-- **`exportmodel.go`**/**`exportepubmodel.go`**/**`exportpdfmodel.go`**/
-  **`exportdocxmodel.go`**/**`export.go`** — exporting the document to
-  an external file format (task #72, done -- all seven formats), split
-  the same way `outlinemodel.go`/`outline.go` are (see
-  `docs/ROADMAP.md`'s own Export entry for the staged history).
-  `exportmodel.go` (no js/wasm
-  dependency) carries `ExportMarkdown`, which walks `d.Blocks` paired
-  with `d.logicalLines()` -- the same index-for-index pairing
-  `outline()` already established -- emitting each block's own
-  Markdown prefix by `BlockKind` and delegating each block's own text
-  to `exportInlineMarkdown`, which groups a block's `[lo,hi)` range
-  into maximal runs of identical `charFormat` (`runs()`'s own
-  whole-document idea, scoped to one block) and wraps each run in the
-  matching Markdown syntax (bold/italic/strikethrough/underline/
-  superscript/link), escaping Markdown's own special characters in
-  plain runs via `escapeMarkdownText`; `ExportText`, the same
-  block-walk with every block/inline formatting marker dropped
+- **`editor/export/`**/**`exportsnapshot.go`**/**`export.go`** —
+  exporting the document to an external file format (task #72, done --
+  all seven formats). The actual per-format rendering logic lives in
+  `editor/export`, a real, independently importable subpackage rather
+  than a set of `document` methods -- see `docs/CHANGELOG.md`'s own
+  Export entry for why and how that split happened (the short version:
+  every `Exporter` operates only on `export.Snapshot`, a plain data
+  structure built from `editor/export`'s own exported types, with zero
+  dependency on `document`'s internal gap-buffer/per-character-
+  formatting representation). `exportsnapshot.go` (staying in package
+  `editor`, since it's the one place allowed to know both `document`'s
+  internals and `Snapshot`'s shape) carries `document.exportSnapshot`,
+  which walks `d.Blocks` paired with `d.logicalLines()` -- the same
+  index-for-index pairing `outline()` already established -- exactly
+  once into a `export.Snapshot`, plus the seven `ExportX` methods every
+  call site already used, now one-line adapters
+  (`export.Markdown{}.Export(d.exportSnapshot())` and so on).
+
+  `editor/export/snapshot.go` defines the DTO itself (`Snapshot`/
+  `Block`/`Segment`/`Format`/`BlockKind`); `editor/export/exporter.go`
+  defines the `Exporter` interface (`Export(Snapshot) ([]byte, error)`)
+  every format implements, one per file:
+  `editor/export/markdown.go` (`Markdown`) emits each block's own
+  Markdown prefix by `BlockKind` and delegates each block's own
+  `Segments` (already split into maximal same-`Format` runs by
+  `exportSnapshot`, rather than each format re-walking the document's
+  characters to rediscover that split independently -- five formats
+  used to each do this walk separately before `Snapshot` existed) to
+  `markdownInline`/`wrapMarkdownRun`, wrapping each run in the matching
+  Markdown syntax (bold/italic/strikethrough/underline/superscript/
+  link) and escaping Markdown's own special characters in plain runs
+  via `escapeMarkdownText`; `editor/export/text.go` (`PlainText`), the
+  same block-walk with every block/inline formatting marker dropped
   outright rather than approximated (TXT has no concept of headings/
   lists/quotes/code/bold/links -- just each block's own characters and
-  a blank line between them); `ExportHTML`, a standalone
-  `<!doctype html>` document reusing the same maximal-run-grouping
-  idea for inline content (`exportInlineHTML`, HTML tags via
-  `escapeHTMLText`/`escapeHTMLAttr` instead of Markdown's own syntax),
-  but with real nested `<ul>`/`<ol>` markup for lists -- unlike
-  Markdown's flat per-line indent, valid HTML needs a deeper list
-  actually nested inside its parent `<li>`, so block emission walks a
-  stack of currently-open list tags (one per nesting depth), opening/
-  closing/swapping tags as each item's own `Level`/`Kind` changes; and
-  `ExportRTF`, the last *plain-text* format hand-written from scratch
-  with no new dependency (RTF is 7-bit ASCII text with backslash
-  "control words," not a binary format) -- each block becomes its own
-  `{\pard ... \par}` group, RTF's own `{}` scoping resetting formatting
-  automatically once a block's group closes, with no real list nesting
-  (a bullet item is a hanging-indent paragraph with a literal
-  `\bullet`, a numbered item writes its own literal "N." the same way
-  `ExportMarkdown` does) and non-ASCII text becoming RTF's own `\uN?`
-  Unicode escape (`escapeRTFText`).
-  `exportepubmodel.go` (also no js/wasm dependency) carries
-  `ExportEPUB`, the first genuinely binary format -- a zip archive
-  with a required internal structure (OCF's `META-INF/container.xml`,
-  the OPF `OEBPS/content.opf` package document, EPUB3's required
-  `OEBPS/nav.xhtml` table of contents) -- but still no third-party
-  library, since `archive/zip` plus a handful of small hand-written
-  XML/XHTML files (`OEBPS/content.xhtml` reuses `ExportHTML`'s own
-  block-walking shape, just with XHTML's self-closing void elements
-  instead of plain HTML's unclosed `<br>`/`<img>`) covers it. Returns
-  raw `[]byte` rather than a string, unlike every other `ExportX`,
-  since the zip content isn't valid UTF-8 text.
-  `exportpdfmodel.go` (also no js/wasm dependency) carries `ExportPDF`,
-  the first format needing a real third-party library
-  ([signintech/gopdf](https://github.com/signintech/gopdf), confirmed
-  to build under both native and `GOOS=js GOARCH=wasm`) and the first
-  ExportX that does its own word-wrapping and pagination from scratch,
-  since PDF is a genuine fixed-layout format rather than text/zip
-  content a reader lays out itself. Embeds the Go project's own "Go"
-  font family directly as Go byte slices
+  a blank line between them); `editor/export/html.go` (`HTML`), a
+  standalone `<!doctype html>` document reusing the same
+  already-split-`Segments` idea for inline content (`htmlInline`/
+  `wrapHTMLRun`, HTML tags via `escapeHTMLText`/`escapeHTMLAttr`
+  instead of Markdown's own syntax), but with real nested `<ul>`/`<ol>`
+  markup for lists -- unlike Markdown's flat per-line indent, valid
+  HTML needs a deeper list actually nested inside its parent `<li>`, so
+  block emission walks a stack of currently-open list tags (one per
+  nesting depth), opening/closing/swapping tags as each item's own
+  `Level`/`Kind` changes; and `editor/export/rtf.go` (`RTF`), the last
+  *plain-text* format hand-written from scratch with no new dependency
+  (RTF is 7-bit ASCII text with backslash "control words," not a binary
+  format) -- each block becomes its own `{\pard ... \par}` group, RTF's
+  own `{}` scoping resetting formatting automatically once a block's
+  group closes, with no real list nesting (a bullet item is a
+  hanging-indent paragraph with a literal `\bullet`, a numbered item
+  writes its own literal "N." the same way `Markdown` does) and
+  non-ASCII text becoming RTF's own `\uN?` Unicode escape
+  (`escapeRTFText`). `editor/export/codeblock.go`'s `rawCodeText`
+  reconstructs a Code block's verbatim text from its one raw `Segment`
+  (see `Segment`'s own doc comment for why code content is always
+  exactly one unsplit segment), shared by markdown/html/rtf/docx alike.
+
+  `editor/export/epub.go` (`EPUB`) is the first genuinely binary
+  format -- a zip archive with a required internal structure (OCF's
+  `META-INF/container.xml`, the OPF `OEBPS/content.opf` package
+  document, EPUB3's required `OEBPS/nav.xhtml` table of contents) --
+  but still no third-party library, since `archive/zip` plus a handful
+  of small hand-written XML/XHTML files (`OEBPS/content.xhtml` reuses
+  `renderHTMLDocument`, the same function `HTML` itself calls, just
+  with XHTML's self-closing void elements instead of plain HTML's
+  unclosed `<br>`/`<img>`) covers it. Returns raw `[]byte` rather than
+  a string, unlike every other `Exporter`, since the zip content isn't
+  valid UTF-8 text.
+
+  `editor/export/pdf.go` (`PDF`) is the first format needing a real
+  third-party library ([signintech/gopdf](https://github.com/signintech/gopdf),
+  confirmed to build under both native and `GOOS=js GOARCH=wasm`) and
+  the first `Exporter` that does its own word-wrapping and pagination
+  from scratch, since PDF is a genuine fixed-layout format rather than
+  text/zip content a reader lays out itself. Embeds the Go project's
+  own "Go" font family directly as Go byte slices
   (`golang.org/x/image/font/gofont/...`) rather than pointing gopdf at
   a font file (none exists in this repo). Font sizes/indents
-  deliberately mirror `ExportRTF`'s own numbers so the two formats read
-  as the same document. `pdfTokenize`/`wrapPDFTokens` measure each word
+  deliberately mirror `RTF`'s own numbers so the two formats read as
+  the same document. `pdfTokenize`/`wrapPDFTokens` measure each word
   with its own real run font (not one block-wide guess) before greedily
   packing lines; `drawPDFWrappedBlock` page-breaks per line via
   `SetNewY`. Bold/Italic/Underline/Strikethrough/Link are all supported
@@ -537,52 +558,59 @@ wired to a real canvas.
   affordance a PDF reader has no built-in convention for, unlike
   HTML's `<a>`/RTF's `HYPERLINK`); Superscript renders as plain text
   rather than an inaccurate baseline-shift approximation, and
-  Color/Highlight are dropped, matching every other `ExportX`. Images
+  Color/Highlight are dropped, matching every other `Exporter`. Images
   decode via the standard library (`image.Decode`) and embed as real
   pixels through gopdf's own `ImageFrom`; an undecodable image falls
-  back to RTF/EPUB's own `"[Image]"` placeholder.
-  `exportdocxmodel.go` (also no js/wasm dependency) carries
-  `ExportDOCX`, the last format and the second needing a real
-  third-party library
+  back to RTF/EPUB's own `"[Image]"` placeholder. `editor/export/
+  pdf_test.go` carries `TestSplitOnSpaceRuns`, the one native test that
+  had to move here from `editor`'s own `exportpdf_test.go` when
+  `splitOnSpaceRuns` became package-private to `editor/export`.
+
+  `editor/export/docx.go` (`DOCX`) is the last format and the second
+  needing a real third-party library
   ([gomutex/godocx](https://github.com/gomutex/godocx) v0.1.5,
   confirmed to build under both native and `GOOS=js GOARCH=wasm`).
   Unlike gopdf, godocx's own API is paragraph/run-oriented (a Word
   reader still does its own line-wrapping), so this needed no
-  wrapping/pagination logic of its own -- one call per block, one per
-  inline run. Block kinds map onto godocx's bundled template's own
-  built-in Word styles (`Heading1`-`3`, `IntenseQuote`, `ListBullet`/
-  `ListNumber` -- already wired to real `w:numPr`/`numId` numbering,
-  so bullets/numbers are genuine Word auto-numbering, not literal
-  text -- and `MacroText`, a built-in Courier-backed style, for code),
-  confirmed by inspecting that template's own `word/styles.xml`/
-  `word/numbering.xml` rather than assumed. Superscript has no public
-  setter anywhere on godocx's own `Run` type, so (like `ExportPDF`) it
-  renders as plain text. Two features every other binary/zip `ExportX`
-  supports have no *working* public API in this godocx version
-  (confirmed by reading its own source, not assumed):
-  `Paragraph.AddLink` is commented-out dead code, and
-  `Paragraph.AddPicture` only reads from a real filesystem path this
-  editor's own `wasm_exec.js` can never satisfy (every `fs.*` call is
-  a stubbed `ENOSYS`) -- both degrade rather than drop content: a link
-  becomes `"text (href)"` in Word's own hyperlink blue with an
-  underline, an image becomes the same `"[Image]"` placeholder.
-  `export.go` (wasm-only) exposes `exportAs(format string)`, which
-  picks the `ExportX` serializer to call and hands the result to
-  `downloadFile` -- a `Blob` + object URL + a momentarily-created,
-  immediately-clicked `<a download>` element, the same download idiom
-  `plugin.go` already uses for its own Blob creation, revoking the
-  object URL right after. EPUB's, PDF's, and DOCX's own binary results
-  instead go through `downloadBinaryFile`, the same dance but copying
-  bytes into a JS `Uint8Array` via `js.CopyBytesToJS` first --
-  `downloadFile`'s own string parameter would corrupt arbitrary bytes
-  by round-tripping them through JS's UTF-16 string representation,
-  fine for every other (all plain-text) format but not for a real zip
-  archive or PDF file. `exportAs` is called from File > Export ▸
-  (`filemenu.go`, task #127) with each menu item's own fixed format
-  string directly -- it used to be `exportCurrentDocument`, reading a
-  live `#toolbar-export-format` `<select>` value from the toolbar's own
-  now-removed format picker + Export button pair; the rename just
-  reflects the format now always arriving as a plain parameter instead.
+  wrapping/pagination logic of its own -- one call per block
+  (`renderDOCXBlock`), one per inline run (`docxInline`). Block kinds
+  map onto godocx's bundled template's own built-in Word styles
+  (`Heading1`-`3`, `IntenseQuote`, `ListBullet`/`ListNumber` --
+  already wired to real `w:numPr`/`numId` numbering, so bullets/numbers
+  are genuine Word auto-numbering, not literal text -- and `MacroText`,
+  a built-in Courier-backed style, for code), confirmed by inspecting
+  that template's own `word/styles.xml`/`word/numbering.xml` rather
+  than assumed. Superscript has no public setter anywhere on godocx's
+  own `Run` type, so (like `PDF`) it renders as plain text. Two
+  features every other binary/zip `Exporter` supports have no
+  *working* public API in this godocx version (confirmed by reading
+  its own source, not assumed): `Paragraph.AddLink` is commented-out
+  dead code, and `Paragraph.AddPicture` only reads from a real
+  filesystem path this editor's own `wasm_exec.js` can never satisfy
+  (every `fs.*` call is a stubbed `ENOSYS`) -- both degrade rather than
+  drop content: a link becomes `"text (href)"` in Word's own hyperlink
+  blue with an underline, an image becomes the same `"[Image]"`
+  placeholder.
+
+  `export.go` (wasm-only, staying in package `editor`) exposes
+  `exportAs(format string)`, which picks the `document.ExportX` method
+  to call and hands the result to `downloadFile` -- a `Blob` + object
+  URL + a momentarily-created, immediately-clicked `<a download>`
+  element, the same download idiom `plugin.go` already uses for its
+  own Blob creation, revoking the object URL right after. EPUB's,
+  PDF's, and DOCX's own binary results instead go through
+  `downloadBinaryFile`, the same dance but copying bytes into a JS
+  `Uint8Array` via `js.CopyBytesToJS` first -- `downloadFile`'s own
+  string parameter would corrupt arbitrary bytes by round-tripping
+  them through JS's UTF-16 string representation, fine for every other
+  (all plain-text) format but not for a real zip archive or PDF file.
+  `exportAs` is called from File > Export ▸ (`filemenu.go`, task #127)
+  with each menu item's own fixed format string directly -- it used to
+  be `exportCurrentDocument`, reading a live `#toolbar-export-format`
+  `<select>` value from the toolbar's own now-removed format picker +
+  Export button pair; the rename just reflects the format now always
+  arriving as a plain parameter instead.
+
   `e2e/verify_export.ts` drives File > Export ▸ through a real browser
   (Playwright intercepts the actual `download` event) for all seven
   formats and reads each downloaded file's own content back off disk
@@ -592,20 +620,21 @@ wired to a real canvas.
   extractor can recover legible content -- rather than reading any of
   them as UTF-8 text the way the plain-text formats' own assertions
   do), rather than only checking that clicking the button didn't
-  throw. `exportpdfmodel_test.go`'s own native tests lean on the same
-  never-stream-compressed-object-dictionary trick (`/MediaBox`, page
-  count, `/BaseFont`, link `/URI`) for structural checks, plus one
-  `pdftotext`-gated test (skipped when it isn't on `PATH`, the same way
-  `editor_test.go`'s own Playwright/Chromium/node lookups already
-  skip) for real content-text verification.
-  `exportdocxmodel_test.go`'s own native tests unzip a real generated
-  `.docx` and assert directly on `word/document.xml`'s own XML, the
-  same approach `exportepubmodel_test.go`'s own EPUB tests already
-  established for that format's zip container.
-- **`documentmanagermodel.go`**/**`documentmanager.go`** — the document
+  throw. `editor`'s own `exportpdf_test.go` (still testing the
+  public `document.ExportPDF()` surface, unchanged by the subpackage
+  split) leans on the same never-stream-compressed-object-dictionary
+  trick (`/MediaBox`, page count, `/BaseFont`, link `/URI`) for
+  structural checks, plus one `pdftotext`-gated test (skipped when it
+  isn't on `PATH`, the same way `editor_test.go`'s own Playwright/
+  Chromium/node lookups already skip) for real content-text
+  verification. `exportdocx_test.go`'s own native tests unzip a
+  real generated `.docx` and assert directly on `word/document.xml`'s
+  own XML, the same approach `exportepub_test.go`'s own EPUB
+  tests already established for that format's zip container.
+- **`documentmanager.go`**/**`model/documentmanager.go`** — the document
   manager panel (`#docmanager-panel`, task #81): a Google-Drive-style
-  card grid, split the same way `outlinemodel.go`/`outline.go` are.
-  `documentmanagermodel.go` (no js/wasm dependency) carries
+  card grid, split the same way `outline.go`/`model/outline.go` are.
+  `documentmanager.go` (no js/wasm dependency) carries
   `documentTitle`/`documentPreview` (a display title and a longer
   multi-line snippet, both derived from a document's own text --
   documents have no title field of their own; an image block's own
@@ -696,7 +725,7 @@ wired to a real canvas.
   and for why only File's own three reused actions physically moved
   off the toolbar in this pass. Every item here (and every toolbar
   control -- `ui/toolbar.gox`'s own `iconBtn`/`iconBtnNode`/`iconSpan`)
-  carries a Material Symbols icon and a tooltip; see `docs/ROADMAP.md`'s
+  carries a Material Symbols icon and a tooltip; see `docs/CHANGELOG.md`'s
   own "Toolbar/menu icons" entry for the icon-subsetting/validation
   approach and how the actual glyph rendering (not just each icon
   span's own DOM wiring) was screenshot-verified despite this sandbox's
@@ -733,7 +762,7 @@ wired to a real canvas.
   `OnMouseDown` when it's non-zero, leaving a right-click's cursor
   placement entirely to this file's own selection-aware logic. (2)
   `deleteImageBlock` initially tried to reuse `deleteRange`
-  (`model.go`), the same helper backspace/insert/Markdown-shortcut
+  (`document.go`), the same helper backspace/insert/Markdown-shortcut
   removal all share -- but `deleteRange` always keeps the `Blocks`
   entry containing its own `lo` argument and drops the entry(ies)
   *after* it (the shape line-merging wants, and structurally incapable
@@ -747,8 +776,8 @@ wired to a real canvas.
   the full click-driven coverage, including both bugs' own regression
   cases. Cut/Copy/Paste and Edit/Remove Link were deliberately left
   out of this first pass -- see `docs/ROADMAP.md`'s own entry for why.
-- **`undomodel.go`**/**`undo.go`** — undo/redo, split the same way
-  `layoutmodel.go`/`layout.go` and `configmodel.go`/`config.go` already
+- **`undo.go`**/**`model/undo.go`** — undo/redo, split the same way
+  `layout.go`/`model/layout.go` and `config.go`/`model/config.go` already
   are. Snapshot-based, not command/operation-based: rather than
   teaching every one of this package's dozens of mutating methods to
   record its own inverse, undo works off whole-document JSON snapshots
@@ -760,7 +789,7 @@ wired to a real canvas.
   package, no exception -- is the *one* place that calls
   `recordUndoPoint`, so every edit gets undo coverage automatically
   rather than requiring each mutating method to remember to wire
-  itself in. `undoState.record` (`undomodel.go`, pure, natively
+  itself in. `undoState.record` (`undo.go`, pure, natively
   tested) decides, given a fresh snapshot and the current time, whether
   it coalesces into the in-progress edit group (within
   `undoCoalesceWindow`, 700ms, of the last edit -- a fast typist's

@@ -1,13 +1,17 @@
 //go:build js && wasm
 
-// undo.go is undomodel.go's browser-side glue: taking/restoring the
+// undo.go is undo.go's browser-side glue: taking/restoring the
 // whole-document JSON snapshots undoState's pure bookkeeping works
-// with. See undomodel.go's own doc comment for why this is
+// with. See undo.go's own doc comment for why this is
 // snapshot-based rather than teaching every mutating method its own
 // inverse.
-package main
+package editor
 
-import "time"
+import (
+	"time"
+
+	"github.com/elaous/OnDesign/editor/model"
+)
 
 // initUndo seeds ed.history with the freshly loaded document as its
 // own starting checkpoint -- called once from main(), before any user
@@ -15,9 +19,9 @@ import "time"
 // to compare against instead of treating a blank "" as a valid prior
 // state.
 func (ed *editor) initUndo() {
-	ed.history = &undoState{}
-	if s, err := marshalDocument(ed.doc); err == nil {
-		ed.history.current = s
+	ed.history = &model.UndoState{}
+	if s, err := model.MarshalDocument(ed.doc); err == nil {
+		ed.history.Current = s
 	}
 }
 
@@ -30,11 +34,11 @@ func (ed *editor) recordUndoPoint() {
 	if ed.history == nil {
 		return
 	}
-	s, err := marshalDocument(ed.doc)
+	s, err := model.MarshalDocument(ed.doc)
 	if err != nil {
 		return
 	}
-	ed.history.record(s, time.Now())
+	ed.history.Record(s, time.Now())
 }
 
 // undo/redo are the toolbar Undo/Redo buttons' and Ctrl/Cmd+Z's/
@@ -44,7 +48,7 @@ func (ed *editor) undo() {
 	if ed.history == nil {
 		return
 	}
-	if snapshot, ok := ed.history.undo(); ok {
+	if snapshot, ok := ed.history.Undo(); ok {
 		ed.restoreSnapshot(snapshot)
 	}
 }
@@ -53,7 +57,7 @@ func (ed *editor) redo() {
 	if ed.history == nil {
 		return
 	}
-	if snapshot, ok := ed.history.redo(); ok {
+	if snapshot, ok := ed.history.Redo(); ok {
 		ed.restoreSnapshot(snapshot)
 	}
 }
@@ -65,7 +69,7 @@ func (ed *editor) redo() {
 // save's own debounce: undo/redo is a single decisive action, not a
 // typing burst that benefits from coalescing writes).
 func (ed *editor) restoreSnapshot(data string) {
-	d, err := unmarshalDocument(data, ed.doc.replica)
+	d, err := model.UnmarshalDocument(data, ed.doc.Replica)
 	if err != nil {
 		return
 	}

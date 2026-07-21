@@ -1,12 +1,12 @@
 //go:build js && wasm
 
 // background.go is the browser-side half of task #82's per-page
-// background image manager (#background-panel, backgroundmodel.go):
+// background image manager (#background-panel, background.go):
 // the mode picker, the "Add Image" file picker (the same hidden-
 // <input type=file> trick toolbar-insert-image already uses), and a
 // live thumbnail list with a per-image Remove button, the same shape
 // comment.go's own renderComments gives the comments sidebar.
-package main
+package editor
 
 import "github.com/elaous/gojiberry/domrt/browser"
 
