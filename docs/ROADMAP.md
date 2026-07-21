@@ -375,6 +375,68 @@ depends on what:
   remote peer -- `sync.go`'s `docSync` only carries `ID`/`Kind`
   (string)/`Content`/`Order` into a `gojiberry/crdt.Block`, a
   pre-existing, documented gap this simply inherits.
+- **Table color scheme.** A gallery of built-in table style presets
+  (banded/alternating row shading, a distinct header-row fill, a
+  border color/weight) applied to a whole table at once from the
+  table context-menu submenu (`tableTab`'s own onTable branch,
+  `canvascontextmenu.go`) or a toolbar picker -- distinct from, and a
+  layer above, the per-cell manual background/border override the
+  Tables entry above already flags as open: a scheme is one click for
+  the *whole* table's look, the same way a paragraph Style is one
+  click instead of formatting each run by hand, while per-cell manual
+  overrides (once they exist) would still win over whatever the
+  active scheme paints, the same most-specific-wins cascade
+  `charFormat` already uses everywhere else. Needs a per-table
+  "which scheme, if any" field (probably `BlockMeta`, alongside the
+  rest of a table's shared fields) and a small fixed set of built-in
+  schemes to start (no user-authored custom schemes yet -- that's the
+  same follow-on the Style Editor was for named paragraph/character
+  styles).
+- **Copy formatting ("Format Painter").** A toolbar button (and
+  shortcut) that snapshots the active selection's own `CharFormat` --
+  the same field set `ClearSelectionFormatAllCursors` (task #111,
+  `document.go`) already knows how to reset -- then applies that
+  snapshot onto the next selection made afterward, the classic Word/
+  Google Docs paintbrush tool. v1 shape: click (or press) to copy,
+  make a new selection, and the copied format applies and the tool
+  turns itself back off -- a "double-click/press-and-hold to keep it
+  active across several selections" mode (Word's own convention) is a
+  natural follow-on, not required for a first cut. Needs a new
+  `ed.copiedFormat *model.CharFormat` (or similar) held on the editor
+  itself, since this is transient per-session UI state, not anything
+  that belongs in the document/undo history.
+- **Convert selection to multi-cursor (end of line/paragraph).** A
+  command -- reachable from a keyboard shortcut and a new item in the
+  canvas context menu whenever a non-empty selection is active --
+  that takes today's single selection and turns it into one cursor
+  per line (or, alternately, per paragraph/block) the selection spans,
+  each landed at that line's/paragraph's own end, ready to type the
+  same trailing text onto every one of them at once (e.g. adding a
+  suffix to every line in a pasted list). Builds on
+  `Document.ExtraCursors`, the same mechanism Alt+Click already uses
+  to add a cursor -- this just derives a whole batch of them from one
+  selection's own span instead of one click at a time. The exact
+  default keybinding is still open; whatever's picked should go
+  through task #125's own rebindable-command table
+  (`editor/model/keybinding.go`) like every other shortcut, not a
+  second hardcoded case in `OnKeyDown`.
+- **Select All Occurrences of the current selection.** Today,
+  Ctrl/Cmd+A (`CommandSelectAll`) always selects the *whole document*
+  regardless of what, if anything, is already selected. The ask here
+  is a VSCode-style variant: when a non-empty selection already
+  exists, invoking it instead finds every other occurrence of that
+  selection's own text in the document and adds a cursor/selection at
+  each one (`Document.ExtraCursors` again), so a `Control+Enter`
+  eventually types/replaces at all of them simultaneously -- the
+  same "match and multi-cursor" building block VSCode's own Ctrl+D
+  (next occurrence) / Ctrl+Shift+L (all occurrences) provide, and a
+  natural reuse of `findreplace.go`'s own search-all-matches logic
+  (already used by Find & Replace's own "Replace All") rather than a
+  second string-search implementation. Whether this replaces plain
+  Select All's own keybinding outright (conditioned on "is there
+  already a selection") or gets its own separate command/shortcut is
+  still an open design question -- flagging here rather than
+  presupposing an answer.
 - **Language.** A spell checker is **Done** (task #79): `spell.go`
   (no build tag, the same "pure logic gets a plain native unit test"
   split `layout.go`/`config.go` establish) embeds

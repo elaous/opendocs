@@ -259,9 +259,13 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   );
 
   // Same, via the Ctrl+\ shortcut instead of the toolbar button.
+  // refocus (not a mouse click) restores focus to the hidden input
+  // the toolbar click stole it from, without collapsing the Ctrl+A
+  // selection the way a canvas click would.
   await page.mouse.click(box.x + 10, box.y + 10);
   await page.keyboard.press('Control+a');
   await page.click('#toolbar-bold');
+  await refocus(page);
   state = await docState(page);
   assert(field(state, 'selBold') === 'true', 'Bold re-applied ahead of the keyboard-shortcut check, got selBold=' + field(state, 'selBold'));
   await page.keyboard.press('Control+\\');
