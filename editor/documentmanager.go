@@ -2,9 +2,9 @@
 
 // documentmanager.go is the browser-side half of the document manager
 // panel (#docmanager-panel, task #81): listing every document the
-// configured StorageAdapter holds, opening a different one,
+// configured storage.Adapter holds, opening a different one,
 // duplicating one, deleting one, and starting a brand new one --
-// exactly the multi-document manager storagemodel.go's own doc
+// exactly the multi-document manager editor/storage's own doc
 // comment anticipated ("every adapter already speaks in terms of IDs
 // so a future multi-document manager (task 81) can reuse this same
 // interface unchanged"). documentmanagermodel.go (no js/wasm
@@ -33,8 +33,10 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"syscall/js"
 
+	"github.com/elaous/OnDesign/editor/storage"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
 )
@@ -52,7 +54,7 @@ const docManagerLongPressSlop = 10.0
 
 // docManagerStorageKey is where the currently-open document's own ID
 // persists across reloads -- a plain LocalStorage key, deliberately
-// not routed through the configured StorageAdapter, the same
+// not routed through the configured storage.Adapter, the same
 // "meta-information outlives any one document, keep it separate from
 // the document's own storage" reasoning configStorageKey's own doc
 // comment draws for settings. Always LocalStorage regardless of which
@@ -62,7 +64,7 @@ const docManagerLongPressSlop = 10.0
 const docManagerStorageKey = "ondesign-current-doc"
 
 // loadCurrentDocID returns the last-open document's own ID, or
-// storageDefaultDocID (the fixed single-document key every install
+// storage.DefaultDocID (the fixed single-document key every install
 // before this feature shipped already saved under) if none was ever
 // recorded -- the same no-migration-step posture
 // localStorageDocKey's own doc comment takes.
@@ -70,12 +72,12 @@ func loadCurrentDocID() string {
 	if id, ok := browser.LocalStorage.Get(docManagerStorageKey); ok && id != "" {
 		return id
 	}
-	return storageDefaultDocID
+	return storage.DefaultDocID
 }
 
 // saveCurrentDocID persists which document is open, so a reload -- or
 // a future session opening this same browser again -- resumes on the
-// same one rather than snapping back to storageDefaultDocID.
+// same one rather than snapping back to storage.DefaultDocID.
 func saveCurrentDocID(id string) {
 	browser.LocalStorage.Set(docManagerStorageKey, id)
 }
@@ -103,6 +105,11 @@ func (ed *editor) wireDocumentManager() {
 		ed.docManagerSortByName = sortSelect.GetValue() == "name"
 		ed.applyDocumentManagerFilter()
 	})
+	tagFilter := ed.element("docmanager-tag-filter")
+	ed.on("docmanager-tag-filter", "change", func() {
+		ed.docManagerTagFilter = tagFilter.GetValue()
+		ed.applyDocumentManagerFilter()
+	})
 }
 
 // openDocumentManager shows the panel, resets its search box to empty
@@ -114,6 +121,8 @@ func (ed *editor) openDocumentManager() {
 	ed.element("docmanager-panel").ClassListRemove("hidden")
 	ed.docManagerQuery = ""
 	ed.element("docmanager-search").SetValue("")
+	ed.docManagerTagFilter = ""
+	ed.element("docmanager-tag-filter").SetValue("")
 	ed.renderDocumentManagerList()
 }
 
@@ -162,12 +171,13 @@ func (ed *editor) renderDocumentManagerList() {
 // own doc comment for why re-filtering what's already in memory, not
 // a fresh List/Load, is what runs on every keystroke/change here.
 func (ed *editor) applyDocumentManagerFilter() {
+	ed.populateDocManagerTagFilterOptions()
 	filtered := filterDocumentSummaries(ed.docManagerSummaries, ed.docManagerQuery)
-	// filterDocumentSummaries returns its input slice as-is (same
-	// backing array as ed.docManagerSummaries) when the query is
-	// empty -- sort a copy instead of filtered directly, so sorting
-	// the visible list in place never reorders the cached one
-	// underneath it.
+	filtered = filterDocumentSummariesByTag(filtered, ed.docManagerTagFilter)
+	// filterDocumentSummaries*'s own doc comments: both return their
+	// input slice as-is when the filter is empty -- sort a copy
+	// instead of filtered directly, so sorting the visible list in
+	// place never reorders the cached one underneath it.
 	sorted := append([]documentSummary(nil), filtered...)
 	if ed.docManagerSortByName {
 		sortDocumentSummariesByName(sorted)
@@ -175,6 +185,32 @@ func (ed *editor) applyDocumentManagerFilter() {
 		sortDocumentSummariesByModified(sorted)
 	}
 	ed.renderDocumentManagerCards(sorted)
+}
+
+// populateDocManagerTagFilterOptions rebuilds #docmanager-tag-filter's
+// own option list from every tag in use across ed.docManagerSummaries
+// -- the full, unfiltered list, so narrowing by title/tag doesn't
+// itself shrink which other tags remain pickable -- preserving the
+// previously selected value if it's still present, the same posture
+// populateSpecialCharFontOptions already takes for its own dynamic
+// list.
+func (ed *editor) populateDocManagerTagFilterOptions() {
+	sel := ed.element("docmanager-tag-filter")
+	prev := sel.GetValue()
+	sel.SetInnerHTML("")
+
+	all := ed.document.CreateElement("option")
+	all.SetAttribute("value", "")
+	all.SetTextContent("All tags")
+	sel.AppendChild(all)
+
+	for _, tag := range allDocumentTags(ed.docManagerSummaries) {
+		opt := ed.document.CreateElement("option")
+		opt.SetAttribute("value", tag)
+		opt.SetTextContent(tag)
+		sel.AppendChild(opt)
+	}
+	sel.SetValue(prev)
 }
 
 // renderDocumentManagerMessage replaces #docmanager-list's contents
@@ -235,6 +271,17 @@ func (ed *editor) renderDocumentManagerCards(summaries []documentSummary) {
 		meta.ClassListAdd("docmanager-meta")
 		meta.SetTextContent(documentManagerMetaText(s))
 		info.AppendChild(meta)
+		if len(s.Tags) > 0 {
+			tags := ed.document.CreateElement("div")
+			tags.ClassListAdd("docmanager-tags")
+			for _, tag := range s.Tags {
+				chip := ed.document.CreateElement("span")
+				chip.ClassListAdd("docmanager-tag")
+				chip.SetTextContent(tag)
+				tags.AppendChild(chip)
+			}
+			info.AppendChild(tags)
+		}
 		card.AppendChild(info)
 
 		if id != currentID {
@@ -361,6 +408,16 @@ func (ed *editor) openDocManagerMenu(id string, x, y float64) {
 	}))
 	menu.AppendChild(dupBtn)
 
+	tagBtn := ed.document.CreateElement("button")
+	tagBtn.SetAttribute("title", "Edit this document's own tags")
+	tagBtn.AppendChild(menuIcon("sell"))
+	tagBtn.AppendChild(ed.document.CreateTextNode("Edit Tags…"))
+	tagBtn.AddEventListener("click", jsFuncOf(func() {
+		ed.closeDocManagerMenu()
+		ed.editDocumentTags(id)
+	}))
+	menu.AppendChild(tagBtn)
+
 	delBtn := ed.document.CreateElement("button")
 	delBtn.SetAttribute("title", "Delete this document")
 	delBtn.AppendChild(menuIcon("delete"))
@@ -446,6 +503,72 @@ func (ed *editor) duplicateDocument(id string) {
 			return
 		}
 		if err := storage.Save(newDocumentID(), data); err != nil {
+			return
+		}
+		ed.renderDocumentManagerList()
+	}()
+}
+
+// editDocumentTags prompts for id's own tags -- a single comma-
+// separated text field, prefilled with its current tags joined by
+// ", " -- and applies the result via SetDocumentTags. A cancelled
+// prompt returns "" the same as an OK on a blank field (see
+// browser.Window.Prompt's own doc comment), so an empty result here
+// is treated as "no change" rather than wiping existing tags -- the
+// same tradeoff tag.go's own openBlockTagPrompt takes, for the same
+// reason. There's no separate "clear all tags" affordance beyond
+// this: submitting a genuinely non-empty-but-all-whitespace value
+// (e.g. " ") would still parse to zero tags via SetDocumentTags, so
+// that remains possible, just not indistinguishable-from-Cancel.
+//
+// Same live-doc-vs-load-mutate-save duality duplicateDocument's own
+// doc comment explains: editing the currently-open document's own
+// tags mutates ed.doc directly and goes through the normal ed.save()
+// debounce (so its own unsaved-state UI stays consistent), while any
+// other document is loaded, mutated, and saved back out immediately.
+// The live-doc branch patches ed.docManagerSummaries directly and
+// re-renders from that, rather than a fresh renderDocumentManagerList
+// reload -- the same race duplicateDocument's own doc comment
+// describes (a debounced/still-in-flight save can lose to a Load
+// that reads storage before it lands) would otherwise show stale
+// (pre-edit) tags on the card that was just edited.
+func (ed *editor) editDocumentTags(id string) {
+	if id == ed.docID {
+		answer := browser.Window().Prompt("Tags (comma-separated)", strings.Join(ed.doc.Tags, ", "))
+		if answer == "" {
+			return
+		}
+		ed.doc.SetDocumentTags(answer)
+		ed.save()
+		for i := range ed.docManagerSummaries {
+			if ed.docManagerSummaries[i].ID == id {
+				ed.docManagerSummaries[i].Tags = ed.doc.Tags
+				break
+			}
+		}
+		ed.applyDocumentManagerFilter()
+		return
+	}
+	storage := ed.storage
+	go func() {
+		data, ok, err := storage.Load(id)
+		if err != nil || !ok {
+			return
+		}
+		d, err := unmarshalDocument(string(data), "docmanager-tag-edit")
+		if err != nil {
+			return
+		}
+		answer := browser.Window().Prompt("Tags (comma-separated)", strings.Join(d.Tags, ", "))
+		if answer == "" {
+			return
+		}
+		d.SetDocumentTags(answer)
+		out, err := marshalDocument(d)
+		if err != nil {
+			return
+		}
+		if err := storage.Save(id, []byte(out)); err != nil {
 			return
 		}
 		ed.renderDocumentManagerList()

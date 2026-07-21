@@ -1,14 +1,12 @@
 //go:build js && wasm
 
-// storage.go implements the three concrete StorageAdapter backends
-// storagemodel.go's interface describes: LocalStorage (the original,
-// still-default behavior), IndexedDB (gojiberry/domrt/browser's
+// browser.go implements the three concrete Adapter backends adapter.go's
+// interface describes: LocalStorage, IndexedDB (gojiberry/domrt/browser's
 // existing wrapper), and Remote (an HTTP client for a
 // gojiberry/docstore server -- see that package for the
-// Postgres/MongoDB/S3/LocalFS backends actually live behind it,
-// server-side, out of the browser's reach). storageAdapterFor selects
-// one from the current appConfig.
-package main
+// Postgres/MongoDB/S3/LocalFS backends that actually live behind it,
+// server-side, out of the browser's reach).
+package storage
 
 import (
 	"errors"
@@ -23,54 +21,57 @@ import (
 // LocalStorage
 // ---------------------------------------------------------------
 
-// localStorageAdapter is the editor's original storage backend: one
-// LocalStorage key per document, under localStorageDocPrefix so it
-// never collides with configStorageKey or another key this editor
-// might use for something else entirely.
-type localStorageAdapter struct{}
-
+// localStorageDocPrefix is the key prefix every document besides
+// LegacyDefaultKey's own ID is stored under, so it never collides
+// with a caller's own other LocalStorage keys.
 const localStorageDocPrefix = "ondesign-doc-"
 
-// localStorageDocKey maps storageDefaultDocID onto storageKey (the
-// unprefixed key this editor has always saved its one document
-// under, main.gox) rather than a freshly-prefixed one, so an existing
-// user's already-saved document keeps loading correctly the moment
-// this adapter abstraction ships -- no migration step, no one-time
-// "upgrade" logic, just the same key it was always at. Any other ID
-// (a future document manager's own documents) gets its own prefixed
-// key instead.
-func localStorageDocKey(id string) string {
-	if id == storageDefaultDocID {
-		return storageKey
+// LocalStorageAdapter is the simplest Adapter: one LocalStorage key
+// per document.
+type LocalStorageAdapter struct {
+	// LegacyDefaultKey, if non-empty, is the LocalStorage key
+	// DefaultDocID maps onto instead of a freshly-prefixed one -- so a
+	// caller that saved its one document under a fixed key before
+	// this adapter abstraction existed keeps loading it correctly with
+	// no migration step, no one-time "upgrade" logic, just the same
+	// key it was always at. Every other ID (and DefaultDocID itself,
+	// when this is "") gets its own localStorageDocPrefix-prefixed key
+	// instead.
+	LegacyDefaultKey string
+}
+
+func (a LocalStorageAdapter) docKey(id string) string {
+	if id == DefaultDocID && a.LegacyDefaultKey != "" {
+		return a.LegacyDefaultKey
 	}
 	return localStorageDocPrefix + id
 }
 
-func (localStorageAdapter) Save(id string, data []byte) error {
-	browser.LocalStorage.Set(localStorageDocKey(id), string(data))
+func (a LocalStorageAdapter) Save(id string, data []byte) error {
+	browser.LocalStorage.Set(a.docKey(id), string(data))
 	return nil
 }
 
-func (localStorageAdapter) Load(id string) ([]byte, bool, error) {
-	s, ok := browser.LocalStorage.Get(localStorageDocKey(id))
+func (a LocalStorageAdapter) Load(id string) ([]byte, bool, error) {
+	s, ok := browser.LocalStorage.Get(a.docKey(id))
 	if !ok || s == "" {
 		return nil, false, nil
 	}
 	return []byte(s), true, nil
 }
 
-func (localStorageAdapter) Delete(id string) error {
-	browser.LocalStorage.Remove(localStorageDocKey(id))
+func (a LocalStorageAdapter) Delete(id string) error {
+	browser.LocalStorage.Remove(a.docKey(id))
 	return nil
 }
 
-func (localStorageAdapter) List() ([]StorageMeta, error) {
-	var metas []StorageMeta
+func (a LocalStorageAdapter) List() ([]Meta, error) {
+	var metas []Meta
 	for _, key := range browser.LocalStorage.Keys() {
 		var id string
 		switch {
-		case key == storageKey:
-			id = storageDefaultDocID
+		case a.LegacyDefaultKey != "" && key == a.LegacyDefaultKey:
+			id = DefaultDocID
 		case strings.HasPrefix(key, localStorageDocPrefix):
 			id = strings.TrimPrefix(key, localStorageDocPrefix)
 		default:
@@ -81,8 +82,8 @@ func (localStorageAdapter) List() ([]StorageMeta, error) {
 			continue
 		}
 		// LocalStorage tracks no last-modified time of its own, so
-		// UpdatedAt stays "" here -- see StorageMeta's own doc comment.
-		metas = append(metas, StorageMeta{ID: id, Size: len(s)})
+		// UpdatedAt stays "" here -- see Meta's own doc comment.
+		metas = append(metas, Meta{ID: id, Size: len(s)})
 	}
 	return metas, nil
 }
@@ -98,15 +99,15 @@ const (
 	indexedDBStoreKey  = "id"
 )
 
-// indexedDBAdapter opens its database lazily, once, the first time
+// IndexedDBAdapter opens its database lazily, once, the first time
 // any method is called -- not eagerly at construction, so choosing
-// this backend in Settings without ever actually saving/loading never
-// prompts the browser for anything.
-type indexedDBAdapter struct {
+// this backend without ever actually saving/loading never prompts
+// the browser for anything.
+type IndexedDBAdapter struct {
 	db *browser.Database
 }
 
-func (a *indexedDBAdapter) ensureOpen() (*browser.Database, error) {
+func (a *IndexedDBAdapter) ensureOpen() (*browser.Database, error) {
 	if a.db != nil {
 		return a.db, nil
 	}
@@ -120,7 +121,7 @@ func (a *indexedDBAdapter) ensureOpen() (*browser.Database, error) {
 	return db, nil
 }
 
-func (a *indexedDBAdapter) Save(id string, data []byte) error {
+func (a *IndexedDBAdapter) Save(id string, data []byte) error {
 	db, err := a.ensureOpen()
 	if err != nil {
 		return err
@@ -133,7 +134,7 @@ func (a *indexedDBAdapter) Save(id string, data []byte) error {
 	})
 }
 
-func (a *indexedDBAdapter) Load(id string) ([]byte, bool, error) {
+func (a *IndexedDBAdapter) Load(id string) ([]byte, bool, error) {
 	db, err := a.ensureOpen()
 	if err != nil {
 		return nil, false, err
@@ -149,7 +150,7 @@ func (a *indexedDBAdapter) Load(id string) ([]byte, bool, error) {
 	return []byte(v.Get("data").String()), true, nil
 }
 
-func (a *indexedDBAdapter) Delete(id string) error {
+func (a *IndexedDBAdapter) Delete(id string) error {
 	db, err := a.ensureOpen()
 	if err != nil {
 		return err
@@ -158,7 +159,7 @@ func (a *indexedDBAdapter) Delete(id string) error {
 	return store.Delete(id)
 }
 
-func (a *indexedDBAdapter) List() ([]StorageMeta, error) {
+func (a *IndexedDBAdapter) List() ([]Meta, error) {
 	db, err := a.ensureOpen()
 	if err != nil {
 		return nil, err
@@ -169,10 +170,10 @@ func (a *indexedDBAdapter) List() ([]StorageMeta, error) {
 		return nil, err
 	}
 	n := all.Length()
-	metas := make([]StorageMeta, 0, n)
+	metas := make([]Meta, 0, n)
 	for i := 0; i < n; i++ {
 		v := all.Index(i)
-		metas = append(metas, StorageMeta{
+		metas = append(metas, Meta{
 			ID:        v.Get("id").String(),
 			UpdatedAt: v.Get("updatedAt").String(),
 			Size:      len(v.Get("data").String()),
@@ -185,22 +186,40 @@ func (a *indexedDBAdapter) List() ([]StorageMeta, error) {
 // Remote (gojiberry/docstore HTTP client)
 // ---------------------------------------------------------------
 
-// remoteAdapter talks to a gojiberry/docstore server's HTTP API (see
+// RemoteAdapter talks to a gojiberry/docstore server's HTTP API (see
 // docstore.Server) over plain fetch -- the client never needs to know
 // which concrete backend (Postgres/MongoDB/S3/LocalFS/Memory) the
 // server operator actually configured.
-type remoteAdapter struct {
-	baseURL string
+type RemoteAdapter struct {
+	BaseURL string
+	// AuthHeaders, if non-nil, is called fresh on every request below
+	// to get any extra headers to send (e.g. a bearer token read from
+	// wherever the caller keeps its own session state) -- nil (the
+	// zero value) sends every request with no extra headers, exactly
+	// as if this field didn't exist. Called fresh rather than once at
+	// construction so a caller whose own sign-in state can change
+	// mid-session (a token appearing/disappearing) takes effect on
+	// the very next request, not just after a new RemoteAdapter is
+	// built.
+	AuthHeaders func() map[string]string
 }
 
-func (a *remoteAdapter) docURL(id string) string {
-	return strings.TrimSuffix(a.baseURL, "/") + "/docs/" + id
+func (a *RemoteAdapter) docURL(id string) string {
+	return strings.TrimSuffix(a.BaseURL, "/") + "/docs/" + id
 }
 
-func (a *remoteAdapter) Save(id string, data []byte) error {
+func (a *RemoteAdapter) authHeaders() map[string]string {
+	if a.AuthHeaders == nil {
+		return nil
+	}
+	return a.AuthHeaders()
+}
+
+func (a *RemoteAdapter) Save(id string, data []byte) error {
 	resp, err := browser.FetchOpts(a.docURL(id), browser.FetchOptions{
-		Method: "PUT",
-		Body:   string(data),
+		Method:  "PUT",
+		Body:    string(data),
+		Headers: a.authHeaders(),
 	})
 	if err != nil {
 		return err
@@ -211,8 +230,8 @@ func (a *remoteAdapter) Save(id string, data []byte) error {
 	return nil
 }
 
-func (a *remoteAdapter) Load(id string) ([]byte, bool, error) {
-	resp, err := browser.Fetch(a.docURL(id))
+func (a *RemoteAdapter) Load(id string) ([]byte, bool, error) {
+	resp, err := browser.FetchOpts(a.docURL(id), browser.FetchOptions{Headers: a.authHeaders()})
 	if err != nil {
 		return nil, false, err
 	}
@@ -229,8 +248,8 @@ func (a *remoteAdapter) Load(id string) ([]byte, bool, error) {
 	return []byte(text), true, nil
 }
 
-func (a *remoteAdapter) Delete(id string) error {
-	resp, err := browser.FetchOpts(a.docURL(id), browser.FetchOptions{Method: "DELETE"})
+func (a *RemoteAdapter) Delete(id string) error {
+	resp, err := browser.FetchOpts(a.docURL(id), browser.FetchOptions{Method: "DELETE", Headers: a.authHeaders()})
 	if err != nil {
 		return err
 	}
@@ -248,8 +267,8 @@ type remoteMeta struct {
 	Size      int    `json:"Size"`
 }
 
-func (a *remoteAdapter) List() ([]StorageMeta, error) {
-	resp, err := browser.Fetch(strings.TrimSuffix(a.baseURL, "/") + "/docs")
+func (a *RemoteAdapter) List() ([]Meta, error) {
+	resp, err := browser.FetchOpts(strings.TrimSuffix(a.BaseURL, "/")+"/docs", browser.FetchOptions{Headers: a.authHeaders()})
 	if err != nil {
 		return nil, err
 	}
@@ -260,29 +279,9 @@ func (a *remoteAdapter) List() ([]StorageMeta, error) {
 	if err := resp.JSON(&raw); err != nil {
 		return nil, err
 	}
-	metas := make([]StorageMeta, len(raw))
+	metas := make([]Meta, len(raw))
 	for i, m := range raw {
-		metas[i] = StorageMeta(m)
+		metas[i] = Meta(m)
 	}
 	return metas, nil
-}
-
-// ---------------------------------------------------------------
-// Selection
-// ---------------------------------------------------------------
-
-// storageAdapterFor builds the StorageAdapter cfg.StorageBackend
-// names -- the "default adapter" the settings panel's picker and
-// appConfig.StorageBackend expose. An unrecognized name (should never
-// happen once parseConfig's own validation runs, but defensive here
-// too) falls back to LocalStorage rather than panicking.
-func storageAdapterFor(cfg appConfig) StorageAdapter {
-	switch cfg.StorageBackend {
-	case storageBackendIndexedDB:
-		return &indexedDBAdapter{}
-	case storageBackendRemote:
-		return &remoteAdapter{baseURL: cfg.StorageRemoteURL}
-	default:
-		return localStorageAdapter{}
-	}
 }

@@ -12,6 +12,17 @@ package main
 
 import "strconv"
 
+// wireTablePanel wires the toolbar's Insert Table button and the
+// panel's own Insert/Cancel controls.
+func (ed *editor) wireTablePanel() {
+	ed.on("toolbar-insert-table", "click", ed.openTablePanel)
+	ed.on("table-insert", "click", ed.commitTablePanel)
+	ed.on("table-cancel", "click", func() {
+		ed.element("table-panel").ClassListAdd("hidden")
+		ed.hidden.Focus()
+	})
+}
+
 // openTablePanel resets #table-panel's row/column fields to a
 // reasonable default (3x3, matching the panel's own static HTML
 // defaults, in case an earlier open left different values behind) and

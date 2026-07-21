@@ -163,6 +163,60 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			}
 			item("playlist_add_check", "Add to Dictionary", "Stop flagging \""+word+"\" as misspelled", func() { ed.addToDictionary(word) })
 		}
+		// Task #80's own review-comment items: Add Comment needs a real
+		// selection to anchor to (openCommentPanel's own no-op-without-
+		// one guard), so it's only offered when there is one, the same
+		// selection-gating Bold/Italic/Underline get just below. Resolve/
+		// Reopen/Delete Comment are offered only when the click actually
+		// landed on already-commented text (commentAt) -- all four mutate
+		// the document (Add/Delete for real, Resolve/Reopen by flipping
+		// Comment.Resolved), so each is Edit-mode only, same as Bold/Cut/
+		// Paste below.
+		if !ed.viewMode {
+			if ed.doc.hasSelection() {
+				item("add_comment", "Add Comment", "Add a comment on the selected text", ed.openCommentPanel)
+			}
+			if id, ok := ed.doc.commentAt(idx); ok {
+				i := ed.doc.commentIndex(id)
+				resolved := i >= 0 && ed.doc.Comments[i].Resolved
+				current := ""
+				if i >= 0 {
+					current = ed.doc.Comments[i].Text
+				}
+				label, title := "Resolve Comment", "Mark this comment resolved"
+				if resolved {
+					label, title = "Reopen Comment", "Reopen this resolved comment"
+				}
+				item("edit", "Edit Comment", "Edit this comment's own text", func() {
+					ed.editComment(id, current)
+				})
+				item("check_circle", label, title, func() {
+					ed.doc.setCommentResolved(id, !resolved)
+					ed.redraw()
+					ed.save()
+				})
+				item("delete", "Delete Comment", "Remove this comment entirely", func() {
+					ed.doc.deleteComment(id)
+					ed.redraw()
+					ed.save()
+				})
+			}
+			// Task #83's own "Clear Tag": offered only when the block the
+			// click actually landed on (li, not the current selection --
+			// see clearBlockTag's own doc comment for why it's a distinct
+			// function from SetBlockTag) carries a tag to clear. Setting
+			// one is the toolbar's own Tag button (tag.go's
+			// openBlockTagPrompt) instead -- a Prompt dialog, not a menu
+			// item, since it needs free-text input this menu has no widget
+			// for.
+			if tag := ed.doc.blockTagAt(li); tag != "" {
+				item("sell", "Clear Tag", "Remove this paragraph's own \""+tag+"\" tag", func() {
+					ed.doc.clearBlockTag(li)
+					ed.redraw()
+					ed.save()
+				})
+			}
+		}
 		if !ed.viewMode {
 			item("format_bold", "Bold", "", func() { ed.doc.toggleSelectionFormatAllCursors(formatBold); ed.redraw(); ed.save() })
 			item("format_italic", "Italic", "", func() { ed.doc.toggleSelectionFormatAllCursors(formatItalic); ed.redraw(); ed.save() })

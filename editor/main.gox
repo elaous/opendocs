@@ -42,6 +42,7 @@ import (
 	"strings"
 	"syscall/js"
 
+	"github.com/elaous/OnDesign/editor/storage"
 	"github.com/elaous/gojiberry/crdt"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
@@ -234,6 +235,34 @@ type editor struct {
 	// config.go's own doc comment.
 	config appConfig
 
+	// currentUser is the signed-in identity (task #141), nil when
+	// nobody's signed in -- refreshed from GET /auth/me by
+	// refreshCurrentUser (identity.go), most recently on the Account
+	// panel's own open. Read by commentAuthorName so a new comment's
+	// Author is a real identity once one exists, instead of the fixed
+	// "You" placeholder every comment used before this existed.
+	currentUser *identityUser
+	// authProviders is the last GET /auth/providers response --
+	// fetchAuthProviders (identity.go) -- one "Sign in with ..."
+	// button per entry, rendered by renderAccountPanel.
+	authProviders []identityProviderInfo
+
+	// shareACL caches the last successfully-fetched (or saved) ACL for
+	// the currently-open document's own Share panel (task #140,
+	// collaborators.go) -- nil until first fetched, or whenever
+	// fetching/saving it fails. invite/removeCollaborator mutate a
+	// copy of it, never this field in place, so a failed PUT can't
+	// leave it out of sync with what the server actually holds.
+	shareACL *aclData
+
+	// commentsFilter is task #137's own filter-tab state (All/To Me/
+	// Open/Resolved, commentfiltermodel.go) -- which of #comments-list's
+	// four tabs is active, checked by renderComments. Seeded to
+	// defaultCommentFilter (All) in newEditor so the very first render
+	// shows every comment, the same behavior this panel always had
+	// before this task existed.
+	commentsFilter string
+
 	// plugin is the currently-loaded scripting plugin (nil with none
 	// loaded) -- see plugin.go's own doc comment for the sandboxed
 	// Worker/exposed-API design.
@@ -244,16 +273,16 @@ type editor struct {
 	// than an inverse recorded per mutating method.
 	history *undoState
 
-	// storage is the currently-configured StorageAdapter (config's
-	// StorageBackend -- see storagemodel.go/storage.go's own doc
-	// comments) that flushSave/loadDocument persist the document
+	// storage is the currently-configured storage.Adapter (config's
+	// StorageBackend -- see editor/storage's/storageadapter.go's own
+	// doc comments) that flushSave/loadDocument persist the document
 	// through. Rebuilt (storageAdapterFor) whenever Settings saves a
 	// new backend choice, so switching backends takes effect on the
 	// very next autosave without a reload.
-	storage StorageAdapter
+	storage storage.Adapter
 
 	// docID is the currently-open document's own storage identity --
-	// storageDefaultDocID until the document manager panel
+	// storage.DefaultDocID until the document manager panel
 	// (documentmanager.go, task #81) opens or creates a different one.
 	// Persisted separately from the document's own content (see
 	// docManagerStorageKey's doc comment) so a reload resumes on the
@@ -276,6 +305,10 @@ type editor struct {
 	// (sortDocumentSummariesByModified), true is alphabetical by title
 	// (sortDocumentSummariesByName).
 	docManagerSortByName bool
+	// docManagerTagFilter is the tag filter dropdown's own live value
+	// (task #83); "" (its default, "All tags") matches every document
+	// (see filterDocumentSummariesByTag).
+	docManagerTagFilter string
 
 	// findMatches/findCurrent back the Find & Replace panel
 	// (findreplace.go): findMatches is recomputed on every query/option
@@ -312,32 +345,27 @@ type editor struct {
 	spellLanguageError   string
 }
 
-// dragFrameState is one Design-mode drag in progress: which frame
-// (Page/Column/FrameIdx, into the frame chain visibleFrameInstances
-// would return) is being edited, which part of it the drag started on
-// (Handle), where the pointer started (StartX/StartY, document-
-// absolute coordinates), a snapshot of the *whole chain's* frames at
-// drag-start (OrigFrames, so every mouse-move computes its new
-// position/size from that fixed baseline plus the total delta so far,
-// rather than compounding per-event drift), and whether Ctrl was held
-// at drag-start (ScopeToPage) -- ScopeToPage doesn't change mid-drag
-// even if the key is released, matching the ordinary expectation that
-// a modifier decided at the start of a drag stays decided for it.
-type dragFrameState struct {
-	Page, Column, FrameIdx int
-	Handle                 frameHandle
-	StartX, StartY         float64
-	OrigFrames             []Frame
-	ScopeToPage            bool
-}
-
 func newEditor(doc *html.Document) *editor {
 	canvas := doc.GetElementByID("editor-canvas").AsCanvas()
 	replica := newReplicaID()
 	syncURL := syncServerURL()
 	cfg := loadConfig()
-	storage := storageAdapterFor(cfg)
+	adapter := storageAdapterFor(cfg)
 	docID := loadCurrentDocID()
+	// A share link (task #86, sharemodel.go's own doc comment)
+	// overrides both which document opens and which server it loads
+	// from -- deliberately not persisted via saveCurrentDocID/
+	// ed.config, so visiting one is a one-time detour: reloading the
+	// page without the URL's own ?doc=/&server=/&share= params resumes
+	// this browser's own last-open document exactly as before this
+	// feature existed.
+	sharedDocID, sharedServer, sharedMode := parseShareParams(browser.Window().Location().Get("href").String())
+	if sharedDocID != "" {
+		docID = sharedDocID
+		if sharedServer != "" {
+			adapter = &storage.RemoteAdapter{BaseURL: sharedServer, AuthHeaders: remoteAuthHeaders}
+		}
+	}
 	ed := &editor{
 		document:     doc,
 		canvas:       canvas,
@@ -345,8 +373,9 @@ func newEditor(doc *html.Document) *editor {
 		ctx:          canvas.GetContext2D(),
 		hidden:       doc.GetElementByID("editor-hidden-input"),
 		elementCache: map[string]*html.Element{},
-		doc:          loadDocument(storage, docID, replica, syncURL != "", cfg.DefaultPageSize),
+		doc:          loadDocument(adapter, docID, replica, syncURL != "", cfg.DefaultPageSize),
 		docID:        docID,
+		viewMode:     sharedMode == shareModeView,
 		images:       map[string]*html.ImageElement{},
 
 		localVariants:   map[string][]fontVariant{},
@@ -356,8 +385,9 @@ func newEditor(doc *html.Document) *editor {
 		zoom:            1,
 		autosaveDelayMs: cfg.AutosaveDelayMs,
 		config:          cfg,
-		storage:         storage,
+		storage:         adapter,
 		findCurrent:     -1,
+		commentsFilter:  defaultCommentFilter,
 	}
 	if syncURL != "" {
 		ed.docSync = newDocSync(replica)
@@ -390,9 +420,10 @@ func syncServerURL() string {
 }
 
 // loadDocument restores autosaved content from storage (whichever
-// StorageAdapter cfg.StorageBackend selected -- see storage.go) under
-// docID (the document manager's own "which document is open" pointer,
-// storageDefaultDocID until a different one is ever opened/created --
+// storage.Adapter cfg.StorageBackend selected -- see
+// storageadapter.go) under docID (the document manager's own "which
+// document is open" pointer, storage.DefaultDocID until a different
+// one is ever opened/created --
 // see docManagerStorageKey's doc comment), or (syncing false) a short
 // welcome message demonstrating a few block kinds if there's nothing
 // saved yet. replica becomes the document's block-ID/sync identity
@@ -413,7 +444,7 @@ func syncServerURL() string {
 // would genuinely corrupt a shared document, not just look untidy --
 // unlike the solo case, there's no such thing as "nothing saved yet"
 // once other replicas might already hold real content.
-func loadDocument(storage StorageAdapter, docID, replica string, syncing bool, defaultPageSize string) *document {
+func loadDocument(storage storage.Adapter, docID, replica string, syncing bool, defaultPageSize string) *document {
 	if data, ok, err := storage.Load(docID); err == nil && ok && len(data) > 0 {
 		if d, err := unmarshalDocument(string(data), replica); err == nil {
 			d.Cursor = d.Len()
@@ -658,6 +689,15 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	// only ever advance.
 	spellRanges := ed.spellRanges()
 	spellIdx := 0
+	// commentResolved: task #80's own per-comment resolved lookup,
+	// computed once per redraw (not per character -- O(n) comments
+	// scanned once, rather than an O(n) scan of ed.doc.Comments for
+	// every one of this loop's own characters) so a resolved comment's
+	// own highlight can render dimmer than an open one's.
+	commentResolved := make(map[string]bool, len(ed.doc.Comments))
+	for _, c := range ed.doc.Comments {
+		commentResolved[c.ID] = c.Resolved
+	}
 	for i := 0; i < n; i++ {
 		ch := ed.doc.runeAt(i)
 		if ch == '\n' {
@@ -668,7 +708,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			continue // no glyph -- see softLineBreak's doc comment
 		}
 		y := lay.Chars[i].Y - ed.scrollY
-		if y < topMargin-lineHeight*2 || y > h+lineHeight*2 {
+		if y < ed.doc.marginTop()-lineHeight*2 || y > h+lineHeight*2 {
 			continue // outside the viewport -- skip the paint, not just clip it
 		}
 		charFmt := ed.doc.fmtAt(i)
@@ -676,6 +716,25 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		width := next.X - cl.X
 		if next.Line != cl.Line || width <= 0 {
 			width = 8
+		}
+		if charFmt.CommentID != "" && charFmt.Highlight == "" {
+			// Task #80's own comment-anchor marker: a light amber wash so
+			// commented text reads as "under discussion" without fighting
+			// a user's own Highlight choice (Highlight, drawn right
+			// below, wins outright when both are set on the same
+			// character -- an edge case rare enough not to need a
+			// two-tone rect). A resolved comment stays markedly fainter
+			// than an open one -- still visible (so a reader can see what
+			// the resolved discussion was about, commentmodel.go's own
+			// setCommentResolved doc comment), but visually
+			// de-emphasized against anything still open.
+			rh := rowHeightOfLine(lineOfChar)
+			fill := "rgba(255, 193, 7, 0.35)"
+			if commentResolved[charFmt.CommentID] {
+				fill = "rgba(255, 193, 7, 0.12)"
+			}
+			ed.ctx.SetFillStyle(fill)
+			ed.ctx.FillRect(cl.X, rowBoxTop(y, rh), width, rh)
 		}
 		if charFmt.Highlight != "" {
 			// A text highlighter's background, not a code block's own
@@ -785,477 +844,6 @@ func (ed *editor) redrawImpl(followCursor bool) {
 // grid to draw for the page as a whole -- see drawBlockDecorations,
 // which draws each visible line's own gutter using that line's own
 // effective column count.
-func (ed *editor) drawPages(viewportH float64) {
-	w, h := ed.doc.pageDimensions()
-	if ed.doc.Pageless {
-		// Continuous view: one endless sheet of paper -- no page
-		// rectangles, borders, or gaps to draw at all, just white
-		// under the whole content band for as far as the viewport
-		// can see.
-		ed.ctx.SetFillStyle("rgb(255, 255, 255)")
-		ed.ctx.FillRect(0, 0, w, viewportH)
-		return
-	}
-	first, last := ed.doc.pagesSpanning(ed.scrollY, viewportH)
-	for p := first; p <= last; p++ {
-		y := ed.doc.pageTop(p) - ed.scrollY
-		ed.ctx.SetFillStyle("rgb(255, 255, 255)")
-		ed.ctx.FillRect(0, y, w, h)
-		ed.ctx.SetStrokeStyle("rgb(209, 213, 219)")
-		ed.ctx.SetLineWidth(1)
-		ed.ctx.StrokeRect(0, y, w, h)
-		if ed.showMargins {
-			ed.ctx.SetStrokeStyle("rgb(191, 219, 254)")
-			ed.ctx.SetLineWidth(1)
-			ed.ctx.StrokeRect(leftMargin, y+topMargin, w-leftMargin-pageMarginRight, h-topMargin-pageMarginBottom)
-		}
-	}
-}
-
-// visibleFrameInstances discovers every distinct (page, column) the
-// document's own laid-out content actually occupies, restricted to
-// pages at least partially visible at the current scroll position --
-// the set drawDesignOverlay draws borders/handles for, and
-// designHitTest searches for whichever one the mouse is over. Derived
-// straight from lay/logicalLines rather than guessing which columns
-// "exist" independently of content, since column count is a per-block
-// property (see blocks.go's BlockMeta.ColumnCount) and a page can mix
-// regions with different counts.
-func (ed *editor) visibleFrameInstances(lay *layout, viewportH float64) []frameInstance {
-	firstPage, lastPage := ed.doc.pagesSpanning(ed.scrollY, viewportH)
-	lineCols := columnCountsByLine(ed.doc.Blocks)
-	lines := ed.doc.logicalLines()
-
-	seen := map[frameKey]bool{}
-	var out []frameInstance
-	for li, l := range lines {
-		cl := lay.Chars[l.Start]
-		if cl.Page < firstPage || cl.Page > lastPage {
-			continue
-		}
-		key := frameKey{Page: cl.Page, Column: cl.Column}
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		cols := 1
-		if li < len(lineCols) {
-			cols = lineCols[li]
-		}
-		out = append(out, frameInstance{
-			Page: cl.Page, Column: cl.Column, Cols: cols,
-			Frames: ed.doc.effectiveFrames(cl.Page, cl.Column, cols),
-		})
-	}
-	return out
-}
-
-// designHandleSize is the side length (in canvas pixels) of a corner
-// handle's hit zone/drawn square, and designEdgeZone how close (in
-// canvas pixels) the pointer must be to a frame's own edge to count as
-// hovering that edge rather than its body -- see designHitTest.
-const (
-	designHandleSize = 8.0
-	designEdgeZone   = 6.0
-)
-
-// drawDesignOverlay paints a border and four corner-handle squares for
-// every frame instance visible at the current scroll position, when
-// Design mode is on -- the "frame boundaries and vertices become
-// visible" affordance a layout designer drags to move/resize/reshape a
-// column (see designHitTest/wire's mouse handlers for the actual
-// interactions this makes possible). Drawn after all of a page's own
-// text, so borders/handles stay visible on top of content rather than
-// being painted over by it.
-func (ed *editor) drawDesignOverlay(lay *layout, viewportH float64) {
-	if !ed.designMode {
-		return
-	}
-	for _, fi := range ed.visibleFrameInstances(lay, viewportH) {
-		for _, f := range fi.Frames {
-			y := f.Y - ed.scrollY
-			ed.ctx.SetStrokeStyle("rgb(37, 99, 235)")
-			ed.ctx.SetLineWidth(1)
-			ed.ctx.StrokeRect(f.X, y, f.W, f.H)
-
-			ed.ctx.SetFillStyle("rgb(37, 99, 235)")
-			half := designHandleSize / 2
-			for _, corner := range [][2]float64{
-				{f.X, y}, {f.X + f.W, y}, {f.X, y + f.H}, {f.X + f.W, y + f.H},
-			} {
-				ed.ctx.FillRect(corner[0]-half, corner[1]-half, designHandleSize, designHandleSize)
-			}
-		}
-	}
-}
-
-// designHitTest finds which frame instance (docX, docY) -- absolute
-// document coordinates, i.e. already offset by ed.scrollY the same way
-// charLayout's own Y is -- falls within, and which part of it: within
-// designEdgeZone of an edge counts as that edge (or, within
-// designEdgeZone of where two edges meet, that corner) rather than the
-// body, so a drag started near a frame's own border resizes/reshapes
-// it instead of moving the whole thing. Reports ok=false when the
-// point isn't within (or within designEdgeZone of) any visible frame
-// at all.
-func (ed *editor) designHitTest(lay *layout, viewportH, docX, docY float64) (fi frameInstance, frameIdx int, handle frameHandle, ok bool) {
-	for _, cand := range ed.visibleFrameInstances(lay, viewportH) {
-		for idx, f := range cand.Frames {
-			if docX < f.X-designEdgeZone || docX > f.X+f.W+designEdgeZone ||
-				docY < f.Y-designEdgeZone || docY > f.Y+f.H+designEdgeZone {
-				continue
-			}
-			nearLeft := abs(docX-f.X) <= designEdgeZone
-			nearRight := abs(docX-(f.X+f.W)) <= designEdgeZone
-			nearTop := abs(docY-f.Y) <= designEdgeZone
-			nearBottom := abs(docY-(f.Y+f.H)) <= designEdgeZone
-
-			switch {
-			case nearLeft && nearTop:
-				handle = frameHandleCornerTL
-			case nearRight && nearTop:
-				handle = frameHandleCornerTR
-			case nearLeft && nearBottom:
-				handle = frameHandleCornerBL
-			case nearRight && nearBottom:
-				handle = frameHandleCornerBR
-			case nearTop:
-				handle = frameHandleEdgeTop
-			case nearBottom:
-				handle = frameHandleEdgeBottom
-			case nearLeft:
-				handle = frameHandleEdgeLeft
-			case nearRight:
-				handle = frameHandleEdgeRight
-			default:
-				if docX < f.X || docX > f.X+f.W || docY < f.Y || docY > f.Y+f.H {
-					continue // within designEdgeZone of the rect but not actually inside it, and not near any edge either
-				}
-				handle = frameHandleBody
-			}
-			return cand, idx, handle, true
-		}
-	}
-	return frameInstance{}, 0, frameHandleBody, false
-}
-
-// cursorForHandle is the CSS cursor style designHitTest's handle
-// implies -- move for the body, the matching resize cursor for an edge
-// or corner.
-func cursorForHandle(h frameHandle) string {
-	switch h {
-	case frameHandleBody:
-		return "move"
-	case frameHandleEdgeTop, frameHandleEdgeBottom:
-		return "ns-resize"
-	case frameHandleEdgeLeft, frameHandleEdgeRight:
-		return "ew-resize"
-	case frameHandleCornerTL, frameHandleCornerBR:
-		return "nwse-resize"
-	default: // frameHandleCornerTR, frameHandleCornerBL
-		return "nesw-resize"
-	}
-}
-
-// explodeMaxBoxes caps the Explode tool's box count -- a runaway
-// answer would produce frames too short to hold even one row, and
-// there's no reason to trust an arbitrary typed number without limit.
-const explodeMaxBoxes = 8
-
-// explodeColumn re-partitions fi's current total vertical extent (from
-// its first frame's own top to its last frame's own bottom, and its
-// first frame's own X/width) into n equal, stacked frames -- the
-// Explode tool's effect once the user answers its "how many boxes?"
-// prompt, replacing whatever chain existed before rather than adding
-// to it. scopeToPage (Ctrl held at click-time) chooses whether the new
-// chain becomes the column's template (every page) or just this one
-// page's override, the same choice move/resize/reshape make.
-func (ed *editor) explodeColumn(fi frameInstance, scopeToPage bool) {
-	answer := browser.Window().Prompt("Split into how many boxes?", "2")
-	if answer == "" {
-		return // cancelled
-	}
-	n, err := strconv.Atoi(answer)
-	if err != nil || n < 1 {
-		return // not a usable count -- silently no-op rather than a
-		// confusing error dialog for a prototype-stage tool
-	}
-	if n > explodeMaxBoxes {
-		n = explodeMaxBoxes
-	}
-
-	top, bottom := fi.Frames[0].Y, fi.Frames[0].Y+fi.Frames[0].H
-	x, w := fi.Frames[0].X, fi.Frames[0].W
-	for _, f := range fi.Frames[1:] {
-		if f.Y < top {
-			top = f.Y
-		}
-		if f.Y+f.H > bottom {
-			bottom = f.Y + f.H
-		}
-	}
-
-	h := (bottom - top) / float64(n)
-	chain := make([]Frame, n)
-	for i := 0; i < n; i++ {
-		chain[i] = Frame{X: x, Y: top + float64(i)*h, W: w, H: h}
-	}
-	ed.doc.setFramesForColumn(fi.Page, fi.Column, chain, scopeToPage)
-}
-
-// imageFor returns the cached decoded <img> for src, creating (and
-// starting the async decode of) one on first sight. A first paint
-// right after insert/load may find the image not yet Complete -- the
-// OnLoad hook repaints once decoding finishes, so the image pops in a
-// frame later rather than requiring any caller to wait. Every decoded
-// image also gets its alpha contour scanned once (ensureContour), so
-// contour wrap has its shape data ready the moment it's switched on.
-func (ed *editor) imageFor(src string) *html.ImageElement {
-	if img, ok := ed.images[src]; ok {
-		if img.Complete() {
-			// A reloaded document starts with an empty contour cache
-			// even when the <img> itself is still cached and loaded --
-			// OnLoad won't re-fire, so rescan here.
-			ed.ensureContour(src, img)
-		}
-		return img
-	}
-	img := ed.document.CreateElement("img").AsImage()
-	ed.images[src] = img
-	img.OnLoad(func() {
-		ed.ensureContour(src, img)
-		ed.redrawPreservingScroll()
-	})
-	img.SetSrc(src)
-	return img
-}
-
-// insertImageFile decodes file into a data URL and, once its natural
-// dimensions are known (InsertImage stores those on the BlockMeta so
-// layout stays pure math), inserts it as an image block at the
-// current cursor -- the one path behind the toolbar's file picker,
-// pasting an image, and dropping one onto the canvas (see wire()'s own
-// three call sites). Reading happens off the main goroutine --
-// ReadAsDataURL blocks on a FileReader round trip. done, if non-nil,
-// runs once the image is actually inserted; the file-picker call site
-// uses it to reset the <input>'s own value so re-picking the same
-// file fires change again -- paste/drop have nothing analogous to
-// reset, so they pass nil.
-func (ed *editor) insertImageFile(file browser.File, done func()) {
-	go func() {
-		src, err := file.ReadAsDataURL()
-		if err != nil {
-			return
-		}
-		img := ed.imageFor(src)
-		// Insert exactly once whether decode finishes before or after
-		// this code runs: OnLoad covers the still-decoding case, the
-		// Complete() check covers an already-decoded one (a cache hit,
-		// or a decode that beat us here) where load has already fired
-		// and won't again. Both paths can race on a fast decode -- the
-		// flag keeps the insert single. WASM is single-threaded, so the
-		// flag needs no lock.
-		inserted := false
-		insertOnce := func() {
-			if inserted || img.NaturalWidth() == 0 {
-				return
-			}
-			inserted = true
-			ed.doc.InsertImage(src, float64(img.NaturalWidth()), float64(img.NaturalHeight()))
-			if done != nil {
-				done()
-			}
-			ed.redraw()
-			ed.save()
-		}
-		img.OnLoad(insertOnce)
-		if img.Complete() {
-			insertOnce()
-		}
-	}()
-}
-
-// ensureContour scans img's alpha channel into the document's contour
-// cache (see document.contours) if it isn't there already.
-func (ed *editor) ensureContour(src string, img *html.ImageElement) {
-	if _, ok := ed.doc.contours[src]; ok {
-		return
-	}
-	ed.doc.contours[src] = scanAlphaBands(ed.document, img)
-}
-
-// alphaThreshold is the alpha value (0-255) above which a pixel counts
-// as opaque for contour wrap -- generous enough that anti-aliased
-// shape edges count, without soft drop-shadow haze pushing text away.
-const alphaThreshold = 16
-
-// scanAlphaBands reads img's pixels back through an offscreen canvas
-// and reduces them to per-band opaque X extents (alphaBand, natural
-// pixel space): the image is sliced into at most 64 horizontal bands,
-// and each band records the leftmost/rightmost pixel whose alpha
-// crosses alphaThreshold anywhere within it. A fully transparent band
-// contributes nothing, so text may flow straight through it. One-time
-// per src (see ensureContour); the scan is O(pixels) on a decode-sized
-// canvas, well under a frame for document-scale images.
-func scanAlphaBands(doc *html.Document, img *html.ImageElement) []alphaBand {
-	w, h := img.NaturalWidth(), img.NaturalHeight()
-	if w <= 0 || h <= 0 {
-		return nil
-	}
-	canvas := doc.CreateElement("canvas").AsCanvas()
-	canvas.SetWidth(w)
-	canvas.SetHeight(h)
-	ctx := canvas.GetContext2D()
-	ctx.DrawImage(img.JSValue(), 0, 0)
-	pix := ctx.GetImageData(0, 0, w, h).Pix
-
-	bandRows := h / 64
-	if bandRows < 1 {
-		bandRows = 1
-	}
-	var bands []alphaBand
-	for y0 := 0; y0 < h; y0 += bandRows {
-		y1 := y0 + bandRows
-		if y1 > h {
-			y1 = h
-		}
-		lo, hi := w, 0
-		for y := y0; y < y1; y++ {
-			row := y * w * 4
-			for x := 0; x < w; x++ {
-				if pix[row+x*4+3] > alphaThreshold {
-					if x < lo {
-						lo = x
-					}
-					if x+1 > hi {
-						hi = x + 1
-					}
-				}
-			}
-		}
-		if hi > lo {
-			bands = append(bands, alphaBand{
-				Y0: float64(y0), Y1: float64(y1),
-				Lo: float64(lo), Hi: float64(hi),
-			})
-		}
-	}
-	return bands
-}
-
-// drawBlockDecorations paints each logical line's gutter/background
-// decoration -- a bullet or sequence number to the left of a list
-// item, a vertical bar left of a quote, a tinted background behind a
-// code block, and (when that line's own effective column count is
-// more than 1) a light vertical rule at each internal column boundary,
-// spanning just that one row -- before any text, since the code
-// background must sit underneath it. Every decoration's X position/
-// width is anchored to the specific column that logical line's first
-// character actually laid out into (lay.Chars[l.Start].Column) using
-// that SAME line's own column count (columnCountsByLine(ed.doc.Blocks)
-// -- computed once for every line up front, not a single page-wide
-// value): a page can have one region in two columns and another in
-// one, so there is no single n that would be correct for every line on
-// the page.
-func (ed *editor) drawBlockDecorations(lay *layout) {
-	lines := ed.doc.logicalLines()
-	lineCols := columnCountsByLine(ed.doc.Blocks)
-	lineMaxSizes := ed.doc.maxFontSizeByLine()
-	for li, l := range lines {
-		kind := ed.doc.Blocks[li].Kind
-		style := ed.doc.styleForBlock(li)
-		cl := lay.Chars[l.Start]
-		y := cl.Y - ed.scrollY
-		maxSize := 0.0
-		if li < len(lineMaxSizes) {
-			maxSize = lineMaxSizes[li]
-		}
-		rh := rowHeightForLine(style, maxSize)
-		if kind == BlockImage {
-			rh = imageRowHeight(ed.doc.Blocks[li], ed.doc.columnContentWidth(lineCols[li]))
-		}
-		if kind == BlockTableCell {
-			// A cell's own row height is shared with every other cell in
-			// its table row (tableRowHeightsAt), not just this one
-			// line's own rowHeightForLine -- the same "row height as a
-			// table concept, not a per-cell one" rule layout.go's own
-			// table branch applies when reserving the row's vertical
-			// space in the outer flow.
-			if start, rows, tblCols, ok := ed.doc.tableBoundsAt(li); ok && ed.doc.tableGeometryOK(start, rows, tblCols) {
-				rh = ed.doc.tableRowHeightsAt(start, rows, tblCols, lineMaxSizes)[ed.doc.Blocks[li].TableRow]
-			}
-		}
-		if y < topMargin-rh*2 || y > float64(ed.canvas.Height())/ed.zoom+rh*2 {
-			continue
-		}
-		n := lineCols[li]
-		colX := ed.doc.columnLeft(n, cl.Column)
-
-		boxTop := rowBoxTop(y, rh)
-		if n > 1 {
-			ed.ctx.SetStrokeStyle("rgb(229, 231, 235)")
-			for c := 0; c < n-1; c++ {
-				gutterX := ed.doc.columnLeft(n, c) + ed.doc.columnContentWidth(n) + columnGap/2
-				ed.ctx.BeginPath()
-				ed.ctx.MoveTo(gutterX, boxTop)
-				ed.ctx.LineTo(gutterX, boxTop+rh)
-				ed.ctx.Stroke()
-			}
-		}
-
-		switch kind {
-		case BlockBulletItem:
-			ed.ctx.SetFillStyle("rgb(55, 65, 81)")
-			ed.ctx.SetFont(fontFor(BlockParagraph, normalStyle(), charFormat{}))
-			level := ed.doc.Blocks[li].Level
-			bulletX := colX + float64(level)*bulletLevelIndentPx
-			ed.ctx.FillText(bulletSymbolForLevel(ed.doc, ed.config, level), bulletX, y)
-		case BlockNumberedItem:
-			ed.ctx.SetFillStyle("rgb(55, 65, 81)")
-			ed.ctx.SetFont(fontFor(BlockParagraph, normalStyle(), charFormat{}))
-			ed.ctx.FillText(strconv.Itoa(numberedItemIndex(ed.doc.Blocks, li))+".", colX, y)
-		case BlockQuote:
-			ed.ctx.SetFillStyle("rgb(148, 163, 184)")
-			ed.ctx.FillRect(colX+4, boxTop, 3, rh)
-		case BlockCode:
-			ed.ctx.SetFillStyle("rgba(243, 244, 246, 1)")
-			ed.ctx.FillRect(colX, boxTop, ed.doc.columnContentWidth(n), rh)
-		case BlockImage:
-			meta := ed.doc.Blocks[li]
-			w, h := imageDisplaySize(meta, ed.doc.columnContentWidth(n))
-			img := ed.imageFor(meta.ImageSrc)
-			top := boxTop
-			if meta.ImageFloat != floatNone {
-				// A float's '\n' is laid out at the exclusion rect's
-				// top-left plus one fontSize of baseline offset (see
-				// layout.go's floatCharPos), so the rect's own top is
-				// exactly fontSize above the char's baseline.
-				top = y - fontSize
-			}
-			if w > 0 && img.Complete() {
-				// Drawn at the row's own box (see rowBoxTop -- a tall
-				// image row's space is reserved above its baseline),
-				// using the line's actual laid-out X so the image
-				// follows its column, not just the column's computed
-				// left edge.
-				ed.ctx.DrawImageScaled(img.JSValue(), cl.X, top, w, h)
-			}
-		case BlockTableCell:
-			// cl.X is already this cell's own true left edge (see
-			// layout.go's table branch); tableCellRect only needs to
-			// supply the matching width, computed against the same
-			// column content width imageDisplaySize/imageRowHeight
-			// already use for their own frame-width approximation.
-			meta := ed.doc.Blocks[li]
-			_, cellW := tableCellRect(meta, 0, ed.doc.columnContentWidth(n))
-			ed.ctx.SetFillStyle("rgb(249, 250, 251)")
-			ed.ctx.FillRect(cl.X, boxTop, cellW, rh)
-			ed.ctx.SetStrokeStyle("rgb(209, 213, 219)")
-			ed.ctx.StrokeRect(cl.X, boxTop, cellW, rh)
-		}
-	}
-}
-
 // updateDebugState writes a small machine-readable summary of the
 // document into #doc-state. There's no DOM text to read back from a
 // canvas-rendered document, so this is the hook a real browser test
@@ -1372,6 +960,31 @@ func (ed *editor) updateDebugState() {
 			// without polling the DOM's own status span text.
 			" spellLanguage=" + ed.config.SpellCheckLanguage +
 			" spellLanguageLoading=" + boolstr(ed.spellLanguageLoading) +
+			// backgroundMode/backgroundImages (task #82): a test's own
+			// hook for confirming the mode picker and Add/Remove Image
+			// actions actually reached the document, without trying to
+			// read background pixels back off the canvas.
+			" backgroundMode=" + ed.doc.BackgroundMode +
+			" backgroundImages=" + itoa(len(ed.doc.BackgroundImages)) +
+			// tags/blockTag (task #83): a test's own hook for confirming
+			// the document manager's own Edit Tags… prompt and the
+			// toolbar's own Tag button actually reached the document.
+			// Comma-joined -- like styleFontFamily below, a tag itself
+			// could in principle contain a space, but not a comma-typical
+			// tag content (single words/short phrases) makes that an
+			// acceptable, documented limit of this debug-state format
+			// rather than a real one.
+			" tags=" + strings.Join(ed.doc.Tags, ",") +
+			" blockTag=" + ed.doc.blockTagAt(ed.doc.lineOf(ed.doc.Cursor)) +
+			// marginLeft/marginTop/marginRight/marginBottom (task #85): a
+			// test's own hook for confirming the Margins panel actually
+			// reached the document -- the *resolved* px value (marginLeft()
+			// etc.), not the raw override, so a fresh document (no override
+			// at all) still reports the real 96 (1in) it's laying out with.
+			" marginLeft=" + formatNumber(ed.doc.marginLeft()) +
+			" marginTop=" + formatNumber(ed.doc.marginTop()) +
+			" marginRight=" + formatNumber(ed.doc.marginRight()) +
+			" marginBottom=" + formatNumber(ed.doc.marginBottom()) +
 			// The cursor block's own resolved *style-level* font family
 			// (styleeditor.go's Style.FontFamily), distinct from
 			// selFontFamily above (a *character*-level override) -- the
@@ -1488,7 +1101,7 @@ func (ed *editor) updateToolbarState() {
 var mutatingToolbarIDs = []string{
 	"toolbar-style", "toolbar-link", "toolbar-fontfamily-btn",
 	"toolbar-fontsize", "toolbar-float", "toolbar-wrap",
-	"toolbar-insert-image", "toolbar-insert-table", "toolbar-bold", "toolbar-italic",
+	"toolbar-insert-image", "toolbar-insert-table", "toolbar-add-comment", "toolbar-tag", "toolbar-bold", "toolbar-italic",
 	"toolbar-underline", "toolbar-strikethrough", "toolbar-color",
 	"toolbar-color-clear", "toolbar-highlight", "toolbar-highlight-clear",
 	"toolbar-superscript", "toolbar-titlecase", "toolbar-sentencecase",
@@ -1529,35 +1142,6 @@ func (ed *editor) refreshViewModeUI() {
 			el.Call("removeAttribute", "disabled")
 		}
 	}
-}
-
-// wrapModeName names a WrapContour flag the way #doc-state (and the
-// toolbar Wrap picker's values) spell it.
-func wrapModeName(contour bool) string {
-	if contour {
-		return "contour"
-	}
-	return "box"
-}
-
-// frameAtCursor returns the specific Frame -- within effectiveFrames'
-// chain for the cursor's own column -- that the cursor's own row
-// actually falls within. #doc-state's frame* fields report this, so
-// an e2e test can verify a Design-mode drag/resize/explode actually
-// changed the geometry the cursor's column uses (not just that *some*
-// frame changed somewhere), the same way cursorPage/cursorCol already
-// let a test verify hitTest's column resolution without a document-
-// wide field to read instead.
-func (ed *editor) frameAtCursor() Frame {
-	cl := ed.lastLayout.Chars[ed.doc.Cursor]
-	cols := effectiveColumnCount(ed.doc.Blocks, ed.doc.lineOf(ed.doc.Cursor))
-	frames := ed.doc.effectiveFrames(cl.Page, cl.Column, cols)
-	for _, f := range frames {
-		if cl.Y >= f.Y && cl.Y <= f.Y+f.H {
-			return f
-		}
-	}
-	return frames[0]
 }
 
 func itoa(n int) string {
@@ -1686,7 +1270,7 @@ func (ed *editor) clampScroll(lay *layout, viewportH float64) {
 	_, pageH := ed.doc.pageDimensions()
 	contentHeight := ed.doc.pageTop(lay.Pages-1) + pageH
 	if ed.doc.Pageless {
-		contentHeight = lay.Chars[len(lay.Chars)-1].Y + pageMarginBottom
+		contentHeight = lay.Chars[len(lay.Chars)-1].Y + ed.doc.marginBottom()
 	}
 	maxScroll := contentHeight - viewportH
 	if maxScroll < 0 {
@@ -2170,37 +1754,15 @@ func (ed *editor) wire() {
 		ed.redraw()
 		ed.save()
 	})
-	ed.on("toolbar-link", "click", ed.openLinkPanel)
-	ed.on("link-insert", "click", ed.commitLinkPanel)
-	ed.on("link-cancel", "click", func() {
-		ed.element("link-panel").ClassListAdd("hidden")
-		ed.hidden.Focus()
-	})
-	ed.on("link-heading", "change", func() {
-		v := ed.element("link-heading").GetValue()
-		if v != "" {
-			ed.element("link-href").SetValue(v)
-		}
-	})
-	ed.on("toolbar-insert-table", "click", ed.openTablePanel)
-	ed.on("table-insert", "click", ed.commitTablePanel)
-	ed.on("table-cancel", "click", func() {
-		ed.element("table-panel").ClassListAdd("hidden")
-		ed.hidden.Focus()
-	})
-	sizeSelect := ed.element("toolbar-fontsize")
-	ed.on("toolbar-fontsize", "change", func() {
-		// "0" is the picker's "Size" placeholder/default entry --
-		// setSelectionFontSize treats 0 as "clear the override", so
-		// re-picking it restores the style-driven size.
-		px, err := strconv.ParseFloat(sizeSelect.GetValue(), 64)
-		if err != nil {
-			return
-		}
-		ed.doc.setSelectionFontSizeAllCursors(px)
-		ed.redraw()
-		ed.save()
-	})
+	ed.wireLinkPanel()
+	ed.wireTablePanel()
+	ed.wireCommentUI()
+	ed.wireBlockTag()
+	ed.wireBackgroundPanel()
+	ed.wirePageElementsPanel()
+	ed.wireMarginsPanel()
+	ed.wireOutlinePanel()
+
 	ed.onFontPicked = ed.applyFontToSelection
 	ed.wireFontPicker()
 
@@ -2209,292 +1771,10 @@ func (ed *editor) wire() {
 	// the input's own change handler hands the chosen file to
 	// insertImageFile below, the same path pasting or dropping an
 	// image onto the canvas also uses.
-	floatSelect := ed.element("toolbar-float")
-	ed.on("toolbar-float", "change", func() {
-		ed.doc.SetImageFloat(parseImageFloat(floatSelect.GetValue()))
-		ed.redraw()
-		ed.save()
-	})
-	wrapSelect := ed.element("toolbar-wrap")
-	ed.on("toolbar-wrap", "change", func() {
-		ed.doc.SetImageWrapContour(wrapSelect.GetValue() == "contour")
-		ed.redraw()
-		ed.save()
-	})
-	imageInput := ed.element("image-file-input")
-	ed.on("toolbar-insert-image", "click", func() {
-		imageInput.Click()
-	})
-	ed.on("image-file-input", "change", func() {
-		files := imageInput.AsInput().Files()
-		if len(files) == 0 {
-			return
-		}
-		ed.insertImageFile(browser.WrapFile(files[0]), func() {
-			imageInput.SetValue("") // so re-picking the same file fires change again
-		})
-	})
-	ed.on("toolbar-bold", "click", func() {
-		ed.doc.toggleSelectionFormatAllCursors(formatBold)
-		ed.redraw()
-		ed.save()
-	})
-	ed.on("toolbar-italic", "click", func() {
-		ed.doc.toggleSelectionFormatAllCursors(formatItalic)
-		ed.redraw()
-		ed.save()
-	})
-	ed.on("toolbar-underline", "click", func() {
-		ed.doc.toggleSelectionFormatAllCursors(formatUnderline)
-		ed.redraw()
-		ed.save()
-	})
-	ed.on("toolbar-strikethrough", "click", func() {
-		ed.doc.toggleSelectionFormatAllCursors(formatStrikethrough)
-		ed.redraw()
-		ed.save()
-	})
-	colorInput := ed.element("toolbar-color")
-	ed.on("toolbar-color", "change", func() {
-		ed.doc.setSelectionColorAllCursors(colorInput.GetValue())
-		ed.redraw()
-		ed.save()
-	})
-	ed.on("toolbar-color-clear", "click", func() {
-		ed.doc.setSelectionColorAllCursors("")
-		ed.redraw()
-		ed.save()
-	})
-	highlightInput := ed.element("toolbar-highlight")
-	ed.on("toolbar-highlight", "change", func() {
-		ed.doc.setSelectionHighlightAllCursors(highlightInput.GetValue())
-		ed.redraw()
-		ed.save()
-	})
-	ed.on("toolbar-highlight-clear", "click", func() {
-		ed.doc.setSelectionHighlightAllCursors("")
-		ed.redraw()
-		ed.save()
-	})
-	ed.on("toolbar-superscript", "click", func() {
-		ed.doc.toggleSelectionFormatAllCursors(formatSuperscript)
-		ed.redraw()
-		ed.save()
-	})
-	ed.on("toolbar-titlecase", "click", func() {
-		ed.doc.transformSelectionCaseAllCursors(caseTitle)
-		ed.redraw()
-		ed.save()
-	})
-	ed.on("toolbar-sentencecase", "click", func() {
-		ed.doc.transformSelectionCaseAllCursors(caseSentence)
-		ed.redraw()
-		ed.save()
-	})
-	ed.on("toolbar-bullet", "click", func() {
-		ed.doc.toggleListKind(BlockBulletItem)
-		ed.redraw()
-		ed.save()
-	})
-	ed.on("toolbar-numbered", "click", func() {
-		ed.doc.toggleListKind(BlockNumberedItem)
-		ed.redraw()
-		ed.save()
-	})
-	lineHeightSelect := ed.element("toolbar-lineheight")
-	ed.on("toolbar-lineheight", "change", func() {
-		// "0" is the picker's "Line spacing" placeholder/default entry --
-		// SetBlockLineHeightMultiplier treats 0 as "clear the override",
-		// same convention the Size picker's own "0" entry uses.
-		v, err := strconv.ParseFloat(lineHeightSelect.GetValue(), 64)
-		if err != nil {
-			return
-		}
-		ed.doc.SetBlockLineHeightMultiplier(v)
-		ed.redraw()
-		ed.save()
-	})
-	ed.on("toolbar-indent-increase", "click", func() {
-		ed.doc.IncreaseBlockIndent()
-		ed.redraw()
-		ed.save()
-	})
-	ed.on("toolbar-indent-decrease", "click", func() {
-		ed.doc.DecreaseBlockIndent()
-		ed.redraw()
-		ed.save()
-	})
-	ed.on("toolbar-indentright-increase", "click", func() {
-		ed.doc.IncreaseBlockIndentRight()
-		ed.redraw()
-		ed.save()
-	})
-	ed.on("toolbar-indentright-decrease", "click", func() {
-		ed.doc.DecreaseBlockIndentRight()
-		ed.redraw()
-		ed.save()
-	})
-	for _, align := range []string{alignLeft, alignCenter, alignRight, alignJustify} {
-		align := align
-		ed.on("toolbar-align-"+align, "click", func() {
-			ed.doc.SetBlockAlignment(align)
-			ed.redraw()
-			ed.save()
-		})
-	}
-	spaceBeforeSelect := ed.element("toolbar-spacebefore")
-	ed.on("toolbar-spacebefore", "change", func() {
-		// "0" is the picker's "Space before" placeholder/default entry --
-		// SetBlockSpaceBefore treats 0 as "clear the override", same
-		// convention the Line Spacing/Size pickers' own "0" entries use.
-		v, err := strconv.ParseFloat(spaceBeforeSelect.GetValue(), 64)
-		if err != nil {
-			return
-		}
-		ed.doc.SetBlockSpaceBefore(v)
-		ed.redraw()
-		ed.save()
-	})
-	firstLineIndentSelect := ed.element("toolbar-firstlineindent")
-	ed.on("toolbar-firstlineindent", "change", func() {
-		// "0" is the picker's "First-line indent" placeholder/default
-		// entry -- SetBlockFirstLineIndent treats 0 as "the first line
-		// matches the rest of the paragraph", same 0-means-inherit
-		// convention every other paragraph-format picker here uses.
-		v, err := strconv.ParseFloat(firstLineIndentSelect.GetValue(), 64)
-		if err != nil {
-			return
-		}
-		ed.doc.SetBlockFirstLineIndent(v)
-		ed.redraw()
-		ed.save()
-	})
-
-	for n := 1; n <= 4; n++ {
-		count := n
-		ed.on("toolbar-columns-"+itoa(count), "click", func() {
-			ed.doc.SetColumnCount(count)
-			ed.redraw()
-			ed.save()
-		})
-	}
-
-	ed.on("toolbar-design", "click", func() {
-		if ed.doc.Pageless {
-			return // frames are page geometry -- nothing to design against in the continuous view
-		}
-		ed.designMode = !ed.designMode
-		if !ed.designMode {
-			ed.explodeMode = false
-			ed.dragFrame = nil
-			ed.canvasElem.Style().Set("cursor", "text")
-		}
-		ed.redrawPreservingScroll()
-	})
-	ed.on("toolbar-pageless", "click", func() {
-		ed.doc.Pageless = !ed.doc.Pageless
-		if ed.doc.Pageless && ed.designMode {
-			// Design mode positions frames against page geometry the
-			// continuous view doesn't have -- leave it rather than let
-			// its overlay draw against pages that no longer exist.
-			ed.designMode = false
-			ed.explodeMode = false
-			ed.dragFrame = nil
-			ed.canvasElem.Style().Set("cursor", "text")
-		}
-		ed.redraw()
-		ed.save()
-	})
-	ed.on("toolbar-view-margins", "click", func() {
-		ed.showMargins = !ed.showMargins
-		ed.redrawPreservingScroll()
-	})
-	ed.on("toolbar-viewmode", "click", func() {
-		ed.viewMode = !ed.viewMode
-		if ed.viewMode {
-			// Both modes leave frames visible/movable under Design mode's
-			// own hood, but a drag is a mutation -- same reasoning
-			// toolbar-pageless's own doc comment already gives for
-			// leaving Design mode when its own geometry stops applying.
-			ed.designMode = false
-			ed.explodeMode = false
-			ed.dragFrame = nil
-			ed.canvasElem.Style().Set("cursor", "text")
-		}
-		ed.refreshViewModeUI()
-		ed.redrawPreservingScroll()
-	})
-	ed.on("toolbar-shortcuts", "click", func() {
-		ed.element("shortcuts-panel").ClassListRemove("hidden")
-	})
-	ed.on("shortcuts-close", "click", func() {
-		ed.element("shortcuts-panel").ClassListAdd("hidden")
-	})
-	ed.on("toolbar-outline", "click", ed.openOutlinePanel)
-	ed.on("outline-close", "click", func() {
-		ed.element("outline-panel").ClassListAdd("hidden")
-	})
-	ed.on("toolbar-explode", "click", func() {
-		if !ed.designMode {
-			return // the Explode tool only makes sense once frames are visible
-		}
-		ed.explodeMode = !ed.explodeMode
-	})
-	pageSizeSelect := ed.element("toolbar-pagesize")
-	ed.on("toolbar-pagesize", "change", func() {
-		value := pageSizeSelect.GetValue()
-		if value != "custom" {
-			ed.doc.SetPageSize(value)
-			ed.resizeCanvas()
-			ed.redraw()
-			ed.save()
-			return
-		}
-		// Prompted in inches (the unit a page size is naturally thought
-		// of in), converted to the px-at-96dpi space every other
-		// dimension in this file already uses -- the same
-		// prompt-then-parse-then-clamp shape explodeColumn's own
-		// "how many boxes?" dialog uses, silently no-op on a bad answer
-		// rather than a confusing error dialog for a prototype-stage
-		// picker. Restore the select to whatever size is actually in
-		// effect on cancel/bad input, so the picker never shows
-		// "Custom" while the document is still Letter/A4.
-		wIn := browser.Window().Prompt("Custom page width (inches)", "8.5")
-		hIn := browser.Window().Prompt("Custom page height (inches)", "11")
-		w, errW := strconv.ParseFloat(wIn, 64)
-		h, errH := strconv.ParseFloat(hIn, 64)
-		if errW != nil || errH != nil || w <= 0 || h <= 0 {
-			pageSizeSelect.SetValue(string(parsePageSizeName(ed.doc.PageSize)))
-			return
-		}
-		ed.doc.SetCustomPageSize(w*96, h*96)
-		ed.resizeCanvas()
-		ed.redraw()
-		ed.save()
-	})
-
-	zoomSelect := ed.element("toolbar-zoom")
-	ed.on("toolbar-zoom", "change", func() {
-		switch value := zoomSelect.GetValue(); value {
-		case "fit-width":
-			ed.zoomMode = zoomFitWidth
-		case "fit-height":
-			ed.zoomMode = zoomFitHeight
-		default:
-			// "1"/"0.5" -- a fixed factor the toolbar itself offers.
-			// Falling back to 1 on a bad/empty value can't actually
-			// happen from this <select>'s own fixed option list, but
-			// keeps the zoom picker as blindly trusting of GetValue()
-			// as the page-size one's own numeric parses are guarded.
-			ed.zoomMode = zoomFixed
-			if z, err := strconv.ParseFloat(value, 64); err == nil {
-				ed.zoom = z
-			}
-		}
-		ed.resizeCanvas()
-		ed.redraw()
-		ed.save()
-	})
+	ed.wireImages()
+	ed.wireFormattingToolbar()
+	ed.wireDesignMode()
+	ed.wireViewportControls()
 
 	window := browser.Window()
 	window.AddEventListener("resize", func() {
@@ -2614,7 +1894,12 @@ func main() {
 	ed.wireSpecialCharPicker()
 	ed.wireDocumentManager()
 	ed.wireFileMenu()
+	ed.wireAccountPanel()
+	ed.wireSharePanel()
+	ed.wirePeopleSection()
 	ed.wireCanvasContextMenu()
+	ed.consumeAuthTokenFromLocation()
+	ed.refreshCurrentUser()
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.refreshViewModeUI()

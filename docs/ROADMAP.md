@@ -690,18 +690,260 @@ depends on what:
   build it as a thin proxy/normalizer over these existing sources
   (`fontserver` is this app's own working precedent for exactly that
   shape), not a new data-collection effort from scratch.
-- **Collaboration beyond live sync.** Inline comments anchored to a
-  text range, a track-changes mode (insertions/deletions shown, not
-  applied, until accepted/rejected), and revision history/restore --
-  all building on the CRDT sync `sync.go` already has. Collaborator
-  presence (live cursors/names for other replicas) needs per-replica
-  cursor broadcast over the sync relay plus a rendered label/color per
-  remote cursor. Share (a link with view/edit permission levels) needs
-  a real backend to mint/check that link against -- storage no longer
-  blocks this the way it used to (the `Remote` adapter/`docstore`
-  server, `storagemodel.go`/`storage.go`, gives every document a
-  server-reachable home), but the permission model and the link/access
-  flow itself are still unbuilt.
+- **Collaboration beyond live sync (task #80).** Inline comments
+  anchored to a text range are **Done, v1**; a track-changes mode
+  (insertions/deletions shown, not applied, until accepted/rejected)
+  and revision history/restore are still open -- see the dedicated
+  entry below for what shipped and why those two weren't attempted in
+  the same slice. Collaborator presence (live cursors/names for other
+  replicas) needs per-replica cursor broadcast over the sync relay
+  plus a rendered label/color per remote cursor. Share (a link with
+  view/edit permission levels) needs a real backend to mint/check that
+  link against -- storage no longer blocks this the way it used to
+  (the `Remote` adapter/`docstore` server, `storagemodel.go`/
+  `storage.go`, gives every document a server-reachable home), but the
+  permission model and the link/access flow itself are still unbuilt.
+
+  Four specific v2 requests on top of v1, none started (tasks
+  #137-#140): a **filter control** on the comments sidebar (To Me /
+  All / Resolved / Open) -- All/Resolved/Open are a pure client-side
+  filter over `document.Comments` and could ship standalone, but To Me
+  needs a real "who am I" to filter against, which this app doesn't
+  have (see below); **@mention** syntax in a comment's own text
+  (`@Fulano`) to flag one or more of the document's collaborators,
+  triggering an **email notification** to the mentioned user; a
+  **hover tooltip** over commented text previewing the comment, with
+  **click** opening/jumping to it in the sidebar (the reverse
+  direction of the panel's existing click-to-jump: canvas text ->
+  comment, not comment -> canvas text); and **per-user document
+  sharing** with an Owner/Editor/Viewer permission level per invitee
+  (distinct from the link-based share described just above -- this is
+  inviting specific people, not minting a shareable link), enforced
+  server-side (Viewer read-only, similar in spirit to today's local
+  View mode toggle but not bypassable client-side the way a local UI
+  toggle is; Editor full access; Owner can manage the sharing itself).
+
+  All four sit on the same unbuilt foundation: this app has **no
+  user-identity/accounts system anywhere** -- every per-user setting
+  today (spell check language, translate target, autosave interval)
+  is local-browser-only config with no server-side notion of "a
+  user" at all (`comment.go`'s own `commentAuthor = "You"` constant is
+  the concrete symptom: there's no real name to attach to a comment,
+  let alone a resolvable `@mention` target). "To Me" filtering,
+  `@mention` autocomplete/resolution, and enforced per-invitee
+  permissions all need that identity layer first, plus (for sharing) a
+  real ACL concept in `storagemodel.go`/`storage.go` (today's storage
+  is a server-reachable blob per document with no owner/collaborator
+  list at all) and (for email) an outbound email-sending backend,
+  neither of which exists yet either. The hover-tooltip/click item is
+  the one piece of this group that's independent of all that -- it
+  only needs canvas-coordinate hover tracking (today's `hitTest` only
+  runs on click) and a positioned tooltip element reading straight off
+  the existing `commentAt`/`commentRange` -- and could ship on its
+  own ahead of the rest.
+- **Review comments (task #80), v1.** A comment is anchored to a text
+  range the same way a Link's own `href` already is -- not a
+  separately-tracked `[lo, hi)` pair rebased on every edit (the way
+  cursors themselves need `forEachCursorDescending`'s own delta
+  bookkeeping), but a new `charFormat.CommentID` field carried on the
+  characters it covers (`model.go`). This is what lets a comment
+  survive ordinary editing for free: typing inside a commented range
+  inherits `CommentID` the same way it inherits `Bold` (`insert`'s own
+  "formatted like the character immediately before" rule), and
+  deleting from it just shrinks the run -- no extra position-rebasing
+  logic anywhere `insert`/`deleteRange`/`backspace`/`delete` didn't
+  already need for any other per-character field. `commentmodel.go`
+  (`addComment`/`setCommentResolved`/`deleteComment`/`commentRange`/
+  `commentAt`) is the resulting pure-logic layer, natively testable
+  with no browser at all -- `document.Comments []Comment` holds each
+  comment's own content (author/text/resolved/created-at); its anchor
+  range is *derived* by scanning for `CommentID`, not stored
+  separately, so the two can never drift out of sync with each other.
+  A character carries at most one `CommentID` -- overlapping comments
+  (Word/Docs support several on the same run) aren't modeled; the
+  later comment simply wins the overlap, the same "last write wins"
+  rule every other per-character format field here already has.
+
+  `comment.go`/`ui/commentpanel.gox` add the Add Comment dialog
+  (`#comment-panel`, a `<textarea>`, opened only with a real selection
+  to anchor to -- addComment's own guard would reject a call with none
+  anyway) and the comments sidebar (`#comments-panel`, listing every
+  comment with Resolve/Reopen/Delete actions and a click-to-jump body,
+  the same shape `outline.go`'s own `renderOutline` gives the document
+  outline). `canvascontextmenu.go` gets a parallel "Add Comment" item
+  (shown whenever the click landed inside a real selection) and
+  "Resolve/Reopen Comment"/"Delete Comment" (shown when the click
+  landed on already-commented text, via the new `commentAt`), gated
+  `!ed.viewMode` like every other mutating context-menu item. Author
+  is a fixed `"You"` placeholder -- this app has no user-account/
+  identity system anywhere else either (spell check, translate, and
+  every other per-user setting are all just local browser config), so
+  a real per-browser "your name" setting is future work, not attempted
+  here. Rendering (`main.gox`'s own glyph loop) draws a light amber
+  background wash under commented text -- painted only when the
+  character has no explicit `Highlight` of its own (Highlight, drawn
+  right after, simply wins outright on the rare character carrying
+  both) -- markedly fainter for a resolved comment than an open one,
+  so a reader can still see what a resolved discussion was about
+  without it visually competing with anything still open.
+
+  Still open: **track changes** (insertions/deletions shown, not
+  applied, until accepted/rejected) needs the edit pipeline itself --
+  `insert`/`backspace`/`delete`, the same functions every single
+  keystroke already goes through -- to record a *pending* change
+  instead of applying it outright, then render an insertion/deletion
+  specially (inserted text underlined and colored, not yet really
+  there; deleted text struck through but not yet actually removed)
+  until an Accept/Reject action resolves it. That's surgery on the
+  core edit path itself, materially riskier and bigger than comments'
+  own self-contained anchor mechanism layered on top of an unchanged
+  edit path -- deliberately not attempted in the same slice.
+  **Revision history/restore** needs persisted snapshots over time (a
+  storage-layer concern this package doesn't touch at all today --
+  `storage.go`'s own adapters save the *current* state, not a
+  timeline of past ones) plus a UI to browse and restore an earlier
+  one; also not attempted here. Like `BlockImage`'s own `ImageSrc` and
+  a table's own `TableRow`/`TableCol`/etc. (see the Tables entry
+  above), a comment's own anchor (`CommentID`) doesn't survive a live
+  sync merge with a remote peer either -- `sync.go`'s `docSync` only
+  carries `ID`/`Kind`(string)/`Content`/`Order` into a
+  `gojiberry/crdt.Block`, a pre-existing, documented gap this simply
+  inherits.
+
+  **Editing a comment's own text** (added after v1 shipped, same
+  task): `setCommentText` (`commentmodel.go`) overwrites `Comment.Text`
+  in place -- a no-op for an unknown id or an empty result, the same
+  Cancel-is-a-no-op posture `tag.go`'s `openBlockTagPrompt` takes for
+  its own single-field `Window.Prompt`, which this reuses rather than
+  adding a second textarea dialog: the comments panel's own new Edit
+  button and the canvas context menu's own new "Edit Comment" item
+  (`comment.go`'s `editComment`) both just prompt for a new value,
+  prefilled with the current one.
+- **Background images (task #82).** **Done** for Fixed and Random;
+  **by page tag deliberately not attempted** -- see below.
+  `backgroundmodel.go` is the pure-logic layer: `BackgroundMode`
+  (`""`/`"fixed"`/`"random"`, unrecognized values degrading to `""`
+  the same way `parsePageSizeName`/`parseBlockKind` degrade) and
+  `BackgroundImages []string` (data URLs, the same storage shape
+  `BlockImage.ImageSrc` already uses) are new per-document fields
+  (`model.go`) -- a document-wide setting like `PageSize`/`Pageless`,
+  not a transient UI preference, since collaborators should see the
+  same background. `backgroundImageForPage` resolves which image (if
+  any) a given page shows: Fixed always picks `images[0]`; Random
+  picks `images[pageBackgroundHash(page, len(images))]`, a Knuth
+  multiplicative-hash pick -- deliberately *not* `rand.Intn` re-rolled
+  per call, since the same page has to render the same image across
+  every redraw (scroll, type, resize all trigger one); a literal
+  reroll would flicker between images on every repaint. `coverFit` is
+  the CSS `background-size: cover` scale-and-crop math (fill the box,
+  crop whichever dimension overflows, center the crop) -- the opposite
+  tradeoff from the pre-existing `imageDisplaySize` (scale to *contain*,
+  never cropping, used for in-flow images), so it's its own function
+  rather than a shared one with a flag.
+
+  `main.gox`'s `drawPageBackground` calls this from `drawPages`, right
+  after each page's white fill and before its border stroke, so the
+  image sits under the border/margin-guide strokes and all real
+  content but over the plain white base; `coverFit`'s own overflow is
+  clipped to the page rect (`Save`/`BeginPath`/`Rect`/`Clip`/.../
+  `Restore`) rather than left to paint outside it. It reuses the
+  pre-existing `imageFor` decode-and-cache helper (the same one
+  `BlockImage` rendering and `insertImageFile` already use) and is a
+  no-op before decode finishes (`img.Complete()`), the same
+  "pops in a frame later" tolerance every other image draw here
+  already has. `background.go`/`ui/backgroundpanel.gox` add the
+  manager panel (`#background-panel`, opened from a new toolbar
+  button): a Mode picker, an "Add Image" hidden-`<input type=file>`
+  picker (the same trick `toolbar-insert-image` already uses, reading
+  the file into a data URL off the main goroutine), and a live
+  thumbnail list with a per-image Remove button, the same
+  clear-and-rebuild-from-scratch shape `outline.go`'s own
+  `renderOutline`/`comment.go`'s own `renderComments` already
+  established for a management sidebar. Not gated `!ed.viewMode` --
+  matching the precedent `toolbar-comments`'s own Resolve/Delete
+  actions already set (a management-panel button, unlike a
+  toolbar-level mutating action like `toolbar-add-comment`, which *is*
+  gated), for consistency with that existing (if arguably permissive)
+  posture rather than introducing a new one for just this feature.
+
+  Still open: **by page tag** (the third mode task #82's own title
+  names) still has no foundation to build on, even now that task #83's
+  own Tag system exists -- pages are a *derived*, layout-computed
+  concept (`pagesSpanning`/`pageTop`), not a stored array with room
+  for a per-page tag field, so resolving "this page's own tag" from
+  its blocks' tags (`BlockMeta.Tag`) is its own unbuilt piece, not
+  automatically unlocked just because block tags now exist -- see task
+  #83's own entry for why that resolution logic wasn't spec'd out
+  ahead of a real consumer. Deliberately left as a distinct follow-up
+  rather than either skipping background images entirely or hastily
+  bolting on a half-built tagging mechanism back when task #83 didn't
+  exist yet. Like every other per-document image field
+  in this app, a background image doesn't survive a live sync merge
+  with a remote peer -- `sync.go`'s `docSync` only carries block-level
+  `ID`/`Kind`/`Content`/`Order`, not document-level fields like
+  `BackgroundMode`/`BackgroundImages`, the same pre-existing,
+  documented gap the Tables/Comments entries above already inherit.
+- **Tag system (task #83).** **Done, v1**: free-text tags on both
+  documents (a set, `document.Tags`) and blocks (at most one,
+  `BlockMeta.Tag`, the same singular-per-block footing `StyleName`/
+  `Alignment` already take) -- `tagmodel.go` is the pure-logic layer
+  (`AddDocumentTag`/`RemoveDocumentTag`/`SetDocumentTags` for the
+  document-level set; `SetBlockTag`/`clearBlockTag`/`blockTagAt` for
+  the block-level singular tag), natively testable with no browser at
+  all, the same split every other feature this session established
+  (`commentmodel.go`, `backgroundmodel.go`) already takes.
+
+  Document tags are the document manager's own job:
+  `documentmanagermodel.go`'s `filterDocumentSummariesByTag`/
+  `allDocumentTags` narrow and populate its new tag-filter dropdown
+  (`#docmanager-tag-filter`, rebuilt each render from whatever tags
+  are actually in use -- no separate cross-document tag registry to
+  keep in sync), and each card renders its own tags as small chips.
+  `documentmanager.go`'s new `editDocumentTags` (wired to a new "Edit
+  Tags…" item in the per-card context menu) is a single
+  comma-separated `Window.Prompt`, the same lightweight one-field-
+  dialog convention the style editor's "New style name" and the
+  page-size picker's "Custom width/height" already established --
+  editing the *currently open* document patches
+  `ed.docManagerSummaries` directly and re-renders from that instead
+  of a fresh storage reload, the same race `duplicateDocument`'s own
+  doc comment already flags (a debounced save can still be in flight
+  when a reload-triggered `Load` runs) that reading the live in-memory
+  document instead sidesteps.
+
+  Block tags are the toolbar's job: a new Tag button (`tag.go`'s
+  `openBlockTagPrompt`) prompts for a tag applied across every block
+  the current selection spans (`SetBlockTag`, the same span
+  `SetBlockStyle`/`SetBlockAlignment` already resolve), and the canvas
+  context menu gets a new "Clear Tag" item (shown only when the
+  right-clicked block actually carries one) that targets that specific
+  block directly (`clearBlockTag`), independent of whatever the
+  current selection happens to be. Both of this task's own new
+  `Window.Prompt` call sites (`openBlockTagPrompt`,
+  `editDocumentTags`) rely on a real bug fix made alongside them:
+  `gojiberry`'s `Window.Prompt` previously called `.String()` directly
+  on the raw JS return value, which renders a non-string value (`v8's
+  own `null` on Cancel) as the literal placeholder text `"<null>"`
+  rather than `""` -- silently applying a tag literally named
+  `<null>` on Cancel instead of the no-op every caller's own doc
+  comment already assumed. Fixed at the wrapper (an explicit
+  `Type() != TypeString` check), not each call site, so the two
+  pre-existing callers (the style editor's own "New style name", the
+  page-size picker's own custom width/height prompts) are fixed too,
+  not just this task's new ones.
+
+  Still open: resolving a *page's* own tag from its blocks' tags --
+  the piece task #82's own "background image by page tag" mode is
+  still waiting on (see that entry's own doc comment) -- isn't
+  attempted here either; pages are a derived, layout-computed concept
+  with no natural "this page's tag" query yet, and building that
+  resolution logic with no real consumer yet (the by-tag background
+  mode itself, not yet built) would be speculative infrastructure
+  ahead of the feature that actually needs it. Neither a document's
+  own tags nor a block's own tag survive a live sync merge with a
+  remote peer, the same pre-existing `sync.go`/`docSync` gap every
+  other document-level or block-level field added this session already
+  inherits.
 - **Export**. **Done** -- all seven formats (task #72: PDF, MD, TXT,
   RTF, DOCX, HTML, EPUB), staged one at a time:
   1. **Done — Markdown.** `ExportMarkdown` (`exportmodel.go`, pure/
@@ -1362,26 +1604,307 @@ depends on what:
   (an in-document heading anchor doesn't yet move the cursor there
   when clicked -- the dialog's own anchor scheme is stored and shown
   by the hover preview, not acted on).
-- **Page/document structure.** Page numbers, running headers/footers,
-  and footnotes (the "page elements" gap flagged earlier in this
-  section) all depend on pagination (done) but need their own per-page
-  rendering pass on top of it; a margins editor (today's 1in/96px
-  margin is still a fixed constant regardless of page size -- **View
-  Margins**, a toggleable guide rectangle showing where that fixed
-  margin falls, is **Done**, see the entry above, but changing the
-  margin itself is not yet built); background images (a single fixed
-  image, one chosen randomly from a list, or selected by a page's own
-  tag); a tag system on pages/blocks/documents, which
-  background-images-by-tag and a future document manager filter would
-  both build on; a table of contents (auto-generated from headings) is
-  still open, though a **document outline/navigator** covering the
-  in-app "jump to a heading" need is **Done** (see
-  `outlinemodel.go`/`outline.go` above) -- that's editor chrome, not
-  real document content, so a generated table of contents inserted
-  into the document itself remains a distinct, separate gap; a
-  back-of-book index (page-number references collected across the
-  document) is also still open -- both closer to a build step than a
-  block kind, the index half already flagged earlier in this section.
+- **Page elements: page numbers, header/footer (task #84), v1.**
+  **Done** for page numbers and a running header/footer; **footnotes
+  deliberately not attempted** -- see below. `pageelementsmodel.go` is
+  the pure-logic layer: `parsePageNumberPosition` (one of six page
+  corners, or off -- `document.PageNumberPosition`, empty meaning off
+  the same way `BackgroundMode` does) and `parsePageNumberFormat`
+  (`"n"`/`"page-n"`/`"n-of-total"`, degrading unrecognized values to
+  plain `"n"` the same way `parsePageSizeName` degrades to Letter);
+  `formatPageNumber` renders the actual page-number string;
+  `resolveHeaderFooterText` substitutes `{page}`/`{pages}` tokens in
+  `document.HeaderText`/`FooterText` with a given page's own 1-based
+  number and the document's own total page count -- the one piece of
+  per-page variation a *running* header/footer gets, deliberately with
+  no real per-section model (Word's "different first page"/"different
+  odd and even pages" -- same text on every page here, full stop).
+
+  `main.gox`'s `drawPageElements` (called from `drawPages`, once per
+  visible page, right after that page's own border/margin-guide
+  strokes) does the actual `Context2D` drawing -- a small, fixed
+  sans-serif line independent of the document's own body font/style
+  (the same "page furniture, not document content" posture the margin
+  guide's own fixed light-blue stroke already takes), bracketed in
+  `Save`/`Restore` since `SetTextAlign`/`SetTextBaseline` are
+  otherwise never touched anywhere else in this file -- without that,
+  this function's own center/right text alignment would leak into
+  every subsequent character glyph's own `FillText` call for the rest
+  of that redraw pass. `ui/pageelementspanel.gox`/`pageelements.go`
+  add the manager panel (`#pageelements-panel`, opened from a new
+  toolbar button): a page-number position/format pair plus header/
+  footer text fields, saved together via one explicit Save button, the
+  same shape `#settings-panel`'s own form already takes, rather than
+  each control applying on its own change the way a single toolbar
+  picker does.
+
+  Still open: **footnotes**, the third item this task's own title
+  names, needs more than a fixed-position draw call -- an inline
+  reference mark anchored to a text position is straightforward on its
+  own (the same per-character metadata `CommentID` already is), but
+  its content has to render at the *bottom of whichever page the
+  reference happens to land on*, which means that page's own available
+  content height has to shrink to make room, a layout-engine concern
+  (`layoutDocument` itself would need to know about footnote heights
+  mid-flow) rather than something `drawPageElements` can just paint
+  on top of. That's materially bigger and riskier than this slice, the
+  same "self-contained anchor vs. core-pipeline surgery" tradeoff
+  `commentmodel.go`'s own doc comment draws between comments (v1,
+  shipped) and track changes (still open) -- left as its own follow-up
+  task. A margins editor is now **Done** (task #85, see its own entry
+  below). A table of contents (auto-generated from headings; a
+  **document outline/navigator** covering the in-app "jump to a
+  heading" need is **Done**, see `outlinemodel.go`/`outline.go` above,
+  but that's editor chrome, not real document content, so a generated
+  table of contents inserted into the document itself remains a
+  distinct, separate gap) and a back-of-book index (page-number
+  references collected across the document) are all still open too --
+  see the Tag system and Background images entries above for what
+  shipped there (both were also once described in this same bullet,
+  back when neither existed yet).
+- **Margins editor (task #85).** **Done.** Every page's own left/top/
+  right/bottom margin -- fixed at a single 96px (1in) package constant
+  for every page regardless of page size before this task -- is now a
+  per-document override (`document.MarginLeft`/`MarginTop`/
+  `MarginRight`/`MarginBottom`, `marginsmodel.go`), resolved via
+  `marginLeft()`/`marginTop()`/`marginRight()`/`marginBottom()`
+  wherever margin geometry is needed: `columnContentWidth`/
+  `columnLeft`/`pageContentBottom` (`layoutmodel.go`), the Pageless
+  frame and `defaultFrame` (`layout.go`/`frames.go`), page/margin-guide/
+  page-element rendering (`main.gox`'s `drawPages`/`drawPageElements`),
+  and PDF export margins/content-width/image placement
+  (`exportpdfmodel.go`). 0 means "use the default", the same footing
+  `PageW`/`PageH`/`BackgroundMode` already take -- so an older save (or
+  a document that's never opened the Margins panel) keeps today's
+  fixed-1in behavior completely unchanged; there is deliberately no way
+  to set a genuine 0 (edge-to-edge) margin through this, the same limit
+  `PageW`/`PageH`'s own 0-means-unset footing already has.
+
+  `ui/marginspanel.gox`/`margins.go` add the manager panel
+  (`#margins-panel`, a new toolbar button) -- four inch fields (a more
+  natural unit to type than a raw pixel count, the same choice the
+  page-size picker's own "Custom page width/height" prompt already
+  makes; `pxToInches`/`inchesToPx` at the fixed 96px/in CSS-96dpi ratio
+  `pageSizePresets` already assumes), saved together via one explicit
+  Save button. Reopening the panel shows the *resolved* value (e.g. a
+  fresh document's own real 1in), never a blank/zero field, so there's
+  no ambiguity between "never touched" and "explicitly set to the
+  default." Saving calls `resizeCanvas` in addition to the usual
+  `redraw`/`save` every other document-setting panel already does -- a
+  margin change reflows every page's own content (column widths, frame
+  heights), not just what's drawn on top of an unchanged layout, so it
+  needs the same "recompute geometry, not just repaint" treatment a
+  page-size change already gets.
+- **User identity/accounts (task #141).** **Done, v1.** A real signed-
+  in identity, via OpenID Connect -- "Sign in with Google/Microsoft/
+  any OIDC-compliant provider" -- rather than a bespoke account system,
+  the foundation task #137 ("To Me" comment filter), #138 (@mention by
+  real handle/email), and #140 (invite-by-user sharing) were all
+  blocked on all session.
+
+  Server side (`gojiberry/auth`, a new package): one generic
+  `Manager`/`Config`/`Provider` implementation driven entirely by an
+  issuer URL plus a client ID/secret (`golang.org/x/oauth2` +
+  `github.com/coreos/go-oidc/v3`), so Google/Microsoft/Okta/Auth0/any
+  other OIDC-compliant provider all work through the same code, no
+  per-provider branching anywhere. `User` carries only `ID`
+  (`"{provider}:{sub}"`, so two providers' own subject claims can never
+  collide), `Email`, `Name` -- no picture/locale/verified-email-bool/
+  etc, per this task's own "just required fields" scope. Sessions are
+  bearer tokens (`Authorization: Bearer <token>`), not cookies: every
+  server in this repo already answers CORS with a wildcard
+  `Access-Control-Allow-Origin`, which a credentialed cookie session
+  can't safely ride along with, and a bearer token sidesteps that
+  entirely while matching how this app already keeps everything else
+  (documents, local config) in the browser's own storage rather than a
+  server-set cookie. `Manager.Routes()` mounts `GET /auth/providers`,
+  `GET /auth/{provider}/login` (redirects to that provider's own
+  consent screen behind a server-generated, single-use, 10-minute CSRF
+  `state`), `GET /auth/{provider}/callback` (verifies the ID token via
+  `go-oidc`, mints a 30-day-default session, redirects back to the
+  caller's own `return_to` with the session token in the URL
+  *fragment* -- `#auth_token=...`, never a query parameter, so it never
+  lands in a server access log on whatever page loads next), `GET
+  /auth/me`, `POST /auth/logout`. `gojiberry/docstore` is the first
+  consumer: `GOJIBERRY_DOCSTORE_AUTH_PROVIDERS`/`_BASE_URL`/
+  `_SESSION_TTL` env vars optionally mount `/auth/*` alongside the
+  existing `/docs/*`; unset (the default) leaves docstore's own
+  behavior completely unchanged.
+
+  Client side (OnDesign): `identitymodel.go` (pure -- URL builders,
+  `parseAuthTokenFragment` for pulling `auth_token` back out of the
+  callback's own URL fragment) and `identity.go` (browser wiring).
+  Reuses `config.StorageRemoteURL` as the auth server's own base URL
+  rather than adding a second configured URL, since docstore mounts
+  `/auth/*` on that same server. The session token lives under its own
+  dedicated `ondesign-auth-token` LocalStorage key -- not folded into
+  `appConfig`'s JSON blob the way theme/autosave-interval are, since a
+  session token is a runtime credential, not a user preference (it
+  shouldn't round-trip through the settings panel's own load/save form
+  or survive a "reset to defaults"). A new Account panel
+  (`ui/accountpanel.gox`, opened from the File menu's new "Account…"
+  item, the same "menu item opens a dedicated panel" precedent
+  Language… already set) renders either one "Sign in with ..." button
+  per configured provider or the signed-in user's own name plus a Sign
+  Out button, built with `CreateElement`/`AppendChild` rather than
+  `SetInnerHTML(htmlString)` since a provider's `DisplayName` or a
+  user's `Name`/`Email` is untrusted server-supplied text. `main()`
+  consumes any `#auth_token=...` off the URL and resolves the current
+  session before the first redraw. `comment.go`'s old fixed `"You"`
+  placeholder author became `commentAuthorName()`: the signed-in
+  user's own name/email when there is one, `"You"` otherwise -- the
+  first real consumer of this identity anywhere in the app.
+
+  Caught and fixed along the way, in `gojiberry` itself:
+  `domrt/html.Window.Prompt` returned the literal 6-character string
+  `"<null>"` on Cancel instead of `""` (`syscall/js`'s `Value.String()`
+  renders any non-string JS value, including `null`, as a placeholder
+  rather than an empty string) -- silently would have broken every
+  "Cancel means no-op" prompt in this app (the style editor's "New
+  style name", the page-size picker's custom width/height, this
+  session's own new Tag/comment-edit prompts) had it gone unnoticed.
+  Also added `Window.ReplaceState`, needed to scrub the token fragment
+  from the address bar without a full navigation.
+
+  Deliberately out of scope for this task, left for #86/#137/#138/
+  #140 to build on top of: document ownership/sharing/permission
+  gating (`gojiberry/auth` resolves a bearer token to a `User` and
+  nothing more -- `docstore`'s `/docs/*` routes don't check it against
+  anything yet), @mention/notification, the "To Me" filter, and a
+  local "your name" preference for a browser that never signs in at
+  all (a comment's `Author` is `commentAuthorName()`'s own signed-in-
+  or-"You" choice, with no in-between).
+- **Share -- link-based sharing (task #86).** **Done, v1.** A "Share…"
+  item in the File menu (`ui/sharepanel.gox`/`share.go`, next to
+  Duplicate) generates a link that reopens *this exact document*
+  directly, in a chosen mode (View only, the default, or Can edit) --
+  `?doc={id}&server={remoteURL}&share={view|edit}` (`sharemodel.go`'s
+  `buildShareURL`/`parseShareParams`). Only meaningful with the Remote
+  storage backend configured (`canShareByLink`): a document saved
+  through LocalStorage/IndexedDB never leaves the sender's own
+  browser, so a link to one would just 404 for anyone else -- Share
+  shows an explanation instead of a mode picker/link in that case.
+  Opening a share link (`newEditor`, `main.gox`) overrides which
+  document loads and which server it loads from for that one page
+  load only -- deliberately *not* persisted via `saveCurrentDocID`/
+  `ed.config`, so it's a one-time detour: reloading the same tab
+  without the URL's own params resumes this browser's own last-open
+  document exactly as before. `?share=view` forces `ed.viewMode` true
+  on load (task #133's own Edit/View toggle), so a "View only" link
+  actually opens read-only rather than merely suggesting it.
+
+  Deliberately not real access control, stated plainly in share.go's
+  own top doc comment: `gojiberry/docstore`'s `/docs/*` routes don't
+  check a request's identity (task #141) against anything yet, so
+  "View only" is a client-side default a recipient's own browser can
+  freely override (the Edit/View toggle was never a security boundary
+  either) -- real per-user permission enforcement is task #140's job,
+  layered on top of #141's identity once it exists.
+
+  Caught during review: the Share panel's own `#share-unavailable`/
+  `#share-available` divs toggle a `hidden` class exactly like a dozen
+  other panels already do, but `index.html`'s CSS only ever defines
+  `.hidden` scoped to the *specific* ids/classes that already use it
+  (`#style-editor-form.hidden`, `.file-menu.hidden`, etc.) rather than
+  a bare `.hidden { display: none }` -- so a new id needs its own rule
+  added, or toggling the class silently does nothing. `verify_share.ts`
+  caught this immediately (the "unavailable" and "available" halves
+  both stayed visible at once); fixed by adding
+  `#share-unavailable.hidden, #share-available.hidden,
+  #share-copied-hint.hidden { display: none; }` alongside the others.
+- **Document sharing: invite users with Owner/Editor/Viewer permission
+  (task #140).** **Done, v1.** Real, server-enforced per-user
+  permissions, layered on top of #86's link and #141's identity: a
+  document's own Share panel now has a "People with access" section
+  (`ui/sharepanel.gox`/`collaborators.go`) listing its Owner plus any
+  Editor/Viewer grants, with an invite-by-email row and a Remove button
+  per grant.
+
+  Enforcement lives server-side (`gojiberry/docstore/acl.go`, a new
+  file), not just in the client: an `ACL{Owner, Grants map[email]Role}`
+  is stored as an ordinary document in the *same* pluggable `Adapter`
+  every real document already uses, under a reserved `"acl:" + id` key
+  -- no new backend-specific code needed for Postgres/Mongo/S3/LocalFS/
+  Memory to support it, per this project's standing rule that external
+  resources (storage included) always go through an adapter so the
+  operator can choose where data lives. `GET`/`PUT /docs/{id}/acl`
+  (`handleACL`) are the only routes that touch that keyspace directly;
+  every other `/docs/{id}` GET/PUT/DELETE now calls `checkPermission`
+  first, which is a pure no-op (always allowed) both when no
+  `auth.Manager` is configured at all and when a document simply has no
+  ACL yet -- the overwhelmingly common case, so this is fully
+  backward-compatible and opt-in, exactly like #141's own auth mount.
+  Ownership bootstraps on first `PUT .../acl`: the server always
+  overwrites the request body's own `Owner` field with the caller's own
+  authenticated identity, never trusting client input for it. Accepted
+  v1 gap: since `Adapter` has no concept of document authorship, the
+  *first* signed-in user to `PUT` a given document's ACL becomes its
+  Owner, whoever they are -- there's no "creator" record to check
+  against. Arguably still a net improvement over pre-ACL docstore
+  (anyone who knew a document's ID could already read/write it
+  unconditionally; now that access is at least gated once claimed), but
+  a real fix needs `Adapter` itself to carry a creator/owner field,
+  which is a larger storage-layer change than this task's own scope.
+
+  Client side, `aclmodel.go` mirrors `docstore.ACL`'s JSON shape (the
+  same hand-kept-in-sync relationship `identitymodel.go`'s
+  `identityUser` already has with `gojiberry/auth.User`) and
+  `collaborators.go` wires four mutually exclusive People-with-access
+  states (sign-in required, owner-only/403, error, real content) plus
+  invite/remove, rendering collaborator emails via
+  `CreateElement`/`AppendChild` rather than `SetInnerHTML(htmlString)`
+  since they're untrusted server-supplied text (same reasoning
+  `identity.go`'s account panel already documents). Caught during this
+  task, not by a test: `storage.go`'s `remoteAdapter` sent no
+  `Authorization` header on `Save`/`Load`/`Delete`/`List` at all, so a
+  legitimately-invited Editor/Viewer's completely ordinary "open this
+  document" flow would have 401'd against any ACL'd document even after
+  signing in -- fixed by adding `remoteAuthHeaders()` and threading it
+  into all four methods, before any test caught it live.
+
+  Deliberately out of scope: revoking/transferring ownership itself (an
+  Owner can invite/remove Editors and Viewers, but there's no "make
+  someone else Owner" or "Owner leaves" flow); a directory/search of
+  existing users to invite by name rather than typing a full email;
+  invite-by-link-with-signup for someone who doesn't have an account
+  yet at all.
+- **Comments panel: filter tabs (task #137).** **Done, v1.** Four
+  mutually exclusive tabs above the comments list -- All (default), To
+  Me, Open, Resolved -- backed by a pure `filterComments(comments,
+  filter, myEmail)` (`commentfiltermodel.go`) so the filtering logic
+  itself has no browser/DOM dependency to test around. Open/Resolved
+  split on the existing `Comment.Resolved` bool; To Me reuses task
+  #138's own `mentionsUser` (see below) against the signed-in user's
+  email, and deliberately matches *nothing* -- not everything -- when
+  nobody's signed in, since there's no identity to check a mention
+  against. An unrecognized filter value falls back to behaving like
+  All, defensively.
+- **Comments: @mention collaborators (task #138).** **Done, v1** for
+  the visual/filterable half; email notification is a deliberate scope
+  cut (see below). `mentionmodel.go` is pure: `parseMentions` finds
+  every `@user@domain.tld`-shaped mention in a comment's text (deliberately
+  anchored to a real email shape via regex, not a bare `@word`, so "the
+  meeting @ 3pm" or an X/Twitter-style handle never misparses as a
+  mention), `mentionsUser` checks whether a given email is among them
+  (an empty/no-one-signed-in email never matches), and
+  `commentSegments` splits a comment's text into plain/mention pieces
+  for rendering. `comment.go`'s `renderComments` builds each comment's
+  text as a mix of plain text nodes and `<span class="comment-mention">`
+  elements per those segments, rather than one `SetTextContent` call.
+
+  Deliberately out of scope: bare-handle mentions (`@alice` with no
+  real directory to resolve against -- task #140's own grant list is
+  the closest thing to a directory, but nothing requires using it, so
+  this task didn't build on that assumption); autocomplete while typing
+  `@`; and actual email notification on mention, the biggest cut --
+  this stack has zero outbound-email-sending infrastructure anywhere (a
+  pre-existing gap this roadmap already named before this task started),
+  and standing one up (real SMTP/transactional-email integration, with
+  all the deliverability/abuse-prevention concerns that come with it)
+  was judged a materially larger, security-sensitive undertaking than
+  this task's own slice. Today a mention is purely visual (a
+  highlighted span) and filterable (task #137's own To Me tab) --
+  nothing else observes it yet.
 - **Signing.** Digital signatures via both a web-standard signing path
   and regional signature systems reached through the plugin API (not
   baked into the core app, since those systems vary a lot by
@@ -1500,60 +2023,137 @@ depends on what:
   Verified id-for-id/class-for-class against the file it replaced, and
   by the full e2e suite (which exercises nearly every element in it)
   passing unchanged.
-- **`package main` everywhere.** Every file in `editor/` -- roughly 60
-  of them, `model.go`/`layoutmodel.go`/`main.gox` among the largest --
-  declares `package main`, required only for the *one* file that
-  defines a real entry point (`main.gox`'s `func main`, `js`/`wasm`-
-  only; `native_stub.go`'s no-op stand-in on every other platform).
-  That's Go-legal -- every file in a directory must share one package,
-  and a WASM binary needs exactly one `main` -- but it's not the usual
-  shape: idiomatic Go keeps `package main` to a thin entry point and
-  puts real logic in importable subpackages a directory each (compare
-  gojiberry's own `crdt`/`domrt`/`fontserver`/`gox` split, or this PR's
-  own new `editor/ui`). Decomposing `editor/`'s ~60 files into
-  subpackages (`editor/model`, `editor/layout`, `editor/styles`, and
-  so on, mirroring the very groupings
-  `docs/architecture/document-model.md`/`feature-panels.md` already
-  use) would let `go doc`/`go vet`/IDE navigation reason about each
-  area's public surface independently, and make circular-dependency
-  mistakes a compile error instead of just bad file organization --
-  but it's a large, mechanical, high-risk-of-import-cycle rewrite
-  touching every file, not attempted yet.
-- **`main.gox` itself, 2196 lines, is the single largest refactor
-  candidate in the codebase** (`editor/model.go` is next at 1143, then
-  a steep drop to `blocks.go` at 810) -- every other feature already
-  has its own `featurename.go` (DOM wiring) +
-  `featurenamemodel.go` (pure logic) pair kept small by construction;
-  `main.gox` is the one file that never got that split, since it also
-  owns cross-feature concerns no single feature file can (element
-  lookups/`wire()`, the keyboard/mouse/wheel event dispatch, canvas
-  drawing/`drawDesignOverlay`, and `editor` struct's own fields). A
-  natural split mirrors what's already true in spirit: pull each
-  feature's own event-wiring block out into that feature's `.go` file
-  (most already take `*editor` as a receiver-shaped parameter, so this
-  is closer to a move than a rewrite), leaving `main.gox` with just
-  `wire()`'s own top-level dispatch, the canvas draw loop, and
-  `editor`'s struct definition. The actual file-split above is still
-  open, but the repetition that made it worth flagging in the first
-  place -- `ed.document.GetElementByID(id).AddEventListener(event,
-  jsFuncOf(fn))` repeated at some 90 call sites across `main.gox` and
-  every `wireX`-style feature file (`fontpicker.go`, `styleeditor.go`,
-  `config.go`, `findreplace.go`, `plugin.go`, `outline.go`,
-  `bulletlist.go`, `specialchar.go`, `link.go`, `wordcount.go`) -- is
-  **Done**: two new `*editor` methods, `element(id)` (a short alias
-  for the `GetElementByID` chain) and `on(id, event, fn)` (wraps
-  `element(id).AddEventListener(event, jsFuncOf(fn))`), collapse
-  `ed.document.GetElementByID("toolbar-undo").AddEventListener("click",
-  jsFuncOf(func() { ed.undo() }))` to `ed.on("toolbar-undo", "click",
-  ed.undo)` everywhere that pattern occurred. Dynamically created
-  elements with no id of their own (a font-picker list item, a style
-  list entry) still use `AddEventListener`/`jsFuncOf` directly, since
-  `on`'s whole point is the id lookup `element` does internally --
-  there's nothing to alias for an element that was just built in
-  memory. `element` also caches by id now: every id it looks up names
-  a fixed node that's never re-created, only ever cleared and
-  rebuilt from the inside (the font/style/special-char lists' own
-  `SetInnerHTML("")` calls), so a cached reference never goes stale.
+- **`main.gox` itself was the single largest refactor candidate in the
+  codebase, 2888 lines by the time this got done.** **Done, v1**: split
+  down to 1909 lines by pulling each feature's own event-wiring block
+  out into a real home, matching the `featurename.go` (DOM wiring) +
+  `featurenamemodel.go` (pure logic) pair every other feature already
+  had -- `main.gox` was the one file that never got that split, since
+  it also owned cross-feature concerns no single feature file could
+  (element lookups/`wire()`, keyboard/mouse/wheel dispatch, canvas
+  drawing, `editor` struct's own fields). Five new files: `images.go`
+  (image insert/decode/contour-scan + its own toolbar wiring, pulled
+  out from being inline in `main.gox`), `design.go` (Design mode's
+  frame overlay/hit-test/Explode tool, `dragFrameState`), `rendering.go`
+  (`drawPages`/`drawPageBackground`/`drawPageElements`/
+  `drawBlockDecorations` -- the actual per-frame canvas paint, as
+  opposed to `main.gox`'s own `redrawImpl` which orchestrates *when* a
+  frame paints), `formatting.go` (every character/paragraph toolbar
+  control -- bold/italic/color/highlight/case/lists/indent/alignment/
+  line-spacing/column-count -- previously ~250 lines with no home of
+  their own), `viewport.go` (page size/zoom/Pageless/View Margins/View
+  mode/shortcuts-panel -- "how the document is displayed" as opposed to
+  formatting's "what the document contains"). Existing feature files
+  (`link.go`, `table.go`, `comment.go`, `tag.go`, `background.go`,
+  `pageelements.go`, `margins.go`, `outline.go`) each gained their own
+  `wireXPanel()`/`wireXUI()` method for wiring that used to sit inline
+  in `main.gox`'s `wire()`, matching `fontpicker.go`'s pre-existing
+  `wireFontPicker()`/`comment.go`'s `wireCommentFilterTabs()`
+  convention rather than inventing a new one. What's left in
+  `main.gox` is genuinely cross-cutting and has nowhere else to live:
+  `element`/`on`/`jsFuncOf`, the `editor` struct and `newEditor`/
+  `loadDocument`, the save/redraw lifecycle
+  (`save`/`flushSave`/`redraw`/`redrawImpl`), `updateDebugState`/
+  `updateToolbarState` (read nearly every feature's own state to
+  populate `#doc-state`/toolbar button classes, so can't be owned by
+  any one feature), `canvasLocal`/`resizeCanvas`/`scrollToCursor`/
+  `moveVertical`, `wire()`'s own top-level dispatch (mouse/wheel/drag/
+  keyboard, plus now mostly a flat list of `ed.wireX()` calls into the
+  files above), and `wireSync`/`syncTick`. Verified by the full native
+  + 16-script e2e suite passing with zero regressions both immediately
+  after the split and again once more after further edits, exactly as
+  strictly as any feature-adding task on this roadmap.
+- **`package main` everywhere, and whether `editor/` (108 files, ~29k
+  lines) should become real subpackages.** Investigated across two
+  passes. The first found `editor/` splits cleanly in half by a
+  mechanical test (33 files with zero `*editor` references and no
+  `js`/`wasm` build tag, vs. 36 wasm-only DOM-wiring files that all
+  reference `*editor`) -- but that the pure-logic half isn't a set of
+  independent feature slices the way the wiring half is: it's one
+  thing, `document` (`model.go`) and its methods, spread across every
+  `*model.go` file plus `blocks.go`/`linewise.go`/`layout.go`/
+  `styles.go`/`undomodel.go`/`frames.go`/`sync.go`. Export's own
+  `ExportMarkdown`/`ExportHTML`/etc. were literally `func (d
+  *document) ExportX()` at the time, not a separate consumer calling
+  into `document` from outside -- which seemed to rule out piloting
+  the subpackage split on export first, since there was no small
+  self-contained piece to pilot on at all, only the whole ~33-file
+  cluster moved together in one pass.
+  
+  **Done, v1: `editor/export` is now a real subpackage** -- the second
+  pass found a way around that wall the first pass missed. The actual
+  blocker was never "methods vs. functions," it was that export's own
+  functions read `document`'s fields directly, and those field types
+  are defined in package `main`, which nothing can import. The fix:
+  decouple the interface from `document`'s own types entirely. A new
+  `Exporter` interface (`Export(Snapshot) ([]byte, error)`) and seven
+  implementations (`Markdown`/`PlainText`/`HTML`/`RTF`/`EPUB`/`PDF`/
+  `DOCX`, each its own file) live in `editor/export`, operating only
+  on `Snapshot` -- a plain data structure (`Block`/`Segment`/`Format`)
+  built entirely from `editor/export`'s own exported types, with zero
+  dependency on `document`'s internal representation (a gap buffer
+  plus per-character formatting, read via `runeAt`/`fmtAt`).
+  `document.exportSnapshot()` (a new `exportsnapshot.go`, still in
+  `main`) walks the live document exactly once into a `Snapshot`; the
+  seven `ExportX` methods every call site already used become one-line
+  adapters (`export.Markdown{}.Export(d.exportSnapshot())`) rather
+  than disappearing, so `export.go` (the wasm download-trigger file)
+  and all 51 existing export tests needed zero changes. A genuine
+  simplification fell out of this too: five formats used to each
+  independently walk the document's characters into maximal-
+  identical-format runs (`exportInlineMarkdown`/`exportInlineHTML`/
+  `exportInlineRTF`/`exportInlineDOCX`/`exportInlineXHTML`, effectively
+  the same loop copy-pasted five times); `exportSnapshot`'s own
+  `Segments` does that walk exactly once, and every `Exporter` just
+  consumes the result. EPUB's own XHTML rendering also collapsed from
+  a near-duplicate of HTML's block-walking loop into one shared
+  `renderHTMLDocument(snap, xhtml bool)`. Verified against the full
+  existing export test suite (all 51 tests, plus `verify_export.ts`'s
+  own e2e coverage) passing completely unchanged, byte-for-byte, since
+  they only ever called the public `document.ExportX()` surface.
+  
+  **Done, v1: `editor/storage` and `editor/translate` too.** Checking
+  the same pluggable-strategy question against these two (task #121/
+  #106) turned out to need less work than export, not more:
+  `storage.go`'s `StorageAdapter` interface already spoke entirely in
+  `string`/`[]byte`/`error` -- no dependency on `document`'s own types
+  at all, since it persists already-marshaled bytes, not the live
+  document -- so it moved into `editor/storage` with *no* DTO
+  translation step, unlike export's own `Snapshot`. The two places a
+  concrete adapter used to reach into this app's own globals directly
+  (`localStorageAdapter`'s hardcoded legacy LocalStorage key,
+  `remoteAdapter`'s package-level `remoteAuthHeaders` call) became
+  constructor fields instead (`LocalStorageAdapter.LegacyDefaultKey`,
+  `RemoteAdapter.AuthHeaders func() map[string]string`) -- the package
+  itself now knows nothing app-specific, `storageadapter.go` (still in
+  `package main`) supplies both. `translate.go`'s `fetchTranslation`
+  needed even less: already just `func(backend, text, targetLang
+  string) (string, error)`, no interface at all (there's only one real
+  implementation, an HTTP POST -- the "pluggable" part is the backend
+  *URL* being configurable, not multiple Go implementations), so it
+  became `editor/translate`'s exported `Fetch` with a straight
+  rename. Every existing test for both (the storage backend-name
+  constant tests, `TestCanShareByLink`, the full document-manager/
+  share/canvascontextmenu e2e coverage) passed unchanged once updated
+  to import the new package's own names.
+
+  What neither this nor export's own win unlocks is the *rest* of
+  `document`'s own ~33-file cluster (`model.go`/`blocks.go`/
+  `layout.go`/comments/tags/margins/etc.) -- those aren't pluggable
+  strategies with multiple interchangeable implementations the way
+  export/storage/translate are, they're `document`'s own core,
+  intrinsic behavior, and forcing an `Exporter`-style interface onto
+  something with exactly one real implementation would be
+  over-abstraction, not the same win. Moving *that* cluster into a
+  real `editor/model` subpackage is still the large, mechanical,
+  high-risk-of-import-cycle rewrite the previous version of this
+  bullet described, genuinely unrelated to what unlocked export:
+  exporting every currently-unexported type/method the wasm-wiring
+  half reaches into, and rewriting every `ed.doc.X`/bare-type reference
+  across all 36+ wiring files to a `model.X`-qualified form, with no
+  safe halfway point along the way. Best attempted as its own
+  dedicated pass with a full session's budget, not folded into
+  unrelated feature work.
 - **Go toolchain: `go 1.25.0` kept deliberately, dev tools tracked via
   `go get -tool`, a linter adopted.** **Done**, both here and in
   gojiberry: `go.mod`'s `go 1.25.0` directive stays as-is (not pinned
@@ -1727,3 +2327,42 @@ depends on what:
   next addition alongside a linter; `gofumpt` (a stricter superset of
   `gofmt`, already the formatting baseline both repos hold to) would
   be a purely mechanical style tightening, not urgent on its own.
+- **A Docker container (or compose stack) to run the whole app --
+  not started.** Today, running this for real means building the
+  client by hand (`make wasm`, or `make run`) and separately starting
+  whichever `gojiberry` backend binaries a given deployment actually
+  wants (`docstore` -- now optionally serving `/auth/*` too, task
+  #141 -- `fontserver`, `syncserver`, `translateserver`), each its own
+  env-var-configured process with no shared entrypoint tying them
+  together. `legacy/docker-compose.yml` is a real Docker Compose file
+  in this repo already, but it's the *old*, pre-WASM Encore-based
+  implementation's own Postgres container -- unrelated to `editor/`,
+  the app every task on this roadmap actually targets. Nothing here
+  containerizes the current app at all yet.
+
+  A real "run the entire thing" stack needs: a Dockerfile per
+  `gojiberry` binary (a standard two-stage Go build -- `golang:1.25`
+  builder, a minimal `scratch`/`distroless` runtime image, matching
+  the single-static-binary shape each of `docstore`/`fontserver`/
+  `syncserver`/`translateserver` already has); a Dockerfile (or a
+  build stage) that runs `make wasm` and serves the resulting
+  `editor/` directory as static files (nginx or Caddy, or reusing
+  Go's own `http.FileServer` the way `editor_test.go`'s own e2e
+  harness already does for tests); and a `docker-compose.yml` wiring
+  all of them onto one Docker network with real container-hostname
+  URLs, then getting those URLs into the client -- most of them are
+  already runtime-configurable via `?sync=`/`?fonts=` URL query
+  params or the Settings panel's own `StorageRemoteURL`/
+  `TranslateBackendURL` fields (no rebuild needed), but there's no
+  single place today that assembles "here's the compose-network
+  hostname for each service" into the URLs the static bundle actually
+  ships with, so a deployer still has to configure each by hand
+  post-deploy (or template `index.html` at container-build time,
+  itself a new step). `docstore`'s own optional `/auth/*` mounting
+  (`GOJIBERRY_DOCSTORE_AUTH_PROVIDERS`/`_BASE_URL`) adds a second
+  layer to that same problem: an OIDC provider's own registered
+  redirect URI has to be the compose stack's real externally-reachable
+  address, not a container-internal hostname, so local/self-hosted
+  sign-in needs either a fixed public URL or documented instructions
+  for registering a provider against whatever address the deployer
+  actually exposes.

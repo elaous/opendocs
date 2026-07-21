@@ -128,8 +128,8 @@ func layoutDocument(ctx *html.Context2D, d *document) *layout {
 		if d.Pageless {
 			w, _ := d.pageDimensions()
 			return []Frame{{
-				X: leftMargin, Y: topMargin,
-				W: w - leftMargin - pageMarginRight,
+				X: d.marginLeft(), Y: d.marginTop(),
+				W: w - d.marginLeft() - d.marginRight(),
 				H: 1e18,
 			}}
 		}

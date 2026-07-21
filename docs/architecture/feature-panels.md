@@ -87,56 +87,67 @@ wired to a real canvas.
   `saveSettingsPanel` redraws immediately on Save the same way a
   theme change already does, rather than waiting for the next edit or
   reload.
-- **`storagemodel.go`**/**`storage.go`** — the storage-adapter
-  abstraction the settings panel's "Storage backend" picker exposes,
-  split the same way `configmodel.go`/`config.go` are:
-  `storagemodel.go` (no js/wasm dependency) carries the `StorageAdapter`
-  interface (`Save`/`Load`/`Delete`/`List`, all keyed by document ID),
-  `StorageMeta`, and the three backend-name constants
-  (`storageBackendLocalStorage`/`IndexedDB`/`Remote`) plus
-  `isValidStorageBackend`, the same "a corrupt or outdated saved value
-  degrades to a safe default rather than erroring" posture
-  `parseConfig` already has for the rest of `appConfig`.
-  `configmodel.go`'s `appConfig` gained two fields for this --
-  `StorageBackend` (the "default adapter" a document manager's own
-  config would otherwise carry, until task 81 exists to hold it) and
-  `StorageRemoteURL` -- both surfaced in `#settings-panel` next to the
-  existing theme/autosave/page-size fields. `storage.go` (wasm-only)
-  implements the three backends `storageAdapterFor(cfg)` chooses
-  between:
-  - **LocalStorage** (`localStorageAdapter`, still the default --
+- **`editor/storage`** (a real Go subpackage, not a `package main`
+  file pair) — the storage-adapter abstraction the settings panel's
+  "Storage backend" picker exposes. `adapter.go` (no js/wasm
+  dependency) carries the `Adapter` interface (`Save`/`Load`/`Delete`/
+  `List`, all keyed by document ID, and by plain `[]byte` payloads --
+  no dependency on `editor`'s own document type at all, which is what
+  let this move into a real subpackage with no DTO translation step,
+  unlike `editor/export`), `Meta`, the three backend-name constants
+  (`LocalStorage`/`IndexedDB`/`Remote`) plus `IsValidBackend`, the same
+  "a corrupt or outdated saved value degrades to a safe default rather
+  than erroring" posture `parseConfig` already has for the rest of
+  `appConfig`. `configmodel.go`'s `appConfig` gained two fields for
+  this -- `StorageBackend` (the "default adapter" a document manager's
+  own config would otherwise carry, until task 81 exists to hold it)
+  and `StorageRemoteURL` -- both surfaced in `#settings-panel` next to
+  the existing theme/autosave/page-size fields. `browser.go`
+  (wasm-only, inside `editor/storage`) implements the three concrete
+  backends `storageadapter.go`'s `storageAdapterFor(cfg)` (back in
+  `package main`) chooses between:
+  - **LocalStorage** (`LocalStorageAdapter`, still the default --
     upgrading this editor never silently switches an existing user's
-    storage) -- `storageDefaultDocID` (today's one and only document
-    ID) maps onto `storageKey`, the exact same unprefixed key this
-    editor always saved under, so nothing needs migrating; any other
-    ID gets its own `"ondesign-doc-"`-prefixed key instead, ready for a
-    future document manager to use without a redesign.
-  - **IndexedDB** (`indexedDBAdapter`) -- built directly on
+    storage) -- `DefaultDocID` (today's one and only document ID) maps
+    onto `LegacyDefaultKey` (a constructor field `storageAdapterFor`
+    sets to `storageKey`, the exact same unprefixed key this editor
+    always saved under, so nothing needs migrating -- kept as a plain
+    constructor parameter rather than a package-level constant since
+    it's this app's own legacy key, not something a generic storage
+    package should hardcode); any other ID gets its own
+    `"ondesign-doc-"`-prefixed key instead, ready for a future
+    document manager to use without a redesign.
+  - **IndexedDB** (`IndexedDBAdapter`) -- built directly on
     `gojiberry/domrt/browser`'s existing `OpenDatabase`/`Database`/
     `Transaction`/`ObjectStore` wrapper (a single `documents` object
     store, keyed by `id`), opened lazily on first use so picking this
     backend in Settings without ever saving never prompts the browser
     for anything. `ObjectStore.GetAll` (added to `gojiberry` alongside
     this) backs `List`.
-  - **Remote** (`remoteAdapter`) -- a plain `fetch`-based HTTP client
+  - **Remote** (`RemoteAdapter`) -- a plain `fetch`-based HTTP client
     (`browser.Fetch`/`FetchOpts`, the same blocking-via-channel
     convention `awaitIDBRequest` already uses) for a
     `gojiberry/docstore` server's API (`PUT`/`GET`/`DELETE /docs/{id}`,
-    `GET /docs`). This is the adapter that makes Postgres/MongoDB/S3/
-    local-filesystem storage reachable at all: a browser can't speak
-    any of those wire protocols directly, so `docstore`'s own
-    `Adapter` (Memory/LocalFS/Postgres/MongoDB/S3, see
-    `gojiberry`'s own README) lives entirely server-side, chosen by
-    the server operator's `GOJIBERRY_DOCSTORE_BACKEND`, completely
-    independent of which client-side adapter (`LocalStorage`/
-    `IndexedDB`/`Remote`) any given browser picks. Switching *either*
-    side's backend is a config change, never a rebuild.
+    `GET /docs`). Its `AuthHeaders func() map[string]string` field
+    (set to `storageadapter.go`'s own `remoteAuthHeaders`, which reads
+    `identity.go`'s bearer token) is the same pattern
+    `LegacyDefaultKey` uses: the package stays free of any app-
+    specific global, called back into instead. This is the adapter
+    that makes Postgres/MongoDB/S3/local-filesystem storage reachable
+    at all: a browser can't speak any of those wire protocols
+    directly, so `docstore`'s own `Adapter` (Memory/LocalFS/Postgres/
+    MongoDB/S3, see `gojiberry`'s own README) lives entirely
+    server-side, chosen by the server operator's
+    `GOJIBERRY_DOCSTORE_BACKEND`, completely independent of which
+    client-side adapter (`LocalStorage`/`IndexedDB`/`Remote`) any
+    given browser picks. Switching *either* side's backend is a config
+    change, never a rebuild.
   `main.gox`'s `flushSave`/`loadDocument` now go through `ed.storage`
-  (an interface field, rebuilt by `saveSettingsPanel` the moment a
-  backend switch is saved, so it takes effect on the very next
-  autosave without a reload) instead of calling `browser.LocalStorage`
-  directly -- the only change to either function beyond the interface
-  indirection itself.
+  (a `storage.Adapter` field, rebuilt by `saveSettingsPanel` the
+  moment a backend switch is saved, so it takes effect on the very
+  next autosave without a reload) instead of calling
+  `browser.LocalStorage` directly -- the only change to either
+  function beyond the interface indirection itself.
 - **`findreplacemodel.go`**/**`findreplace.go`** — Find & Replace
   (`#find-panel`, opened by the toolbar's Find button or Ctrl+F), split
   the same way `undomodel.go`/`undo.go` are: `findreplacemodel.go` (no

@@ -1,0 +1,49 @@
+package ui
+
+import "github.com/elaous/gojiberry/gox"
+
+// CommentPanel renders #comment-panel: the Add Comment dialog (task
+// #80, comment.go), prompting for the comment's own text the same
+// way TablePanel prompts for a row/column count -- see that file's
+// own doc comment for the shared shape. A textarea, not a plain text
+// input, since a comment's own text is prose, not a short label.
+func CommentPanel() gox.Node {
+	return gox.El("div", []gox.Attr{gox.A("id", "comment-panel"), gox.A("class", "find-panel hidden")},
+		gox.El("label", nil,
+			gox.Text("Comment "),
+			gox.El("textarea", []gox.Attr{
+				gox.A("id", "comment-text"), gox.A("rows", "3"), gox.A("placeholder", "Add a comment..."),
+			}),
+		),
+		btn("comment-insert", "", "Add"),
+		btn("comment-cancel", "Close", "×"),
+	)
+}
+
+// CommentsPanel renders #comments-panel: the review-comments sidebar
+// (comment.go's renderComments), populated live from
+// #comments-list -- the same shape OutlinePanel gives its own
+// #outline-list. commentFilterTab renders task #137's own filter
+// tabs above it (All/To Me/Open/Resolved) -- mutually exclusive
+// (comment.go's own setCommentsFilter toggles "active" across all
+// four, the same single-active-tab convention #toolbar button.active
+// already uses elsewhere), filtering #comments-list in place
+// (commentfiltermodel.go's own filterComments) rather than hiding
+// items with CSS, so an empty result renders the panel's own real
+// empty-state message instead of a blank list.
+func CommentsPanel() gox.Node {
+	children := append(panelHeading("comments-close", "Comments"),
+		gox.El("div", []gox.Attr{gox.A("id", "comments-filter-tabs"), gox.A("class", "comments-filter-tabs")},
+			commentFilterTab("comments-filter-all", "All"),
+			commentFilterTab("comments-filter-tome", "To Me"),
+			commentFilterTab("comments-filter-open", "Open"),
+			commentFilterTab("comments-filter-resolved", "Resolved"),
+		),
+		gox.El("div", []gox.Attr{gox.A("id", "comments-list")}),
+	)
+	return modalPanel("comments-panel", "comments-inner", children...)
+}
+
+func commentFilterTab(id, label string) gox.Node {
+	return gox.El("button", []gox.Attr{gox.A("id", id), gox.A("class", "comment-filter-tab")}, gox.Text(label))
+}

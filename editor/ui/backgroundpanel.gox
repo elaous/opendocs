@@ -1,0 +1,31 @@
+package ui
+
+import "github.com/elaous/gojiberry/gox"
+
+// BackgroundPanel renders #background-panel: task #82's own per-page
+// background image manager (background.go) -- a mode picker (None/
+// Fixed/Random) plus an "Add Image" file picker and a live list of
+// thumbnails (populated by background.go's renderBackgroundImages the
+// same way comment.go's renderComments populates #comments-list), each
+// with its own Remove button.
+func BackgroundPanel() gox.Node {
+	children := append(panelHeading("background-close", "Background Images"),
+		gox.El("label", nil,
+			gox.Text("Mode "),
+			selectEl("background-mode", "Background image mode",
+				opt("", "None"),
+				opt("fixed", "Fixed (always the first image)"),
+				opt("random", "Random per page"),
+			),
+		),
+		btn("background-add", "", "Add Image"),
+		gox.El("input", []gox.Attr{
+			gox.A("id", "background-file-input"),
+			gox.A("class", "hidden-input"),
+			gox.A("type", "file"),
+			gox.A("accept", "image/*"),
+		}),
+		gox.El("div", []gox.Attr{gox.A("id", "background-list")}),
+	)
+	return modalPanel("background-panel", "background-inner", children...)
+}

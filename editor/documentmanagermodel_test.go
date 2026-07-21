@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/elaous/OnDesign/editor/storage"
 )
 
 func TestDocumentTitleUsesFirstNonEmptyLine(t *testing.T) {
@@ -51,16 +53,20 @@ func TestSummarizeDocumentParsesTitleFromSavedBytes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshalDocument: %v", err)
 	}
-	meta := StorageMeta{ID: "abc", UpdatedAt: "2026-01-01T00:00:00Z", Size: len(data)}
+	meta := storage.Meta{ID: "abc", UpdatedAt: "2026-01-01T00:00:00Z", Size: len(data)}
 	got := summarizeDocument(meta, []byte(data))
 	want := documentSummary{ID: "abc", Title: "My Document", Preview: "My Document", UpdatedAt: "2026-01-01T00:00:00Z", Size: len(data)}
-	if got != want {
+	// documentSummary carries a []string (Tags) since task #83, no
+	// longer comparable with != -- compare the fields individually
+	// instead (want.Tags is nil here, matched by got.Tags == nil below).
+	if got.ID != want.ID || got.Title != want.Title || got.Preview != want.Preview ||
+		got.UpdatedAt != want.UpdatedAt || got.Size != want.Size || len(got.Tags) != 0 {
 		t.Fatalf("summarizeDocument() = %+v, want %+v", got, want)
 	}
 }
 
 func TestSummarizeDocumentCorruptDataFallsBackToUntitled(t *testing.T) {
-	meta := StorageMeta{ID: "bad", Size: 3}
+	meta := storage.Meta{ID: "bad", Size: 3}
 	got := summarizeDocument(meta, []byte("not json"))
 	if got.Title != "Untitled" {
 		t.Fatalf("summarizeDocument().Title = %q, want %q", got.Title, "Untitled")
@@ -242,5 +248,64 @@ func TestFilterDocumentSummariesNoMatchReturnsEmpty(t *testing.T) {
 	got := filterDocumentSummaries(summaries, "zzz")
 	if len(got) != 0 {
 		t.Fatalf("filterDocumentSummaries() = %+v, want no matches", got)
+	}
+}
+
+func TestFilterDocumentSummariesByTagMatchesExactly(t *testing.T) {
+	summaries := []documentSummary{
+		{ID: "1", Title: "A", Tags: []string{"Work", "Draft"}},
+		{ID: "2", Title: "B", Tags: []string{"Personal"}},
+		{ID: "3", Title: "C", Tags: nil},
+	}
+	got := filterDocumentSummariesByTag(summaries, "Work")
+	if len(got) != 1 || got[0].ID != "1" {
+		t.Fatalf("filterDocumentSummariesByTag() = %+v, want just entry 1", got)
+	}
+}
+
+func TestFilterDocumentSummariesByTagEmptyTagReturnsEverything(t *testing.T) {
+	summaries := []documentSummary{{ID: "1", Tags: []string{"Work"}}, {ID: "2"}}
+	got := filterDocumentSummariesByTag(summaries, "")
+	if len(got) != 2 {
+		t.Fatalf("filterDocumentSummariesByTag() with an empty tag = %+v, want both entries", got)
+	}
+}
+
+func TestFilterDocumentSummariesByTagNoMatchReturnsEmpty(t *testing.T) {
+	summaries := []documentSummary{{ID: "1", Tags: []string{"Work"}}}
+	got := filterDocumentSummariesByTag(summaries, "Nope")
+	if len(got) != 0 {
+		t.Fatalf("filterDocumentSummariesByTag() = %+v, want no matches", got)
+	}
+}
+
+func TestAllDocumentTagsDedupesAndSorts(t *testing.T) {
+	summaries := []documentSummary{
+		{ID: "1", Tags: []string{"Work", "Zeta"}},
+		{ID: "2", Tags: []string{"Work", "Draft"}},
+		{ID: "3", Tags: nil},
+	}
+	got := allDocumentTags(summaries)
+	want := []string{"Draft", "Work", "Zeta"}
+	if len(got) != len(want) {
+		t.Fatalf("allDocumentTags() = %v, want %v", got, want)
+	}
+	for i, w := range want {
+		if got[i] != w {
+			t.Fatalf("allDocumentTags() = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestSummarizeDocumentPopulatesTags(t *testing.T) {
+	d := newTestDoc("hello")
+	d.AddDocumentTag("Work")
+	data, err := marshalDocument(d)
+	if err != nil {
+		t.Fatalf("marshalDocument: %v", err)
+	}
+	got := summarizeDocument(storage.Meta{ID: "abc"}, []byte(data))
+	if len(got.Tags) != 1 || got.Tags[0] != "Work" {
+		t.Fatalf("summarizeDocument().Tags = %v, want [Work]", got.Tags)
 	}
 }

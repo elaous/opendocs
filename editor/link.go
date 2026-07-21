@@ -10,6 +10,23 @@
 // href whenever the pointer sits over one (document.linkAt()).
 package main
 
+// wireLinkPanel wires the toolbar's Insert Link button and the panel's
+// own Insert/Cancel/heading-picker controls.
+func (ed *editor) wireLinkPanel() {
+	ed.on("toolbar-link", "click", ed.openLinkPanel)
+	ed.on("link-insert", "click", ed.commitLinkPanel)
+	ed.on("link-cancel", "click", func() {
+		ed.element("link-panel").ClassListAdd("hidden")
+		ed.hidden.Focus()
+	})
+	ed.on("link-heading", "change", func() {
+		v := ed.element("link-heading").GetValue()
+		if v != "" {
+			ed.element("link-href").SetValue(v)
+		}
+	})
+}
+
 // openLinkPanel prefills the label field from the current selection's
 // own text (empty when there's none, the collapsed-cursor case), fills
 // the heading picker fresh (in case headings changed since it was last

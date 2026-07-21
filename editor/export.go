@@ -1,10 +1,11 @@
 //go:build js && wasm
 
 // export.go is the browser-side half of document export: turning
-// exportmodel.go's/exportepubmodel.go's/exportpdfmodel.go's/
-// exportdocxmodel.go's pure ExportX serializers into an actual file
-// the user's browser saves to disk, with no server round trip -- task
-// #72's own seven formats are all done as of this file. File > Export
+// exportsnapshot.go's ExportX methods (thin adapters over the real
+// editor/export package -- see that package's own doc comment) into
+// an actual file the user's browser saves to disk, with no server
+// round trip -- task #72's own seven formats are all done as of this
+// file. File > Export
 // (filemenu.go, task #127) picks which one by calling exportAs
 // directly with the clicked item's own format -- the toolbar's old
 // format <select> + Export button pair this replaced instead read a

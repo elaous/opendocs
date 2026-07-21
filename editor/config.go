@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"strconv"
 
+	"github.com/elaous/OnDesign/editor/storage"
 	"github.com/elaous/gojiberry/domrt/browser"
 )
 
@@ -111,7 +112,7 @@ func (ed *editor) saveSettingsPanel() {
 		ed.config.AutosaveDelayMs = int(secs * 1000)
 	}
 	ed.config.DefaultPageSize = ed.element("settings-default-pagesize").GetValue()
-	if backend := ed.element("settings-storage-backend").GetValue(); isValidStorageBackend(backend) {
+	if backend := ed.element("settings-storage-backend").GetValue(); storage.IsValidBackend(backend) {
 		ed.config.StorageBackend = backend
 	}
 	ed.config.StorageRemoteURL = ed.element("settings-storage-remote-url").GetValue()

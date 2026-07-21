@@ -4,7 +4,7 @@
 // IDs -- with no js/wasm build tag, the same "pure logic gets a plain
 // native unit test" split outlinemodel.go's own doc comment
 // establishes for outline.go. documentmanager.go (wasm-only) is the
-// panel wiring: rendering the list against whatever StorageAdapter is
+// panel wiring: rendering the list against whatever storage.Adapter is
 // configured, and the open/duplicate/delete/new-document actions
 // themselves.
 package main
@@ -14,10 +14,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/elaous/OnDesign/editor/storage"
 )
 
 // documentSummary is one entry in the document manager's own grid:
-// StorageMeta's identity/bookkeeping plus a human-readable Title and a
+// storage.Meta's identity/bookkeeping plus a human-readable Title and a
 // longer Preview snippet, both derived from the document's own content
 // -- documents have no separate title field of their own (see
 // documentTitle/documentPreview).
@@ -27,6 +29,12 @@ type documentSummary struct {
 	Preview   string
 	UpdatedAt string
 	Size      int
+	// Tags mirrors the summarized document's own d.Tags (task #83) --
+	// populated by summarizeDocument, consumed by
+	// filterDocumentSummariesByTag/allDocumentTags below and rendered
+	// as a small chip list on each card (documentmanager.go's own
+	// renderDocumentManagerCards).
+	Tags []string
 }
 
 // documentTitleMaxRunes caps how much of a document's first line
@@ -118,14 +126,16 @@ func documentPreview(d *document) string {
 // list over one bad entry -- the same "don't let one bad save block
 // everything else" posture parseConfig's own doc comment takes for
 // settings.
-func summarizeDocument(meta StorageMeta, data []byte) documentSummary {
+func summarizeDocument(meta storage.Meta, data []byte) documentSummary {
 	title := "Untitled"
 	preview := ""
+	var tags []string
 	if d, err := unmarshalDocument(string(data), "docmanager-summary"); err == nil {
 		title = documentTitle(d)
 		preview = documentPreview(d)
+		tags = d.Tags
 	}
-	return documentSummary{ID: meta.ID, Title: title, Preview: preview, UpdatedAt: meta.UpdatedAt, Size: meta.Size}
+	return documentSummary{ID: meta.ID, Title: title, Preview: preview, UpdatedAt: meta.UpdatedAt, Size: meta.Size, Tags: tags}
 }
 
 // filterDocumentSummaries returns the entries whose own Title contains
@@ -150,11 +160,54 @@ func filterDocumentSummaries(summaries []documentSummary, query string) []docume
 	return out
 }
 
+// filterDocumentSummariesByTag returns the entries that carry tag
+// exactly (case-sensitive, matching AddDocumentTag's own exact-string
+// footing) -- the document manager's own tag filter dropdown, applied
+// alongside filterDocumentSummaries' text search rather than instead
+// of it (applyDocumentManagerFilter runs both). An empty tag matches
+// everything, the same "no filter selected" convention
+// filterDocumentSummaries' own empty query takes.
+func filterDocumentSummariesByTag(summaries []documentSummary, tag string) []documentSummary {
+	if tag == "" {
+		return summaries
+	}
+	var out []documentSummary
+	for _, s := range summaries {
+		for _, t := range s.Tags {
+			if t == tag {
+				out = append(out, s)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// allDocumentTags collects every distinct tag across summaries,
+// sorted -- the document manager's own tag filter dropdown builds its
+// option list from this each render, rather than keeping a separate
+// cross-document tag registry: whatever tags are actually in use
+// right now are the only ones worth offering as a filter.
+func allDocumentTags(summaries []documentSummary) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range summaries {
+		for _, t := range s.Tags {
+			if !seen[t] {
+				seen[t] = true
+				out = append(out, t)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // sortDocumentSummariesByModified orders a document manager's own list
 // most-recently-updated first -- the default order, matching Google
 // Drive's own default "Last modified" sort. UpdatedAt is an RFC3339
 // string, which sorts correctly as plain text; empty (LocalStorage
-// tracks no timestamp of its own -- see StorageMeta's own doc comment)
+// tracks no timestamp of its own -- see storage.Meta's own doc comment)
 // sorts last rather than first, so a backend with real timestamps
 // still shows its newest documents up top. Ties -- including every
 // entry on a backend with no timestamps at all -- fall back to ID,
@@ -204,7 +257,7 @@ func newDocumentID() string {
 
 // formatByteSize renders n bytes as a short human-readable size
 // (B/KB/MB/...) for the document manager's own list -- a document with
-// an embedded image (an ImageSrc data URL, see exportmodel.go's own
+// an embedded image (an ImageSrc data URL, see exportsnapshot.go's own
 // doc comment on that same encoding) can run well past what a raw
 // byte count reads comfortably as.
 func formatByteSize(n int) string {
@@ -223,7 +276,7 @@ func formatByteSize(n int) string {
 // documentManagerMetaText formats a documentSummary's own UpdatedAt/
 // Size into the one-line caption the document manager panel shows
 // under each entry's own title -- just the size when the backend
-// tracks no timestamp (LocalStorage -- see StorageMeta's own doc
+// tracks no timestamp (LocalStorage -- see storage.Meta's own doc
 // comment), "<timestamp> · <size>" once it does.
 func documentManagerMetaText(s documentSummary) string {
 	size := formatByteSize(s.Size)

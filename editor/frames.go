@@ -84,7 +84,7 @@ func (d *document) setFramesForColumn(page, col int, chain []Frame, scopeToPage 
 // hit-testing can treat "no override yet" and "an explicit chain"
 // identically once effectiveFrames wraps it.
 func (d *document) defaultFrame(page, col, cols int) Frame {
-	top := d.pageTop(page) + topMargin
+	top := d.pageTop(page) + d.marginTop()
 	return Frame{
 		X: d.columnLeft(cols, col),
 		Y: top,

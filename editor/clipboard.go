@@ -15,8 +15,8 @@
 // document, just a browser tab pointed at the right query. Translate
 // does too, but only as a fallback: with a real translate backend
 // configured (task #106, ed.config.TranslateBackendURL,
-// translate.go's fetchTranslation), it replaces the selection with
-// the actual translated text instead.
+// editor/translate's Fetch), it replaces the selection with the
+// actual translated text instead.
 package main
 
 import (
@@ -24,6 +24,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/elaous/OnDesign/editor/translate"
 	"github.com/elaous/gojiberry/domrt/browser"
 )
 
@@ -162,8 +163,8 @@ func (ed *editor) searchSelection() {
 }
 
 // translateSelection replaces the selection with its own translation
-// via the configured translate backend (task #106, translate.go's
-// fetchTranslation) if one's set up (ed.config.TranslateBackendURL);
+// via the configured translate backend (task #106, editor/translate's
+// Fetch) if one's set up (ed.config.TranslateBackendURL);
 // otherwise it falls back to opening Google Translate for the
 // selection in a new tab, the stopgap this action originally shipped
 // as (task #133) -- no API key, no backend, no result posted back
@@ -184,7 +185,7 @@ func (ed *editor) translateSelection() {
 	lo, hi := ed.doc.selection()
 	target := ed.config.TranslateTargetLang
 	go func() {
-		translated, err := fetchTranslation(backend, text, target)
+		translated, err := translate.Fetch(backend, text, target)
 		if err != nil || translated == "" {
 			return
 		}
