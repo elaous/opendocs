@@ -17,6 +17,7 @@ package editor
 import (
 	"strconv"
 
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
 )
 
@@ -96,7 +97,7 @@ func (ed *editor) loadStyleIntoEditor(name string) {
 	ed.element("style-editor-form").ClassListRemove("hidden")
 
 	deleteBtn := ed.element("style-editor-delete")
-	if IsBuiltinStyleName(name) {
+	if model.IsBuiltinStyleName(name) {
 		deleteBtn.SetTextContent("Reset to Default")
 	} else {
 		deleteBtn.SetTextContent("Delete Style")
@@ -104,7 +105,7 @@ func (ed *editor) loadStyleIntoEditor(name string) {
 	ed.renderStyleEditorList()
 }
 
-func (ed *editor) populateStyleEditorForm(s Style) {
+func (ed *editor) populateStyleEditorForm(s model.Style) {
 	ed.element("style-editor-charstyle").AsInput().SetChecked(s.CharacterStyle)
 	ed.element("style-editor-bold").AsInput().SetChecked(s.Bold)
 	ed.element("style-editor-italic").AsInput().SetChecked(s.Italic)
@@ -135,7 +136,7 @@ func (ed *editor) updateStyleEditorFontButtonLabel() {
 // picker, not any field this function reads) survives untouched. A
 // number field that fails to parse (left blank, say) keeps its prior
 // value rather than silently zeroing that property out.
-func (ed *editor) readStyleEditorForm() Style {
+func (ed *editor) readStyleEditorForm() model.Style {
 	s := ed.styleEditorForm
 	s.CharacterStyle = ed.element("style-editor-charstyle").AsInput().Checked()
 	s.Bold = ed.element("style-editor-bold").AsInput().Checked()
@@ -174,7 +175,7 @@ func (ed *editor) newStyleEditorStyle() {
 	if name == "" {
 		return
 	}
-	ed.doc.SetStyle(name, Style{FontSizeMultiplier: 1, LineHeightMultiplier: 1})
+	ed.doc.SetStyle(name, model.Style{FontSizeMultiplier: 1, LineHeightMultiplier: 1})
 	ed.refreshStyleOptions()
 	ed.loadStyleIntoEditor(name)
 	ed.save()
@@ -258,7 +259,7 @@ func (ed *editor) refreshStyleOptions() {
 	block := ed.doc.Blocks[ed.doc.LineOf(ed.doc.Cursor)]
 	name := block.StyleName
 	if name == "" {
-		name = DefaultStyleNameForKind(block.Kind)
+		name = model.DefaultStyleNameForKind(block.Kind)
 	}
 	sel.SetValue(name)
 }

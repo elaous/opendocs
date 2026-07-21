@@ -7,7 +7,11 @@
 // inverse.
 package editor
 
-import "time"
+import (
+	"time"
+
+	"github.com/elaous/OnDesign/editor/model"
+)
 
 // initUndo seeds ed.history with the freshly loaded document as its
 // own starting checkpoint -- called once from main(), before any user
@@ -15,9 +19,9 @@ import "time"
 // to compare against instead of treating a blank "" as a valid prior
 // state.
 func (ed *editor) initUndo() {
-	ed.history = &UndoState{}
-	if s, err := MarshalDocument(ed.doc); err == nil {
-		ed.history.current = s
+	ed.history = &model.UndoState{}
+	if s, err := model.MarshalDocument(ed.doc); err == nil {
+		ed.history.Current = s
 	}
 }
 
@@ -30,7 +34,7 @@ func (ed *editor) recordUndoPoint() {
 	if ed.history == nil {
 		return
 	}
-	s, err := MarshalDocument(ed.doc)
+	s, err := model.MarshalDocument(ed.doc)
 	if err != nil {
 		return
 	}
@@ -65,7 +69,7 @@ func (ed *editor) redo() {
 // save's own debounce: undo/redo is a single decisive action, not a
 // typing burst that benefits from coalescing writes).
 func (ed *editor) restoreSnapshot(data string) {
-	d, err := UnmarshalDocument(data, ed.doc.replica)
+	d, err := model.UnmarshalDocument(data, ed.doc.Replica)
 	if err != nil {
 		return
 	}

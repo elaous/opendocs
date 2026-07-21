@@ -24,7 +24,10 @@
 // and gojiberry/docstore's acl.go, for the actual enforcement).
 package editor
 
-import "github.com/elaous/gojiberry/domrt/browser"
+import (
+	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/gojiberry/domrt/browser"
+)
 
 // wireSharePanel hooks up the panel's own internal controls -- the
 // File menu's "Share…" item that opens it is wired in filemenu.go
@@ -44,7 +47,7 @@ func (ed *editor) wireSharePanel() {
 // document isn't on a server a share link could ever reach -- see
 // sharemodel.go's own doc comment.
 func (ed *editor) openSharePanel() {
-	if CanShareByLink(ed.config) {
+	if model.CanShareByLink(ed.config) {
 		ed.element("share-unavailable").ClassListAdd("hidden")
 		ed.element("share-available").ClassListRemove("hidden")
 		ed.refreshShareLink()
@@ -64,7 +67,7 @@ func (ed *editor) openSharePanel() {
 func (ed *editor) refreshShareLink() {
 	mode := ed.element("share-mode").GetValue()
 	href := browser.Window().Location().Get("href").String()
-	ed.element("share-link").SetValue(BuildShareURL(href, ed.docID, ed.config.StorageRemoteURL, mode))
+	ed.element("share-link").SetValue(model.BuildShareURL(href, ed.docID, ed.config.StorageRemoteURL, mode))
 }
 
 // copyShareLink writes #share-link's own current value to the system

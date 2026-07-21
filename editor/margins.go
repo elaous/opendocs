@@ -10,6 +10,8 @@
 // marginsmodel.go's own doc comment.
 package editor
 
+import "github.com/elaous/OnDesign/editor/model"
+
 // wireMarginsPanel wires the toolbar's Margins button and the panel's
 // own Close/Save controls.
 func (ed *editor) wireMarginsPanel() {
@@ -28,10 +30,10 @@ func (ed *editor) wireMarginsPanel() {
 // document that's never touched a margin still shows the real 1in
 // default it's actually laying out with, not a blank/zero field.
 func (ed *editor) openMarginsPanel() {
-	ed.element("margins-left").SetValue(formatNumber(PxToInches(ed.doc.EffectiveMarginLeft())))
-	ed.element("margins-top").SetValue(formatNumber(PxToInches(ed.doc.EffectiveMarginTop())))
-	ed.element("margins-right").SetValue(formatNumber(PxToInches(ed.doc.EffectiveMarginRight())))
-	ed.element("margins-bottom").SetValue(formatNumber(PxToInches(ed.doc.EffectiveMarginBottom())))
+	ed.element("margins-left").SetValue(formatNumber(model.PxToInches(ed.doc.EffectiveMarginLeft())))
+	ed.element("margins-top").SetValue(formatNumber(model.PxToInches(ed.doc.EffectiveMarginTop())))
+	ed.element("margins-right").SetValue(formatNumber(model.PxToInches(ed.doc.EffectiveMarginRight())))
+	ed.element("margins-bottom").SetValue(formatNumber(model.PxToInches(ed.doc.EffectiveMarginBottom())))
 	ed.element("margins-panel").ClassListRemove("hidden")
 }
 
@@ -46,10 +48,10 @@ func (ed *editor) openMarginsPanel() {
 // doesn't clobber a good value" rule, styleeditor.go, reused here
 // rather than duplicated.
 func (ed *editor) saveMarginsPanel() {
-	left := parseStyleNumberOr("margins-left", ed, PxToInches(ed.doc.EffectiveMarginLeft()))
-	top := parseStyleNumberOr("margins-top", ed, PxToInches(ed.doc.EffectiveMarginTop()))
-	right := parseStyleNumberOr("margins-right", ed, PxToInches(ed.doc.EffectiveMarginRight()))
-	bottom := parseStyleNumberOr("margins-bottom", ed, PxToInches(ed.doc.EffectiveMarginBottom()))
+	left := parseStyleNumberOr("margins-left", ed, model.PxToInches(ed.doc.EffectiveMarginLeft()))
+	top := parseStyleNumberOr("margins-top", ed, model.PxToInches(ed.doc.EffectiveMarginTop()))
+	right := parseStyleNumberOr("margins-right", ed, model.PxToInches(ed.doc.EffectiveMarginRight()))
+	bottom := parseStyleNumberOr("margins-bottom", ed, model.PxToInches(ed.doc.EffectiveMarginBottom()))
 	ed.doc.SetMargins(left, top, right, bottom)
 	ed.element("margins-panel").ClassListAdd("hidden")
 	ed.resizeCanvas()

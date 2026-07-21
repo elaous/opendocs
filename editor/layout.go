@@ -3,6 +3,7 @@
 package editor
 
 import (
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/html"
 )
 
@@ -36,40 +37,40 @@ import (
 // lineHeightFor) are pure logic and live in layoutmodel.go instead, so
 // model_test.go/layoutmodel_test.go can exercise them natively without
 // a browser.
-func layoutDocument(ctx *html.Context2D, d *document) *Layout {
+func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 	n := d.Len()
-	lay := &Layout{Chars: make([]CharLayout, n+1)}
+	lay := &model.Layout{Chars: make([]model.CharLayout, n+1)}
 
 	logicalLine := 0
-	kindOf := func(li int) BlockKind {
+	kindOf := func(li int) model.BlockKind {
 		if li >= 0 && li < len(d.Blocks) {
 			return d.Blocks[li].Kind
 		}
-		return BlockParagraph
+		return model.BlockParagraph
 	}
-	lineCols := ColumnCountsByLine(d.Blocks)
+	lineCols := model.ColumnCountsByLine(d.Blocks)
 	lineMaxSizes := d.MaxFontSizeByLine()
 	// availWidth is the frame width the row will flow in -- an image
 	// line's height depends on it (imageRowHeight scales the image down
 	// to fit), while text rows ignore it. Passed by the caller since
 	// the current frame is only known at the call sites below.
 	rowHeightAtLine := func(li int, availWidth float64) float64 {
-		if li >= 0 && li < len(d.Blocks) && d.Blocks[li].Kind == BlockImage {
+		if li >= 0 && li < len(d.Blocks) && d.Blocks[li].Kind == model.BlockImage {
 			// A floating image contributes no row of its own (see the
 			// float handling in the '\n' branch below) -- its line gets
 			// an ordinary thin row height for the bookkeeping that still
 			// wants one, while an in-flow image's row takes the image's
 			// scaled height.
-			if d.Blocks[li].ImageFloat != FloatNone {
-				return LineHeight
+			if d.Blocks[li].ImageFloat != model.FloatNone {
+				return model.LineHeight
 			}
-			return ImageRowHeight(d.Blocks[li], availWidth)
+			return model.ImageRowHeight(d.Blocks[li], availWidth)
 		}
 		maxSize := 0.0
 		if li >= 0 && li < len(lineMaxSizes) {
 			maxSize = lineMaxSizes[li]
 		}
-		return RowHeightForLine(d.StyleForBlock(li), maxSize)
+		return model.RowHeightForLine(d.StyleForBlock(li), maxSize)
 	}
 	colsAt := func(li int) int {
 		// Pageless view ignores per-block column counts entirely (see
@@ -119,7 +120,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *Layout {
 	// needs clipping" -- a region that started at the top of a fresh
 	// page (the forced-page transition below, or the document's start).
 	regionStartPage, regionTop := -1, 0.0
-	framesFor := func(page, col int) []Frame {
+	framesFor := func(page, col int) []model.Frame {
 		// Pageless: one effectively-bottomless frame -- rows just keep
 		// stacking (advanceRow never sees its bottom), which is the
 		// whole point of the continuous view. Design mode's stored
@@ -127,7 +128,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *Layout {
 		// page geometry that pageless doesn't have).
 		if d.Pageless {
 			w, _ := d.PageDimensions()
-			return []Frame{{
+			return []model.Frame{{
 				X: d.EffectiveMarginLeft(), Y: d.EffectiveMarginTop(),
 				W: w - d.EffectiveMarginLeft() - d.EffectiveMarginRight(),
 				H: 1e18,
@@ -135,7 +136,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *Layout {
 		}
 		fr := d.EffectiveFrames(page, col, cols)
 		if page == regionStartPage {
-			fr = ClampFrameChainTop(fr, regionTop)
+			fr = model.ClampFrameChainTop(fr, regionTop)
 		}
 		return fr
 	}
@@ -150,7 +151,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *Layout {
 	frames := framesFor(pageOf(slot), colOf(slot))
 	frameIdx := 0
 
-	ind := IndentFor(kindOf(0), d.StyleForBlock(0), d.Blocks[0].Level)
+	ind := model.IndentFor(kindOf(0), d.StyleForBlock(0), d.Blocks[0].Level)
 	// indR is the current block's own extra right margin
 	// (Style.IndentRight), IndentExtra's mirror image -- unlike ind,
 	// it has no gutterIndentFor-style intrinsic component, so it's
@@ -239,25 +240,25 @@ func layoutDocument(ctx *html.Context2D, d *document) *Layout {
 	lastTableStart := -1
 	tableRowY := 0.0
 
-	var exclusions []Frame
+	var exclusions []model.Frame
 	floatCharPos := map[int][2]float64{}
 	isFloatLine := func(li int) bool {
 		return li >= 0 && li < len(d.Blocks) &&
-			d.Blocks[li].Kind == BlockImage && d.Blocks[li].ImageFloat != FloatNone
+			d.Blocks[li].Kind == model.BlockImage && d.Blocks[li].ImageFloat != model.FloatNone
 	}
 	registerFloat := func(li int, anchorTop float64) {
 		meta := d.Blocks[li]
-		ex := FloatExclusion(meta, frames[frameIdx], anchorTop)
-		if bands := d.contours[meta.ImageSrc]; meta.WrapContour && len(bands) > 0 {
+		ex := model.FloatExclusion(meta, frames[frameIdx], anchorTop)
+		if bands := d.Contours[meta.ImageSrc]; meta.WrapContour && len(bands) > 0 {
 			// Contour wrap: one tighter rect per opaque band of the
 			// image's alpha channel instead of the whole bounding box
 			// (see contourExclusions) -- rowIntervals consumes either
 			// form identically.
-			exclusions = append(exclusions, ContourExclusions(meta, frames[frameIdx], anchorTop, bands)...)
+			exclusions = append(exclusions, model.ContourExclusions(meta, frames[frameIdx], anchorTop, bands)...)
 		} else {
 			exclusions = append(exclusions, ex)
 		}
-		floatCharPos[li] = [2]float64{ex.X, ex.Y + FontSize}
+		floatCharPos[li] = [2]float64{ex.X, ex.Y + model.FontSize}
 	}
 
 	// intervals is the current row's set of available horizontal spans
@@ -279,8 +280,8 @@ func layoutDocument(ctx *html.Context2D, d *document) *Layout {
 		return ind
 	}
 	rowIntervalsHere := func(baseline float64) [][2]float64 {
-		top := RowBoxTop(baseline, rowHeight)
-		return RowIntervals(frames[frameIdx].X+curInd(), frames[frameIdx].X+frames[frameIdx].W-indR,
+		top := model.RowBoxTop(baseline, rowHeight)
+		return model.RowIntervals(frames[frameIdx].X+curInd(), frames[frameIdx].X+frames[frameIdx].W-indR,
 			top, top+rowHeight, exclusions)
 	}
 	// startRow resets the interval state for a row at baseline; the
@@ -359,10 +360,10 @@ func layoutDocument(ctx *html.Context2D, d *document) *Layout {
 	if isFloatLine(0) {
 		// A document that *starts* with a floating image: anchor it at
 		// the very top of the first frame's content band.
-		registerFloat(0, RowBoxTop(y, LineHeight))
+		registerFloat(0, model.RowBoxTop(y, model.LineHeight))
 	}
 
-	if kindOf(0) == BlockTableCell {
+	if kindOf(0) == model.BlockTableCell {
 		// A document that *starts* with a table (InsertTable's own
 		// "convert an empty paragraph in place" branch does exactly
 		// this for a brand new document's only block): block 0 must be
@@ -374,8 +375,8 @@ func layoutDocument(ctx *html.Context2D, d *document) *Layout {
 			tableRowHeights = d.TableRowHeightsAt(start, rows, tblCols, lineMaxSizes)
 			lastTableStart = start
 			rowHeight = tableRowHeights[0]
-			cellX, cellW := TableCellRect(d.Blocks[0], frames[frameIdx].X, frames[frameIdx].W)
-			intervals = [][2]float64{{cellX, cellX + TableCellOverflowSlack}}
+			cellX, cellW := model.TableCellRect(d.Blocks[0], frames[frameIdx].X, frames[frameIdx].W)
+			intervals = [][2]float64{{cellX, cellX + model.TableCellOverflowSlack}}
 			x = cellX
 			iv = 0
 			tableRowY = y
@@ -395,13 +396,13 @@ func layoutDocument(ctx *html.Context2D, d *document) *Layout {
 				// the image's line.
 				cx, cy = p[0], p[1]
 			}
-			lay.Chars[i] = CharLayout{X: cx, Y: cy, Line: line, Page: pageOf(slot), Column: colOf(slot)}
+			lay.Chars[i] = model.CharLayout{X: cx, Y: cy, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 			// Captured before logicalLine++ -- SpaceAfter belongs to the
 			// block flow is *leaving*, not the one it's entering.
 			outgoingSpaceAfter := d.StyleForBlock(logicalLine).SpaceAfter
 			logicalLine++
 			incoming := d.StyleForBlock(logicalLine)
-			ind = IndentFor(kindOf(logicalLine), incoming, d.Blocks[logicalLine].Level)
+			ind = model.IndentFor(kindOf(logicalLine), incoming, d.Blocks[logicalLine].Level)
 			indR = incoming.IndentRight
 			firstLineExtra = incoming.FirstLineIndent
 			firstLineIndentPending = true
@@ -418,7 +419,7 @@ func layoutDocument(ctx *html.Context2D, d *document) *Layout {
 			// rather than special-cased.
 			rowHeight = rowHeightAtLine(logicalLine, frames[frameIdx].W-ind-indR)
 
-			if kindOf(logicalLine) == BlockTableCell {
+			if kindOf(logicalLine) == model.BlockTableCell {
 				// A table cell needs none of the column-region-transition/
 				// float logic below -- see BlockTableCell's own doc
 				// comment (blocks.go) for why v1 keeps a cell's own layout
@@ -452,8 +453,8 @@ func layoutDocument(ctx *html.Context2D, d *document) *Layout {
 						y = tableRowY
 						openRow()
 					}
-					cellX, cellW := TableCellRect(b, frames[frameIdx].X, frames[frameIdx].W)
-					intervals = [][2]float64{{cellX, cellX + TableCellOverflowSlack}}
+					cellX, cellW := model.TableCellRect(b, frames[frameIdx].X, frames[frameIdx].W)
+					intervals = [][2]float64{{cellX, cellX + model.TableCellOverflowSlack}}
 					x = cellX
 					iv = 0
 					_ = cellW
@@ -520,24 +521,24 @@ func layoutDocument(ctx *html.Context2D, d *document) *Layout {
 				// handling advances the flow as if the float's line
 				// weren't in it at all, and its rows then wrap around
 				// the exclusion just registered.
-				registerFloat(logicalLine, y+(LineHeight-FontSize))
+				registerFloat(logicalLine, y+(model.LineHeight-model.FontSize))
 				continue
 			}
 
 			advanceRow()
 			continue
 		}
-		if ch == SoftLineBreak {
+		if ch == model.SoftLineBreak {
 			// A soft break (Shift+Enter) forces a new visual row without
 			// starting a new logical line/block -- unlike '\n' above,
 			// logicalLine/ind/rowHeight stay put, since it's still the
 			// same BlockMeta.
-			lay.Chars[i] = CharLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
+			lay.Chars[i] = model.CharLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 			closeRow()
 			advanceRow()
 			continue
 		}
-		ctx.SetFont(FontFor(kindOf(logicalLine), d.EffectiveStyle(logicalLine, i), d.FmtAt(i)))
+		ctx.SetFont(model.FontFor(kindOf(logicalLine), d.EffectiveStyle(logicalLine, i), d.FmtAt(i)))
 		w := ctx.MeasureTextWidth(string(ch))
 		if x+w > intervals[iv][1] && x > intervals[iv][0] {
 			// Overflowing the current span: move to the row's next span
@@ -553,17 +554,17 @@ func layoutDocument(ctx *html.Context2D, d *document) *Layout {
 				advanceRow()
 			}
 		}
-		lay.Chars[i] = CharLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
+		lay.Chars[i] = model.CharLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 		x += w
 	}
-	lay.Chars[n] = CharLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
+	lay.Chars[n] = model.CharLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 	closeRow()
 	lay.Lines = line + 1
 	lay.Pages = pageOf(slot) + 1
 	alignmentByLine := make([]string, len(d.Blocks))
 	for li := range d.Blocks {
-		alignmentByLine[li] = NormalizeAlignment(d.StyleForBlock(li).Alignment)
+		alignmentByLine[li] = model.NormalizeAlignment(d.StyleForBlock(li).Alignment)
 	}
-	ApplyRowAlignment(lay.Chars, []rune(d.String()), rowLogicalLine, alignmentByLine, rowLeft, rowContentRight, rowWidth)
+	model.ApplyRowAlignment(lay.Chars, []rune(d.String()), rowLogicalLine, alignmentByLine, rowLeft, rowContentRight, rowWidth)
 	return lay
 }

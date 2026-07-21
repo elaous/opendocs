@@ -3,6 +3,7 @@
 package editor
 
 import (
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
 )
@@ -25,7 +26,7 @@ func wrapModeName(contour bool) string {
 func (ed *editor) wireImages() {
 	floatSelect := ed.element("toolbar-float")
 	ed.on("toolbar-float", "change", func() {
-		ed.doc.SetImageFloat(ParseImageFloat(floatSelect.GetValue()))
+		ed.doc.SetImageFloat(model.ParseImageFloat(floatSelect.GetValue()))
 		ed.redraw()
 		ed.save()
 	})
@@ -118,10 +119,10 @@ func (ed *editor) insertImageFile(file browser.File, done func()) {
 // ensureContour scans img's alpha channel into the document's contour
 // cache (see document.contours) if it isn't there already.
 func (ed *editor) ensureContour(src string, img *html.ImageElement) {
-	if _, ok := ed.doc.contours[src]; ok {
+	if _, ok := ed.doc.Contours[src]; ok {
 		return
 	}
-	ed.doc.contours[src] = scanAlphaBands(ed.document, img)
+	ed.doc.Contours[src] = scanAlphaBands(ed.document, img)
 }
 
 // alphaThreshold is the alpha value (0-255) above which a pixel counts
@@ -137,7 +138,7 @@ const alphaThreshold = 16
 // contributes nothing, so text may flow straight through it. One-time
 // per src (see ensureContour); the scan is O(pixels) on a decode-sized
 // canvas, well under a frame for document-scale images.
-func scanAlphaBands(doc *html.Document, img *html.ImageElement) []AlphaBand {
+func scanAlphaBands(doc *html.Document, img *html.ImageElement) []model.AlphaBand {
 	w, h := img.NaturalWidth(), img.NaturalHeight()
 	if w <= 0 || h <= 0 {
 		return nil
@@ -153,7 +154,7 @@ func scanAlphaBands(doc *html.Document, img *html.ImageElement) []AlphaBand {
 	if bandRows < 1 {
 		bandRows = 1
 	}
-	var bands []AlphaBand
+	var bands []model.AlphaBand
 	for y0 := 0; y0 < h; y0 += bandRows {
 		y1 := y0 + bandRows
 		if y1 > h {
@@ -174,7 +175,7 @@ func scanAlphaBands(doc *html.Document, img *html.ImageElement) []AlphaBand {
 			}
 		}
 		if hi > lo {
-			bands = append(bands, AlphaBand{
+			bands = append(bands, model.AlphaBand{
 				Y0: float64(y0), Y1: float64(y1),
 				Lo: float64(lo), Hi: float64(hi),
 			})

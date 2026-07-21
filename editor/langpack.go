@@ -17,6 +17,7 @@
 package editor
 
 import (
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
 )
 
@@ -93,10 +94,10 @@ func (ed *editor) ensureLanguageLoaded(lang string) {
 	if lang == "" || lang == "en" {
 		return
 	}
-	if _, ok := LanguageDicts[lang]; ok {
+	if _, ok := model.LanguageDicts[lang]; ok {
 		return
 	}
-	pack, ok := LanguagePackByCode(lang)
+	pack, ok := model.LanguagePackByCode(lang)
 	if !ok {
 		return
 	}
@@ -110,7 +111,7 @@ func (ed *editor) ensureLanguageLoaded(lang string) {
 		}()
 
 		if text, ok := dictCacheGet(lang); ok {
-			LoadLanguageDictText(lang, text)
+			model.LoadLanguageDictText(lang, text)
 			ed.spellLanguageError = ""
 			return
 		}
@@ -125,12 +126,12 @@ func (ed *editor) ensureLanguageLoaded(lang string) {
 			ed.spellLanguageError = "couldn't download " + pack.Name
 			return
 		}
-		text, err := GunzipToString(gz)
+		text, err := model.GunzipToString(gz)
 		if err != nil {
 			ed.spellLanguageError = "couldn't decompress " + pack.Name
 			return
 		}
-		LoadLanguageDictText(lang, text)
+		model.LoadLanguageDictText(lang, text)
 		dictCachePut(lang, text)
 		ed.spellLanguageError = ""
 	}()

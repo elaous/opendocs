@@ -17,7 +17,11 @@
 // draws on.
 package editor
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/elaous/OnDesign/editor/model"
+)
 
 // activeSpellDict returns the dictionary for ed.config.SpellCheckLanguage
 // and whether it's currently available -- spellRanges/tryAutocomplete's
@@ -28,7 +32,7 @@ import "strings"
 // being off, rather than silently falling back to a different
 // language's dictionary.
 func (ed *editor) activeSpellDict() (map[string]struct{}, bool) {
-	return DictFor(ed.config.SpellCheckLanguage)
+	return model.DictFor(ed.config.SpellCheckLanguage)
 }
 
 // spellRanges returns the current document's misspelled-word ranges,
@@ -52,7 +56,7 @@ func (ed *editor) spellRanges() [][2]int {
 	if text == ed.spellCacheText && ed.config.SpellCheckLanguage == ed.spellCacheLang {
 		return ed.spellCacheRanges
 	}
-	ranges := SpellCheckRanges(text, dict, ed.customSpellWords())
+	ranges := model.SpellCheckRanges(text, dict, ed.customSpellWords())
 	ed.spellCacheText = text
 	ed.spellCacheLang = ed.config.SpellCheckLanguage
 	ed.spellCacheRanges = ranges
@@ -137,11 +141,11 @@ func (ed *editor) tryAutocomplete() bool {
 		return false
 	}
 	text := []rune(ed.doc.String())
-	_, word, ok := WordBeforeCursor(text, ed.doc.Cursor)
-	if !ok || len(word) < AutocompleteMinPrefix {
+	_, word, ok := model.WordBeforeCursor(text, ed.doc.Cursor)
+	if !ok || len(word) < model.AutocompleteMinPrefix {
 		return false
 	}
-	completion, ok := CompletionFor(word, dict, ed.customSpellWords())
+	completion, ok := model.CompletionFor(word, dict, ed.customSpellWords())
 	if !ok {
 		return false
 	}
@@ -174,7 +178,7 @@ func (ed *editor) spellLanguageStatusText() string {
 	if ed.spellLanguageError != "" {
 		return ed.spellLanguageError
 	}
-	if _, ok := DictFor(lang); ok {
+	if _, ok := model.DictFor(lang); ok {
 		return "Ready (downloaded)"
 	}
 	return "Not downloaded yet"

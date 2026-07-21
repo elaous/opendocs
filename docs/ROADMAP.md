@@ -1233,35 +1233,6 @@ depends on what:
   including one just-for-fun idea, a Clippy-style helper offering
   unsolicited tips through the same `OnDesign.*` API any other plugin
   uses.
-- **`package main` everywhere, and whether `editor/` (108 files, ~29k
-  lines) should become real subpackages.** **Done, v1:** `editor/export`,
-  `editor/storage`, and `editor/translate` are now real subpackages -- a
-  `Snapshot` DTO for export (the interface needed decoupling from
-  `document`'s own field types), plain `string`/`[]byte`/`error`
-  interfaces needing no DTO at all for storage/translate -- and `editor/`
-  itself is no longer `package main` (`editor/cmd/ondesign`, five lines,
-  is now the real entry point). Full investigation and implementation
-  writeup: [CHANGELOG.md](CHANGELOG.md).
-
-  This doesn't touch the *organization* problem `document`'s own
-  ~33-file cluster still has -- `go doc`/IDE navigation still sees one
-  105-file package, and nothing here made blocks.go's own mutation
-  logic any more independently testable or import-cycle-safe than it
-  was. What it does fix is the narrower, purely nominal complaint this
-  bullet originally opened with: `editor/` no longer declares itself
-  `package main` (a name Go tooling treats as "this isn't a real,
-  documented library," `go doc` skips it by convention), and a
-  hypothetical future tool could `import "github.com/elaous/OnDesign/
-  editor"` the way `editor/cmd/genindex` already imports `editor/ui`,
-  something flatly impossible before this rename. Splitting
-  `document`'s own core into a real `editor/model` subpackage --
-  exporting every currently-unexported type/method the wiring files
-  reach into, rewriting every `ed.doc.X`/bare-type reference to a
-  `model.X`-qualified form, with no safe halfway point along the way
-  -- is still the large, mechanical, high-risk-of-import-cycle rewrite
-  described above, genuinely unrelated to and not shrunk by this
-  rename. Best attempted as its own dedicated pass with a full
-  session's budget, not folded into unrelated feature work.
 - **Go toolchain/tooling debt.** Both `go.mod`s (root and `legacy/`,
   and gojiberry's own) already declare `go 1.25.0`, and every build
   this session has resolved cleanly -- but only because `GOTOOLCHAIN=

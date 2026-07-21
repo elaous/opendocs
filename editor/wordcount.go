@@ -7,6 +7,8 @@
 // actual counting either way) and writing the result into the DOM.
 package editor
 
+import "github.com/elaous/OnDesign/editor/model"
+
 // updateWordCount refreshes #wc-count from ed.doc's current state --
 // called once per redraw (updateDebugState's own neighbor) so it's
 // always in sync with typing, formatting, and selection changes alike
@@ -19,7 +21,7 @@ func (ed *editor) updateWordCount() {
 		lo, hi := ed.doc.Selection()
 		text := ed.doc.TextRange(lo, hi)
 		ed.element("wc-count").SetTextContent(
-			"selection: " + itoa(CountWords(text)) + " words, " + itoa(CountCharacters(text)) + " characters")
+			"selection: " + itoa(model.CountWords(text)) + " words, " + itoa(model.CountCharacters(text)) + " characters")
 		return
 	}
 	text := ed.doc.String()
@@ -28,5 +30,5 @@ func (ed *editor) updateWordCount() {
 		pages = ed.lastLayout.Pages
 	}
 	ed.element("wc-count").SetTextContent(
-		itoa(CountWords(text)) + " words, " + itoa(CountCharacters(text)) + " characters, " + itoa(pages) + " pages")
+		itoa(model.CountWords(text)) + " words, " + itoa(model.CountCharacters(text)) + " characters, " + itoa(pages) + " pages")
 }

@@ -25,6 +25,7 @@
 package editor
 
 import (
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
 )
 
@@ -38,7 +39,7 @@ const authTokenStorageKey = "ondesign-auth-token"
 // caller below checks for that and degrades to "no-op" rather than
 // firing a request at an empty URL.
 func (ed *editor) authBaseURL() string {
-	return trimBaseURL(ed.config.StorageRemoteURL)
+	return model.TrimBaseURL(ed.config.StorageRemoteURL)
 }
 
 // consumeAuthTokenFromLocation reads a #auth_token=... left in the
@@ -50,7 +51,7 @@ func (ed *editor) authBaseURL() string {
 // see main.gox's own main().
 func (ed *editor) consumeAuthTokenFromLocation() {
 	href := browser.Window().Location().Get("href").String()
-	token, cleaned := parseAuthTokenFragment(href)
+	token, cleaned := model.ParseAuthTokenFragment(href)
 	if token == "" {
 		return
 	}
@@ -81,7 +82,7 @@ func (ed *editor) refreshCurrentUser() {
 		ed.currentUser = nil
 		return
 	}
-	resp, err := browser.FetchOpts(authMeURL(base), browser.FetchOptions{
+	resp, err := browser.FetchOpts(model.AuthMeURL(base), browser.FetchOptions{
 		Headers: map[string]string{"Authorization": "Bearer " + token},
 	})
 	if err != nil {
@@ -95,7 +96,7 @@ func (ed *editor) refreshCurrentUser() {
 	if !resp.OK {
 		return
 	}
-	var u identityUser
+	var u model.IdentityUser
 	if err := resp.JSON(&u); err != nil {
 		return
 	}
@@ -112,12 +113,12 @@ func (ed *editor) fetchAuthProviders() {
 		ed.authProviders = nil
 		return
 	}
-	resp, err := browser.Fetch(authProvidersURL(base))
+	resp, err := browser.Fetch(model.AuthProvidersURL(base))
 	if err != nil || !resp.OK {
 		ed.authProviders = nil
 		return
 	}
-	var providers []identityProviderInfo
+	var providers []model.IdentityProviderInfo
 	if err := resp.JSON(&providers); err != nil {
 		ed.authProviders = nil
 		return
@@ -136,7 +137,7 @@ func (ed *editor) beginSignIn(provider string) {
 		return
 	}
 	returnTo := browser.Window().Location().Get("href").String()
-	browser.Window().SetLocation(authLoginURL(base, provider, returnTo))
+	browser.Window().SetLocation(model.AuthLoginURL(base, provider, returnTo))
 }
 
 // signOut clears all local sign-in state immediately (a browser stuck
@@ -155,7 +156,7 @@ func (ed *editor) signOut() {
 	ed.renderAccountPanel()
 	if ok && base != "" {
 		go func() {
-			_, _ = browser.FetchOpts(authLogoutURL(base), browser.FetchOptions{
+			_, _ = browser.FetchOpts(model.AuthLogoutURL(base), browser.FetchOptions{
 				Method:  "POST",
 				Headers: map[string]string{"Authorization": "Bearer " + token},
 			})
@@ -171,7 +172,7 @@ func (ed *editor) signOut() {
 // yet) rather than leaving Author blank.
 func (ed *editor) commentAuthorName() string {
 	if ed.currentUser != nil {
-		return identityDisplayName(*ed.currentUser)
+		return model.IdentityDisplayName(*ed.currentUser)
 	}
 	return "You"
 }
@@ -225,7 +226,7 @@ func (ed *editor) renderAccountPanel() {
 
 	if ed.currentUser != nil {
 		info := ed.document.CreateElement("p")
-		info.SetTextContent("Signed in as " + identityDisplayName(*ed.currentUser))
+		info.SetTextContent("Signed in as " + model.IdentityDisplayName(*ed.currentUser))
 		container.AppendChild(info)
 
 		signOutBtn := ed.document.CreateElement("button")

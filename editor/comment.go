@@ -15,7 +15,10 @@
 // the same list, not separate panels of their own.
 package editor
 
-import "github.com/elaous/gojiberry/domrt/browser"
+import (
+	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/gojiberry/domrt/browser"
+)
 
 // wireCommentUI wires the toolbar's Add Comment button, the Add
 // Comment dialog's own Insert/Cancel controls, and the comments
@@ -77,10 +80,10 @@ func (ed *editor) openCommentsPanel() {
 // onto its own tab button's id -- the single place that mapping lives,
 // so wireCommentFilterTabs/setCommentsFilter never drift apart.
 var commentFilterTabIDs = map[string]string{
-	CommentFilterAll:      "comments-filter-all",
-	CommentFilterToMe:     "comments-filter-tome",
-	CommentFilterOpen:     "comments-filter-open",
-	CommentFilterResolved: "comments-filter-resolved",
+	model.CommentFilterAll:      "comments-filter-all",
+	model.CommentFilterToMe:     "comments-filter-tome",
+	model.CommentFilterOpen:     "comments-filter-open",
+	model.CommentFilterResolved: "comments-filter-resolved",
 }
 
 // wireCommentFilterTabs hooks up each of the four filter tabs to
@@ -151,7 +154,7 @@ func (ed *editor) commentAuthorEmail() string {
 func (ed *editor) renderComments() {
 	list := ed.element("comments-list")
 	list.SetInnerHTML("")
-	filtered := FilterComments(ed.doc.Comments, ed.commentsFilter, ed.commentAuthorEmail())
+	filtered := model.FilterComments(ed.doc.Comments, ed.commentsFilter, ed.commentAuthorEmail())
 	if len(filtered) == 0 {
 		empty := ed.document.CreateElement("div")
 		if len(ed.doc.Comments) == 0 {
@@ -178,7 +181,7 @@ func (ed *editor) renderComments() {
 
 		text := ed.document.CreateElement("div")
 		text.ClassListAdd("comment-text")
-		for _, seg := range CommentSegments(c.Text) {
+		for _, seg := range model.CommentSegments(c.Text) {
 			if seg.IsMention {
 				mention := ed.document.CreateElement("span")
 				mention.ClassListAdd("comment-mention")

@@ -10,7 +10,11 @@
 // toolbar element lookups and event registration.
 package editor
 
-import "strconv"
+import (
+	"strconv"
+
+	"github.com/elaous/OnDesign/editor/model"
+)
 
 // wireFormattingToolbar wires every plain character/paragraph
 // formatting control on the toolbar. Font family has its own wiring
@@ -31,22 +35,22 @@ func (ed *editor) wireFormattingToolbar() {
 		ed.save()
 	})
 	ed.on("toolbar-bold", "click", func() {
-		ed.doc.ToggleSelectionFormatAllCursors(FormatBold)
+		ed.doc.ToggleSelectionFormatAllCursors(model.FormatBold)
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-italic", "click", func() {
-		ed.doc.ToggleSelectionFormatAllCursors(FormatItalic)
+		ed.doc.ToggleSelectionFormatAllCursors(model.FormatItalic)
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-underline", "click", func() {
-		ed.doc.ToggleSelectionFormatAllCursors(FormatUnderline)
+		ed.doc.ToggleSelectionFormatAllCursors(model.FormatUnderline)
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-strikethrough", "click", func() {
-		ed.doc.ToggleSelectionFormatAllCursors(FormatStrikethrough)
+		ed.doc.ToggleSelectionFormatAllCursors(model.FormatStrikethrough)
 		ed.redraw()
 		ed.save()
 	})
@@ -73,27 +77,27 @@ func (ed *editor) wireFormattingToolbar() {
 		ed.save()
 	})
 	ed.on("toolbar-superscript", "click", func() {
-		ed.doc.ToggleSelectionFormatAllCursors(FormatSuperscript)
+		ed.doc.ToggleSelectionFormatAllCursors(model.FormatSuperscript)
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-titlecase", "click", func() {
-		ed.doc.TransformSelectionCaseAllCursors(CaseTitle)
+		ed.doc.TransformSelectionCaseAllCursors(model.CaseTitle)
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-sentencecase", "click", func() {
-		ed.doc.TransformSelectionCaseAllCursors(CaseSentence)
+		ed.doc.TransformSelectionCaseAllCursors(model.CaseSentence)
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-bullet", "click", func() {
-		ed.doc.ToggleListKind(BlockBulletItem)
+		ed.doc.ToggleListKind(model.BlockBulletItem)
 		ed.redraw()
 		ed.save()
 	})
 	ed.on("toolbar-numbered", "click", func() {
-		ed.doc.ToggleListKind(BlockNumberedItem)
+		ed.doc.ToggleListKind(model.BlockNumberedItem)
 		ed.redraw()
 		ed.save()
 	})
@@ -130,7 +134,7 @@ func (ed *editor) wireFormattingToolbar() {
 		ed.redraw()
 		ed.save()
 	})
-	for _, align := range []string{AlignLeft, AlignCenter, AlignRight, AlignJustify} {
+	for _, align := range []string{model.AlignLeft, model.AlignCenter, model.AlignRight, model.AlignJustify} {
 		align := align
 		ed.on("toolbar-align-"+align, "click", func() {
 			ed.doc.SetBlockAlignment(align)

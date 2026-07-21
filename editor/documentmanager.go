@@ -36,6 +36,7 @@ import (
 	"strings"
 	"syscall/js"
 
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/OnDesign/editor/storage"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
@@ -151,13 +152,13 @@ func (ed *editor) renderDocumentManagerList() {
 			ed.renderDocumentManagerMessage("Couldn't list saved documents: " + err.Error())
 			return
 		}
-		summaries := make([]DocumentSummary, 0, len(metas))
+		summaries := make([]model.DocumentSummary, 0, len(metas))
 		for _, meta := range metas {
 			data, ok, err := storage.Load(meta.ID)
 			if err != nil || !ok {
 				continue // one unreadable entry shouldn't blank the whole list
 			}
-			summaries = append(summaries, SummarizeDocument(meta, data))
+			summaries = append(summaries, model.SummarizeDocument(meta, data))
 		}
 		ed.docManagerSummaries = summaries
 		ed.applyDocumentManagerFilter()
@@ -172,17 +173,17 @@ func (ed *editor) renderDocumentManagerList() {
 // a fresh List/Load, is what runs on every keystroke/change here.
 func (ed *editor) applyDocumentManagerFilter() {
 	ed.populateDocManagerTagFilterOptions()
-	filtered := FilterDocumentSummaries(ed.docManagerSummaries, ed.docManagerQuery)
-	filtered = FilterDocumentSummariesByTag(filtered, ed.docManagerTagFilter)
+	filtered := model.FilterDocumentSummaries(ed.docManagerSummaries, ed.docManagerQuery)
+	filtered = model.FilterDocumentSummariesByTag(filtered, ed.docManagerTagFilter)
 	// filterDocumentSummaries*'s own doc comments: both return their
 	// input slice as-is when the filter is empty -- sort a copy
 	// instead of filtered directly, so sorting the visible list in
 	// place never reorders the cached one underneath it.
-	sorted := append([]DocumentSummary(nil), filtered...)
+	sorted := append([]model.DocumentSummary(nil), filtered...)
 	if ed.docManagerSortByName {
-		SortDocumentSummariesByName(sorted)
+		model.SortDocumentSummariesByName(sorted)
 	} else {
-		SortDocumentSummariesByModified(sorted)
+		model.SortDocumentSummariesByModified(sorted)
 	}
 	ed.renderDocumentManagerCards(sorted)
 }
@@ -204,7 +205,7 @@ func (ed *editor) populateDocManagerTagFilterOptions() {
 	all.SetTextContent("All tags")
 	sel.AppendChild(all)
 
-	for _, tag := range AllDocumentTags(ed.docManagerSummaries) {
+	for _, tag := range model.AllDocumentTags(ed.docManagerSummaries) {
 		opt := ed.document.CreateElement("option")
 		opt.SetAttribute("value", tag)
 		opt.SetTextContent(tag)
@@ -236,7 +237,7 @@ func (ed *editor) renderDocumentManagerMessage(text string) {
 // long-press opens a Duplicate/Delete context menu instead (see
 // openDocManagerMenu). Called from applyDocumentManagerFilter every
 // time the loaded list, search query, or sort mode changes.
-func (ed *editor) renderDocumentManagerCards(summaries []DocumentSummary) {
+func (ed *editor) renderDocumentManagerCards(summaries []model.DocumentSummary) {
 	if len(summaries) == 0 {
 		if ed.docManagerQuery != "" {
 			ed.renderDocumentManagerMessage("No documents match \"" + ed.docManagerQuery + "\"")
@@ -269,7 +270,7 @@ func (ed *editor) renderDocumentManagerCards(summaries []DocumentSummary) {
 		info.AppendChild(title)
 		meta := ed.document.CreateElement("div")
 		meta.ClassListAdd("docmanager-meta")
-		meta.SetTextContent(DocumentManagerMetaText(s))
+		meta.SetTextContent(model.DocumentManagerMetaText(s))
 		info.AppendChild(meta)
 		if len(s.Tags) > 0 {
 			tags := ed.document.CreateElement("div")
@@ -451,7 +452,7 @@ func (ed *editor) openDocument(id string) {
 		if err != nil || !ok {
 			return
 		}
-		d, err := UnmarshalDocument(string(data), newReplicaID())
+		d, err := model.UnmarshalDocument(string(data), newReplicaID())
 		if err != nil {
 			return
 		}
@@ -482,14 +483,14 @@ func (ed *editor) openDocument(id string) {
 // race entirely rather than trying to sequence around it.
 func (ed *editor) duplicateDocument(id string) {
 	if id == ed.docID {
-		s, err := MarshalDocument(ed.doc)
+		s, err := model.MarshalDocument(ed.doc)
 		if err != nil {
 			return
 		}
 		data := []byte(s)
 		storage := ed.storage
 		go func() {
-			if err := storage.Save(NewDocumentID(), data); err != nil {
+			if err := storage.Save(model.NewDocumentID(), data); err != nil {
 				return
 			}
 			ed.renderDocumentManagerList()
@@ -502,7 +503,7 @@ func (ed *editor) duplicateDocument(id string) {
 		if err != nil || !ok {
 			return
 		}
-		if err := storage.Save(NewDocumentID(), data); err != nil {
+		if err := storage.Save(model.NewDocumentID(), data); err != nil {
 			return
 		}
 		ed.renderDocumentManagerList()
@@ -555,7 +556,7 @@ func (ed *editor) editDocumentTags(id string) {
 		if err != nil || !ok {
 			return
 		}
-		d, err := UnmarshalDocument(string(data), "docmanager-tag-edit")
+		d, err := model.UnmarshalDocument(string(data), "docmanager-tag-edit")
 		if err != nil {
 			return
 		}
@@ -564,7 +565,7 @@ func (ed *editor) editDocumentTags(id string) {
 			return
 		}
 		d.SetDocumentTags(answer)
-		out, err := MarshalDocument(d)
+		out, err := model.MarshalDocument(d)
 		if err != nil {
 			return
 		}
@@ -605,8 +606,8 @@ func (ed *editor) deleteDocument(id string) {
 // debounce eventually fires.
 func (ed *editor) newDocumentFromManager() {
 	ed.flushSave()
-	id := NewDocumentID()
-	d := NewDocumentWithReplica(newReplicaID())
+	id := model.NewDocumentID()
+	d := model.NewDocumentWithReplica(newReplicaID())
 	d.PageSize = ed.config.DefaultPageSize
 	ed.doc = d
 	ed.docID = id

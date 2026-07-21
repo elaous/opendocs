@@ -17,7 +17,10 @@
 // while typing.
 package editor
 
-import "github.com/elaous/gojiberry/domrt/html"
+import (
+	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/gojiberry/domrt/html"
+)
 
 // recomputeFindMatches re-runs findMatches (or, in regex mode,
 // findMatchesRegex) against the document's current text and the
@@ -36,7 +39,7 @@ func (ed *editor) recomputeFindMatches() {
 	matchCase := ed.element("find-match-case").ClassListContains("active")
 	regex := ed.element("find-regex").ClassListContains("active")
 
-	var matches []FindMatch
+	var matches []model.FindMatch
 	if regex {
 		m, err := ed.doc.FindAllRegex(query, matchCase)
 		ed.findRegexErr = err
@@ -47,7 +50,7 @@ func (ed *editor) recomputeFindMatches() {
 		matches = ed.doc.FindAll(query, matchCase, wholeWord)
 	}
 	if ed.findScoped {
-		matches = ScopeMatches(matches, ed.findScopeLo, ed.findScopeHi)
+		matches = model.ScopeMatches(matches, ed.findScopeLo, ed.findScopeHi)
 	}
 
 	ed.findMatches = matches
@@ -302,7 +305,7 @@ func (ed *editor) wireFindReplace() {
 // selection-highlight loop uses: walking m.Start..m.End per match
 // (rather than one O(document length) sweep) is fine since the number
 // of matches, and their lengths, stay small in practice.
-func (ed *editor) drawFindHighlights(lay *Layout, rowHeightOfLine func(int) float64) {
+func (ed *editor) drawFindHighlights(lay *model.Layout, rowHeightOfLine func(int) float64) {
 	for idx, m := range ed.findMatches {
 		color := "rgba(250, 204, 21, 0.45)" // amber -- every match
 		if idx == ed.findCurrent {
@@ -321,7 +324,7 @@ func (ed *editor) drawFindHighlights(lay *Layout, rowHeightOfLine func(int) floa
 				width = 8
 			}
 			rh := rowHeightOfLine(lineOfChar)
-			ed.ctx.FillRect(cl.X, RowBoxTop(cl.Y, rh)-ed.scrollY, width, rh)
+			ed.ctx.FillRect(cl.X, model.RowBoxTop(cl.Y, rh)-ed.scrollY, width, rh)
 		}
 	}
 }

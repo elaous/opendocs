@@ -2,9 +2,9 @@
 
 //go:build js && wasm
 
-// Package editor wires model.go's document, blocks.go's block-kind
-// commands, linewise.go's line/word commands, and layout.go's
-// word-wrap engine to a real canvas element and a hidden input element
+// Package editor wires editor/model's Document, its block-kind
+// commands, its line/word commands, and its word-wrap engine to a
+// real canvas element and a hidden input element
 // that captures actual keyboard input (including paste and IME
 // composition, which the browser handles for us): typed characters
 // arrive as ordinary "input" events, while navigation/deletion
@@ -44,6 +44,7 @@ import (
 	"strings"
 	"syscall/js"
 
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/OnDesign/editor/storage"
 	"github.com/elaous/gojiberry/crdt"
 	"github.com/elaous/gojiberry/domrt/browser"
@@ -104,8 +105,8 @@ type editor struct {
 	// doc comment for why caching is safe here.
 	elementCache map[string]*html.Element
 
-	doc        *document
-	lastLayout *Layout
+	doc        *model.Document
+	lastLayout *model.Layout
 	dragging   bool
 	caretOn    bool
 	scrollY    float64 // pixels of document content scrolled above the viewport's top edge
@@ -115,7 +116,7 @@ type editor struct {
 	// a required rewire of the solo-editing path (see wireSync's doc
 	// comment). syncing guards against a slow network tick overlapping
 	// the next one.
-	docSync *DocSync
+	docSync *model.DocSync
 	syncURL string
 	syncing bool
 
@@ -203,7 +204,7 @@ type editor struct {
 	// font whose cmap genuinely has nothing, or a fetch that failed),
 	// which renderFontSymbols's own cache check treats as "already
 	// have the answer, don't fetch again."
-	symbolCache map[string][]SymbolRange
+	symbolCache map[string][]model.SymbolRange
 
 	// styleEditorName/styleEditorForm are the style editor's own
 	// in-progress edit (styleeditor.go): styleEditorName is "" when the
@@ -215,14 +216,14 @@ type editor struct {
 	// half-finished edit" behavior a real style/paragraph-format dialog
 	// has.
 	styleEditorName string
-	styleEditorForm Style
+	styleEditorForm model.Style
 
 	// zoom/zoomMode drive the canvas's backing-store scale -- see
 	// zoomMode's own doc comment (layoutmodel.go) for how the two
 	// relate, resizeCanvas for what sets the backing store's pixel
 	// size, and redrawImpl for the matching Context2D transform.
 	zoom     float64
-	zoomMode ZoomMode
+	zoomMode model.ZoomMode
 
 	// autosaveDelayMs/saveTimerID/saveTimerActive back save()'s
 	// debounce -- see save's own doc comment. Seeded from config's own
@@ -235,7 +236,7 @@ type editor struct {
 	// config is the settings panel's own persisted state (theme,
 	// autosave interval, default page size for a new document) -- see
 	// config.go's own doc comment.
-	config AppConfig
+	config model.AppConfig
 
 	// currentUser is the signed-in identity (task #141), nil when
 	// nobody's signed in -- refreshed from GET /auth/me by
@@ -243,11 +244,11 @@ type editor struct {
 	// panel's own open. Read by commentAuthorName so a new comment's
 	// Author is a real identity once one exists, instead of the fixed
 	// "You" placeholder every comment used before this existed.
-	currentUser *identityUser
+	currentUser *model.IdentityUser
 	// authProviders is the last GET /auth/providers response --
 	// fetchAuthProviders (identity.go) -- one "Sign in with ..."
 	// button per entry, rendered by renderAccountPanel.
-	authProviders []identityProviderInfo
+	authProviders []model.IdentityProviderInfo
 
 	// shareACL caches the last successfully-fetched (or saved) ACL for
 	// the currently-open document's own Share panel (task #140,
@@ -255,7 +256,7 @@ type editor struct {
 	// fetching/saving it fails. invite/removeCollaborator mutate a
 	// copy of it, never this field in place, so a failed PUT can't
 	// leave it out of sync with what the server actually holds.
-	shareACL *AclData
+	shareACL *model.AclData
 
 	// commentsFilter is task #137's own filter-tab state (All/To Me/
 	// Open/Resolved, commentfiltermodel.go) -- which of #comments-list's
@@ -273,7 +274,7 @@ type editor struct {
 	// history is undo/redo's own state -- see undomodel.go's own doc
 	// comment for why this is whole-document JSON snapshots rather
 	// than an inverse recorded per mutating method.
-	history *UndoState
+	history *model.UndoState
 
 	// storage is the currently-configured storage.Adapter (config's
 	// StorageBackend -- see editor/storage's/storageadapter.go's own
@@ -298,7 +299,7 @@ type editor struct {
 	// each time -- the same "filter what's already in memory" approach
 	// the font/special-character pickers' own search boxes take. Reset
 	// to a fresh load every time the panel opens (renderDocumentManagerList).
-	docManagerSummaries []DocumentSummary
+	docManagerSummaries []model.DocumentSummary
 	// docManagerQuery is the search box's own live value; "" matches
 	// every document (see filterDocumentSummaries).
 	docManagerQuery string
@@ -316,7 +317,7 @@ type editor struct {
 	// (findreplace.go): findMatches is recomputed on every query/option
 	// change, findCurrent indexes into it (-1 when there are no matches
 	// or the panel has never been opened this session).
-	findMatches []FindMatch
+	findMatches []model.FindMatch
 	findCurrent int
 	// findRegexErr holds the last regex-mode compile error (nil in
 	// literal mode, or once a pattern compiles cleanly) -- the find
@@ -361,7 +362,7 @@ func newEditor(doc *html.Document) *editor {
 	// page without the URL's own ?doc=/&server=/&share= params resumes
 	// this browser's own last-open document exactly as before this
 	// feature existed.
-	sharedDocID, sharedServer, sharedMode := ParseShareParams(browser.Window().Location().Get("href").String())
+	sharedDocID, sharedServer, sharedMode := model.ParseShareParams(browser.Window().Location().Get("href").String())
 	if sharedDocID != "" {
 		docID = sharedDocID
 		if sharedServer != "" {
@@ -377,22 +378,22 @@ func newEditor(doc *html.Document) *editor {
 		elementCache: map[string]*html.Element{},
 		doc:          loadDocument(adapter, docID, replica, syncURL != "", cfg.DefaultPageSize),
 		docID:        docID,
-		viewMode:     sharedMode == ShareModeView,
+		viewMode:     sharedMode == model.ShareModeView,
 		images:       map[string]*html.ImageElement{},
 
 		localVariants:   map[string][]fontVariant{},
 		fontFacesLoaded: map[string]bool{},
-		symbolCache:     map[string][]SymbolRange{},
+		symbolCache:     map[string][]model.SymbolRange{},
 
 		zoom:            1,
 		autosaveDelayMs: cfg.AutosaveDelayMs,
 		config:          cfg,
 		storage:         adapter,
 		findCurrent:     -1,
-		commentsFilter:  DefaultCommentFilter,
+		commentsFilter:  model.DefaultCommentFilter,
 	}
 	if syncURL != "" {
-		ed.docSync = NewDocSync(replica)
+		ed.docSync = model.NewDocSync(replica)
 		ed.syncURL = syncURL
 	}
 	return ed
@@ -446,24 +447,24 @@ func syncServerURL() string {
 // would genuinely corrupt a shared document, not just look untidy --
 // unlike the solo case, there's no such thing as "nothing saved yet"
 // once other replicas might already hold real content.
-func loadDocument(storage storage.Adapter, docID, replica string, syncing bool, defaultPageSize string) *document {
+func loadDocument(storage storage.Adapter, docID, replica string, syncing bool, defaultPageSize string) *model.Document {
 	if data, ok, err := storage.Load(docID); err == nil && ok && len(data) > 0 {
-		if d, err := UnmarshalDocument(string(data), replica); err == nil {
+		if d, err := model.UnmarshalDocument(string(data), replica); err == nil {
 			d.Cursor = d.Len()
 			d.Anchor = d.Cursor
 			return d
 		}
 	}
 	if syncing {
-		d := NewDocumentWithReplica(replica)
+		d := model.NewDocumentWithReplica(replica)
 		d.PageSize = defaultPageSize
 		return d
 	}
-	d := NewDocumentWithReplica(replica)
+	d := model.NewDocumentWithReplica(replica)
 	d.PageSize = defaultPageSize
 	d.Insert("Welcome to OnDesign")
-	d.Blocks[0].Kind = BlockHeading1
-	d.newlineSmart()
+	d.Blocks[0].Kind = model.BlockHeading1
+	d.NewlineSmart()
 
 	// One insert() call for the whole paragraph, not one per segment:
 	// insert() always inherits format from the character to its own
@@ -548,7 +549,7 @@ func (ed *editor) save() {
 // call, not a method value, so the marshaled bytes are captured once
 // up front rather than racing a later edit to ed.doc.
 func (ed *editor) flushSave() {
-	s, err := MarshalDocument(ed.doc)
+	s, err := model.MarshalDocument(ed.doc)
 	if err != nil {
 		ed.setSaveStatus(saveStatusSaved)
 		return
@@ -621,23 +622,23 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	// for per-character font-size overrides (see rowHeightForLine),
 	// computed once per redraw rather than per character.
 	lineMaxSizes := ed.doc.MaxFontSizeByLine()
-	lineColCounts := ColumnCountsByLine(ed.doc.Blocks)
+	lineColCounts := model.ColumnCountsByLine(ed.doc.Blocks)
 	rowHeightOfLine := func(li int) float64 {
-		if li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == BlockImage {
-			if ed.doc.Blocks[li].ImageFloat != FloatNone {
-				return LineHeight // a float's line is a thin anchor, not an image-tall row
+		if li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockImage {
+			if ed.doc.Blocks[li].ImageFloat != model.FloatNone {
+				return model.LineHeight // a float's line is a thin anchor, not an image-tall row
 			}
 			cols := 1
 			if li < len(lineColCounts) {
 				cols = lineColCounts[li]
 			}
-			return ImageRowHeight(ed.doc.Blocks[li], ed.doc.ColumnContentWidth(cols))
+			return model.ImageRowHeight(ed.doc.Blocks[li], ed.doc.ColumnContentWidth(cols))
 		}
 		maxSize := 0.0
 		if li >= 0 && li < len(lineMaxSizes) {
 			maxSize = lineMaxSizes[li]
 		}
-		return RowHeightForLine(ed.doc.StyleForBlock(li), maxSize)
+		return model.RowHeightForLine(ed.doc.StyleForBlock(li), maxSize)
 	}
 
 	ed.drawFindHighlights(lay, rowHeightOfLine)
@@ -670,7 +671,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 				width = 8
 			}
 			rh := rowHeightOfLine(lineOfChar)
-			ed.ctx.FillRect(cl.X, RowBoxTop(cl.Y, rh)-ed.scrollY, width, rh)
+			ed.ctx.FillRect(cl.X, model.RowBoxTop(cl.Y, rh)-ed.scrollY, width, rh)
 		}
 	}
 
@@ -706,11 +707,11 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			lineOfChar++
 			continue
 		}
-		if ch == SoftLineBreak {
+		if ch == model.SoftLineBreak {
 			continue // no glyph -- see softLineBreak's doc comment
 		}
 		y := lay.Chars[i].Y - ed.scrollY
-		if y < ed.doc.EffectiveMarginTop()-LineHeight*2 || y > h+LineHeight*2 {
+		if y < ed.doc.EffectiveMarginTop()-model.LineHeight*2 || y > h+model.LineHeight*2 {
 			continue // outside the viewport -- skip the paint, not just clip it
 		}
 		charFmt := ed.doc.FmtAt(i)
@@ -736,7 +737,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 				fill = "rgba(255, 193, 7, 0.12)"
 			}
 			ed.ctx.SetFillStyle(fill)
-			ed.ctx.FillRect(cl.X, RowBoxTop(y, rh), width, rh)
+			ed.ctx.FillRect(cl.X, model.RowBoxTop(y, rh), width, rh)
 		}
 		if charFmt.Highlight != "" {
 			// A text highlighter's background, not a code block's own
@@ -747,14 +748,14 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			// above already sizes its own rects.
 			rh := rowHeightOfLine(lineOfChar)
 			ed.ctx.SetFillStyle(charFmt.Highlight)
-			ed.ctx.FillRect(cl.X, RowBoxTop(y, rh), width, rh)
+			ed.ctx.FillRect(cl.X, model.RowBoxTop(y, rh), width, rh)
 		}
 		textColor := charFmt.Color
 		if textColor == "" {
 			textColor = defaultTextColor
 		}
 		ed.ctx.SetFillStyle(textColor)
-		ed.ctx.SetFont(FontFor(ed.doc.Blocks[lineOfChar].Kind, ed.doc.EffectiveStyle(lineOfChar, i), charFmt))
+		ed.ctx.SetFont(model.FontFor(ed.doc.Blocks[lineOfChar].Kind, ed.doc.EffectiveStyle(lineOfChar, i), charFmt))
 		// Superscript raises the glyph visually (smaller font, already
 		// baked into fontFor/layoutDocument so measurement and drawing
 		// agree) without moving its stored baseline Y -- cursor
@@ -762,7 +763,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		// the visually-raised glyph.
 		glyphY := y
 		if charFmt.Superscript {
-			glyphY -= FontSize * 0.35
+			glyphY -= model.FontSize * 0.35
 		}
 		ed.ctx.FillText(string(ch), cl.X, glyphY)
 		// Underline/Strikethrough are drawn manually (canvas text has
@@ -783,8 +784,8 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			ed.ctx.SetStrokeStyle(textColor)
 			ed.ctx.SetLineWidth(1)
 			ed.ctx.BeginPath()
-			ed.ctx.MoveTo(cl.X, y-FontSize*0.3)
-			ed.ctx.LineTo(cl.X+width, y-FontSize*0.3)
+			ed.ctx.MoveTo(cl.X, y-model.FontSize*0.3)
+			ed.ctx.LineTo(cl.X+width, y-model.FontSize*0.3)
 			ed.ctx.Stroke()
 		}
 		// Squiggly red underline for a misspelled word (task #79) --
@@ -821,8 +822,8 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			cl := lay.Chars[c.Pos]
 			rh := ed.doc.RowHeightAt(c.Pos)
 			ed.ctx.BeginPath()
-			ed.ctx.MoveTo(cl.X, RowBoxTop(cl.Y, rh)-ed.scrollY)
-			ed.ctx.LineTo(cl.X, RowBoxTop(cl.Y, rh)-ed.scrollY+rh)
+			ed.ctx.MoveTo(cl.X, model.RowBoxTop(cl.Y, rh)-ed.scrollY)
+			ed.ctx.LineTo(cl.X, model.RowBoxTop(cl.Y, rh)-ed.scrollY+rh)
 			ed.ctx.Stroke()
 		}
 	}
@@ -917,13 +918,13 @@ func (ed *editor) updateDebugState() {
 			" blocks=" + kinds +
 			" cursors=" + cursorsStr +
 			" pages=" + itoa(ed.lastLayout.Pages) +
-			" columns=" + itoa(EffectiveColumnCount(ed.doc.Blocks, ed.doc.LineOf(ed.doc.Cursor))) +
+			" columns=" + itoa(model.EffectiveColumnCount(ed.doc.Blocks, ed.doc.LineOf(ed.doc.Cursor))) +
 			" cursorPage=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Page) +
 			" cursorCol=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Column) +
 			" designMode=" + boolstr(ed.designMode) +
 			" pageless=" + boolstr(ed.doc.Pageless) +
 			" showMargins=" + boolstr(ed.showMargins) +
-			" pageSize=" + string(ParsePageSizeName(ed.doc.PageSize)) +
+			" pageSize=" + string(model.ParsePageSizeName(ed.doc.PageSize)) +
 			" imageFloat=" + cursorBlock.ImageFloat.String() +
 			" imageWrap=" + wrapModeName(cursorBlock.WrapContour) +
 			" cursorX=" + itoa(int(ed.lastLayout.Chars[ed.doc.Cursor].X)) +
@@ -942,7 +943,7 @@ func (ed *editor) updateDebugState() {
 			" lineHeightMultiplier=" + formatNumber(ed.doc.StyleForBlock(ed.doc.LineOf(ed.doc.Cursor)).LineHeightMultiplier) +
 			" indentExtra=" + formatNumber(ed.doc.StyleForBlock(ed.doc.LineOf(ed.doc.Cursor)).IndentExtra) +
 			" indentRight=" + formatNumber(ed.doc.StyleForBlock(ed.doc.LineOf(ed.doc.Cursor)).IndentRight) +
-			" alignment=" + NormalizeAlignment(ed.doc.StyleForBlock(ed.doc.LineOf(ed.doc.Cursor)).Alignment) +
+			" alignment=" + model.NormalizeAlignment(ed.doc.StyleForBlock(ed.doc.LineOf(ed.doc.Cursor)).Alignment) +
 			// bulletLevel is BlockMeta.Level directly (bulletlistmodel.go),
 			// not resolved through styleForBlock -- Level is a raw
 			// per-block nesting depth, not a Style-cascaded property.
@@ -1057,10 +1058,10 @@ func (ed *editor) updateToolbarState() {
 	}
 
 	bf := ed.doc.CurrentBlockFormat()
-	setActive("toolbar-align-left", bf.Alignment.OK && bf.Alignment.Value == AlignLeft)
-	setActive("toolbar-align-center", bf.Alignment.OK && bf.Alignment.Value == AlignCenter)
-	setActive("toolbar-align-right", bf.Alignment.OK && bf.Alignment.Value == AlignRight)
-	setActive("toolbar-align-justify", bf.Alignment.OK && bf.Alignment.Value == AlignJustify)
+	setActive("toolbar-align-left", bf.Alignment.OK && bf.Alignment.Value == model.AlignLeft)
+	setActive("toolbar-align-center", bf.Alignment.OK && bf.Alignment.Value == model.AlignCenter)
+	setActive("toolbar-align-right", bf.Alignment.OK && bf.Alignment.Value == model.AlignRight)
+	setActive("toolbar-align-justify", bf.Alignment.OK && bf.Alignment.Value == model.AlignJustify)
 	styleSelect := ed.element("toolbar-style")
 	if bf.StyleName.OK {
 		styleSelect.SetValue(bf.StyleName.Value)
@@ -1086,8 +1087,8 @@ func (ed *editor) updateToolbarState() {
 		firstLineIndentSelect.SetValue("")
 	}
 
-	ed.element("toolbar-undo").AsButton().SetDisabled(ed.viewMode || ed.history == nil || len(ed.history.stack) == 0)
-	ed.element("toolbar-redo").AsButton().SetDisabled(ed.viewMode || ed.history == nil || len(ed.history.redoStack) == 0)
+	ed.element("toolbar-undo").AsButton().SetDisabled(ed.viewMode || ed.history == nil || len(ed.history.Stack) == 0)
+	ed.element("toolbar-redo").AsButton().SetDisabled(ed.viewMode || ed.history == nil || len(ed.history.RedoStack) == 0)
 }
 
 // mutatingToolbarIDs lists every toolbar control (outside Undo/Redo,
@@ -1237,7 +1238,7 @@ func (ed *editor) resizeCanvas() {
 	}
 	availW := float64(ed.document.Body().ClientWidth())
 
-	ed.zoom = ResolveZoom(ed.zoomMode, ed.zoom, availW, availH, pw, ph)
+	ed.zoom = model.ResolveZoom(ed.zoomMode, ed.zoom, availW, availH, pw, ph)
 	if ed.zoom <= 0 {
 		ed.zoom = 1
 	}
@@ -1254,7 +1255,7 @@ func (ed *editor) resizeCanvas() {
 func (ed *editor) scrollToCursor(viewportH float64) {
 	cl := ed.lastLayout.Chars[ed.doc.Cursor]
 	rh := ed.doc.RowHeightAt(ed.doc.Cursor)
-	top := RowBoxTop(cl.Y, rh)
+	top := model.RowBoxTop(cl.Y, rh)
 	bottom := top + rh
 	if top < ed.scrollY {
 		ed.scrollY = top
@@ -1268,7 +1269,7 @@ func (ed *editor) scrollToCursor(viewportH float64) {
 // already fits in the viewport. Pageless view has no page rectangles
 // to measure against, so its content height comes from where the last
 // character actually laid out instead.
-func (ed *editor) clampScroll(lay *Layout, viewportH float64) {
+func (ed *editor) clampScroll(lay *model.Layout, viewportH float64) {
 	_, pageH := ed.doc.PageDimensions()
 	contentHeight := ed.doc.PageTop(lay.Pages-1) + pageH
 	if ed.doc.Pageless {
@@ -1324,7 +1325,7 @@ func (ed *editor) moveVertical(dir int, extend bool) {
 				break
 			}
 		}
-		return HitTest(lay, cur.Page, cur.X, targetY)
+		return model.HitTest(lay, cur.Page, cur.X, targetY)
 	}, extend)
 }
 
@@ -1363,14 +1364,14 @@ func (ed *editor) wire() {
 			ed.dragFrame = &dragFrameState{
 				Page: fi.Page, Column: fi.Column, FrameIdx: frameIdx,
 				Handle: handle, StartX: lx, StartY: docY,
-				OrigFrames:  append([]Frame(nil), fi.Frames...),
+				OrigFrames:  append([]model.Frame(nil), fi.Frames...),
 				ScopeToPage: evt.CtrlKey,
 			}
 			return
 		}
 
 		p := ed.doc.PageAt(docY)
-		idx := HitTest(ed.lastLayout, p, lx, docY)
+		idx := model.HitTest(ed.lastLayout, p, lx, docY)
 		if evt.AltKey {
 			ed.doc.AddCursorAt(idx)
 		} else {
@@ -1400,15 +1401,15 @@ func (ed *editor) wire() {
 			}
 			st := ed.dragFrame
 			dx, dy := lx-st.StartX, docY-st.StartY
-			chain := append([]Frame(nil), st.OrigFrames...)
-			chain[st.FrameIdx] = ApplyHandleDelta(st.OrigFrames[st.FrameIdx], st.Handle, dx, dy)
+			chain := append([]model.Frame(nil), st.OrigFrames...)
+			chain[st.FrameIdx] = model.ApplyHandleDelta(st.OrigFrames[st.FrameIdx], st.Handle, dx, dy)
 			ed.doc.SetFramesForColumn(st.Page, st.Column, chain, st.ScopeToPage)
 			ed.redrawPreservingScroll()
 			return
 		}
 
 		p := ed.doc.PageAt(docY)
-		idx := HitTest(ed.lastLayout, p, lx, docY)
+		idx := model.HitTest(ed.lastLayout, p, lx, docY)
 
 		if !ed.dragging {
 			if href, ok := ed.doc.LinkAt(idx); ok {
@@ -1469,7 +1470,7 @@ func (ed *editor) wire() {
 			// cursor from a click.
 			lx, ly := ed.canvasLocal(evt.Value.Get("clientX").Float(), evt.Value.Get("clientY").Float())
 			docY := ly + ed.scrollY
-			ed.doc.ResetCursorTo(HitTest(ed.lastLayout, ed.doc.PageAt(docY), lx, docY))
+			ed.doc.ResetCursorTo(model.HitTest(ed.lastLayout, ed.doc.PageAt(docY), lx, docY))
 			ed.insertImageFile(file, nil)
 			break // one image per drop, matching the file-picker's own single-file flow
 		}
@@ -1570,21 +1571,21 @@ func (ed *editor) wire() {
 				// Blocks at all (see softLineBreak's doc comment), so it
 				// works at every live cursor rather than collapsing to
 				// the primary first.
-				ed.doc.Insert(string(SoftLineBreak))
+				ed.doc.Insert(string(model.SoftLineBreak))
 			} else {
-				ed.doc.newlineSmart()
+				ed.doc.NewlineSmart()
 			}
 		case "ArrowLeft":
 			e.PreventDefault()
 			if e.CtrlKey || e.MetaKey {
-				ed.doc.MoveCursors(func(pos int) int { return WordBoundaryBackward(ed.doc, pos) }, e.ShiftKey)
+				ed.doc.MoveCursors(func(pos int) int { return model.WordBoundaryBackward(ed.doc, pos) }, e.ShiftKey)
 			} else {
 				ed.doc.MoveCursors(func(pos int) int { return pos - 1 }, e.ShiftKey)
 			}
 		case "ArrowRight":
 			e.PreventDefault()
 			if e.CtrlKey || e.MetaKey {
-				ed.doc.MoveCursors(func(pos int) int { return WordBoundaryForward(ed.doc, pos) }, e.ShiftKey)
+				ed.doc.MoveCursors(func(pos int) int { return model.WordBoundaryForward(ed.doc, pos) }, e.ShiftKey)
 			} else {
 				ed.doc.MoveCursors(func(pos int) int { return pos + 1 }, e.ShiftKey)
 			}
@@ -1654,7 +1655,7 @@ func (ed *editor) wire() {
 				if ed.viewMode {
 					return
 				}
-				ed.doc.ToggleSelectionFormatAllCursors(FormatBold)
+				ed.doc.ToggleSelectionFormatAllCursors(model.FormatBold)
 			} else {
 				return
 			}
@@ -1664,7 +1665,7 @@ func (ed *editor) wire() {
 				if ed.viewMode {
 					return
 				}
-				ed.doc.ToggleSelectionFormatAllCursors(FormatItalic)
+				ed.doc.ToggleSelectionFormatAllCursors(model.FormatItalic)
 			} else {
 				return
 			}
@@ -1674,7 +1675,7 @@ func (ed *editor) wire() {
 				if ed.viewMode {
 					return
 				}
-				ed.doc.ToggleSelectionFormatAllCursors(FormatSuperscript)
+				ed.doc.ToggleSelectionFormatAllCursors(model.FormatSuperscript)
 			} else {
 				return
 			}
@@ -1685,13 +1686,13 @@ func (ed *editor) wire() {
 				if ed.viewMode {
 					return
 				}
-				ed.doc.TransformSelectionCaseAllCursors(CaseUpper)
+				ed.doc.TransformSelectionCaseAllCursors(model.CaseUpper)
 			case e.CtrlKey || e.MetaKey:
 				e.PreventDefault()
 				if ed.viewMode {
 					return
 				}
-				ed.doc.ToggleSelectionFormatAllCursors(FormatUnderline)
+				ed.doc.ToggleSelectionFormatAllCursors(model.FormatUnderline)
 			default:
 				return
 			}
@@ -1701,7 +1702,7 @@ func (ed *editor) wire() {
 				if ed.viewMode {
 					return
 				}
-				ed.doc.TransformSelectionCaseAllCursors(CaseLower)
+				ed.doc.TransformSelectionCaseAllCursors(model.CaseLower)
 			} else {
 				return
 			}
@@ -1861,7 +1862,7 @@ func (ed *editor) syncTick() {
 
 // lineStart/lineEnd find the first/last character index sharing idx's
 // (word-wrapped visual) line, for Home/End.
-func lineStart(lay *Layout, idx int) int {
+func lineStart(lay *model.Layout, idx int) int {
 	line := lay.Chars[idx].Line
 	for i := idx; i > 0; i-- {
 		if lay.Chars[i-1].Line != line {
@@ -1871,7 +1872,7 @@ func lineStart(lay *Layout, idx int) int {
 	return 0
 }
 
-func lineEnd(lay *Layout, idx int) int {
+func lineEnd(lay *model.Layout, idx int) int {
 	line := lay.Chars[idx].Line
 	for i := idx; i < len(lay.Chars)-1; i++ {
 		if lay.Chars[i+1].Line != line {

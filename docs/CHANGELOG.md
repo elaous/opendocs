@@ -963,6 +963,91 @@ unedited from its original text.
   `-o main.wasm` still controls where the binary lands regardless of
   which directory it's built from.
 
+  **Done, v1: `document`'s own core is now a real `editor/model`
+  subpackage.** The remaining piece: `document` (`model.go`) and every
+  other file in its own ~28-file pure-logic cluster (`blocks.go`,
+  `linewise.go`, `layout.go`/`layoutmodel.go`, `styles.go`,
+  `undomodel.go`, `frames.go`, `sync.go`, every remaining `*model.go`
+  file, plus `exportsnapshot.go` -- `document`'s own `ExportX` methods
+  have to live in whichever package `document` itself does) moved into
+  `editor/model`, taking their 37 native test files with them.
+  `document` itself became exported `Document`, and every other
+  type/method/func/field/const/var the ~35 wasm-tagged wiring files
+  (plus `main.gox`) reach into directly needed the same
+  capitalize-and-requalify treatment: about 250 identifiers total.
+
+  Doing that by hand, or with a blind repo-wide `sed`, wasn't a serious
+  option -- many of the names needing export are short, common words
+  (`run`, `char`, `layout`, `selection`, `cursor`, `insert`, `delete`,
+  `record`, `undo`, `redo`, `clamp`, `uniform`) that also show up as
+  unrelated local variables, Go builtins, or substrings elsewhere in
+  the same files; a text-level rename risks renaming the wrong thing
+  silently rather than failing loudly. Installed `gopls` (`go install
+  golang.org/x/tools/gopls@latest`) instead and drove its `rename`
+  subcommand programmatically -- type-checked, scope-aware, so it only
+  ever touches the actual declared symbol and its real references,
+  never a same-named local or an unrelated builtin call. Cross-
+  referencing every top-level declaration in the pure-logic files
+  against what the wasm-tagged wiring files (and `main.gox`) actually
+  used produced the ~250-name list; running `gopls rename -w` once per
+  name (with `GOOS=js GOARCH=wasm` set so gopls's own build view
+  included the wasm-tagged call sites, not just the native-visible
+  ones) capitalized each one and updated every real reference across
+  the module in the same pass.
+
+  Caught along the way, all before any test could have caught them
+  live: (1) the very first rename (`document` -> `Document`) was run
+  once with `-d` (diff preview only) to confirm the tool worked, then
+  mistakenly treated as if it had also been applied with `-w` --
+  caught by the compiler itself once the physical package split made
+  every un-renamed `document` reference a real cross-package error,
+  not a silent no-op; (2) `identitymodel.go` was missed entirely from
+  the original file inventory that drove the rename list (a plain
+  oversight, not a build-tag edge case), so `trimBaseURL`/
+  `parseAuthTokenFragment`/`identityUser`/`identityProviderInfo` and
+  friends were never on the list at all until the compiler flagged
+  every one of `identity.go`'s own references to them; (3) the
+  cross-reference scan only ever considered top-level `func`/`type`/
+  `var`/`const` declarations, never struct fields, so `document`'s own
+  `contours`/`replica` fields and `undoState`'s `stack`/`redoStack`/
+  `current` fields -- all read directly by wiring files -- were caught
+  the same way, by the compiler's own "cannot refer to unexported
+  field" errors once the split was physically in place; (4) one
+  genuine naming collision: capitalizing `marginLeft`/`marginTop`/
+  `marginRight`/`marginBottom` (resolver methods that fall back to a
+  default when the stored value is 0) would have collided with the
+  already-exported `MarginLeft`/`MarginTop`/`MarginRight`/
+  `MarginBottom` struct fields -- `gopls rename` refused with a clear
+  conflict error rather than silently breaking anything, resolved by
+  renaming to `EffectiveMarginLeft`/`Top`/`Right`/`Bottom` instead,
+  matching this codebase's own `effectiveStyle`/`effectiveColumnCount`
+  naming convention for "resolved, not raw" values; (5) one line
+  (`collaborators.go`'s own em dash in a string literal) tripped a
+  byte-offset-vs-rune-offset mismatch between the Go compiler's column
+  numbers (bytes) and a naive Python string index (runes) in the
+  scripted fix-up pass, caught by a self-check that verified the
+  expected identifier actually sat at the computed column before
+  editing, rather than trusting the arithmetic blindly.
+
+  `spellmodel.go`'s `//go:embed dict/en.txt.gz` directive also had to
+  move: an `embed` pattern can't reach outside the directory tree
+  rooted at its own file (no `..` allowed), so `en.txt.gz` physically
+  moved into `editor/model/dict/` alongside `spellmodel.go`, while
+  `es.txt.gz`/`fr.txt.gz`/`de.txt.gz` (fetched over HTTP at runtime,
+  never embedded) stayed in `editor/dict/`, served as static files
+  alongside `index.html`/`main.wasm` the way they always were --
+  `editor/dict/README.md` explains the split.
+
+  Verified by `go build`/`go vet` (native and `GOOS=js GOARCH=wasm`),
+  both `golangci-lint` passes (zero new issues -- the two pre-existing
+  `errcheck` hits in `spellmodel.go` predate this move), and the full
+  native + 16-script e2e suite passing unchanged throughout, including
+  once more after `make generate` regenerated `main.gox.go` from
+  `main.gox` for real (every manual edit during the rename had gone
+  into the generated `.go` file first, then been copied back into the
+  `.gox` source by hand -- confirmed identical to goxc's own real
+  regeneration before trusting it).
+
 - **Go toolchain: `go 1.25.0` kept deliberately, dev tools tracked via
   `go get -tool`, a linter adopted.** **Done**, both here and in
   gojiberry: `go.mod`'s `go 1.25.0` directive stays as-is (not pinned

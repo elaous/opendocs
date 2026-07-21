@@ -20,6 +20,7 @@ package editor
 import (
 	"net/url"
 
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
 )
 
@@ -102,7 +103,7 @@ func (ed *editor) renderSpecialCharGrid(query string) {
 	search := ed.element("specialchar-search")
 	if family == "" {
 		search.AsInput().SetDisabled(false)
-		ed.renderSpecialCharEntries(FilterSpecialChars(query), "No matching characters")
+		ed.renderSpecialCharEntries(model.FilterSpecialChars(query), "No matching characters")
 		return
 	}
 	search.AsInput().SetDisabled(true)
@@ -133,7 +134,7 @@ func (ed *editor) renderFontSymbols(family string) {
 
 	go func() {
 		var body struct {
-			Ranges []SymbolRange `json:"ranges"`
+			Ranges []model.SymbolRange `json:"ranges"`
 		}
 		if resp, err := browser.Fetch(ed.fontsBase + "/local/symbols?family=" + url.QueryEscape(family)); err == nil && resp.OK {
 			_ = resp.JSON(&body) // a decode failure leaves body zero-valued -- showSymbolRanges' own empty-state message covers it
@@ -148,8 +149,8 @@ func (ed *editor) renderFontSymbols(family string) {
 // showSymbolRanges expands ranges (capped, specialCharFontBrowseCap)
 // into the grid, appending a "N more not shown" note when the cap
 // actually cut something off.
-func (ed *editor) showSymbolRanges(ranges []SymbolRange) {
-	entries, truncated := ExpandSymbolRanges(ranges, specialCharFontBrowseCap)
+func (ed *editor) showSymbolRanges(ranges []model.SymbolRange) {
+	entries, truncated := model.ExpandSymbolRanges(ranges, specialCharFontBrowseCap)
 	ed.renderSpecialCharEntries(entries, "This font has no symbols to show")
 	if truncated <= 0 {
 		return
@@ -165,7 +166,7 @@ func (ed *editor) showSymbolRanges(ranges []SymbolRange) {
 // "don't just show a blank panel" posture the font picker's own "No
 // matching fonts" empty state takes. Shared by both Common Symbols
 // and font-browse mode; only the empty-state wording differs.
-func (ed *editor) renderSpecialCharEntries(entries []SpecialChar, emptyText string) {
+func (ed *editor) renderSpecialCharEntries(entries []model.SpecialChar, emptyText string) {
 	grid := ed.element("specialchar-grid")
 	grid.SetInnerHTML("")
 	if len(entries) == 0 {

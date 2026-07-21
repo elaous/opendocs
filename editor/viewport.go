@@ -11,6 +11,7 @@ package editor
 import (
 	"strconv"
 
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
 )
 
@@ -81,7 +82,7 @@ func (ed *editor) wireViewportControls() {
 		w, errW := strconv.ParseFloat(wIn, 64)
 		h, errH := strconv.ParseFloat(hIn, 64)
 		if errW != nil || errH != nil || w <= 0 || h <= 0 {
-			pageSizeSelect.SetValue(string(ParsePageSizeName(ed.doc.PageSize)))
+			pageSizeSelect.SetValue(string(model.ParsePageSizeName(ed.doc.PageSize)))
 			return
 		}
 		ed.doc.SetCustomPageSize(w*96, h*96)
@@ -94,16 +95,16 @@ func (ed *editor) wireViewportControls() {
 	ed.on("toolbar-zoom", "change", func() {
 		switch value := zoomSelect.GetValue(); value {
 		case "fit-width":
-			ed.zoomMode = ZoomFitWidth
+			ed.zoomMode = model.ZoomFitWidth
 		case "fit-height":
-			ed.zoomMode = ZoomFitHeight
+			ed.zoomMode = model.ZoomFitHeight
 		default:
 			// "1"/"0.5" -- a fixed factor the toolbar itself offers.
 			// Falling back to 1 on a bad/empty value can't actually
 			// happen from this <select>'s own fixed option list, but
 			// keeps the zoom picker as blindly trusting of GetValue()
 			// as the page-size one's own numeric parses are guarded.
-			ed.zoomMode = ZoomFixed
+			ed.zoomMode = model.ZoomFixed
 			if z, err := strconv.ParseFloat(value, 64); err == nil {
 				ed.zoom = z
 			}

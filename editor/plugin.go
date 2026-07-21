@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"syscall/js"
 
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
 )
@@ -205,14 +206,14 @@ func (ed *editor) pluginAPIDispatch(method string, args js.Value) (any, error) {
 	switch method {
 	case "toggleFormat":
 		name := args.Index(0).String()
-		kind, ok := ParseFormatKind(name)
+		kind, ok := model.ParseFormatKind(name)
 		if !ok {
 			return nil, fmt.Errorf("toggleFormat: unknown kind %q", name)
 		}
 		ed.doc.ToggleSelectionFormatAllCursors(kind)
 	case "transformCase":
 		name := args.Index(0).String()
-		kind, ok := ParseCaseKind(name)
+		kind, ok := model.ParseCaseKind(name)
 		if !ok {
 			return nil, fmt.Errorf("transformCase: unknown kind %q", name)
 		}

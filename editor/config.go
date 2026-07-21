@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"strconv"
 
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/OnDesign/editor/storage"
 	"github.com/elaous/gojiberry/domrt/browser"
 )
@@ -32,9 +33,9 @@ const configStorageKey = "ondesign-editor-config"
 // loadConfig restores settings saved by an earlier session via
 // parseConfig -- see its own doc comment for the missing-field/
 // corrupt-save fallback behavior.
-func loadConfig() AppConfig {
+func loadConfig() model.AppConfig {
 	saved, _ := browser.LocalStorage.Get(configStorageKey)
-	return ParseConfig(saved)
+	return model.ParseConfig(saved)
 }
 
 // saveConfig persists ed.config's current value -- called once the
@@ -90,7 +91,7 @@ func (ed *editor) openSettingsPanel() {
 	ed.element("settings-default-pagesize").SetValue(ed.config.DefaultPageSize)
 	ed.element("settings-storage-backend").SetValue(ed.config.StorageBackend)
 	ed.element("settings-storage-remote-url").SetValue(ed.config.StorageRemoteURL)
-	ed.element("settings-default-bullet").SetValue(EffectiveBulletSymbol(ed.config))
+	ed.element("settings-default-bullet").SetValue(model.EffectiveBulletSymbol(ed.config))
 	ed.element("settings-translate-backend-url").SetValue(ed.config.TranslateBackendURL)
 	ed.element("settings-translate-target-lang").SetValue(ed.config.TranslateTargetLang)
 	ed.element("settings-panel").ClassListRemove("hidden")

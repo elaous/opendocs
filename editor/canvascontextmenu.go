@@ -32,6 +32,8 @@ package editor
 import (
 	"fmt"
 	"syscall/js"
+
+	"github.com/elaous/OnDesign/editor/model"
 )
 
 // wireCanvasContextMenu hooks up the canvas's own right-click.
@@ -52,7 +54,7 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 	lx, ly := ed.canvasLocal(x, y)
 	docY := ly + ed.scrollY
 	p := ed.doc.PageAt(docY)
-	idx := HitTest(ed.lastLayout, p, lx, docY)
+	idx := model.HitTest(ed.lastLayout, p, lx, docY)
 
 	lo, hi := ed.doc.Selection()
 	if idx < lo || idx > hi {
@@ -95,9 +97,9 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 	}
 
 	lines := ed.doc.LogicalLines()
-	li := LineContaining(lines, idx)
-	onImage := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == BlockImage
-	onTable := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == BlockTableCell
+	li := model.LineContaining(lines, idx)
+	onImage := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockImage
+	onTable := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockTableCell
 
 	if onImage {
 		// Every image action mutates (float/wrap/delete) -- task #133's
@@ -105,10 +107,10 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 		// listing actions that would just be disabled the moment they're
 		// clicked; the backdrop this menu already has still closes it.
 		if !ed.viewMode {
-			item("crop_free", "Float: None", "Let the image flow in line with the surrounding text", func() { ed.doc.SetImageFloat(FloatNone); ed.redraw(); ed.save() })
-			item("align_horizontal_left", "Float: Left", "Float the image against the left margin", func() { ed.doc.SetImageFloat(FloatLeft); ed.redraw(); ed.save() })
-			item("align_horizontal_center", "Float: Center", "Float the image centered, text wrapping both sides", func() { ed.doc.SetImageFloat(FloatCenter); ed.redraw(); ed.save() })
-			item("align_horizontal_right", "Float: Right", "Float the image against the right margin", func() { ed.doc.SetImageFloat(FloatRight); ed.redraw(); ed.save() })
+			item("crop_free", "Float: None", "Let the image flow in line with the surrounding text", func() { ed.doc.SetImageFloat(model.FloatNone); ed.redraw(); ed.save() })
+			item("align_horizontal_left", "Float: Left", "Float the image against the left margin", func() { ed.doc.SetImageFloat(model.FloatLeft); ed.redraw(); ed.save() })
+			item("align_horizontal_center", "Float: Center", "Float the image centered, text wrapping both sides", func() { ed.doc.SetImageFloat(model.FloatCenter); ed.redraw(); ed.save() })
+			item("align_horizontal_right", "Float: Right", "Float the image against the right margin", func() { ed.doc.SetImageFloat(model.FloatRight); ed.redraw(); ed.save() })
 			item("wrap_text", "Wrap: Box", "Text wraps around the image's rectangular bounds", func() { ed.doc.SetImageWrapContour(false); ed.redraw(); ed.save() })
 			item("gesture", "Wrap: Contour", "Text follows the image's own transparent-alpha shape", func() { ed.doc.SetImageWrapContour(true); ed.redraw(); ed.save() })
 			item("delete", "Delete Image", "Remove this image from the document", func() { ed.doc.DeleteImageBlock(); ed.redraw(); ed.save() })
@@ -151,7 +153,7 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			word := ed.doc.TextRange(lo, hi)
 			if !ed.viewMode {
 				if dict, ok := ed.activeSpellDict(); ok {
-					for _, suggestion := range SpellSuggestions(word, dict, ed.customSpellWords(), 5) {
+					for _, suggestion := range model.SpellSuggestions(word, dict, ed.customSpellWords(), 5) {
 						suggestion := suggestion
 						item("spellcheck", suggestion, "Replace \""+word+"\" with \""+suggestion+"\"", func() {
 							ed.doc.ReplaceRange(lo, hi, suggestion)
@@ -218,9 +220,9 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			}
 		}
 		if !ed.viewMode {
-			item("format_bold", "Bold", "", func() { ed.doc.ToggleSelectionFormatAllCursors(FormatBold); ed.redraw(); ed.save() })
-			item("format_italic", "Italic", "", func() { ed.doc.ToggleSelectionFormatAllCursors(FormatItalic); ed.redraw(); ed.save() })
-			item("format_underlined", "Underline", "", func() { ed.doc.ToggleSelectionFormatAllCursors(FormatUnderline); ed.redraw(); ed.save() })
+			item("format_bold", "Bold", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatBold); ed.redraw(); ed.save() })
+			item("format_italic", "Italic", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatItalic); ed.redraw(); ed.save() })
+			item("format_underlined", "Underline", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatUnderline); ed.redraw(); ed.save() })
 		}
 		item("content_copy", "Copy", "Copy the selection to the clipboard", ed.copySelection)
 		if !ed.viewMode {
