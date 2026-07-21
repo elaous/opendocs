@@ -1,0 +1,1084 @@
+# Changelog
+
+Implementation writeups for shipped, fully-closed roadmap items -- moved
+out of [ROADMAP.md](ROADMAP.md) once there was nothing open left to
+track, purely because that file's own length was making genuinely
+pending work harder to find. See ROADMAP.md's own opening line for what
+stays there: gaps, not oversights. Entries below are in the order they
+originally appeared in ROADMAP.md, oldest first; each is otherwise
+unedited from its original text.
+
+- **Named paragraph/character styles.** **Done**: Title, Subtitle,
+  Heading 1-6, Normal, Link out of the box, plus user-defined ones — a
+  document-level style sheet (`document.Styles`) a block/selection
+  references instead of picking raw font/size/weight directly, the way
+  real word processors and InDesign itself separate "what role does
+  this text play" from "what does that role look like". The schema is
+  a cascade — document default → named style → character-level direct
+  override, the same resolution CSS or Word's own paragraph-then-
+  character formatting uses — not literal inline markers threaded
+  through the character buffer (an ANSI-escape-code-style stream of
+  "start bold, start style X, reset" directives was considered and
+  rejected: it would fight the same per-character CRDT merge and O(1)
+  cursor-edit math `charFormat`'s current flat, resolved-per-character
+  design depends on). `fontFor`/`indentFor`/`lineHeightFor`'s
+  hardcoded `BlockKind` switches are now a data-driven lookup into that
+  style sheet instead (see `styles.go`'s own doc comment above), and
+  the toolbar carries a style picker plus a Link toggle button, and a
+  Style Editor panel (`styleeditor.go`) for *defining/editing* a custom
+  style directly, rather than only programmatically/via a saved
+  document. `Style.SpaceBefore`/`SpaceAfter` are consumed by
+  `layoutDocument` now too (see Paragraph formatting below) -- Still
+  open: nothing left in this item.
+
+- **Paragraph formatting**: **Done**. `Style.IndentExtra` (left-margin
+  indent, additive on top of `gutterIndentFor`'s fixed per-kind gutter
+  reservation), `LineHeightMultiplier`, `SpaceBefore`/`SpaceAfter`
+  (extra vertical space `layoutDocument` now adds before/after a
+  block's own flow -- see `layout.go`'s `pendingBlockGap`), and
+  `FirstLineIndent` (extra indent for just a block's own first visual
+  row, positive for the traditional "indent the first line" look or
+  negative for a hanging indent -- `layout.go`'s
+  `firstLineIndentPending`) are all real `Style` fields `indentFor`/
+  `lineHeightFor`/`layoutDocument` resolve through, editable via the
+  Style Editor. `IndentExtra`/`LineHeightMultiplier`/`SpaceBefore`/
+  `FirstLineIndent` additionally have `BlockMeta` overrides
+  (`styleForBlock` merges them on top of the resolved `Style`, see the
+  `blocks.go` bullet above) so they're also settable directly on a
+  selection with no named `Style` involved -- `SpaceAfter` is the one
+  exception, Style Editor-only, since "space after paragraph" reads
+  more like a style-level consistency knob than a per-selection one.
+
+- **Page size picker**: **Done** — `document.PageSize` ("letter"/"a4"/
+  "custom", serialized like `Pageless`) plus `PageW`/`PageH` for the
+  custom case, resolved by `pageDimensions()` (falling back to Letter
+  for an empty/unrecognized choice or an unset custom size, the same
+  "never a degenerate page" guarantee `resolveStyle`'s Normal fallback
+  gives styles). `pageWidth`/`pageHeight` are gone as package
+  constants: every page-geometry function that read them
+  (`columnContentWidth`, `columnLeft`, `pageForY`, `pageTop`,
+  `pageContentBottom`, `pagesSpanning`, `defaultFrame`) is now a
+  `document` method that resolves the document's own size instead,
+  so two documents open side by side can genuinely use different page
+  sizes. Margins stay fixed at 1in regardless of size (a page-size
+  picker changes the sheet, not the margin convention). The toolbar
+  Page Size picker offers Letter/A4 directly and a Custom entry that
+  prompts for width/height in inches (`SetPageSize`/
+  `SetCustomPageSize`, the same prompt-then-parse-then-clamp shape the
+  Explode tool's own dialog uses).
+
+- **Editing fundamentals.** Undo/redo is **Done** (see
+  `undomodel.go`/`undo.go` above). Find & Replace is also **Done**
+  (see `findreplacemodel.go`/`findreplace.go` above) -- Ctrl+F,
+  search-as-you-type highlighting, next/prev (wrapping),
+  Replace/Replace All, and Match Case/Whole Word/Regex/Find in
+  Selection VSCode-style toggle buttons (Alt+C/Alt+W/Alt+R). Regex
+  mode and scoping a search to the current selection are both also
+  **Done** now (see `findreplacemodel.go`/`findreplace.go` above) --
+  the two natural follow-ons flagged when Find & Replace first
+  shipped. Word/character/page count is
+  also **Done** (see `wordcountmodel.go`/`wordcount.go` above) --
+  `#wc-count`, live in the toolbar area near `#save-status`, switching
+  to a selection-only count whenever there is one.
+
+- **Structural content that doesn't fit today's block model.** Tables
+  are **Done, v1** (task #78) -- see the dedicated entry below for
+  what shipped and what's still deliberately out of scope (cell
+  word-wrap, merge, per-cell borders/shading). Formulas are still part
+  of the "tables, formulas, hr" gap flagged earlier in this section;
+  snippets (dictionary, bibliography, reference, and quote entries,
+  among others) are smaller, reusable pre-formatted block templates,
+  closer in spirit to the document-templates item below than to
+  tables/formulas.
+
+- **Export**. **Done** -- all seven formats (task #72: PDF, MD, TXT,
+  RTF, DOCX, HTML, EPUB), staged one at a time:
+  1. **Done — Markdown.** `ExportMarkdown` (`exportmodel.go`, pure/
+     native, no `js`/`wasm` dependency) walks `d.Blocks` paired with
+     `d.logicalLines()` -- the same index-for-index pattern
+     `outline()` already established -- emitting each block's own
+     Markdown prefix (`#`/`##`/`###` for headings, `-`/nested `  -`
+     for bullets by `Level`, numbered via `numberedItemIndex`, `> `
+     for quotes with the marker repeated after each soft break, a
+     fenced ` ``` ` block verbatim for code, `![](ImageSrc)` for
+     images since `ImageSrc` is already a self-contained `data:` URL).
+     Inline formatting (`exportInlineMarkdown`) groups each block's
+     text into maximal runs of identical `charFormat` -- `runs()`'s
+     own whole-document idea, scoped to one block's `[lo,hi)` range --
+     wrapping each run in `**bold**`/`*italic*`/`~~strikethrough~~`/
+     `<u>underline</u>`/`<sup>superscript</sup>`/`[text](href)` (for
+     `StyleName == "Link"`) as needed, with `escapeMarkdownText`
+     backslash-escaping Markdown's own special characters in plain
+     runs and a soft line break becoming `"  \n"`. `export.go` (`js`/
+     `wasm`-only) wires the toolbar's Export button
+     (`ed.wireExport`/`#toolbar-export`) to a `downloadFile` helper
+     that turns the exported string into a real browser download via
+     a `Blob` + object URL + a momentarily-created `<a download>`
+     element -- `editor/e2e/verify_export.ts` drives the button
+     through a real browser and inspects the downloaded file's own
+     content, not just that clicking it didn't throw. A toolbar format
+     `<select>` (`#toolbar-export-format`) alongside the Export button
+     picks which `ExportX` serializer `exportCurrentDocument` calls;
+     adding a further format is one new `case` there plus one new
+     `<option>` in `toolbar.gox`, nothing else in the wiring changes.
+  2. **Done — Text.** `ExportText` (`exportmodel.go`) is the simplest
+     format by design: TXT has no concept of headings, lists, quotes,
+     code fences, or inline formatting at all, so every one of those
+     is dropped outright (no plain-text stand-in syntax attempted)
+     rather than approximated -- just each block's own characters,
+     `logicalLines()` joined by blank lines, a soft line break staying
+     a plain newline, and an image block's always-empty line becoming
+     a `"[Image]"` placeholder.
+  3. **Done — HTML.** `ExportHTML` (`exportmodel.go`) produces a
+     standalone `<!doctype html>` document (`<title>` from
+     `documentTitle`), reusing `exportInlineMarkdown`'s own
+     maximal-charFormat-run-grouping approach for inline content
+     (`exportInlineHTML`) with HTML tags (`<strong>`/`<em>`/`<s>`/
+     `<sup>`/`<u>`/`<a href>`) and `escapeHTMLText`/`escapeHTMLAttr`
+     in place of Markdown's own syntax/escaping. Unlike Markdown/TXT,
+     bullet/numbered lists need *real* nested `<ul>`/`<ol>` markup
+     (not Markdown's flat `"  - "` indent convention), so block-level
+     emission walks a stack of currently-open list tags -- one entry
+     per nesting depth -- opening a deeper list inside the still-open
+     parent `<li>`, closing back up on dedent, and swapping the tag
+     itself if a bullet list turns numbered (or back) at the same
+     depth with no dedent in between.
+  4. **Done — RTF.** `ExportRTF` (`exportmodel.go`) is the last format
+     hand-written from scratch the same way Markdown/Text/HTML are:
+     RTF is fundamentally 7-bit ASCII text with backslash "control
+     words," not a binary format, so no third-party library or new
+     dependency was needed (unlike PDF/DOCX/EPUB below).  Each block
+     becomes its own `{\pard ... \par}` group -- RTF scopes a control
+     word to its enclosing `{}`, so closing a block's own group
+     already resets formatting for whatever follows, no explicit
+     "\b0"-style reset needed. Lists get no real nesting or native
+     list numbering (RTF's own `\pn` list machinery is real complexity
+     these blocks don't need): a bullet item is a hanging-indent
+     paragraph with a literal `\bullet` character, a numbered item
+     writes its own literal "N." the same way `ExportMarkdown` already
+     does, both indented by `Level`. Non-ASCII text becomes RTF's own
+     `\uN?` Unicode escape (`escapeRTFText`); an image block falls back
+     to the same `"[Image]"` placeholder `ExportText` uses rather than
+     embedding the actual image data (a hex dump of raw decoded bytes
+     plus width/height in twips -- a meaningfully separate feature,
+     not attempted here). Automated rendering validation wasn't
+     possible in this sandbox (headless LibreOffice fails to load even
+     a minimal hand-written valid RTF file here, an environment
+     limitation, not a content problem -- confirmed by testing a
+     trivial known-good file the same way); correctness instead rests
+     on `exportmodel_test.go`'s per-control-word assertions, a
+     brace-balance sanity check, and the RTF spec's own group-scoping
+     rules followed carefully during design. Worth a real open/render
+     check in an actual Word/LibreOffice/TextEdit install outside this
+     sandbox before calling this fully done.
+  5. **Done — EPUB.** `ExportEPUB` (`exportepubmodel.go`) is the first
+     genuinely binary format, and turned out not to need the
+     third-party library originally assumed (`go-shiori/go-epub` --
+     see the candidate list below, now trimmed to just PDF/DOCX): an
+     EPUB file is a zip archive with a required internal structure
+     (the OCF container plus the OPF package format), but its own
+     content is just a handful of small XML files plus one XHTML
+     chapter, squarely inside the standard library's territory once
+     `archive/zip` is doing the container work. The document becomes a
+     single-chapter book: `mimetype` (the archive's required first
+     entry, stored uncompressed via `zip.Store` since readers check
+     these exact bytes at a fixed offset before parsing any XML),
+     `META-INF/container.xml` (OCF's fixed entry point), `OEBPS/
+     content.opf` (the package document -- `dc:identifier`/`dc:title`/
+     `dc:language`/`dcterms:modified` metadata, all four required by
+     the EPUB3 spec; `d.replica`, already a unique per-document-
+     instance identity, doubles as the identifier's value since each
+     export is a point-in-time snapshot, not a synced/re-imported
+     EPUB), `OEBPS/nav.xhtml` (EPUB3's required table of contents,
+     one entry for the single chapter), and `OEBPS/content.xhtml`
+     (the chapter itself, reusing `ExportHTML`'s own block-walking
+     shape verbatim except for XHTML's stricter well-formedness --
+     void elements self-close, `<br/>` and `<img .../>`, where plain
+     HTML's own output leaves them open). Confirmed
+     `GOOS=js GOARCH=wasm` builds cleanly with `archive/zip` in the
+     mix. Since the resulting zip bytes aren't valid UTF-8,
+     `export.go` needed a binary-safe download path alongside the
+     existing string-based one: `downloadBinaryFile` copies the bytes
+     into a JS `Uint8Array` via `js.CopyBytesToJS` before handing them
+     to the `Blob` constructor, since `downloadFile`'s own
+     string-based path would corrupt arbitrary bytes by round-tripping
+     them through JS's UTF-16 string representation.
+     `editor/e2e/verify_export.ts`'s own EPUB coverage shells out to
+     `unzip` on the real downloaded file (listing entries, reading
+     `mimetype` and `content.xhtml` back out) rather than reading it
+     as UTF-8 text the way every other format's own assertions do.
+  6. **Done — PDF.** `ExportPDF` (`exportpdfmodel.go`) is the first
+     format needing a real third-party library
+     ([signintech/gopdf](https://github.com/signintech/gopdf), a direct
+     OnDesign dependency -- confirmed to build under both native and
+     `GOOS=js GOARCH=wasm`): PDF is a genuine fixed-layout page-
+     description format, not text/zip-of-small-files the way RTF/EPUB
+     turned out to be, so this is also the first ExportX that does its
+     own word-wrapping and pagination from scratch rather than leaving
+     layout to the reader. gopdf needs a real embedded TTF (it has no
+     built-in standard-14 glyphs) and no font file exists anywhere in
+     this repo, so the Go project's own "Go" font family
+     (`golang.org/x/image/font/gofont/{goregular,gobold,goitalic,gobolditalic,gomono}`)
+     is embedded directly as Go byte slices instead -- no font file, no
+     extra download. Font sizes (12pt body, 18/16/14pt H1/H2/H3) and
+     list/quote indents (18pt/level, 36pt) deliberately mirror
+     `ExportRTF`'s own `\fsNN`/twip numbers, so PDF and RTF read as the
+     same document at a glance. Page geometry comes straight from the
+     document's own `pageDimensions()`/margin constants (already used
+     by the canvas editor's own pagination) converted from CSS px to
+     points at the same 96dpi convention gopdf's own unit math uses, so
+     a Letter document exports as an exact 612x792pt page, not an
+     approximation. Wrapping (`pdfTokenize`/`wrapPDFTokens`) measures
+     each word with its own real run font (not one block-wide guess),
+     greedily packing lines against `gopdf.MeasureTextWidth`; drawing
+     (`drawPDFWrappedBlock`) page-breaks per line via `SetNewY` so a
+     block taller than one page still splits correctly. Bold/Italic
+     (real font-variant switches), Underline/Strikethrough (manually
+     drawn `Line()`s under/through each run, since gopdf's own
+     text-drawing calls carry no decoration), and Link (a real
+     clickable `AddExternalLink` annotation, additionally always drawn
+     underlined even without an explicit Underline run -- unlike
+     HTML's `<a>`/RTF's `HYPERLINK` field, neither of which needs the
+     exporter itself to supply that affordance since the reader styles
+     the tag/field automatically, a PDF link annotation is otherwise
+     invisible) are all supported inline; Superscript deliberately
+     renders as plain same-baseline text rather than an inaccurate
+     approximation (no font-metric-based baseline-shift math
+     attempted), and Color/Highlight are dropped, matching every other
+     ExportX (none of them render those either). Multi-column blocks
+     export as plain single-column text -- real multi-column PDF
+     layout is a separate feature. Images decode via the standard
+     library (`image.Decode`, backed by blank-imported `image/png`,
+     `image/jpeg`, `image/gif`) and embed as real pixels via gopdf's
+     own `ImageFrom`, scaled to fit the content width; an undecodable
+     image (e.g. an SVG) falls back to the same `"[Image]"` placeholder
+     RTF/EPUB already use rather than failing the whole export.
+     Verified two ways: structural native tests
+     (`exportpdfmodel_test.go`) asserting on the PDF's own
+     never-stream-compressed object dictionaries (`%PDF-`/`%%EOF`,
+     `/MediaBox`, page-object count, `/BaseFont` registrations,
+     `/URI` link hrefs, `/Subtype /Image` presence/absence) -- gopdf's
+     subset-embedded fonts mean the actual drawn glyphs in a content
+     stream are opaque per-font CIDs, not literal ASCII, so text
+     *content* can't be substring-matched from the raw bytes -- and a
+     `pdftotext`-gated content test (skipped, the same way
+     `editor_test.go`'s own Playwright/Chromium/bun lookups already
+     skip, when the tool isn't on `PATH`) confirming real visible text
+     for headings/bullets/numbered items/quotes/code/links.
+     `editor/e2e/verify_export.ts`'s own PDF coverage does the same
+     `pdftotext` extraction on a real downloaded file from a real
+     headless-Chromium run.
+  7. **Done — DOCX.** `ExportDOCX` (`exportdocxmodel.go`) is task #72's
+     seventh and last format, needing a real third-party library
+     ([gomutex/godocx](https://github.com/gomutex/godocx) v0.1.5,
+     confirmed to build under both native and `GOOS=js GOARCH=wasm`)
+     since OOXML's own schema is real complexity RTF/EPUB's own
+     stdlib-only scope didn't have to cover. Unlike gopdf, godocx's own
+     API is paragraph/run-oriented, not coordinate-based -- a Word
+     reader still does its own line-wrapping, so (like RTF/HTML/
+     Markdown, and unlike PDF) this needed no wrapping/pagination logic
+     of its own, just one call per block (`doc.AddEmptyParagraph()` +
+     `.Style(...)`) and one per inline run (`.AddText(...).Bold(...)`
+     etc.). Block kinds map onto godocx's bundled template's own
+     built-in Word styles, confirmed by inspecting that template's own
+     `word/styles.xml`/`word/numbering.xml` rather than assumed:
+     `Heading1`/`Heading2`/`Heading3` for headings, `IntenseQuote` for
+     quotes (a real indent+border+italic Word style, closer to RTF's
+     own `\li720\i` than the plainer, unindented `Quote` style),
+     `ListBullet`/`ListNumber` (each already wired to a real
+     `w:numPr`/`numId` in the template, so bullets/numbers are genuine
+     Word auto-numbering, not literal text) for lists, and `MacroText`
+     (a real built-in Word style backed by Courier, confirmed via its
+     own `w:rFonts`) for code blocks. Bold/Italic/Strikethrough/
+     Underline are all real run properties; Superscript has no public
+     setter anywhere on godocx's own `Run` type (its underlying
+     `RunProperty.VertAlign` field is never exposed), so -- like
+     `ExportPDF` -- it renders as plain text rather than an unsupported
+     approximation. Two features every other binary/zip ExportX
+     supports don't have a *working* public API in this godocx version,
+     confirmed by reading its own source: `Paragraph.AddLink` is
+     commented-out dead code (never wired to the
+     `addLinkRelation` it would need), and `Paragraph.AddPicture` only
+     reads an image from a real filesystem path
+     (`internal.FileToByte` -> `os.Open`) -- this editor's own
+     `wasm_exec.js` provides no filesystem shim at all (every `fs.*`
+     call is a stubbed `ENOSYS`), so a path-based read can never
+     succeed in the browser this actually runs in, and there's no
+     lower-level public entry point to bypass it with (the relevant
+     `RootDoc`/`Paragraph` fields and the relationship-adding
+     `addRelation`/`addDrawing` methods are all unexported). Both
+     degrade rather than silently drop content: a link becomes
+     `"text (href)"` in Word's own standard hyperlink blue (`0563C1`)
+     with an underline (reads as a link, just isn't a clickable field),
+     and an image becomes the same `"[Image]"` placeholder RTF/EPUB
+     already use. A nested list (`Level > 0`) still gets the right
+     `numId`/bullet character, but the template's own two default list
+     definitions only define an explicit numbering level 0, so there's
+     no distinct per-level indent/glyph for nesting the way Markdown/
+     HTML/RTF's own hand-rolled nesting gives -- a real, flagged gap
+     specific to this format's underlying template, not attempted
+     further since godocx's public API gives no way to define a custom
+     multi-level numbering part. Verified by unzipping a real generated
+     `.docx` and inspecting `word/document.xml` directly (LibreOffice
+     conversion hit the same sandbox limitation RTF's own validation
+     already ran into in this environment -- confirmed independent of
+     this change's own content, same as before) -- native tests
+     (`exportdocxmodel_test.go`) and `e2e/verify_export.ts`'s own DOCX
+     coverage both do the same real-file unzip-and-inspect rather than
+     reading it as UTF-8 text.
+
+  Bonus, not part of task #72's own original seven-format list: ODF
+  via
+  [multiprocessio/go-openoffice](https://github.com/multiprocessio/go-openoffice),
+  worth a look given LibreOffice/OpenOffice's own install base -- not
+  started.
+
+- **Canvas/editor surface right-click context menu (task #112).**
+  **Done, first pass.** `canvascontextmenu.go` wires
+  `html.Element.OnContextMenu` on the canvas the same way task #126's
+  document-manager context menu and task #81's own card menu already
+  do, hit-tests the click position the same way `OnMouseDown` does
+  (`canvasLocal` + `hitTest`), and renders `#canvas-contextmenu`
+  (`position: fixed`, its own CSS, not shared with
+  `.docmanager-contextmenu*`) at the click point -- either an
+  image-only menu (Float: None/Left/Center/Right, Wrap: Box/Contour,
+  Delete Image, once the click lands on an image line) or a text menu
+  (Bold/Italic/Underline/Link…/Select All, plus Open Link when the
+  click landed on one). Every action reuses an existing function
+  (`SetImageFloat`, `SetImageWrapContour`, `toggleSelectionFormatAllCursors`,
+  `openLinkPanel`, `selectAll`, `linkAt`) except two new ones this task
+  added: `deleteImageBlock` (`blocks.go`) and `openLinkURL`
+  (`canvascontextmenu.go`, a bare `js.Global().Call("open", ...)` --
+  gojiberry has no `window.open` wrapper, the same reasoning
+  `export.go`/`plugin.go` already reach `js.Global()` directly for
+  `Blob`/`Uint8Array`).
+  A right-click landing inside the current selection keeps it (so
+  Bold/Italic/etc. from the menu act on it); outside the selection it
+  collapses the cursor there first, the same as a plain click. This
+  needed one real fix in `main.gox`'s own `OnMouseDown`, not just new
+  code in this file: `html.MouseEvent` (gojiberry, `domrt/html/
+  mouseevent.go`) gained a `Button` field (0/1/2, from the DOM's own
+  `MouseEvent.button`) because `OnMouseDown` was unconditionally
+  resetting the cursor -- destroying any existing selection -- on
+  *every* mousedown, including a right-click's own (mousedown fires
+  for every button, not just the primary one, and only afterwards does
+  the browser synthesize `contextmenu`); `OnMouseDown` now returns
+  immediately when `evt.Button != 0`, leaving a right-click's cursor
+  placement entirely to this file's own selection-aware logic.
+  `deleteImageBlock` needed its own real fix too, caught by this task's
+  own manual smoke testing before the real e2e coverage below existed:
+  the natural approach -- reusing `deleteRange`, the same helper
+  backspace/insert/Markdown-shortcut removal all share -- turned out to
+  be structurally wrong for this one case. `deleteRange` always keeps
+  the `Blocks` entry containing its own `lo` argument and drops the
+  entry(ies) *after* it (exactly the shape line-merging wants, and
+  literally incapable of ever removing `Blocks[0]`, since its own
+  removal index is `lineContaining(lo)+1`); "Delete Image" needs the
+  opposite -- drop the block a deletion *starts on*, keep its neighbor
+  -- so `deleteImageBlock` now splices `d.Blocks` directly instead of
+  going through `deleteRange` at all. Covered by three native tests in
+  `images_test.go` pinning each shape (image with a following
+  paragraph, image last with a preceding one, image as the document's
+  only block) plus a no-op-off-an-image-line case, and end to end by
+  `e2e/verify_canvascontextmenu.ts`.
+  **Deliberately left out of this first pass**, tracked here rather
+  than assumed done: Cut/Copy/Paste (no clipboard integration exists
+  anywhere in this app yet -- the canvas has no native browser text
+  selection to hook, since it's 100% custom-rendered, non-
+  `contenteditable` -- see task #90/#111) and Edit Link/Remove Link
+  (would need span-detection logic for an existing link's own
+  boundaries, e.g. "select the whole linked run starting from
+  `linkAt`'s hit position," which doesn't exist yet; `linkAt` today
+  only answers "is there a link exactly before this position").
+
+- **Edit mode / View mode + full text context menu (tasks #111/#133).**
+  **Done.** Two new global document modes -- `e` (Edit, the default and
+  every prior behavior) and `v` (View, read-only) -- toggled by a new
+  toolbar button (`#toolbar-viewmode`, icon-only like every other
+  toolbar control since the icon-only pass, its own icon/tooltip
+  swapping between "edit"/"View mode -- read only" via
+  `refreshViewModeUI`). View mode is genuinely read-only across the
+  whole app, not just the context menu: `mutatingToolbarIDs`
+  (main.gox) disables every mutating toolbar control outright (a
+  disabled control can't dispatch click/change at all), and every
+  mutating keyboard shortcut/typing path (the "input" listener,
+  Backspace/Delete/Enter/Tab, Ctrl+B/I/U/./Shift+U/L, Ctrl+Z/Y,
+  Alt+Up/Down line move/duplicate, paste-image, drop-image) checks
+  `ed.viewMode` individually right after its own `PreventDefault` --
+  navigation/selection (arrows, Home/End, Ctrl+A, Escape) is
+  untouched. The canvas context menu's own item set (canvascontextmenu.go)
+  is gated the same way: Copy/Select All/Define/Search/Link…/Clear stay
+  available in both modes; Bold/Italic/Underline/Cut/Paste/Paste as
+  text/Translate are Edit-only, and the whole image submenu
+  (Float/Wrap/Delete Image) is Edit-only too.
+
+  clipboard.go adds the actions this pulled in: Copy/Cut (real system
+  clipboard via `browser.WriteClipboardText`, each wrapped in its own
+  goroutine -- calling a blocking `domrt.Await`'d Promise directly
+  inside a DOM event callback freezes the single-threaded JS event
+  loop the Promise itself needs to ever resolve, which wasm's runtime
+  detects and fatally exits on; `insertImageFile`'s own
+  `ReadAsDataURL` call already established this pattern, just not
+  documented as the *reason* until this bug surfaced here), Paste/
+  Paste as text (`browser.ReadClipboardText`, inserted via
+  `document.insert`/new `document.insertPlain` respectively -- the
+  latter a small refactor of `insert` into a shared `insertText(text,
+  inherit bool)`, since there's no *rich* clipboard format anywhere in
+  this app to strip, so "without styles" means "don't inherit the
+  cursor's own current formatting" instead), Clear (`document.delete`
+  on the selection, no clipboard write), and Define/Search/Translate
+  (all three just `openLinkURL` a search/translate URL for the
+  selection in a new tab -- no dictionary API key, no translate
+  backend; Translate here is a stopgap, not task #106's own real
+  integration, see the "Language" entry below for the distinction and
+  a concrete Go client to use for the real one).
+
+  Pasting a URL (Ctrl/Cmd+V) while text is selected inserts a link over
+  the selection instead of replacing it with the raw URL text -- the
+  selection's own text becomes the link label, the pasted URL becomes
+  its `href` (`document.insertLink`, already existed for the Link…
+  dialog), the same "paste a link over a selection" affordance Google
+  Docs/Notion both have; a plain (non-URL) paste, or a paste with no
+  selection, falls through to the ordinary native-paste-into-hidden-
+  input path untouched. This lives in the same raw `"paste"` DOM
+  listener `insertImageFile`'s own paste-an-image handling already
+  added -- the one existing entry point that sees the real
+  `ClipboardEvent`/`clipboardData`, there being no typed
+  `ClipboardEvent` wrapper in `domrt/html` at all (a raw-JS-event
+  escape hatch, like `DragEvent`/`KeyEvent` elsewhere in this file).
+
+  Covered by `TestInsertInheritsFormatButInsertPlainDoesNot`
+  (model_test.go, the `insert`/`insertPlain` format-inheritance
+  difference) and a substantial e2e addition to
+  `verify_canvascontextmenu.ts`: the View mode toggle's own toolbar-
+  disabling and menu-narrowing, Copy/Cut/Paste/Paste as text against a
+  real (permission-granted) system clipboard, Define/Search/Translate
+  against a stubbed `window.open` (the same technique the file's own
+  pre-existing Open Link coverage already used), Clear, and the paste-
+  URL-over-selection link behavior via a real `Ctrl+V` keypress.
+
+- **Toolbar/menu icons + full tooltip coverage.** **Done.** All 80
+  controls across the toolbar, the File menu, and both context menus
+  (canvas, document manager) now carry a Material Symbols icon (where
+  one applies) and a tooltip -- an inventory pass first counted every
+  control's own current label/tooltip (54 on the toolbar, 11 in the
+  File menu, 13 in the canvas context menu, 2 in the document
+  manager's), finding 45 with no `title` attribute at all, mostly ones
+  whose plain-text label already read as self-explanatory (Bold, 1/2/
+  3/4, Design mode…) -- exactly the set an icon-only or icon+label
+  redesign would make *less* self-explanatory without one.
+  Icons load via [Material Symbols](https://fonts.google.com/icons), a
+  single variable web font: `<span class="material-symbols-outlined">
+  icon_name</span>`, the browser substituting the vector glyph for the
+  literal ligature text via the font's own OpenType features -- no
+  build step, no SVG sprite, no bundled asset. `index.html`'s own
+  `<link>` subsets the request to just the 54 icon names this app
+  actually uses (`&icon_names=`, alphabetical/comma-separated --
+  Google's own documented optimization: the plain, unsubsetted request
+  loads all 3,800+ icons for ~295KB, this one is under 1KB) plus
+  `&display=block` to avoid a flash of raw ligature text before the
+  font arrives. Every one of the 54 names was checked against Google's
+  own live icon metadata (`fonts.google.com/metadata/icons`) before
+  use, not guessed -- a wrong name would otherwise render as literal
+  fallback text instead of a blank icon, easy to miss at a glance.
+  `ui/toolbar.gox` gained `iconSpan` (the ligature span itself),
+  `iconBtn`/`iconBtnNode` (icon-and-tooltip-aware counterparts to the
+  existing `btn`/`btnNode`, added as new functions rather than
+  changing those two's own signature, so the five *other* `ui/*.gox`
+  panels that already call `btn`/`btnNode` -- bulletlistpanel,
+  findpanel, linkpanel, pluginspanel, settingspanel, styleeditorpanel
+  -- didn't all need touching just to give this toolbar row icons),
+  and `mirroredIcon` (`.icon-mirror`, `index.html`: `transform:
+  scaleX(-1)`) for the right-indent and bullet-decrease buttons, which
+  reuse the left-indent/increase icons flipped horizontally rather
+  than hunting for a second, visually-unrelated glyph -- same icon
+  family, opposite side, legible at a glance. The two imperatively-
+  built context menus (`canvascontextmenu.go`, `documentmanager.go`'s
+  `openDocManagerMenu`) build the same icon-span-plus-text-node shape
+  by hand, since they're not `.gox` components.
+  A few labels changed along the way, all confirmed safe first by
+  checking no e2e test selects a toolbar/menu control by its text
+  content rather than id (`grep`, not assumed): the four alignment
+  buttons and the Ω special-character button dropped their own
+  ad hoc unicode glyphs (⇤⇆⇥☰, Ω) now that a real icon carries that
+  role; the bullet/numbered list toggles became "Bullets"/"Numbering"
+  (both previously read "List", indistinguishable without an icon or a
+  hover tooltip); Superscript dropped its "x²" pseudo-glyph text for a
+  plain label plus the new icon.
+  **Glyph rendering itself confirmed working, separately from the
+  Google Fonts CDN.** This sandbox's own headless Chromium can't reach
+  `fonts.googleapis.com` (`net::ERR_CONNECTION_RESET`, including
+  through the session's own HTTPS proxy), the same pre-existing
+  limitation the app's Lora web font already has and
+  `e2e/testkit.ts`'s `report()` already tolerates ("Failed to load
+  resource" is filtered as expected degradation, not a real failure)
+  -- so the first screenshots taken here showed every icon span's own
+  ligature *text* (`format_bold`, `content_copy`, …) in exactly the
+  right place, correctly wired, but not yet substituted for the vector
+  glyph. Pointing a throwaway local copy of `index.html` at a
+  self-hosted copy of the exact same subset font file (a real browser
+  can reach the CDN fine; the `.woff2` it fetched was pulled from
+  there and used for this one-off local verification only -- the
+  shipped app still loads the font from Google Fonts, unchanged) let
+  the same screenshots be retaken with real glyphs rendering
+  throughout the toolbar, File menu, and both context menus, which
+  also surfaced one real, now-fixed polish gap: the two imperatively-
+  built context menus and the File menu's own items had no space
+  between icon and label (`display: flex; gap: 0.35em` added to
+  `.canvas-contextmenu button`/`.docmanager-contextmenu button`/
+  `.file-menu-item` in `index.html`, matching `#toolbar button`'s own
+  existing gap) -- invisible with ligature-text fallback (which reads
+  as two separate words already) but glaring once a tight icon glyph
+  sat flush against the label.
+
+- **Margins editor (task #85).** **Done.** Every page's own left/top/
+  right/bottom margin -- fixed at a single 96px (1in) package constant
+  for every page regardless of page size before this task -- is now a
+  per-document override (`document.MarginLeft`/`MarginTop`/
+  `MarginRight`/`MarginBottom`, `marginsmodel.go`), resolved via
+  `marginLeft()`/`marginTop()`/`marginRight()`/`marginBottom()`
+  wherever margin geometry is needed: `columnContentWidth`/
+  `columnLeft`/`pageContentBottom` (`layoutmodel.go`), the Pageless
+  frame and `defaultFrame` (`layout.go`/`frames.go`), page/margin-guide/
+  page-element rendering (`main.gox`'s `drawPages`/`drawPageElements`),
+  and PDF export margins/content-width/image placement
+  (`exportpdfmodel.go`). 0 means "use the default", the same footing
+  `PageW`/`PageH`/`BackgroundMode` already take -- so an older save (or
+  a document that's never opened the Margins panel) keeps today's
+  fixed-1in behavior completely unchanged; there is deliberately no way
+  to set a genuine 0 (edge-to-edge) margin through this, the same limit
+  `PageW`/`PageH`'s own 0-means-unset footing already has.
+
+  `ui/marginspanel.gox`/`margins.go` add the manager panel
+  (`#margins-panel`, a new toolbar button) -- four inch fields (a more
+  natural unit to type than a raw pixel count, the same choice the
+  page-size picker's own "Custom page width/height" prompt already
+  makes; `pxToInches`/`inchesToPx` at the fixed 96px/in CSS-96dpi ratio
+  `pageSizePresets` already assumes), saved together via one explicit
+  Save button. Reopening the panel shows the *resolved* value (e.g. a
+  fresh document's own real 1in), never a blank/zero field, so there's
+  no ambiguity between "never touched" and "explicitly set to the
+  default." Saving calls `resizeCanvas` in addition to the usual
+  `redraw`/`save` every other document-setting panel already does -- a
+  margin change reflows every page's own content (column widths, frame
+  heights), not just what's drawn on top of an unchanged layout, so it
+  needs the same "recompute geometry, not just repaint" treatment a
+  page-size change already gets.
+
+- **User identity/accounts (task #141).** **Done, v1.** A real signed-
+  in identity, via OpenID Connect -- "Sign in with Google/Microsoft/
+  any OIDC-compliant provider" -- rather than a bespoke account system,
+  the foundation task #137 ("To Me" comment filter), #138 (@mention by
+  real handle/email), and #140 (invite-by-user sharing) were all
+  blocked on all session.
+
+  Server side (`gojiberry/auth`, a new package): one generic
+  `Manager`/`Config`/`Provider` implementation driven entirely by an
+  issuer URL plus a client ID/secret (`golang.org/x/oauth2` +
+  `github.com/coreos/go-oidc/v3`), so Google/Microsoft/Okta/Auth0/any
+  other OIDC-compliant provider all work through the same code, no
+  per-provider branching anywhere. `User` carries only `ID`
+  (`"{provider}:{sub}"`, so two providers' own subject claims can never
+  collide), `Email`, `Name` -- no picture/locale/verified-email-bool/
+  etc, per this task's own "just required fields" scope. Sessions are
+  bearer tokens (`Authorization: Bearer <token>`), not cookies: every
+  server in this repo already answers CORS with a wildcard
+  `Access-Control-Allow-Origin`, which a credentialed cookie session
+  can't safely ride along with, and a bearer token sidesteps that
+  entirely while matching how this app already keeps everything else
+  (documents, local config) in the browser's own storage rather than a
+  server-set cookie. `Manager.Routes()` mounts `GET /auth/providers`,
+  `GET /auth/{provider}/login` (redirects to that provider's own
+  consent screen behind a server-generated, single-use, 10-minute CSRF
+  `state`), `GET /auth/{provider}/callback` (verifies the ID token via
+  `go-oidc`, mints a 30-day-default session, redirects back to the
+  caller's own `return_to` with the session token in the URL
+  *fragment* -- `#auth_token=...`, never a query parameter, so it never
+  lands in a server access log on whatever page loads next), `GET
+  /auth/me`, `POST /auth/logout`. `gojiberry/docstore` is the first
+  consumer: `GOJIBERRY_DOCSTORE_AUTH_PROVIDERS`/`_BASE_URL`/
+  `_SESSION_TTL` env vars optionally mount `/auth/*` alongside the
+  existing `/docs/*`; unset (the default) leaves docstore's own
+  behavior completely unchanged.
+
+  Client side (OnDesign): `identitymodel.go` (pure -- URL builders,
+  `parseAuthTokenFragment` for pulling `auth_token` back out of the
+  callback's own URL fragment) and `identity.go` (browser wiring).
+  Reuses `config.StorageRemoteURL` as the auth server's own base URL
+  rather than adding a second configured URL, since docstore mounts
+  `/auth/*` on that same server. The session token lives under its own
+  dedicated `ondesign-auth-token` LocalStorage key -- not folded into
+  `appConfig`'s JSON blob the way theme/autosave-interval are, since a
+  session token is a runtime credential, not a user preference (it
+  shouldn't round-trip through the settings panel's own load/save form
+  or survive a "reset to defaults"). A new Account panel
+  (`ui/accountpanel.gox`, opened from the File menu's new "Account…"
+  item, the same "menu item opens a dedicated panel" precedent
+  Language… already set) renders either one "Sign in with ..." button
+  per configured provider or the signed-in user's own name plus a Sign
+  Out button, built with `CreateElement`/`AppendChild` rather than
+  `SetInnerHTML(htmlString)` since a provider's `DisplayName` or a
+  user's `Name`/`Email` is untrusted server-supplied text. `main()`
+  consumes any `#auth_token=...` off the URL and resolves the current
+  session before the first redraw. `comment.go`'s old fixed `"You"`
+  placeholder author became `commentAuthorName()`: the signed-in
+  user's own name/email when there is one, `"You"` otherwise -- the
+  first real consumer of this identity anywhere in the app.
+
+  Caught and fixed along the way, in `gojiberry` itself:
+  `domrt/html.Window.Prompt` returned the literal 6-character string
+  `"<null>"` on Cancel instead of `""` (`syscall/js`'s `Value.String()`
+  renders any non-string JS value, including `null`, as a placeholder
+  rather than an empty string) -- silently would have broken every
+  "Cancel means no-op" prompt in this app (the style editor's "New
+  style name", the page-size picker's custom width/height, this
+  session's own new Tag/comment-edit prompts) had it gone unnoticed.
+  Also added `Window.ReplaceState`, needed to scrub the token fragment
+  from the address bar without a full navigation.
+
+  Deliberately out of scope for this task, left for #86/#137/#138/
+  #140 to build on top of: document ownership/sharing/permission
+  gating (`gojiberry/auth` resolves a bearer token to a `User` and
+  nothing more -- `docstore`'s `/docs/*` routes don't check it against
+  anything yet), @mention/notification, the "To Me" filter, and a
+  local "your name" preference for a browser that never signs in at
+  all (a comment's `Author` is `commentAuthorName()`'s own signed-in-
+  or-"You" choice, with no in-between).
+
+- **Share -- link-based sharing (task #86).** **Done, v1.** A "Share…"
+  item in the File menu (`ui/sharepanel.gox`/`share.go`, next to
+  Duplicate) generates a link that reopens *this exact document*
+  directly, in a chosen mode (View only, the default, or Can edit) --
+  `?doc={id}&server={remoteURL}&share={view|edit}` (`sharemodel.go`'s
+  `buildShareURL`/`parseShareParams`). Only meaningful with the Remote
+  storage backend configured (`canShareByLink`): a document saved
+  through LocalStorage/IndexedDB never leaves the sender's own
+  browser, so a link to one would just 404 for anyone else -- Share
+  shows an explanation instead of a mode picker/link in that case.
+  Opening a share link (`newEditor`, `main.gox`) overrides which
+  document loads and which server it loads from for that one page
+  load only -- deliberately *not* persisted via `saveCurrentDocID`/
+  `ed.config`, so it's a one-time detour: reloading the same tab
+  without the URL's own params resumes this browser's own last-open
+  document exactly as before. `?share=view` forces `ed.viewMode` true
+  on load (task #133's own Edit/View toggle), so a "View only" link
+  actually opens read-only rather than merely suggesting it.
+
+  Deliberately not real access control, stated plainly in share.go's
+  own top doc comment: `gojiberry/docstore`'s `/docs/*` routes don't
+  check a request's identity (task #141) against anything yet, so
+  "View only" is a client-side default a recipient's own browser can
+  freely override (the Edit/View toggle was never a security boundary
+  either) -- real per-user permission enforcement is task #140's job,
+  layered on top of #141's identity once it exists.
+
+  Caught during review: the Share panel's own `#share-unavailable`/
+  `#share-available` divs toggle a `hidden` class exactly like a dozen
+  other panels already do, but `index.html`'s CSS only ever defines
+  `.hidden` scoped to the *specific* ids/classes that already use it
+  (`#style-editor-form.hidden`, `.file-menu.hidden`, etc.) rather than
+  a bare `.hidden { display: none }` -- so a new id needs its own rule
+  added, or toggling the class silently does nothing. `verify_share.ts`
+  caught this immediately (the "unavailable" and "available" halves
+  both stayed visible at once); fixed by adding
+  `#share-unavailable.hidden, #share-available.hidden,
+  #share-copied-hint.hidden { display: none; }` alongside the others.
+
+- **Document sharing: invite users with Owner/Editor/Viewer permission
+  (task #140).** **Done, v1.** Real, server-enforced per-user
+  permissions, layered on top of #86's link and #141's identity: a
+  document's own Share panel now has a "People with access" section
+  (`ui/sharepanel.gox`/`collaborators.go`) listing its Owner plus any
+  Editor/Viewer grants, with an invite-by-email row and a Remove button
+  per grant.
+
+  Enforcement lives server-side (`gojiberry/docstore/acl.go`, a new
+  file), not just in the client: an `ACL{Owner, Grants map[email]Role}`
+  is stored as an ordinary document in the *same* pluggable `Adapter`
+  every real document already uses, under a reserved `"acl:" + id` key
+  -- no new backend-specific code needed for Postgres/Mongo/S3/LocalFS/
+  Memory to support it, per this project's standing rule that external
+  resources (storage included) always go through an adapter so the
+  operator can choose where data lives. `GET`/`PUT /docs/{id}/acl`
+  (`handleACL`) are the only routes that touch that keyspace directly;
+  every other `/docs/{id}` GET/PUT/DELETE now calls `checkPermission`
+  first, which is a pure no-op (always allowed) both when no
+  `auth.Manager` is configured at all and when a document simply has no
+  ACL yet -- the overwhelmingly common case, so this is fully
+  backward-compatible and opt-in, exactly like #141's own auth mount.
+  Ownership bootstraps on first `PUT .../acl`: the server always
+  overwrites the request body's own `Owner` field with the caller's own
+  authenticated identity, never trusting client input for it. Accepted
+  v1 gap: since `Adapter` has no concept of document authorship, the
+  *first* signed-in user to `PUT` a given document's ACL becomes its
+  Owner, whoever they are -- there's no "creator" record to check
+  against. Arguably still a net improvement over pre-ACL docstore
+  (anyone who knew a document's ID could already read/write it
+  unconditionally; now that access is at least gated once claimed), but
+  a real fix needs `Adapter` itself to carry a creator/owner field,
+  which is a larger storage-layer change than this task's own scope.
+
+  Client side, `aclmodel.go` mirrors `docstore.ACL`'s JSON shape (the
+  same hand-kept-in-sync relationship `identitymodel.go`'s
+  `identityUser` already has with `gojiberry/auth.User`) and
+  `collaborators.go` wires four mutually exclusive People-with-access
+  states (sign-in required, owner-only/403, error, real content) plus
+  invite/remove, rendering collaborator emails via
+  `CreateElement`/`AppendChild` rather than `SetInnerHTML(htmlString)`
+  since they're untrusted server-supplied text (same reasoning
+  `identity.go`'s account panel already documents). Caught during this
+  task, not by a test: `storage.go`'s `remoteAdapter` sent no
+  `Authorization` header on `Save`/`Load`/`Delete`/`List` at all, so a
+  legitimately-invited Editor/Viewer's completely ordinary "open this
+  document" flow would have 401'd against any ACL'd document even after
+  signing in -- fixed by adding `remoteAuthHeaders()` and threading it
+  into all four methods, before any test caught it live.
+
+  Deliberately out of scope: revoking/transferring ownership itself (an
+  Owner can invite/remove Editors and Viewers, but there's no "make
+  someone else Owner" or "Owner leaves" flow); a directory/search of
+  existing users to invite by name rather than typing a full email;
+  invite-by-link-with-signup for someone who doesn't have an account
+  yet at all.
+
+- **Comments panel: filter tabs (task #137).** **Done, v1.** Four
+  mutually exclusive tabs above the comments list -- All (default), To
+  Me, Open, Resolved -- backed by a pure `filterComments(comments,
+  filter, myEmail)` (`commentfiltermodel.go`) so the filtering logic
+  itself has no browser/DOM dependency to test around. Open/Resolved
+  split on the existing `Comment.Resolved` bool; To Me reuses task
+  #138's own `mentionsUser` (see below) against the signed-in user's
+  email, and deliberately matches *nothing* -- not everything -- when
+  nobody's signed in, since there's no identity to check a mention
+  against. An unrecognized filter value falls back to behaving like
+  All, defensively.
+
+- **Comments: @mention collaborators (task #138).** **Done, v1** for
+  the visual/filterable half; email notification is a deliberate scope
+  cut (see below). `mentionmodel.go` is pure: `parseMentions` finds
+  every `@user@domain.tld`-shaped mention in a comment's text (deliberately
+  anchored to a real email shape via regex, not a bare `@word`, so "the
+  meeting @ 3pm" or an X/Twitter-style handle never misparses as a
+  mention), `mentionsUser` checks whether a given email is among them
+  (an empty/no-one-signed-in email never matches), and
+  `commentSegments` splits a comment's text into plain/mention pieces
+  for rendering. `comment.go`'s `renderComments` builds each comment's
+  text as a mix of plain text nodes and `<span class="comment-mention">`
+  elements per those segments, rather than one `SetTextContent` call.
+
+  Deliberately out of scope: bare-handle mentions (`@alice` with no
+  real directory to resolve against -- task #140's own grant list is
+  the closest thing to a directory, but nothing requires using it, so
+  this task didn't build on that assumption); autocomplete while typing
+  `@`; and actual email notification on mention, the biggest cut --
+  this stack has zero outbound-email-sending infrastructure anywhere (a
+  pre-existing gap this roadmap already named before this task started),
+  and standing one up (real SMTP/transactional-email integration, with
+  all the deliverability/abuse-prevention concerns that come with it)
+  was judged a materially larger, security-sensitive undertaking than
+  this task's own slice. Today a mention is purely visual (a
+  highlighted span) and filterable (task #137's own To Me tab) --
+  nothing else observes it yet.
+
+- **Maintenance/tooling debt, not a user-facing feature:** the
+  top-level README had grown large enough (1870+ lines) that some
+  readers/tools reportedly saw it truncated -- **Done**: split into a
+  short top-level `README.md` plus `docs/ARCHITECTURE.md` (the
+  file-by-file editor/ walkthrough), `docs/TESTING.md` (what's
+  verified and how), and this `docs/ROADMAP.md`, each linking back to
+  the others. `docs/ARCHITECTURE.md` itself then grew to 1150+ lines
+  covering ~20 files in one flat bullet list -- also **Done**: it's
+  now a short index page linking to
+  `docs/architecture/document-model.md`,
+  `docs/architecture/feature-panels.md`, and
+  `docs/architecture/rendering-shell.md`, split at the same "data in,
+  features on top, rendered to the screen" boundaries the app itself
+  has. The parallel problem on the test side -- one single ~2000-line
+  `e2e/verify.js` Playwright script that every native `go test ./...`
+  run drove serially end to end -- is also **Done**: it's now
+  `e2e/testkit.ts` (shared helpers) plus
+  `verify_editing.ts`/`verify_layout.ts`/`verify_toolbar_state.ts`
+  (and the pre-existing `verify_fontpicker.ts`/`verify_specialchar.ts`/
+  `verify_sync.ts`), each running as its own `t.Parallel()` subtest --
+  see [TESTING.md](TESTING.md).
+
+- **`index.html` growing into a second ever-growing flat file** (the
+  same shape the README/ARCHITECTURE.md problem above had, just in
+  markup instead of prose): its `<body>` was 502 lines of hand-written
+  toolbar/panel HTML with no per-feature boundaries at all. **Done**:
+  moved into `editor/ui/` as gox component functions -- one file per
+  panel (`toolbar.gox`, `findpanel.gox`, `linkpanel.gox`,
+  `shortcutspanel.gox`, `outlinepanel.gox`, `specialcharpanel.gox`,
+  `bulletlistpanel.gox`, `settingspanel.gox`, `pluginspanel.gox`,
+  `styleeditorpanel.gox`), matching the same feature boundaries
+  `docs/architecture/feature-panels.md` already documents, plus a
+  small `editor/cmd/genindex` generator that renders and splices the
+  result into `index.html` between `GENERATED:BEGIN`/`GENERATED:END`
+  markers (wired into `make generate`/`go generate ./...`) -- see
+  `docs/architecture/rendering-shell.md` for the full design and why
+  `index.html` still has to exist as a checked-in file either way.
+  Verified id-for-id/class-for-class against the file it replaced, and
+  by the full e2e suite (which exercises nearly every element in it)
+  passing unchanged.
+
+- **`main.gox` itself was the single largest refactor candidate in the
+  codebase, 2888 lines by the time this got done.** **Done, v1**: split
+  down to 1909 lines by pulling each feature's own event-wiring block
+  out into a real home, matching the `featurename.go` (DOM wiring) +
+  `featurenamemodel.go` (pure logic) pair every other feature already
+  had -- `main.gox` was the one file that never got that split, since
+  it also owned cross-feature concerns no single feature file could
+  (element lookups/`wire()`, keyboard/mouse/wheel dispatch, canvas
+  drawing, `editor` struct's own fields). Five new files: `images.go`
+  (image insert/decode/contour-scan + its own toolbar wiring, pulled
+  out from being inline in `main.gox`), `design.go` (Design mode's
+  frame overlay/hit-test/Explode tool, `dragFrameState`), `rendering.go`
+  (`drawPages`/`drawPageBackground`/`drawPageElements`/
+  `drawBlockDecorations` -- the actual per-frame canvas paint, as
+  opposed to `main.gox`'s own `redrawImpl` which orchestrates *when* a
+  frame paints), `formatting.go` (every character/paragraph toolbar
+  control -- bold/italic/color/highlight/case/lists/indent/alignment/
+  line-spacing/column-count -- previously ~250 lines with no home of
+  their own), `viewport.go` (page size/zoom/Pageless/View Margins/View
+  mode/shortcuts-panel -- "how the document is displayed" as opposed to
+  formatting's "what the document contains"). Existing feature files
+  (`link.go`, `table.go`, `comment.go`, `tag.go`, `background.go`,
+  `pageelements.go`, `margins.go`, `outline.go`) each gained their own
+  `wireXPanel()`/`wireXUI()` method for wiring that used to sit inline
+  in `main.gox`'s `wire()`, matching `fontpicker.go`'s pre-existing
+  `wireFontPicker()`/`comment.go`'s `wireCommentFilterTabs()`
+  convention rather than inventing a new one. What's left in
+  `main.gox` is genuinely cross-cutting and has nowhere else to live:
+  `element`/`on`/`jsFuncOf`, the `editor` struct and `newEditor`/
+  `loadDocument`, the save/redraw lifecycle
+  (`save`/`flushSave`/`redraw`/`redrawImpl`), `updateDebugState`/
+  `updateToolbarState` (read nearly every feature's own state to
+  populate `#doc-state`/toolbar button classes, so can't be owned by
+  any one feature), `canvasLocal`/`resizeCanvas`/`scrollToCursor`/
+  `moveVertical`, `wire()`'s own top-level dispatch (mouse/wheel/drag/
+  keyboard, plus now mostly a flat list of `ed.wireX()` calls into the
+  files above), and `wireSync`/`syncTick`. Verified by the full native
+  + 16-script e2e suite passing with zero regressions both immediately
+  after the split and again once more after further edits, exactly as
+  strictly as any feature-adding task on this roadmap.
+
+- **`package main` everywhere, and whether `editor/` (108 files, ~29k
+  lines) should become real subpackages.** Investigated across two
+  passes. The first found `editor/` splits cleanly in half by a
+  mechanical test (33 files with zero `*editor` references and no
+  `js`/`wasm` build tag, vs. 36 wasm-only DOM-wiring files that all
+  reference `*editor`) -- but that the pure-logic half isn't a set of
+  independent feature slices the way the wiring half is: it's one
+  thing, `document` (`model.go`) and its methods, spread across every
+  `*model.go` file plus `blocks.go`/`linewise.go`/`layout.go`/
+  `styles.go`/`undomodel.go`/`frames.go`/`sync.go`. Export's own
+  `ExportMarkdown`/`ExportHTML`/etc. were literally `func (d
+  *document) ExportX()` at the time, not a separate consumer calling
+  into `document` from outside -- which seemed to rule out piloting
+  the subpackage split on export first, since there was no small
+  self-contained piece to pilot on at all, only the whole ~33-file
+  cluster moved together in one pass.
+  
+  **Done, v1: `editor/export` is now a real subpackage** -- the second
+  pass found a way around that wall the first pass missed. The actual
+  blocker was never "methods vs. functions," it was that export's own
+  functions read `document`'s fields directly, and those field types
+  are defined in package `main`, which nothing can import. The fix:
+  decouple the interface from `document`'s own types entirely. A new
+  `Exporter` interface (`Export(Snapshot) ([]byte, error)`) and seven
+  implementations (`Markdown`/`PlainText`/`HTML`/`RTF`/`EPUB`/`PDF`/
+  `DOCX`, each its own file) live in `editor/export`, operating only
+  on `Snapshot` -- a plain data structure (`Block`/`Segment`/`Format`)
+  built entirely from `editor/export`'s own exported types, with zero
+  dependency on `document`'s internal representation (a gap buffer
+  plus per-character formatting, read via `runeAt`/`fmtAt`).
+  `document.exportSnapshot()` (a new `exportsnapshot.go`, staying in
+  the same package `document` itself lives in) walks the live document
+  exactly once into a `Snapshot`; the
+  seven `ExportX` methods every call site already used become one-line
+  adapters (`export.Markdown{}.Export(d.exportSnapshot())`) rather
+  than disappearing, so `export.go` (the wasm download-trigger file)
+  and all 51 existing export tests needed zero changes. A genuine
+  simplification fell out of this too: five formats used to each
+  independently walk the document's characters into maximal-
+  identical-format runs (`exportInlineMarkdown`/`exportInlineHTML`/
+  `exportInlineRTF`/`exportInlineDOCX`/`exportInlineXHTML`, effectively
+  the same loop copy-pasted five times); `exportSnapshot`'s own
+  `Segments` does that walk exactly once, and every `Exporter` just
+  consumes the result. EPUB's own XHTML rendering also collapsed from
+  a near-duplicate of HTML's block-walking loop into one shared
+  `renderHTMLDocument(snap, xhtml bool)`. Verified against the full
+  existing export test suite (all 51 tests, plus `verify_export.ts`'s
+  own e2e coverage) passing completely unchanged, byte-for-byte, since
+  they only ever called the public `document.ExportX()` surface.
+  
+  **Done, v1: `editor/storage` and `editor/translate` too.** Checking
+  the same pluggable-strategy question against these two (task #121/
+  #106) turned out to need less work than export, not more:
+  `storage.go`'s `StorageAdapter` interface already spoke entirely in
+  `string`/`[]byte`/`error` -- no dependency on `document`'s own types
+  at all, since it persists already-marshaled bytes, not the live
+  document -- so it moved into `editor/storage` with *no* DTO
+  translation step, unlike export's own `Snapshot`. The two places a
+  concrete adapter used to reach into this app's own globals directly
+  (`localStorageAdapter`'s hardcoded legacy LocalStorage key,
+  `remoteAdapter`'s package-level `remoteAuthHeaders` call) became
+  constructor fields instead (`LocalStorageAdapter.LegacyDefaultKey`,
+  `RemoteAdapter.AuthHeaders func() map[string]string`) -- the package
+  itself now knows nothing app-specific, `storageadapter.go` (back in
+  `editor`, the app's own package) supplies both. `translate.go`'s
+  `fetchTranslation`
+  needed even less: already just `func(backend, text, targetLang
+  string) (string, error)`, no interface at all (there's only one real
+  implementation, an HTTP POST -- the "pluggable" part is the backend
+  *URL* being configurable, not multiple Go implementations), so it
+  became `editor/translate`'s exported `Fetch` with a straight
+  rename. Every existing test for both (the storage backend-name
+  constant tests, `TestCanShareByLink`, the full document-manager/
+  share/canvascontextmenu e2e coverage) passed unchanged once updated
+  to import the new package's own names.
+
+  **Done, v1: `editor/` itself is no longer `package main`.** Once
+  export/storage/translate had already carved three real subpackages
+  out, the rest of `editor/`'s own ~104 files -- `document`'s core,
+  every wiring file, `main.gox` -- turned out not to need the
+  `Snapshot`-style interface trick at all to stop being `package
+  main`: they're all *one* package regardless, so nothing was actually
+  crossing a boundary that needed decoupling. The whole directory
+  became `package editor` in a single mechanical rename (every file's
+  own `package main` line, `main.gox`'s own top doc comment, and its
+  `func main` becoming exported `func Main`), because Go's only real
+  constraint is that *some* package be named `main` to produce a
+  buildable binary -- it doesn't have to be this one. A new
+  `editor/cmd/ondesign/main.go`, five lines, is that package now: it
+  just imports `editor` and calls `editor.Main()`, the same "thin
+  shim, real logic lives in the imported package" shape
+  `editor/cmd/genindex` already had over `editor/ui`. `native_stub.go`
+  (renamed `generate.go`) lost its own `func main(){}` stand-in
+  entirely -- an ordinary importable package never needed one; it only
+  existed so this directory could keep satisfying `package main` on
+  non-wasm platforms. `Makefile`'s `wasm` target and
+  `editor_test.go`'s own `buildWASM` now build `./cmd/ondesign` instead
+  of `.`; nothing else about the build/serve/test path changed, since
+  `-o main.wasm` still controls where the binary lands regardless of
+  which directory it's built from.
+
+- **Go toolchain: `go 1.25.0` kept deliberately, dev tools tracked via
+  `go get -tool`, a linter adopted.** **Done**, both here and in
+  gojiberry: `go.mod`'s `go 1.25.0` directive stays as-is (not pinned
+  down to whatever the base image happens to ship, e.g. 1.24 --
+  `GOTOOLCHAIN=auto`'s on-demand download is an accepted, deliberate
+  trade for staying current rather than an accident to fix); a `tool
+  github.com/golangci/golangci-lint/v2/cmd/golangci-lint` line, added
+  via `go get -tool`, is now `go.mod`'s first tracked dev-tool
+  dependency, resolved and version-locked the same way a regular
+  import is rather than needing a separate global `go install` every
+  contributor has to remember; and `.golangci.yml` (`standard` preset)
+  plus `editor/Makefile`'s new `lint`/`wasm-lint` targets give this
+  repo an actual clean lint baseline for the first time -- both a
+  native pass and a `GOOS=js GOARCH=wasm` one (`main.gox` and anything
+  only it references is invisible to a native-only pass; a host-
+  native `golangci-lint` binary with `GOOS`/`GOARCH` set in its own
+  environment covers the wasm half, since `go tool` itself would try
+  to cross-compile the linter into wasm and then fail to execute it).
+  The three genuine wasm-only-visibility false positives this
+  surfaced (`selectMatch`, `frameInstance`, `rowBoxTop`) are marked
+  `//nolint:unused` with an explanation rather than worked around by
+  restructuring anything. Still open: no CI to actually run `make
+  lint`/`wasm-lint` automatically (see the bullet above); `govulncheck`
+  and `gofumpt` remain reasonable next additions, tracked the same
+  `go get -tool` way.
+
+- **TypeScript for the e2e suite.** **Done**: `e2e/testkit.ts` and
+  every `verify_*.ts` script (9 files total) are real, strict-mode
+  TypeScript now, run directly by [bun](https://bun.sh) -- the native
+  TypeScript runtime the previous version of this bullet was waiting
+  on arrived. `bunx tsc --noEmit` (a `typescript` devDependency in
+  `e2e/package.json`, since bun itself strips types at runtime rather
+  than checking them) catches the exact class of mistake that
+  motivated this in the first place -- a typo'd `#doc-state` field
+  name, or a `null`/`undefined` value used where a real string was
+  assumed (`tsconfig.json`'s `strict`/`noUncheckedIndexedAccess`) --
+  at edit time instead of mid-suite. `playwright` moved from a global
+  npm install (`NODE_PATH`-based resolution) to a local
+  `e2e/node_modules` dependency (`bun install`, tracked via
+  `e2e/package.json`/`e2e/bun.lock`), which bun's own same-directory
+  module resolution finds with no `NODE_PATH` plumbing needed at all.
+
+- **Further test-runtime improvements**, beyond the `t.Parallel()`
+  split already **Done** above: **Done** -- `requirePlaywright`'s own
+  availability probe (bun on `PATH`, the chromium executable, the
+  local playwright install) is now cached behind one `sync.Once` for
+  the whole test binary run instead of re-shelling out (`npm root -g`
+  plus a probe subprocess, ~500ms combined) on every one of the up to
+  eight e2e tests that call it -- a real, unconditional win, since it
+  never adds contention.
+  **Investigated, and not adopted -- but the evidence turned out to be
+  noisier than it first looked, which is itself worth recording.**
+  Three more-concurrent variants of the existing two-phase split
+  (`TestEditorEndToEnd`'s five subtests running together, then the
+  three sibling top-level tests `TestFontPickerEndToEnd`/
+  `TestSpecialCharPickerFontBrowseEndToEnd`/`TestSyncEndToEnd` running
+  together once that whole test -- including its own paused parallel
+  subtests -- finishes) were built and timed end to end, repeatedly, on
+  this package's own 4-core sandbox: (1) also declaring
+  `TestEditorEndToEnd` itself `t.Parallel()`, so all eight scripts
+  launch their own Chromium process at once instead of five-then-three;
+  (2) adding a `runtime.NumCPU()`-sized semaphore on top of that so at
+  most four run at once; (3) reverting (1) but keeping that semaphore,
+  so it only throttles this test's own five subtests down to four. Six
+  consecutive full-suite runs across the plain baseline and these three
+  variants landed at 147s, 168s, 164s, 179s, 185s (a rerun of the plain
+  baseline's own exact code) -- that last number is the tell: *identical
+  code* to the very first 147s run measured 185s, 38s slower, purely
+  from being the sixth consecutive run of an eight-real-Chromium-process
+  suite on the same sandbox. That's cumulative load on the sandbox
+  itself (thermal, scheduler noise, whatever else six back-to-back runs
+  of this weight disturb), not a real per-variant difference -- which
+  means the earlier "168s/164s/179s, all worse than 147s" comparison
+  was confounded by run order, not a clean read on any one variant's
+  own merit. None of the three more-concurrent variants was kept
+  regardless: none showed a clear, repeatable win over the plain
+  two-phase baseline in this data, so the simpler, already-working
+  shape stayed rather than adding scheduling complexity on unproven
+  grounds. Re-measure properly (randomized run order, an idle machine,
+  enough repeats to separate signal from this kind of drift) before
+  trying this again -- and see `TestEditorEndToEnd`'s own doc comment
+  in `editor_test.go` for the same finding kept close to the code.
+  Reusing one already-launched Chromium instance across subtests (a
+  separate `BrowserContext`/page per subtest, closed after, rather than
+  a whole new process each time) was investigated two different ways.
+  Across separate processes (what a shared browser *server* would need,
+  each e2e script still its own `bun` process connecting in): ruled out
+  entirely, not just deprioritized -- `chromium.launchServer()` +
+  `chromium.connect(wsEndpoint)` (and `connectOverCDP`) both work fine
+  under Node, but hang indefinitely under bun (confirmed directly:
+  `launchServer` succeeds, then `connect`/`connectOverCDP` time out
+  waiting on the WebSocket handshake), an apparent gap in bun's own
+  WebSocket-client compatibility with Playwright's remote-connection
+  protocol rather than anything fixable on this project's side. Revisit
+  if bun's Playwright compatibility improves. Within a single process
+  (one `chromium.launch()`, several `browser.newContext()`s -- no
+  `connect()` involved, so no bun incompatibility either): works fine,
+  and was measured in isolation, away from full-suite load, at ~500ms
+  saved across four concurrent pages versus launching each separately
+  (202ms + 599ms for one launch plus four contexts, versus 1345ms for
+  four independent launches) -- real, but small next to any one
+  script's own 15-125s runtime, since the actual bottleneck is CPU-bound
+  rendering/interaction work inside each page (typing, canvas
+  rendering, compositing), which a shared top-level browser process
+  doesn't reduce -- Chromium still spins up its own renderer process
+  per page regardless. Not worth the restructuring (today's 8
+  independent IIFE scripts would need to become composable modules a
+  single entrypoint could run against shared contexts) for that small a
+  return. `@playwright/test`'s own worker pool reuses a browser the
+  same in-process way per worker, so it would hit the same ceiling for
+  the same reason -- not investigated further given that, on top of the
+  real trade-off adopting it would already mean (a new devDependency, a
+  different `test()`/`expect()` assertion style replacing today's bare
+  scripts, and reworking how `editor_test.go` invokes and parses
+  results). Native (non-e2e) tests could still run as a fast first
+  stage that fails the build before ever paying for a WASM build +
+  browser launch, rather than interleaved with the slow e2e ones in one
+  `go test ./...` invocation -- that one's independent of all the
+  above and still worth doing.

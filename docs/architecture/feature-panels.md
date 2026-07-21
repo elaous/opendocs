@@ -472,7 +472,7 @@ wired to a real canvas.
   **`exportdocxmodel.go`**/**`export.go`** — exporting the document to
   an external file format (task #72, done -- all seven formats), split
   the same way `outlinemodel.go`/`outline.go` are (see
-  `docs/ROADMAP.md`'s own Export entry for the staged history).
+  `docs/CHANGELOG.md`'s own Export entry for the staged history).
   `exportmodel.go` (no js/wasm
   dependency) carries `ExportMarkdown`, which walks `d.Blocks` paired
   with `d.logicalLines()` -- the same index-for-index pairing
@@ -696,7 +696,7 @@ wired to a real canvas.
   and for why only File's own three reused actions physically moved
   off the toolbar in this pass. Every item here (and every toolbar
   control -- `ui/toolbar.gox`'s own `iconBtn`/`iconBtnNode`/`iconSpan`)
-  carries a Material Symbols icon and a tooltip; see `docs/ROADMAP.md`'s
+  carries a Material Symbols icon and a tooltip; see `docs/CHANGELOG.md`'s
   own "Toolbar/menu icons" entry for the icon-subsetting/validation
   approach and how the actual glyph rendering (not just each icon
   span's own DOM wiring) was screenshot-verified despite this sandbox's
