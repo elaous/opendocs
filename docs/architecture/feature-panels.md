@@ -468,66 +468,87 @@ wired to a real canvas.
   that repo's own README for the fuller reasoning, including "Google
   Fonts" itself being just the one remote registry this server happens
   to speak today, not the only one that could exist).
-- **`exportmodel.go`**/**`exportepubmodel.go`**/**`exportpdfmodel.go`**/
-  **`exportdocxmodel.go`**/**`export.go`** — exporting the document to
-  an external file format (task #72, done -- all seven formats), split
-  the same way `outlinemodel.go`/`outline.go` are (see
-  `docs/CHANGELOG.md`'s own Export entry for the staged history).
-  `exportmodel.go` (no js/wasm
-  dependency) carries `ExportMarkdown`, which walks `d.Blocks` paired
-  with `d.logicalLines()` -- the same index-for-index pairing
-  `outline()` already established -- emitting each block's own
-  Markdown prefix by `BlockKind` and delegating each block's own text
-  to `exportInlineMarkdown`, which groups a block's `[lo,hi)` range
-  into maximal runs of identical `charFormat` (`runs()`'s own
-  whole-document idea, scoped to one block) and wraps each run in the
-  matching Markdown syntax (bold/italic/strikethrough/underline/
-  superscript/link), escaping Markdown's own special characters in
-  plain runs via `escapeMarkdownText`; `ExportText`, the same
-  block-walk with every block/inline formatting marker dropped
+- **`editor/export/`**/**`exportsnapshot.go`**/**`export.go`** —
+  exporting the document to an external file format (task #72, done --
+  all seven formats). The actual per-format rendering logic lives in
+  `editor/export`, a real, independently importable subpackage rather
+  than a set of `document` methods -- see `docs/CHANGELOG.md`'s own
+  Export entry for why and how that split happened (the short version:
+  every `Exporter` operates only on `export.Snapshot`, a plain data
+  structure built from `editor/export`'s own exported types, with zero
+  dependency on `document`'s internal gap-buffer/per-character-
+  formatting representation). `exportsnapshot.go` (staying in package
+  `editor`, since it's the one place allowed to know both `document`'s
+  internals and `Snapshot`'s shape) carries `document.exportSnapshot`,
+  which walks `d.Blocks` paired with `d.logicalLines()` -- the same
+  index-for-index pairing `outline()` already established -- exactly
+  once into a `export.Snapshot`, plus the seven `ExportX` methods every
+  call site already used, now one-line adapters
+  (`export.Markdown{}.Export(d.exportSnapshot())` and so on).
+
+  `editor/export/snapshot.go` defines the DTO itself (`Snapshot`/
+  `Block`/`Segment`/`Format`/`BlockKind`); `editor/export/exporter.go`
+  defines the `Exporter` interface (`Export(Snapshot) ([]byte, error)`)
+  every format implements, one per file:
+  `editor/export/markdown.go` (`Markdown`) emits each block's own
+  Markdown prefix by `BlockKind` and delegates each block's own
+  `Segments` (already split into maximal same-`Format` runs by
+  `exportSnapshot`, rather than each format re-walking the document's
+  characters to rediscover that split independently -- five formats
+  used to each do this walk separately before `Snapshot` existed) to
+  `markdownInline`/`wrapMarkdownRun`, wrapping each run in the matching
+  Markdown syntax (bold/italic/strikethrough/underline/superscript/
+  link) and escaping Markdown's own special characters in plain runs
+  via `escapeMarkdownText`; `editor/export/text.go` (`PlainText`), the
+  same block-walk with every block/inline formatting marker dropped
   outright rather than approximated (TXT has no concept of headings/
   lists/quotes/code/bold/links -- just each block's own characters and
-  a blank line between them); `ExportHTML`, a standalone
-  `<!doctype html>` document reusing the same maximal-run-grouping
-  idea for inline content (`exportInlineHTML`, HTML tags via
-  `escapeHTMLText`/`escapeHTMLAttr` instead of Markdown's own syntax),
-  but with real nested `<ul>`/`<ol>` markup for lists -- unlike
-  Markdown's flat per-line indent, valid HTML needs a deeper list
-  actually nested inside its parent `<li>`, so block emission walks a
-  stack of currently-open list tags (one per nesting depth), opening/
-  closing/swapping tags as each item's own `Level`/`Kind` changes; and
-  `ExportRTF`, the last *plain-text* format hand-written from scratch
-  with no new dependency (RTF is 7-bit ASCII text with backslash
-  "control words," not a binary format) -- each block becomes its own
-  `{\pard ... \par}` group, RTF's own `{}` scoping resetting formatting
-  automatically once a block's group closes, with no real list nesting
-  (a bullet item is a hanging-indent paragraph with a literal
-  `\bullet`, a numbered item writes its own literal "N." the same way
-  `ExportMarkdown` does) and non-ASCII text becoming RTF's own `\uN?`
-  Unicode escape (`escapeRTFText`).
-  `exportepubmodel.go` (also no js/wasm dependency) carries
-  `ExportEPUB`, the first genuinely binary format -- a zip archive
-  with a required internal structure (OCF's `META-INF/container.xml`,
-  the OPF `OEBPS/content.opf` package document, EPUB3's required
-  `OEBPS/nav.xhtml` table of contents) -- but still no third-party
-  library, since `archive/zip` plus a handful of small hand-written
-  XML/XHTML files (`OEBPS/content.xhtml` reuses `ExportHTML`'s own
-  block-walking shape, just with XHTML's self-closing void elements
-  instead of plain HTML's unclosed `<br>`/`<img>`) covers it. Returns
-  raw `[]byte` rather than a string, unlike every other `ExportX`,
-  since the zip content isn't valid UTF-8 text.
-  `exportpdfmodel.go` (also no js/wasm dependency) carries `ExportPDF`,
-  the first format needing a real third-party library
-  ([signintech/gopdf](https://github.com/signintech/gopdf), confirmed
-  to build under both native and `GOOS=js GOARCH=wasm`) and the first
-  ExportX that does its own word-wrapping and pagination from scratch,
-  since PDF is a genuine fixed-layout format rather than text/zip
-  content a reader lays out itself. Embeds the Go project's own "Go"
-  font family directly as Go byte slices
+  a blank line between them); `editor/export/html.go` (`HTML`), a
+  standalone `<!doctype html>` document reusing the same
+  already-split-`Segments` idea for inline content (`htmlInline`/
+  `wrapHTMLRun`, HTML tags via `escapeHTMLText`/`escapeHTMLAttr`
+  instead of Markdown's own syntax), but with real nested `<ul>`/`<ol>`
+  markup for lists -- unlike Markdown's flat per-line indent, valid
+  HTML needs a deeper list actually nested inside its parent `<li>`, so
+  block emission walks a stack of currently-open list tags (one per
+  nesting depth), opening/closing/swapping tags as each item's own
+  `Level`/`Kind` changes; and `editor/export/rtf.go` (`RTF`), the last
+  *plain-text* format hand-written from scratch with no new dependency
+  (RTF is 7-bit ASCII text with backslash "control words," not a binary
+  format) -- each block becomes its own `{\pard ... \par}` group, RTF's
+  own `{}` scoping resetting formatting automatically once a block's
+  group closes, with no real list nesting (a bullet item is a
+  hanging-indent paragraph with a literal `\bullet`, a numbered item
+  writes its own literal "N." the same way `Markdown` does) and
+  non-ASCII text becoming RTF's own `\uN?` Unicode escape
+  (`escapeRTFText`). `editor/export/codeblock.go`'s `rawCodeText`
+  reconstructs a Code block's verbatim text from its one raw `Segment`
+  (see `Segment`'s own doc comment for why code content is always
+  exactly one unsplit segment), shared by markdown/html/rtf/docx alike.
+
+  `editor/export/epub.go` (`EPUB`) is the first genuinely binary
+  format -- a zip archive with a required internal structure (OCF's
+  `META-INF/container.xml`, the OPF `OEBPS/content.opf` package
+  document, EPUB3's required `OEBPS/nav.xhtml` table of contents) --
+  but still no third-party library, since `archive/zip` plus a handful
+  of small hand-written XML/XHTML files (`OEBPS/content.xhtml` reuses
+  `renderHTMLDocument`, the same function `HTML` itself calls, just
+  with XHTML's self-closing void elements instead of plain HTML's
+  unclosed `<br>`/`<img>`) covers it. Returns raw `[]byte` rather than
+  a string, unlike every other `Exporter`, since the zip content isn't
+  valid UTF-8 text.
+
+  `editor/export/pdf.go` (`PDF`) is the first format needing a real
+  third-party library ([signintech/gopdf](https://github.com/signintech/gopdf),
+  confirmed to build under both native and `GOOS=js GOARCH=wasm`) and
+  the first `Exporter` that does its own word-wrapping and pagination
+  from scratch, since PDF is a genuine fixed-layout format rather than
+  text/zip content a reader lays out itself. Embeds the Go project's
+  own "Go" font family directly as Go byte slices
   (`golang.org/x/image/font/gofont/...`) rather than pointing gopdf at
   a font file (none exists in this repo). Font sizes/indents
-  deliberately mirror `ExportRTF`'s own numbers so the two formats read
-  as the same document. `pdfTokenize`/`wrapPDFTokens` measure each word
+  deliberately mirror `RTF`'s own numbers so the two formats read as
+  the same document. `pdfTokenize`/`wrapPDFTokens` measure each word
   with its own real run font (not one block-wide guess) before greedily
   packing lines; `drawPDFWrappedBlock` page-breaks per line via
   `SetNewY`. Bold/Italic/Underline/Strikethrough/Link are all supported
@@ -537,52 +558,59 @@ wired to a real canvas.
   affordance a PDF reader has no built-in convention for, unlike
   HTML's `<a>`/RTF's `HYPERLINK`); Superscript renders as plain text
   rather than an inaccurate baseline-shift approximation, and
-  Color/Highlight are dropped, matching every other `ExportX`. Images
+  Color/Highlight are dropped, matching every other `Exporter`. Images
   decode via the standard library (`image.Decode`) and embed as real
   pixels through gopdf's own `ImageFrom`; an undecodable image falls
-  back to RTF/EPUB's own `"[Image]"` placeholder.
-  `exportdocxmodel.go` (also no js/wasm dependency) carries
-  `ExportDOCX`, the last format and the second needing a real
-  third-party library
+  back to RTF/EPUB's own `"[Image]"` placeholder. `editor/export/
+  pdf_test.go` carries `TestSplitOnSpaceRuns`, the one native test that
+  had to move here from `editor`'s own `exportpdfmodel_test.go` when
+  `splitOnSpaceRuns` became package-private to `editor/export`.
+
+  `editor/export/docx.go` (`DOCX`) is the last format and the second
+  needing a real third-party library
   ([gomutex/godocx](https://github.com/gomutex/godocx) v0.1.5,
   confirmed to build under both native and `GOOS=js GOARCH=wasm`).
   Unlike gopdf, godocx's own API is paragraph/run-oriented (a Word
   reader still does its own line-wrapping), so this needed no
-  wrapping/pagination logic of its own -- one call per block, one per
-  inline run. Block kinds map onto godocx's bundled template's own
-  built-in Word styles (`Heading1`-`3`, `IntenseQuote`, `ListBullet`/
-  `ListNumber` -- already wired to real `w:numPr`/`numId` numbering,
-  so bullets/numbers are genuine Word auto-numbering, not literal
-  text -- and `MacroText`, a built-in Courier-backed style, for code),
-  confirmed by inspecting that template's own `word/styles.xml`/
-  `word/numbering.xml` rather than assumed. Superscript has no public
-  setter anywhere on godocx's own `Run` type, so (like `ExportPDF`) it
-  renders as plain text. Two features every other binary/zip `ExportX`
-  supports have no *working* public API in this godocx version
-  (confirmed by reading its own source, not assumed):
-  `Paragraph.AddLink` is commented-out dead code, and
-  `Paragraph.AddPicture` only reads from a real filesystem path this
-  editor's own `wasm_exec.js` can never satisfy (every `fs.*` call is
-  a stubbed `ENOSYS`) -- both degrade rather than drop content: a link
-  becomes `"text (href)"` in Word's own hyperlink blue with an
-  underline, an image becomes the same `"[Image]"` placeholder.
-  `export.go` (wasm-only) exposes `exportAs(format string)`, which
-  picks the `ExportX` serializer to call and hands the result to
-  `downloadFile` -- a `Blob` + object URL + a momentarily-created,
-  immediately-clicked `<a download>` element, the same download idiom
-  `plugin.go` already uses for its own Blob creation, revoking the
-  object URL right after. EPUB's, PDF's, and DOCX's own binary results
-  instead go through `downloadBinaryFile`, the same dance but copying
-  bytes into a JS `Uint8Array` via `js.CopyBytesToJS` first --
-  `downloadFile`'s own string parameter would corrupt arbitrary bytes
-  by round-tripping them through JS's UTF-16 string representation,
-  fine for every other (all plain-text) format but not for a real zip
-  archive or PDF file. `exportAs` is called from File > Export ▸
-  (`filemenu.go`, task #127) with each menu item's own fixed format
-  string directly -- it used to be `exportCurrentDocument`, reading a
-  live `#toolbar-export-format` `<select>` value from the toolbar's own
-  now-removed format picker + Export button pair; the rename just
-  reflects the format now always arriving as a plain parameter instead.
+  wrapping/pagination logic of its own -- one call per block
+  (`renderDOCXBlock`), one per inline run (`docxInline`). Block kinds
+  map onto godocx's bundled template's own built-in Word styles
+  (`Heading1`-`3`, `IntenseQuote`, `ListBullet`/`ListNumber` --
+  already wired to real `w:numPr`/`numId` numbering, so bullets/numbers
+  are genuine Word auto-numbering, not literal text -- and `MacroText`,
+  a built-in Courier-backed style, for code), confirmed by inspecting
+  that template's own `word/styles.xml`/`word/numbering.xml` rather
+  than assumed. Superscript has no public setter anywhere on godocx's
+  own `Run` type, so (like `PDF`) it renders as plain text. Two
+  features every other binary/zip `Exporter` supports have no
+  *working* public API in this godocx version (confirmed by reading
+  its own source, not assumed): `Paragraph.AddLink` is commented-out
+  dead code, and `Paragraph.AddPicture` only reads from a real
+  filesystem path this editor's own `wasm_exec.js` can never satisfy
+  (every `fs.*` call is a stubbed `ENOSYS`) -- both degrade rather than
+  drop content: a link becomes `"text (href)"` in Word's own hyperlink
+  blue with an underline, an image becomes the same `"[Image]"`
+  placeholder.
+
+  `export.go` (wasm-only, staying in package `editor`) exposes
+  `exportAs(format string)`, which picks the `document.ExportX` method
+  to call and hands the result to `downloadFile` -- a `Blob` + object
+  URL + a momentarily-created, immediately-clicked `<a download>`
+  element, the same download idiom `plugin.go` already uses for its
+  own Blob creation, revoking the object URL right after. EPUB's,
+  PDF's, and DOCX's own binary results instead go through
+  `downloadBinaryFile`, the same dance but copying bytes into a JS
+  `Uint8Array` via `js.CopyBytesToJS` first -- `downloadFile`'s own
+  string parameter would corrupt arbitrary bytes by round-tripping
+  them through JS's UTF-16 string representation, fine for every other
+  (all plain-text) format but not for a real zip archive or PDF file.
+  `exportAs` is called from File > Export ▸ (`filemenu.go`, task #127)
+  with each menu item's own fixed format string directly -- it used to
+  be `exportCurrentDocument`, reading a live `#toolbar-export-format`
+  `<select>` value from the toolbar's own now-removed format picker +
+  Export button pair; the rename just reflects the format now always
+  arriving as a plain parameter instead.
+
   `e2e/verify_export.ts` drives File > Export ▸ through a real browser
   (Playwright intercepts the actual `download` event) for all seven
   formats and reads each downloaded file's own content back off disk
@@ -592,16 +620,17 @@ wired to a real canvas.
   extractor can recover legible content -- rather than reading any of
   them as UTF-8 text the way the plain-text formats' own assertions
   do), rather than only checking that clicking the button didn't
-  throw. `exportpdfmodel_test.go`'s own native tests lean on the same
-  never-stream-compressed-object-dictionary trick (`/MediaBox`, page
-  count, `/BaseFont`, link `/URI`) for structural checks, plus one
-  `pdftotext`-gated test (skipped when it isn't on `PATH`, the same way
-  `editor_test.go`'s own Playwright/Chromium/node lookups already
-  skip) for real content-text verification.
-  `exportdocxmodel_test.go`'s own native tests unzip a real generated
-  `.docx` and assert directly on `word/document.xml`'s own XML, the
-  same approach `exportepubmodel_test.go`'s own EPUB tests already
-  established for that format's zip container.
+  throw. `editor`'s own `exportpdfmodel_test.go` (still testing the
+  public `document.ExportPDF()` surface, unchanged by the subpackage
+  split) leans on the same never-stream-compressed-object-dictionary
+  trick (`/MediaBox`, page count, `/BaseFont`, link `/URI`) for
+  structural checks, plus one `pdftotext`-gated test (skipped when it
+  isn't on `PATH`, the same way `editor_test.go`'s own Playwright/
+  Chromium/node lookups already skip) for real content-text
+  verification. `exportdocxmodel_test.go`'s own native tests unzip a
+  real generated `.docx` and assert directly on `word/document.xml`'s
+  own XML, the same approach `exportepubmodel_test.go`'s own EPUB
+  tests already established for that format's zip container.
 - **`documentmanagermodel.go`**/**`documentmanager.go`** — the document
   manager panel (`#docmanager-panel`, task #81): a Google-Drive-style
   card grid, split the same way `outlinemodel.go`/`outline.go` are.
