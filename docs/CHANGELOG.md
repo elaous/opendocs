@@ -1456,3 +1456,90 @@ unedited from its original text.
   still produces a real, decodable image block -- the byte-level EXIF/
   XMP correctness itself is the native tests' own job), plus the full
   native + e2e suite and both `golangci-lint` passes.
+
+- **Image clip/rotate (task #108).** **Done, v1**: crop and 90-degree
+  rotation for a `BlockImage`, both reachable only from the canvas
+  right-click image menu (`canvascontextmenu.go`'s existing Float/
+  Wrap/Delete Image submenu, now also Rotate/Crop/Reset Crop) rather
+  than new always-visible toolbar controls -- matching the existing
+  menu's own already-contextual posture (it only shows up at all when
+  the cursor is on an image line), unlike the Float/Wrap toolbar
+  pickers, which are always visible and simply no-op off an image.
+
+  `BlockMeta` gained five new fields: `ImageClipTop/Right/Bottom/Left`
+  (each a 0..1 fraction of the *source* image's own width (Left/
+  Right) or height (Top/Bottom) trimmed off that edge, applied against
+  the image's original, unrotated axes) and `ImageRotation` (0/90/180/
+  270 only -- no free-angle rotation, the same scope cut
+  `ImageDisplaySize`'s own doc comment already explains: continuous
+  rotation would need real bounding-box trigonometry threaded through
+  layout, not just a width/height swap). `Document.SetImageClip`
+  clamps each inset to [0, 1] and additionally scales a pair of
+  opposing edges (top+bottom, left+right) down proportionally if their
+  sum would otherwise exceed 1 (which would crop the image away to
+  nothing) -- `clampOpposingInsets` (`blocks.go`). `StepImageRotation`
+  cycles the single `ImageRotation` field by 90 degrees clockwise per
+  click, wrapping 270 back to 0. Both are no-ops off an image line,
+  the same posture `SetImageFloat`/`SetImageWrapContour` already take.
+
+  `ImageDisplaySize` (`layout.go`) now applies crop before rotation:
+  it trims `ImageW`/`ImageH` by the four insets first, *then* swaps
+  the resulting width/height for a 90/270 rotation -- so a rotated
+  float's exclusion rect (`FloatExclusion`) and a rotated row's own
+  reserved height (`ImageRowHeight`) both automatically reflect the
+  final, on-page shape with no separate changes needed at either call
+  site, the same "one function, every caller agrees" property the
+  original crop-free/rotation-free version already had.
+
+  Actually drawing a crop needed a new gojiberry binding:
+  `Context2D.DrawImageClipped` (`domrt/html/canvas2d.go`), the
+  9-argument source-rect-plus-dest-rect form of the underlying
+  `drawImage` (only the 2-arg and 4-arg-scaled forms existed before).
+  Rotation needed no new binding -- `Save`/`Restore`/`Translate`/
+  `Rotate` were already there. `rendering.go`'s image draw case now:
+  computes a source rect from the four clip insets; for `ImageRotation
+  == 0`, draws that rect straight into the row's own box exactly as
+  before (byte-for-byte the same call the crop-free/rotation-free path
+  always made); otherwise, saves, translates to the *final* (already
+  rotation-swapped) box's own center, rotates by the stored angle, and
+  draws the (already-cropped) source at its *pre-rotation* size
+  centered on the origin -- a 90/180/270 rotation of a rectangle about
+  its own center never moves that center, so this lands the rotated
+  image exactly inside the same box `ImageDisplaySize` reserved for it
+  in layout, with no separate reconciliation needed.
+
+  Verified with 8 native tests in `editor/model/images_test.go`
+  (`ImageDisplaySize`'s crop-then-scale and rotation-swap behavior
+  including a fully-cropped-away 0x0 case, `StepImageRotation`'s own
+  four-step cycle and image-only no-op, `SetImageClip`'s clamping and
+  opposing-edge scale-down, and both fields round-tripping through
+  marshal/unmarshal) and e2e coverage in
+  `verify_canvascontextmenu.ts` (the image menu's full item list in
+  order including the new Rotate/Crop entries, Reset Crop appearing
+  only once some crop is applied and disappearing again back at zero,
+  and each new action's own `#doc-state` field --
+  `imageRotation`/`imageClipTop/Right/Bottom/Left` -- actually
+  sticking), plus the full native + e2e suite and both `golangci-lint`
+  passes.
+
+  **Known issue, not introduced by this feature:** while validating
+  rotation visually (pixel-sampling the actual canvas output, not just
+  `#doc-state`), a pre-existing `layoutDocument` bug surfaced --
+  confirmed independently with a plain, unrotated, uncropped tall
+  image, so it predates this task entirely: a `BlockImage` row taller
+  than roughly one margin's worth of height renders with its top
+  clipped off-canvas when it lands as the very first row of a page/
+  column, because `layoutDocument` positions a fresh frame's first row
+  using the frame's own top directly rather than reserving that row's
+  own height above it (every other row transition -- `advanceRow`'s
+  ordinary path -- gets this right). Small dummy images in every
+  existing test fixture, and ordinary text rows being short enough for
+  the resulting few-pixel discrepancy to be imperceptible, are why
+  this was never caught before. Rotating a landscape image to portrait
+  can double its own effective row height, making the bug far easier
+  to trigger by accident than it was previously -- tracked as its own
+  task (#159) for a proper fix, since correcting it shifts every
+  first-row-of-a-frame's Y position (including plain text documents)
+  and needs a full regression pass against the existing e2e suite's
+  many hardcoded Y-coordinate assertions, well beyond this task's own
+  scope.

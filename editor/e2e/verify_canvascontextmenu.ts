@@ -160,9 +160,15 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
   state = await docState(page);
   assert(field(state, 'blocks') === 'image,paragraph', 'right-clicking the image should not itself change the document');
   items = await page.locator('.canvas-contextmenu button').allTextContents();
-  const wantImageItems = ['Float: None', 'Float: Left', 'Float: Center', 'Float: Right', 'Wrap: Box', 'Wrap: Contour', 'Delete Image'];
+  const wantImageItems = [
+    'Float: None', 'Float: Left', 'Float: Center', 'Float: Right', 'Wrap: Box', 'Wrap: Contour',
+    'Rotate 90°',
+    'Crop Top +', 'Crop Top -', 'Crop Right +', 'Crop Right -', 'Crop Bottom +', 'Crop Bottom -', 'Crop Left +', 'Crop Left -',
+    'Delete Image',
+  ];
   assert(items.length === wantImageItems.length && wantImageItems.every((w, i) => items[i]!.includes(w)),
     `expected the image-only menu (in order), got ${JSON.stringify(items)}`);
+  assert(!items.some(i => i.includes('Reset Crop')), 'Reset Crop should not show up before any crop is applied');
 
   await menuItem(menu, 'Float: Center').click();
   await page.waitForTimeout(150);
@@ -175,6 +181,58 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
   await page.waitForTimeout(150);
   state = await docState(page);
   assert(field(state, 'imageWrap') === 'contour', `Wrap: Contour from the context menu should stick, got imageWrap=${field(state, 'imageWrap')}`);
+
+  // --- Rotate: cycles 0 -> 90 -> 180 -> 270 -> 0 (task #108). ---
+  for (const want of [90, 180, 270, 0]) {
+    await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
+    await page.waitForSelector('.canvas-contextmenu');
+    await menuItem(menu, 'Rotate 90°').click();
+    await page.waitForTimeout(150);
+    state = await docState(page);
+    assert(field(state, 'imageRotation') === String(want), `Rotate 90° should cycle to ${want}, got imageRotation=${field(state, 'imageRotation')}`);
+  }
+
+  // --- Crop: each +/- click steps one edge by the fixed 5% step, and
+  // Reset Crop only shows up once some crop is applied and clears it
+  // back to zero on all four edges. ---
+  await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  await menuItem(menu, 'Crop Top +').click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'imageClipTop') === '0.05', `Crop Top + should step imageClipTop to 0.05, got ${field(state, 'imageClipTop')}`);
+
+  await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  items = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(items.some(i => i.includes('Reset Crop')), `expected Reset Crop to show up once a crop is applied, got ${JSON.stringify(items)}`);
+  await menuItem(menu, 'Crop Left +').click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'imageClipLeft') === '0.05', `Crop Left + should step imageClipLeft to 0.05, got ${field(state, 'imageClipLeft')}`);
+
+  await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  await menuItem(menu, 'Crop Top -').click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'imageClipTop') === '0', `Crop Top - should step imageClipTop back to 0, got ${field(state, 'imageClipTop')}`);
+
+  await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  await menuItem(menu, 'Reset Crop').click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'imageClipTop') === '0' && field(state, 'imageClipRight') === '0' &&
+    field(state, 'imageClipBottom') === '0' && field(state, 'imageClipLeft') === '0',
+    `Reset Crop should clear all four edges, got top=${field(state, 'imageClipTop')} right=${field(state, 'imageClipRight')} bottom=${field(state, 'imageClipBottom')} left=${field(state, 'imageClipLeft')}`);
+
+  await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  items = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(!items.some(i => i.includes('Reset Crop')), 'Reset Crop should disappear again once back at zero crop');
+  await page.locator('.canvas-contextmenu-backdrop').click({ position: { x: 5, y: 5 } });
+  await page.waitForSelector('.canvas-contextmenu button', { state: 'hidden' });
 
   await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
   await page.waitForSelector('.canvas-contextmenu');

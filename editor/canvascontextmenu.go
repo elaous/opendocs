@@ -113,6 +113,26 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			item("align_horizontal_right", "Float: Right", "Float the image against the right margin", func() { ed.doc.SetImageFloat(model.FloatRight); ed.redraw(); ed.save() })
 			item("wrap_text", "Wrap: Box", "Text wraps around the image's rectangular bounds", func() { ed.doc.SetImageWrapContour(false); ed.redraw(); ed.save() })
 			item("gesture", "Wrap: Contour", "Text follows the image's own transparent-alpha shape", func() { ed.doc.SetImageWrapContour(true); ed.redraw(); ed.save() })
+			item("rotate_90_degrees_cw", "Rotate 90°", "Rotate the image a further 90° clockwise", func() { ed.doc.StepImageRotation(); ed.redraw(); ed.save() })
+			meta := ed.doc.Blocks[li]
+			cropStep := func(top, right, bottom, left float64) func() {
+				return func() {
+					ed.doc.SetImageClip(meta.ImageClipTop+top, meta.ImageClipRight+right, meta.ImageClipBottom+bottom, meta.ImageClipLeft+left)
+					ed.redraw()
+					ed.save()
+				}
+			}
+			item("crop", "Crop Top +", "Crop further in from the top edge", cropStep(model.ImageClipStep, 0, 0, 0))
+			item("crop", "Crop Top -", "Crop less from the top edge", cropStep(-model.ImageClipStep, 0, 0, 0))
+			item("crop", "Crop Right +", "Crop further in from the right edge", cropStep(0, model.ImageClipStep, 0, 0))
+			item("crop", "Crop Right -", "Crop less from the right edge", cropStep(0, -model.ImageClipStep, 0, 0))
+			item("crop", "Crop Bottom +", "Crop further in from the bottom edge", cropStep(0, 0, model.ImageClipStep, 0))
+			item("crop", "Crop Bottom -", "Crop less from the bottom edge", cropStep(0, 0, -model.ImageClipStep, 0))
+			item("crop", "Crop Left +", "Crop further in from the left edge", cropStep(0, 0, 0, model.ImageClipStep))
+			item("crop", "Crop Left -", "Crop less from the left edge", cropStep(0, 0, 0, -model.ImageClipStep))
+			if meta.ImageClipTop != 0 || meta.ImageClipRight != 0 || meta.ImageClipBottom != 0 || meta.ImageClipLeft != 0 {
+				item("crop_free", "Reset Crop", "Remove all crop from this image", func() { ed.doc.SetImageClip(0, 0, 0, 0); ed.redraw(); ed.save() })
+			}
 			item("delete", "Delete Image", "Remove this image from the document", func() { ed.doc.DeleteImageBlock(); ed.redraw(); ed.save() })
 		}
 	} else if onTable {

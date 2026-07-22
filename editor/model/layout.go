@@ -335,16 +335,30 @@ func ImageRowHeight(meta BlockMeta, availWidth float64) float64 {
 }
 
 // ImageDisplaySize returns the on-page width/height for meta's image
-// within availWidth -- natural size, scaled down to fit when wider.
+// within availWidth -- natural (post-crop, post-rotation) size, scaled
+// down to fit when wider. Crop is applied first, against the source's
+// own unrotated axes (ImageClipLeft/Right trim ImageW, ImageClipTop/
+// Bottom trim ImageH -- see BlockMeta.ImageClipTop's own doc comment
+// for why that order), then a 90/270 ImageRotation swaps the resulting
+// width and height for display, matching how rendering.go's own draw
+// pass rotates about the image's own center.
 func ImageDisplaySize(meta BlockMeta, availWidth float64) (w, h float64) {
 	if meta.ImageW <= 0 || meta.ImageH <= 0 {
 		return 0, 0
 	}
-	scale := 1.0
-	if availWidth > 0 && meta.ImageW > availWidth {
-		scale = availWidth / meta.ImageW
+	croppedW := meta.ImageW * (1 - meta.ImageClipLeft - meta.ImageClipRight)
+	croppedH := meta.ImageH * (1 - meta.ImageClipTop - meta.ImageClipBottom)
+	if croppedW <= 0 || croppedH <= 0 {
+		return 0, 0
 	}
-	return meta.ImageW * scale, meta.ImageH * scale
+	if meta.ImageRotation == 90 || meta.ImageRotation == 270 {
+		croppedW, croppedH = croppedH, croppedW
+	}
+	scale := 1.0
+	if availWidth > 0 && croppedW > availWidth {
+		scale = availWidth / croppedW
+	}
+	return croppedW * scale, croppedH * scale
 }
 
 // TableCellOverflowSlack is how far past a table cell's own nominal

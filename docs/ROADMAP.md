@@ -187,13 +187,22 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
      rather than a second layout engine. Text flows around the
      circle's curve: wider spans beside its narrow top and bottom,
      narrower beside the bulge, in one column or several.
-  5. **Still open — Clip/rotate**: crop-to-region and rotation, shown
-     as toolbar tools whenever the cursor is on an image (the same
-     "context-sensitive toolbar section" the Float/Wrap pickers already
-     are). Would extend `BlockMeta`'s existing image fields with clip
-     bounds and a rotation angle, with matching changes to
-     `imageDisplaySize`/the draw pass and, for a rotated float, to
-     `floatExclusion`'s own rectangle math.
+  5. **Clip/rotate (task #108).** **Done, v1** -- see
+     docs/CHANGELOG.md for the full writeup. Crop is four insets
+     (`ImageClipTop/Right/Bottom/Left`, 0..1 fractions of the source's
+     own width/height) and rotation is 90-degree increments only (no
+     free-angle, the same scope cut `ImageDisplaySize`'s own doc
+     comment already explains for why), both reachable only from the
+     canvas right-click image menu (Float/Wrap/Rotate/Crop, the
+     "context-sensitive" model the image menu already was, rather than
+     new always-visible toolbar controls). **Known issue, tracked as
+     task #159, not specific to this feature:** an image row taller
+     than roughly one margin's worth of height renders with its top
+     clipped off-canvas when it lands as the very first row of a page/
+     column -- a pre-existing `layoutDocument` bug (confirmed with a
+     plain, unrotated, uncropped tall image too), just far easier to
+     trigger now that rotating a landscape image to portrait can double
+     its own row height.
   6. **Metadata: clean geo data (task #130).** **Done, v1** -- see
      docs/CHANGELOG.md for the full writeup. **Still open: import a
      legend from it.** A caption/legend feature doesn't exist at all

@@ -949,6 +949,15 @@ func (ed *editor) updateDebugState() {
 			" pageSize=" + string(model.ParsePageSizeName(ed.doc.PageSize)) +
 			" imageFloat=" + cursorBlock.ImageFloat.String() +
 			" imageWrap=" + wrapModeName(cursorBlock.WrapContour) +
+			// imageRotation/imageClip* (task #108): a test's own hook for
+			// confirming StepImageRotation/SetImageClip stuck, the same
+			// #doc-state-not-canvas-pixels convention imageFloat/imageWrap
+			// already use.
+			" imageRotation=" + itoa(cursorBlock.ImageRotation) +
+			" imageClipTop=" + formatNumber(cursorBlock.ImageClipTop) +
+			" imageClipRight=" + formatNumber(cursorBlock.ImageClipRight) +
+			" imageClipBottom=" + formatNumber(cursorBlock.ImageClipBottom) +
+			" imageClipLeft=" + formatNumber(cursorBlock.ImageClipLeft) +
 			" cursorX=" + itoa(int(ed.lastLayout.Chars[ed.doc.Cursor].X)) +
 			" cursorY=" + itoa(int(ed.lastLayout.Chars[ed.doc.Cursor].Y)) +
 			" frameX=" + itoa(int(f.X)) +
