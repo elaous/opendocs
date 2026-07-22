@@ -79,6 +79,18 @@ type AppConfig struct {
 	// translates into -- meaningless while TranslateBackendURL is
 	// empty.
 	TranslateTargetLang string `json:"translateTargetLang"`
+
+	// StripImageMetadata gates images.go's own readImageSrc -- task
+	// #130's "clean geo data" opt-in: when true, an inserted image's
+	// own EXIF/XMP/Photoshop-IPTC metadata (GPS location data
+	// especially) is stripped before it's stored, via
+	// model.StripImageMetadata. Defaults to false: "opt-in" per
+	// docs/ROADMAP.md's own framing, since stripping isn't free (a
+	// slower ReadAsArrayBuffer + re-encode path instead of the direct
+	// ReadAsDataURL one) and most users inserting, say, a screenshot or
+	// a stock photo have no metadata worth stripping in the first
+	// place.
+	StripImageMetadata bool `json:"stripImageMetadata"`
 }
 
 // defaultBulletSymbol is defaultConfig's own starting value for

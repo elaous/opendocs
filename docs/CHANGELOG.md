@@ -1407,3 +1407,52 @@ unedited from its original text.
   forced filter switch, `ScrollIntoView` actually brings the item into
   the viewport), plus the full native + e2e suite and both
   `golangci-lint` passes.
+
+- **Image metadata: clean geo data (task #130).** `editor/model/
+  imagemeta.go` is a minimal, pure-Go JPEG marker-segment walker
+  (`walkJPEGSegments`) plus just enough EXIF (TIFF IFD0) and XMP
+  parsing on top of it for two operations: `ParseImageMetadata` reads
+  a human description (EXIF `ImageDescription` or XMP
+  `dc:description`) and reports whether the image carries GPS location
+  data at all (EXIF's own `GPSInfo` IFD pointer, tag `0x8825` --
+  presence checked, not decoded, since nothing here needs the actual
+  coordinates); `StripImageMetadata` removes the EXIF/XMP (both share
+  the APP1 marker, distinguished only by which of two signatures the
+  payload starts with) and Photoshop/IPTC (APP13) segments entirely,
+  regardless of what they contain -- whole-segment removal rather than
+  field-level surgery, since the privacy goal only needs "is metadata
+  here at all," and it's strictly simpler and safer than trying to
+  re-encode a TIFF blob with just the sensitive fields excised.
+
+  Wired as an opt-in Settings panel checkbox ("Strip image metadata
+  (GPS, camera info) when inserting", `AppConfig.StripImageMetadata`,
+  defaulting to false): `images.go`'s new `readImageSrc` takes the
+  plain, direct `ReadAsDataURL` path when it's off (today's unchanged
+  behavior), or a slower `ReadAsArrayBuffer` -> `StripImageMetadata`
+  -> re-encode-to-base64 path when it's on.
+
+  Deliberately not a general-purpose EXIF/XMP/IPTC library: no IPTC
+  IIM (Photoshop's own binary metadata format) field-level parsing --
+  `StripImageMetadata` removes that whole segment regardless of its
+  contents, but `ParseImageMetadata`'s own `Description` never reads
+  from it; JPEG-only (PNG/WebP/HEIC carry metadata in their own
+  different container formats). **Still open**: "import a legend"
+  (auto-populating a caption field from `Description`) needs a
+  caption/legend feature that doesn't exist anywhere in this app yet
+  -- see docs/ROADMAP.md's own entry, split out as its own follow-on
+  task rather than attempted here.
+
+  Verified by 9 native tests in `editor/model/imagemeta_test.go`
+  (hand-constructing synthetic JPEG/TIFF/XMP byte streams --
+  `buildTIFFWithIFD0`/`buildTestJPEG` -- to cover EXIF description +
+  GPS-flag reading, XMP's own nested-`rdf:Alt`/`rdf:li` and flat
+  description forms, EXIF winning over XMP when both are present,
+  stripping removing EXIF/IPTC while leaving APP0/JFIF and scan data
+  untouched, and both functions no-op'ing cleanly on non-JPEG input)
+  and e2e coverage (`verify_toolbar_state.ts`'s own Settings-panel
+  round-trip check gains the new checkbox; `verify_layout.ts` inserts
+  a real browser-generated JPEG through the strip-metadata code path
+  end to end, confirming the alternate `ReadAsArrayBuffer`-based route
+  still produces a real, decodable image block -- the byte-level EXIF/
+  XMP correctness itself is the native tests' own job), plus the full
+  native + e2e suite and both `golangci-lint` passes.

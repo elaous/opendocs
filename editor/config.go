@@ -94,6 +94,7 @@ func (ed *editor) openSettingsPanel() {
 	ed.element("settings-default-bullet").SetValue(model.EffectiveBulletSymbol(ed.config))
 	ed.element("settings-translate-backend-url").SetValue(ed.config.TranslateBackendURL)
 	ed.element("settings-translate-target-lang").SetValue(ed.config.TranslateTargetLang)
+	ed.element("settings-strip-image-metadata").AsInput().SetChecked(ed.config.StripImageMetadata)
 	ed.element("settings-panel").ClassListRemove("hidden")
 }
 
@@ -120,6 +121,7 @@ func (ed *editor) saveSettingsPanel() {
 	ed.config.DefaultBulletSymbol = ed.element("settings-default-bullet").GetValue()
 	ed.config.TranslateBackendURL = ed.element("settings-translate-backend-url").GetValue()
 	ed.config.TranslateTargetLang = ed.element("settings-translate-target-lang").GetValue()
+	ed.config.StripImageMetadata = ed.element("settings-strip-image-metadata").AsInput().Checked()
 
 	ed.saveConfig()
 	ed.applyConfig()

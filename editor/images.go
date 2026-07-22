@@ -3,6 +3,8 @@
 package editor
 
 import (
+	"encoding/base64"
+
 	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
@@ -71,20 +73,42 @@ func (ed *editor) imageFor(src string) *html.ImageElement {
 	return img
 }
 
+// readImageSrc reads file into a data URL -- the plain, direct
+// ReadAsDataURL path by default, or (task #130, opt-in via the
+// Settings panel's own "Strip image metadata" checkbox,
+// AppConfig.StripImageMetadata) a slower ReadAsArrayBuffer + strip +
+// re-encode path that removes any EXIF/XMP/IPTC metadata (GPS
+// location data especially, but also camera serial number, owner
+// name, or anything else a user didn't intend to publish) before the
+// bytes ever become the data URL InsertImage stores. A no-op strip
+// for a non-JPEG file, or a JPEG with nothing to strip -- see
+// model.StripImageMetadata's own doc comment.
+func (ed *editor) readImageSrc(file browser.File) (string, error) {
+	if !ed.config.StripImageMetadata {
+		return file.ReadAsDataURL()
+	}
+	raw, err := file.ReadAsArrayBuffer()
+	if err != nil {
+		return "", err
+	}
+	cleaned := model.StripImageMetadata(raw)
+	return "data:" + file.Type() + ";base64," + base64.StdEncoding.EncodeToString(cleaned), nil
+}
+
 // insertImageFile decodes file into a data URL and, once its natural
 // dimensions are known (InsertImage stores those on the BlockMeta so
 // layout stays pure math), inserts it as an image block at the
 // current cursor -- the one path behind the toolbar's file picker,
 // pasting an image, and dropping one onto the canvas (see wire()'s own
 // three call sites). Reading happens off the main goroutine --
-// ReadAsDataURL blocks on a FileReader round trip. done, if non-nil,
-// runs once the image is actually inserted; the file-picker call site
-// uses it to reset the <input>'s own value so re-picking the same
-// file fires change again -- paste/drop have nothing analogous to
-// reset, so they pass nil.
+// ReadAsDataURL/ReadAsArrayBuffer both block on a FileReader round
+// trip. done, if non-nil, runs once the image is actually inserted;
+// the file-picker call site uses it to reset the <input>'s own value
+// so re-picking the same file fires change again -- paste/drop have
+// nothing analogous to reset, so they pass nil.
 func (ed *editor) insertImageFile(file browser.File, done func()) {
 	go func() {
-		src, err := file.ReadAsDataURL()
+		src, err := ed.readImageSrc(file)
 		if err != nil {
 			return
 		}
