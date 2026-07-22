@@ -442,6 +442,64 @@ depends on what:
     `InsertTable`, ordinary buffer mutations `save()`'s own snapshot-
     based undo already covers with no extra wiring, the same as every
     existing shortcut.
+- **Subscript formatting, plus a `x^y` Markdown trigger for
+  Superscript.** Two related, but separate, pieces of work:
+  - **Subscript is a genuinely new `CharFormat` field, not yet
+    started** -- `Superscript` (`document.go:65`) is the one directly
+    comparable feature already built, and Subscript would mirror it
+    at every single layer that touches it today: a new
+    `CharFormat.Subscript bool` plus its own `FormatSubscript` toggle-
+    command constant (`document.go`'s `FormatSuperscript` and its
+    field-pointer accessor); `fontFor` (`layout.go:218-225`) shrinking
+    the glyph's own font size the same `0.65`x Superscript already
+    uses (done there, not just visually at draw time, so
+    `MeasureTextWidth`'s own layout pass and the actual drawn glyph
+    agree on the narrower width) but *lowering* the glyph's baseline
+    at draw time (`main.gox`'s own Superscript branch raises it by
+    `FontSize*0.35`; Subscript would lower it by a smaller offset --
+    subscripts conventionally drop less than superscripts rise); a
+    toolbar button and `#toolbar-subscript` active-state reflection
+    (mirroring `toolbar-superscript`, `ui/toolbar.gox`); a default
+    keybinding (`Ctrl+.` is already Superscript's own --
+    `keybinding.go` -- so `Ctrl+,` is the natural pairing, though this
+    is configurable either way per task #125); a `selSubscript`
+    `#doc-state` field alongside the existing `selSuperscript` one;
+    round-tripping through marshal/unmarshal and the export `Segment`
+    DTO (`export/snapshot.go`) the same way every other boolean
+    `CharFormat` field already does; and matching per-format export
+    treatment in all six exporters -- real `<sub>`/`\sub` in HTML/RTF/
+    Markdown (Markdown falling back to inline HTML the same
+    undocumented-but-widely-accepted way Underline/Superscript already
+    do, `export/markdown.go`'s own doc comment), and the same
+    documented "dropped rather than approximated badly" fallback PDF
+    and DOCX already give Superscript (`export/pdf.go`/`export/
+    docx.go`'s own doc comments: PDF has no font-metric-based baseline
+    shifting to compute one correctly, and `godocx`'s `Run` type never
+    exposes the underlying `RunProperty.VertAlign` field DOCX would
+    need).
+  - **A `^` Markdown trigger for (already-existing) Superscript** is
+    the other half, and needs its own new hook the same way the link/
+    table shortcuts above do -- none of today's `markdownShortcut` map
+    entries apply mid-run character formatting, only whole-line Kind
+    conversions. Two designs, differing in how the span's own end gets
+    decided: **closing-caret** (Pandoc's own convention: `x^2^`,
+    triggering the instant the *second* `^` is typed, turning
+    everything between the two carets into one Superscript span and
+    consuming both delimiters) handles a multi-character exponent
+    (`x^10^`) correctly and unambiguously, the same "trigger consumes
+    its own delimiters" shape the link syntax above already takes;
+    **single-character** (matching the user's own literal `x^y`
+    example: `^` immediately toggles Superscript on for exactly the
+    next character typed, then back off, no closing delimiter needed
+    at all) is simpler to implement and matches simple chemistry/math
+    notation (`H^2` for a superscript 2) but can't express a multi-
+    character exponent in one uninterrupted trigger. Whichever is
+    picked, applying it is just `ToggleSelectionFormatAllCursors`/
+    `CharFormat.Superscript` on the matched span -- Subscript above
+    would want the exact same trigger mechanism made available for a
+    `_` (underscore) delimiter once it exists, `x_2_`/`x_2` for CO_2-
+    style subscripts, the same way this file's own convention already
+    pairs Superscript/Subscript everywhere else they're mentioned.
 - **Convert selection to multi-cursor (end of line/paragraph).** A
   command -- reachable from a keyboard shortcut and a new item in the
   canvas context menu whenever a non-empty selection is active --
