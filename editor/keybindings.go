@@ -206,6 +206,7 @@ func (ed *editor) commandRegistry() map[string]func() {
 			}
 			ed.doc.ClearSelectionFormatAllCursors()
 		},
+		model.CommandCopyFormat: ed.armCopyFormat,
 		model.CommandUppercase: func() {
 			if ed.viewMode {
 				return

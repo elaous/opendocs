@@ -1305,3 +1305,71 @@ unedited from its original text.
   both `go build`/`go vet`/`gofmt`/`golangci-lint` passes, native and
   `GOOS=js GOARCH=wasm` (clean except the two already-known
   pre-existing `errcheck` hits in `editor/model/spell.go`).
+
+- **Clear Formatting (task #111).** `Document.ClearSelectionFormatAllCursors`
+  (`document.go`) resets every direct visual `charFormat` override
+  across the selection -- Bold/Italic/Underline/Strikethrough/
+  Superscript/StyleName/FontSize/FontFamily/Color/Highlight -- back to
+  "inherit from the block/paragraph Style", the same 0/""-means-
+  inherit convention every other direct override already uses. `Href`
+  and `CommentID` are deliberately left alone: a hyperlink's
+  destination and a comment thread's anchor are data associations, not
+  visual formatting, the same distinction real word processors' own
+  Clear Formatting commands draw (it strips how a link looks, not that
+  it's a link). Wired as a toolbar button (Ctrl/Cmd+\\ by default,
+  rebindable via the key-binding system above as `CommandClearFormatting`),
+  a canvas-context-menu item alongside Bold/Italic/Underline, and a
+  row in the Shortcuts panel's Commands table -- disabled in View mode
+  like every other document-mutating toolbar control.
+
+  Verified by native tests in `editor/model/formatting_test.go`
+  (every field reset, `Href`/`CommentID` untouched, multi-cursor
+  scope) and e2e coverage in `verify_editing.ts` (toolbar button,
+  Ctrl+\\ shortcut, context-menu item name not colliding with the
+  pre-existing "Clear" delete-selection item -- `menuItem`'s own
+  Playwright locator needed exact-name matching once two menu labels
+  in the same menu shared a prefix), plus the full native + e2e suite
+  and both `golangci-lint` passes.
+
+- **Copy Formatting, "Format Painter" (task #154).** The direct
+  complement to Clear Formatting above: `Document.SelectionFormat`
+  snapshots the primary cursor's own selection's visual format (the
+  first selected character's, the same "first character decides"
+  convention `toggleSelectionFormat` already uses), and
+  `Document.ApplySelectionFormatAllCursors` paints a snapshot onto
+  every live cursor's own selection -- both go through a shared
+  `visualFormat` helper that zeroes `Href`/`CommentID` on the way in
+  and preserves each target character's own existing values on the way
+  out, so painted formatting can never carry a copied selection's own
+  hyperlink or comment thread onto unrelated text (the same visual-
+  vs-data split Clear Formatting already draws; `StyleName` itself
+  *is* overwritten, since it's a visual field like the rest).
+
+  `editor/copyformat.go` (wasm-only) is the arm/disarm state machine
+  on top: a toolbar button snapshots the active selection into
+  `ed.copiedFormat *model.CharFormat` when clicked while unarmed, or
+  cancels when clicked again while already armed; a canvas-context-
+  menu item only ever arms (`ed.armCopyFormat`, shared with the
+  toolbar's own arm branch); Escape cancels; and the actual paint step
+  hooks into `main.gox`'s own `OnMouseUp` (`applyCopyFormatIfArmed`),
+  since a drag-select's mouseup is the one existing funnel point for
+  "the user just finished selecting something new" -- deliberately a
+  one-shot: painting (or an empty click, which is left armed rather
+  than silently spent) both disarm, no "keep painting across several
+  selections" lock-on mode in this first cut. Default binding is
+  Ctrl/Cmd+**Alt**+C, not Ctrl+Shift+C: the latter is a reserved
+  Chrome DevTools shortcut ("Inspect Element") intercepted at the
+  browser-chrome level before any page JS ever sees it, so a default
+  binding there would have silently never fired in Chrome -- caught
+  before it shipped, not after. Alt+C instead matches Google Docs' own
+  "Copy formatting" default on Windows/ChromeOS.
+
+  Verified by native tests in `editor/model/formatting_test.go`
+  (snapshot excludes Href/CommentID, paint overwrites StyleName but
+  preserves each target's own Href/CommentID, multi-cursor scope, an
+  empty selection isn't copyable) and e2e coverage in
+  `verify_editing.ts` driving a real drag-select mouseup end to end
+  (arm via toolbar click, paint a separate region via drag, confirm
+  the original copy-source is untouched, Escape-cancels-armed, and
+  click-to-cancel-when-already-armed), plus the full native + e2e
+  suite and both `golangci-lint` passes.

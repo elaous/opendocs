@@ -158,6 +158,7 @@ func Toolbar() gox.Node {
 		iconBtn("toolbar-strikethrough", "strikethrough_s", "Strikethrough", ""),
 		iconBtn("toolbar-superscript", "superscript", "Superscript (Ctrl/Cmd+.)", ""),
 		iconBtn("toolbar-clearformat", "format_clear", "Clear Formatting (Ctrl/Cmd+\\)", ""),
+		iconBtn("toolbar-copyformat", "format_paint", "Copy Formatting (Ctrl/Cmd+Alt+C): click a selection to copy its formatting, then drag-select new text to apply it", ""),
 		iconBtn("toolbar-link", "link", "Insert or edit a link", ""),
 		gox.El("label", []gox.Attr{gox.A("title", "Text color")},
 			iconSpan("format_color_text"),

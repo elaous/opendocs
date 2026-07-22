@@ -392,19 +392,6 @@ depends on what:
   schemes to start (no user-authored custom schemes yet -- that's the
   same follow-on the Style Editor was for named paragraph/character
   styles).
-- **Copy formatting ("Format Painter").** A toolbar button (and
-  shortcut) that snapshots the active selection's own `CharFormat` --
-  the same field set `ClearSelectionFormatAllCursors` (task #111,
-  `document.go`) already knows how to reset -- then applies that
-  snapshot onto the next selection made afterward, the classic Word/
-  Google Docs paintbrush tool. v1 shape: click (or press) to copy,
-  make a new selection, and the copied format applies and the tool
-  turns itself back off -- a "double-click/press-and-hold to keep it
-  active across several selections" mode (Word's own convention) is a
-  natural follow-on, not required for a first cut. Needs a new
-  `ed.copiedFormat *model.CharFormat` (or similar) held on the editor
-  itself, since this is transient per-session UI state, not anything
-  that belongs in the document/undo history.
 - **Convert selection to multi-cursor (end of line/paragraph).** A
   command -- reachable from a keyboard shortcut and a new item in the
   canvas context menu whenever a non-empty selection is active --
