@@ -63,6 +63,17 @@ type AppConfig struct {
 	// time it's selected (langpack.go's ensureLanguageLoaded).
 	SpellCheckLanguage string `json:"spellCheckLanguage"`
 
+	// GrammarCheckEnabled gates grammarcheck.go's own squiggle-underline
+	// redraw pass and its context-menu "Fix" items -- task #115.
+	// Defaults to true, the same "on unless the user turns it off"
+	// footing SpellCheckEnabled already stands on. Unlike spell
+	// checking, grammar checking needs no dictionary/language
+	// selection: model.GrammarCheckRanges' own three pattern-based
+	// rules (repeated word, extra spaces, missing capitalization) are
+	// language-agnostic-in-practice (v1 scope -- see grammar.go's own
+	// doc comment) and always available offline.
+	GrammarCheckEnabled bool `json:"grammarCheckEnabled"`
+
 	// TranslateBackendURL is a gojiberry/translateserver base URL --
 	// empty (the default) means no real translate backend is
 	// configured, so the canvas context menu's own Translate action
@@ -79,6 +90,18 @@ type AppConfig struct {
 	// translates into -- meaningless while TranslateBackendURL is
 	// empty.
 	TranslateTargetLang string `json:"translateTargetLang"`
+
+	// StripImageMetadata gates images.go's own readImageSrc -- task
+	// #130's "clean geo data" opt-in: when true, an inserted image's
+	// own EXIF/XMP/Photoshop-IPTC metadata (GPS location data
+	// especially) is stripped before it's stored, via
+	// model.StripImageMetadata. Defaults to false: "opt-in" per
+	// docs/ROADMAP.md's own framing, since stripping isn't free (a
+	// slower ReadAsArrayBuffer + re-encode path instead of the direct
+	// ReadAsDataURL one) and most users inserting, say, a screenshot or
+	// a stock photo have no metadata worth stripping in the first
+	// place.
+	StripImageMetadata bool `json:"stripImageMetadata"`
 }
 
 // defaultBulletSymbol is defaultConfig's own starting value for
@@ -115,6 +138,7 @@ func DefaultConfig() AppConfig {
 		DefaultBulletSymbol: defaultBulletSymbol,
 		SpellCheckEnabled:   true,
 		SpellCheckLanguage:  "en",
+		GrammarCheckEnabled: true,
 		TranslateTargetLang: "EN-US",
 	}
 }

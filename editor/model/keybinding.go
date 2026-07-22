@@ -38,6 +38,7 @@ const (
 	CommandUnderline       = "underline"
 	CommandSuperscript     = "superscript"
 	CommandClearFormatting = "clearFormatting"
+	CommandCopyFormat      = "copyFormat"
 	CommandUppercase       = "uppercase"
 	CommandLowercase       = "lowercase"
 	CommandUndo            = "undo"
@@ -58,6 +59,7 @@ var CommandOrder = []string{
 	CommandUnderline,
 	CommandSuperscript,
 	CommandClearFormatting,
+	CommandCopyFormat,
 	CommandUppercase,
 	CommandLowercase,
 	CommandUndo,
@@ -79,6 +81,7 @@ var CommandLabels = map[string]string{
 	CommandUnderline:       "Underline",
 	CommandSuperscript:     "Superscript",
 	CommandClearFormatting: "Clear Formatting",
+	CommandCopyFormat:      "Copy Formatting",
 	CommandUppercase:       "UPPERCASE selection",
 	CommandLowercase:       "lowercase selection",
 	CommandUndo:            "Undo",
@@ -108,6 +111,13 @@ func DefaultKeyBindings() []KeyBinding {
 		{Command: CommandUnderline, Key: "u", Ctrl: true},
 		{Command: CommandSuperscript, Key: ".", Ctrl: true},
 		{Command: CommandClearFormatting, Key: "\\", Ctrl: true},
+		// Not Ctrl+Shift+C: that combination is a reserved Chrome
+		// DevTools shortcut ("Inspect Element") intercepted at the
+		// browser-chrome level before any page JS -- e.PreventDefault()
+		// can't stop it, so a default binding there would silently never
+		// fire in Chrome. Ctrl+Alt+C instead, matching Google Docs' own
+		// "Copy formatting" default on Windows/ChromeOS.
+		{Command: CommandCopyFormat, Key: "c", Ctrl: true, Alt: true},
 		{Command: CommandUppercase, Key: "u", Ctrl: true, Shift: true},
 		{Command: CommandLowercase, Key: "l", Ctrl: true, Shift: true},
 		{Command: CommandUndo, Key: "z", Ctrl: true},

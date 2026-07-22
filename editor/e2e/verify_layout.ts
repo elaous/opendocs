@@ -229,6 +229,44 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   const contourCursorX = parseInt(field(state, 'cursorX')!, 10);
   assert(contourCursorX > 280, 'contour wrap lets text into the transparent corner beside the circle, got cursorX=' + contourCursorX);
 
+  // --- Strip image metadata (task #130): with the opt-in Settings
+  // checkbox on, insertImageFile takes a slower ReadAsArrayBuffer ->
+  // model.StripImageMetadata -> re-encode-to-base64 path instead of
+  // the direct ReadAsDataURL one -- this only proves that alternate
+  // path still produces a real, browser-decodable image end to end;
+  // model/imagemeta_test.go's own native tests already cover
+  // StripImageMetadata/ParseImageMetadata's actual byte-level EXIF/
+  // XMP correctness (constructing synthetic JPEGs by hand, which a
+  // real browser-generated one here doesn't need to bother with). ---
+  await page.click('#toolbar-settings');
+  await page.check('#settings-strip-image-metadata');
+  await page.click('#settings-save');
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  const jpegB64 = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 150; c.height = 100;
+    const g = c.getContext('2d')!;
+    g.fillStyle = 'rgb(30, 120, 200)';
+    g.fillRect(0, 0, 150, 100);
+    return c.toDataURL('image/jpeg', 0.9).split(',')[1]!;
+  });
+  await page.setInputFiles('#image-file-input', {
+    name: 'strip-test.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpegB64, 'base64'),
+  });
+  await page.waitForFunction(() => {
+    const m = document.getElementById('doc-state')!.textContent!.match(/ blocks=([^ ]+)/);
+    return !!m && m[1]!.split(',').includes('image');
+  }, null, { timeout: 5000 });
+  state = await docState(page);
+  assert(field(state, 'blocks').split(',').includes('image'), 'a JPEG inserted via the strip-metadata path should still land as a real image block, got blocks=' + field(state, 'blocks'));
+
+  // Reset for cleanliness, matching the rest of this suite's own
+  // "leave settings as found" convention.
+  await page.click('#toolbar-settings');
+  await page.uncheck('#settings-strip-image-metadata');
+  await page.click('#settings-save');
+
   // --- Shift+Enter: a soft line break wraps visually without starting
   // a new block, unlike a plain Enter ---
   await page.mouse.click(box.x + 10, box.y + 10);

@@ -285,6 +285,16 @@ type editor struct {
 	keyBindings     []model.KeyBinding
 	rebindingCommand string
 
+	// copiedFormat is Copy Formatting's own "armed" state: set by the
+	// toolbar's Copy Formatting button from the active selection's own
+	// SelectionFormat (formatting.go), nil the rest of the time. The
+	// next drag-select's own mouseup (OnMouseUp below) paints it onto
+	// whatever just got selected, then clears it back to nil --
+	// one-shot, not a lock-on mode. Transient per-session UI state, not
+	// document content, so it lives on the editor rather than
+	// Document/undo history.
+	copiedFormat *model.CharFormat
+
 	// storage is the currently-configured storage.Adapter (config's
 	// StorageBackend -- see editor/storage's/storageadapter.go's own
 	// doc comments) that flushSave/loadDocument persist the document
@@ -355,6 +365,14 @@ type editor struct {
 	// (spellcheck.go) reflects them into the settings panel.
 	spellLanguageLoading bool
 	spellLanguageError   string
+
+	// grammarCacheText/grammarCacheIssues back grammarIssues' own
+	// "skip recompute when the document hasn't changed" cache -- the
+	// same reasoning spellCacheText's own doc comment gives (task
+	// #115), just without a language dimension to key on too, since
+	// GrammarCheckRanges' own v1 pattern rules aren't per-language.
+	grammarCacheText   string
+	grammarCacheIssues []model.GrammarIssue
 }
 
 func newEditor(doc *html.Document) *editor {
@@ -702,6 +720,11 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	// only ever advance.
 	spellRanges := ed.spellRanges()
 	spellIdx := 0
+	// grammarIssues/grammarIdx: task #115's own flagged spans, the same
+	// once-per-redraw-computed, single-pass-pointer shape spellRanges/
+	// spellIdx take just above.
+	grammarIssues := ed.grammarIssues()
+	grammarIdx := 0
 	// commentResolved: task #80's own per-comment resolved lookup,
 	// computed once per redraw (not per character -- O(n) comments
 	// scanned once, rather than an O(n) scan of ed.doc.Comments for
@@ -820,6 +843,28 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			ed.ctx.LineTo(cl.X+width, squiggleY)
 			ed.ctx.Stroke()
 		}
+		// Squiggly blue underline for a grammar issue (task #115) -- the
+		// same zigzag shape/geometry as spellcheck's own red squiggle
+		// just above, drawn a couple pixels further below (squiggleY+3)
+		// so a character flagged by both checkers at once still shows
+		// two distinct waves rather than one drawn on top of the other.
+		for grammarIdx < len(grammarIssues) && grammarIssues[grammarIdx].Range[1] <= i {
+			grammarIdx++
+		}
+		if grammarIdx < len(grammarIssues) && i >= grammarIssues[grammarIdx].Range[0] && i < grammarIssues[grammarIdx].Range[1] {
+			squiggleY := y + 7
+			amp := 1.5
+			if i%2 == 0 {
+				amp = -1.5
+			}
+			ed.ctx.SetStrokeStyle("rgb(37, 99, 235)")
+			ed.ctx.SetLineWidth(1)
+			ed.ctx.BeginPath()
+			ed.ctx.MoveTo(cl.X, squiggleY)
+			ed.ctx.LineTo(cl.X+width/2, squiggleY+amp)
+			ed.ctx.LineTo(cl.X+width, squiggleY)
+			ed.ctx.Stroke()
+		}
 	}
 
 	if ed.caretOn {
@@ -908,6 +953,13 @@ func (ed *editor) updateDebugState() {
 		}
 		spellRangesStr += itoa(r[0]) + "-" + itoa(r[1])
 	}
+	grammarRangesStr := ""
+	for i, iss := range ed.grammarIssues() {
+		if i > 0 {
+			grammarRangesStr += ","
+		}
+		grammarRangesStr += itoa(iss.Range[0]) + "-" + itoa(iss.Range[1])
+	}
 	ed.element("doc-state").SetTextContent(
 		"text=" + text +
 			" cursor=" + itoa(ed.doc.Cursor) +
@@ -937,6 +989,15 @@ func (ed *editor) updateDebugState() {
 			" pageSize=" + string(model.ParsePageSizeName(ed.doc.PageSize)) +
 			" imageFloat=" + cursorBlock.ImageFloat.String() +
 			" imageWrap=" + wrapModeName(cursorBlock.WrapContour) +
+			// imageRotation/imageClip* (task #108): a test's own hook for
+			// confirming StepImageRotation/SetImageClip stuck, the same
+			// #doc-state-not-canvas-pixels convention imageFloat/imageWrap
+			// already use.
+			" imageRotation=" + itoa(cursorBlock.ImageRotation) +
+			" imageClipTop=" + formatNumber(cursorBlock.ImageClipTop) +
+			" imageClipRight=" + formatNumber(cursorBlock.ImageClipRight) +
+			" imageClipBottom=" + formatNumber(cursorBlock.ImageClipBottom) +
+			" imageClipLeft=" + formatNumber(cursorBlock.ImageClipLeft) +
 			" cursorX=" + itoa(int(ed.lastLayout.Chars[ed.doc.Cursor].X)) +
 			" cursorY=" + itoa(int(ed.lastLayout.Chars[ed.doc.Cursor].Y)) +
 			" frameX=" + itoa(int(f.X)) +
@@ -967,6 +1028,11 @@ func (ed *editor) updateDebugState() {
 			// to read squiggle pixels back off the canvas.
 			" spellCheckEnabled=" + boolstr(ed.config.SpellCheckEnabled) +
 			" spellRanges=" + spellRangesStr +
+			// grammarCheckEnabled/grammarRanges (task #115): the same
+			// comma-separated [lo, hi) hook spellCheckEnabled/spellRanges
+			// give a test, just for grammarIssues' own flagged spans.
+			" grammarCheckEnabled=" + boolstr(ed.config.GrammarCheckEnabled) +
+			" grammarRanges=" + grammarRangesStr +
 			// spellLanguage/spellLanguageLoading (task: language settings):
 			// a test's own hook for confirming a language switch actually
 			// took effect and for waiting out an in-progress download
@@ -1117,7 +1183,7 @@ var mutatingToolbarIDs = []string{
 	"toolbar-insert-image", "toolbar-insert-table", "toolbar-add-comment", "toolbar-tag", "toolbar-bold", "toolbar-italic",
 	"toolbar-underline", "toolbar-strikethrough", "toolbar-color",
 	"toolbar-color-clear", "toolbar-highlight", "toolbar-highlight-clear",
-	"toolbar-superscript", "toolbar-clearformat", "toolbar-titlecase", "toolbar-sentencecase",
+	"toolbar-superscript", "toolbar-clearformat", "toolbar-copyformat", "toolbar-titlecase", "toolbar-sentencecase",
 	"toolbar-bullet", "toolbar-numbered", "toolbar-lineheight",
 	"toolbar-indent-increase", "toolbar-indent-decrease",
 	"toolbar-indentright-increase", "toolbar-indentright-decrease",
@@ -1387,6 +1453,13 @@ func (ed *editor) wire() {
 		} else {
 			ed.doc.ResetCursorTo(idx)
 		}
+		// Clicking landed on commented text: also reveal it in the
+		// comments sidebar (task #139), alongside -- not instead of --
+		// ordinary cursor placement above, the same way this codebase
+		// never lets one click-time effect silently override another.
+		if id, ok := ed.doc.CommentAt(idx); ok {
+			ed.revealComment(id)
+		}
 		ed.dragging = true
 		ed.hidden.Focus()
 		ed.caretOn = true
@@ -1427,6 +1500,19 @@ func (ed *editor) wire() {
 			} else {
 				ed.hideLinkPreview()
 			}
+			// Comments and links are independent overlays (a link is
+			// StyleName+Href, a comment is CommentID) -- both tooltips
+			// can show at once if a character somehow carries both,
+			// each positioned identically off the same pointer
+			// coordinates, the same way this codebase never makes one
+			// per-character field's own UI presence depend on another's.
+			if id, ok := ed.doc.CommentAt(idx); ok {
+				if text, ok := ed.commentTextByID(id); ok {
+					ed.showCommentPreview(text, evt.X, evt.Y)
+				}
+			} else {
+				ed.hideCommentPreview()
+			}
 			return
 		}
 		ed.doc.MoveCursor(idx, true)
@@ -1434,6 +1520,7 @@ func (ed *editor) wire() {
 	})
 	ed.canvasElem.AddEventListener("mouseleave", jsFuncOf(func() {
 		ed.hideLinkPreview()
+		ed.hideCommentPreview()
 	}))
 	ed.canvasElem.OnMouseUp(func(evt html.MouseEvent) {
 		if ed.designMode {
@@ -1445,6 +1532,7 @@ func (ed *editor) wire() {
 			return
 		}
 		ed.dragging = false
+		ed.applyCopyFormatIfArmed()
 	})
 	ed.canvasElem.OnWheel(func(evt html.WheelEvent) {
 		evt.PreventDefault()
@@ -1625,6 +1713,7 @@ func (ed *editor) wire() {
 		case "Escape":
 			e.PreventDefault()
 			ed.doc.CollapseCursors()
+			ed.cancelCopyFormat()
 		case "Tab":
 			e.PreventDefault()
 			if ed.viewMode {
@@ -1656,9 +1745,10 @@ func (ed *editor) wire() {
 			}
 		default:
 			// Every remaining rebindable command (Select All/Bold/
-			// Italic/Underline/Superscript/Clear Formatting/Uppercase/
-			// Lowercase/Undo/Redo/Open Find) is a single modifier-
-			// triggered letter or punctuation key -- looked up in
+			// Italic/Underline/Superscript/Clear Formatting/Copy
+			// Formatting/Uppercase/Lowercase/Undo/Redo/Open Find) is a
+			// single modifier-triggered letter or punctuation key --
+			// looked up in
 			// ed.keyBindings rather than matched in a hardcoded case
 			// per command, so a user's own rebinding (keybindings.go,
 			// #keybindings-panel) takes effect without this switch
@@ -1712,6 +1802,7 @@ func (ed *editor) wire() {
 	// image onto the canvas also uses.
 	ed.wireImages()
 	ed.wireFormattingToolbar()
+	ed.wireCopyFormat()
 	ed.wireDesignMode()
 	ed.wireViewportControls()
 

@@ -6,7 +6,7 @@
 // editing (commentmodel.go's own doc comment explains why -- the
 // anchor lives on the characters themselves, the same trick a Link's
 // href already uses).
-import { assert, docState, field, clearDoc, clickCanvas, menuItem, refocus, report, launchEditor } from './testkit';
+import { assert, docState, field, clearDoc, clickCanvas, hasActiveClass, menuItem, refocus, report, launchEditor } from './testkit';
 
 (async () => {
   const port = process.env.PORT!;
@@ -223,6 +223,59 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, refocus, repo
   await page.click('#comments-filter-all');
   await page.waitForTimeout(150);
   assert(await page.locator('.comment-item').count() === 1, 'expected All to show the comment again');
+  await page.click('#comments-close');
+
+  // --- Hover tooltip + click-to-reveal (task #139). Fresh document,
+  // fresh comment: "hover me" (indices 0-8) gets commented. ---
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('hover me please');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 8; i++) await page.keyboard.press('Shift+ArrowRight'); // "hover me"
+  await page.click('#toolbar-add-comment');
+  await page.waitForSelector('#comment-panel:not(.hidden)');
+  await page.fill('#comment-text', 'a hover-tooltip comment');
+  await page.click('#comment-insert');
+  await page.waitForTimeout(150);
+
+  // Hovering the commented text shows its own preview tooltip -- x+130,
+  // not x+100: CommentAt uses the same "immediately before pos"
+  // convention LinkAt does, so hovering right at the document's very
+  // start (idx=0) reports no comment even though "hover me" begins
+  // there (CommentAt's own pos<=0 guard) -- x+130 lands safely inside
+  // the commented range instead of right on its own leading edge.
+  await page.mouse.move(box.x + 130, box.y + 100); // inside "hover me"
+  await page.waitForSelector('#comment-preview:not(.hidden)');
+  assert(
+    (await page.locator('#comment-preview').textContent()) === 'a hover-tooltip comment',
+    'the hover tooltip should show the commented range\'s own text',
+  );
+  // ...and moving off it hides the tooltip again.
+  await page.mouse.move(box.x + 400, box.y + 100); // well past "please" -- plain, uncommented text
+  await page.waitForSelector('#comment-preview.hidden', { state: 'hidden' });
+
+  // Clicking the commented text reveals it in the sidebar -- switching
+  // to the All filter first even under a mismatched tab: force the
+  // Resolved tab active (this comment isn't resolved, so it wouldn't
+  // otherwise show there) to actually exercise that switch, rather
+  // than relying on whatever tab an earlier test block happened to
+  // leave selected.
+  await page.click('#toolbar-comments');
+  await page.waitForSelector('#comments-panel:not(.hidden)');
+  await page.click('#comments-filter-resolved');
+  await page.waitForTimeout(150);
+  assert(await hasActiveClass(page, '#comments-filter-resolved'), 'Resolved should be active ahead of the click-to-reveal check');
+  await page.click('#comments-close');
+  await refocus(page);
+  assert(await page.locator('#comments-panel').isHidden(), 'the comments panel should start closed for this click-to-reveal check');
+  await page.mouse.click(box.x + 130, box.y + 100); // inside "hover me" again
+  await page.waitForSelector('#comments-panel:not(.hidden)');
+  assert(await hasActiveClass(page, '#comments-filter-all'), 'revealing a comment should switch to the All filter so it\'s actually visible');
+  const revealed = page.locator('.comment-item', { hasText: 'a hover-tooltip comment' });
+  assert(await revealed.count() === 1, 'the revealed comment should be in the (now All-filtered) list');
+  const commentItemID = await revealed.first().getAttribute('id');
+  assert(commentItemID !== null && commentItemID.startsWith('comment-item-'), 'each rendered comment item should carry a comment-item-<id> id, got: ' + commentItemID);
+  assert(await revealed.first().evaluate(el => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().top < window.innerHeight), 'ScrollIntoView should have brought the revealed comment into the viewport');
   await page.click('#comments-close');
 
   report(errors);

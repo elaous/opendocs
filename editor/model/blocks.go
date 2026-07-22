@@ -220,6 +220,29 @@ type BlockMeta struct {
 	ImageH      float64
 	ImageFloat  ImageFloat
 	WrapContour bool
+	// ImageClipTop/Right/Bottom/Left are a floating-image's own crop
+	// insets (task #108), each a 0..1 fraction of the *natural* image's
+	// own width (Left/Right) or height (Top/Bottom) trimmed off that
+	// edge before display -- e.g. ImageClipLeft=0.1 crops 10% off the
+	// image's left edge. All zero (the field's own zero value) means
+	// uncropped, the same "zero means off" footing WrapContour's own
+	// false default takes. Applied before ImageRotation below, so a
+	// crop is always relative to the image's own original orientation,
+	// not its rotated one -- ImageDisplaySize/rendering.go's drawing
+	// pass both apply crop-then-rotate in that fixed order.
+	ImageClipTop    float64
+	ImageClipRight  float64
+	ImageClipBottom float64
+	ImageClipLeft   float64
+	// ImageRotation is the image's own clockwise rotation in degrees,
+	// one of 0/90/180/270 -- StepImageRotation (blocks.go) is the only
+	// way it's ever set, cycling through those four values one click at
+	// a time, the same "no free-angle" scope cut ImageDisplaySize's own
+	// doc comment explains (continuous rotation would need real
+	// bounding-box trigonometry throughout layout, not just a width/
+	// height swap). 90/270 swap the displayed width/height from the
+	// (post-crop) source's own natural ones; 0/180 don't.
+	ImageRotation int
 	// LineHeightMultiplier/IndentExtra/SpaceBefore/FirstLineIndent are
 	// direct per-block overrides of the same-named Style fields -- the
 	// paragraph-formatting cascade's most specific layer
@@ -814,6 +837,100 @@ func (d *Document) SetImageWrapContour(contour bool) {
 		return
 	}
 	d.Blocks[li].WrapContour = contour
+}
+
+// ReplaceImageSrc swaps the image block under the primary cursor's
+// own ImageSrc/ImageW/ImageH for src/w/h, leaving every other image
+// property (ImageFloat, WrapContour, the four ImageClip insets,
+// ImageRotation) and the block's own position in the document
+// untouched -- the "Replace Image..." context-menu action's own
+// effect (task #119): since a browser sandbox can't hand a file to an
+// arbitrary external editor and get the result back automatically,
+// "editing with an external editor" is this round trip instead --
+// download the image (editor/images.go's downloadCurrentImage), edit
+// it in whatever app the user likes, then bring the edited file back
+// into this exact same block via this method, rather than inserting a
+// brand new one the way InsertImage does. A no-op on non-image lines,
+// or an invalid src/w/h, like InsertImage's own validation.
+func (d *Document) ReplaceImageSrc(src string, w, h float64) {
+	d.CollapseCursors()
+	if src == "" || w <= 0 || h <= 0 {
+		return
+	}
+	li := LineContaining(d.LogicalLines(), d.Cursor)
+	if li < 0 || li >= len(d.Blocks) || d.Blocks[li].Kind != BlockImage {
+		return
+	}
+	d.Blocks[li].ImageSrc, d.Blocks[li].ImageW, d.Blocks[li].ImageH = src, w, h
+}
+
+// imageRotationSteps is the fixed cycle StepImageRotation walks --
+// 90-degree increments only (see BlockMeta.ImageRotation's own doc
+// comment for why).
+const imageRotationStep = 90
+
+// StepImageRotation rotates the image block under the primary cursor
+// by one more 90-degree clockwise step (wrapping 270 -> 0) -- the
+// canvas context menu's own Rotate action, a no-op on non-image lines
+// like SetImageFloat/SetImageWrapContour.
+func (d *Document) StepImageRotation() {
+	d.CollapseCursors()
+	li := LineContaining(d.LogicalLines(), d.Cursor)
+	if li < 0 || li >= len(d.Blocks) || d.Blocks[li].Kind != BlockImage {
+		return
+	}
+	d.Blocks[li].ImageRotation = (d.Blocks[li].ImageRotation + imageRotationStep) % 360
+}
+
+// ImageClipStep is how far a single Crop +/- context-menu click moves
+// one crop edge (canvascontextmenu.go) -- a coarse 5% step, matching
+// the toolbar's other click-to-step pickers (indent, line spacing)
+// rather than needing a dedicated numeric input for v1.
+const ImageClipStep = 0.05
+
+// SetImageClip directly sets all four crop insets (each clamped to
+// [0, 1], and top+bottom / left+right each clamped to sum to at most
+// 1 so opposite edges can't crop the image away to nothing) of the
+// image block under the primary cursor -- a no-op on non-image lines
+// like SetImageFloat/SetImageWrapContour. The canvas context menu's
+// Crop Top/Right/Bottom/Left +/- actions (canvascontextmenu.go) each
+// read the block's current insets and call this with one edge
+// adjusted by +/-ImageClipStep, rather than exposing this directly.
+func (d *Document) SetImageClip(top, right, bottom, left float64) {
+	d.CollapseCursors()
+	li := LineContaining(d.LogicalLines(), d.Cursor)
+	if li < 0 || li >= len(d.Blocks) || d.Blocks[li].Kind != BlockImage {
+		return
+	}
+	top, bottom = clampOpposingInsets(top, bottom)
+	left, right = clampOpposingInsets(left, right)
+	d.Blocks[li].ImageClipTop = top
+	d.Blocks[li].ImageClipRight = right
+	d.Blocks[li].ImageClipBottom = bottom
+	d.Blocks[li].ImageClipLeft = left
+}
+
+// clampOpposingInsets clamps a and b (a pair of opposing crop edges,
+// e.g. top/bottom) each to [0, 1] individually, then -- if their sum
+// still exceeds 1, which would crop the image away to zero or negative
+// size -- scales both down proportionally so they sum to exactly 1.
+func clampOpposingInsets(a, b float64) (float64, float64) {
+	if a < 0 {
+		a = 0
+	}
+	if b < 0 {
+		b = 0
+	}
+	if a > 1 {
+		a = 1
+	}
+	if b > 1 {
+		b = 1
+	}
+	if sum := a + b; sum > 1 {
+		a, b = a/sum, b/sum
+	}
+	return a, b
 }
 
 // DeleteImageBlock removes the image block the primary cursor is on

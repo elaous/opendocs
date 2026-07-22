@@ -10,6 +10,7 @@
 package editor
 
 import (
+	"math"
 	"strconv"
 
 	"github.com/elaous/OnDesign/editor/model"
@@ -256,8 +257,36 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 				// image row's space is reserved above its baseline),
 				// using the line's actual laid-out X so the image
 				// follows its column, not just the column's computed
-				// left edge.
-				ed.ctx.DrawImageScaled(img.JSValue(), cl.X, top, w, h)
+				// left edge. Crop (task #108) is a source-rect trim in
+				// the image's own unrotated natural pixels -- see
+				// BlockMeta.ImageClipTop's own doc comment for why crop
+				// is applied before rotation. Rotation draws the
+				// (already-cropped) source at its pre-rotation size,
+				// centered on the same point ImageDisplaySize's post-
+				// rotation w/h box occupies (a 90/180/270 rotation of a
+				// rectangle about its own center never moves that
+				// center), then a canvas rotate transform turns it into
+				// place -- matching FloatExclusion/ContourExclusions,
+				// which both reserve space using ImageDisplaySize's own
+				// already-rotated w/h.
+				sx := meta.ImageW * meta.ImageClipLeft
+				sy := meta.ImageH * meta.ImageClipTop
+				sw := meta.ImageW * (1 - meta.ImageClipLeft - meta.ImageClipRight)
+				sh := meta.ImageH * (1 - meta.ImageClipTop - meta.ImageClipBottom)
+				if meta.ImageRotation == 0 {
+					ed.ctx.DrawImageClipped(img.JSValue(), sx, sy, sw, sh, cl.X, top, w, h)
+				} else {
+					dw, dh := w, h
+					if meta.ImageRotation == 90 || meta.ImageRotation == 270 {
+						dw, dh = h, w
+					}
+					cx, cy := cl.X+w/2, top+h/2
+					ed.ctx.Save()
+					ed.ctx.Translate(cx, cy)
+					ed.ctx.Rotate(float64(meta.ImageRotation) * math.Pi / 180)
+					ed.ctx.DrawImageClipped(img.JSValue(), sx, sy, sw, sh, -dw/2, -dh/2, dw, dh)
+					ed.ctx.Restore()
+				}
 			}
 		case model.BlockTableCell:
 			// cl.X is already this cell's own true left edge (see

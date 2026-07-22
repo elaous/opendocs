@@ -77,6 +77,30 @@ GOJIBERRY_SYNC_ADDR=:8081 go run ./cmd/syncserver   # from gojiberry's root, onc
 See [docs/TESTING.md](docs/TESTING.md) for what all of this actually
 verifies and how the e2e suite is structured.
 
+### Run with Docker
+
+`docker-compose.yml` runs the whole app: the client plus all four
+`gojiberry` backend services (docstore, fontserver, syncserver,
+translateserver), each in its own container. Run from the *parent*
+directory of both this repo and `gojiberry`, with both checked out as
+siblings (the same layout `go.mod`'s own `replace` directive already
+assumes):
+
+```
+docker compose -f OnDesign/docker-compose.yml up --build
+# client:         http://localhost:8888
+# docstore:       http://localhost:8090
+# fontserver:     http://localhost:8082
+# syncserver:     http://localhost:8080
+# translateserver: http://localhost:8083
+```
+
+Open `http://localhost:8888`, then point it at whichever backends you
+want from its own UI -- see `docker-compose.yml`'s own top comment for
+exactly which Settings panel field or URL query param each one needs
+(a container's own internal hostname is never reachable from a
+browser running on the host, only `localhost:<published-port>`).
+
 ## Roadmap
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for known gaps, prioritized,

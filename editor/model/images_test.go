@@ -383,6 +383,175 @@ func TestSetImageWrapContourOnlyAffectsImageLines(t *testing.T) {
 	}
 }
 
+func TestImageDisplaySizeAppliesCropBeforeScaling(t *testing.T) {
+	meta := BlockMeta{ImageW: 1000, ImageH: 500, ImageClipLeft: 0.1, ImageClipRight: 0.1, ImageClipTop: 0.2}
+	// Cropped size is 800x400 (20% off width, 20% off height); fits
+	// within avail 900 untouched.
+	w, h := ImageDisplaySize(meta, 900)
+	if w != 800 || h != 400 {
+		t.Fatalf("imageDisplaySize(cropped, avail 900) = %vx%v, want 800x400", w, h)
+	}
+	// Same crop, but avail forces a further proportional scale-down.
+	w, h = ImageDisplaySize(meta, 400)
+	if w != 400 || h != 200 {
+		t.Fatalf("imageDisplaySize(cropped, avail 400) = %vx%v, want 400x200 (scaled to fit)", w, h)
+	}
+}
+
+func TestImageDisplaySizeSwapsDimensionsForSidewaysRotation(t *testing.T) {
+	meta := BlockMeta{ImageW: 1000, ImageH: 500, ImageRotation: 90}
+	w, h := ImageDisplaySize(meta, 2000)
+	if w != 500 || h != 1000 {
+		t.Fatalf("imageDisplaySize(rotated 90, avail 2000) = %vx%v, want 500x1000 (swapped)", w, h)
+	}
+	meta.ImageRotation = 270
+	if w, h = ImageDisplaySize(meta, 2000); w != 500 || h != 1000 {
+		t.Fatalf("imageDisplaySize(rotated 270, avail 2000) = %vx%v, want 500x1000 (swapped)", w, h)
+	}
+	meta.ImageRotation = 180
+	if w, h = ImageDisplaySize(meta, 2000); w != 1000 || h != 500 {
+		t.Fatalf("imageDisplaySize(rotated 180, avail 2000) = %vx%v, want unswapped", w, h)
+	}
+	// A rotated image still scales against its swapped width when that
+	// exceeds availWidth.
+	meta.ImageRotation = 90
+	if w, h = ImageDisplaySize(meta, 250); w != 250 || h != 500 {
+		t.Fatalf("imageDisplaySize(rotated 90, avail 250) = %vx%v, want 250x500", w, h)
+	}
+}
+
+func TestImageDisplaySizeFullCropCollapsesToZero(t *testing.T) {
+	meta := BlockMeta{ImageW: 1000, ImageH: 500, ImageClipLeft: 0.6, ImageClipRight: 0.6}
+	if w, h := ImageDisplaySize(meta, 900); w != 0 || h != 0 {
+		t.Fatalf("imageDisplaySize(over-cropped) = %vx%v, want 0x0", w, h)
+	}
+}
+
+func TestStepImageRotationCyclesThroughFourQuartersAndWrapsAndIsImageOnly(t *testing.T) {
+	d := newTestDoc("text line")
+	d.StepImageRotation()
+	if d.Blocks[0].ImageRotation != 0 {
+		t.Fatalf("StepImageRotation on a text line changed it: %+v", d.Blocks[0])
+	}
+
+	d = newDocument()
+	d.InsertImage(testImageSrc, 100, 100)
+	d.Cursor, d.Anchor = 0, 0
+	for _, want := range []int{90, 180, 270, 0} {
+		d.StepImageRotation()
+		if got := d.Blocks[0].ImageRotation; got != want {
+			t.Fatalf("ImageRotation = %d, want %d", got, want)
+		}
+	}
+}
+
+func TestSetImageClipClampsAndIsImageOnly(t *testing.T) {
+	d := newTestDoc("text")
+	d.SetImageClip(0.5, 0.5, 0.5, 0.5)
+	if m := d.Blocks[0]; m.ImageClipTop != 0 || m.ImageClipRight != 0 || m.ImageClipBottom != 0 || m.ImageClipLeft != 0 {
+		t.Fatalf("SetImageClip on a text line changed it: %+v", m)
+	}
+
+	d = newDocument()
+	d.InsertImage(testImageSrc, 100, 100)
+	d.Cursor, d.Anchor = 0, 0
+
+	d.SetImageClip(0.1, 0.2, 0.3, 0.4)
+	m := d.Blocks[0]
+	if m.ImageClipTop != 0.1 || m.ImageClipRight != 0.2 || m.ImageClipBottom != 0.3 || m.ImageClipLeft != 0.4 {
+		t.Fatalf("SetImageClip didn't stick: %+v", m)
+	}
+
+	// Opposing edges that would sum past 1 get scaled down proportionally
+	// instead of leaving the image at zero or negative size.
+	d.SetImageClip(0.8, 0, 0.4, 0)
+	m = d.Blocks[0]
+	if got, want := m.ImageClipTop, 0.8/1.2; got != want {
+		t.Fatalf("ImageClipTop = %v, want %v (scaled down)", got, want)
+	}
+	if got, want := m.ImageClipBottom, 0.4/1.2; got != want {
+		t.Fatalf("ImageClipBottom = %v, want %v (scaled down)", got, want)
+	}
+
+	// Individual out-of-range values are clamped to [0, 1] first.
+	d.SetImageClip(-1, 2, 0, 0)
+	m = d.Blocks[0]
+	if m.ImageClipTop != 0 || m.ImageClipRight != 1 {
+		t.Fatalf("SetImageClip clamp = %+v, want top=0 right=1", m)
+	}
+}
+
+func TestImageClipAndRotationRoundTripThroughMarshalUnmarshal(t *testing.T) {
+	d := newDocument()
+	d.InsertImage(testImageSrc, 100, 100)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetImageClip(0.1, 0.2, 0.3, 0.4)
+	d.StepImageRotation()
+
+	data, err := MarshalDocument(d)
+	if err != nil {
+		t.Fatalf("marshalDocument: %v", err)
+	}
+	got, err := UnmarshalDocument(data, "replica-clip")
+	if err != nil {
+		t.Fatalf("unmarshalDocument: %v", err)
+	}
+	m := got.Blocks[0]
+	if m.ImageClipTop != 0.1 || m.ImageClipRight != 0.2 || m.ImageClipBottom != 0.3 || m.ImageClipLeft != 0.4 {
+		t.Fatalf("clip didn't round-trip: %+v", m)
+	}
+	if m.ImageRotation != 90 {
+		t.Fatalf("rotation didn't round-trip: %+v", m)
+	}
+}
+
+func TestReplaceImageSrcKeepsEveryOtherImagePropertyAndIsImageOnly(t *testing.T) {
+	d := newTestDoc("text line")
+	d.ReplaceImageSrc(testImageSrc, 50, 50)
+	if d.Blocks[0].ImageSrc != "" {
+		t.Fatalf("ReplaceImageSrc on a text line changed it: %+v", d.Blocks[0])
+	}
+
+	d = newDocument()
+	d.InsertImage(testImageSrc, 100, 100)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetImageFloat(FloatRight)
+	d.SetImageWrapContour(true)
+	d.SetImageClip(0.1, 0.2, 0.3, 0.4)
+	d.StepImageRotation()
+
+	const replacementSrc = "data:image/png;base64,differentpayload"
+	d.ReplaceImageSrc(replacementSrc, 300, 150)
+
+	m := d.Blocks[0]
+	if m.ImageSrc != replacementSrc || m.ImageW != 300 || m.ImageH != 150 {
+		t.Fatalf("ReplaceImageSrc didn't stick: %+v", m)
+	}
+	if m.ImageFloat != FloatRight || !m.WrapContour {
+		t.Fatalf("ReplaceImageSrc changed float/wrap: %+v", m)
+	}
+	if m.ImageClipTop != 0.1 || m.ImageClipRight != 0.2 || m.ImageClipBottom != 0.3 || m.ImageClipLeft != 0.4 {
+		t.Fatalf("ReplaceImageSrc changed crop: %+v", m)
+	}
+	if m.ImageRotation != 90 {
+		t.Fatalf("ReplaceImageSrc changed rotation: %+v", m)
+	}
+}
+
+func TestReplaceImageSrcRejectsInvalidInput(t *testing.T) {
+	d := newDocument()
+	d.InsertImage(testImageSrc, 100, 100)
+	d.Cursor, d.Anchor = 0, 0
+
+	d.ReplaceImageSrc("", 50, 50)
+	d.ReplaceImageSrc(testImageSrc, 0, 50)
+	d.ReplaceImageSrc(testImageSrc, 50, -1)
+
+	if m := d.Blocks[0]; m.ImageSrc != testImageSrc || m.ImageW != 100 || m.ImageH != 100 {
+		t.Fatalf("invalid ReplaceImageSrc calls changed the block: got %+v, want the original src/100x100", m)
+	}
+}
+
 func TestWrapContourRoundTripsThroughMarshalUnmarshal(t *testing.T) {
 	d := newDocument()
 	d.InsertImage(testImageSrc, 100, 100)

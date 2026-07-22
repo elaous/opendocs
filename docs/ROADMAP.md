@@ -187,46 +187,47 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
      rather than a second layout engine. Text flows around the
      circle's curve: wider spans beside its narrow top and bottom,
      narrower beside the bulge, in one column or several.
-  5. **Still open — Clip/rotate**: crop-to-region and rotation, shown
-     as toolbar tools whenever the cursor is on an image (the same
-     "context-sensitive toolbar section" the Float/Wrap pickers already
-     are). Would extend `BlockMeta`'s existing image fields with clip
-     bounds and a rotation angle, with matching changes to
-     `imageDisplaySize`/the draw pass and, for a rotated float, to
-     `floatExclusion`'s own rectangle math.
-  6. **Still open — Metadata: clean geo data, import a legend from it**
-     (task #130). Two related, currently-unbuilt pieces, both hanging
-     off the fact that `ImageSrc` today is just whatever bytes
-     `file.ReadAsDataURL()` handed back (`main.gox.go`'s
-     `image-file-input` change handler) -- the original file's own
-     EXIF/IPTC/XMP metadata, if any, rides along untouched inside that
-     data URL, completely unexamined and unstripped:
-     - **Clean geo data**: an opt-in "strip metadata before inserting"
-       step -- GPS geolocation tags especially (EXIF `GPSLatitude`/
-       `GPSLongitude` and friends), the same privacy leak a phone photo
-       dropped into a shared document already has a well-known history
-       of causing, but really any EXIF block a user didn't intend to
-       publish (camera serial number, owner name). Needs an actual
-       EXIF parser reachable from wasm (pure Go, no existing dependency
-       in this repo covers it) to find and excise the metadata segment
-       from the raw image bytes before they're ever turned into the
-       saved data URL -- unlike the Export side's own PDF/DOCX work
-       (`exportpdfmodel.go`/`exportdocxmodel.go`), which only ever
-       *decodes* pixels and never touches metadata, this reaches
-       further upstream, at insert time, not export time.
-     - **Import a legend from it**: a caption/legend feature doesn't
-       exist at all yet (`BlockMeta` has no caption field; every
-       `ExportHTML`/`ExportEPUB` `<img>` tag's own `alt=""` is always
-       empty -- see `exportmodel.go`/`exportepubmodel.go`). Once a real
-       caption field exists (its own UI: an editable text line under or
-       beside an image block, plus threading through layout and every
-       `ExportX`'s own image-block case), a natural companion is
-       auto-populating it from whichever of the source image's own
-       metadata fields carry a human description -- EXIF
-       `ImageDescription`, IPTC `Caption`/`Credit`/`Source`, XMP
-       `dc:description` -- when present, leaving it blank (today's
-       status quo) otherwise. The same EXIF/IPTC/XMP parser the
-       geo-cleaning step above needs would cover reading these too.
+  5. **Clip/rotate (task #108).** **Done, v1** -- see
+     docs/CHANGELOG.md for the full writeup. Crop is four insets
+     (`ImageClipTop/Right/Bottom/Left`, 0..1 fractions of the source's
+     own width/height) and rotation is 90-degree increments only (no
+     free-angle, the same scope cut `ImageDisplaySize`'s own doc
+     comment already explains for why), both reachable only from the
+     canvas right-click image menu (Float/Wrap/Rotate/Crop, the
+     "context-sensitive" model the image menu already was, rather than
+     new always-visible toolbar controls). **Known issue, tracked as
+     task #159, not specific to this feature:** an image row taller
+     than roughly one margin's worth of height renders with its top
+     clipped off-canvas when it lands as the very first row of a page/
+     column -- a pre-existing `layoutDocument` bug (confirmed with a
+     plain, unrotated, uncropped tall image too), just far easier to
+     trigger now that rotating a landscape image to portrait can double
+     its own row height.
+  6. **Metadata: clean geo data (task #130).** **Done, v1** -- see
+     docs/CHANGELOG.md for the full writeup. **Still open: import a
+     legend from it.** A caption/legend feature doesn't exist at all
+     yet (`BlockMeta` has no caption field; every `ExportHTML`/
+     `ExportEPUB` `<img>` tag's own `alt=""` is always empty -- see
+     `exportmodel.go`/`exportepubmodel.go`) -- this is the bigger,
+     still-unbuilt half of task #130's own original scope: its own UI
+     (an editable text line under or beside an image block), plus
+     threading through layout and every `ExportX`'s own image-block
+     case. Once that exists, auto-populating it from
+     `model.ParseImageMetadata`'s own `Description` field (EXIF
+     `ImageDescription` or XMP `dc:description`, whichever the source
+     image actually carries) when present is a small follow-on, not a
+     new parsing effort -- that reading already works today, just with
+     nowhere yet to put what it reads.
+  7. **Edit/open with an external editor (task #119).** **Done, v1** --
+     see docs/CHANGELOG.md for the full writeup. A browser sandbox has
+     no way to hand a file to an arbitrary OS app and get the edited
+     result back automatically, so this is a download-then-replace
+     round trip instead of a single "open in" action: "Download Image"
+     (canvas context menu, available in View mode too since it only
+     reads) saves the current image so it can be opened in whatever app
+     the user likes, and "Replace Image…" picks the edited file back in
+     to that exact same block afterward, keeping its float/wrap/crop/
+     rotation and position in the document untouched.
 - **Other text elements**: tables, formulas, and a horizontal rule
   (`<hr>`-equivalent) — like images, none of these fit the current
   `BlockKind` model (a single formatted-rune line) as-is; each needs
@@ -392,19 +393,6 @@ depends on what:
   schemes to start (no user-authored custom schemes yet -- that's the
   same follow-on the Style Editor was for named paragraph/character
   styles).
-- **Copy formatting ("Format Painter").** A toolbar button (and
-  shortcut) that snapshots the active selection's own `CharFormat` --
-  the same field set `ClearSelectionFormatAllCursors` (task #111,
-  `document.go`) already knows how to reset -- then applies that
-  snapshot onto the next selection made afterward, the classic Word/
-  Google Docs paintbrush tool. v1 shape: click (or press) to copy,
-  make a new selection, and the copied format applies and the tool
-  turns itself back off -- a "double-click/press-and-hold to keep it
-  active across several selections" mode (Word's own convention) is a
-  natural follow-on, not required for a first cut. Needs a new
-  `ed.copiedFormat *model.CharFormat` (or similar) held on the editor
-  itself, since this is transient per-session UI state, not anything
-  that belongs in the document/undo history.
 - **Convert selection to multi-cursor (end of line/paragraph).** A
   command -- reachable from a keyboard shortcut and a new item in the
   canvas context menu whenever a non-empty selection is active --
@@ -592,6 +580,111 @@ depends on what:
   field, 503-ing only the specific provider that isn't configured
   rather than the endpoint as a whole -- a deployment can run either
   provider, both, or neither.
+
+  Grammar checking (task #115) is **Done, v1**: a real rule engine
+  (subject-verb agreement, tense, word choice) is the LanguageTool-
+  scale problem this section's own Language Hub entry below already
+  says isn't something to hand-roll or ship inside a wasm binary, so
+  v1 ships three purely mechanical, offline, no-backend-needed checks
+  instead -- `grammar.go` (no build tag, `GrammarCheckRanges`, the
+  same pure-logic split `spell.go` takes): a repeated word ("the the",
+  case-insensitive, blocked by any punctuation or a paragraph break
+  between the two so "wait, wait" is left alone), a run of two or more
+  spaces, and a lowercase letter right after a sentence-ending
+  `.`/`!`/`?` plus a space -- each `GrammarIssue` already knows its own
+  exact fix (unlike spelling's several candidates), so the context
+  menu offers one "Fix: ..." item, not a list.
+  `grammarcheck.go` (wasm-only) mirrors `spellcheck.go` almost
+  exactly: `grammarIssues` caches by document text (no language
+  dimension to key on, unlike spell-check's dictionary), `redrawImpl`
+  draws a small blue zigzag (spelling's own red squiggle, offset a few
+  more pixels down so a span both checkers flag shows two distinct
+  waves), and `appConfig.GrammarCheckEnabled` (on by default) is a
+  plain checkbox on the general Settings panel -- unlike spell
+  checking, there's no language to pick, so this didn't need its own
+  dedicated panel the way task #105's downloadable dictionaries did.
+  Known, accepted false-positive/negative gaps, each documented on its
+  own rule function: the missing-capitalization check skips a one- or
+  two-letter word right before the punctuation on an "it's probably an
+  abbreviation" heuristic (catches "e.g. hello", misses "etc. hello"/
+  "vs. reality"); nothing here catches an actual grammar mistake that
+  isn't one of these three mechanical shapes. Still open: the real
+  LanguageTool-backed path the Language Hub entry below describes --
+  `translate.go`'s own config-gated-external-backend shape (empty URL
+  = off, no-op fallback) is the template a `GrammarBackendURL` field
+  and self-hosted LanguageTool `/v2/check` client would follow, merging
+  backend-found issues into the same `GrammarIssue` list these three
+  offline rules already populate; not attempted here since the async
+  request/debounce design that keeps a live-as-you-type checker from
+  hammering a network endpoint on every keystroke is a genuinely
+  separate problem from the rules themselves.
+
+  Further spell/grammar work sketched out (not started):
+  - **Automatic language detection**
+    ([pemistahl/lingua-go](https://github.com/pemistahl/lingua-go),
+    Apache-2.0, no network call -- it ships its own per-language
+    n-gram models) to set `appConfig.SpellCheckLanguage` (and a future
+    grammar-rule language selector) from the document's own text
+    instead of requiring a manual pick in `#language-panel` every
+    time -- naturally a `document.go`-level check (run once on load,
+    and again whenever typed text diverges enough from the active
+    language to suggest a switch, not per-keystroke) rather than
+    something `spellRanges`/`grammarIssues` do on every redraw.
+  - **A local LLM (via [Ollama](https://ollama.com), a local HTTP
+    server on `localhost:11434`) as a real grammar backend** --
+    genuinely different from the LanguageTool path above, since a
+    small instruction-tuned model can catch context-dependent
+    agreement (subject-verb number, a pronoun's gender/plurality
+    against its antecedent) no fixed pattern rule like this file's
+    own three ever could, without needing a hosted API key the
+    `translate.go`/`TranslateBackendURL` doc comment above explains
+    OnDesign itself can't hold safely -- Ollama running locally sidesteps
+    that exact problem, callable straight from the browser the same
+    way `translate.go`'s `browser.FetchOpts` already POSTs to a
+    self-hosted backend, no secret involved. Would need its own
+    `AppConfig` field (`GrammarLLMBackendURL` or folded into a general
+    `GrammarBackendURL` alongside a `GrammarBackendKind` selector,
+    "languagetool" vs. "ollama") and its own response contract
+    (Ollama's `/api/generate`/`/api/chat`, prompted to return
+    structured `{offset, length, message, suggestion}` matches the
+    same way `GrammarIssue` already shapes an offline rule's own
+    output) -- and, since an LLM call is far slower than a pattern
+    match or even a LanguageTool call, the same async/debounce design
+    gap the LanguageTool path above already calls out applies here
+    even more.
+  - **Inline squiggle interaction, well beyond today's "right-click
+    for suggestions" baseline**: on hover over a flagged span (red for
+    spelling, blue for grammar -- already the two squiggle colors
+    `redrawImpl` draws), a tooltip showing the top suggested
+    correction, the same `showLinkPreview`/`showCommentPreview`
+    overlay pattern `main.gox`'s `OnMouseMove` already runs for
+    `LinkAt`/`CommentAt` (a third, parallel `spellRangeAt`/
+    `grammarIssueAt` check in that same handler, not a new
+    mechanism); a mouse click anywhere on the flagged span applies
+    that top suggestion directly, without going through the context
+    menu at all; the primary cursor merely *landing* anywhere within
+    the span (beginning, middle, or end -- not just a click) offering
+    the same tooltip/one-key-replace; and Tab, with the cursor on a
+    flagged span, applying the suggestion -- which needs its own
+    precedence decision against `OnKeyDown`'s existing Tab chain
+    (`TableTab` -> `tryAutocomplete` -> bullet-level indent,
+    `main.gox`): probably slotting in right after `tryAutocomplete`
+    (autocompletion targets an unflagged partial word being typed,
+    a flagged span is a different, essentially non-overlapping case,
+    but this needs deciding, not assuming). Grammar's own "plural and
+    gender through context" flagging specifically depends on the LLM
+    backend above -- the three offline pattern rules today have
+    nothing to say about agreement.
+  - **A dedicated spelling/grammar panel or modal** (Word's own
+    "Editor" pane, or Google Docs' spelling-and-grammar sidebar, are
+    the closest existing shapes) *in addition to* the inline squiggle
+    interaction above, not instead of it -- a single scrollable list
+    of every flagged span in the document (spelling and grammar
+    together, or filterable, following the comments panel's own
+    filter-tab convention, `ui/commentpanel.gox`), each entry
+    click-to-jump-to plus its own inline Fix/suggestion button, for
+    reviewing a whole document's issues at once rather than one
+    right-click at a time.
 - **Internationalization: rendering non-Latin scripts.** Today's canvas
   text rendering (`main.gox`'s own per-character `Context2D.FillText`
   loop, `layout.go`'s per-character `X`/width measurement) assumes
@@ -693,44 +786,6 @@ depends on what:
   (the `Remote` adapter/`docstore` server, `storagemodel.go`/
   `storage.go`, gives every document a server-reachable home), but the
   permission model and the link/access flow itself are still unbuilt.
-
-  Four specific v2 requests on top of v1, none started (tasks
-  #137-#140): a **filter control** on the comments sidebar (To Me /
-  All / Resolved / Open) -- All/Resolved/Open are a pure client-side
-  filter over `document.Comments` and could ship standalone, but To Me
-  needs a real "who am I" to filter against, which this app doesn't
-  have (see below); **@mention** syntax in a comment's own text
-  (`@Fulano`) to flag one or more of the document's collaborators,
-  triggering an **email notification** to the mentioned user; a
-  **hover tooltip** over commented text previewing the comment, with
-  **click** opening/jumping to it in the sidebar (the reverse
-  direction of the panel's existing click-to-jump: canvas text ->
-  comment, not comment -> canvas text); and **per-user document
-  sharing** with an Owner/Editor/Viewer permission level per invitee
-  (distinct from the link-based share described just above -- this is
-  inviting specific people, not minting a shareable link), enforced
-  server-side (Viewer read-only, similar in spirit to today's local
-  View mode toggle but not bypassable client-side the way a local UI
-  toggle is; Editor full access; Owner can manage the sharing itself).
-
-  All four sit on the same unbuilt foundation: this app has **no
-  user-identity/accounts system anywhere** -- every per-user setting
-  today (spell check language, translate target, autosave interval)
-  is local-browser-only config with no server-side notion of "a
-  user" at all (`comment.go`'s own `commentAuthor = "You"` constant is
-  the concrete symptom: there's no real name to attach to a comment,
-  let alone a resolvable `@mention` target). "To Me" filtering,
-  `@mention` autocomplete/resolution, and enforced per-invitee
-  permissions all need that identity layer first, plus (for sharing) a
-  real ACL concept in `storagemodel.go`/`storage.go` (today's storage
-  is a server-reachable blob per document with no owner/collaborator
-  list at all) and (for email) an outbound email-sending backend,
-  neither of which exists yet either. The hover-tooltip/click item is
-  the one piece of this group that's independent of all that -- it
-  only needs canvas-coordinate hover tracking (today's `hitTest` only
-  runs on click) and a positioned tooltip element reading straight off
-  the existing `commentAt`/`commentRange` -- and could ship on its
-  own ahead of the rest.
 - **Review comments (task #80), v1.** A comment is anchored to a text
   range the same way a Link's own `href` already is -- not a
   separately-tracked `[lo, hi)` pair rebased on every edit (the way
@@ -1140,6 +1195,38 @@ depends on what:
   same single-card context menu a right-click does; nothing else in
   this app has a multi-item bulk-selection pattern yet either, so this
   would be the first.
+- **Document versioning.** The fuller version of the "Revision
+  history/restore" gap the Collaboration entry above already flags in
+  passing: today `storage.go`'s adapters only ever hold *current*
+  state -- saving overwrites, there's no timeline of past ones to look
+  back through at all, autosave or otherwise. Needed: a snapshot taken
+  on some cadence (autosave already debounces saves on a timer,
+  `main.gox`'s `ed.save()` -- a version could piggyback on a coarser
+  version of that same timer, or a store-a-snapshot-only-when-it's-
+  meaningfully-different heuristic instead of one per save to avoid
+  drowning small documents in near-duplicate versions), or on demand
+  (an explicit "Save a named version" action, the same "let a real
+  moment be findable later" reasoning tags/named styles already use
+  elsewhere in this app); a `StorageAdapter`-level (or sibling) place
+  to persist them keyed by document ID + timestamp, since today's
+  `List`/`Save`/`Load`/`Delete` interface has no notion of "which
+  version" at all, only "the document"; and a UI -- most naturally a
+  panel reachable from the document manager card's own context menu
+  (`documentmanager.go`) or the File menu -- to browse a document's own
+  version list (timestamp, and a named-version's own label) and
+  restore one, most simply by loading it as the current state (a real
+  three-way merge against live edits is a further, harder step, not
+  needed for a first cut: restoring just replaces, the same way
+  opening a different document already does). A version diff view
+  (what changed between two versions, not just "here's the whole
+  content back then") is natural follow-on work once plain restore
+  exists, not required for v1. Like a table's own `TableRow`/`TableCol`
+  and a comment's own `CommentID` (see the Tables and Collaboration
+  entries above), this only ever needs to work against one adapter's
+  own local timeline -- it has no interaction with `sync.go`'s live
+  CRDT merge at all, a different, already-live mechanism for
+  reconciling concurrent edits in real time rather than restoring a
+  past snapshot.
 - **Forms.** Insertable form fields (text, number, checkbox, select,
   number range), each with their own properties (text: min/max length,
   autocomplete; number: min/max/step) -- a new content kind, the same
@@ -1323,42 +1410,58 @@ depends on what:
   `Test*EndToEnd` names first, only proceeding to the full suite once
   that passes) would surface an ordinary logic bug in seconds instead of
   minutes. Not started.
-- **A Docker container (or compose stack) to run the whole app --
-  not started.** Today, running this for real means building the
-  client by hand (`make wasm`, or `make run`) and separately starting
-  whichever `gojiberry` backend binaries a given deployment actually
-  wants (`docstore` -- now optionally serving `/auth/*` too, task
-  #141 -- `fontserver`, `syncserver`, `translateserver`), each its own
-  env-var-configured process with no shared entrypoint tying them
-  together. `legacy/docker-compose.yml` is a real Docker Compose file
-  in this repo already, but it's the *old*, pre-WASM Encore-based
-  implementation's own Postgres container -- unrelated to `editor/`,
-  the app every task on this roadmap actually targets. Nothing here
-  containerizes the current app at all yet.
+- **A Docker container (or compose stack) to run the whole app
+  (task #143).** **Done, v1.** `docker-compose.yml` (this repo's own
+  root) runs all five containers together: a Dockerfile per
+  `gojiberry` binary (`gojiberry/cmd/{docstore,fontserver,syncserver,
+  translateserver}/Dockerfile`, each a standard two-stage Go build --
+  `golang:1.25-alpine` builder, `scratch` runtime, matching the
+  single-static-binary shape every one of those four already has; a
+  `ca-certificates` layer wherever the service makes an outbound TLS
+  call of its own -- docstore/fontserver/translateserver, not
+  syncserver, which never does) and this repo's own `./Dockerfile`
+  (builds the WASM client the same way `make wasm` does, no `go
+  generate`/goxc/genindex step needed since `editor/*.gox.go` and
+  `index.html`'s own generated body are already committed source, then
+  serves the three resulting static files -- `index.html`/`main.wasm`/
+  `wasm_exec.js` -- via `nginx:alpine`, whose own default
+  `mime.types` already maps `.wasm` to `application/wasm`, confirmed
+  against the real image rather than assumed). `legacy/docker-
+  compose.yml`'s own pre-WASM Postgres container is unrelated and
+  untouched.
 
-  A real "run the entire thing" stack needs: a Dockerfile per
-  `gojiberry` binary (a standard two-stage Go build -- `golang:1.25`
-  builder, a minimal `scratch`/`distroless` runtime image, matching
-  the single-static-binary shape each of `docstore`/`fontserver`/
-  `syncserver`/`translateserver` already has); a Dockerfile (or a
-  build stage) that runs `make wasm` and serves the resulting
-  `editor/` directory as static files (nginx or Caddy, or reusing
-  Go's own `http.FileServer` the way `editor_test.go`'s own e2e
-  harness already does for tests); and a `docker-compose.yml` wiring
-  all of them onto one Docker network with real container-hostname
-  URLs, then getting those URLs into the client -- most of them are
-  already runtime-configurable via `?sync=`/`?fonts=` URL query
-  params or the Settings panel's own `StorageRemoteURL`/
-  `TranslateBackendURL` fields (no rebuild needed), but there's no
-  single place today that assembles "here's the compose-network
-  hostname for each service" into the URLs the static bundle actually
-  ships with, so a deployer still has to configure each by hand
-  post-deploy (or template `index.html` at container-build time,
-  itself a new step). `docstore`'s own optional `/auth/*` mounting
-  (`GOJIBERRY_DOCSTORE_AUTH_PROVIDERS`/`_BASE_URL`) adds a second
-  layer to that same problem: an OIDC provider's own registered
-  redirect URI has to be the compose stack's real externally-reachable
-  address, not a container-internal hostname, so local/self-hosted
-  sign-in needs either a fixed public URL or documented instructions
-  for registering a provider against whatever address the deployer
-  actually exposes.
+  The build context for every service is the *parent* directory of
+  both this repo and `gojiberry`, checked out as siblings (matching
+  `go.mod`'s own `replace github.com/elaous/gojiberry => ../gojiberry`
+  directive exactly) -- `docker-compose.yml`'s own `build.context`
+  entries encode this (`../gojiberry` for the four backend services,
+  `..` for the client, both relative to the compose file's own
+  directory), documented at the top of that file and in this repo's
+  own README. docstore defaults to the `localfs` backend (not the
+  zero-dependency `memory` one) so documents actually survive a
+  restart, backed by a named volume -- verified end to end in a real
+  `docker compose up --build`: all five services healthy, a document
+  saved through docstore's own HTTP API, and still there after
+  restarting just that one container.
+
+  Still open: getting each service's own URL into the client
+  automatically. Most of them are already runtime-configurable via
+  `?sync=`/`?fonts=` URL query params or the Settings panel's own
+  `StorageRemoteURL`/`TranslateBackendURL` fields (no rebuild needed),
+  but there's no single place today that assembles those into the URLs
+  the static bundle actually ships with, so a deployer still sets each
+  one by hand post-deploy (`docker-compose.yml`'s own top comment
+  documents exactly which field each service needs) -- and it can only
+  ever be `localhost:<published-port>` for a browser running on the
+  host outside the compose network entirely, never a container's own
+  internal hostname, a distinction worth stating plainly since it's an
+  easy trap to fall into designing this. `docstore`'s own optional
+  `/auth/*` mounting (`GOJIBERRY_DOCSTORE_AUTH_PROVIDERS`/`_BASE_URL`)
+  adds a second layer to the same problem: an OIDC provider's own
+  registered redirect URI has to be the compose stack's real
+  externally-reachable address, not `localhost` or a container-
+  internal hostname, so local/self-hosted sign-in needs either a fixed
+  public URL or documented instructions for registering a provider
+  against whatever address the deployer actually exposes -- not
+  attempted in this v1, which stays local-only (no `/auth/*` wired up
+  in `docker-compose.yml` at all).

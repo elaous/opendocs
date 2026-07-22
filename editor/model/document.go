@@ -961,6 +961,63 @@ func (d *Document) SetSelectionHighlightAllCursors(color string) {
 	}
 }
 
+// visualFormat returns f with Href/CommentID zeroed -- the "visual
+// formatting only" scope clearSelectionFormat already draws, reused
+// here so Copy Formatting's own snapshot/apply pair can never carry a
+// copied selection's own hyperlink destination or comment-thread
+// anchor onto an unrelated run of text it gets painted onto.
+func visualFormat(f CharFormat) CharFormat {
+	f.Href = ""
+	f.CommentID = ""
+	return f
+}
+
+// SelectionFormat returns the primary cursor's own current selection's
+// visual formatting -- specifically the *first* selected character's,
+// the same "first character decides" convention toggleSelectionFormat
+// already uses -- for Copy Formatting's own "click to copy" step. ok
+// is false with no (or an empty) selection to copy from.
+func (d *Document) SelectionFormat() (CharFormat, bool) {
+	lo, hi := d.Anchor, d.Cursor
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	if hi <= lo || lo < 0 || hi > d.Len() {
+		return CharFormat{}, false
+	}
+	return visualFormat(d.FmtAt(lo)), true
+}
+
+// applySelectionFormat overwrites every *visual* charFormat field
+// (the same set clearSelectionFormat resets) across [lo, hi) with f's
+// own values, leaving each character's own Href/CommentID exactly as
+// they already were -- f itself never carries them either (see
+// visualFormat), so there's nothing to overwrite them with even by
+// accident.
+func (d *Document) applySelectionFormat(lo, hi int, f CharFormat) {
+	if hi <= lo || lo < 0 || hi > d.Len() {
+		return
+	}
+	for i := lo; i < hi; i++ {
+		existing := d.FmtAt(i)
+		f.Href, f.CommentID = existing.Href, existing.CommentID
+		d.SetFmtAt(i, f)
+	}
+}
+
+// ApplySelectionFormatAllCursors applies applySelectionFormat across
+// every live cursor's own selection (a no-op for any cursor with
+// none) -- Copy Formatting's own "select new text to paint it" step.
+func (d *Document) ApplySelectionFormatAllCursors(f CharFormat) {
+	for _, c := range d.Cursors() {
+		lo, hi := c.Pos, c.Anchor
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		d.applySelectionFormat(lo, hi, f)
+	}
+}
+
 // clearSelectionFormat resets every *visual* charFormat field across
 // every character in [lo, hi) back to its "inherit from the block/
 // paragraph Style" default: Bold/Italic/Underline/Strikethrough/

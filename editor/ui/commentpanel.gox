@@ -47,3 +47,11 @@ func CommentsPanel() gox.Node {
 func commentFilterTab(id, label string) gox.Node {
 	return gox.El("button", []gox.Attr{gox.A("id", id), gox.A("class", "comment-filter-tab")}, gox.Text(label))
 }
+
+// CommentPreview renders #comment-preview: the pointer-following hover
+// tooltip comment.go's showCommentPreview/hideCommentPreview toggle
+// (task #139) -- shares #link-preview's own CSS rule in index.html,
+// the same positioning/look for both.
+func CommentPreview() gox.Node {
+	return gox.El("div", []gox.Attr{gox.A("id", "comment-preview"), gox.A("class", "hidden")})
+}

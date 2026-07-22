@@ -272,6 +272,55 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   state = await docState(page);
   assert(field(state, 'selBold') === 'false', 'Ctrl+\\ (Clear Formatting) reset Bold too, got selBold=' + field(state, 'selBold'));
 
+  // --- Copy Formatting (task #154): click a selection's own Bold to
+  // give it something to copy, arm the toolbar's Copy Formatting
+  // button, then drag-select a *different*, still-plain region --
+  // that mouseup is what actually paints it (copyformat.go's own
+  // applyCopyFormatIfArmed, hooked from main.gox's OnMouseUp). ---
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('source ' + 'x'.repeat(40));
+  await page.mouse.move(box.x + 100, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 150, box.y + 100); // roughly "source"
+  await page.mouse.up();
+  await page.click('#toolbar-bold');
+  state = await docState(page);
+  assert(field(state, 'selBold') === 'true', 'Bold applied to the copy-source selection, got selBold=' + field(state, 'selBold'));
+
+  await page.click('#toolbar-copyformat');
+  assert(await hasActiveClass(page, '#toolbar-copyformat'), 'Copy Formatting should show active once armed');
+
+  await page.mouse.move(box.x + 300, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 330, box.y + 100); // a plain stretch of "x"s, nowhere near "source"
+  await page.mouse.up();
+  state = await docState(page);
+  assert(field(state, 'selBold') === 'true', 'the drag-selected target picked up the copied Bold formatting, got selBold=' + field(state, 'selBold'));
+  assert(!(await hasActiveClass(page, '#toolbar-copyformat')), 'Copy Formatting should disarm itself (one-shot) right after painting');
+
+  // The original copy-source selection is untouched by any of this.
+  await page.mouse.move(box.x + 100, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 150, box.y + 100);
+  await page.mouse.up();
+  state = await docState(page);
+  assert(field(state, 'selBold') === 'true', 'the original copy-source selection should still be bold, got selBold=' + field(state, 'selBold'));
+
+  // Escape cancels an armed-but-not-yet-painted Copy Formatting.
+  await page.click('#toolbar-copyformat');
+  assert(await hasActiveClass(page, '#toolbar-copyformat'), 'Copy Formatting armed again ahead of the Escape check');
+  await refocus(page); // the toolbar click stole focus from the hidden input Escape/OnKeyDown listens on
+  await page.keyboard.press('Escape');
+  assert(!(await hasActiveClass(page, '#toolbar-copyformat')), 'Escape should disarm Copy Formatting');
+
+  // Clicking the toolbar button again while already armed cancels it
+  // too (a toggle), with no drag needed.
+  await page.click('#toolbar-copyformat');
+  assert(await hasActiveClass(page, '#toolbar-copyformat'), 'Copy Formatting armed a third time ahead of the click-to-cancel check');
+  await page.click('#toolbar-copyformat');
+  assert(!(await hasActiveClass(page, '#toolbar-copyformat')), 'clicking Copy Formatting again while armed should cancel it');
+
   await page.mouse.click(box.x + 10, box.y + 10); // re-focus the hidden input after toolbar clicks
   await clearDoc(page, box);
   await page.keyboard.type('a title HERE');

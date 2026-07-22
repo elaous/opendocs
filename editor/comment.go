@@ -13,6 +13,14 @@
 // @mention highlighting (mention.go's commentSegments) both live
 // here too, in renderComments -- both are rendering-only additions to
 // the same list, not separate panels of their own.
+//
+// Task #139's own hover tooltip (#comment-preview,
+// showCommentPreview/hideCommentPreview, wired from main.gox's
+// OnMouseMove the same way link.go's own showLinkPreview/
+// hideLinkPreview already are) and click-reveal (revealComment, wired
+// from OnMouseDown) round out the canvas-side half of the same
+// feature -- the reverse direction of renderComments' own existing
+// click-to-jump body (sidebar -> canvas), this is canvas -> sidebar.
 package editor
 
 import (
@@ -169,6 +177,7 @@ func (ed *editor) renderComments() {
 	for _, c := range filtered {
 		c := c
 		item := ed.document.CreateElement("div")
+		item.SetAttribute("id", "comment-item-"+c.ID)
 		item.ClassListAdd("comment-item")
 		if c.Resolved {
 			item.ClassListAdd("comment-resolved")
@@ -239,5 +248,59 @@ func (ed *editor) renderComments() {
 
 		item.AppendChild(actions)
 		list.AppendChild(item)
+	}
+}
+
+// commentTextByID returns comment id's own Text, for the hover
+// preview -- CommentAt only ever returns an id, not the comment
+// itself, so this is the lookup in between. ok is false for an id
+// with no matching entry in ed.doc.Comments (CommentIndex's own -1
+// case; shouldn't happen from a live CommentAt result, guarded
+// anyway).
+func (ed *editor) commentTextByID(id string) (string, bool) {
+	i := ed.doc.CommentIndex(id)
+	if i < 0 {
+		return "", false
+	}
+	return ed.doc.Comments[i].Text, true
+}
+
+// showCommentPreview positions #comment-preview just below-right of
+// the pointer, the same clientX/clientY positioning showLinkPreview
+// already uses (both tooltips share that CSS rule in index.html).
+func (ed *editor) showCommentPreview(text string, x, y float64) {
+	el := ed.element("comment-preview")
+	el.SetTextContent(text)
+	el.Style().Set("left", itoa(int(x))+"px")
+	el.Style().Set("top", itoa(int(y)+16)+"px")
+	el.ClassListRemove("hidden")
+}
+
+// hideCommentPreview hides the hover tooltip -- called whenever the
+// pointer moves off commented text, or off the canvas entirely.
+func (ed *editor) hideCommentPreview() {
+	ed.element("comment-preview").ClassListAdd("hidden")
+}
+
+// revealComment opens the comments sidebar and scrolls comment id's
+// own item into view -- OnMouseDown's own click-on-commented-text
+// effect (task #139), the reverse direction of renderComments' own
+// click-to-jump body (sidebar -> canvas). Switches to the All filter
+// first: whichever tab was previously selected (e.g. Open) might not
+// include the comment the user just clicked (e.g. it's actually
+// resolved), and unlike ed.element's own cached lookup (meant for
+// always-present static ids, not renderComments' own freshly-rebuilt-
+// every-time list items), this looks the item up fresh via
+// GetElementByID -- which, unlike QuerySelector, never itself reports
+// "not found" as a nil result, hence the explicit IsNull check before
+// scrolling to it.
+func (ed *editor) revealComment(id string) {
+	if ed.doc.CommentIndex(id) < 0 {
+		return
+	}
+	ed.setCommentsFilter(model.CommentFilterAll)
+	ed.element("comments-panel").ClassListRemove("hidden")
+	if el := ed.document.GetElementByID("comment-item-" + id); !el.Element.IsNull() {
+		el.ScrollIntoView(true)
 	}
 }

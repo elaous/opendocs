@@ -90,6 +90,97 @@ func TestClearSelectionFormatAllCursorsAcrossMultipleCursors(t *testing.T) {
 	}
 }
 
+func TestSelectionFormatReturnsFirstCharacterVisualFieldsOnly(t *testing.T) {
+	d := newTestDoc("hello world")
+	d.toggleSelectionFormat(0, 5, FormatBold)
+	d.setSelectionColor(0, 5, "#ff0000")
+	f := d.FmtAt(0)
+	f.Href = "https://example.com"
+	f.CommentID = "c1"
+	d.SetFmtAt(0, f)
+
+	d.Anchor, d.Cursor = 0, 5
+	got, ok := d.SelectionFormat()
+	if !ok {
+		t.Fatalf("SelectionFormat() ok = false, want true for a non-empty selection")
+	}
+	want := CharFormat{Bold: true, Color: "#ff0000"}
+	if got != want {
+		t.Fatalf("SelectionFormat() = %+v, want %+v (Href/CommentID excluded)", got, want)
+	}
+}
+
+func TestSelectionFormatEmptySelectionIsNotOK(t *testing.T) {
+	d := newTestDoc("hello world")
+	d.Anchor, d.Cursor = 3, 3
+	if _, ok := d.SelectionFormat(); ok {
+		t.Fatalf("SelectionFormat() ok = true for an empty (caret-only) selection, want false")
+	}
+}
+
+func TestApplySelectionFormatAllCursorsPaintsButKeepsHrefAndCommentID(t *testing.T) {
+	d := newTestDoc("hello world")
+	// "world" carries a link and a comment; copying Bold from "hello"
+	// onto it must not disturb either.
+	d.toggleCharacterStyle(6, 11, "Link")
+	f := d.FmtAt(6)
+	f.Href = "https://example.com"
+	f.CommentID = "c1"
+	d.SetFmtAt(6, f)
+
+	d.Anchor, d.Cursor = 0, 5
+	copied, ok := d.SelectionFormat()
+	if !ok {
+		t.Fatalf("SelectionFormat() ok = false, want true")
+	}
+	d.toggleSelectionFormat(0, 5, FormatBold) // "hello" becomes bold *after* the copy above -- copied snapshot shouldn't see it
+	copied2, _ := d.SelectionFormat()
+	if !copied2.Bold {
+		t.Fatalf("sanity check: re-reading SelectionFormat() after toggling Bold should see Bold true")
+	}
+
+	d.Anchor, d.Cursor = 6, 11 // "world"
+	d.ApplySelectionFormatAllCursors(copied2)
+
+	got := d.FmtAt(6)
+	if !got.Bold {
+		t.Fatalf("fmtAt(6) after ApplySelectionFormatAllCursors = %+v, want Bold true (painted)", got)
+	}
+	// StyleName is a *visual* field, overwritten by the copied
+	// (unstyled) source same as Bold/Color/etc. -- Href/CommentID are
+	// the two fields that never get overwritten, since they're data
+	// associations, not visual formatting (the same split
+	// clearSelectionFormat already draws).
+	if got.StyleName != "" {
+		t.Fatalf("fmtAt(6) after ApplySelectionFormatAllCursors = %+v, want StyleName overwritten to \"\" (the copied source's own value)", got)
+	}
+	if got.Href != "https://example.com" || got.CommentID != "c1" {
+		t.Fatalf("fmtAt(6) after ApplySelectionFormatAllCursors = %+v, want Href/CommentID untouched", got)
+	}
+	if copied.Bold {
+		t.Fatalf("the earlier SelectionFormat() snapshot mutated after Bold was toggled later -- want it frozen at copy time")
+	}
+}
+
+func TestApplySelectionFormatAllCursorsAcrossMultipleCursors(t *testing.T) {
+	d := newTestDoc("hello world")
+	f := CharFormat{Bold: true, Color: "#00ff00"}
+
+	d.Anchor, d.Cursor = 0, 5
+	d.ExtraCursors = []Cursor{{Pos: 11, Anchor: 6}}
+	d.ApplySelectionFormatAllCursors(f)
+
+	if got := d.FmtAt(0); !got.Bold || got.Color != "#00ff00" {
+		t.Fatalf("fmtAt(0) = %+v, want Bold true, Color #00ff00", got)
+	}
+	if got := d.FmtAt(6); !got.Bold || got.Color != "#00ff00" {
+		t.Fatalf("fmtAt(6) = %+v, want Bold true, Color #00ff00", got)
+	}
+	if got := d.FmtAt(5); got.Bold {
+		t.Fatalf("fmtAt(5) (the space, outside both cursors' selections) = %+v, want untouched", got)
+	}
+}
+
 func TestFontForUnaffectedByStrikethroughColorHighlight(t *testing.T) {
 	// These three render as manual draw-pass extras (main.gox), not
 	// through the CSS font string fontFor builds -- confirming that

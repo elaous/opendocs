@@ -1305,3 +1305,361 @@ unedited from its original text.
   both `go build`/`go vet`/`gofmt`/`golangci-lint` passes, native and
   `GOOS=js GOARCH=wasm` (clean except the two already-known
   pre-existing `errcheck` hits in `editor/model/spell.go`).
+
+- **Clear Formatting (task #111).** `Document.ClearSelectionFormatAllCursors`
+  (`document.go`) resets every direct visual `charFormat` override
+  across the selection -- Bold/Italic/Underline/Strikethrough/
+  Superscript/StyleName/FontSize/FontFamily/Color/Highlight -- back to
+  "inherit from the block/paragraph Style", the same 0/""-means-
+  inherit convention every other direct override already uses. `Href`
+  and `CommentID` are deliberately left alone: a hyperlink's
+  destination and a comment thread's anchor are data associations, not
+  visual formatting, the same distinction real word processors' own
+  Clear Formatting commands draw (it strips how a link looks, not that
+  it's a link). Wired as a toolbar button (Ctrl/Cmd+\\ by default,
+  rebindable via the key-binding system above as `CommandClearFormatting`),
+  a canvas-context-menu item alongside Bold/Italic/Underline, and a
+  row in the Shortcuts panel's Commands table -- disabled in View mode
+  like every other document-mutating toolbar control.
+
+  Verified by native tests in `editor/model/formatting_test.go`
+  (every field reset, `Href`/`CommentID` untouched, multi-cursor
+  scope) and e2e coverage in `verify_editing.ts` (toolbar button,
+  Ctrl+\\ shortcut, context-menu item name not colliding with the
+  pre-existing "Clear" delete-selection item -- `menuItem`'s own
+  Playwright locator needed exact-name matching once two menu labels
+  in the same menu shared a prefix), plus the full native + e2e suite
+  and both `golangci-lint` passes.
+
+- **Copy Formatting, "Format Painter" (task #154).** The direct
+  complement to Clear Formatting above: `Document.SelectionFormat`
+  snapshots the primary cursor's own selection's visual format (the
+  first selected character's, the same "first character decides"
+  convention `toggleSelectionFormat` already uses), and
+  `Document.ApplySelectionFormatAllCursors` paints a snapshot onto
+  every live cursor's own selection -- both go through a shared
+  `visualFormat` helper that zeroes `Href`/`CommentID` on the way in
+  and preserves each target character's own existing values on the way
+  out, so painted formatting can never carry a copied selection's own
+  hyperlink or comment thread onto unrelated text (the same visual-
+  vs-data split Clear Formatting already draws; `StyleName` itself
+  *is* overwritten, since it's a visual field like the rest).
+
+  `editor/copyformat.go` (wasm-only) is the arm/disarm state machine
+  on top: a toolbar button snapshots the active selection into
+  `ed.copiedFormat *model.CharFormat` when clicked while unarmed, or
+  cancels when clicked again while already armed; a canvas-context-
+  menu item only ever arms (`ed.armCopyFormat`, shared with the
+  toolbar's own arm branch); Escape cancels; and the actual paint step
+  hooks into `main.gox`'s own `OnMouseUp` (`applyCopyFormatIfArmed`),
+  since a drag-select's mouseup is the one existing funnel point for
+  "the user just finished selecting something new" -- deliberately a
+  one-shot: painting (or an empty click, which is left armed rather
+  than silently spent) both disarm, no "keep painting across several
+  selections" lock-on mode in this first cut. Default binding is
+  Ctrl/Cmd+**Alt**+C, not Ctrl+Shift+C: the latter is a reserved
+  Chrome DevTools shortcut ("Inspect Element") intercepted at the
+  browser-chrome level before any page JS ever sees it, so a default
+  binding there would have silently never fired in Chrome -- caught
+  before it shipped, not after. Alt+C instead matches Google Docs' own
+  "Copy formatting" default on Windows/ChromeOS.
+
+  Verified by native tests in `editor/model/formatting_test.go`
+  (snapshot excludes Href/CommentID, paint overwrites StyleName but
+  preserves each target's own Href/CommentID, multi-cursor scope, an
+  empty selection isn't copyable) and e2e coverage in
+  `verify_editing.ts` driving a real drag-select mouseup end to end
+  (arm via toolbar click, paint a separate region via drag, confirm
+  the original copy-source is untouched, Escape-cancels-armed, and
+  click-to-cancel-when-already-armed), plus the full native + e2e
+  suite and both `golangci-lint` passes.
+
+- **Commented text: hover tooltip + click opens full comment
+  (task #139).** The reverse direction of `renderComments`' own
+  existing click-to-jump body (sidebar -> canvas): hovering over
+  commented text now shows a small preview tooltip of the comment's
+  own text, and clicking it reveals the comment in the sidebar --
+  canvas -> sidebar. `editor/comment.go` adds `showCommentPreview`/
+  `hideCommentPreview` (`#comment-preview`, sharing `#link-preview`'s
+  own CSS rule and pointer-following-`clientX`/`clientY` positioning
+  in `index.html`) and `revealComment(id)`, wired from `main.gox`'s
+  `OnMouseMove`/`OnMouseDown` the same way `LinkAt`'s own hover
+  preview already is -- alongside ordinary cursor placement, not
+  instead of it, since a click landing on commented text still needs
+  to be able to position the cursor there for editing. `revealComment`
+  switches the sidebar to the All filter before scrolling to the
+  comment's own `#comment-item-<id>` (`ScrollIntoView`), since
+  whichever tab happened to be selected (e.g. Open) might not include
+  the one just clicked (e.g. it's actually resolved) -- each
+  `renderComments` item now carries that id, previously nothing
+  distinguished one from another in the DOM at all.
+
+  Caught along the way: `CommentAt`, like `LinkAt`, uses an
+  "immediately before pos" convention, so hovering right at a
+  commented range's own leading edge (position 0, or the very start of
+  a document) reports no comment at all even though the range visually
+  begins there -- affects only that one-pixel-wide edge case, not
+  regular hovering a little further in, but worth noting since it
+  shaped the e2e test's own hover coordinates.
+
+  Verified by e2e coverage in `verify_comments.ts` (tooltip text
+  matches the comment, hides on moving off, click reveals with a
+  forced filter switch, `ScrollIntoView` actually brings the item into
+  the viewport), plus the full native + e2e suite and both
+  `golangci-lint` passes.
+
+- **Image metadata: clean geo data (task #130).** `editor/model/
+  imagemeta.go` is a minimal, pure-Go JPEG marker-segment walker
+  (`walkJPEGSegments`) plus just enough EXIF (TIFF IFD0) and XMP
+  parsing on top of it for two operations: `ParseImageMetadata` reads
+  a human description (EXIF `ImageDescription` or XMP
+  `dc:description`) and reports whether the image carries GPS location
+  data at all (EXIF's own `GPSInfo` IFD pointer, tag `0x8825` --
+  presence checked, not decoded, since nothing here needs the actual
+  coordinates); `StripImageMetadata` removes the EXIF/XMP (both share
+  the APP1 marker, distinguished only by which of two signatures the
+  payload starts with) and Photoshop/IPTC (APP13) segments entirely,
+  regardless of what they contain -- whole-segment removal rather than
+  field-level surgery, since the privacy goal only needs "is metadata
+  here at all," and it's strictly simpler and safer than trying to
+  re-encode a TIFF blob with just the sensitive fields excised.
+
+  Wired as an opt-in Settings panel checkbox ("Strip image metadata
+  (GPS, camera info) when inserting", `AppConfig.StripImageMetadata`,
+  defaulting to false): `images.go`'s new `readImageSrc` takes the
+  plain, direct `ReadAsDataURL` path when it's off (today's unchanged
+  behavior), or a slower `ReadAsArrayBuffer` -> `StripImageMetadata`
+  -> re-encode-to-base64 path when it's on.
+
+  Deliberately not a general-purpose EXIF/XMP/IPTC library: no IPTC
+  IIM (Photoshop's own binary metadata format) field-level parsing --
+  `StripImageMetadata` removes that whole segment regardless of its
+  contents, but `ParseImageMetadata`'s own `Description` never reads
+  from it; JPEG-only (PNG/WebP/HEIC carry metadata in their own
+  different container formats). **Still open**: "import a legend"
+  (auto-populating a caption field from `Description`) needs a
+  caption/legend feature that doesn't exist anywhere in this app yet
+  -- see docs/ROADMAP.md's own entry, split out as its own follow-on
+  task rather than attempted here.
+
+  Verified by 9 native tests in `editor/model/imagemeta_test.go`
+  (hand-constructing synthetic JPEG/TIFF/XMP byte streams --
+  `buildTIFFWithIFD0`/`buildTestJPEG` -- to cover EXIF description +
+  GPS-flag reading, XMP's own nested-`rdf:Alt`/`rdf:li` and flat
+  description forms, EXIF winning over XMP when both are present,
+  stripping removing EXIF/IPTC while leaving APP0/JFIF and scan data
+  untouched, and both functions no-op'ing cleanly on non-JPEG input)
+  and e2e coverage (`verify_toolbar_state.ts`'s own Settings-panel
+  round-trip check gains the new checkbox; `verify_layout.ts` inserts
+  a real browser-generated JPEG through the strip-metadata code path
+  end to end, confirming the alternate `ReadAsArrayBuffer`-based route
+  still produces a real, decodable image block -- the byte-level EXIF/
+  XMP correctness itself is the native tests' own job), plus the full
+  native + e2e suite and both `golangci-lint` passes.
+
+- **Image clip/rotate (task #108).** **Done, v1**: crop and 90-degree
+  rotation for a `BlockImage`, both reachable only from the canvas
+  right-click image menu (`canvascontextmenu.go`'s existing Float/
+  Wrap/Delete Image submenu, now also Rotate/Crop/Reset Crop) rather
+  than new always-visible toolbar controls -- matching the existing
+  menu's own already-contextual posture (it only shows up at all when
+  the cursor is on an image line), unlike the Float/Wrap toolbar
+  pickers, which are always visible and simply no-op off an image.
+
+  `BlockMeta` gained five new fields: `ImageClipTop/Right/Bottom/Left`
+  (each a 0..1 fraction of the *source* image's own width (Left/
+  Right) or height (Top/Bottom) trimmed off that edge, applied against
+  the image's original, unrotated axes) and `ImageRotation` (0/90/180/
+  270 only -- no free-angle rotation, the same scope cut
+  `ImageDisplaySize`'s own doc comment already explains: continuous
+  rotation would need real bounding-box trigonometry threaded through
+  layout, not just a width/height swap). `Document.SetImageClip`
+  clamps each inset to [0, 1] and additionally scales a pair of
+  opposing edges (top+bottom, left+right) down proportionally if their
+  sum would otherwise exceed 1 (which would crop the image away to
+  nothing) -- `clampOpposingInsets` (`blocks.go`). `StepImageRotation`
+  cycles the single `ImageRotation` field by 90 degrees clockwise per
+  click, wrapping 270 back to 0. Both are no-ops off an image line,
+  the same posture `SetImageFloat`/`SetImageWrapContour` already take.
+
+  `ImageDisplaySize` (`layout.go`) now applies crop before rotation:
+  it trims `ImageW`/`ImageH` by the four insets first, *then* swaps
+  the resulting width/height for a 90/270 rotation -- so a rotated
+  float's exclusion rect (`FloatExclusion`) and a rotated row's own
+  reserved height (`ImageRowHeight`) both automatically reflect the
+  final, on-page shape with no separate changes needed at either call
+  site, the same "one function, every caller agrees" property the
+  original crop-free/rotation-free version already had.
+
+  Actually drawing a crop needed a new gojiberry binding:
+  `Context2D.DrawImageClipped` (`domrt/html/canvas2d.go`), the
+  9-argument source-rect-plus-dest-rect form of the underlying
+  `drawImage` (only the 2-arg and 4-arg-scaled forms existed before).
+  Rotation needed no new binding -- `Save`/`Restore`/`Translate`/
+  `Rotate` were already there. `rendering.go`'s image draw case now:
+  computes a source rect from the four clip insets; for `ImageRotation
+  == 0`, draws that rect straight into the row's own box exactly as
+  before (byte-for-byte the same call the crop-free/rotation-free path
+  always made); otherwise, saves, translates to the *final* (already
+  rotation-swapped) box's own center, rotates by the stored angle, and
+  draws the (already-cropped) source at its *pre-rotation* size
+  centered on the origin -- a 90/180/270 rotation of a rectangle about
+  its own center never moves that center, so this lands the rotated
+  image exactly inside the same box `ImageDisplaySize` reserved for it
+  in layout, with no separate reconciliation needed.
+
+  Verified with 8 native tests in `editor/model/images_test.go`
+  (`ImageDisplaySize`'s crop-then-scale and rotation-swap behavior
+  including a fully-cropped-away 0x0 case, `StepImageRotation`'s own
+  four-step cycle and image-only no-op, `SetImageClip`'s clamping and
+  opposing-edge scale-down, and both fields round-tripping through
+  marshal/unmarshal) and e2e coverage in
+  `verify_canvascontextmenu.ts` (the image menu's full item list in
+  order including the new Rotate/Crop entries, Reset Crop appearing
+  only once some crop is applied and disappearing again back at zero,
+  and each new action's own `#doc-state` field --
+  `imageRotation`/`imageClipTop/Right/Bottom/Left` -- actually
+  sticking), plus the full native + e2e suite and both `golangci-lint`
+  passes.
+
+  **Known issue, not introduced by this feature:** while validating
+  rotation visually (pixel-sampling the actual canvas output, not just
+  `#doc-state`), a pre-existing `layoutDocument` bug surfaced --
+  confirmed independently with a plain, unrotated, uncropped tall
+  image, so it predates this task entirely: a `BlockImage` row taller
+  than roughly one margin's worth of height renders with its top
+  clipped off-canvas when it lands as the very first row of a page/
+  column, because `layoutDocument` positions a fresh frame's first row
+  using the frame's own top directly rather than reserving that row's
+  own height above it (every other row transition -- `advanceRow`'s
+  ordinary path -- gets this right). Small dummy images in every
+  existing test fixture, and ordinary text rows being short enough for
+  the resulting few-pixel discrepancy to be imperceptible, are why
+  this was never caught before. Rotating a landscape image to portrait
+  can double its own effective row height, making the bug far easier
+  to trigger by accident than it was previously -- tracked as its own
+  task (#159) for a proper fix, since correcting it shifts every
+  first-row-of-a-frame's Y position (including plain text documents)
+  and needs a full regression pass against the existing e2e suite's
+  many hardcoded Y-coordinate assertions, well beyond this task's own
+  scope.
+
+- **Images: edit/open with an external editor (task #119).** **Done,
+  v1**: a browser sandbox has no way to hand a file straight to an
+  arbitrary OS app and get the edited result back automatically, so
+  "editing with an external editor" is a download-then-replace round
+  trip instead of a single "open in" action, both reachable only from
+  the canvas right-click image menu (no toolbar controls of their
+  own, the same "context-menu only" posture task #108's Rotate/Crop
+  already took).
+
+  "Download Image" (`downloadCurrentImage`, `images.go`) saves the
+  image block under the primary cursor to disk, so it can be opened in
+  whatever app the user likes. Since `ImageSrc` is already a `data:`
+  URL, this needed no Blob/object-URL round trip the way
+  `export.go`'s `downloadFile`/`downloadBinaryFile` need for their own
+  in-memory string/byte content -- a `data:` URL is itself already a
+  valid `<a download>` href. `imageExtensionFromDataURL` picks a
+  plausible file extension (`.jpg`/`.png`/`.gif`/`.webp`/`.bmp`, or
+  `.png` as a safe fallback) from the data URL's own mime type, purely
+  so the downloaded filename opens in something sensible -- it doesn't
+  need to be exact, since the user can rename it.
+
+  "Replace Image…" is the other half of the round trip: it opens a new
+  hidden `<input type=file>` (`image-replace-file-input`, no toolbar
+  button of its own, only ever opened from the context menu), and its
+  own `change` handler (`replaceImageFile`) reads the picked file the
+  same way `insertImageFile` already does (including task #130's own
+  opt-in metadata-stripping path), then calls
+  `Document.ReplaceImageSrc(src, w, h)` -- a new `blocks.go` method,
+  the same "resolve against the cursor's own image line, no-op
+  otherwise" shape `SetImageFloat`/`StepImageRotation`/`SetImageClip`
+  already take, except it swaps `ImageSrc`/`ImageW`/`ImageH` in place
+  on the *existing* block rather than inserting a new one the way
+  `InsertImage` does -- so the edited file lands back in the exact
+  same spot in the document, keeping its float, wrap, crop, and
+  rotation exactly as they were.
+
+  "Download Image" only ever reads the block, so unlike every other
+  image-menu action (all of which mutate) it's offered in View mode
+  too -- the same "read-only actions stay available" split the
+  canvas menu's own text-selection items (Copy/Select All/Define/
+  Search/Link…/Clear) already take.
+
+  Verified by 2 native tests in `editor/model/images_test.go`
+  (`ReplaceImageSrc` keeping every other image property untouched
+  while swapping src/w/h, image-only no-op, and rejecting invalid
+  input) and e2e coverage extending `verify_canvascontextmenu.ts`'s
+  own "Image menu" section: the full ordered item list including
+  Download Image and Replace Image…, a real Playwright download event
+  for Download Image (asserting `suggestedFilename()` and that the
+  document itself is untouched), a real file re-pick through
+  `#image-replace-file-input` for Replace Image… (asserting the block
+  shape and float/wrap/rotation all survive), and a View-mode check
+  that the image menu narrows to Download Image alone -- plus the full
+  native + e2e suite and both `golangci-lint` passes.
+
+- **Grammar check (task #115).** **Done, v1**: a real rule engine
+  (subject-verb agreement, tense, word choice) is exactly the
+  LanguageTool-scale problem docs/ROADMAP.md's own "Language Hub"
+  entry already says isn't something to hand-roll or ship inside a
+  wasm binary, so v1 ships three purely mechanical, offline checks
+  instead, mirroring the spell checker's own architecture (task #79)
+  almost exactly.
+
+  `editor/model/grammar.go` (no build tag, the same pure-logic split
+  `spell.go`/`layout.go` already take) holds `GrammarCheckRanges` and
+  `GrammarIssue{Range, Message, Suggestion}`. Unlike spelling's several
+  *candidate* corrections, a grammar rule here always knows exactly
+  what it wants to replace the flagged span with, so there's only ever
+  one fix to offer. Three rules: a repeated word ("the the",
+  case-insensitive, blocked by punctuation or a paragraph break between
+  the two occurrences so "wait, wait" is left alone -- the flagged
+  range covers the duplicate plus its own leading space, so the fix
+  collapses it cleanly); a run of two or more spaces (fixed to one); a
+  lowercase letter right after a sentence-ending `.`/`!`/`?` plus a
+  space (fixed by capitalizing it) -- this last rule skips a one- or
+  two-letter word right before the punctuation on an "it's probably an
+  abbreviation" heuristic, a known, documented, imperfect tradeoff
+  (catches "e.g. hello", misses "etc. hello"/"vs. reality").
+
+  `editor/grammarcheck.go` (wasm-only) is the thin wiring on top,
+  mirroring `spellcheck.go`'s own shape: `grammarIssues` caches by
+  document text only (no language dimension to key on, unlike spell
+  check's dictionary), `redrawImpl` (`main.gox`) draws a small blue
+  zigzag right after spelling's own red one (offset a few pixels
+  further down, so a span both checkers flag shows two distinct
+  waves), and the canvas context menu (`canvascontextmenu.go`) offers
+  one "Fix: <message>" item when a right-click lands on a flagged
+  span -- Edit-mode only, since applying it mutates the document, the
+  same posture spelling suggestions already take. `AppConfig.GrammarCheckEnabled`
+  (`json:"grammarCheckEnabled"`, on by default) gates the whole pass;
+  unlike spell check's own dedicated `#language-panel` (there's no
+  language to pick here), this is a plain checkbox on the general
+  Settings panel next to "Strip image metadata".
+
+  **Still open**: the real LanguageTool-backed path
+  docs/ROADMAP.md's own "Language Hub" entry describes --
+  `translate.go`'s config-gated-external-backend shape (empty URL =
+  off, graceful no-op fallback) is the template a future
+  `GrammarBackendURL` field and self-hosted LanguageTool `/v2/check`
+  client would follow, merging backend-found issues into the same
+  `GrammarIssue` list these three offline rules already populate.
+  Deliberately not attempted here: the async request/debounce design
+  that keeps a live-as-you-type checker from hammering a network
+  endpoint on every keystroke is a genuinely separate problem from the
+  rules themselves, and a much larger scope than this task's own v1.
+
+  Verified by 8 native tests in `editor/model/grammar_test.go`
+  (each rule's own positive/negative cases -- case-insensitivity,
+  punctuation/paragraph-break blocking the repeated-word rule, tabs
+  not triggering the double-space rule, the abbreviation heuristic,
+  decimal numbers and end-of-text not triggering the capitalization
+  rule -- plus issue ordering and an empty-text no-op) and e2e coverage
+  in the new `verify_grammarcheck.ts` (flagging surfaced via
+  `#doc-state`'s own `grammarRanges` field, the context menu's "Fix"
+  item for both a capitalization and a repeated-word issue, View mode
+  hiding it, and the Settings checkbox actually gating the squiggle
+  end to end -- disable, confirm `grammarRanges` empties out, re-
+  enable, confirm it's back), plus the full native + e2e suite and
+  both `golangci-lint` passes.

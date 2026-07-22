@@ -10,15 +10,19 @@
 // openDocManagerMenu/closeDocManagerMenu already use, just with its
 // own CSS scoped to this feature rather than reusing
 // .docmanager-contextmenu's own classes directly) into either an
-// image-only menu (Float/Wrap/Delete Image -- the same actions the
-// toolbar's own Float/Wrap pickers already expose once the cursor is
-// on an image line) or a text menu (Bold/Italic/Underline/Copy/Cut/
-// Paste/Paste as text/Select All/Define/Search/Link…/Clear/Translate,
-// plus Open Link when the click landed on one). Every action here
-// calls a function that already existed before this file, except
-// deleteImageBlock (blocks.go), openLinkURL below, and clipboard.go's
-// own Copy/Cut/Paste/Define/Search/Clear/Translate (task #133) -- this
-// menu is a second entry point onto existing formatting/image logic,
+// image-only menu (Download Image/Float/Wrap/Rotate/Crop/Replace
+// Image/Delete Image -- Float/Wrap are also the toolbar's own Float/
+// Wrap pickers, exposed there once the cursor is on an image line;
+// Rotate/Crop (task #108) and Download/Replace Image (task #119) are
+// context-menu only, no toolbar control of their own) or a text menu
+// (Bold/Italic/Underline/Copy/Cut/Paste/Paste as text/Select All/
+// Define/Search/Link…/Clear/Translate, plus Open Link when the click
+// landed on one). Every action here calls a function that already
+// existed before this file, except deleteImageBlock (blocks.go),
+// downloadCurrentImage/replaceImageFile (images.go), openLinkURL
+// below, and clipboard.go's own Copy/Cut/Paste/Define/Search/Clear/
+// Translate (task #133) -- this menu is a second entry point onto
+// existing formatting/image logic,
 // the same posture task #127's own File menu already took for
 // document-lifecycle/export actions.
 //
@@ -102,10 +106,17 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 	onTable := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockTableCell
 
 	if onImage {
-		// Every image action mutates (float/wrap/delete) -- task #133's
-		// own View mode leaves this whole submenu empty rather than
-		// listing actions that would just be disabled the moment they're
-		// clicked; the backdrop this menu already has still closes it.
+		// Download Image (task #119) is the one non-mutating image
+		// action -- it only ever reads the block, so unlike everything
+		// else in this submenu it's offered in View mode too, the same
+		// "read-only actions stay available" split the outer text menu
+		// takes with Copy/Select All/Define/Search/Link…/Clear below.
+		item("download", "Download Image", "Save this image to disk, to edit it in another app", ed.downloadCurrentImage)
+		// Every remaining image action mutates (float/wrap/rotate/crop/
+		// replace/delete) -- task #133's own View mode leaves the rest of
+		// this submenu empty rather than listing actions that would just
+		// be disabled the moment they're clicked; the backdrop this menu
+		// already has still closes it.
 		if !ed.viewMode {
 			item("crop_free", "Float: None", "Let the image flow in line with the surrounding text", func() { ed.doc.SetImageFloat(model.FloatNone); ed.redraw(); ed.save() })
 			item("align_horizontal_left", "Float: Left", "Float the image against the left margin", func() { ed.doc.SetImageFloat(model.FloatLeft); ed.redraw(); ed.save() })
@@ -113,6 +124,27 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			item("align_horizontal_right", "Float: Right", "Float the image against the right margin", func() { ed.doc.SetImageFloat(model.FloatRight); ed.redraw(); ed.save() })
 			item("wrap_text", "Wrap: Box", "Text wraps around the image's rectangular bounds", func() { ed.doc.SetImageWrapContour(false); ed.redraw(); ed.save() })
 			item("gesture", "Wrap: Contour", "Text follows the image's own transparent-alpha shape", func() { ed.doc.SetImageWrapContour(true); ed.redraw(); ed.save() })
+			item("rotate_90_degrees_cw", "Rotate 90°", "Rotate the image a further 90° clockwise", func() { ed.doc.StepImageRotation(); ed.redraw(); ed.save() })
+			meta := ed.doc.Blocks[li]
+			cropStep := func(top, right, bottom, left float64) func() {
+				return func() {
+					ed.doc.SetImageClip(meta.ImageClipTop+top, meta.ImageClipRight+right, meta.ImageClipBottom+bottom, meta.ImageClipLeft+left)
+					ed.redraw()
+					ed.save()
+				}
+			}
+			item("crop", "Crop Top +", "Crop further in from the top edge", cropStep(model.ImageClipStep, 0, 0, 0))
+			item("crop", "Crop Top -", "Crop less from the top edge", cropStep(-model.ImageClipStep, 0, 0, 0))
+			item("crop", "Crop Right +", "Crop further in from the right edge", cropStep(0, model.ImageClipStep, 0, 0))
+			item("crop", "Crop Right -", "Crop less from the right edge", cropStep(0, -model.ImageClipStep, 0, 0))
+			item("crop", "Crop Bottom +", "Crop further in from the bottom edge", cropStep(0, 0, model.ImageClipStep, 0))
+			item("crop", "Crop Bottom -", "Crop less from the bottom edge", cropStep(0, 0, -model.ImageClipStep, 0))
+			item("crop", "Crop Left +", "Crop further in from the left edge", cropStep(0, 0, 0, model.ImageClipStep))
+			item("crop", "Crop Left -", "Crop less from the left edge", cropStep(0, 0, 0, -model.ImageClipStep))
+			if meta.ImageClipTop != 0 || meta.ImageClipRight != 0 || meta.ImageClipBottom != 0 || meta.ImageClipLeft != 0 {
+				item("crop_free", "Reset Crop", "Remove all crop from this image", func() { ed.doc.SetImageClip(0, 0, 0, 0); ed.redraw(); ed.save() })
+			}
+			item("upload_file", "Replace Image…", "Pick a file to replace this image with, keeping its float/wrap/crop/rotation", func() { ed.element("image-replace-file-input").Click() })
 			item("delete", "Delete Image", "Remove this image from the document", func() { ed.doc.DeleteImageBlock(); ed.redraw(); ed.save() })
 		}
 	} else if onTable {
@@ -164,6 +196,16 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 				}
 			}
 			item("playlist_add_check", "Add to Dictionary", "Stop flagging \""+word+"\" as misspelled", func() { ed.addToDictionary(word) })
+		}
+		// Task #115's own grammar-fix item: shown only when the click
+		// landed on a span grammarIssues flagged, one "Fix" button
+		// (unlike spelling's several candidate suggestions, a grammar
+		// rule always knows exactly what it wants to replace the span
+		// with -- GrammarIssue's own doc comment, grammar.go). Mutates
+		// the document, so Edit-mode only, same as the spelling
+		// suggestions just above.
+		if iss, ok := ed.grammarIssueAt(idx); ok && !ed.viewMode {
+			item("spellcheck", "Fix: "+iss.Message, "Replace with "+describeGrammarFix(iss), func() { ed.applyGrammarFix(iss) })
 		}
 		// Task #80's own review-comment items: Add Comment needs a real
 		// selection to anchor to (openCommentPanel's own no-op-without-
@@ -224,6 +266,7 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			item("format_italic", "Italic", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatItalic); ed.redraw(); ed.save() })
 			item("format_underlined", "Underline", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatUnderline); ed.redraw(); ed.save() })
 			item("format_clear", "Clear Formatting", "", func() { ed.doc.ClearSelectionFormatAllCursors(); ed.redraw(); ed.save() })
+			item("format_paint", "Copy Formatting", "Copy this selection's formatting, then drag-select new text to apply it", ed.armCopyFormat)
 		}
 		item("content_copy", "Copy", "Copy the selection to the clipboard", ed.copySelection)
 		if !ed.viewMode {
