@@ -1,0 +1,105 @@
+# Runs the whole app: the four gojiberry backend services (docstore,
+# fontserver, syncserver, translateserver) plus the OnDesign client
+# itself, served as static files. See docs/ROADMAP.md's own "Docker
+# container (or compose stack)" entry for the fuller design writeup,
+# and each service's own Dockerfile (gojiberry/cmd/*/Dockerfile,
+# ./Dockerfile) for how its own image is built.
+#
+# Run from the *parent* directory of both this repo and gojiberry,
+# with both checked out as siblings (matching go.mod's own
+# `replace github.com/elaous/gojiberry => ../gojiberry` directive):
+#
+#   docker compose -f OnDesign/docker-compose.yml up --build
+#
+# not `docker compose up` from inside OnDesign itself -- every
+# `build.context` below is relative to *this file's own directory*
+# (Compose's own rule), so `..` means the shared parent, exactly the
+# layout the build contexts below assume.
+#
+# Every backend service is reachable at its own host port once up --
+# point the client at whichever ones you want:
+#   - Storage (docstore, :8090): Settings panel -> Storage backend ->
+#     Remote, StorageRemoteURL = http://localhost:8090
+#   - Live sync (syncserver, :8080): open the client with a
+#     ?sync=http://localhost:8080 URL query param
+#   - Fonts (fontserver, :8082): the font/special-character pickers'
+#     own registry URL, wherever gojiberry's own fontserver.Client is
+#     configured (this app's own default is documented in
+#     docs/README.md's font picker section)
+#   - Translation (translateserver, :8083): Settings panel ->
+#     TranslateBackendURL = http://localhost:8083
+# None of these are wired to a compose-network-internal hostname
+# automatically: a browser running on the *host* (outside this
+# compose network entirely) can only ever reach a container via its
+# published host port, never a container's own internal hostname --
+# so localhost:<port> is the only address that could ever work here,
+# not e.g. "http://docstore:8090". Auto-injecting these into the
+# client bundle at container-build time (so a deployer doesn't have
+# to set them by hand post-deploy) is flagged as follow-on work in
+# docs/ROADMAP.md, not attempted here.
+services:
+  docstore:
+    build:
+      context: ../gojiberry
+      dockerfile: cmd/docstore/Dockerfile
+    ports:
+      - "8090:8090"
+    environment:
+      # localfs, not the zero-dependency "memory" default: documents
+      # should survive a `docker compose restart`, and localfs needs
+      # no separate database container the way postgres/mongo would --
+      # the closest match to "just run the whole app" this compose
+      # file is for. Swap GOJIBERRY_DOCSTORE_BACKEND/_BACKEND_CONFIG
+      # for postgres/mongo/s3 (docstore.ConfigFromEnv's own doc
+      # comment) for a real deployment.
+      GOJIBERRY_DOCSTORE_BACKEND: localfs
+      GOJIBERRY_DOCSTORE_BACKEND_CONFIG: '{"dir":"/data"}'
+    volumes:
+      - docstore-data:/data
+    restart: unless-stopped
+
+  fontserver:
+    build:
+      context: ../gojiberry
+      dockerfile: cmd/fontserver/Dockerfile
+    ports:
+      - "8082:8082"
+    environment:
+      # Empty by default: fontserver still runs and serves whatever's
+      # in its own (empty, until volume-mounted) local fonts
+      # directory -- see cmd/fontserver/Dockerfile's own doc comment.
+      # Set a real key to also proxy Google Fonts.
+      GOJIBERRY_FONTSERVER_GOOGLE_KEY: ${GOOGLE_FONTS_API_KEY:-}
+    restart: unless-stopped
+
+  syncserver:
+    build:
+      context: ../gojiberry
+      dockerfile: cmd/syncserver/Dockerfile
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  translateserver:
+    build:
+      context: ../gojiberry
+      dockerfile: cmd/translateserver/Dockerfile
+    ports:
+      - "8083:8083"
+    environment:
+      # Empty by default: still runs, /translate just reports 503
+      # until a real key is set (translateserver.NewServer's own doc
+      # comment).
+      GOJIBERRY_TRANSLATESERVER_DEEPL_KEY: ${DEEPL_API_KEY:-}
+    restart: unless-stopped
+
+  editor:
+    build:
+      context: ..
+      dockerfile: OnDesign/Dockerfile
+    ports:
+      - "8888:80"
+    restart: unless-stopped
+
+volumes:
+  docstore-data:

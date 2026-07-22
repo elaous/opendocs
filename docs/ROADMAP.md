@@ -1342,42 +1342,58 @@ depends on what:
   `Test*EndToEnd` names first, only proceeding to the full suite once
   that passes) would surface an ordinary logic bug in seconds instead of
   minutes. Not started.
-- **A Docker container (or compose stack) to run the whole app --
-  not started.** Today, running this for real means building the
-  client by hand (`make wasm`, or `make run`) and separately starting
-  whichever `gojiberry` backend binaries a given deployment actually
-  wants (`docstore` -- now optionally serving `/auth/*` too, task
-  #141 -- `fontserver`, `syncserver`, `translateserver`), each its own
-  env-var-configured process with no shared entrypoint tying them
-  together. `legacy/docker-compose.yml` is a real Docker Compose file
-  in this repo already, but it's the *old*, pre-WASM Encore-based
-  implementation's own Postgres container -- unrelated to `editor/`,
-  the app every task on this roadmap actually targets. Nothing here
-  containerizes the current app at all yet.
+- **A Docker container (or compose stack) to run the whole app
+  (task #143).** **Done, v1.** `docker-compose.yml` (this repo's own
+  root) runs all five containers together: a Dockerfile per
+  `gojiberry` binary (`gojiberry/cmd/{docstore,fontserver,syncserver,
+  translateserver}/Dockerfile`, each a standard two-stage Go build --
+  `golang:1.25-alpine` builder, `scratch` runtime, matching the
+  single-static-binary shape every one of those four already has; a
+  `ca-certificates` layer wherever the service makes an outbound TLS
+  call of its own -- docstore/fontserver/translateserver, not
+  syncserver, which never does) and this repo's own `./Dockerfile`
+  (builds the WASM client the same way `make wasm` does, no `go
+  generate`/goxc/genindex step needed since `editor/*.gox.go` and
+  `index.html`'s own generated body are already committed source, then
+  serves the three resulting static files -- `index.html`/`main.wasm`/
+  `wasm_exec.js` -- via `nginx:alpine`, whose own default
+  `mime.types` already maps `.wasm` to `application/wasm`, confirmed
+  against the real image rather than assumed). `legacy/docker-
+  compose.yml`'s own pre-WASM Postgres container is unrelated and
+  untouched.
 
-  A real "run the entire thing" stack needs: a Dockerfile per
-  `gojiberry` binary (a standard two-stage Go build -- `golang:1.25`
-  builder, a minimal `scratch`/`distroless` runtime image, matching
-  the single-static-binary shape each of `docstore`/`fontserver`/
-  `syncserver`/`translateserver` already has); a Dockerfile (or a
-  build stage) that runs `make wasm` and serves the resulting
-  `editor/` directory as static files (nginx or Caddy, or reusing
-  Go's own `http.FileServer` the way `editor_test.go`'s own e2e
-  harness already does for tests); and a `docker-compose.yml` wiring
-  all of them onto one Docker network with real container-hostname
-  URLs, then getting those URLs into the client -- most of them are
-  already runtime-configurable via `?sync=`/`?fonts=` URL query
-  params or the Settings panel's own `StorageRemoteURL`/
-  `TranslateBackendURL` fields (no rebuild needed), but there's no
-  single place today that assembles "here's the compose-network
-  hostname for each service" into the URLs the static bundle actually
-  ships with, so a deployer still has to configure each by hand
-  post-deploy (or template `index.html` at container-build time,
-  itself a new step). `docstore`'s own optional `/auth/*` mounting
-  (`GOJIBERRY_DOCSTORE_AUTH_PROVIDERS`/`_BASE_URL`) adds a second
-  layer to that same problem: an OIDC provider's own registered
-  redirect URI has to be the compose stack's real externally-reachable
-  address, not a container-internal hostname, so local/self-hosted
-  sign-in needs either a fixed public URL or documented instructions
-  for registering a provider against whatever address the deployer
-  actually exposes.
+  The build context for every service is the *parent* directory of
+  both this repo and `gojiberry`, checked out as siblings (matching
+  `go.mod`'s own `replace github.com/elaous/gojiberry => ../gojiberry`
+  directive exactly) -- `docker-compose.yml`'s own `build.context`
+  entries encode this (`../gojiberry` for the four backend services,
+  `..` for the client, both relative to the compose file's own
+  directory), documented at the top of that file and in this repo's
+  own README. docstore defaults to the `localfs` backend (not the
+  zero-dependency `memory` one) so documents actually survive a
+  restart, backed by a named volume -- verified end to end in a real
+  `docker compose up --build`: all five services healthy, a document
+  saved through docstore's own HTTP API, and still there after
+  restarting just that one container.
+
+  Still open: getting each service's own URL into the client
+  automatically. Most of them are already runtime-configurable via
+  `?sync=`/`?fonts=` URL query params or the Settings panel's own
+  `StorageRemoteURL`/`TranslateBackendURL` fields (no rebuild needed),
+  but there's no single place today that assembles those into the URLs
+  the static bundle actually ships with, so a deployer still sets each
+  one by hand post-deploy (`docker-compose.yml`'s own top comment
+  documents exactly which field each service needs) -- and it can only
+  ever be `localhost:<published-port>` for a browser running on the
+  host outside the compose network entirely, never a container's own
+  internal hostname, a distinction worth stating plainly since it's an
+  easy trap to fall into designing this. `docstore`'s own optional
+  `/auth/*` mounting (`GOJIBERRY_DOCSTORE_AUTH_PROVIDERS`/`_BASE_URL`)
+  adds a second layer to the same problem: an OIDC provider's own
+  registered redirect URI has to be the compose stack's real
+  externally-reachable address, not `localhost` or a container-
+  internal hostname, so local/self-hosted sign-in needs either a fixed
+  public URL or documented instructions for registering a provider
+  against whatever address the deployer actually exposes -- not
+  attempted in this v1, which stays local-only (no `/auth/*` wired up
+  in `docker-compose.yml` at all).
