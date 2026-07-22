@@ -618,6 +618,73 @@ depends on what:
   request/debounce design that keeps a live-as-you-type checker from
   hammering a network endpoint on every keystroke is a genuinely
   separate problem from the rules themselves.
+
+  Further spell/grammar work sketched out (not started):
+  - **Automatic language detection**
+    ([pemistahl/lingua-go](https://github.com/pemistahl/lingua-go),
+    Apache-2.0, no network call -- it ships its own per-language
+    n-gram models) to set `appConfig.SpellCheckLanguage` (and a future
+    grammar-rule language selector) from the document's own text
+    instead of requiring a manual pick in `#language-panel` every
+    time -- naturally a `document.go`-level check (run once on load,
+    and again whenever typed text diverges enough from the active
+    language to suggest a switch, not per-keystroke) rather than
+    something `spellRanges`/`grammarIssues` do on every redraw.
+  - **A local LLM (via [Ollama](https://ollama.com), a local HTTP
+    server on `localhost:11434`) as a real grammar backend** --
+    genuinely different from the LanguageTool path above, since a
+    small instruction-tuned model can catch context-dependent
+    agreement (subject-verb number, a pronoun's gender/plurality
+    against its antecedent) no fixed pattern rule like this file's
+    own three ever could, without needing a hosted API key the
+    `translate.go`/`TranslateBackendURL` doc comment above explains
+    OnDesign itself can't hold safely -- Ollama running locally sidesteps
+    that exact problem, callable straight from the browser the same
+    way `translate.go`'s `browser.FetchOpts` already POSTs to a
+    self-hosted backend, no secret involved. Would need its own
+    `AppConfig` field (`GrammarLLMBackendURL` or folded into a general
+    `GrammarBackendURL` alongside a `GrammarBackendKind` selector,
+    "languagetool" vs. "ollama") and its own response contract
+    (Ollama's `/api/generate`/`/api/chat`, prompted to return
+    structured `{offset, length, message, suggestion}` matches the
+    same way `GrammarIssue` already shapes an offline rule's own
+    output) -- and, since an LLM call is far slower than a pattern
+    match or even a LanguageTool call, the same async/debounce design
+    gap the LanguageTool path above already calls out applies here
+    even more.
+  - **Inline squiggle interaction, well beyond today's "right-click
+    for suggestions" baseline**: on hover over a flagged span (red for
+    spelling, blue for grammar -- already the two squiggle colors
+    `redrawImpl` draws), a tooltip showing the top suggested
+    correction, the same `showLinkPreview`/`showCommentPreview`
+    overlay pattern `main.gox`'s `OnMouseMove` already runs for
+    `LinkAt`/`CommentAt` (a third, parallel `spellRangeAt`/
+    `grammarIssueAt` check in that same handler, not a new
+    mechanism); a mouse click anywhere on the flagged span applies
+    that top suggestion directly, without going through the context
+    menu at all; the primary cursor merely *landing* anywhere within
+    the span (beginning, middle, or end -- not just a click) offering
+    the same tooltip/one-key-replace; and Tab, with the cursor on a
+    flagged span, applying the suggestion -- which needs its own
+    precedence decision against `OnKeyDown`'s existing Tab chain
+    (`TableTab` -> `tryAutocomplete` -> bullet-level indent,
+    `main.gox`): probably slotting in right after `tryAutocomplete`
+    (autocompletion targets an unflagged partial word being typed,
+    a flagged span is a different, essentially non-overlapping case,
+    but this needs deciding, not assuming). Grammar's own "plural and
+    gender through context" flagging specifically depends on the LLM
+    backend above -- the three offline pattern rules today have
+    nothing to say about agreement.
+  - **A dedicated spelling/grammar panel or modal** (Word's own
+    "Editor" pane, or Google Docs' spelling-and-grammar sidebar, are
+    the closest existing shapes) *in addition to* the inline squiggle
+    interaction above, not instead of it -- a single scrollable list
+    of every flagged span in the document (spelling and grammar
+    together, or filterable, following the comments panel's own
+    filter-tab convention, `ui/commentpanel.gox`), each entry
+    click-to-jump-to plus its own inline Fix/suggestion button, for
+    reviewing a whole document's issues at once rather than one
+    right-click at a time.
 - **Internationalization: rendering non-Latin scripts.** Today's canvas
   text rendering (`main.gox`'s own per-character `Context2D.FillText`
   loop, `layout.go`'s per-character `X`/width measurement) assumes
