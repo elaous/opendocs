@@ -4,6 +4,7 @@ package editor
 
 import (
 	"encoding/base64"
+	"strings"
 
 	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
@@ -49,6 +50,21 @@ func (ed *editor) wireImages() {
 		}
 		ed.insertImageFile(browser.WrapFile(files[0]), func() {
 			imageInput.SetValue("") // so re-picking the same file fires change again
+		})
+	})
+	// image-replace-file-input (task #119) is the "Replace Image…"
+	// context-menu action's own file picker -- opened directly by
+	// canvascontextmenu.go (no toolbar button of its own), same
+	// change-handler shape as image-file-input above but calling
+	// replaceImageFile instead of insertImageFile.
+	replaceInput := ed.element("image-replace-file-input")
+	ed.on("image-replace-file-input", "change", func() {
+		files := replaceInput.AsInput().Files()
+		if len(files) == 0 {
+			return
+		}
+		ed.replaceImageFile(browser.WrapFile(files[0]), func() {
+			replaceInput.SetValue("")
 		})
 	})
 }
@@ -138,6 +154,93 @@ func (ed *editor) insertImageFile(file browser.File, done func()) {
 			insertOnce()
 		}
 	}()
+}
+
+// replaceImageFile decodes file into a data URL the same way
+// insertImageFile does, then swaps it into the image block the
+// primary cursor is currently on (model.Document.ReplaceImageSrc)
+// once its natural dimensions are known -- the "Replace Image…"
+// context-menu action's own effect (task #119), the read-the-edited-
+// file-back-in half of the "download, edit externally, replace" round
+// trip downloadCurrentImage (below) starts. done resets the hidden
+// <input>'s own value, same reasoning insertImageFile's own done
+// parameter documents.
+func (ed *editor) replaceImageFile(file browser.File, done func()) {
+	go func() {
+		src, err := ed.readImageSrc(file)
+		if err != nil {
+			return
+		}
+		img := ed.imageFor(src)
+		replaced := false
+		replaceOnce := func() {
+			if replaced || img.NaturalWidth() == 0 {
+				return
+			}
+			replaced = true
+			ed.doc.ReplaceImageSrc(src, float64(img.NaturalWidth()), float64(img.NaturalHeight()))
+			if done != nil {
+				done()
+			}
+			ed.redraw()
+			ed.save()
+		}
+		img.OnLoad(replaceOnce)
+		if img.Complete() {
+			replaceOnce()
+		}
+	}()
+}
+
+// downloadCurrentImage triggers a browser download of the image block
+// the primary cursor is currently on -- the "Download Image" context-
+// menu action (task #119, the write-the-file-out half of "edit with
+// an external editor": a browser sandbox has no way to hand a file
+// straight to an arbitrary OS app and get the edited result back
+// automatically, so this downloads the image so the user can open/
+// edit it in whatever app they like, then Replace Image… (above)
+// brings the edited file back into this exact same block. A no-op off
+// an image line, the same convention SetImageFloat/StepImageRotation/
+// SetImageClip already take. ImageSrc is already a data: URL -- unlike
+// export.go's downloadFile/downloadBinaryFile, no Blob/object-URL
+// round trip is needed, since a data: URL is itself already a valid
+// <a download> href.
+func (ed *editor) downloadCurrentImage() {
+	li := model.LineContaining(ed.doc.LogicalLines(), ed.doc.Cursor)
+	if li < 0 || li >= len(ed.doc.Blocks) || ed.doc.Blocks[li].Kind != model.BlockImage {
+		return
+	}
+	anchor := ed.document.CreateElement("a").AsAnchor()
+	anchor.SetHref(ed.doc.Blocks[li].ImageSrc)
+	anchor.SetDownload("image" + imageExtensionFromDataURL(ed.doc.Blocks[li].ImageSrc))
+	anchor.Click()
+}
+
+// imageExtensionFromDataURL returns a file extension (with leading
+// dot, e.g. ".jpg") matching src's own "data:image/xxx;base64,..."
+// mime type, or ".png" as a safe fallback when the mime type is
+// missing or unrecognized -- downloadCurrentImage's own filename
+// doesn't need to be exact (the user can rename it), just plausible
+// enough that opening it in a file manager or another app picks a
+// sensible handler.
+func imageExtensionFromDataURL(src string) string {
+	const prefix = "data:image/"
+	if !strings.HasPrefix(src, prefix) {
+		return ".png"
+	}
+	rest := src[len(prefix):]
+	semi := strings.IndexByte(rest, ';')
+	if semi < 0 {
+		return ".png"
+	}
+	switch mime := rest[:semi]; mime {
+	case "jpeg":
+		return ".jpg"
+	case "png", "gif", "webp", "bmp":
+		return "." + mime
+	default:
+		return ".png"
+	}
 }
 
 // ensureContour scans img's alpha channel into the document's contour

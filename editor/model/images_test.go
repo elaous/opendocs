@@ -505,6 +505,53 @@ func TestImageClipAndRotationRoundTripThroughMarshalUnmarshal(t *testing.T) {
 	}
 }
 
+func TestReplaceImageSrcKeepsEveryOtherImagePropertyAndIsImageOnly(t *testing.T) {
+	d := newTestDoc("text line")
+	d.ReplaceImageSrc(testImageSrc, 50, 50)
+	if d.Blocks[0].ImageSrc != "" {
+		t.Fatalf("ReplaceImageSrc on a text line changed it: %+v", d.Blocks[0])
+	}
+
+	d = newDocument()
+	d.InsertImage(testImageSrc, 100, 100)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetImageFloat(FloatRight)
+	d.SetImageWrapContour(true)
+	d.SetImageClip(0.1, 0.2, 0.3, 0.4)
+	d.StepImageRotation()
+
+	const replacementSrc = "data:image/png;base64,differentpayload"
+	d.ReplaceImageSrc(replacementSrc, 300, 150)
+
+	m := d.Blocks[0]
+	if m.ImageSrc != replacementSrc || m.ImageW != 300 || m.ImageH != 150 {
+		t.Fatalf("ReplaceImageSrc didn't stick: %+v", m)
+	}
+	if m.ImageFloat != FloatRight || !m.WrapContour {
+		t.Fatalf("ReplaceImageSrc changed float/wrap: %+v", m)
+	}
+	if m.ImageClipTop != 0.1 || m.ImageClipRight != 0.2 || m.ImageClipBottom != 0.3 || m.ImageClipLeft != 0.4 {
+		t.Fatalf("ReplaceImageSrc changed crop: %+v", m)
+	}
+	if m.ImageRotation != 90 {
+		t.Fatalf("ReplaceImageSrc changed rotation: %+v", m)
+	}
+}
+
+func TestReplaceImageSrcRejectsInvalidInput(t *testing.T) {
+	d := newDocument()
+	d.InsertImage(testImageSrc, 100, 100)
+	d.Cursor, d.Anchor = 0, 0
+
+	d.ReplaceImageSrc("", 50, 50)
+	d.ReplaceImageSrc(testImageSrc, 0, 50)
+	d.ReplaceImageSrc(testImageSrc, 50, -1)
+
+	if m := d.Blocks[0]; m.ImageSrc != testImageSrc || m.ImageW != 100 || m.ImageH != 100 {
+		t.Fatalf("invalid ReplaceImageSrc calls changed the block: got %+v, want the original src/100x100", m)
+	}
+}
+
 func TestWrapContourRoundTripsThroughMarshalUnmarshal(t *testing.T) {
 	d := newDocument()
 	d.InsertImage(testImageSrc, 100, 100)

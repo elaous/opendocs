@@ -161,10 +161,11 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
   assert(field(state, 'blocks') === 'image,paragraph', 'right-clicking the image should not itself change the document');
   items = await page.locator('.canvas-contextmenu button').allTextContents();
   const wantImageItems = [
+    'Download Image',
     'Float: None', 'Float: Left', 'Float: Center', 'Float: Right', 'Wrap: Box', 'Wrap: Contour',
     'Rotate 90°',
     'Crop Top +', 'Crop Top -', 'Crop Right +', 'Crop Right -', 'Crop Bottom +', 'Crop Bottom -', 'Crop Left +', 'Crop Left -',
-    'Delete Image',
+    'Replace Image…', 'Delete Image',
   ];
   assert(items.length === wantImageItems.length && wantImageItems.every((w, i) => items[i]!.includes(w)),
     `expected the image-only menu (in order), got ${JSON.stringify(items)}`);
@@ -234,6 +235,51 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
   await page.locator('.canvas-contextmenu-backdrop').click({ position: { x: 5, y: 5 } });
   await page.waitForSelector('.canvas-contextmenu button', { state: 'hidden' });
 
+  // --- Download Image / Replace Image… (task #119): the "edit with an
+  // external editor" round trip -- downloading the current image so it
+  // can be edited elsewhere, then picking the edited file back in to
+  // replace it in place. Download Image is a real browser download
+  // (Playwright's own download event, same pattern verify_export.ts
+  // uses for File > Export), not window.open, so no stubbing needed.
+  // Replace Image… itself opens image-replace-file-input via a plain
+  // Click() -- exercised directly via page.setInputFiles below rather
+  // than actually clicking the menu item, the same "skip the native
+  // file-picker dialog entirely" shortcut this file's own image-insert
+  // setup above already takes with #image-file-input. ---
+  await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    menuItem(menu, 'Download Image').click(),
+  ]);
+  assert(download.suggestedFilename() === 'image.png',
+    `Download Image suggestedFilename() = ${download.suggestedFilename()}, want image.png`);
+  state = await docState(page);
+  assert(field(state, 'blocks') === 'image,paragraph', 'Download Image should not itself change the document');
+
+  const replacementPngB64 = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 40; c.height = 20;
+    const g = c.getContext('2d')!;
+    g.fillStyle = 'lime'; g.fillRect(0, 0, 40, 20);
+    return c.toDataURL('image/png').split(',')[1]!;
+  });
+  await page.setInputFiles('#image-replace-file-input', {
+    name: 'edited.png', mimeType: 'image/png', buffer: Buffer.from(replacementPngB64, 'base64'),
+  });
+  await page.waitForFunction(() => {
+    const s = document.getElementById('doc-state')!.textContent || '';
+    return /imageFloat=center/.test(s) && /imageWrap=contour/.test(s);
+  }, null, { timeout: 5000 });
+  state = await docState(page);
+  assert(field(state, 'blocks') === 'image,paragraph', `Replace Image… should keep the same block shape, got blocks=${field(state, 'blocks')}`);
+  // float/wrap/rotation are whatever the earlier steps in this test
+  // left them at (center/contour/0, the Rotate loop's own last step) --
+  // confirming they're still exactly that after the replace is the
+  // point: ReplaceImageSrc only ever touches ImageSrc/ImageW/ImageH.
+  assert(field(state, 'imageFloat') === 'center' && field(state, 'imageWrap') === 'contour' && field(state, 'imageRotation') === '0',
+    `Replace Image… should keep float/wrap/rotation, got imageFloat=${field(state, 'imageFloat')} imageWrap=${field(state, 'imageWrap')} imageRotation=${field(state, 'imageRotation')}`);
+
   await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
   await page.waitForSelector('.canvas-contextmenu');
   await menuItem(menu, 'Delete Image').click();
@@ -242,6 +288,28 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
   assert(field(state, 'blocks') === 'paragraph',
     `Delete Image should remove the image's own block and keep the paragraph after it, got blocks=${field(state, 'blocks')}`);
   assert(field(state, 'text') === '', `the surviving paragraph should be empty, got text=${JSON.stringify(field(state, 'text'))}`);
+
+  // --- Task #119's own View-mode split: Download Image (read-only)
+  // stays offered in View mode, while every mutating image action
+  // (including the new Replace Image…) is hidden like the rest of the
+  // submenu already is. ---
+  await page.setInputFiles('#image-file-input', {
+    name: 'y.png', mimeType: 'image/png', buffer: Buffer.from(pngB64, 'base64'),
+  });
+  await page.waitForFunction(() => document.getElementById('doc-state')!.textContent!.includes('image'), null, { timeout: 5000 });
+  await page.click('#toolbar-viewmode');
+  await page.waitForTimeout(150);
+  await page.evaluate(() => document.getElementById('editor-hidden-input')!.focus());
+  await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  items = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(items.length === 1 && items[0]!.includes('Download Image'),
+    `View mode's own image menu should offer only Download Image, got ${JSON.stringify(items)}`);
+  await page.locator('.canvas-contextmenu-backdrop').click({ position: { x: 5, y: 5 } });
+  await page.waitForSelector('.canvas-contextmenu button', { state: 'hidden' });
+  await page.click('#toolbar-viewmode');
+  await page.waitForTimeout(150);
+  await page.evaluate(() => document.getElementById('editor-hidden-input')!.focus());
 
   // --- Task #133: Edit/View mode toggle. View mode disables every
   // mutating toolbar control and narrows the context menu's own item

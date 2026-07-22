@@ -839,6 +839,31 @@ func (d *Document) SetImageWrapContour(contour bool) {
 	d.Blocks[li].WrapContour = contour
 }
 
+// ReplaceImageSrc swaps the image block under the primary cursor's
+// own ImageSrc/ImageW/ImageH for src/w/h, leaving every other image
+// property (ImageFloat, WrapContour, the four ImageClip insets,
+// ImageRotation) and the block's own position in the document
+// untouched -- the "Replace Image..." context-menu action's own
+// effect (task #119): since a browser sandbox can't hand a file to an
+// arbitrary external editor and get the result back automatically,
+// "editing with an external editor" is this round trip instead --
+// download the image (editor/images.go's downloadCurrentImage), edit
+// it in whatever app the user likes, then bring the edited file back
+// into this exact same block via this method, rather than inserting a
+// brand new one the way InsertImage does. A no-op on non-image lines,
+// or an invalid src/w/h, like InsertImage's own validation.
+func (d *Document) ReplaceImageSrc(src string, w, h float64) {
+	d.CollapseCursors()
+	if src == "" || w <= 0 || h <= 0 {
+		return
+	}
+	li := LineContaining(d.LogicalLines(), d.Cursor)
+	if li < 0 || li >= len(d.Blocks) || d.Blocks[li].Kind != BlockImage {
+		return
+	}
+	d.Blocks[li].ImageSrc, d.Blocks[li].ImageW, d.Blocks[li].ImageH = src, w, h
+}
+
 // imageRotationSteps is the fixed cycle StepImageRotation walks --
 // 90-degree increments only (see BlockMeta.ImageRotation's own doc
 // comment for why).

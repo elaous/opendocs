@@ -1543,3 +1543,58 @@ unedited from its original text.
   and needs a full regression pass against the existing e2e suite's
   many hardcoded Y-coordinate assertions, well beyond this task's own
   scope.
+
+- **Images: edit/open with an external editor (task #119).** **Done,
+  v1**: a browser sandbox has no way to hand a file straight to an
+  arbitrary OS app and get the edited result back automatically, so
+  "editing with an external editor" is a download-then-replace round
+  trip instead of a single "open in" action, both reachable only from
+  the canvas right-click image menu (no toolbar controls of their
+  own, the same "context-menu only" posture task #108's Rotate/Crop
+  already took).
+
+  "Download Image" (`downloadCurrentImage`, `images.go`) saves the
+  image block under the primary cursor to disk, so it can be opened in
+  whatever app the user likes. Since `ImageSrc` is already a `data:`
+  URL, this needed no Blob/object-URL round trip the way
+  `export.go`'s `downloadFile`/`downloadBinaryFile` need for their own
+  in-memory string/byte content -- a `data:` URL is itself already a
+  valid `<a download>` href. `imageExtensionFromDataURL` picks a
+  plausible file extension (`.jpg`/`.png`/`.gif`/`.webp`/`.bmp`, or
+  `.png` as a safe fallback) from the data URL's own mime type, purely
+  so the downloaded filename opens in something sensible -- it doesn't
+  need to be exact, since the user can rename it.
+
+  "Replace Image…" is the other half of the round trip: it opens a new
+  hidden `<input type=file>` (`image-replace-file-input`, no toolbar
+  button of its own, only ever opened from the context menu), and its
+  own `change` handler (`replaceImageFile`) reads the picked file the
+  same way `insertImageFile` already does (including task #130's own
+  opt-in metadata-stripping path), then calls
+  `Document.ReplaceImageSrc(src, w, h)` -- a new `blocks.go` method,
+  the same "resolve against the cursor's own image line, no-op
+  otherwise" shape `SetImageFloat`/`StepImageRotation`/`SetImageClip`
+  already take, except it swaps `ImageSrc`/`ImageW`/`ImageH` in place
+  on the *existing* block rather than inserting a new one the way
+  `InsertImage` does -- so the edited file lands back in the exact
+  same spot in the document, keeping its float, wrap, crop, and
+  rotation exactly as they were.
+
+  "Download Image" only ever reads the block, so unlike every other
+  image-menu action (all of which mutate) it's offered in View mode
+  too -- the same "read-only actions stay available" split the
+  canvas menu's own text-selection items (Copy/Select All/Define/
+  Search/Link…/Clear) already take.
+
+  Verified by 2 native tests in `editor/model/images_test.go`
+  (`ReplaceImageSrc` keeping every other image property untouched
+  while swapping src/w/h, image-only no-op, and rejecting invalid
+  input) and e2e coverage extending `verify_canvascontextmenu.ts`'s
+  own "Image menu" section: the full ordered item list including
+  Download Image and Replace Image…, a real Playwright download event
+  for Download Image (asserting `suggestedFilename()` and that the
+  document itself is untouched), a real file re-pick through
+  `#image-replace-file-input` for Replace Image… (asserting the block
+  shape and float/wrap/rotation all survive), and a View-mode check
+  that the image menu narrows to Download Image alone -- plus the full
+  native + e2e suite and both `golangci-lint` passes.

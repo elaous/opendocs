@@ -250,6 +250,17 @@ func Toolbar() gox.Node {
 			gox.A("type", "file"),
 			gox.A("accept", "image/*"),
 		}),
+		// image-replace-file-input (task #119) has no toolbar button of
+		// its own -- it's only ever opened from the canvas context
+		// menu's own "Replace Image…" item (canvascontextmenu.go), the
+		// same "no dedicated toolbar control, context-menu only" posture
+		// Rotate/Crop (task #108) already took for this same submenu.
+		gox.El("input", []gox.Attr{
+			gox.A("id", "image-replace-file-input"),
+			gox.A("class", "hidden-input"),
+			gox.A("type", "file"),
+			gox.A("accept", "image/*"),
+		}),
 		iconBtnNode("toolbar-viewmode", "", "Edit mode (click to switch to View/read-only mode)",
 			gox.El("span", []gox.Attr{
 				gox.A("id", "toolbar-viewmode-icon"),

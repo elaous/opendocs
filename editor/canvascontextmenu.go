@@ -10,15 +10,19 @@
 // openDocManagerMenu/closeDocManagerMenu already use, just with its
 // own CSS scoped to this feature rather than reusing
 // .docmanager-contextmenu's own classes directly) into either an
-// image-only menu (Float/Wrap/Delete Image -- the same actions the
-// toolbar's own Float/Wrap pickers already expose once the cursor is
-// on an image line) or a text menu (Bold/Italic/Underline/Copy/Cut/
-// Paste/Paste as text/Select All/Define/Search/Link…/Clear/Translate,
-// plus Open Link when the click landed on one). Every action here
-// calls a function that already existed before this file, except
-// deleteImageBlock (blocks.go), openLinkURL below, and clipboard.go's
-// own Copy/Cut/Paste/Define/Search/Clear/Translate (task #133) -- this
-// menu is a second entry point onto existing formatting/image logic,
+// image-only menu (Download Image/Float/Wrap/Rotate/Crop/Replace
+// Image/Delete Image -- Float/Wrap are also the toolbar's own Float/
+// Wrap pickers, exposed there once the cursor is on an image line;
+// Rotate/Crop (task #108) and Download/Replace Image (task #119) are
+// context-menu only, no toolbar control of their own) or a text menu
+// (Bold/Italic/Underline/Copy/Cut/Paste/Paste as text/Select All/
+// Define/Search/Link…/Clear/Translate, plus Open Link when the click
+// landed on one). Every action here calls a function that already
+// existed before this file, except deleteImageBlock (blocks.go),
+// downloadCurrentImage/replaceImageFile (images.go), openLinkURL
+// below, and clipboard.go's own Copy/Cut/Paste/Define/Search/Clear/
+// Translate (task #133) -- this menu is a second entry point onto
+// existing formatting/image logic,
 // the same posture task #127's own File menu already took for
 // document-lifecycle/export actions.
 //
@@ -102,10 +106,17 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 	onTable := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockTableCell
 
 	if onImage {
-		// Every image action mutates (float/wrap/delete) -- task #133's
-		// own View mode leaves this whole submenu empty rather than
-		// listing actions that would just be disabled the moment they're
-		// clicked; the backdrop this menu already has still closes it.
+		// Download Image (task #119) is the one non-mutating image
+		// action -- it only ever reads the block, so unlike everything
+		// else in this submenu it's offered in View mode too, the same
+		// "read-only actions stay available" split the outer text menu
+		// takes with Copy/Select All/Define/Search/Link…/Clear below.
+		item("download", "Download Image", "Save this image to disk, to edit it in another app", ed.downloadCurrentImage)
+		// Every remaining image action mutates (float/wrap/rotate/crop/
+		// replace/delete) -- task #133's own View mode leaves the rest of
+		// this submenu empty rather than listing actions that would just
+		// be disabled the moment they're clicked; the backdrop this menu
+		// already has still closes it.
 		if !ed.viewMode {
 			item("crop_free", "Float: None", "Let the image flow in line with the surrounding text", func() { ed.doc.SetImageFloat(model.FloatNone); ed.redraw(); ed.save() })
 			item("align_horizontal_left", "Float: Left", "Float the image against the left margin", func() { ed.doc.SetImageFloat(model.FloatLeft); ed.redraw(); ed.save() })
@@ -133,6 +144,7 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			if meta.ImageClipTop != 0 || meta.ImageClipRight != 0 || meta.ImageClipBottom != 0 || meta.ImageClipLeft != 0 {
 				item("crop_free", "Reset Crop", "Remove all crop from this image", func() { ed.doc.SetImageClip(0, 0, 0, 0); ed.redraw(); ed.save() })
 			}
+			item("upload_file", "Replace Image…", "Pick a file to replace this image with, keeping its float/wrap/crop/rotation", func() { ed.element("image-replace-file-input").Click() })
 			item("delete", "Delete Image", "Remove this image from the document", func() { ed.doc.DeleteImageBlock(); ed.redraw(); ed.save() })
 		}
 	} else if onTable {

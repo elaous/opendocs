@@ -218,6 +218,16 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
      image actually carries) when present is a small follow-on, not a
      new parsing effort -- that reading already works today, just with
      nowhere yet to put what it reads.
+  7. **Edit/open with an external editor (task #119).** **Done, v1** --
+     see docs/CHANGELOG.md for the full writeup. A browser sandbox has
+     no way to hand a file to an arbitrary OS app and get the edited
+     result back automatically, so this is a download-then-replace
+     round trip instead of a single "open in" action: "Download Image"
+     (canvas context menu, available in View mode too since it only
+     reads) saves the current image so it can be opened in whatever app
+     the user likes, and "Replace Image…" picks the edited file back in
+     to that exact same block afterward, keeping its float/wrap/crop/
+     rotation and position in the document untouched.
 - **Other text elements**: tables, formulas, and a horizontal rule
   (`<hr>`-equivalent) — like images, none of these fit the current
   `BlockKind` model (a single formatted-rune line) as-is; each needs
