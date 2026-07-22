@@ -1140,6 +1140,38 @@ depends on what:
   same single-card context menu a right-click does; nothing else in
   this app has a multi-item bulk-selection pattern yet either, so this
   would be the first.
+- **Document versioning.** The fuller version of the "Revision
+  history/restore" gap the Collaboration entry above already flags in
+  passing: today `storage.go`'s adapters only ever hold *current*
+  state -- saving overwrites, there's no timeline of past ones to look
+  back through at all, autosave or otherwise. Needed: a snapshot taken
+  on some cadence (autosave already debounces saves on a timer,
+  `main.gox`'s `ed.save()` -- a version could piggyback on a coarser
+  version of that same timer, or a store-a-snapshot-only-when-it's-
+  meaningfully-different heuristic instead of one per save to avoid
+  drowning small documents in near-duplicate versions), or on demand
+  (an explicit "Save a named version" action, the same "let a real
+  moment be findable later" reasoning tags/named styles already use
+  elsewhere in this app); a `StorageAdapter`-level (or sibling) place
+  to persist them keyed by document ID + timestamp, since today's
+  `List`/`Save`/`Load`/`Delete` interface has no notion of "which
+  version" at all, only "the document"; and a UI -- most naturally a
+  panel reachable from the document manager card's own context menu
+  (`documentmanager.go`) or the File menu -- to browse a document's own
+  version list (timestamp, and a named-version's own label) and
+  restore one, most simply by loading it as the current state (a real
+  three-way merge against live edits is a further, harder step, not
+  needed for a first cut: restoring just replaces, the same way
+  opening a different document already does). A version diff view
+  (what changed between two versions, not just "here's the whole
+  content back then") is natural follow-on work once plain restore
+  exists, not required for v1. Like a table's own `TableRow`/`TableCol`
+  and a comment's own `CommentID` (see the Tables and Collaboration
+  entries above), this only ever needs to work against one adapter's
+  own local timeline -- it has no interaction with `sync.go`'s live
+  CRDT merge at all, a different, already-live mechanism for
+  reconciling concurrent edits in real time rather than restoring a
+  past snapshot.
 - **Forms.** Insertable form fields (text, number, checkbox, select,
   number range), each with their own properties (text: min/max length,
   autocomplete; number: min/max/step) -- a new content kind, the same
