@@ -1598,3 +1598,68 @@ unedited from its original text.
   shape and float/wrap/rotation all survive), and a View-mode check
   that the image menu narrows to Download Image alone -- plus the full
   native + e2e suite and both `golangci-lint` passes.
+
+- **Grammar check (task #115).** **Done, v1**: a real rule engine
+  (subject-verb agreement, tense, word choice) is exactly the
+  LanguageTool-scale problem docs/ROADMAP.md's own "Language Hub"
+  entry already says isn't something to hand-roll or ship inside a
+  wasm binary, so v1 ships three purely mechanical, offline checks
+  instead, mirroring the spell checker's own architecture (task #79)
+  almost exactly.
+
+  `editor/model/grammar.go` (no build tag, the same pure-logic split
+  `spell.go`/`layout.go` already take) holds `GrammarCheckRanges` and
+  `GrammarIssue{Range, Message, Suggestion}`. Unlike spelling's several
+  *candidate* corrections, a grammar rule here always knows exactly
+  what it wants to replace the flagged span with, so there's only ever
+  one fix to offer. Three rules: a repeated word ("the the",
+  case-insensitive, blocked by punctuation or a paragraph break between
+  the two occurrences so "wait, wait" is left alone -- the flagged
+  range covers the duplicate plus its own leading space, so the fix
+  collapses it cleanly); a run of two or more spaces (fixed to one); a
+  lowercase letter right after a sentence-ending `.`/`!`/`?` plus a
+  space (fixed by capitalizing it) -- this last rule skips a one- or
+  two-letter word right before the punctuation on an "it's probably an
+  abbreviation" heuristic, a known, documented, imperfect tradeoff
+  (catches "e.g. hello", misses "etc. hello"/"vs. reality").
+
+  `editor/grammarcheck.go` (wasm-only) is the thin wiring on top,
+  mirroring `spellcheck.go`'s own shape: `grammarIssues` caches by
+  document text only (no language dimension to key on, unlike spell
+  check's dictionary), `redrawImpl` (`main.gox`) draws a small blue
+  zigzag right after spelling's own red one (offset a few pixels
+  further down, so a span both checkers flag shows two distinct
+  waves), and the canvas context menu (`canvascontextmenu.go`) offers
+  one "Fix: <message>" item when a right-click lands on a flagged
+  span -- Edit-mode only, since applying it mutates the document, the
+  same posture spelling suggestions already take. `AppConfig.GrammarCheckEnabled`
+  (`json:"grammarCheckEnabled"`, on by default) gates the whole pass;
+  unlike spell check's own dedicated `#language-panel` (there's no
+  language to pick here), this is a plain checkbox on the general
+  Settings panel next to "Strip image metadata".
+
+  **Still open**: the real LanguageTool-backed path
+  docs/ROADMAP.md's own "Language Hub" entry describes --
+  `translate.go`'s config-gated-external-backend shape (empty URL =
+  off, graceful no-op fallback) is the template a future
+  `GrammarBackendURL` field and self-hosted LanguageTool `/v2/check`
+  client would follow, merging backend-found issues into the same
+  `GrammarIssue` list these three offline rules already populate.
+  Deliberately not attempted here: the async request/debounce design
+  that keeps a live-as-you-type checker from hammering a network
+  endpoint on every keystroke is a genuinely separate problem from the
+  rules themselves, and a much larger scope than this task's own v1.
+
+  Verified by 8 native tests in `editor/model/grammar_test.go`
+  (each rule's own positive/negative cases -- case-insensitivity,
+  punctuation/paragraph-break blocking the repeated-word rule, tabs
+  not triggering the double-space rule, the abbreviation heuristic,
+  decimal numbers and end-of-text not triggering the capitalization
+  rule -- plus issue ordering and an empty-text no-op) and e2e coverage
+  in the new `verify_grammarcheck.ts` (flagging surfaced via
+  `#doc-state`'s own `grammarRanges` field, the context menu's "Fix"
+  item for both a capitalization and a repeated-word issue, View mode
+  hiding it, and the Settings checkbox actually gating the squiggle
+  end to end -- disable, confirm `grammarRanges` empties out, re-
+  enable, confirm it's back), plus the full native + e2e suite and
+  both `golangci-lint` passes.

@@ -365,6 +365,14 @@ type editor struct {
 	// (spellcheck.go) reflects them into the settings panel.
 	spellLanguageLoading bool
 	spellLanguageError   string
+
+	// grammarCacheText/grammarCacheIssues back grammarIssues' own
+	// "skip recompute when the document hasn't changed" cache -- the
+	// same reasoning spellCacheText's own doc comment gives (task
+	// #115), just without a language dimension to key on too, since
+	// GrammarCheckRanges' own v1 pattern rules aren't per-language.
+	grammarCacheText   string
+	grammarCacheIssues []model.GrammarIssue
 }
 
 func newEditor(doc *html.Document) *editor {
@@ -712,6 +720,11 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	// only ever advance.
 	spellRanges := ed.spellRanges()
 	spellIdx := 0
+	// grammarIssues/grammarIdx: task #115's own flagged spans, the same
+	// once-per-redraw-computed, single-pass-pointer shape spellRanges/
+	// spellIdx take just above.
+	grammarIssues := ed.grammarIssues()
+	grammarIdx := 0
 	// commentResolved: task #80's own per-comment resolved lookup,
 	// computed once per redraw (not per character -- O(n) comments
 	// scanned once, rather than an O(n) scan of ed.doc.Comments for
@@ -830,6 +843,28 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			ed.ctx.LineTo(cl.X+width, squiggleY)
 			ed.ctx.Stroke()
 		}
+		// Squiggly blue underline for a grammar issue (task #115) -- the
+		// same zigzag shape/geometry as spellcheck's own red squiggle
+		// just above, drawn a couple pixels further below (squiggleY+3)
+		// so a character flagged by both checkers at once still shows
+		// two distinct waves rather than one drawn on top of the other.
+		for grammarIdx < len(grammarIssues) && grammarIssues[grammarIdx].Range[1] <= i {
+			grammarIdx++
+		}
+		if grammarIdx < len(grammarIssues) && i >= grammarIssues[grammarIdx].Range[0] && i < grammarIssues[grammarIdx].Range[1] {
+			squiggleY := y + 7
+			amp := 1.5
+			if i%2 == 0 {
+				amp = -1.5
+			}
+			ed.ctx.SetStrokeStyle("rgb(37, 99, 235)")
+			ed.ctx.SetLineWidth(1)
+			ed.ctx.BeginPath()
+			ed.ctx.MoveTo(cl.X, squiggleY)
+			ed.ctx.LineTo(cl.X+width/2, squiggleY+amp)
+			ed.ctx.LineTo(cl.X+width, squiggleY)
+			ed.ctx.Stroke()
+		}
 	}
 
 	if ed.caretOn {
@@ -918,6 +953,13 @@ func (ed *editor) updateDebugState() {
 		}
 		spellRangesStr += itoa(r[0]) + "-" + itoa(r[1])
 	}
+	grammarRangesStr := ""
+	for i, iss := range ed.grammarIssues() {
+		if i > 0 {
+			grammarRangesStr += ","
+		}
+		grammarRangesStr += itoa(iss.Range[0]) + "-" + itoa(iss.Range[1])
+	}
 	ed.element("doc-state").SetTextContent(
 		"text=" + text +
 			" cursor=" + itoa(ed.doc.Cursor) +
@@ -986,6 +1028,11 @@ func (ed *editor) updateDebugState() {
 			// to read squiggle pixels back off the canvas.
 			" spellCheckEnabled=" + boolstr(ed.config.SpellCheckEnabled) +
 			" spellRanges=" + spellRangesStr +
+			// grammarCheckEnabled/grammarRanges (task #115): the same
+			// comma-separated [lo, hi) hook spellCheckEnabled/spellRanges
+			// give a test, just for grammarIssues' own flagged spans.
+			" grammarCheckEnabled=" + boolstr(ed.config.GrammarCheckEnabled) +
+			" grammarRanges=" + grammarRangesStr +
 			// spellLanguage/spellLanguageLoading (task: language settings):
 			// a test's own hook for confirming a language switch actually
 			// took effect and for waiting out an in-progress download

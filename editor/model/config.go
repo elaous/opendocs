@@ -63,6 +63,17 @@ type AppConfig struct {
 	// time it's selected (langpack.go's ensureLanguageLoaded).
 	SpellCheckLanguage string `json:"spellCheckLanguage"`
 
+	// GrammarCheckEnabled gates grammarcheck.go's own squiggle-underline
+	// redraw pass and its context-menu "Fix" items -- task #115.
+	// Defaults to true, the same "on unless the user turns it off"
+	// footing SpellCheckEnabled already stands on. Unlike spell
+	// checking, grammar checking needs no dictionary/language
+	// selection: model.GrammarCheckRanges' own three pattern-based
+	// rules (repeated word, extra spaces, missing capitalization) are
+	// language-agnostic-in-practice (v1 scope -- see grammar.go's own
+	// doc comment) and always available offline.
+	GrammarCheckEnabled bool `json:"grammarCheckEnabled"`
+
 	// TranslateBackendURL is a gojiberry/translateserver base URL --
 	// empty (the default) means no real translate backend is
 	// configured, so the canvas context menu's own Translate action
@@ -127,6 +138,7 @@ func DefaultConfig() AppConfig {
 		DefaultBulletSymbol: defaultBulletSymbol,
 		SpellCheckEnabled:   true,
 		SpellCheckLanguage:  "en",
+		GrammarCheckEnabled: true,
 		TranslateTargetLang: "EN-US",
 	}
 }

@@ -580,6 +580,44 @@ depends on what:
   field, 503-ing only the specific provider that isn't configured
   rather than the endpoint as a whole -- a deployment can run either
   provider, both, or neither.
+
+  Grammar checking (task #115) is **Done, v1**: a real rule engine
+  (subject-verb agreement, tense, word choice) is the LanguageTool-
+  scale problem this section's own Language Hub entry below already
+  says isn't something to hand-roll or ship inside a wasm binary, so
+  v1 ships three purely mechanical, offline, no-backend-needed checks
+  instead -- `grammar.go` (no build tag, `GrammarCheckRanges`, the
+  same pure-logic split `spell.go` takes): a repeated word ("the the",
+  case-insensitive, blocked by any punctuation or a paragraph break
+  between the two so "wait, wait" is left alone), a run of two or more
+  spaces, and a lowercase letter right after a sentence-ending
+  `.`/`!`/`?` plus a space -- each `GrammarIssue` already knows its own
+  exact fix (unlike spelling's several candidates), so the context
+  menu offers one "Fix: ..." item, not a list.
+  `grammarcheck.go` (wasm-only) mirrors `spellcheck.go` almost
+  exactly: `grammarIssues` caches by document text (no language
+  dimension to key on, unlike spell-check's dictionary), `redrawImpl`
+  draws a small blue zigzag (spelling's own red squiggle, offset a few
+  more pixels down so a span both checkers flag shows two distinct
+  waves), and `appConfig.GrammarCheckEnabled` (on by default) is a
+  plain checkbox on the general Settings panel -- unlike spell
+  checking, there's no language to pick, so this didn't need its own
+  dedicated panel the way task #105's downloadable dictionaries did.
+  Known, accepted false-positive/negative gaps, each documented on its
+  own rule function: the missing-capitalization check skips a one- or
+  two-letter word right before the punctuation on an "it's probably an
+  abbreviation" heuristic (catches "e.g. hello", misses "etc. hello"/
+  "vs. reality"); nothing here catches an actual grammar mistake that
+  isn't one of these three mechanical shapes. Still open: the real
+  LanguageTool-backed path the Language Hub entry below describes --
+  `translate.go`'s own config-gated-external-backend shape (empty URL
+  = off, no-op fallback) is the template a `GrammarBackendURL` field
+  and self-hosted LanguageTool `/v2/check` client would follow, merging
+  backend-found issues into the same `GrammarIssue` list these three
+  offline rules already populate; not attempted here since the async
+  request/debounce design that keeps a live-as-you-type checker from
+  hammering a network endpoint on every keystroke is a genuinely
+  separate problem from the rules themselves.
 - **Internationalization: rendering non-Latin scripts.** Today's canvas
   text rendering (`main.gox`'s own per-character `Context2D.FillText`
   loop, `layout.go`'s per-character `X`/width measurement) assumes

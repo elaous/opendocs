@@ -197,6 +197,16 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			}
 			item("playlist_add_check", "Add to Dictionary", "Stop flagging \""+word+"\" as misspelled", func() { ed.addToDictionary(word) })
 		}
+		// Task #115's own grammar-fix item: shown only when the click
+		// landed on a span grammarIssues flagged, one "Fix" button
+		// (unlike spelling's several candidate suggestions, a grammar
+		// rule always knows exactly what it wants to replace the span
+		// with -- GrammarIssue's own doc comment, grammar.go). Mutates
+		// the document, so Edit-mode only, same as the spelling
+		// suggestions just above.
+		if iss, ok := ed.grammarIssueAt(idx); ok && !ed.viewMode {
+			item("spellcheck", "Fix: "+iss.Message, "Replace with "+describeGrammarFix(iss), func() { ed.applyGrammarFix(iss) })
+		}
 		// Task #80's own review-comment items: Add Comment needs a real
 		// selection to anchor to (openCommentPanel's own no-op-without-
 		// one guard), so it's only offered when there is one, the same
