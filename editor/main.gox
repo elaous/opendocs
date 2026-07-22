@@ -1397,6 +1397,13 @@ func (ed *editor) wire() {
 		} else {
 			ed.doc.ResetCursorTo(idx)
 		}
+		// Clicking landed on commented text: also reveal it in the
+		// comments sidebar (task #139), alongside -- not instead of --
+		// ordinary cursor placement above, the same way this codebase
+		// never lets one click-time effect silently override another.
+		if id, ok := ed.doc.CommentAt(idx); ok {
+			ed.revealComment(id)
+		}
 		ed.dragging = true
 		ed.hidden.Focus()
 		ed.caretOn = true
@@ -1437,6 +1444,19 @@ func (ed *editor) wire() {
 			} else {
 				ed.hideLinkPreview()
 			}
+			// Comments and links are independent overlays (a link is
+			// StyleName+Href, a comment is CommentID) -- both tooltips
+			// can show at once if a character somehow carries both,
+			// each positioned identically off the same pointer
+			// coordinates, the same way this codebase never makes one
+			// per-character field's own UI presence depend on another's.
+			if id, ok := ed.doc.CommentAt(idx); ok {
+				if text, ok := ed.commentTextByID(id); ok {
+					ed.showCommentPreview(text, evt.X, evt.Y)
+				}
+			} else {
+				ed.hideCommentPreview()
+			}
 			return
 		}
 		ed.doc.MoveCursor(idx, true)
@@ -1444,6 +1464,7 @@ func (ed *editor) wire() {
 	})
 	ed.canvasElem.AddEventListener("mouseleave", jsFuncOf(func() {
 		ed.hideLinkPreview()
+		ed.hideCommentPreview()
 	}))
 	ed.canvasElem.OnMouseUp(func(evt html.MouseEvent) {
 		if ed.designMode {

@@ -1373,3 +1373,37 @@ unedited from its original text.
   the original copy-source is untouched, Escape-cancels-armed, and
   click-to-cancel-when-already-armed), plus the full native + e2e
   suite and both `golangci-lint` passes.
+
+- **Commented text: hover tooltip + click opens full comment
+  (task #139).** The reverse direction of `renderComments`' own
+  existing click-to-jump body (sidebar -> canvas): hovering over
+  commented text now shows a small preview tooltip of the comment's
+  own text, and clicking it reveals the comment in the sidebar --
+  canvas -> sidebar. `editor/comment.go` adds `showCommentPreview`/
+  `hideCommentPreview` (`#comment-preview`, sharing `#link-preview`'s
+  own CSS rule and pointer-following-`clientX`/`clientY` positioning
+  in `index.html`) and `revealComment(id)`, wired from `main.gox`'s
+  `OnMouseMove`/`OnMouseDown` the same way `LinkAt`'s own hover
+  preview already is -- alongside ordinary cursor placement, not
+  instead of it, since a click landing on commented text still needs
+  to be able to position the cursor there for editing. `revealComment`
+  switches the sidebar to the All filter before scrolling to the
+  comment's own `#comment-item-<id>` (`ScrollIntoView`), since
+  whichever tab happened to be selected (e.g. Open) might not include
+  the one just clicked (e.g. it's actually resolved) -- each
+  `renderComments` item now carries that id, previously nothing
+  distinguished one from another in the DOM at all.
+
+  Caught along the way: `CommentAt`, like `LinkAt`, uses an
+  "immediately before pos" convention, so hovering right at a
+  commented range's own leading edge (position 0, or the very start of
+  a document) reports no comment at all even though the range visually
+  begins there -- affects only that one-pixel-wide edge case, not
+  regular hovering a little further in, but worth noting since it
+  shaped the e2e test's own hover coordinates.
+
+  Verified by e2e coverage in `verify_comments.ts` (tooltip text
+  matches the comment, hides on moving off, click reveals with a
+  forced filter switch, `ScrollIntoView` actually brings the item into
+  the viewport), plus the full native + e2e suite and both
+  `golangci-lint` passes.
