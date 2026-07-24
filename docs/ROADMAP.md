@@ -605,13 +605,13 @@ depends on what:
   Documents… already established "menu item opens a dedicated panel"
   as a shape that menu supports.
 
-  Still open: hyphenization
-  (a language-dependent algorithm feeding into `layout.go`'s own
-  word-wrap -- a plain pattern-matching algorithm over downloadable
-  data, so it fits the exact same client-side "fetch a pack, cache it,
-  no backend needed" shape task #105 already built for dictionaries;
-  see the Language Hub entry below for where the actual pattern data
-  would come from).
+  Hyphenation (task #97) is **Done** -- see CHANGELOG.md. Unlike
+  spell-check dictionaries, it's embedded rather than fetched (a
+  single ~17KB gzip-compressed English pattern file, small enough not
+  to need task #105's own on-demand-download shape) and English-only
+  for now; a genuinely downloadable, per-language pattern pack
+  (mirroring `availableLanguages`) is exactly the kind of extension
+  the Language Hub entry below already anticipates.
 
   Translation through a configurable external backend is **Done**
   (task #106): unlike dictionaries/hyphenation, translation is the one

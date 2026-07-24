@@ -600,18 +600,28 @@ type CharLayout struct {
 	Column int
 }
 
+// HyphenMark is one soft, computed-at-layout-time hyphen task #97's
+// own word-lookahead decided to insert -- never a real document
+// character (see hyphenation.go's own doc comment for why), just a
+// pixel position for main.gox's redraw to paint a "-" glyph at.
+type HyphenMark struct {
+	X, Y float64
+}
+
 // Layout is the computed position of every character in a document,
 // word-wrapped to a page's content width and broken onto a new page
 // (Pages) whenever a row wouldn't fit within the current one's content
 // bottom. Line breaks within a page happen on '\n' (an explicit
-// Enter), a soft break, or, failing to fit a whole word, mid-word --
-// this is a character-based wrap, not word-based, so very long
-// unbroken words can still overflow a line; a real editor would look
-// ahead to the next space before committing to a break.
+// Enter), a soft break, a hyphenation.go-chosen break point (Hyphens
+// records where each inserted "-" glyph goes) when HyphenationEnabled
+// finds one, or, failing all three, mid-word -- this is a character-
+// based wrap, not word-based, so a very long unbroken (or
+// unhyphenatable) word can still overflow a line.
 type Layout struct {
-	Chars []CharLayout // parallel to document's characters, plus one extra trailing entry for the end-of-document caret position
-	Lines int
-	Pages int // total page count (at least 1, even for an empty document)
+	Chars   []CharLayout // parallel to document's characters, plus one extra trailing entry for the end-of-document caret position
+	Hyphens []HyphenMark
+	Lines   int
+	Pages   int // total page count (at least 1, even for an empty document)
 }
 
 // Abs is float64's absolute value -- small enough (and used often

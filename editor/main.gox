@@ -638,7 +638,7 @@ func (ed *editor) redrawPreservingScroll() {
 func (ed *editor) redrawImpl(followCursor bool) {
 	w, h := float64(ed.canvas.Width())/ed.zoom, float64(ed.canvas.Height())/ed.zoom
 
-	lay := layoutDocument(ed.ctx, ed.doc)
+	lay := layoutDocument(ed.ctx, ed.doc, ed.config.HyphenationEnabled)
 	ed.lastLayout = lay
 	if followCursor {
 		ed.scrollToCursor(h)
@@ -894,6 +894,21 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		}
 	}
 
+	if len(lay.Hyphens) > 0 {
+		// Every entry is a soft, computed-this-redraw hyphen
+		// (hyphenation.go/layout.go's own word-lookahead) -- painted in
+		// the same plain default text color/font every squiggle
+		// underline already ignores per-character overrides for, since
+		// a hyphen sits between two characters that could themselves
+		// carry different formatting, with no one obviously "correct"
+		// choice to inherit from.
+		ed.ctx.SetFillStyle(defaultTextColor)
+		ed.ctx.SetFont(model.FontFor(model.BlockParagraph, model.NormalStyle(), model.CharFormat{}))
+		for _, hm := range lay.Hyphens {
+			ed.ctx.FillText("-", hm.X, hm.Y-ed.scrollY)
+		}
+	}
+
 	ed.drawPeerCursors(lay)
 	ed.drawDesignOverlay(lay, h)
 
@@ -1036,6 +1051,7 @@ func (ed *editor) updateDebugState() {
 			" blocks=" + kinds +
 			" cursors=" + cursorsStr +
 			" pages=" + itoa(ed.lastLayout.Pages) +
+			" hyphens=" + itoa(len(ed.lastLayout.Hyphens)) +
 			" columns=" + itoa(model.EffectiveColumnCount(ed.doc.Blocks, ed.doc.LineOf(ed.doc.Cursor))) +
 			" cursorPage=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Page) +
 			" cursorCol=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Column) +
@@ -1089,6 +1105,7 @@ func (ed *editor) updateDebugState() {
 			// give a test, just for grammarIssues' own flagged spans.
 			" grammarCheckEnabled=" + boolstr(ed.config.GrammarCheckEnabled) +
 			" grammarRanges=" + grammarRangesStr +
+			" hyphenationEnabled=" + boolstr(ed.config.HyphenationEnabled) +
 			// spellLanguage/spellLanguageLoading (task: language settings):
 			// a test's own hook for confirming a language switch actually
 			// took effect and for waiting out an in-progress download
