@@ -429,23 +429,6 @@ depends on what:
   remote peer -- `sync.go`'s `docSync` only carries `ID`/`Kind`
   (string)/`Content`/`Order` into a `gojiberry/crdt.Block`, a
   pre-existing, documented gap this simply inherits.
-- **Table color scheme.** A gallery of built-in table style presets
-  (banded/alternating row shading, a distinct header-row fill, a
-  border color/weight) applied to a whole table at once from the
-  table context-menu submenu (`tableTab`'s own onTable branch,
-  `canvascontextmenu.go`) or a toolbar picker -- distinct from, and a
-  layer above, the per-cell manual background/border override the
-  Tables entry above already flags as open: a scheme is one click for
-  the *whole* table's look, the same way a paragraph Style is one
-  click instead of formatting each run by hand, while per-cell manual
-  overrides (once they exist) would still win over whatever the
-  active scheme paints, the same most-specific-wins cascade
-  `charFormat` already uses everywhere else. Needs a per-table
-  "which scheme, if any" field (probably `BlockMeta`, alongside the
-  rest of a table's shared fields) and a small fixed set of built-in
-  schemes to start (no user-authored custom schemes yet -- that's the
-  same follow-on the Style Editor was for named paragraph/character
-  styles).
 - **Markdown auto-conversion: links and tables.** Today's
   `markdownShortcut` map (`blocks.go`) only covers whole-*line* Kind
   conversions -- `#`/`##`/`###`, `-`/`*`, `1.`, `>`, and code's

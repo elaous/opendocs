@@ -2113,3 +2113,66 @@ unedited from its original text.
   and working the same inside a table cell) and new `verify_editing.ts`
   e2e coverage (`x^2^`/`CO_2_`/`10^23^` converting and applying the
   right format, and a lone `^` with no opening delimiter left alone).
+
+- **Table color scheme presets (task #153).** **Done**, canvas
+  rendering only for this pass -- see "still open" below. A small
+  fixed set of built-in schemes (`model/tablescheme.go`:
+  `TableSchemeDefault`/`TableSchemeBanded`/`TableSchemeBordered`, plus
+  `TableSchemeOptions` for a picker to iterate) applied to a whole
+  table at once (`SetTableScheme`, `blocks.go`), not per-cell -- one
+  click for the *whole* table's look, the same way a paragraph Style
+  is one click instead of formatting each run by hand. No user-authored
+  custom schemes yet, the same follow-on the Style Editor was for named
+  paragraph/character styles; still nothing for a scheme to lose to,
+  since the per-cell manual background/border override the Tables
+  entry (docs/ROADMAP.md) already flags as open doesn't exist yet
+  either.
+
+  `BlockMeta.TableScheme` is shared across every cell of one table, the
+  same way `TableRows`/`TableCols`/`TableColWidths` already are --
+  `retagTable` (called after any row/column insert or delete) now
+  threads it through explicitly rather than re-deriving it, since
+  `InsertTableRow`/`InsertTableColumn` can place a fresh (so far
+  zero-valued) cell at the table's own start index when inserting
+  before the first row/column; the scheme has to be captured *before*
+  that mutation in those two cases (both already captured `widths` the
+  same way, for the same reason) -- `DeleteTableRow`/`DeleteTableColumn`
+  are safe to read it straight from `Blocks[start]` afterward, since
+  deleting only ever removes cells, never fabricates new ones. No
+  changes needed to marshal/unmarshal or the live-sync bridge: `Blocks
+  []BlockMeta` already round-trips through plain `encoding/json`
+  reflection over the whole struct, the same as every other `BlockMeta`
+  field with no explicit `json` tag of its own.
+
+  `TableCellColors(scheme, row)` (a pure function, natively testable)
+  returns the fill/border colors a cell should draw with, given its own
+  zero-based row (row 0 doubles as "is this the header row" -- there's
+  no separate header-row flag of this app's own tables) --
+  `TableSchemeDefault` reproduces the exact fixed colors
+  (`rgb(249, 250, 251)` fill / `rgb(209, 213, 219)` border) every table
+  cell already drew with before this task, so a document saved before
+  the feature existed renders unchanged; `rendering.go`'s own
+  `BlockTableCell` case calls it instead of the old hardcoded pair.
+  Reachable from the canvas context menu's own table submenu
+  (`canvascontextmenu.go`): one "Table Color: <label>" item per
+  `model.TableSchemeOptions` entry, applying `SetTableScheme` to the
+  whole table and re-rendering.
+
+  **Still open:** export doesn't reflect a table's own scheme at all --
+  every `ExportX`'s own table-cell handling renders exactly as it
+  always did, colorless, regardless of `TableScheme`. Threading a
+  scheme through all seven export formats (`editor/export`, its own
+  separate package with its own separate test suite per format) is a
+  meaningfully larger, cross-cutting change deliberately not attempted
+  in this pass, the same "documented v1 scope cut" every other feature
+  in this file takes rather than trying to do everything reachable from
+  one data-model addition at once.
+
+  Verified by native tests in `model/tables_test.go`
+  (`TestSetTableScheme*`, `TestTableSchemeSurvives*` across insert/
+  delete row/column, `TestTableCellColors*` for all three built-ins,
+  `TestTableSchemeOptionsIncludesEveryBuiltinScheme`) and new
+  `verify_tables.ts` e2e coverage (a fresh table starting on Default,
+  the submenu's own three items, applying Banded Rows and confirming a
+  *different* cell in the same table reports the same scheme, and
+  clearing back to Default).

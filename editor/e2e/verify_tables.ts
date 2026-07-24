@@ -6,7 +6,7 @@
 // canvas context menu's own table submenu (Insert/Delete Row/Column,
 // Delete Table). See blocks.go's BlockTableCell doc comment for the
 // data model this all drives.
-import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launchEditor } from './testkit';
+import { assert, docState, field, clearDoc, clickCanvas, menuItem, refocus, report, launchEditor } from './testkit';
 
 (async () => {
   const port = process.env.PORT!;
@@ -139,6 +139,48 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
     `Delete Table should remove every table cell, got blocks=${field(state, 'blocks')}`);
   assert(field(state, 'text') === '',
     `Delete Table should leave the document empty (it was the table's only content), got ${JSON.stringify(field(state, 'text'))}`);
+
+  // --- Task #153: the table context menu's own Table Color submenu
+  // applies one of a small fixed set of built-in color schemes to the
+  // whole table at once, not just the clicked cell. ---
+  await clickCanvas(canvas, 10, 10);
+  await clearDoc(page, box);
+  await page.click('#toolbar-insert-table');
+  await page.waitForSelector('#table-panel:not(.hidden)');
+  await page.fill('#table-rows', '2');
+  await page.fill('#table-cols', '2');
+  await page.click('#table-insert');
+  await page.waitForTimeout(150);
+
+  state = await docState(page);
+  assert(field(state, 'tableScheme') === '', `a freshly-inserted table should start on the Default scheme, got tableScheme=${field(state, 'tableScheme')}`);
+
+  await canvas.click({ position: { x: 30, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  items = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(items.some(i => i.includes('Table Color: Default')) && items.some(i => i.includes('Table Color: Banded Rows')) && items.some(i => i.includes('Table Color: Bordered')),
+    `expected the Table Color submenu's own three built-in presets, got ${JSON.stringify(items)}`);
+
+  await menuItem(menu, 'Table Color: Banded Rows').click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'tableScheme') === 'banded', `Table Color: Banded Rows should set tableScheme=banded, got ${field(state, 'tableScheme')}`);
+
+  // Applies to the *whole* table, not just the cell that was clicked:
+  // Tab to a different cell and confirm it reports the same scheme.
+  await refocus(page);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab'); // now on the table's 4th cell
+  state = await docState(page);
+  assert(field(state, 'tableScheme') === 'banded', `every cell should share one table-wide scheme, got tableScheme=${field(state, 'tableScheme')} on a different cell`);
+
+  await canvas.click({ position: { x: 30, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  await menuItem(menu, 'Table Color: Default').click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'tableScheme') === '', `Table Color: Default should clear tableScheme back to "", got ${field(state, 'tableScheme')}`);
 
   // --- View mode hides the table submenu's mutating actions
   // entirely, the same posture the image submenu takes (task #133).

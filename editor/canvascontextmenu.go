@@ -164,6 +164,18 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			item("delete", "Delete Row", "Remove this row from the table", func() { ed.doc.DeleteTableRow(); ed.redraw(); ed.save() })
 			item("delete", "Delete Column", "Remove this column from the table", func() { ed.doc.DeleteTableColumn(); ed.redraw(); ed.save() })
 			item("delete_forever", "Delete Table", "Remove the whole table from the document", func() { ed.doc.DeleteTableBlock(); ed.redraw(); ed.save() })
+			// Task #153's own color scheme presets: one item per
+			// model.TableSchemeOptions entry (the "small fixed set of
+			// built-in schemes" that task's own doc comment describes),
+			// applied to the whole table at once.
+			for _, opt := range model.TableSchemeOptions {
+				opt := opt
+				item("palette", "Table Color: "+opt.Label, "Apply the "+opt.Label+" color scheme to this whole table", func() {
+					ed.doc.SetTableScheme(opt.Scheme)
+					ed.redraw()
+					ed.save()
+				})
+			}
 		}
 	} else {
 		// Task #133's own Edit/View-gated menu: Copy/Select All/Define/
