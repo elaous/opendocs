@@ -137,10 +137,10 @@ func renderDOCXBlock(doc *docx.RootDoc, b Block) error {
 // docxInline adds one Run per segment in segs, applying each run's
 // own Bold/Italic/Underline/Strikethrough via godocx's Run methods. A
 // soft line break becomes a real `<w:br/>` (AddBreak), Word's own
-// same-paragraph line break, matching RTF's own `\line`. Superscript
-// has no public setter on godocx's own Run type (its underlying
-// RunProperty.VertAlign field is never exposed) so, like PDF, it
-// renders as plain same-size text rather than an unsupported
+// same-paragraph line break, matching RTF's own `\line`. Superscript/
+// Subscript have no public setter on godocx's own Run type (its
+// underlying RunProperty.VertAlign field is never exposed) so, like
+// PDF, both render as plain same-size text rather than an unsupported
 // approximation.
 func docxInline(p *docx.Paragraph, segs []Segment) {
 	for _, seg := range segs {

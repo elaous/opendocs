@@ -215,12 +215,14 @@ func FontFor(k BlockKind, style Style, f CharFormat) string {
 	if f.FontFamily != "" {
 		family = cssFontFamily(f.FontFamily)
 	}
-	if f.Superscript {
-		// Shrunk here (not just visually raised at draw time in
+	if f.Superscript || f.Subscript {
+		// Shrunk here (not just visually raised/lowered at draw time in
 		// main.gox) so layoutDocument's own MeasureTextWidth call --
 		// which also goes through fontFor -- reserves the narrower
 		// width a smaller glyph actually needs, keeping layout and
-		// rendering in agreement.
+		// rendering in agreement. Subscript uses the same 0.65x shrink
+		// Superscript already does -- only the baseline offset direction
+		// differs between them (main.gox's own draw pass), not the size.
 		size *= 0.65
 	}
 	return fmt.Sprintf("%s%s%gpx %s", fontStyle, weight, size, family)

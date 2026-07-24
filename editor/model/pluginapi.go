@@ -28,6 +28,8 @@ func ParseFormatKind(name string) (formatKind, bool) {
 		return FormatStrikethrough, true
 	case "superscript":
 		return FormatSuperscript, true
+	case "subscript":
+		return FormatSubscript, true
 	}
 	return 0, false
 }

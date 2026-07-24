@@ -81,6 +81,11 @@ func (ed *editor) wireFormattingToolbar() {
 		ed.redraw()
 		ed.save()
 	})
+	ed.on("toolbar-subscript", "click", func() {
+		ed.doc.ToggleSelectionFormatAllCursors(model.FormatSubscript)
+		ed.redraw()
+		ed.save()
+	})
 	ed.on("toolbar-clearformat", "click", func() {
 		ed.doc.ClearSelectionFormatAllCursors()
 		ed.redraw()

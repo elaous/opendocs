@@ -444,39 +444,30 @@ depends on what:
     existing shortcut.
 - **Subscript formatting, plus a `x^y` Markdown trigger for
   Superscript.** Two related, but separate, pieces of work:
-  - **Subscript is a genuinely new `CharFormat` field, not yet
-    started** -- `Superscript` (`document.go:65`) is the one directly
-    comparable feature already built, and Subscript would mirror it
-    at every single layer that touches it today: a new
-    `CharFormat.Subscript bool` plus its own `FormatSubscript` toggle-
-    command constant (`document.go`'s `FormatSuperscript` and its
-    field-pointer accessor); `fontFor` (`layout.go:218-225`) shrinking
-    the glyph's own font size the same `0.65`x Superscript already
-    uses (done there, not just visually at draw time, so
-    `MeasureTextWidth`'s own layout pass and the actual drawn glyph
-    agree on the narrower width) but *lowering* the glyph's baseline
-    at draw time (`main.gox`'s own Superscript branch raises it by
-    `FontSize*0.35`; Subscript would lower it by a smaller offset --
+  - **Subscript formatting: done.** Mirrors `Superscript`
+    (`document.go`) at every layer: `CharFormat.Subscript bool` plus
+    its own `FormatSubscript` toggle-command constant and `fieldOf`
+    case; `FontFor` (`layout.go`) shrinks it the same `0.65`x
+    Superscript uses (`f.Superscript || f.Subscript`, one shared
+    branch, since the shrink itself doesn't differ, only the draw-time
+    baseline direction does); `main.gox`'s draw loop lowers the glyph
+    by `FontSize*0.15` (Superscript raises by `FontSize*0.35` --
     subscripts conventionally drop less than superscripts rise); a
-    toolbar button and `#toolbar-subscript` active-state reflection
-    (mirroring `toolbar-superscript`, `ui/toolbar.gox`); a default
-    keybinding (`Ctrl+.` is already Superscript's own --
-    `keybinding.go` -- so `Ctrl+,` is the natural pairing, though this
-    is configurable either way per task #125); a `selSubscript`
-    `#doc-state` field alongside the existing `selSuperscript` one;
-    round-tripping through marshal/unmarshal and the export `Segment`
-    DTO (`export/snapshot.go`) the same way every other boolean
-    `CharFormat` field already does; and matching per-format export
-    treatment in all six exporters -- real `<sub>`/`\sub` in HTML/RTF/
-    Markdown (Markdown falling back to inline HTML the same
-    undocumented-but-widely-accepted way Underline/Superscript already
-    do, `export/markdown.go`'s own doc comment), and the same
-    documented "dropped rather than approximated badly" fallback PDF
-    and DOCX already give Superscript (`export/pdf.go`/`export/
-    docx.go`'s own doc comments: PDF has no font-metric-based baseline
-    shifting to compute one correctly, and `godocx`'s `Run` type never
-    exposes the underlying `RunProperty.VertAlign` field DOCX would
-    need).
+    `#toolbar-subscript` button and active-state reflection; a default
+    `Ctrl+,` keybinding (`Ctrl+.` is Superscript's own, both
+    rebindable per task #125); a `selSubscript` `#doc-state` field
+    alongside `selSuperscript`; round-trips through marshal/unmarshal
+    and the export `Segment` DTO; real `<sub>`/`\sub` in HTML/RTF/
+    Markdown (Markdown via the same inline-HTML fallback Underline/
+    Superscript already use), and the same documented "dropped rather
+    than approximated badly" fallback PDF/DOCX already give
+    Superscript. Superscript and Subscript are also now mutually
+    exclusive -- toggling one on for a selection clears the other,
+    since a glyph can't be simultaneously raised and lowered and the
+    font-size shrink doesn't stack (`toggleSelectionFormat`,
+    `document.go`). The scripting plugin API's `ParseFormatKind`
+    (`pluginapi.go`) also recognizes `"subscript"` now, alongside
+    `"superscript"`.
   - **A `^` Markdown trigger for (already-existing) Superscript** is
     the other half, and needs its own new hook the same way the link/
     table shortcuts above do -- none of today's `markdownShortcut` map

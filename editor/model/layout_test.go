@@ -65,6 +65,10 @@ func TestFontForCharFormatOverridesAndSuperscriptShrinks(t *testing.T) {
 	if !strings.Contains(sup, px(FontSize*0.65)) {
 		t.Fatalf("fontFor(paragraph, Normal, {Superscript: true}) = %q, want shrunk to fontSize*0.65 (%v) so layout reserves the narrower width a smaller glyph needs", sup, FontSize*0.65)
 	}
+	sub := FontFor(BlockParagraph, NormalStyle(), CharFormat{Subscript: true})
+	if !strings.Contains(sub, px(FontSize*0.65)) {
+		t.Fatalf("fontFor(paragraph, Normal, {Subscript: true}) = %q, want shrunk to fontSize*0.65 (%v), the same shrink Superscript gets", sub, FontSize*0.65)
+	}
 }
 
 func TestFontForStyleBoldItalicSizeCascade(t *testing.T) {

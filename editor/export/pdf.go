@@ -84,11 +84,12 @@ func pxToPt(px float64) float64 {
 // run's own measured span, since gopdf's Text/Cell draw glyphs only,
 // no built-in decoration), and Link (a real clickable
 // AddExternalLink annotation over the run's own bounding box) are all
-// supported; Superscript renders as plain same-size, same-baseline
-// text -- real superscript needs accurate font-metric-based baseline
-// shifting this package doesn't attempt to compute, so it's dropped
-// rather than approximated badly, the same "flag what's simplified"
-// posture RTF's own image-placeholder tradeoff already takes.
+// supported; Superscript/Subscript render as plain same-size, same-
+// baseline text -- real superscript/subscript need accurate font-
+// metric-based baseline shifting this package doesn't attempt to
+// compute, so both are dropped rather than approximated badly, the
+// same "flag what's simplified" posture RTF's own image-placeholder
+// tradeoff already takes.
 type PDF struct{}
 
 func (PDF) Export(snap Snapshot) ([]byte, error) {

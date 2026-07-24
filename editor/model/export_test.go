@@ -122,6 +122,18 @@ func TestExportMarkdownInlineFormatting(t *testing.T) {
 	}
 }
 
+func TestExportMarkdownSubscript(t *testing.T) {
+	d := newTestDoc("H2O")
+	d.Anchor, d.Cursor = 1, 2 // "2"
+	d.ToggleSelectionFormatAllCursors(FormatSubscript)
+
+	got := d.ExportMarkdown()
+	want := "H<sub>2</sub>O\n"
+	if got != want {
+		t.Fatalf("ExportMarkdown() = %q, want %q", got, want)
+	}
+}
+
 func TestExportMarkdownLink(t *testing.T) {
 	d := newDocument()
 	d.InsertLink("gojiberry", "https://github.com/elaous/gojiberry")
@@ -325,6 +337,17 @@ func TestExportHTMLInlineFormattingAndEscaping(t *testing.T) {
 	}
 }
 
+func TestExportHTMLSubscript(t *testing.T) {
+	d := newTestDoc("H2O")
+	d.Anchor, d.Cursor = 1, 2 // "2"
+	d.ToggleSelectionFormatAllCursors(FormatSubscript)
+
+	got := d.ExportHTML()
+	if !strings.Contains(got, "H<sub>2</sub>O") {
+		t.Fatalf("ExportHTML() = %q, want H<sub>2</sub>O", got)
+	}
+}
+
 func TestExportHTMLLink(t *testing.T) {
 	d := newDocument()
 	d.InsertLink("gojiberry", "https://github.com/elaous/gojiberry")
@@ -437,6 +460,18 @@ func TestExportRTFInlineFormatting(t *testing.T) {
 
 	got := d.ExportRTF()
 	want := `{\b bold} {\i italic} {\strike strike} {\ul under} {\super super}`
+	if !strings.Contains(got, want) {
+		t.Fatalf("ExportRTF() = %q, want it to contain %q", got, want)
+	}
+}
+
+func TestExportRTFSubscript(t *testing.T) {
+	d := newTestDoc("H2O")
+	d.Anchor, d.Cursor = 1, 2 // "2"
+	d.ToggleSelectionFormatAllCursors(FormatSubscript)
+
+	got := d.ExportRTF()
+	want := `{\sub 2}`
 	if !strings.Contains(got, want) {
 		t.Fatalf("ExportRTF() = %q, want it to contain %q", got, want)
 	}

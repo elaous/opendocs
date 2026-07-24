@@ -228,6 +228,37 @@ func TestFormattingRoundTripsThroughMarshalUnmarshal(t *testing.T) {
 	}
 }
 
+func TestSubscriptRoundTripsThroughMarshalUnmarshal(t *testing.T) {
+	d := newTestDoc("formatting")
+	d.toggleSelectionFormat(0, 4, FormatSubscript)
+
+	data, err := MarshalDocument(d)
+	if err != nil {
+		t.Fatalf("marshalDocument: %v", err)
+	}
+	got, err := UnmarshalDocument(data, "replica-sub")
+	if err != nil {
+		t.Fatalf("unmarshalDocument: %v", err)
+	}
+	if f := got.FmtAt(0); !f.Subscript {
+		t.Fatalf("fmtAt(0) after round trip = %+v, want Subscript true", f)
+	}
+	if f := got.FmtAt(5); f.Subscript {
+		t.Fatalf("fmtAt(5) after round trip = %+v, want no Subscript override", f)
+	}
+
+	// omitempty keeps a document that never used Subscript byte-compatible
+	// with older saves, same as Strikethrough.
+	plain := newTestDoc("no formatting here")
+	data, err = MarshalDocument(plain)
+	if err != nil {
+		t.Fatalf("marshalDocument: %v", err)
+	}
+	if strings.Contains(data, "subscript") {
+		t.Fatalf("marshalDocument output includes %q for a document that never used it: %s", "subscript", data)
+	}
+}
+
 func TestRunsMergesOnlyMatchingStrikethroughColorHighlight(t *testing.T) {
 	d := newTestDoc("abcd")
 	d.setSelectionColor(0, 2, "#ff0000") // "ab" red

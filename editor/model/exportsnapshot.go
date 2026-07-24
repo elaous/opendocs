@@ -131,6 +131,7 @@ func exportFormat(f CharFormat) export.Format {
 		Underline:     f.Underline,
 		Strikethrough: f.Strikethrough,
 		Superscript:   f.Superscript,
+		Subscript:     f.Subscript,
 	}
 	if f.StyleName == "Link" {
 		ef.Href = f.Href

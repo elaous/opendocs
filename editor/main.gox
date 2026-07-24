@@ -789,14 +789,16 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		}
 		ed.ctx.SetFillStyle(textColor)
 		ed.ctx.SetFont(model.FontFor(ed.doc.Blocks[lineOfChar].Kind, ed.doc.EffectiveStyle(lineOfChar, i), charFmt))
-		// Superscript raises the glyph visually (smaller font, already
-		// baked into fontFor/layoutDocument so measurement and drawing
-		// agree) without moving its stored baseline Y -- cursor
-		// placement and hit-testing stay tied to the normal line, not
-		// the visually-raised glyph.
+		// Superscript raises the glyph visually and Subscript lowers it
+		// (both already shrink the font in fontFor/layoutDocument so
+		// measurement and drawing agree) without moving its stored
+		// baseline Y -- cursor placement and hit-testing stay tied to
+		// the normal line, not the visually-shifted glyph.
 		glyphY := y
 		if charFmt.Superscript {
 			glyphY -= model.FontSize * 0.35
+		} else if charFmt.Subscript {
+			glyphY += model.FontSize * 0.15
 		}
 		ed.ctx.FillText(string(ch), cl.X, glyphY)
 		// Underline/Strikethrough are drawn manually (canvas text has
@@ -910,12 +912,13 @@ func (ed *editor) redrawImpl(followCursor bool) {
 // own #*-result spans play elsewhere in gojiberry.
 func (ed *editor) updateDebugState() {
 	lo, hi := ed.doc.Selection()
-	bold, italic, underline, strikethrough, superscript := false, false, false, false, false
+	bold, italic, underline, strikethrough, superscript, subscript := false, false, false, false, false, false
 	charStyleName, selFontFamily, selColor, selHighlight, selHref := "", "", "", "", ""
 	selFontSize := 0.0
 	if ed.doc.HasSelection() {
 		f := ed.doc.FmtAt(lo)
 		bold, italic, underline, superscript = f.Bold, f.Italic, f.Underline, f.Superscript
+		subscript = f.Subscript
 		strikethrough = f.Strikethrough
 		charStyleName = f.StyleName
 		selFontSize, selFontFamily = f.FontSize, f.FontFamily
@@ -969,6 +972,7 @@ func (ed *editor) updateDebugState() {
 			" selUnderline=" + boolstr(underline) +
 			" selStrikethrough=" + boolstr(strikethrough) +
 			" selSuperscript=" + boolstr(superscript) +
+			" selSubscript=" + boolstr(subscript) +
 			" selStyleName=" + charStyleName +
 			" selFontSize=" + itoa(int(selFontSize)) +
 			" selFontFamily=" + selFontFamily +
@@ -1107,6 +1111,7 @@ func (ed *editor) updateToolbarState() {
 	setActive("toolbar-underline", f.Underline.OK && f.Underline.Value)
 	setActive("toolbar-strikethrough", f.Strikethrough.OK && f.Strikethrough.Value)
 	setActive("toolbar-superscript", f.Superscript.OK && f.Superscript.Value)
+	setActive("toolbar-subscript", f.Subscript.OK && f.Subscript.Value)
 	setActive("toolbar-link", f.StyleName.OK && f.StyleName.Value == "Link")
 
 	sizeSelect := ed.element("toolbar-fontsize")
@@ -1183,7 +1188,7 @@ var mutatingToolbarIDs = []string{
 	"toolbar-insert-image", "toolbar-insert-table", "toolbar-add-comment", "toolbar-tag", "toolbar-bold", "toolbar-italic",
 	"toolbar-underline", "toolbar-strikethrough", "toolbar-color",
 	"toolbar-color-clear", "toolbar-highlight", "toolbar-highlight-clear",
-	"toolbar-superscript", "toolbar-clearformat", "toolbar-copyformat", "toolbar-titlecase", "toolbar-sentencecase",
+	"toolbar-superscript", "toolbar-subscript", "toolbar-clearformat", "toolbar-copyformat", "toolbar-titlecase", "toolbar-sentencecase",
 	"toolbar-bullet", "toolbar-numbered", "toolbar-lineheight",
 	"toolbar-indent-increase", "toolbar-indent-decrease",
 	"toolbar-indentright-increase", "toolbar-indentright-decrease",
