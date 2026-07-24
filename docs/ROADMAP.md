@@ -393,6 +393,113 @@ depends on what:
   schemes to start (no user-authored custom schemes yet -- that's the
   same follow-on the Style Editor was for named paragraph/character
   styles).
+- **Markdown auto-conversion: links and tables.** Today's
+  `markdownShortcut` map (`blocks.go`) only covers whole-*line* Kind
+  conversions -- `#`/`##`/`###`, `-`/`*`, `1.`, `>`, and code's
+  triple-backtick, each triggered by typing the one character right
+  after the recognized prefix (a space, or the third backtick) and
+  consuming that trigger text. Links and tables need two genuinely
+  different mechanisms, neither built yet:
+  - **Link syntax, `[label](url)`.** Unlike the existing shortcuts,
+    this converts a *span* mid-line, not a whole line's own Kind, so
+    it can't reuse `TryMarkdownShortcut`'s line-Kind-only shape
+    directly -- it needs its own hook, triggered the moment the
+    closing `)` is typed: scan backward on the current line for a
+    well-formed `[...](...)` immediately before the cursor (bounded
+    by the line start or wherever the last successful conversion left
+    off, so it can't reach back across an earlier, already-settled
+    part of the line), validate the URL the same conservative way
+    `looksLikeURL` already does for paste-a-URL-over-a-selection
+    (clipboard.go), then delete the whole matched span and replace it
+    with just the label text carrying `StyleName: "Link"` and `Href`
+    -- exactly `Document.InsertLink`'s own existing shape (`link.go`),
+    just fed a range this hook computed instead of the Insert Link
+    dialog's own selection. An incomplete or malformed pattern (no
+    closing paren yet, an unbalanced bracket, a URL that fails the
+    loose check) simply doesn't trigger, leaving the typed text alone
+    -- the same "no match, no-op" posture `TryMarkdownShortcut` already
+    takes.
+  - **Table syntax, `| a | b |`.** A real markdown table is normally a
+    header row, a separator row (`|---|---|`), and one or more data
+    rows -- detecting the whole shape (not just one row in isolation)
+    is what lets the column *count* and the *real* row count both be
+    inferred from what was actually typed, rather than needing a
+    separate row/column prompt the way the toolbar's Insert Table
+    button still would. The natural trigger point is the Enter right
+    after a separator row is completed: at that point the header row
+    above it fixes the column count, and `InsertTable(rows, cols)`
+    (`blocks.go`) converts the whole typed block into a real
+    `BlockTableCell` grid in one shot, dropping the pipe/dash syntax
+    entirely and copying each header/data cell's own text into its
+    matching cell. Simpler alternative, if the multi-line parse proves
+    fragile in practice: convert on the very first `| a | b |` row
+    alone (no separator row required), immediately, the same
+    single-line-trigger shape every existing shortcut already uses --
+    fewer typed characters recognized correctly, but one mechanism
+    instead of two, and still upgradable to the fuller header+
+    separator detection later without changing the data model. Either
+    way, undo is free: both would go through `InsertLink`/
+    `InsertTable`, ordinary buffer mutations `save()`'s own snapshot-
+    based undo already covers with no extra wiring, the same as every
+    existing shortcut.
+- **Subscript formatting, plus a `x^y` Markdown trigger for
+  Superscript.** Two related, but separate, pieces of work:
+  - **Subscript is a genuinely new `CharFormat` field, not yet
+    started** -- `Superscript` (`document.go:65`) is the one directly
+    comparable feature already built, and Subscript would mirror it
+    at every single layer that touches it today: a new
+    `CharFormat.Subscript bool` plus its own `FormatSubscript` toggle-
+    command constant (`document.go`'s `FormatSuperscript` and its
+    field-pointer accessor); `fontFor` (`layout.go:218-225`) shrinking
+    the glyph's own font size the same `0.65`x Superscript already
+    uses (done there, not just visually at draw time, so
+    `MeasureTextWidth`'s own layout pass and the actual drawn glyph
+    agree on the narrower width) but *lowering* the glyph's baseline
+    at draw time (`main.gox`'s own Superscript branch raises it by
+    `FontSize*0.35`; Subscript would lower it by a smaller offset --
+    subscripts conventionally drop less than superscripts rise); a
+    toolbar button and `#toolbar-subscript` active-state reflection
+    (mirroring `toolbar-superscript`, `ui/toolbar.gox`); a default
+    keybinding (`Ctrl+.` is already Superscript's own --
+    `keybinding.go` -- so `Ctrl+,` is the natural pairing, though this
+    is configurable either way per task #125); a `selSubscript`
+    `#doc-state` field alongside the existing `selSuperscript` one;
+    round-tripping through marshal/unmarshal and the export `Segment`
+    DTO (`export/snapshot.go`) the same way every other boolean
+    `CharFormat` field already does; and matching per-format export
+    treatment in all six exporters -- real `<sub>`/`\sub` in HTML/RTF/
+    Markdown (Markdown falling back to inline HTML the same
+    undocumented-but-widely-accepted way Underline/Superscript already
+    do, `export/markdown.go`'s own doc comment), and the same
+    documented "dropped rather than approximated badly" fallback PDF
+    and DOCX already give Superscript (`export/pdf.go`/`export/
+    docx.go`'s own doc comments: PDF has no font-metric-based baseline
+    shifting to compute one correctly, and `godocx`'s `Run` type never
+    exposes the underlying `RunProperty.VertAlign` field DOCX would
+    need).
+  - **A `^` Markdown trigger for (already-existing) Superscript** is
+    the other half, and needs its own new hook the same way the link/
+    table shortcuts above do -- none of today's `markdownShortcut` map
+    entries apply mid-run character formatting, only whole-line Kind
+    conversions. Two designs, differing in how the span's own end gets
+    decided: **closing-caret** (Pandoc's own convention: `x^2^`,
+    triggering the instant the *second* `^` is typed, turning
+    everything between the two carets into one Superscript span and
+    consuming both delimiters) handles a multi-character exponent
+    (`x^10^`) correctly and unambiguously, the same "trigger consumes
+    its own delimiters" shape the link syntax above already takes;
+    **single-character** (matching the user's own literal `x^y`
+    example: `^` immediately toggles Superscript on for exactly the
+    next character typed, then back off, no closing delimiter needed
+    at all) is simpler to implement and matches simple chemistry/math
+    notation (`H^2` for a superscript 2) but can't express a multi-
+    character exponent in one uninterrupted trigger. Whichever is
+    picked, applying it is just `ToggleSelectionFormatAllCursors`/
+    `CharFormat.Superscript` on the matched span -- Subscript above
+    would want the exact same trigger mechanism made available for a
+    `_` (underscore) delimiter once it exists, `x_2_`/`x_2` for CO_2-
+    style subscripts, the same way this file's own convention already
+    pairs Superscript/Subscript everywhere else they're mentioned.
 - **Convert selection to multi-cursor (end of line/paragraph).** A
   command -- reachable from a keyboard shortcut and a new item in the
   canvas context menu whenever a non-empty selection is active --
@@ -1465,3 +1572,66 @@ depends on what:
   against whatever address the deployer actually exposes -- not
   attempted in this v1, which stays local-only (no `/auth/*` wired up
   in `docker-compose.yml` at all).
+- **Real, multi-service integration tests.** Today's "integration"
+  coverage is narrower than it sounds: `sync_e2e_test.go`/
+  `fontpicker_e2e_test.go` do start a real `syncserver.Server`/
+  fontserver instance in-process (an `httptest`-style server inside
+  the same test binary, not a separate container) alongside the
+  editor's own file server, and drive real cross-service traffic
+  through a real headless browser -- genuine integration tests, just
+  narrow ones. Everything else that talks to a backend is mocked at
+  the browser layer instead: `verify_canvascontextmenu.ts`'s own
+  Translate-with-a-configured-backend test intercepts the `/translate`
+  request via `page.route` rather than running a real
+  `translateserver`; `storage.RemoteAdapter` (the docstore client) has
+  native Go tests against an `httptest.NewServer`, but nothing drives
+  it through the actual browser+WASM app end to end the way sync/
+  fontpicker get. And nothing today exercises task #143's own
+  `docker-compose.yml` stack as a whole -- real containers, real
+  networking between them, a document actually round-tripping through
+  `docstore`'s HTTP API from a real headless browser hitting the
+  `nginx`-served client, not just the one-off manual `docker compose
+  up --build` smoke test that entry's own writeup describes. A real
+  version of this would need its own test tier (likely a separate `go
+  test` target or CI job, since `docker compose up`/image builds are
+  far too slow to run on every local `go test ./...`): build every
+  image, bring the stack up, point a headless-browser e2e run at the
+  compose network's own published ports the same way `docker-
+  compose.yml`'s top comment already documents for a human deployer,
+  and tear it down after -- covering the exact cross-container paths
+  today's mocked/in-process tests can't: a save actually reaching
+  `docstore` over the compose network, `syncserver`/`fontserver`/
+  `translateserver` all running as their own real, separately-built
+  containers rather than linked into the test binary. Not started.
+- **Error fallback when a save actually fails -- a real, confirmed gap
+  today, not a hypothetical.** `flushSave` (`main.gox`)
+  calls `storage.Save(docID, []byte(s))` and discards the returned
+  error outright, then unconditionally calls
+  `setSaveStatus(saveStatusSaved)` -- so a `RemoteAdapter.Save` failure
+  (the network's down, `docstore` is unreachable, or it answers with a
+  non-2xx status -- `storage/browser.go`'s own `RemoteAdapter.Save`
+  already returns a real `error` for exactly these cases) shows
+  "Saved" in the toolbar's `#save-status` indicator while the edit
+  silently never left the browser. `LocalStorageAdapter`/
+  `IndexedDBAdapter` can fail too (quota exceeded, private-browsing
+  restrictions, a corrupted IndexedDB), same blind spot. The fix
+  belongs in `flushSave` itself: on a non-nil error from the
+  configured backend, fall back to writing the same already-marshaled
+  bytes to a local adapter (LocalStorage, always available, as the
+  backstop under IndexedDB/Remote the way it already effectively is
+  the default backend) instead of just dropping them, surface a
+  distinct status (e.g. "Not saved -- using local backup", not the
+  same "Saved" text success already uses) so the user actually knows
+  their edit didn't reach the real backend, and retry the real
+  backend's own save on the *next* successful `flushSave` (or a
+  shorter dedicated retry timer while the failure persists) rather
+  than requiring the user to notice and manually resave. Needs its own
+  design pass, not just an error check: how this interacts with the
+  opt-in CRDT sync path (`?sync=`, a genuinely different replication
+  mechanism from `storage.Save`) if both are active on the same
+  document; whether a local fallback write should be flagged
+  (`AppConfig`- or per-document-level) so a later reconnect can tell
+  "this local copy is newer than what's on the remote backend" apart
+  from an ordinary save; and how long a local-only document should be
+  allowed to drift before the UI escalates past a quiet status-text
+  change. Not started.
