@@ -3,14 +3,19 @@
 // js/wasm build tag, the same "pure logic gets a plain native unit
 // test" split spell.go/layout.go's own doc comments establish.
 // editor/layout.go (wasm-only) is the thin integration on top: it
-// spots a word that won't fit its row as a whole, calls
-// HyphenatePositions/HyphenationBreak here to decide whether (and
-// where) to break it, and -- if so -- records a HyphenMark on the
+// spots a word (one CharFormat.Hyphenatable marked, see document.go's
+// own doc comment for that field -- set on-request, scoped to
+// whatever text the user selected when they asked for it, via the
+// canvas context menu's own "Hyphenate" action, not a single
+// always-on document-wide toggle) that won't fit its row as a whole,
+// calls HyphenatePositions/HyphenationBreak here to decide whether
+// (and where) to break it, and -- if so -- records a HyphenMark on the
 // resulting Layout for main.gox's redraw to actually paint.
 //
 // Unlike a real word processor's own permanent, typed hyphen, this is
-// a *soft* hyphen: nothing is ever inserted into the document's own
-// buffer. layoutDocument recomputes every HyphenMark from scratch on
+// a *soft* hyphen: nothing about *where* to break is ever inserted
+// into the document's own buffer -- only that a word is eligible at
+// all. layoutDocument recomputes every HyphenMark from scratch on
 // every redraw, the same way it recomputes every word-wrap decision
 // already -- reflowing the document (a font-size change, a resize, an
 // edit earlier in the paragraph) naturally moves or removes a
@@ -33,8 +38,8 @@ var hyphenPatternsGz []byte
 // hyphenLang caches the parsed pattern set across calls -- parsing
 // ~5,000 TeX-style patterns costs real time not worth paying at
 // package init for a document that never triggers a hyphenation
-// lookahead (View mode, HyphenationEnabled off, or any native test
-// unrelated to it).
+// lookahead (nobody's ever run "Hyphenate" on any of it, or any native
+// test unrelated to it).
 var hyphenLang *hyphenation.Lang
 
 // loadHyphenationPatterns parses the embedded hyph-en-us pattern file
@@ -97,7 +102,7 @@ func HyphenatePositions(word string) []int {
 // this replaces already followed; ok is false when even the earliest
 // candidate doesn't fit (the row has essentially no room left), in
 // which case the caller should fall back to that same character-level
-// wrap exactly as if HyphenationEnabled were off.
+// wrap exactly as if the word weren't marked Hyphenatable at all.
 func HyphenationBreak(runeWidths []float64, positions []int, availWidth, hyphenWidth float64) (offset int, ok bool) {
 	limit := availWidth - hyphenWidth
 	if limit < 0 {

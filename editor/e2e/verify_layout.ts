@@ -67,6 +67,59 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   assert(field(state, 'text') === 'above\n\nbelow', 'typing after clicking under the image landed on the trailing paragraph, got: ' + JSON.stringify(field(state, 'text')));
   assert(field(state, 'blocks') === 'paragraph,image,paragraph', 'the image block survived the typing, got blocks=' + field(state, 'blocks'));
 
+  // --- Task #159: a tall image landing as the very first row of a
+  // fresh frame/page (InsertImage converts an empty first paragraph in
+  // place -- model/images_test.go's own
+  // TestInsertImageConvertsAnEmptyParagraphInPlace -- so a brand new,
+  // empty document's own image insert is exactly that scenario) used
+  // to compute its own baseline as the frame's bare top edge
+  // (frames[frameIdx].Y), which -- since RowBoxTop's box extends
+  // *upward* from a row's baseline by its own height -- pushed a row
+  // taller than roughly a margin's worth of height off-canvas above
+  // the frame entirely. model.FrameTopBaseline fixes this by shifting
+  // the landing baseline down by (rowHeight - LineHeight) whenever
+  // rowHeight exceeds LineHeight, capping the image's own overhang
+  // above the margin at the same small amount an ordinary text row
+  // already has -- leaving an ordinary (rowHeight == LineHeight)
+  // document's own layout completely unchanged, only correcting the
+  // oversized-row case. Proven here not by a hand-computed click
+  // position (fragile against any future constant change) but by
+  // reading cursorY straight off #doc-state: InsertImage leaves the
+  // cursor on the fresh empty paragraph right after the image (same
+  // native-test precedent above), so under the corrected math its own
+  // baseline is exactly marginTop + imageRowHeight (the +LineHeight/
+  // -LineHeight from the image's own shifted baseline and the
+  // paragraph's own row height cancel out) -- had the bug still been
+  // present, that same paragraph would have landed at only
+  // marginTop + LineHeight, hundreds of pixels too high, overlapping
+  // the (mostly off-canvas) image entirely instead of sitting flush
+  // below it. ---
+  await clickCanvas(canvas, 10, 10);
+  box = (await canvas.boundingBox())!;
+  await clearDoc(page, box);
+  const tallPngB64 = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 300; c.height = 500;
+    const g = c.getContext('2d')!;
+    g.fillStyle = 'rgb(30, 120, 200)';
+    g.fillRect(0, 0, 300, 500);
+    return c.toDataURL('image/png').split(',')[1]!;
+  });
+  await page.setInputFiles('#image-file-input', {
+    name: 'tall.png', mimeType: 'image/png', buffer: Buffer.from(tallPngB64, 'base64'),
+  });
+  await page.waitForFunction(() => {
+    const m = document.getElementById('doc-state')!.textContent!.match(/ blocks=([^ ]+)/);
+    return !!m && m[1]!.split(',').includes('image');
+  }, null, { timeout: 5000 });
+  state = await docState(page);
+  assert(field(state, 'blocks') === 'image,paragraph', 'inserting into an empty document should convert its own paragraph in place, got blocks=' + field(state, 'blocks'));
+  const marginTop = 96;
+  const imageRowHeight = 500; // 300x500 fits well within the column width, so it keeps its natural (unscaled) height
+  const wantCursorY = marginTop + imageRowHeight; // the +LineHeight/-LineHeight from the image's own shifted baseline and the trailing paragraph's own row height cancel out
+  assert(field(state, 'cursorY') === String(wantCursorY),
+    `the paragraph after a ${imageRowHeight}px-tall first-row image should land at marginTop+imageRowHeight = ${wantCursorY}, got cursorY=${field(state, 'cursorY')} (a much smaller value close to marginTop+LineHeight means the image's own row landed at the frame's bare top edge again -- task #159's bug)`);
+
   // --- Images: paste (Ctrl/Cmd+V with an image on the clipboard) and
   // drag-drop onto the canvas both insert through insertImageFile, the
   // same path the toolbar's own file picker uses -- exercised here via

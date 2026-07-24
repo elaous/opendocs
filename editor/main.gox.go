@@ -640,7 +640,7 @@ func (ed *editor) redrawPreservingScroll() {
 func (ed *editor) redrawImpl(followCursor bool) {
 	w, h := float64(ed.canvas.Width())/ed.zoom, float64(ed.canvas.Height())/ed.zoom
 
-	lay := layoutDocument(ed.ctx, ed.doc, ed.config.HyphenationEnabled)
+	lay := layoutDocument(ed.ctx, ed.doc)
 	ed.lastLayout = lay
 	if followCursor {
 		ed.scrollToCursor(h)
@@ -982,6 +982,7 @@ func (ed *editor) drawPeerCursors(lay *model.Layout) {
 func (ed *editor) updateDebugState() {
 	lo, hi := ed.doc.Selection()
 	bold, italic, underline, strikethrough, superscript, subscript := false, false, false, false, false, false
+	hyphenatable := false
 	charStyleName, selFontFamily, selColor, selHighlight, selHref := "", "", "", "", ""
 	selFontSize := 0.0
 	if ed.doc.HasSelection() {
@@ -989,6 +990,7 @@ func (ed *editor) updateDebugState() {
 		bold, italic, underline, superscript = f.Bold, f.Italic, f.Underline, f.Superscript
 		subscript = f.Subscript
 		strikethrough = f.Strikethrough
+		hyphenatable = f.Hyphenatable
 		charStyleName = f.StyleName
 		selFontSize, selFontFamily = f.FontSize, f.FontFamily
 		selColor, selHighlight = f.Color, f.Highlight
@@ -1042,6 +1044,7 @@ func (ed *editor) updateDebugState() {
 			" selStrikethrough=" + boolstr(strikethrough) +
 			" selSuperscript=" + boolstr(superscript) +
 			" selSubscript=" + boolstr(subscript) +
+			" selHyphenatable=" + boolstr(hyphenatable) +
 			" selStyleName=" + charStyleName +
 			" selFontSize=" + itoa(int(selFontSize)) +
 			" selFontFamily=" + selFontFamily +
@@ -1112,7 +1115,6 @@ func (ed *editor) updateDebugState() {
 			// give a test, just for grammarIssues' own flagged spans.
 			" grammarCheckEnabled=" + boolstr(ed.config.GrammarCheckEnabled) +
 			" grammarRanges=" + grammarRangesStr +
-			" hyphenationEnabled=" + boolstr(ed.config.HyphenationEnabled) +
 			// spellLanguage/spellLanguageLoading (task: language settings):
 			// a test's own hook for confirming a language switch actually
 			// took effect and for waiting out an in-progress download

@@ -576,7 +576,11 @@ depends on what:
   to need task #105's own on-demand-download shape) and English-only
   for now; a genuinely downloadable, per-language pattern pack
   (mirroring `availableLanguages`) is exactly the kind of extension
-  the Language Hub entry below already anticipates.
+  the Language Hub entry below already anticipates. On-request and
+  scoped to the current selection (a canvas-context-menu "Hyphenate"
+  action, `CharFormat.Hyphenatable`) rather than a global always-on
+  toggle -- corrected after initial review; there's no Settings panel
+  checkbox for it anymore.
 
   Translation through a configurable external backend is **Done**
   (task #106): unlike dictionaries/hyphenation, translation is the one

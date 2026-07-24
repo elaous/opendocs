@@ -38,19 +38,22 @@ import (
 // document_test.go/layout_test.go can exercise them natively without
 // a browser.
 //
-// hyphenationEnabled (config.AppConfig.HyphenationEnabled) gates task
-// #97's own word-lookahead: whenever the loop below is about to start
-// a word that provably won't fit the rest of its row as a whole, it
-// looks for a hyph-en-us break point (model.HyphenatePositions/
-// HyphenationBreak, hyphenation.go) whose own prefix does fit, and if
-// one exists, forces the row to break there instead of at wherever
-// plain per-character overflow would otherwise land -- recording the
-// inserted "-" glyph's own position in the returned Layout's Hyphens
-// for main.gox's redraw to paint. Finding no valid break point (a
-// very long word, a non-alphabetic token, or simply hyphenationEnabled
-// false) falls through to that same unchanged per-character wrap,
+// Task #97's own word-lookahead is gated per-character on
+// CharFormat.Hyphenatable (see that field's own doc comment for why
+// this is on-request/selection-scoped rather than a single always-on
+// document-wide toggle): whenever the loop below is about to start a
+// word whose own first character carries Hyphenatable and that
+// provably won't fit the rest of its row as a whole, it looks for a
+// hyph-en-us break point (model.HyphenatePositions/HyphenationBreak,
+// hyphenation.go) whose own prefix does fit, and if one exists, forces
+// the row to break there instead of at wherever plain per-character
+// overflow would otherwise land -- recording the inserted "-" glyph's
+// own position in the returned Layout's Hyphens for main.gox's redraw
+// to paint. Finding no valid break point (a very long word, a
+// non-alphabetic token, or simply a word nobody ever asked to be
+// hyphenated) falls through to that same unchanged per-character wrap,
 // exactly as if this whole feature didn't exist.
-func layoutDocument(ctx *html.Context2D, d *model.Document, hyphenationEnabled bool) *model.Layout {
+func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 	n := d.Len()
 	lay := &model.Layout{Chars: make([]model.CharLayout, n+1)}
 	// nextForcedBreak is set by the word-lookahead below to a buffer
@@ -181,7 +184,12 @@ func layoutDocument(ctx *html.Context2D, d *model.Document, hyphenationEnabled b
 	// every block transition (see the '\n' branch below).
 	indR := d.StyleForBlock(0).IndentRight
 	rowHeight := rowHeightAtLine(0, frames[frameIdx].W-ind-indR)
-	x, y, line := frames[frameIdx].X+ind, frames[frameIdx].Y, 0
+	// The document's very first row is the first "fresh frame top"
+	// landing task #159 fixed -- see model.FrameTopBaseline's own doc
+	// comment for why frames[frameIdx].Y itself is the wrong baseline
+	// whenever rowHeight is taller than an ordinary text row (a
+	// non-floating image, most commonly).
+	x, y, line := frames[frameIdx].X+ind, model.FrameTopBaseline(frames[frameIdx].Y, rowHeight), 0
 
 	// rowLeft/rowContentRight/rowWidth/rowLogicalLine are per-visual-row
 	// bookkeeping for applyRowAlignment (layout.go), the second
@@ -362,8 +370,14 @@ func layoutDocument(ctx *html.Context2D, d *model.Document, hyphenationEnabled b
 				}
 				// Landing at a fresh frame/column/page's own top is
 				// never owed extra space above it, the same reasoning
-				// startRow's own unconditional discard uses.
-				nextY = frames[frameIdx].Y
+				// startRow's own unconditional discard uses. The
+				// baseline itself still needs FrameTopBaseline, not
+				// frames[frameIdx].Y directly (task #159) -- rowHeight
+				// here is already this row's own (the caller updates it
+				// before calling advanceRow), so a tall row (an image)
+				// lands with its own top flush against the fresh
+				// frame's top instead of extending above it.
+				nextY = model.FrameTopBaseline(frames[frameIdx].Y, rowHeight)
 			}
 			y = nextY
 			if spans := rowIntervalsHere(y); len(spans) > 0 {
@@ -511,7 +525,13 @@ func layoutDocument(ctx *html.Context2D, d *model.Document, hyphenationEnabled b
 					regionStartPage = -1
 					frames = framesFor(page, 0)
 					frameIdx = 0
-					y, line = frames[0].Y, line+1
+					// Another "fresh page top" landing (task #159) --
+					// rowHeight was already recomputed for logicalLine
+					// just above, so FrameTopBaseline keeps a tall row
+					// (an image starting a new column-count region)
+					// flush against this page's own top instead of
+					// extending above it.
+					y, line = model.FrameTopBaseline(frames[0].Y, rowHeight), line+1
 					startRow(y)
 					openRow()
 					continue
@@ -572,7 +592,7 @@ func layoutDocument(ctx *html.Context2D, d *model.Document, hyphenationEnabled b
 			advanceRow()
 			nextForcedBreak = -1
 		}
-		if hyphenationEnabled && nextForcedBreak < 0 && model.IsHyphenWordChar(ch) &&
+		if nextForcedBreak < 0 && d.FmtAt(i).Hyphenatable && model.IsHyphenWordChar(ch) &&
 			(i == 0 || !model.IsHyphenWordChar(d.RuneAt(i-1))) {
 			// Starting a brand-new word: look ahead to its own end
 			// (never crosses '\n'/SoftLineBreak, both handled by their

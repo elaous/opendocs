@@ -23,6 +23,24 @@ func TestToggleSelectionFormatAllCursorsStrikethrough(t *testing.T) {
 	}
 }
 
+func TestToggleSelectionFormatAllCursorsHyphenatable(t *testing.T) {
+	d := newTestDoc("hello world")
+	d.Anchor, d.Cursor = 0, 5 // "hello"
+
+	d.ToggleSelectionFormatAllCursors(FormatHyphenatable)
+	if f := d.FmtAt(0); !f.Hyphenatable {
+		t.Fatalf("fmtAt(0) after toggle = %+v, want Hyphenatable true", f)
+	}
+	if f := d.FmtAt(6); f.Hyphenatable {
+		t.Fatalf("fmtAt(6) outside the selection = %+v, want untouched", f)
+	}
+
+	d.ToggleSelectionFormatAllCursors(FormatHyphenatable)
+	if f := d.FmtAt(0); f.Hyphenatable {
+		t.Fatalf("fmtAt(0) after toggling back = %+v, want Hyphenatable false", f)
+	}
+}
+
 func TestSetSelectionColorAndHighlightSetAndClear(t *testing.T) {
 	d := newTestDoc("hello world")
 	d.Anchor, d.Cursor = 0, 5 // "hello"
@@ -53,6 +71,7 @@ func TestClearSelectionFormatAllCursorsResetsVisualFieldsOnly(t *testing.T) {
 	d.SetSelectionFontSize(0, 11, 24)
 	d.setSelectionFontFamily(0, 11, "Georgia")
 	d.toggleCharacterStyle(0, 11, "Link")
+	d.toggleSelectionFormat(0, 11, FormatHyphenatable)
 	f := d.FmtAt(0)
 	f.Href = "https://example.com"
 	f.CommentID = "c1"
@@ -62,9 +81,9 @@ func TestClearSelectionFormatAllCursorsResetsVisualFieldsOnly(t *testing.T) {
 	d.ClearSelectionFormatAllCursors()
 
 	got := d.FmtAt(0)
-	want := CharFormat{Href: "https://example.com", CommentID: "c1"}
+	want := CharFormat{Href: "https://example.com", CommentID: "c1", Hyphenatable: true}
 	if got != want {
-		t.Fatalf("fmtAt(0) after ClearSelectionFormatAllCursors = %+v, want %+v (Href/CommentID untouched, everything else reset)", got, want)
+		t.Fatalf("fmtAt(0) after ClearSelectionFormatAllCursors = %+v, want %+v (Href/CommentID/Hyphenatable untouched, everything else reset)", got, want)
 	}
 
 	// "world" (outside the selection) is untouched.

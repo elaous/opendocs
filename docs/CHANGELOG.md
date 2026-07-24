@@ -1771,32 +1771,60 @@ unedited from its original text.
   natively unit-testable with fake widths.
   `editor/layout.go`'s own integration is a single, bounded addition:
   spotting the start of a word, measuring it whole (once per word, not
-  once per character) against the row's remaining width, and --  only
-  if it doesn't fit *and* `HyphenationEnabled` finds a break that does
-  -- forcing the row to end exactly there instead of wherever the
-  plain per-character check would have landed, recording the inserted
-  "-" glyph's own position on the returned `Layout`'s new `Hyphens`
-  field for `main.gox`'s redraw to paint. Nothing is ever written into
-  the document's own buffer -- a soft, computed-every-redraw hyphen,
-  the same way word-wrap itself has always been recomputed from
-  scratch rather than persisted, so an edit anywhere earlier in the
-  paragraph naturally moves or removes it along with everything else.
+  once per character) against the row's remaining width, and -- only
+  if it doesn't fit *and* the word is marked eligible (see the
+  redesign below) -- forcing the row to end exactly there instead of
+  wherever the plain per-character check would have landed, recording
+  the inserted "-" glyph's own position on the returned `Layout`'s new
+  `Hyphens` field for `main.gox`'s redraw to paint. Nothing is ever
+  written into the document's own buffer -- a soft, computed-every-
+  redraw hyphen, the same way word-wrap itself has always been
+  recomputed from scratch rather than persisted, so an edit anywhere
+  earlier in the paragraph naturally moves or removes it along with
+  everything else.
 
-  Gated by a new `HyphenationEnabled` config field (default true, the
-  same "on unless turned off" footing `SpellCheckEnabled`/
-  `GrammarCheckEnabled` already stand on) with its own Settings panel
-  checkbox, following that exact same round-trip pattern.
+  **Redesigned after initial review**, based on direct feedback: this
+  was first gated by a global `HyphenationEnabled` config field
+  (default true, an always-on, whole-document toggle mirroring
+  `SpellCheckEnabled`/`GrammarCheckEnabled`). That's the wrong shape --
+  hyphenation should be on-request and scoped to whatever text the
+  user actually selected, not a single document-wide switch. Replaced
+  with a new `CharFormat.Hyphenatable bool` (`model/document.go`), the
+  same "attach metadata to the character itself, not a separately-
+  tracked buffer position" trick `Href`/`CommentID` already use --
+  toggled via the existing generic `formatKind`/
+  `ToggleSelectionFormatAllCursors` machinery (a new
+  `FormatHyphenatable` constant, on exactly the same footing as
+  Bold/Italic/Underline/Strikethrough/Superscript/Subscript) from a new
+  canvas-context-menu "Hyphenate" item, offered only when there's a
+  real selection to mark (`canvascontextmenu.go`). `layoutDocument`'s
+  own word-lookahead math is otherwise unchanged -- only its trigger
+  condition moved from a global boolean parameter to
+  `d.FmtAt(i).Hyphenatable`. Like Href/CommentID, `Hyphenatable` is
+  deliberately excluded from Clear Formatting/Copy Formatting's own
+  "visual formatting only" scope (`visualFormat`) -- it's a data
+  association the user explicitly asked for, not a visual style. The
+  Settings panel's own Hyphenation checkbox and `AppConfig.
+  HyphenationEnabled` are gone entirely; there is no longer a document-
+  wide switch to gate.
 
-  Verified by new native tests in `editor/model/hyphenation_test.go`
+  Verified by native tests in `editor/model/hyphenation_test.go`
   (`HyphenatePositions` against real known words -- "developers"/
   "computer" match the library's own README examples once narrowed by
   Leftmin/Rightmin=2 -- plus `IsHyphenWordChar` and `HyphenationBreak`'s
-  own geometry logic with fake rune widths) and the new
-  `verify_hyphenation.ts` e2e: a long word fits a page-wide row
-  untouched (`hyphens=0`), the same text narrowed to 4 columns forces
-  at least one real break (`hyphens>0`), and the Settings panel's own
-  "Hyphenation" checkbox round-trips and actually gates it end to end
-  against a real headless-Chromium run.
+  own geometry logic with fake rune widths), `editor/model/
+  formatting_test.go`'s `TestToggleSelectionFormatAllCursorsHyphenatable`
+  and the `Hyphenatable` case in
+  `TestClearSelectionFormatAllCursorsResetsVisualFieldsOnly`, and the
+  `verify_hyphenation.ts` e2e: a long word narrowed to 4 columns stays
+  on the plain character wrap (`hyphens=0`) until its own selected text
+  is marked via the context menu's "Hyphenate" action, at which point
+  the very next redraw hyphenates it (`hyphens>0`); toggling the same
+  selection again turns it back off; marking only half of a two-copy
+  document hyphenates that half alone, and marking the still-unmarked
+  half adds further breaks -- proving the feature is genuinely scoped
+  to selected text, not automatic or document-wide; and the Settings
+  panel no longer has a Hyphenation checkbox at all.
 
 - **Command history panel (task #118).** **Done.** A read-only
   `#history-panel` (toolbar button, mirroring `#outline-panel`'s own
