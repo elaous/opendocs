@@ -271,7 +271,63 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
   thread. Still open: more than one plugin loaded at a time, and a
   richer exposed API surface than the six methods it ships with today
   (both straightforward extensions of the same design, not open
-  questions about the approach itself).
+  questions about the approach itself). That six-method surface
+  (`pluginAPIDispatch`'s `switch` in `plugin.go`, mirrored by hand in
+  its own JS shim) is hand-maintained, not reflection/auto-generated --
+  a brand new feature (Hyphenation, image captions, both landed since
+  this was written) is never automatically reachable from a plugin;
+  every one needs its own deliberate follow-up edit to both the Go
+  dispatch and the JS shim, or it silently stays plugin-invisible.
+  **Not started**, and worth designing deliberately (a generic
+  attribute-based or reflection-driven dispatch, say) rather than
+  growing the hand-written switch feature by feature indefinitely.
+- **Rapid/repeated button clicks aren't guarded anywhere** -- raised as
+  a question, then audited (no code changed yet). Two genuinely
+  different problems hide under "what if the user mashes buttons":
+  1. **Buttons that kick off real async work with nothing guarding a
+     second click.** `translateSelection` (`clipboard.go`) spawns an
+     unguarded goroutine hitting the configured
+     `AppConfig.TranslateBackendURL` (`translate/translate.go`) once
+     one is set (a synchronous `window.open` otherwise); every
+     `documentmanager.go` action (open/duplicate/delete/tag-edit) runs
+     through whatever `storage.Adapter` task #121 configured --
+     genuinely slow over `Remote`/IndexedDB; `identity.go`'s
+     `refreshCurrentUser`/`fetchAuthProviders`/`signOut` and
+     `fontpicker.go`'s `loadFonts` both fetch over HTTP with no guard
+     at all. `langpack.go`'s `ensureLanguageLoaded` is the one existing
+     exception, gated by `ed.spellLanguageLoading`. None of the rest
+     disable their own button, or otherwise no-op a repeat click, until
+     the first response/timeout/user-abort actually lands -- two rapid
+     clicks race, and whichever response resolves last silently wins.
+  2. **Buttons/menu items whose own click handler returns before the
+     real work finishes.** Copy Formatting's arm/consume pattern
+     (`copyformat.go`) is already self-contained -- a second real click
+     either applies or re-arms it, no observable in-between state.
+     Every `Window.Prompt`-based flow (tag/caption/comment-edit
+     prompts) is safe by construction, since a native prompt blocks the
+     JS thread outright. The non-modal Link (`link.go`) and Insert
+     Table (`table.go`) panels are the real gap: they stay open across
+     other clicks, and their own `commitXPanel` reads whichever
+     selection/cursor is *current* when finally confirmed, not the one
+     live when the panel opened -- clicking a different formatting
+     button while either sits open can land the eventual insert
+     somewhere the user no longer expects.
+
+     Ordinary single-shot handlers (Bold, alignment, column count, and
+     the rest of the toolbar) need no guard at all: with no goroutine
+     spawned and no prompt/panel wait inside them, JS's own
+     single-threaded event loop already makes two clicks impossible to
+     interleave -- the fix belongs to the two categories above, not a
+     blanket "disable every button while any one is busy" rule, which
+     would make ordinary fast sequential use (toggle Bold, then Italic)
+     feel broken. **Not started.** Two separate, deliberately distinct
+     mechanisms once picked up: a per-action busy/in-flight flag
+     (category 1, disabling only that action's own button until it
+     resolves, errors, times out, or the page is abandoned) and a
+     "one open non-modal panel/deferred flow at a time" gate scoped to
+     button-triggered commands specifically -- explicitly **not**
+     keyboard shortcuts, which stay exactly as synchronous/unguarded as
+     they are today (category 2).
 
 The rest of this section is a wider backlog assembled during PR #18's
 own review -- none of it started yet, grouped by what naturally
