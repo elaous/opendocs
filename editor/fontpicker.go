@@ -107,6 +107,11 @@ type googleFontsResponse struct {
 // that same "absent config means fewer choices, not an error" posture.
 // Runs the network half in its own goroutine -- browser.Fetch blocks
 // on domrt.Await, which needs one, the same reason syncTick does.
+// Guarded by tryBeginAsync/endAsync (task #164, key "load-fonts") --
+// not reachable from any button today (see this file's own top doc
+// comment: it's called once at startup), added defensively in case a
+// future "reload fonts" affordance calls it again while a fetch is
+// still in flight.
 func (ed *editor) loadFonts() {
 	ed.fonts = builtinFonts()
 	ed.fontsBase = fontServerURL()
@@ -114,7 +119,11 @@ func (ed *editor) loadFonts() {
 	if ed.fontsBase == "" {
 		return
 	}
+	if !ed.tryBeginAsync("load-fonts") {
+		return
+	}
 	go func() {
+		defer ed.endAsync("load-fonts")
 		var local localFontsResponse
 		if resp, err := browser.Fetch(ed.fontsBase + "/local/fonts"); err == nil && resp.OK {
 			_ = resp.JSON(&local) // a decode failure leaves local zero-valued -- same degrade as an unreachable fontserver

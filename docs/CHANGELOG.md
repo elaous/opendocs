@@ -2527,3 +2527,82 @@ unedited from its original text.
   `TestBlockFormulaStringAndParseRoundTrip`,
   `TestFontForBlockFormulaIsItalicSerif`), and new `verify_editing.ts`
   e2e coverage for both the `"$$ "` shortcut and the toolbar button.
+
+- **Guard buttons against rapid/concurrent double-fire (task #164).**
+  **Done.** The audit this item started from (see this file's own
+  history) split "what if the user mashes buttons" into two genuinely
+  different problems; both are closed now.
+
+  Category 1 -- buttons that kick off real async work with nothing
+  guarding a second click -- gets a new shared, keyed re-entrancy
+  guard (`guard.go`'s `tryBeginAsync(key)`/`endAsync(key)`,
+  generalizing `langpack.go`'s single-purpose
+  `ed.spellLanguageLoading` bool to every other call site the audit
+  named without each needing its own dedicated field): a second call
+  under the same key while the first is still in flight is silently
+  ignored (`tryBeginAsync` returns `false`, and the caller returns
+  immediately) rather than racing it -- "whichever response resolves
+  last silently wins" is exactly the failure mode this closes off.
+  Wired into `clipboard.go`'s `translateSelection` (key
+  `"translate"`), `documentmanager.go`'s `openDocument`
+  (`"doc-open"`), `duplicateDocument` (`"doc-duplicate"`, both its
+  live-document and other-document branches share one key),
+  `editDocumentTags` (`"doc-tags"`, only its other-document branch --
+  the live-document branch is already safe by construction, since a
+  blocking `Window.Prompt` call makes a second click impossible while
+  it's showing), `deleteDocument` (`"doc-delete"`, after the
+  confirmation prompt), `identity.go`'s `openAccountPanel`
+  (`"account-refresh"`) and `signOut` (`"account-signout"`, only its
+  fire-and-forget logout request -- local state already clears
+  synchronously), and `fontpicker.go`'s `loadFonts` (`"load-fonts"`,
+  added defensively per the audit's own naming even though it's not
+  reachable from any button today).
+
+  Category 2 -- the non-modal Link (`link.go`) and Insert Table
+  (`table.go`) panels reading whichever selection/cursor is *current*
+  when finally confirmed, not the one live when the panel opened --
+  gets a capture-at-open/restore-at-commit fix, the same pattern
+  `findreplace.go`'s existing `toggleFindScope` already established
+  for its own "search within selection" toggle
+  (`ed.findScopeLo`/`findScopeHi`). `openLinkPanel` now captures the
+  selection into `ed.linkPanelLo`/`linkPanelHi`; `openTablePanel`
+  captures the cursor into `ed.tablePanelCursor`. Each panel's own
+  `commitXPanel` restores that captured value onto
+  `ed.doc.Cursor`/`Anchor` (clamped to `[0, ed.doc.Len()]` via a new
+  `guard.go` helper, `clampInt`, in case the document shrank while the
+  panel sat open) immediately before calling `InsertLink`/
+  `InsertTable`, since those `model` methods always act on whatever
+  the *current* cursor/selection is. Clicking a different formatting
+  target on the still-clickable canvas underneath while either panel
+  sits open no longer moves where the eventual insert lands.
+
+  Ordinary single-shot handlers (Bold, alignment, column count, and
+  the rest of the toolbar) needed no guard, per the audit's own
+  reasoning: with no goroutine spawned and no prompt/panel wait
+  inside them, JS's own single-threaded event loop already makes two
+  clicks impossible to interleave.
+
+  Both categories are wasm-only code (`guard.go`, like every file it
+  touches, carries the `js && wasm` build tag) with no native-test
+  entry point of their own, so verification is new `verify_guard.ts`
+  e2e coverage instead: the Link panel's own label-prefill and
+  capture-at-open/restore-at-commit behavior (selecting "Hello",
+  opening the panel, clicking into an unrelated later line while it
+  stays open, confirming the link lands on the originally-selected
+  text and nowhere else); the same capture-at-open contract for
+  Insert Table, proven through the resulting block order rather than
+  exact cursor offset, since `InsertTable` keys off which *line* the
+  captured cursor sits on; and `tryBeginAsync`/`endAsync` itself,
+  proven against `duplicateDocument` by firing its Duplicate button's
+  own JS click listener twice back-to-back (bypassing the context
+  menu's normal close-on-click, which would otherwise make a second
+  real UI click impossible) against the IndexedDB storage backend --
+  the default LocalStorage backend's `Save` call is synchronous with
+  no channel/`Await` for the goroutine to ever suspend on, so it runs
+  to full completion (including `endAsync`) before a second,
+  separately-dispatched call could ever race it, leaving nothing for
+  the guard to actually reject; IndexedDB's genuinely asynchronous
+  `onsuccess` completion reproduces the real overlap window the guard
+  exists for. Confirms exactly one duplicate from the two overlapping
+  calls, and that the guard releases afterward (a later, genuinely
+  separate Duplicate still works).

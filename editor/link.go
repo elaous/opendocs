@@ -28,15 +28,20 @@ func (ed *editor) wireLinkPanel() {
 }
 
 // openLinkPanel prefills the label field from the current selection's
-// own text (empty when there's none, the collapsed-cursor case), fills
-// the heading picker fresh (in case headings changed since it was last
+// own text (empty when there's none, the collapsed-cursor case),
+// captures that same selection into ed.linkPanelLo/linkPanelHi (task
+// #164 -- see its own doc comment on the editor struct for why: the
+// panel is non-modal, so the document underneath stays clickable while
+// it's open, and commitLinkPanel must act on the selection that was
+// live *here*, not whatever the cursor has since moved to), fills the
+// heading picker fresh (in case headings changed since it was last
 // open, the same reasoning openOutlinePanel's own doc comment gives),
 // and shows the panel.
 func (ed *editor) openLinkPanel() {
 	label := ""
+	ed.linkPanelLo, ed.linkPanelHi = ed.doc.Selection()
 	if ed.doc.HasSelection() {
-		lo, hi := ed.doc.Selection()
-		label = ed.doc.TextRange(lo, hi)
+		label = ed.doc.TextRange(ed.linkPanelLo, ed.linkPanelHi)
 	}
 	ed.element("link-label").SetValue(label)
 	ed.element("link-href").SetValue("")
@@ -67,13 +72,25 @@ func (ed *editor) renderLinkHeadingPicker() {
 // commitLinkPanel applies the panel's current label/href fields via
 // insertLink and closes it -- a no-op (panel stays open) if either
 // field is still empty, so a stray Enter/click can't insert a
-// half-filled link.
+// half-filled link. Restores ed.linkPanelLo/linkPanelHi (captured at
+// open time by openLinkPanel) onto the document's own cursor/anchor
+// first -- see that function's own doc comment and the editor struct's
+// own linkPanelLo field for why: InsertLink itself always acts on
+// whatever the *current* selection is, so this is what actually makes
+// the insert land where the panel was opened, not wherever the cursor
+// has since wandered while it sat open. Clamped to the document's own
+// current length in case content was deleted (shrinking the document)
+// while the panel was open, so a stale, now out-of-range position
+// can't be handed to InsertLink.
 func (ed *editor) commitLinkPanel() {
 	label := ed.element("link-label").GetValue()
 	href := ed.element("link-href").GetValue()
 	if label == "" || href == "" {
 		return
 	}
+	n := ed.doc.Len()
+	lo, hi := clampInt(ed.linkPanelLo, 0, n), clampInt(ed.linkPanelHi, 0, n)
+	ed.doc.Cursor, ed.doc.Anchor = lo, hi
 	ed.doc.InsertLink(label, href)
 	ed.element("link-panel").ClassListAdd("hidden")
 	ed.hidden.Focus()
