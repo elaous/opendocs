@@ -120,6 +120,15 @@ type editor struct {
 	syncURL string
 	syncing bool
 
+	// peers is every other replica's own last-known cursor position/
+	// display identity (task #92), refreshed by syncTick alongside the
+	// real document ops -- always empty when docSync is nil, and never
+	// includes this replica's own entry (syncserver's own GET
+	// /presence?replica= already excludes it). Drawn by
+	// drawPeerCursors; see presence.go (editor/model) for the pure
+	// resolve-a-peer's-position-in-this-document logic.
+	peers []model.PresencePeer
+
 	// designMode toggles the canvas between ordinary text editing and
 	// arranging a column's frames -- Design mode's toolbar button
 	// (wire's own handler). Kept separate from a modifier key
@@ -887,11 +896,54 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		}
 	}
 
+	ed.drawPeerCursors(lay)
 	ed.drawDesignOverlay(lay, h)
 
 	ed.updateDebugState()
 	ed.updateToolbarState()
 	ed.updateWordCount()
+}
+
+// drawPeerCursors paints task #92's own live collaborator presence:
+// one thin colored caret plus a small name label per entry in
+// ed.peers, each resolved against d's *current* buffer this redraw
+// (model.ResolvePeerCursor) rather than trusted at face value -- a
+// peer's own last-broadcast block may since have been edited (clamped
+// automatically) or deleted entirely (ok false), in which case that
+// peer is simply skipped this redraw rather than drawn at a stale or
+// nonsensical position. No-op with an empty ed.peers (solo editing,
+// or sync enabled but genuinely alone on the document right now), so
+// this costs nothing beyond the one always-cheap slice check for
+// every redraw a real collaborator isn't actually present for.
+func (ed *editor) drawPeerCursors(lay *model.Layout) {
+	for _, p := range ed.peers {
+		pos, ok := model.ResolvePeerCursor(ed.doc, p)
+		if !ok || pos >= len(lay.Chars) {
+			continue
+		}
+		cl := lay.Chars[pos]
+		rh := ed.doc.RowHeightAt(pos)
+		top := model.RowBoxTop(cl.Y, rh) - ed.scrollY
+
+		ed.ctx.SetStrokeStyle(p.Color)
+		ed.ctx.SetLineWidth(2)
+		ed.ctx.BeginPath()
+		ed.ctx.MoveTo(cl.X, top)
+		ed.ctx.LineTo(cl.X, top+rh)
+		ed.ctx.Stroke()
+
+		name := p.Name
+		if name == "" {
+			name = "Anonymous"
+		}
+		ed.ctx.SetFont("11px sans-serif")
+		labelW := ed.ctx.MeasureTextWidth(name)
+		labelY := top - 2
+		ed.ctx.SetFillStyle(p.Color)
+		ed.ctx.FillRect(cl.X, labelY-11, labelW+6, 13)
+		ed.ctx.SetFillStyle("#ffffff")
+		ed.ctx.FillText(name, cl.X+3, labelY-1)
+	}
 }
 
 // drawPages paints a white, bordered rectangle for every page at
@@ -1070,6 +1122,8 @@ func (ed *editor) updateDebugState() {
 			" marginTop=" + formatNumber(ed.doc.EffectiveMarginTop()) +
 			" marginRight=" + formatNumber(ed.doc.EffectiveMarginRight()) +
 			" marginBottom=" + formatNumber(ed.doc.EffectiveMarginBottom()) +
+			" peerCount=" + itoa(len(ed.peers)) +
+			" peerNames=" + peerNamesJoined(ed.peers) +
 			// The cursor block's own resolved *style-level* font family
 			// (styleeditor.go's Style.FontFamily), distinct from
 			// selFontFamily above (a *character*-level override) -- the
@@ -1875,6 +1929,7 @@ func (ed *editor) syncTick() {
 			})
 		}
 	}
+	ed.syncPresence()
 
 	resp, err := browser.Fetch(ed.syncURL + "/ops")
 	if err != nil || !resp.OK {
@@ -1892,6 +1947,71 @@ func (ed *editor) syncTick() {
 	// (see redraw's own doc comment).
 	ed.redrawPreservingScroll()
 	ed.save()
+}
+
+// syncPresence broadcasts this replica's own current cursor position/
+// display identity to gojiberry/syncserver's own POST /presence, then
+// refreshes ed.peers from every other replica's own last-broadcast
+// one (GET /presence?replica=, which already excludes this replica's
+// own entry -- see that package's own doc comment). Called every
+// syncTick, piggybacked on the same round-trip cadence as real
+// document ops rather than its own separate timer, since a peer's
+// cursor moving is no more urgent than a peer's own text changes.
+// Best-effort like the rest of syncTick: any failure just leaves
+// ed.peers at whatever it last successfully held, so one dropped
+// request flickers nothing.
+func (ed *editor) syncPresence() {
+	local := model.LocalPresence(ed.doc, ed.doc.Replica, ed.presenceDisplayName(), model.PeerColorFor(ed.doc.Replica))
+	if body, err := json.Marshal(local); err == nil {
+		browser.FetchOpts(ed.syncURL+"/presence", browser.FetchOptions{
+			Method:  "POST",
+			Body:    string(body),
+			Headers: map[string]string{"Content-Type": "application/json"},
+		})
+	}
+
+	resp, err := browser.Fetch(ed.syncURL + "/presence?replica=" + url.QueryEscape(ed.doc.Replica))
+	if err != nil || !resp.OK {
+		return
+	}
+	var peers []model.PresencePeer
+	if err := resp.JSON(&peers); err != nil {
+		return
+	}
+	ed.peers = peers
+}
+
+// presenceDisplayName is the name this replica's own cursor is
+// labeled with on every other peer's own screen -- the signed-in
+// user's own display name when there is one, falling back to
+// "Anonymous". Deliberately not commentAuthorName's own "You"
+// fallback (identity.go): that one only makes sense in first-person
+// context (a comment authored "by me"), not a name shown on someone
+// *else's* screen.
+func (ed *editor) presenceDisplayName() string {
+	if ed.currentUser != nil {
+		return model.IdentityDisplayName(*ed.currentUser)
+	}
+	return "Anonymous"
+}
+
+// peerNamesJoined is updateDebugState's own #doc-state rendering of
+// ed.peers -- comma-joined display names, in whatever order ed.peers
+// itself already holds (GET /presence?replica= gives no ordering
+// guarantee, so a test asserting on this should check membership, not
+// position). Names aren't expected to contain commas themselves (a
+// display name a user picked, not free-form document text), the same
+// "no escaping needed in practice" assumption every other #doc-state
+// field already makes.
+func peerNamesJoined(peers []model.PresencePeer) string {
+	names := ""
+	for i, p := range peers {
+		if i > 0 {
+			names += ","
+		}
+		names += p.Name
+	}
+	return names
 }
 
 // lineStart/lineEnd find the first/last character index sharing idx's

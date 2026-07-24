@@ -1663,3 +1663,71 @@ unedited from its original text.
   end to end -- disable, confirm `grammarRanges` empties out, re-
   enable, confirm it's back), plus the full native + e2e suite and
   both `golangci-lint` passes.
+
+- **Collaborator presence -- live cursors/names (task #92).** **Done.**
+  Every other replica's own cursor now shows up as a thin colored
+  caret plus a small name label directly on the canvas, alongside the
+  real document sync task #14 already wired up -- riding the same
+  `?sync=` opt-in and the same 1.2s `syncTick` cadence, not a second
+  timer or a separate opt-in of its own.
+
+  `gojiberry/syncserver` gained a second, deliberately ephemeral
+  channel alongside `/ops`: `POST /presence` lets a replica broadcast
+  its own `Presence` (replica ID, display name, color, plus a
+  client-defined block ID/offset the relay never interprets), and
+  `GET /presence?replica=X` returns every *other* still-live replica's
+  own last-broadcast one, excluding the caller's own. Unlike an Op, a
+  Presence is never merged into the relay's `doc` or persisted --
+  entries older than `presenceTTL` (10s, several sync ticks' worth of
+  grace against one slow round trip) are pruned lazily on every read
+  rather than by a background sweep, so a closed tab or a dropped
+  network genuinely disappears from its peers within a few seconds
+  instead of lingering forever.
+
+  `editor/model/presence.go` is the client-side pure logic: `PresencePeer`
+  mirrors `syncserver.Presence`'s own JSON shape field-for-field;
+  `LocalPresence` builds this replica's own payload from the document's
+  current primary cursor, naming its position the same "stable block
+  ID plus an offset within it" way `sync.go`'s own `cursorAnchor`
+  already does (not a raw absolute buffer offset, which a concurrent
+  edit anywhere before that position would silently invalidate);
+  `ResolvePeerCursor` locates a peer's own last-broadcast position
+  back within *this* document's current buffer at redraw time --
+  clamping the offset if the line's shrunk, reporting `ok = false` if
+  the block's gone entirely, so a stale or deleted peer position is
+  simply skipped rather than drawn somewhere nonsensical.
+  `PeerColorFor` hashes a replica ID into one of eight hand-picked,
+  visually-distinct colors (`fnv.New32a`, not a raw hash-to-hue, which
+  can land two different replicas on near-identical shades) -- the
+  same replica always renders in the same color on every peer's own
+  browser, with zero coordination through the relay.
+
+  `main.gox`'s `syncTick` now also calls the new `syncPresence`: POSTs
+  this replica's own `LocalPresence` (name from `ed.currentUser`'s own
+  display name when signed in, "Anonymous" otherwise -- deliberately
+  not `commentAuthorName`'s own "You" fallback, which only makes sense
+  in first-person context, not a label shown on someone *else's*
+  screen), then refreshes `ed.peers` from the relay's own response.
+  `drawPeerCursors` (called every redraw, right where the local caret
+  already draws) paints each resolved peer as a 2px vertical caret in
+  their own color with a small filled name-label pill above it. A new
+  `#doc-state` `peerCount`/`peerNames` pair (comma-joined, in whatever
+  order the relay's own map iteration happened to return -- no
+  ordering guarantee, so a test asserts membership, not position) is
+  the machine-readable hook e2e coverage reads back, the same role
+  every other `#doc-state` field plays for something a canvas has no
+  DOM text to read directly.
+
+  Verified by new native tests in both repos --
+  `gojiberry/syncserver/server_test.go`
+  (`TestPresenceRoundTripsAndExcludesSelf`,
+  `TestPresenceExpiresAfterTTL`, the latter using `Server`'s own
+  injectable `now` func to fast-forward past `presenceTTL`
+  deterministically instead of a real sleep) and
+  `editor/model/presence_test.go` (`LocalPresence`'s own block/column
+  math, `ResolvePeerCursor`'s found/clamped/deleted-block cases,
+  `PeerColorFor`'s stability and palette membership) -- plus
+  `verify_sync.ts`'s existing two-separate-browser-context setup
+  extended with presence assertions: each tab's own `#doc-state`
+  reports exactly one peer (the other tab), correctly excluding
+  itself, through the real relay end to end.

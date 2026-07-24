@@ -90,6 +90,18 @@ async function waitForField(page: Page, name: string, want: (v: string | undefin
   const bText2 = await waitForField(pageB, 'text', v => v === 'Shared Heading');
   assert(bText2 === 'Shared Heading', 'B saw the heading\'s text (trigger consumed), got: ' + JSON.stringify(bText2));
 
+  // --- Collaborator presence (task #92): each side's own cursor shows
+  // up as a peer on the other, through the same relay's own separate
+  // POST/GET /presence channel -- never itself, always the other one.
+  await pageB.keyboard.press('Home');
+  const aPeerCount = await waitForField(pageA, 'peerCount', v => v === '1');
+  assert(aPeerCount === '1', 'A sees exactly one peer (B), got peerCount=' + aPeerCount);
+  const aPeerNames = await waitForField(pageA, 'peerNames', v => v === 'Anonymous');
+  assert(aPeerNames === 'Anonymous', 'A\'s one peer is labeled Anonymous (nobody signed in), got peerNames=' + aPeerNames);
+
+  const bPeerCount = await waitForField(pageB, 'peerCount', v => v === '1');
+  assert(bPeerCount === '1', 'B sees exactly one peer (A), got peerCount=' + bPeerCount);
+
   report(errors);
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

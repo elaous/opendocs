@@ -876,14 +876,9 @@ depends on what:
   (insertions/deletions shown, not applied, until accepted/rejected)
   and revision history/restore are still open -- see the dedicated
   entry below for what shipped and why those two weren't attempted in
-  the same slice. Collaborator presence (live cursors/names for other
-  replicas) needs per-replica cursor broadcast over the sync relay
-  plus a rendered label/color per remote cursor. Share (a link with
-  view/edit permission levels) needs a real backend to mint/check that
-  link against -- storage no longer blocks this the way it used to
-  (the `Remote` adapter/`docstore` server, `storagemodel.go`/
-  `storage.go`, gives every document a server-reachable home), but the
-  permission model and the link/access flow itself are still unbuilt.
+  the same slice. Collaborator presence (task #92 -- live cursors/
+  names for other replicas) and Share (task #86, a link with view/edit
+  permission levels) are both **Done** -- see CHANGELOG.md for both.
 - **Review comments (task #80), v1.** A comment is anchored to a text
   range the same way a Link's own `href` already is -- not a
   separately-tracked `[lo, hi)` pair rebased on every edit (the way
