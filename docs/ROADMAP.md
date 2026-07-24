@@ -491,23 +491,6 @@ depends on what:
     `_` (underscore) delimiter once it exists, `x_2_`/`x_2` for CO_2-
     style subscripts, the same way this file's own convention already
     pairs Superscript/Subscript everywhere else they're mentioned.
-- **Select All Occurrences of the current selection.** Today,
-  Ctrl/Cmd+A (`CommandSelectAll`) always selects the *whole document*
-  regardless of what, if anything, is already selected. The ask here
-  is a VSCode-style variant: when a non-empty selection already
-  exists, invoking it instead finds every other occurrence of that
-  selection's own text in the document and adds a cursor/selection at
-  each one (`Document.ExtraCursors` again), so a `Control+Enter`
-  eventually types/replaces at all of them simultaneously -- the
-  same "match and multi-cursor" building block VSCode's own Ctrl+D
-  (next occurrence) / Ctrl+Shift+L (all occurrences) provide, and a
-  natural reuse of `findreplace.go`'s own search-all-matches logic
-  (already used by Find & Replace's own "Replace All") rather than a
-  second string-search implementation. Whether this replaces plain
-  Select All's own keybinding outright (conditioned on "is there
-  already a selection") or gets its own separate command/shortcut is
-  still an open design question -- flagging here rather than
-  presupposing an answer.
 - **Language.** A spell checker is **Done** (task #79): `spell.go`
   (no build tag, the same "pure logic gets a plain native unit test"
   split `layout.go`/`config.go` establish) embeds

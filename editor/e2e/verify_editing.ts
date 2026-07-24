@@ -251,6 +251,50 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   state = await docState(page);
   assert(field(state, 'cursors') === cursorsBefore, 'Shift+Alt+I with no selection is a no-op, got cursors=' + field(state, 'cursors') + ' want ' + cursorsBefore);
 
+  // --- Select All Occurrences / Add Selection to Next Occurrence
+  // (task #156): VSCode's own Ctrl+D / Ctrl+Alt+L (Ctrl+Shift+L in
+  // VSCode itself, already this app's own Lowercase shortcut here). ---
+  await clearDoc(page, box);
+  await page.keyboard.type('cat dog cat bird cat');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight'); // selects the first "cat"
+  state = await docState(page);
+  assert(field(state, 'sel') === '0-3', 'selected the first "cat", got sel=' + field(state, 'sel'));
+
+  await page.keyboard.press('Control+d');
+  state = await docState(page);
+  assert(field(state, 'cursors') === '0-3,8-11', 'Ctrl+D added the next "cat" as a second cursor, got cursors=' + field(state, 'cursors'));
+  await page.keyboard.press('Control+d');
+  state = await docState(page);
+  assert(field(state, 'cursors') === '0-3,8-11,17-20', 'a second Ctrl+D added the third "cat" too, got cursors=' + field(state, 'cursors'));
+  await page.keyboard.press('Control+d');
+  state = await docState(page);
+  assert(field(state, 'cursors') === '0-3,8-11,17-20', 'a third Ctrl+D is a no-op once every "cat" is already selected, got cursors=' + field(state, 'cursors'));
+
+  // Typing now fans out to all three cursors at once.
+  await page.keyboard.type('COW');
+  state = await docState(page);
+  assert(field(state, 'text') === 'COW dog COW bird COW', 'typing after Ctrl+D replaced all three selected "cat"s at once, got: ' + JSON.stringify(field(state, 'text')));
+
+  // Ctrl+Alt+L selects every occurrence in one shot, not incrementally.
+  await clearDoc(page, box);
+  await page.keyboard.type('cat dog cat bird cat');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Control+Alt+L');
+  state = await docState(page);
+  assert(field(state, 'cursors') === '0-3,8-11,17-20', 'Ctrl+Alt+L selected every "cat" in the document at once, got cursors=' + field(state, 'cursors'));
+
+  // With no selection, both bootstrap from the word under the cursor
+  // rather than being a no-op.
+  await clearDoc(page, box);
+  await page.keyboard.type('cat dog cat');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight'); // cursor inside the first "cat", nothing selected
+  await page.keyboard.press('Control+Alt+L');
+  state = await docState(page);
+  assert(field(state, 'cursors') === '0-3,8-11', 'Ctrl+Alt+L with no selection bootstraps from the word under the cursor, got cursors=' + field(state, 'cursors'));
+
   // --- Toolbar buttons for the same, plus case transforms and list toggles ---
   await clearDoc(page, box);
   await page.keyboard.type('toolbar test');

@@ -49,6 +49,8 @@ const (
 	CommandMoveLineDown         = "moveLineDown"
 	CommandDuplicateLine        = "duplicateLine"
 	CommandAddCursorsToLineEnds = "addCursorsToLineEnds"
+	CommandSelectNextOccurrence = "selectNextOccurrence"
+	CommandSelectAllOccurrences = "selectAllOccurrences"
 )
 
 // CommandOrder lists every rebindable command in the order the
@@ -72,6 +74,8 @@ var CommandOrder = []string{
 	CommandMoveLineDown,
 	CommandDuplicateLine,
 	CommandAddCursorsToLineEnds,
+	CommandSelectNextOccurrence,
+	CommandSelectAllOccurrences,
 }
 
 // CommandLabels is each rebindable command's own display name for the
@@ -96,6 +100,8 @@ var CommandLabels = map[string]string{
 	CommandMoveLineDown:         "Move current line down",
 	CommandDuplicateLine:        "Duplicate current line",
 	CommandAddCursorsToLineEnds: "Add cursors to selected lines' ends",
+	CommandSelectNextOccurrence: "Add selection to next occurrence",
+	CommandSelectAllOccurrences: "Select all occurrences",
 }
 
 // DefaultKeyBindings is every rebindable command's own out-of-the-box
@@ -135,6 +141,14 @@ func DefaultKeyBindings() []KeyBinding {
 		{Command: CommandDuplicateLine, Key: "ArrowDown", Alt: true, Shift: true},
 		// VSCode's own default for "Add Cursors to Line Ends".
 		{Command: CommandAddCursorsToLineEnds, Key: "i", Alt: true, Shift: true},
+		// VSCode's own default for "Add Selection to Next Find Match".
+		{Command: CommandSelectNextOccurrence, Key: "d", Ctrl: true},
+		// VSCode itself uses Ctrl+Shift+L for "Select All Occurrences of
+		// Find Match", but that's already this app's own CommandLowercase
+		// default -- Ctrl+Alt+L instead, the same "pick a free combination
+		// when the natural one is already taken" call CommandCopyFormat's
+		// own Ctrl+Alt+C makes above.
+		{Command: CommandSelectAllOccurrences, Key: "l", Ctrl: true, Alt: true},
 	}
 }
 

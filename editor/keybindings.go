@@ -259,5 +259,7 @@ func (ed *editor) commandRegistry() map[string]func() {
 		// Not viewMode-gated: only cursor/selection state changes, no
 		// document content -- same footing CommandSelectAll stands on.
 		model.CommandAddCursorsToLineEnds: ed.doc.AddCursorsToLineEnds,
+		model.CommandSelectNextOccurrence: ed.doc.SelectNextOccurrence,
+		model.CommandSelectAllOccurrences: ed.doc.SelectAllOccurrences,
 	}
 }

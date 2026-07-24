@@ -79,6 +79,20 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
   await page.locator('.canvas-contextmenu-backdrop').click({ position: { x: 5, y: 5 } });
   await page.waitForSelector('.canvas-contextmenu button', { state: 'hidden' });
 
+  // --- Task #156's own "Select All Occurrences" item. ---
+  await clearDoc(page, box);
+  await page.keyboard.type('cat dog cat');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight'); // selects the first "cat"
+  await canvas.click({ position: { x: 30, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  items = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(items.some(i => i.includes('Select All Occurrences')), `expected the Select All Occurrences item with a real selection, got ${JSON.stringify(items)}`);
+  await menuItem(menu, 'Select All Occurrences').click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'cursors') === '0-3,8-11', `the context menu item selected both "cat"s, got cursors=${field(state, 'cursors')}`);
+
   // --- Right-click outside the selection collapses it there instead
   // (a plain click's own effect, matching OnMouseDown). ---
   await canvas.click({ position: { x: 250, y: 20 }, button: 'right' });
