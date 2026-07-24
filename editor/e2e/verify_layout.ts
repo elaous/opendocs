@@ -402,6 +402,28 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   state = await docState(page);
   assert(field(state, 'columnGap') === '48', 'the Column Spacing picker set columnGap=48 at the cursor, got columnGap=' + field(state, 'columnGap'));
 
+  // --- Task #136: asymmetric "2+1"/"1+2" column widths. ColumnWidths
+  // is a per-block weight-ratio list on the same "nil means inherit/
+  // even split" footing as ColumnCount/ColumnGap -- "columnWidths=" in
+  // #doc-state reports the effective list *at the cursor*, empty for
+  // an even split. ---
+  await page.click('#toolbar-columns-2-1');
+  state = await docState(page);
+  assert(field(state, 'columns') === '2', 'the "2+1" button set columns=2, got columns=' + field(state, 'columns'));
+  assert(field(state, 'columnWidths') === '2,1', 'the "2+1" button set columnWidths=2,1, got columnWidths=' + field(state, 'columnWidths'));
+
+  await page.click('#toolbar-columns-1-2');
+  state = await docState(page);
+  assert(field(state, 'columnWidths') === '1,2', 'the "1+2" button set columnWidths=1,2, got columnWidths=' + field(state, 'columnWidths'));
+
+  // Picking a plain N-column layout clears any asymmetric override on
+  // that same block (BlockMeta.ColumnWidths' own doc comment) rather
+  // than leaving a stale weight list behind it.
+  await page.click('#toolbar-columns-3');
+  state = await docState(page);
+  assert(field(state, 'columns') === '3', 'toolbar Columns:3 applied on top of the "1+2" region, got columns=' + field(state, 'columns'));
+  assert(field(state, 'columnWidths') === '', 'toolbar Columns:3 cleared the prior asymmetric override, got columnWidths=' + field(state, 'columnWidths'));
+
   // --- Columns: applying a column-count change to a selection bounds
   // it to just the selected blocks -- a marker restoring the prior
   // value is written to the block right after the selection, so

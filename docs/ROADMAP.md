@@ -84,35 +84,46 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
     clamped to `[minColumnGap, maxColumnGap]` = `[4, 120]`px. Wired to
     a `toolbar-columngap` picker (12/24/36/48px) next to the column-
     count buttons, reported via `#doc-state`'s `columnGap=` field.
-  - Still open: today's toolbar exposes exactly four separate buttons
-    (`toolbar-columns-1`..`toolbar-columns-4`, `main.gox`'s own
-    `SetColumnCount(count)` wiring), each an equal-width split
-    (`columnContentWidth`'s own even division). A real column-layout
-    picker, closer to what Word/Pages/InDesign expose, would replace
-    those four buttons with **one** "Columns" toolbar icon (a 2-column
-    glyph, since that's the most reached-for non-default layout) that
-    opens a dropdown menu -- the same open/backdrop/item shape
-    `canvascontextmenu.go`'s own `item` helper already establishes --
-    listing every layout option as its own icon **plus** label, each
-    icon literally the layout it names: a set of parallel vertical
-    lines divided the way that option divides the page, so "2+1" reads
-    as two lines close together then a gap then one line further right
-    (a wide column then a narrow one), "1+2" the mirror image (narrow
-    then wide), and 1/2/3/4 each just that many evenly-spaced lines --
-    new custom icon assets, not existing Material Symbols glyphs (no
-    stock icon set draws "unequal column split" at this level of
-    literalness). The layout set itself: **1, 2, 3, 4** (today's even
-    splits, unchanged), plus **2+1** and **1+2** -- three columns total
-    where two of them are merged into one wide column, wide-then-narrow
-    or narrow-then-wide -- which needs `BlockMeta.ColumnCount` to carry
-    more than a bare integer (an explicit width-ratio list, the same
-    shape `TableColWidths` already establishes for a table's own
-    columns above, e.g. `ColumnWidths []float64` alongside it, nil
-    meaning "even split" so every existing document/test keeps its
-    current 1/2/3/4 meaning unchanged) -- `ColumnContentWidth`/
-    `ColumnLeft` would both need a further parameter for this (they
-    already carry an explicit `gap` one, added for Column Spacing
-    above, at every one of their ~7 call sites), not attempted yet.
+  - **Done: asymmetric "2+1"/"1+2" column widths.** `BlockMeta.ColumnWidths
+    []float64` is an explicit per-column weight-ratio list -- `[2, 1]`
+    for "2+1" (a wide column then a narrow one), `[1, 2]` for "1+2"
+    (the mirror image) -- on the same sparse "nil means inherit/even
+    split" footing `ColumnCount`/`ColumnGap` already use
+    (`EffectiveColumnWidths`/`ColumnWidthsByLine` mirror
+    `EffectiveColumnCount`/`ColumnCountsByLine` exactly).
+    `ColumnWidthAt`/`ColumnLeftAt` (`model/layout.go`) are the weighted
+    siblings of `ColumnContentWidth`/`ColumnLeft`, falling back to
+    that same plain even split whenever `len(weights) != n` (a stale
+    marker inherited across a since-changed column count, self-
+    correcting rather than needing the two fields kept in lockstep).
+    `SetColumnWidths` mirrors `SetColumnCount`'s own open-ended/
+    selection-bounded behavior, setting both `ColumnCount` and
+    `ColumnWidths` together; `SetColumnCount` in turn clears
+    `ColumnWidths` on the block it writes to, so picking a plain
+    1/2/3/4 layout means "even split" again, not "keep whatever
+    asymmetry was set before". Wired to two new toolbar buttons
+    (`toolbar-columns-2-1`/`toolbar-columns-1-2`, plain "2+1"/"1+2"
+    text labels, the same convention 1/2/3/4 already use), reported
+    via `#doc-state`'s new `columnWidths=` field (comma-joined, e.g.
+    `"2,1"`, empty for an even split).
+  - Still open: today's toolbar exposes six separate buttons
+    (1/2/3/4/2+1/1+2, plain text/digit labels) rather than **one**
+    "Columns" toolbar icon (a 2-column glyph, since that's the most
+    reached-for non-default layout) that opens a dropdown menu -- the
+    same open/backdrop/item shape `canvascontextmenu.go`'s own `item`
+    helper already establishes -- listing every layout option as its
+    own icon **plus** label, each icon literally the layout it names:
+    a set of parallel vertical lines divided the way that option
+    divides the page, so "2+1" reads as two lines close together then
+    a gap then one line further right, "1+2" the mirror image, and
+    1/2/3/4 each just that many evenly-spaced lines. This needs new
+    custom icon assets, not existing Material Symbols glyphs (no stock
+    icon set draws "unequal column split" at this level of
+    literalness, and this codebase has zero custom-SVG-icon precedent
+    anywhere -- see toolbar.gox's own `iconSpan`, ligature-based
+    Material Symbols only) -- a pure UI-polish item, independent of the
+    data model/layout math above, which is already fully in place and
+    usable via the six existing buttons.
 - **Typography.** **Done** for the browser: font size and font family
   as per-character/selection properties (`charFormat.FontSize`/
   `FontFamily`, the formatting cascade's most specific layer — an

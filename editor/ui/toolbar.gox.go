@@ -208,6 +208,8 @@ func Toolbar() gox.Node {
 		iconBtn("toolbar-columns-2", "", "2 columns", "2"),
 		iconBtn("toolbar-columns-3", "", "3 columns", "3"),
 		iconBtn("toolbar-columns-4", "", "4 columns", "4"),
+		iconBtn("toolbar-columns-2-1", "", "2 columns, wide then narrow (2:1 width ratio)", "2+1"),
+		iconBtn("toolbar-columns-1-2", "", "2 columns, narrow then wide (1:2 width ratio)", "1+2"),
 		selectEl("toolbar-columngap", "Space between columns",
 			opt("24", "Column gap"),
 			opt("12", "12"),

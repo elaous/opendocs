@@ -305,7 +305,7 @@ func (ed *editor) wireFindReplace() {
 // selection-highlight loop uses: walking m.Start..m.End per match
 // (rather than one O(document length) sweep) is fine since the number
 // of matches, and their lengths, stay small in practice.
-func (ed *editor) drawFindHighlights(lay *model.Layout, rowHeightOfLine func(int) float64) {
+func (ed *editor) drawFindHighlights(lay *model.Layout, rowHeightOfLine func(int, int) float64) {
 	for idx, m := range ed.findMatches {
 		color := "rgba(250, 204, 21, 0.45)" // amber -- every match
 		if idx == ed.findCurrent {
@@ -323,7 +323,7 @@ func (ed *editor) drawFindHighlights(lay *model.Layout, rowHeightOfLine func(int
 			if next.Line != cl.Line || width <= 0 {
 				width = 8
 			}
-			rh := rowHeightOfLine(lineOfChar)
+			rh := rowHeightOfLine(lineOfChar, cl.Column)
 			ed.ctx.FillRect(cl.X, model.RowBoxTop(cl.Y, rh)-ed.scrollY, width, rh)
 		}
 	}

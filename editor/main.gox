@@ -661,7 +661,8 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	lineMaxSizes := ed.doc.MaxFontSizeByLine()
 	lineColCounts := model.ColumnCountsByLine(ed.doc.Blocks)
 	lineColGaps := model.ColumnGapsByLine(ed.doc.Blocks)
-	rowHeightOfLine := func(li int) float64 {
+	lineColWidths := model.ColumnWidthsByLine(ed.doc.Blocks)
+	rowHeightOfLine := func(li, col int) float64 {
 		if li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockImage {
 			if ed.doc.Blocks[li].ImageFloat != model.FloatNone {
 				return model.LineHeight // a float's line is a thin anchor, not an image-tall row
@@ -674,7 +675,11 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			if li < len(lineColGaps) {
 				gap = lineColGaps[li]
 			}
-			return model.ImageRowHeight(ed.doc.Blocks[li], ed.doc.ColumnContentWidth(cols, gap))
+			var widths []float64
+			if li < len(lineColWidths) {
+				widths = lineColWidths[li]
+			}
+			return model.ImageRowHeight(ed.doc.Blocks[li], ed.doc.ColumnWidthAt(cols, col, gap, widths))
 		}
 		maxSize := 0.0
 		if li >= 0 && li < len(lineMaxSizes) {
@@ -712,7 +717,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			if next.Line != cl.Line || width <= 0 {
 				width = 8
 			}
-			rh := rowHeightOfLine(lineOfChar)
+			rh := rowHeightOfLine(lineOfChar, cl.Column)
 			ed.ctx.FillRect(cl.X, model.RowBoxTop(cl.Y, rh)-ed.scrollY, width, rh)
 		}
 	}
@@ -778,7 +783,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			// the resolved discussion was about, comment.go's own
 			// setCommentResolved doc comment), but visually
 			// de-emphasized against anything still open.
-			rh := rowHeightOfLine(lineOfChar)
+			rh := rowHeightOfLine(lineOfChar, cl.Column)
 			fill := "rgba(255, 193, 7, 0.35)"
 			if commentResolved[charFmt.CommentID] {
 				fill = "rgba(255, 193, 7, 0.12)"
@@ -793,7 +798,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			// height (a heading's row is taller than a plain
 			// paragraph's) the same way the selection-highlight loop
 			// above already sizes its own rects.
-			rh := rowHeightOfLine(lineOfChar)
+			rh := rowHeightOfLine(lineOfChar, cl.Column)
 			ed.ctx.SetFillStyle(charFmt.Highlight)
 			ed.ctx.FillRect(cl.X, model.RowBoxTop(y, rh), width, rh)
 		}
@@ -1062,6 +1067,7 @@ func (ed *editor) updateDebugState() {
 			" hyphens=" + itoa(len(ed.lastLayout.Hyphens)) +
 			" columns=" + itoa(model.EffectiveColumnCount(ed.doc.Blocks, ed.doc.LineOf(ed.doc.Cursor))) +
 			" columnGap=" + formatNumber(model.EffectiveColumnGap(ed.doc.Blocks, ed.doc.LineOf(ed.doc.Cursor))) +
+			" columnWidths=" + formatColumnWidths(model.EffectiveColumnWidths(ed.doc.Blocks, ed.doc.LineOf(ed.doc.Cursor))) +
 			" cursorPage=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Page) +
 			" cursorCol=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Column) +
 			" designMode=" + boolstr(ed.designMode) +
@@ -1287,7 +1293,7 @@ var mutatingToolbarIDs = []string{
 	"toolbar-align-left", "toolbar-align-center", "toolbar-align-right",
 	"toolbar-align-justify", "toolbar-spacebefore", "toolbar-firstlineindent",
 	"toolbar-columns-1", "toolbar-columns-2", "toolbar-columns-3", "toolbar-columns-4",
-	"toolbar-columngap",
+	"toolbar-columns-2-1", "toolbar-columns-1-2", "toolbar-columngap",
 	"toolbar-design", "toolbar-explode", "toolbar-pagesize",
 	"toolbar-bulletlist", "toolbar-bullet-increase", "toolbar-bullet-decrease",
 	"toolbar-plugins", "toolbar-specialchar", "toolbar-styleeditor",

@@ -75,6 +75,7 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 	}
 	lineCols := model.ColumnCountsByLine(d.Blocks)
 	lineGaps := model.ColumnGapsByLine(d.Blocks)
+	lineWidths := model.ColumnWidthsByLine(d.Blocks)
 	lineMaxSizes := d.MaxFontSizeByLine()
 	// availWidth is the frame width the row will flow in -- an image
 	// line's height depends on it (imageRowHeight scales the image down
@@ -119,9 +120,16 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 		}
 		return model.DefaultColumnGap
 	}
+	widthsAt := func(li int) []float64 {
+		if li >= 0 && li < len(lineWidths) {
+			return lineWidths[li]
+		}
+		return nil
+	}
 
 	cols := colsAt(0)
 	gap := gapAt(0)
+	widths := widthsAt(0)
 	// slot is a linear index over every (page, column) text-flow
 	// position within the *current* column region: column 0 of the
 	// region's own starting page fills top-to-bottom first, then column
@@ -167,7 +175,7 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 				H: 1e18,
 			}}
 		}
-		fr := d.EffectiveFrames(page, col, cols, gap)
+		fr := d.EffectiveFrames(page, col, cols, gap, widths)
 		if page == regionStartPage {
 			fr = model.ClampFrameChainTop(fr, regionTop)
 		}
@@ -531,25 +539,25 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 				}
 			}
 
-			newCols, newGap := colsAt(logicalLine), gapAt(logicalLine)
-			if newCols != cols || newGap != gap {
-				// The upcoming block's own column count or gap differs
-				// from the region we've been flowing through -- reflowing
-				// to a different column grid needs a fresh row, which
-				// normally advanceRow already gives every block
-				// transition. But if the current column isn't column 0,
-				// column 0's own X-band on this page is already packed
-				// solid all the way to the page's bottom (that's the only
-				// way flow ever reaches a later column), so there's no
-				// safe room left on this page for the new grid's own
-				// column 0 without overlapping it -- the new region has to
-				// start on a fresh page instead. If we're still within
-				// column 0's own band, though, it's safe to keep going
-				// right where that band's content left off, same page:
-				// the two regions occupy the same X range in sequence,
-				// never at once.
+			newCols, newGap, newWidths := colsAt(logicalLine), gapAt(logicalLine), widthsAt(logicalLine)
+			if newCols != cols || newGap != gap || !model.ColumnWidthsEqual(newWidths, widths) {
+				// The upcoming block's own column count, gap, or width
+				// ratios differs from the region we've been flowing
+				// through -- reflowing to a different column grid needs a
+				// fresh row, which normally advanceRow already gives every
+				// block transition. But if the current column isn't
+				// column 0, column 0's own X-band on this page is already
+				// packed solid all the way to the page's bottom (that's
+				// the only way flow ever reaches a later column), so
+				// there's no safe room left on this page for the new
+				// grid's own column 0 without overlapping it -- the new
+				// region has to start on a fresh page instead. If we're
+				// still within column 0's own band, though, it's safe to
+				// keep going right where that band's content left off,
+				// same page: the two regions occupy the same X range in
+				// sequence, never at once.
 				page, col := pageOf(slot), colOf(slot)
-				cols, gap = newCols, newGap
+				cols, gap, widths = newCols, newGap, newWidths
 				if col != 0 {
 					page++
 					slot = page * cols

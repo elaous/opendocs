@@ -84,13 +84,16 @@ func (d *Document) SetFramesForColumn(page, col int, chain []Frame, scopeToPage 
 // columnLeft/columnContentWidth/pageTop/pageContentBottom already
 // described separately, packaged as one Frame so layoutDocument/
 // rendering/hit-testing can treat "no override yet" and "an explicit
-// chain" identically once effectiveFrames wraps it.
-func (d *Document) defaultFrame(page, col, cols int, gap float64) Frame {
+// chain" identically once effectiveFrames wraps it. weights is task
+// #136's own asymmetric-column resolved value (EffectiveColumnWidths/
+// ColumnWidthsByLine); nil (or a length mismatch with cols) falls back
+// to ColumnWidthAt/ColumnLeftAt's own plain even split.
+func (d *Document) defaultFrame(page, col, cols int, gap float64, weights []float64) Frame {
 	top := d.PageTop(page) + d.EffectiveMarginTop()
 	return Frame{
-		X: d.ColumnLeft(cols, col, gap),
+		X: d.ColumnLeftAt(cols, col, gap, weights),
 		Y: top,
-		W: d.ColumnContentWidth(cols, gap),
+		W: d.ColumnWidthAt(cols, col, gap, weights),
 		H: d.PageContentBottom(page) - top,
 	}
 }
@@ -100,11 +103,11 @@ func (d *Document) defaultFrame(page, col, cols int, gap float64) Frame {
 // default spanning the whole column) -- always at least one Frame,
 // never nil, so callers never need their own separate "no override
 // yet" fallback branch.
-func (d *Document) EffectiveFrames(page, col, cols int, gap float64) []Frame {
+func (d *Document) EffectiveFrames(page, col, cols int, gap float64, weights []float64) []Frame {
 	if fr := d.framesForColumn(page, col); fr != nil {
 		return fr
 	}
-	return []Frame{d.defaultFrame(page, col, cols, gap)}
+	return []Frame{d.defaultFrame(page, col, cols, gap, weights)}
 }
 
 // ClampFrameChainTop clips every frame in frames to start no higher

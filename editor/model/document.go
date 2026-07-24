@@ -415,21 +415,22 @@ func (d *Document) deleteRange(lo, hi int) {
 }
 
 // resetBlockIfEmptyDoc resets the document's one remaining (empty)
-// block back to Paragraph, with no column-count/column-gap marker of
-// its own, once every character has been deleted -- matching Google
-// Docs: deleting everything, including a heading, leaves plain
-// "Normal text" behind rather than an empty heading. ColumnCount/
-// ColumnGap reset for the same reason Kind does: an empty document
-// should start as a clean blank slate, not carry forward a
-// page-layout mode left over from content that no longer exists.
-// Called once after insert/backspace/delete fan out across every
-// cursor, rather than per-cursor, since only the *document's* final
-// emptiness matters, not any single cursor's edit.
+// block back to Paragraph, with no column-count/column-gap/column-
+// widths marker of its own, once every character has been deleted --
+// matching Google Docs: deleting everything, including a heading,
+// leaves plain "Normal text" behind rather than an empty heading.
+// ColumnCount/ColumnGap/ColumnWidths reset for the same reason Kind
+// does: an empty document should start as a clean blank slate, not
+// carry forward a page-layout mode left over from content that no
+// longer exists. Called once after insert/backspace/delete fan out
+// across every cursor, rather than per-cursor, since only the
+// *document's* final emptiness matters, not any single cursor's edit.
 func (d *Document) resetBlockIfEmptyDoc() {
 	if d.Len() == 0 && len(d.Blocks) > 0 {
 		d.Blocks[0].Kind = BlockParagraph
 		d.Blocks[0].ColumnCount = 0
 		d.Blocks[0].ColumnGap = 0
+		d.Blocks[0].ColumnWidths = nil
 		d.Blocks[0].ImageSrc, d.Blocks[0].ImageW, d.Blocks[0].ImageH = "", 0, 0
 	}
 }

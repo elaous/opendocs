@@ -16,6 +16,7 @@ package editor
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
@@ -121,6 +122,19 @@ func (ed *editor) populateStyleEditorForm(s model.Style) {
 
 func formatNumber(v float64) string {
 	return strconv.FormatFloat(v, 'g', -1, 64)
+}
+
+// formatColumnWidths renders a task #136 asymmetric-column weight-ratio
+// list (BlockMeta.ColumnWidths) for #doc-state's own "columnWidths="
+// field -- comma-joined (e.g. "2,1"), or "" for nil (even split), the
+// same "no override" convention every other #doc-state field already
+// uses for its own zero value.
+func formatColumnWidths(widths []float64) string {
+	parts := make([]string, len(widths))
+	for i, w := range widths {
+		parts[i] = formatNumber(w)
+	}
+	return strings.Join(parts, ",")
 }
 
 func (ed *editor) updateStyleEditorFontButtonLabel() {

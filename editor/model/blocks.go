@@ -231,13 +231,31 @@ type BlockMeta struct {
 	// document has ever set one -- so an older save (or a document
 	// that's never touched the Column Spacing picker) keeps today's
 	// fixed-24px behavior unchanged.
-	ColumnGap   float64
-	StyleName   string
-	ImageSrc    string
-	ImageW      float64
-	ImageH      float64
-	ImageFloat  ImageFloat
-	WrapContour bool
+	ColumnGap float64
+	// ColumnWidths is task #136's own asymmetric-column sub-feature
+	// (the "2+1"/"1+2" presets): an explicit per-column weight-ratio
+	// list -- e.g. [2, 1] gives column 0 twice column 1's width -- on
+	// the exact same sparse "0/nil means inherit whatever was in
+	// effect at the previous block" footing ColumnCount/ColumnGap
+	// already use, resolved by EffectiveColumnWidths/ColumnWidthsByLine
+	// the same way. nil (every existing document, and any new one that
+	// never touches the "2+1"/"1+2" buttons) means "even split",
+	// exactly the ColumnContentWidth math already in effect before
+	// this field existed -- ColumnWidthAt/ColumnLeftAt (layout.go) both
+	// fall back to that plain uniform math whenever len(ColumnWidths)
+	// doesn't match the effective ColumnCount in play (a stale marker
+	// inherited across a since-changed column count, most simply
+	// self-correcting rather than needing ColumnCount and ColumnWidths
+	// to be kept in lockstep everywhere). SetColumnCount clears this on
+	// the block it writes to -- picking a plain 1/2/3/4 layout means
+	// "even split", not "keep whatever asymmetry was set before".
+	ColumnWidths []float64
+	StyleName    string
+	ImageSrc     string
+	ImageW       float64
+	ImageH       float64
+	ImageFloat   ImageFloat
+	WrapContour  bool
 	// ImageClipTop/Right/Bottom/Left are a floating-image's own crop
 	// insets (task #108), each a 0..1 fraction of the *natural* image's
 	// own width (Left/Right) or height (Top/Bottom) trimmed off that
@@ -646,6 +664,11 @@ func (d *Document) SetColumnCount(n int) {
 		d.Blocks[last+1].ColumnCount = EffectiveColumnCount(d.Blocks, last)
 	}
 	d.Blocks[first].ColumnCount = n
+	// Picking a plain N-column layout means "even split, no
+	// asymmetry" -- clear any "2+1"/"1+2" override this exact block
+	// previously carried (see BlockMeta.ColumnWidths) rather than
+	// leaving a now-stale weight list behind it.
+	d.Blocks[first].ColumnWidths = nil
 }
 
 // minColumnGap/maxColumnGap bound SetColumnGap's input, the same
@@ -714,6 +737,93 @@ func (d *Document) SetColumnGap(px float64) {
 		d.Blocks[last+1].ColumnGap = EffectiveColumnGap(d.Blocks, last)
 	}
 	d.Blocks[first].ColumnGap = px
+}
+
+// EffectiveColumnWidths returns the column width-ratio list actually in
+// effect at block li -- its own ColumnWidths if it explicitly set one
+// (len > 0), otherwise the nearest explicit list at or before li, or
+// nil if none of blocks[0:li+1] ever set one (meaning "even split",
+// see BlockMeta.ColumnWidths). The exact same shape as
+// EffectiveColumnCount/EffectiveColumnGap, just resolving ColumnWidths
+// and falling back to nil instead of a numeric default.
+func EffectiveColumnWidths(blocks []BlockMeta, li int) []float64 {
+	for i := li; i >= 0; i-- {
+		if len(blocks[i].ColumnWidths) > 0 {
+			return blocks[i].ColumnWidths
+		}
+	}
+	return nil
+}
+
+// ColumnWidthsByLine returns, for every block in blocks, the column
+// width-ratio list actually in effect there -- the exact same shape as
+// ColumnCountsByLine/ColumnGapsByLine, just resolving ColumnWidths.
+func ColumnWidthsByLine(blocks []BlockMeta) [][]float64 {
+	out := make([][]float64, len(blocks))
+	var widths []float64
+	for i, b := range blocks {
+		if len(b.ColumnWidths) > 0 {
+			widths = b.ColumnWidths
+		}
+		out[i] = widths
+	}
+	return out
+}
+
+// ColumnWidthsEqual reports whether a and b are the same width-ratio
+// list -- both nil (or both empty) counts as equal. Slices aren't
+// comparable with Go's own == the way ColumnCount/ColumnGap's plain
+// ints are, so layout.go's own region-transition check (editor
+// package, wasm-only) uses this instead to detect whether
+// ColumnWidths actually changed between two adjacent lines.
+func ColumnWidthsEqual(a, b []float64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// SetColumnWidths applies an explicit width-ratio layout (task #136's
+// asymmetric "2+1"/"1+2" presets) from here on -- e.g. weights
+// [2, 1] for "2+1" (a wide column then a narrow one), [1, 2] for "1+2"
+// (the mirror image). Sets both ColumnCount (len(weights), clamped to
+// [1, 4] the same as SetColumnCount) and ColumnWidths (a copy of
+// weights) together on the same block, mirroring SetColumnCount's own
+// open-ended (no selection) / selection-bounded behavior exactly --
+// restoring both the prior ColumnCount and ColumnWidths on the block
+// right after a bounded selection, not just ColumnCount. A nil or
+// empty weights is a no-op: there's no sensible "0-column" layout to
+// apply.
+func (d *Document) SetColumnWidths(weights []float64) {
+	if len(weights) == 0 {
+		return
+	}
+	n := len(weights)
+	if n > 4 {
+		n = 4
+		weights = weights[:4]
+	}
+	cp := append([]float64(nil), weights...)
+	d.CollapseCursors()
+	lines := d.LogicalLines()
+	lo, hi := d.Selection()
+	first := LineContaining(lines, lo)
+	last := first
+	bounded := d.HasSelection()
+	if bounded {
+		last = LineContaining(lines, hi)
+	}
+	if bounded && last+1 < len(d.Blocks) && d.Blocks[last+1].ColumnCount == 0 {
+		d.Blocks[last+1].ColumnCount = EffectiveColumnCount(d.Blocks, last)
+		d.Blocks[last+1].ColumnWidths = EffectiveColumnWidths(d.Blocks, last)
+	}
+	d.Blocks[first].ColumnCount = n
+	d.Blocks[first].ColumnWidths = cp
 }
 
 // SetBlockStyle sets StyleName to name on every block spanned by the

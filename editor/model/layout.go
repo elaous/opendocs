@@ -125,6 +125,50 @@ func (d *Document) ColumnLeft(n, c int, gap float64) float64 {
 	return d.EffectiveMarginLeft() + float64(c)*(d.ColumnContentWidth(n, gap)+gap)
 }
 
+// ColumnWidthAt returns column c's own content width, honoring an
+// explicit per-column weight-ratio list (task #136's asymmetric 2+1/
+// 1+2 layouts, BlockMeta.ColumnWidths) instead of assuming n equal
+// columns the way ColumnContentWidth does -- e.g. weights [2, 1] gives
+// column 0 twice column 1's width, both narrower than an even 2-way
+// split so the two still sum (plus gap) to the same page content
+// width. A nil weights (or one whose length doesn't match n -- a
+// stale inherited marker left over from a since-changed ColumnCount,
+// see EffectiveColumnWidths' own doc comment) falls back to
+// ColumnContentWidth's plain even split, so every caller already
+// written against the uniform case keeps working unchanged.
+func (d *Document) ColumnWidthAt(n, c int, gap float64, weights []float64) float64 {
+	if len(weights) != n {
+		return d.ColumnContentWidth(n, gap)
+	}
+	sum := 0.0
+	for _, w := range weights {
+		sum += w
+	}
+	if sum <= 0 {
+		return d.ColumnContentWidth(n, gap)
+	}
+	pw, _ := d.PageDimensions()
+	total := pw - d.EffectiveMarginLeft() - d.EffectiveMarginRight() - float64(n-1)*gap
+	return total * weights[c] / sum
+}
+
+// ColumnLeftAt returns column c's own left edge X, honoring weights
+// the exact same way ColumnWidthAt does -- summing every earlier
+// column's own weighted width plus its trailing gap, rather than
+// ColumnLeft's plain c*(evenWidth+gap). Falls back to ColumnLeft
+// itself under the same "nil or mismatched-length weights" condition
+// ColumnWidthAt falls back to ColumnContentWidth under.
+func (d *Document) ColumnLeftAt(n, c int, gap float64, weights []float64) float64 {
+	if len(weights) != n {
+		return d.ColumnLeft(n, c, gap)
+	}
+	x := d.EffectiveMarginLeft()
+	for i := 0; i < c; i++ {
+		x += d.ColumnWidthAt(n, i, gap, weights) + gap
+	}
+	return x
+}
+
 // pageForY returns which page absolute Y coordinate y falls within --
 // the step hitTest's caller uses to resolve a click to a page before
 // calling hitTest, since a raw nearest-Y search across the whole tall

@@ -574,6 +574,171 @@ func TestSetColumnGapClampsToMinAndMax(t *testing.T) {
 	}
 }
 
+func floatSlicesEqual(a, b []float64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// TestEffectiveColumnWidthsInheritsBackward mirrors
+// TestEffectiveColumnGapInheritsBackward, resolving ColumnWidths
+// (task #136's asymmetric-column sub-feature) instead of ColumnGap --
+// nil is the "never set, even split" fallback in place of a numeric
+// default.
+func TestEffectiveColumnWidthsInheritsBackward(t *testing.T) {
+	blocks := []BlockMeta{{}, {}, {ColumnWidths: []float64{2, 1}}, {}, {ColumnWidths: []float64{1, 2}}, {}}
+	want := [][]float64{nil, nil, {2, 1}, {2, 1}, {1, 2}, {1, 2}}
+	for i, w := range want {
+		if got := EffectiveColumnWidths(blocks, i); !floatSlicesEqual(got, w) {
+			t.Fatalf("EffectiveColumnWidths(blocks, %d) = %v, want %v", i, got, w)
+		}
+	}
+}
+
+// TestColumnWidthsByLineMatchesEffectiveColumnWidthsForEveryLine
+// mirrors TestColumnGapsByLineMatchesEffectiveColumnGapForEveryLine.
+func TestColumnWidthsByLineMatchesEffectiveColumnWidthsForEveryLine(t *testing.T) {
+	blocks := []BlockMeta{{}, {}, {ColumnWidths: []float64{2, 1}}, {}, {ColumnWidths: []float64{1, 2}}, {}}
+	got := ColumnWidthsByLine(blocks)
+	for i := range blocks {
+		if want := EffectiveColumnWidths(blocks, i); !floatSlicesEqual(got[i], want) {
+			t.Fatalf("ColumnWidthsByLine(blocks)[%d] = %v, want %v (EffectiveColumnWidths)", i, got[i], want)
+		}
+	}
+}
+
+// TestSetColumnWidthsNoSelectionIsOpenEnded mirrors
+// TestSetColumnGapNoSelectionIsOpenEnded: a bare cursor writes an
+// open-ended ColumnCount+ColumnWidths marker together, inherited
+// forward by every later block.
+func TestSetColumnWidthsNoSelectionIsOpenEnded(t *testing.T) {
+	d := newTestDoc("one\ntwo\nthree")
+	d.Cursor, d.Anchor = 5, 5 // inside "two", no selection
+
+	d.SetColumnWidths([]float64{2, 1})
+
+	if got := d.Blocks[1].ColumnCount; got != 2 {
+		t.Fatalf("Blocks[1].ColumnCount = %d, want 2 (len(weights))", got)
+	}
+	if got := d.Blocks[1].ColumnWidths; !floatSlicesEqual(got, []float64{2, 1}) {
+		t.Fatalf("Blocks[1].ColumnWidths = %v, want [2 1]", got)
+	}
+	if got := d.Blocks[2].ColumnCount; got != 0 {
+		t.Fatalf("Blocks[2].ColumnCount = %d, want 0 (inherits forward, no marker of its own)", got)
+	}
+	if got := EffectiveColumnCount(d.Blocks, 2); got != 2 {
+		t.Fatalf("EffectiveColumnCount(Blocks, 2) = %d, want 2 (inherited)", got)
+	}
+	if got := EffectiveColumnWidths(d.Blocks, 2); !floatSlicesEqual(got, []float64{2, 1}) {
+		t.Fatalf("EffectiveColumnWidths(Blocks, 2) = %v, want [2 1] (inherited)", got)
+	}
+	if got := EffectiveColumnWidths(d.Blocks, 0); got != nil {
+		t.Fatalf("EffectiveColumnWidths(Blocks, 0) = %v, want nil (before the marker, untouched)", got)
+	}
+}
+
+// TestSetColumnWidthsWithSelectionIsBounded mirrors
+// TestSetColumnGapWithSelectionIsBounded.
+func TestSetColumnWidthsWithSelectionIsBounded(t *testing.T) {
+	d := newTestDoc("one\ntwo\nthree")
+	lo, hi := 4, 7 // "two", the whole middle block
+	d.Anchor, d.Cursor = lo, hi
+
+	d.SetColumnWidths([]float64{1, 2})
+
+	if got := d.Blocks[1].ColumnWidths; !floatSlicesEqual(got, []float64{1, 2}) {
+		t.Fatalf("Blocks[1].ColumnWidths = %v, want [1 2] (the selected block)", got)
+	}
+	if got := d.Blocks[2].ColumnCount; got != 1 {
+		t.Fatalf("Blocks[2].ColumnCount = %d, want 1 (closing marker restoring the prior value -- the default, since none was ever set)", got)
+	}
+	if got := d.Blocks[2].ColumnWidths; got != nil {
+		t.Fatalf("Blocks[2].ColumnWidths = %v, want nil (closing marker restoring the prior value right after the selection)", got)
+	}
+	if got := d.Blocks[0].ColumnWidths; got != nil {
+		t.Fatalf("Blocks[0].ColumnWidths = %v, want nil (never touched)", got)
+	}
+}
+
+// TestSetColumnCountClearsColumnWidths checks that picking a plain
+// N-column layout (SetColumnCount) clears any "2+1"/"1+2" override
+// the same block previously carried, rather than leaving a stale
+// weight list behind it (see BlockMeta.ColumnWidths' own doc comment).
+func TestSetColumnCountClearsColumnWidths(t *testing.T) {
+	d := newTestDoc("hello")
+	d.SetColumnWidths([]float64{2, 1})
+	if got := d.Blocks[0].ColumnWidths; !floatSlicesEqual(got, []float64{2, 1}) {
+		t.Fatalf("setup: Blocks[0].ColumnWidths = %v, want [2 1]", got)
+	}
+
+	d.SetColumnCount(3)
+
+	if got := d.Blocks[0].ColumnWidths; got != nil {
+		t.Fatalf("Blocks[0].ColumnWidths = %v, want nil after SetColumnCount", got)
+	}
+}
+
+// TestResetBlockIfEmptyDocClearsColumnWidths mirrors
+// TestResetBlockIfEmptyDocClearsColumnGap.
+func TestResetBlockIfEmptyDocClearsColumnWidths(t *testing.T) {
+	d := newTestDoc("hello")
+	d.SetColumnWidths([]float64{2, 1})
+	d.Cursor, d.Anchor = 0, d.Len()
+	d.Backspace()
+
+	if got := d.Blocks[0].ColumnWidths; got != nil {
+		t.Fatalf("Blocks[0].ColumnWidths = %v, want nil after deleting the whole document", got)
+	}
+}
+
+// TestColumnWidthAtHonorsWeightsAndFallsBackWhenMismatched checks
+// model/layout.go's ColumnWidthAt/ColumnLeftAt: an asymmetric [2, 1]
+// weight list gives column 0 twice column 1's own width, both
+// narrower than an even 2-way split, and a mismatched-length weights
+// list falls back to the plain even split rather than panicking or
+// producing nonsense geometry.
+func TestColumnWidthAtHonorsWeightsAndFallsBackWhenMismatched(t *testing.T) {
+	d := newDocument()
+	gap := DefaultColumnGap
+	even := d.ColumnContentWidth(2, gap)
+
+	w0 := d.ColumnWidthAt(2, 0, gap, []float64{2, 1})
+	w1 := d.ColumnWidthAt(2, 1, gap, []float64{2, 1})
+	if w0 <= even || w1 >= even {
+		t.Fatalf("ColumnWidthAt(2, 0/1, gap, [2,1]) = %v/%v, want column 0 wider and column 1 narrower than the even split %v", w0, w1, even)
+	}
+	if got, want := w0, 2*w1; got != want {
+		t.Fatalf("ColumnWidthAt(2, 0, ..., [2,1]) = %v, want exactly twice column 1's width (%v)", got, want)
+	}
+
+	pw, _ := d.PageDimensions()
+	total := pw - d.EffectiveMarginLeft() - d.EffectiveMarginRight() - gap
+	if got, want := w0+w1, total; got != want {
+		t.Fatalf("w0+w1 = %v, want %v (the two columns still fill the whole content width minus one gap)", got, want)
+	}
+
+	col1Left := d.ColumnLeftAt(2, 1, gap, []float64{2, 1})
+	if got, want := col1Left, d.EffectiveMarginLeft()+w0+gap; got != want {
+		t.Fatalf("ColumnLeftAt(2, 1, ..., [2,1]) = %v, want marginLeft+w0+gap = %v", got, want)
+	}
+
+	// A mismatched-length weights list (2 columns in effect, a 3-entry
+	// weights list left over from a since-changed layout) falls back
+	// to the plain even split rather than indexing out of range.
+	if got := d.ColumnWidthAt(2, 0, gap, []float64{1, 1, 1}); got != even {
+		t.Fatalf("ColumnWidthAt with a mismatched weights length = %v, want the even split %v", got, even)
+	}
+	if got := d.ColumnLeftAt(2, 1, gap, []float64{1, 1, 1}); got != d.ColumnLeft(2, 1, gap) {
+		t.Fatalf("ColumnLeftAt with a mismatched weights length = %v, want ColumnLeft's own even-split value %v", got, d.ColumnLeft(2, 1, gap))
+	}
+}
+
 // TestMultiCursorInsertNewlinesKeepsBlocksInvariant is the block-model
 // analog of TestMultiCursorReplaceDifferentLengthSelections: two
 // cursors each insert a '\n' (splitting their own line in two)

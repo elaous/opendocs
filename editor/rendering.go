@@ -181,6 +181,7 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 	lines := ed.doc.LogicalLines()
 	lineCols := model.ColumnCountsByLine(ed.doc.Blocks)
 	lineGaps := model.ColumnGapsByLine(ed.doc.Blocks)
+	lineWidths := model.ColumnWidthsByLine(ed.doc.Blocks)
 	lineMaxSizes := ed.doc.MaxFontSizeByLine()
 	for li, l := range lines {
 		kind := ed.doc.Blocks[li].Kind
@@ -193,8 +194,9 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 		}
 		rh := model.RowHeightForLine(style, maxSize)
 		gap := lineGaps[li]
+		widths := lineWidths[li]
 		if kind == model.BlockImage {
-			rh = model.ImageRowHeight(ed.doc.Blocks[li], ed.doc.ColumnContentWidth(lineCols[li], gap))
+			rh = model.ImageRowHeight(ed.doc.Blocks[li], ed.doc.ColumnWidthAt(lineCols[li], cl.Column, gap, widths))
 		}
 		if kind == model.BlockTableCell {
 			// A cell's own row height is shared with every other cell in
@@ -211,13 +213,13 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 			continue
 		}
 		n := lineCols[li]
-		colX := ed.doc.ColumnLeft(n, cl.Column, gap)
+		colX := ed.doc.ColumnLeftAt(n, cl.Column, gap, widths)
 
 		boxTop := model.RowBoxTop(y, rh)
 		if n > 1 {
 			ed.ctx.SetStrokeStyle("rgb(229, 231, 235)")
 			for c := 0; c < n-1; c++ {
-				gutterX := ed.doc.ColumnLeft(n, c, gap) + ed.doc.ColumnContentWidth(n, gap) + gap/2
+				gutterX := ed.doc.ColumnLeftAt(n, c, gap, widths) + ed.doc.ColumnWidthAt(n, c, gap, widths) + gap/2
 				ed.ctx.BeginPath()
 				ed.ctx.MoveTo(gutterX, boxTop)
 				ed.ctx.LineTo(gutterX, boxTop+rh)
@@ -241,10 +243,10 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 			ed.ctx.FillRect(colX+4, boxTop, 3, rh)
 		case model.BlockCode:
 			ed.ctx.SetFillStyle("rgba(243, 244, 246, 1)")
-			ed.ctx.FillRect(colX, boxTop, ed.doc.ColumnContentWidth(n, gap), rh)
+			ed.ctx.FillRect(colX, boxTop, ed.doc.ColumnWidthAt(n, cl.Column, gap, widths), rh)
 		case model.BlockImage:
 			meta := ed.doc.Blocks[li]
-			w, h := model.ImageDisplaySize(meta, ed.doc.ColumnContentWidth(n, gap))
+			w, h := model.ImageDisplaySize(meta, ed.doc.ColumnWidthAt(n, cl.Column, gap, widths))
 			img := ed.imageFor(meta.ImageSrc)
 			top := boxTop
 			if meta.ImageFloat != model.FloatNone {
@@ -314,7 +316,7 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 			// column content width imageDisplaySize/imageRowHeight
 			// already use for their own frame-width approximation.
 			meta := ed.doc.Blocks[li]
-			_, cellW := model.TableCellRect(meta, 0, ed.doc.ColumnContentWidth(n, gap))
+			_, cellW := model.TableCellRect(meta, 0, ed.doc.ColumnWidthAt(n, cl.Column, gap, widths))
 			// Task #153's own color scheme picks the fill/border colors
 			// -- meta.TableRow doubles as "is this the header row" (row
 			// 0), the same simplification TableCellColors' own doc
