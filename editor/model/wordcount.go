@@ -10,12 +10,18 @@ package model
 import "unicode"
 
 // isWordBreakRune reports whether r separates words for counting
-// purposes: ordinary whitespace, plus this document's own two
-// structural separators that aren't part of any word themselves --
-// '\n' (a block/paragraph boundary) and softLineBreak (Shift+Enter's
-// own forced line wrap within a block -- see its own doc comment).
+// purposes: ordinary whitespace, plus this document's own structural
+// separators that aren't part of any word themselves -- '\n' (a
+// block/paragraph boundary), SoftLineBreak (Shift+Enter's own forced
+// line wrap within a block), and ColumnBreak (Ctrl/Cmd+Shift+Enter's
+// forced jump to the next column -- see each one's own doc comment).
+// unicode.IsSpace already covers both U+2028/U+2029 on its own (both
+// are Unicode White_Space runes), so the explicit checks here are
+// belt-and-suspenders documentation of intent, not strictly load-
+// bearing -- but CountCharacters below can't rely on IsSpace the same
+// way, since an ordinary space must still count there.
 func isWordBreakRune(r rune) bool {
-	return r == '\n' || r == SoftLineBreak || unicode.IsSpace(r)
+	return r == '\n' || r == SoftLineBreak || r == ColumnBreak || unicode.IsSpace(r)
 }
 
 // CountWords returns how many words are in s -- the same notion of
@@ -38,14 +44,15 @@ func CountWords(s string) int {
 }
 
 // CountCharacters returns how many visible characters are in s --
-// every rune except the two structural separators isWordBreakRune's
-// own doc comment already excludes from being a word themselves
-// ('\n', softLineBreak). Plain spaces still count, matching Google
-// Docs'/Word's own "characters" (not "characters, no spaces") count.
+// every rune except the structural separators isWordBreakRune's own
+// doc comment already excludes from being a word themselves ('\n',
+// SoftLineBreak, ColumnBreak). Plain spaces still count, matching
+// Google Docs'/Word's own "characters" (not "characters, no spaces")
+// count.
 func CountCharacters(s string) int {
 	n := 0
 	for _, r := range s {
-		if r == '\n' || r == SoftLineBreak {
+		if r == '\n' || r == SoftLineBreak || r == ColumnBreak {
 			continue
 		}
 		n++

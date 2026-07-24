@@ -660,6 +660,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	// computed once per redraw rather than per character.
 	lineMaxSizes := ed.doc.MaxFontSizeByLine()
 	lineColCounts := model.ColumnCountsByLine(ed.doc.Blocks)
+	lineColGaps := model.ColumnGapsByLine(ed.doc.Blocks)
 	rowHeightOfLine := func(li int) float64 {
 		if li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockImage {
 			if ed.doc.Blocks[li].ImageFloat != model.FloatNone {
@@ -669,7 +670,11 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			if li < len(lineColCounts) {
 				cols = lineColCounts[li]
 			}
-			return model.ImageRowHeight(ed.doc.Blocks[li], ed.doc.ColumnContentWidth(cols))
+			gap := model.DefaultColumnGap
+			if li < len(lineColGaps) {
+				gap = lineColGaps[li]
+			}
+			return model.ImageRowHeight(ed.doc.Blocks[li], ed.doc.ColumnContentWidth(cols, gap))
 		}
 		maxSize := 0.0
 		if li >= 0 && li < len(lineMaxSizes) {
@@ -1056,6 +1061,7 @@ func (ed *editor) updateDebugState() {
 			" pages=" + itoa(ed.lastLayout.Pages) +
 			" hyphens=" + itoa(len(ed.lastLayout.Hyphens)) +
 			" columns=" + itoa(model.EffectiveColumnCount(ed.doc.Blocks, ed.doc.LineOf(ed.doc.Cursor))) +
+			" columnGap=" + formatNumber(model.EffectiveColumnGap(ed.doc.Blocks, ed.doc.LineOf(ed.doc.Cursor))) +
 			" cursorPage=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Page) +
 			" cursorCol=" + itoa(ed.lastLayout.Chars[ed.doc.Cursor].Column) +
 			" designMode=" + boolstr(ed.designMode) +
@@ -1281,6 +1287,7 @@ var mutatingToolbarIDs = []string{
 	"toolbar-align-left", "toolbar-align-center", "toolbar-align-right",
 	"toolbar-align-justify", "toolbar-spacebefore", "toolbar-firstlineindent",
 	"toolbar-columns-1", "toolbar-columns-2", "toolbar-columns-3", "toolbar-columns-4",
+	"toolbar-columngap",
 	"toolbar-design", "toolbar-explode", "toolbar-pagesize",
 	"toolbar-bulletlist", "toolbar-bullet-increase", "toolbar-bullet-decrease",
 	"toolbar-plugins", "toolbar-specialchar", "toolbar-styleeditor",
@@ -1760,13 +1767,20 @@ func (ed *editor) wire() {
 			if ed.viewMode {
 				return
 			}
-			if e.ShiftKey {
+			switch {
+			case (e.CtrlKey || e.MetaKey) && e.ShiftKey:
+				// A column break (task #136): forces a jump to the next
+				// column, same "doesn't touch Blocks at all" footing as
+				// the plain soft break below -- see ColumnBreak's own
+				// doc comment (model/document.go).
+				ed.doc.Insert(string(model.ColumnBreak))
+			case e.ShiftKey:
 				// A soft break: unlike newlineSmart, this doesn't touch
 				// Blocks at all (see softLineBreak's doc comment), so it
 				// works at every live cursor rather than collapsing to
 				// the primary first.
 				ed.doc.Insert(string(model.SoftLineBreak))
-			} else {
+			default:
 				ed.doc.NewlineSmart()
 			}
 		case "ArrowLeft":

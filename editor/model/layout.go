@@ -29,10 +29,18 @@ const (
 	// one seamless strip.
 	pageGap = 24.0
 
-	// ColumnGap is the horizontal whitespace between two adjacent
-	// columns, wherever a block's own effective column count (see
-	// blocks.go's BlockMeta.ColumnCount) is more than 1.
-	ColumnGap = 24.0
+	// DefaultColumnGap is the horizontal whitespace between two
+	// adjacent columns (wherever a block's own effective column count,
+	// blocks.go's BlockMeta.ColumnCount, is more than 1) before task
+	// #136's own column-spacing sub-feature existed -- and still is,
+	// for a document that's never touched the Column Spacing picker.
+	// ColumnContentWidth/ColumnLeft below no longer read this directly:
+	// every real call site instead resolves BlockMeta.ColumnGap via
+	// EffectiveColumnGap/ColumnGapsByLine (blocks.go), which both fall
+	// back to this same constant, the same "0/unset degrades to a sane
+	// default" footing resolveMargin (margins.go) already established
+	// for margins.
+	DefaultColumnGap = 24.0
 )
 
 // pageSizeName is a document's page-size choice: one of the two named
@@ -98,21 +106,23 @@ func (d *Document) PageDimensions() (w, h float64) {
 
 // ColumnContentWidth returns the width of one column when a page's
 // content area (this document's own page width minus its left/right
-// margins) is divided into n even columns with columnGap of
-// whitespace between each.
-func (d *Document) ColumnContentWidth(n int) float64 {
+// margins) is divided into n even columns with gap of whitespace
+// between each -- the caller's own resolved EffectiveColumnGap/
+// ColumnGapsByLine value (task #136), not a bare package constant.
+func (d *Document) ColumnContentWidth(n int, gap float64) float64 {
 	w, _ := d.PageDimensions()
 	total := w - d.EffectiveMarginLeft() - d.EffectiveMarginRight()
-	return (total - float64(n-1)*ColumnGap) / float64(n)
+	return (total - float64(n-1)*gap) / float64(n)
 }
 
 // ColumnLeft returns the absolute X coordinate of column index c's own
-// left edge (0-based) when a page is divided into n columns. Degenerate
-// case n=1 reduces to exactly d.marginLeft(), the single-column
-// position this editor started with -- so a ColumnCount-1 document
-// lays out identically to before columns existed.
-func (d *Document) ColumnLeft(n, c int) float64 {
-	return d.EffectiveMarginLeft() + float64(c)*(d.ColumnContentWidth(n)+ColumnGap)
+// left edge (0-based) when a page is divided into n columns with gap
+// of whitespace between each. Degenerate case n=1 reduces to exactly
+// d.marginLeft() regardless of gap, the single-column position this
+// editor started with -- so a ColumnCount-1 document lays out
+// identically to before columns existed.
+func (d *Document) ColumnLeft(n, c int, gap float64) float64 {
+	return d.EffectiveMarginLeft() + float64(c)*(d.ColumnContentWidth(n, gap)+gap)
 }
 
 // pageForY returns which page absolute Y coordinate y falls within --

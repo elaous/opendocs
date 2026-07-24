@@ -80,10 +80,10 @@ func TestPxToInchesInchesToPxRoundTrip(t *testing.T) {
 func TestMarginsAffectColumnAndPageGeometry(t *testing.T) {
 	d := newDocument()
 	w, _ := d.PageDimensions()
-	defaultWidth := d.ColumnContentWidth(1)
+	defaultWidth := d.ColumnContentWidth(1, DefaultColumnGap)
 
 	d.SetMargins(2, 1, 2, 1) // wider left/right margins
-	narrowerWidth := d.ColumnContentWidth(1)
+	narrowerWidth := d.ColumnContentWidth(1, DefaultColumnGap)
 	if narrowerWidth >= defaultWidth {
 		t.Fatalf("columnContentWidth(1) = %v after widening margins, want less than the default %v", narrowerWidth, defaultWidth)
 	}

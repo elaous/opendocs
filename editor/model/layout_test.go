@@ -284,11 +284,11 @@ func TestPagesSpanningCoversTheVisibleRange(t *testing.T) {
 func TestColumnLeftDegeneratesToLeftMarginForOneColumn(t *testing.T) {
 	d := newDocument()
 	w, _ := d.PageDimensions()
-	if got, want := d.ColumnLeft(1, 0), d.EffectiveMarginLeft(); got != want {
-		t.Fatalf("columnLeft(1, 0) = %v, want %v (single-column documents must lay out exactly as before columns existed)", got, want)
+	if got, want := d.ColumnLeft(1, 0, DefaultColumnGap), d.EffectiveMarginLeft(); got != want {
+		t.Fatalf("columnLeft(1, 0, DefaultColumnGap) = %v, want %v (single-column documents must lay out exactly as before columns existed)", got, want)
 	}
-	if got, want := d.ColumnContentWidth(1), w-d.EffectiveMarginLeft()-d.EffectiveMarginRight(); got != want {
-		t.Fatalf("columnContentWidth(1) = %v, want %v", got, want)
+	if got, want := d.ColumnContentWidth(1, DefaultColumnGap), w-d.EffectiveMarginLeft()-d.EffectiveMarginRight(); got != want {
+		t.Fatalf("columnContentWidth(1, DefaultColumnGap) = %v, want %v", got, want)
 	}
 }
 
@@ -296,17 +296,17 @@ func TestColumnLeftSpacesColumnsWithGapBetween(t *testing.T) {
 	d := newDocument()
 	pw, _ := d.PageDimensions()
 	n := 3
-	w := d.ColumnContentWidth(n)
+	w := d.ColumnContentWidth(n, DefaultColumnGap)
 	for c := 0; c < n; c++ {
-		want := d.EffectiveMarginLeft() + float64(c)*(w+ColumnGap)
-		if got := d.ColumnLeft(n, c); got != want {
-			t.Fatalf("columnLeft(%d, %d) = %v, want %v", n, c, got, want)
+		want := d.EffectiveMarginLeft() + float64(c)*(w+DefaultColumnGap)
+		if got := d.ColumnLeft(n, c, DefaultColumnGap); got != want {
+			t.Fatalf("columnLeft(%d, %d, DefaultColumnGap) = %v, want %v", n, c, got, want)
 		}
 	}
 	// Every column, plus the gaps between them, must fit exactly within
 	// the page's own content width -- no column bleeds into the right
 	// margin or overlaps its neighbor.
-	lastColumnRight := d.ColumnLeft(n, n-1) + w
+	lastColumnRight := d.ColumnLeft(n, n-1, DefaultColumnGap) + w
 	wantRight := pw - d.EffectiveMarginRight()
 	if lastColumnRight != wantRight {
 		t.Fatalf("last column's right edge = %v, want %v (pageWidth - marginRight)", lastColumnRight, wantRight)
@@ -333,7 +333,7 @@ func TestPageForYMatchesPageTop(t *testing.T) {
 func TestHitTestBreaksYTiesByX(t *testing.T) {
 	d := newDocument()
 	n := 3
-	col0Left, col1Left, col2Left := d.ColumnLeft(n, 0), d.ColumnLeft(n, 1), d.ColumnLeft(n, 2)
+	col0Left, col1Left, col2Left := d.ColumnLeft(n, 0, DefaultColumnGap), d.ColumnLeft(n, 1, DefaultColumnGap), d.ColumnLeft(n, 2, DefaultColumnGap)
 	lay := &Layout{Chars: []CharLayout{
 		{X: col0Left, Y: 100, Line: 0, Page: 0, Column: 0},
 		{X: col1Left, Y: 100, Line: 1, Page: 0, Column: 1},

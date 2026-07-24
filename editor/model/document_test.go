@@ -476,6 +476,104 @@ func TestResetBlockIfEmptyDocClearsColumnCount(t *testing.T) {
 	}
 }
 
+// TestResetBlockIfEmptyDocClearsColumnGap mirrors
+// TestResetBlockIfEmptyDocClearsColumnCount.
+func TestResetBlockIfEmptyDocClearsColumnGap(t *testing.T) {
+	d := newTestDoc("hello")
+	d.SetColumnGap(48)
+	d.Cursor, d.Anchor = 0, d.Len()
+	d.Backspace()
+
+	if got := d.Blocks[0].ColumnGap; got != 0 {
+		t.Fatalf("Blocks[0].ColumnGap = %v, want 0 after deleting the whole document", got)
+	}
+}
+
+// TestEffectiveColumnGapInheritsBackward mirrors
+// TestEffectiveColumnCountInheritsBackward exactly, resolving
+// ColumnGap (task #136) instead of ColumnCount.
+func TestEffectiveColumnGapInheritsBackward(t *testing.T) {
+	blocks := []BlockMeta{{}, {}, {ColumnGap: 48}, {}, {ColumnGap: 12}, {}}
+	want := []float64{DefaultColumnGap, DefaultColumnGap, 48, 48, 12, 12}
+	for i, w := range want {
+		if got := EffectiveColumnGap(blocks, i); got != w {
+			t.Fatalf("EffectiveColumnGap(blocks, %d) = %v, want %v", i, got, w)
+		}
+	}
+}
+
+// TestColumnGapsByLineMatchesEffectiveColumnGapForEveryLine mirrors
+// TestColumnCountsByLineMatchesEffectiveColumnCountForEveryLine.
+func TestColumnGapsByLineMatchesEffectiveColumnGapForEveryLine(t *testing.T) {
+	blocks := []BlockMeta{{}, {}, {ColumnGap: 48}, {}, {ColumnGap: 12}, {}}
+	got := ColumnGapsByLine(blocks)
+	for i := range blocks {
+		if want := EffectiveColumnGap(blocks, i); got[i] != want {
+			t.Fatalf("ColumnGapsByLine(blocks)[%d] = %v, want %v (EffectiveColumnGap)", i, got[i], want)
+		}
+	}
+}
+
+// TestSetColumnGapNoSelectionIsOpenEnded mirrors
+// TestSetColumnCountNoSelectionIsOpenEnded: a bare cursor writes an
+// open-ended marker that every later block inherits.
+func TestSetColumnGapNoSelectionIsOpenEnded(t *testing.T) {
+	d := newTestDoc("one\ntwo\nthree")
+	d.Cursor, d.Anchor = 5, 5 // inside "two", no selection
+
+	d.SetColumnGap(48)
+
+	if got := d.Blocks[1].ColumnGap; got != 48 {
+		t.Fatalf("Blocks[1].ColumnGap = %v, want 48 (the block the cursor was in)", got)
+	}
+	if got := d.Blocks[2].ColumnGap; got != 0 {
+		t.Fatalf("Blocks[2].ColumnGap = %v, want 0 (inherits forward, no marker of its own)", got)
+	}
+	if got := EffectiveColumnGap(d.Blocks, 2); got != 48 {
+		t.Fatalf("EffectiveColumnGap(Blocks, 2) = %v, want 48 (inherited from block 1's open-ended marker)", got)
+	}
+	if got := EffectiveColumnGap(d.Blocks, 0); got != DefaultColumnGap {
+		t.Fatalf("EffectiveColumnGap(Blocks, 0) = %v, want %v (before the marker, untouched)", got, DefaultColumnGap)
+	}
+}
+
+// TestSetColumnGapWithSelectionIsBounded mirrors
+// TestSetColumnCountWithSelectionIsBounded.
+func TestSetColumnGapWithSelectionIsBounded(t *testing.T) {
+	d := newTestDoc("one\ntwo\nthree")
+	lo, hi := 4, 7 // "two", the whole middle block
+	d.Anchor, d.Cursor = lo, hi
+
+	d.SetColumnGap(36)
+
+	if got := d.Blocks[1].ColumnGap; got != 36 {
+		t.Fatalf("Blocks[1].ColumnGap = %v, want 36 (the selected block)", got)
+	}
+	if got := d.Blocks[2].ColumnGap; got != DefaultColumnGap {
+		t.Fatalf("Blocks[2].ColumnGap = %v, want %v (closing marker restoring the prior value right after the selection)", got, DefaultColumnGap)
+	}
+	if got := d.Blocks[0].ColumnGap; got != 0 {
+		t.Fatalf("Blocks[0].ColumnGap = %v, want 0 (never touched)", got)
+	}
+}
+
+// TestSetColumnGapClampsToMinAndMax checks SetColumnGap's own
+// [minColumnGap, maxColumnGap] clamp, the same "clamp rather than
+// reject" posture SetColumnCount's [1, 4] clamp already takes.
+func TestSetColumnGapClampsToMinAndMax(t *testing.T) {
+	d := newTestDoc("hello")
+
+	d.SetColumnGap(-10)
+	if got := d.Blocks[0].ColumnGap; got != minColumnGap {
+		t.Fatalf("SetColumnGap(-10) = %v, want %v (clamped to the minimum)", got, minColumnGap)
+	}
+
+	d.SetColumnGap(9999)
+	if got := d.Blocks[0].ColumnGap; got != maxColumnGap {
+		t.Fatalf("SetColumnGap(9999) = %v, want %v (clamped to the maximum)", got, maxColumnGap)
+	}
+}
+
 // TestMultiCursorInsertNewlinesKeepsBlocksInvariant is the block-model
 // analog of TestMultiCursorReplaceDifferentLengthSelections: two
 // cursors each insert a '\n' (splitting their own line in two)

@@ -59,48 +59,60 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
      priority right now, so this and any further frame-feature work is
      on hold until those catch up.
 
-  Still open, a smaller UI-layer slice independent of phase 3: today's
-  toolbar exposes exactly four separate buttons
-  (`toolbar-columns-1`..`toolbar-columns-4`, `main.gox`'s own
-  `SetColumnCount(count)` wiring), each an equal-width split
-  (`columnContentWidth`'s own even division). A real column-layout
-  picker, closer to what Word/Pages/InDesign expose, would replace
-  those four buttons with **one** "Columns" toolbar icon (a 2-column
-  glyph, since that's the most reached-for non-default layout) that
-  opens a dropdown menu -- the same open/backdrop/item shape
-  `canvascontextmenu.go`'s own `item` helper already establishes --
-  listing every layout option as its own icon **plus** label, each
-  icon literally the layout it names: a set of parallel vertical
-  lines divided the way that option divides the page, so "2+1" reads
-  as two lines close together then a gap then one line further right
-  (a wide column then a narrow one), "1+2" the mirror image (narrow
-  then wide), and 1/2/3/4 each just that many evenly-spaced lines --
-  new custom icon assets, not existing Material Symbols glyphs (no
-  stock icon set draws "unequal column split" at this level of
-  literalness). The layout set itself: **1, 2, 3, 4** (today's even
-  splits, unchanged), plus **2+1** and **1+2** -- three columns total
-  where two of them are merged into one wide column, wide-then-narrow
-  or narrow-then-wide -- which needs `BlockMeta.ColumnCount` to carry
-  more than a bare integer (an explicit width-ratio list, the same
-  shape `TableColWidths` already establishes for a table's own
-  columns above, e.g. `ColumnWidths []float64` alongside it, nil
-  meaning "even split" so every existing document/test keeps its
-  current 1/2/3/4 meaning unchanged).
-
-  The same menu would add two items with no toolbar equivalent today
-  at all: **Add Column Break**, a forced break that moves whatever
-  comes after the cursor to the start of the *next* column
-  immediately (InDesign/Word's own "column break," distinct from
-  `SetColumnCount`'s "how many columns from here on" mode switch --
-  needs a new marker layout.go's own column-flow math recognizes,
-  since nothing today lets a user force an early column boundary
-  independent of where content naturally overflows one), and a
-  **Column spacing** number input exposing `columnGap` (hardcoded at
-  24px today, `layout.go`) as a per-document or per-region
-  setting instead of a fixed constant -- most naturally another
-  `BlockMeta` field alongside `ColumnCount`/`ColumnWidths`, following
-  the same sparse "0 means inherit the value in effect before this
-  block" marker convention `ColumnCount` itself already uses.
+  A smaller UI-layer slice independent of phase 3, task #136 (column-
+  layout picker: icons for 1/2/3/4/2+1/1+2, column break, spacing):
+  - **Done: Column Break.** Ctrl/Cmd+Shift+Enter inserts `model.ColumnBreak`
+    (U+2029 PARAGRAPH SEPARATOR), `SoftLineBreak`'s (U+2028) sibling --
+    a forced break that jumps the flow straight to the top of the
+    *next column* (or the next page, in a single-column region, the
+    natural fallback), distinct from `SetColumnCount`'s "how many
+    columns from here on" mode switch. Doesn't start a new logical
+    line/`BlockMeta` (same footing as `SoftLineBreak`), so ordinary
+    insert/backspace/delete and cursor-fan-out need no special-casing;
+    only `layout.go`'s `layoutDocument` (the new `advanceColumn`
+    closure) and `exportSegments` (approximated as a plain `SoftBreak`
+    segment -- static export formats have no real column-flow
+    semantics to represent a column jump with) treat it specially.
+  - **Done: Column spacing.** `BlockMeta.ColumnGap` exposes the
+    horizontal whitespace between columns (hardcoded at 24px before
+    this) as a per-block marker on the exact same sparse "0 means
+    inherit the value in effect before this block" convention
+    `ColumnCount` itself already uses -- `EffectiveColumnGap`/
+    `ColumnGapsByLine` mirror `EffectiveColumnCount`/
+    `ColumnCountsByLine` exactly, and `SetColumnGap` mirrors
+    `SetColumnCount`'s own open-ended/selection-bounded behavior,
+    clamped to `[minColumnGap, maxColumnGap]` = `[4, 120]`px. Wired to
+    a `toolbar-columngap` picker (12/24/36/48px) next to the column-
+    count buttons, reported via `#doc-state`'s `columnGap=` field.
+  - Still open: today's toolbar exposes exactly four separate buttons
+    (`toolbar-columns-1`..`toolbar-columns-4`, `main.gox`'s own
+    `SetColumnCount(count)` wiring), each an equal-width split
+    (`columnContentWidth`'s own even division). A real column-layout
+    picker, closer to what Word/Pages/InDesign expose, would replace
+    those four buttons with **one** "Columns" toolbar icon (a 2-column
+    glyph, since that's the most reached-for non-default layout) that
+    opens a dropdown menu -- the same open/backdrop/item shape
+    `canvascontextmenu.go`'s own `item` helper already establishes --
+    listing every layout option as its own icon **plus** label, each
+    icon literally the layout it names: a set of parallel vertical
+    lines divided the way that option divides the page, so "2+1" reads
+    as two lines close together then a gap then one line further right
+    (a wide column then a narrow one), "1+2" the mirror image (narrow
+    then wide), and 1/2/3/4 each just that many evenly-spaced lines --
+    new custom icon assets, not existing Material Symbols glyphs (no
+    stock icon set draws "unequal column split" at this level of
+    literalness). The layout set itself: **1, 2, 3, 4** (today's even
+    splits, unchanged), plus **2+1** and **1+2** -- three columns total
+    where two of them are merged into one wide column, wide-then-narrow
+    or narrow-then-wide -- which needs `BlockMeta.ColumnCount` to carry
+    more than a bare integer (an explicit width-ratio list, the same
+    shape `TableColWidths` already establishes for a table's own
+    columns above, e.g. `ColumnWidths []float64` alongside it, nil
+    meaning "even split" so every existing document/test keeps its
+    current 1/2/3/4 meaning unchanged) -- `ColumnContentWidth`/
+    `ColumnLeft` would both need a further parameter for this (they
+    already carry an explicit `gap` one, added for Column Spacing
+    above, at every one of their ~7 call sites), not attempted yet.
 - **Typography.** **Done** for the browser: font size and font family
   as per-character/selection properties (`charFormat.FontSize`/
   `FontFamily`, the formatting cascade's most specific layer — an

@@ -77,18 +77,20 @@ func (d *Document) SetFramesForColumn(page, col int, chain []Frame, scopeToPage 
 }
 
 // defaultFrame returns the single computed rect column col on page
-// occupies before Design mode ever touches it, given cols columns are
-// currently in effect there -- the same geometry columnLeft/
-// columnContentWidth/pageTop/pageContentBottom already described
-// separately, packaged as one Frame so layoutDocument/rendering/
-// hit-testing can treat "no override yet" and "an explicit chain"
-// identically once effectiveFrames wraps it.
-func (d *Document) defaultFrame(page, col, cols int) Frame {
+// occupies before Design mode ever touches it, given cols columns
+// (with gap of whitespace between each -- task #136's own
+// EffectiveColumnGap/ColumnGapsByLine resolved value, not a bare
+// constant) are currently in effect there -- the same geometry
+// columnLeft/columnContentWidth/pageTop/pageContentBottom already
+// described separately, packaged as one Frame so layoutDocument/
+// rendering/hit-testing can treat "no override yet" and "an explicit
+// chain" identically once effectiveFrames wraps it.
+func (d *Document) defaultFrame(page, col, cols int, gap float64) Frame {
 	top := d.PageTop(page) + d.EffectiveMarginTop()
 	return Frame{
-		X: d.ColumnLeft(cols, col),
+		X: d.ColumnLeft(cols, col, gap),
 		Y: top,
-		W: d.ColumnContentWidth(cols),
+		W: d.ColumnContentWidth(cols, gap),
 		H: d.PageContentBottom(page) - top,
 	}
 }
@@ -98,11 +100,11 @@ func (d *Document) defaultFrame(page, col, cols int) Frame {
 // default spanning the whole column) -- always at least one Frame,
 // never nil, so callers never need their own separate "no override
 // yet" fallback branch.
-func (d *Document) EffectiveFrames(page, col, cols int) []Frame {
+func (d *Document) EffectiveFrames(page, col, cols int, gap float64) []Frame {
 	if fr := d.framesForColumn(page, col); fr != nil {
 		return fr
 	}
-	return []Frame{d.defaultFrame(page, col, cols)}
+	return []Frame{d.defaultFrame(page, col, cols, gap)}
 }
 
 // ClampFrameChainTop clips every frame in frames to start no higher

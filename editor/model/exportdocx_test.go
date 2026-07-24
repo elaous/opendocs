@@ -268,3 +268,26 @@ func TestExportDOCXSoftLineBreakBecomesRealBreak(t *testing.T) {
 		t.Fatalf("document.xml missing text around the break: %s", doc)
 	}
 }
+
+func TestExportDOCXColumnBreakBecomesRealBreak(t *testing.T) {
+	// task #136: static export formats have no real column-flow
+	// semantics, so a column break is approximated as the same plain
+	// break a soft line break already gets (exportSegments treats both
+	// runes identically) -- not a whole separate export representation.
+	d := newDocument()
+	d.Insert("line one")
+	d.Insert(string(ColumnBreak))
+	d.Insert("line two")
+
+	data, err := d.ExportDOCX()
+	if err != nil {
+		t.Fatalf("ExportDOCX: %v", err)
+	}
+	doc := docxFiles(t, data)["word/document.xml"]
+	if !strings.Contains(doc, "<w:br") {
+		t.Fatalf("document.xml missing a <w:br/> for the column break: %s", doc)
+	}
+	if !strings.Contains(doc, "line one") || !strings.Contains(doc, "line two") {
+		t.Fatalf("document.xml missing text around the break: %s", doc)
+	}
+}

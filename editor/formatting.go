@@ -188,4 +188,14 @@ func (ed *editor) wireFormattingToolbar() {
 			ed.save()
 		})
 	}
+	columnGapSelect := ed.element("toolbar-columngap")
+	ed.on("toolbar-columngap", "change", func() {
+		v, err := strconv.ParseFloat(columnGapSelect.GetValue(), 64)
+		if err != nil {
+			return
+		}
+		ed.doc.SetColumnGap(v)
+		ed.redraw()
+		ed.save()
+	})
 }

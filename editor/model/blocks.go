@@ -214,6 +214,24 @@ type BlockMeta struct {
 	ID          string
 	Kind        BlockKind
 	ColumnCount int
+	// ColumnGap is task #136's own column-spacing sub-feature: the
+	// horizontal whitespace between adjacent columns wherever
+	// ColumnCount (in effect at this block, not necessarily set on it
+	// directly) is more than 1. On the exact same sparse "0 means
+	// inherit whatever was in effect at the previous block" footing as
+	// ColumnCount itself (see ColumnCount's own doc comment) rather
+	// than a per-document setting -- a column-count region that starts
+	// partway through a document can reasonably want its own spacing
+	// too, and piggybacking on the same per-block marker mechanism
+	// ColumnCount already established avoids inventing a second,
+	// differently-shaped way to say "from here on". EffectiveColumnGap/
+	// ColumnGapsByLine resolve it exactly as EffectiveColumnCount/
+	// ColumnCountsByLine already do for ColumnCount, falling back to
+	// DefaultColumnGap (layout.go) rather than to 1 when nothing in the
+	// document has ever set one -- so an older save (or a document
+	// that's never touched the Column Spacing picker) keeps today's
+	// fixed-24px behavior unchanged.
+	ColumnGap   float64
 	StyleName   string
 	ImageSrc    string
 	ImageW      float64
@@ -628,6 +646,74 @@ func (d *Document) SetColumnCount(n int) {
 		d.Blocks[last+1].ColumnCount = EffectiveColumnCount(d.Blocks, last)
 	}
 	d.Blocks[first].ColumnCount = n
+}
+
+// minColumnGap/maxColumnGap bound SetColumnGap's input, the same
+// "clamp rather than reject" posture SetColumnCount's own [1, 4] clamp
+// takes. minColumnGap is deliberately > 0: 0 is ColumnGap's own
+// "inherit" sentinel (see BlockMeta.ColumnGap), so a real override can
+// never collide with it.
+const (
+	minColumnGap = 4.0
+	maxColumnGap = 120.0
+)
+
+// EffectiveColumnGap returns the column gap actually in effect at
+// block li -- its own ColumnGap if it explicitly set one, otherwise the
+// nearest explicit value at or before li, or DefaultColumnGap if none
+// of blocks[0:li+1] ever set one. The exact same shape as
+// EffectiveColumnCount, just resolving ColumnGap instead of ColumnCount
+// and falling back to DefaultColumnGap instead of 1.
+func EffectiveColumnGap(blocks []BlockMeta, li int) float64 {
+	for i := li; i >= 0; i-- {
+		if blocks[i].ColumnGap > 0 {
+			return blocks[i].ColumnGap
+		}
+	}
+	return DefaultColumnGap
+}
+
+// ColumnGapsByLine returns, for every block in blocks, the column gap
+// actually in effect there -- the exact same shape as
+// ColumnCountsByLine, just resolving ColumnGap instead of ColumnCount.
+func ColumnGapsByLine(blocks []BlockMeta) []float64 {
+	out := make([]float64, len(blocks))
+	gap := DefaultColumnGap
+	for i, b := range blocks {
+		if b.ColumnGap > 0 {
+			gap = b.ColumnGap
+		}
+		out[i] = gap
+	}
+	return out
+}
+
+// SetColumnGap changes the horizontal whitespace between columns from
+// here on, clamped to [minColumnGap, maxColumnGap] -- the Column
+// Spacing picker's own effect, mirroring SetColumnCount exactly (same
+// open-ended "from here on" marker with no selection, same
+// selection-bounded restore-the-prior-value-just-past-it behavior with
+// one) with ColumnGap in place of ColumnCount throughout.
+func (d *Document) SetColumnGap(px float64) {
+	if px < minColumnGap {
+		px = minColumnGap
+	}
+	if px > maxColumnGap {
+		px = maxColumnGap
+	}
+	d.CollapseCursors()
+	lines := d.LogicalLines()
+	lo, hi := d.Selection()
+	first := LineContaining(lines, lo)
+	last := first
+	bounded := d.HasSelection()
+	if bounded {
+		last = LineContaining(lines, hi)
+	}
+	if bounded && last+1 < len(d.Blocks) && d.Blocks[last+1].ColumnGap == 0 {
+		d.Blocks[last+1].ColumnGap = EffectiveColumnGap(d.Blocks, last)
+	}
+	d.Blocks[first].ColumnGap = px
 }
 
 // SetBlockStyle sets StyleName to name on every block spanned by the
@@ -1489,7 +1575,8 @@ func (d *Document) RowHeightAt(idx int) float64 {
 			// overrides) -- close enough for the caret/scroll uses this
 			// serves; the layout pass itself uses the real frame width.
 			cols := EffectiveColumnCount(d.Blocks, li)
-			return ImageRowHeight(d.Blocks[li], d.ColumnContentWidth(cols))
+			gap := EffectiveColumnGap(d.Blocks, li)
+			return ImageRowHeight(d.Blocks[li], d.ColumnContentWidth(cols, gap))
 		}
 		sizes := d.MaxFontSizeByLine()
 		maxSize := 0.0
