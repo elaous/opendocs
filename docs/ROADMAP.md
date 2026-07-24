@@ -1290,10 +1290,6 @@ depends on what:
   see the Tag system and Background images entries above for what
   shipped there (both were also once described in this same bullet,
   back when neither existed yet).
-- **Signing.** Digital signatures via both a web-standard signing path
-  and regional signature systems reached through the plugin API (not
-  baked into the core app, since those systems vary a lot by
-  jurisdiction).
 - **Platform and polish.** Accessibility (a canvas-rendered document has
   no screen-reader story at all today -- needs an ARIA-live/shadow-DOM
   text mirror or similar on top of the existing rendering); an in-app

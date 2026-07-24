@@ -34,8 +34,11 @@
 // picker and somewhere to show/copy the result. Version History… (task
 // #157) opens VersionPanel (openVersionPanel, versions.go) the same
 // way -- saving/restoring a version needs its own list and a Save
-// button, not something a single click can do on its own. This was
-// task #127's own concretely-scoped
+// button, not something a single click can do on its own. Signatures…
+// (task #98) opens SigningPanel (openSigningPanel, signing.go) the
+// same way, for the same reason -- signing and checking existing
+// signatures both need their own list/button, not a one-click action.
+// This was task #127's own concretely-scoped
 // first slice of "A File menu": Import (parsing TXT/Markdown/RTF/DOCX
 // back into Blocks) and Print (task #93, real
 // `@media print`/`window.print()` canvas styling) are both
@@ -66,6 +69,10 @@ func (ed *editor) wireFileMenu() {
 	ed.on("file-menu-versions", "click", func() {
 		ed.closeFileMenu()
 		ed.openVersionPanel()
+	})
+	ed.on("file-menu-signing", "click", func() {
+		ed.closeFileMenu()
+		ed.openSigningPanel()
 	})
 	ed.on("file-menu-share", "click", func() {
 		ed.closeFileMenu()

@@ -307,6 +307,17 @@ type Document struct {
 	MarginTop    float64
 	MarginRight  float64
 	MarginBottom float64
+
+	// Signatures holds every cryptographic signature ever applied to
+	// this document (task #98, signing.go) -- a document-level slice,
+	// not anchored to any block/text range, since signing is an act
+	// over the document's own whole content at a point in time.
+	// Multiple people can each sign the same document, the same real
+	// multi-party-contract shape a slice (rather than a single
+	// optional field) exists for. Nil for a document that's never been
+	// signed, so an older save's "no signatures" state round-trips
+	// unchanged.
+	Signatures []Signature
 }
 
 // newDocument returns an empty document with the single BlockMeta a
@@ -1291,6 +1302,10 @@ type serializedDocument struct {
 	MarginTop    float64 `json:"marginTop,omitempty"`
 	MarginRight  float64 `json:"marginRight,omitempty"`
 	MarginBottom float64 `json:"marginBottom,omitempty"`
+	// Signatures round-trips document.Signatures (task #98) -- omitted
+	// entirely for a document that's never been signed, so older saves
+	// load unchanged.
+	Signatures []Signature `json:"signatures,omitempty"`
 }
 
 // Runs merges d's per-character format into the fewest Runs that
@@ -1349,6 +1364,7 @@ func MarshalDocument(d *Document) (string, error) {
 		MarginTop:          d.MarginTop,
 		MarginRight:        d.MarginRight,
 		MarginBottom:       d.MarginBottom,
+		Signatures:         d.Signatures,
 	})
 	if err != nil {
 		return "", err
@@ -1395,6 +1411,7 @@ func UnmarshalDocument(data, replica string) (*Document, error) {
 	d.MarginTop = sd.MarginTop
 	d.MarginRight = sd.MarginRight
 	d.MarginBottom = sd.MarginBottom
+	d.Signatures = sd.Signatures
 	if len(sd.Blocks) > 0 {
 		d.Blocks = sd.Blocks
 	}

@@ -29,6 +29,7 @@ var editorE2EScripts = []string{
 	"e2e/verify_docmanager.ts",
 	"e2e/verify_versions.ts",
 	"e2e/verify_formfields.ts",
+	"e2e/verify_signing.ts",
 	"e2e/verify_canvascontextmenu.ts",
 	"e2e/verify_spellcheck.ts",
 	"e2e/verify_grammarcheck.ts",

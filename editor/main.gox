@@ -1204,6 +1204,11 @@ func (ed *editor) updateDebugState() {
 			" formFieldValue=" + cursorBlock.FormFieldValue +
 			" formFieldChecked=" + boolstr(model.FormFieldChecked(cursorBlock)) +
 			" formFillMode=" + boolstr(ed.formFillMode) +
+			// signatures (task #98): a test's own hook for confirming
+			// Sign Document/Remove actually reached the document, and
+			// whether every current signature still verifies -- see
+			// signaturesDebugSummary's own doc comment for its format.
+			" signatures=" + ed.signaturesDebugSummary() +
 			// The cursor block's own resolved *style-level* font family
 			// (styleeditor.go's Style.FontFamily), distinct from
 			// selFontFamily above (a *character*-level override) -- the
@@ -1959,6 +1964,7 @@ func (ed *editor) wire() {
 	ed.wireOutlinePanel()
 	ed.wireHistoryPanel()
 	ed.wireVersionPanel()
+	ed.wireSigningPanel()
 	ed.wireKeyBindingsPanel()
 
 	ed.onFontPicked = ed.applyFontToSelection

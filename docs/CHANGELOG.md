@@ -2413,3 +2413,78 @@ unedited from its original text.
   coverage driving the Insert dialog's own type-dependent property
   visibility and a full insert/fill/read-back cycle for every field
   kind through the real toolbar, panel, and canvas clicks.
+
+- **Digital signatures (task #98).** **Done, v1**, for the "web-
+  standard signing path" half of this task's own ROADMAP entry --
+  "regional signature systems reached through the plugin API" (that
+  entry's own second half) stays exactly where the entry always
+  scoped it, the plugin API (task #71), not attempted here, since
+  those vary too much by jurisdiction to bake into the core app.
+  `model/signing.go` is a real cryptographic signature over a
+  document's own content (ECDSA P-256/SHA-256, Go's standard
+  `crypto/ecdsa`) rather than a drawn/typed signature widget inserted
+  into the document (that's closer to a form field, task #95's own
+  scope) -- pure, portable Go code that compiles identically for a
+  native unit test and for `GOOS=js GOARCH=wasm`, with no browser
+  SubtleCrypto interop needed at all. `Document.Signatures []Signature`
+  is document-level, not anchored to any block/text range (signing is
+  an act over the *whole document's* content at a point in time, the
+  same flat-slice posture Comments/Tags already take), letting
+  multiple people each sign the same document -- a real multi-party
+  contract's own shape.
+
+  `SignDocument` hashes a `serializedDocument` snapshot with its own
+  `Signatures` field cleared first (so a document's own accumulated
+  signatures never feed back into what each one covers) and signs that
+  hash; the resulting `Signature.PublicKey` (x509 PKIX DER, base64)
+  travels inside the document itself, so anyone who opens it --not
+  just the original signer -- can call `VerifySignature`, which always
+  *re-hashes the document's current content* rather than trusting the
+  stored `ContentHash`, so any edit made after signing is caught by
+  the cryptographic check itself. `editor/signing.go` generates this
+  browser's own signing key once and persists it in LocalStorage
+  (`"ondesign-signing-key"`, the same "this browser's own identity"
+  footing `authTokenStorageKey` already takes for a session token) --
+  entirely separate from a saved document's own embedded public key,
+  and unrelated to task #141's own OIDC sign-in (`SignerName` is free
+  text, only *defaulted* from a signed-in user's own display name via
+  `commentAuthorName`).
+
+  A new "Signatures…" File menu item opens `#signing-panel`
+  (`ui/signingpanel.gox`, modeled on `VersionPanel`'s own shape): the
+  document's current content fingerprint, a "Sign Document" button
+  (prompting for a signer name -- an empty/cancelled prompt aborts the
+  whole action outright, unlike a version's own optional label or a
+  form field's "leave the prior value alone" precedent, since there's
+  no prior value here to preserve and a signature with no identified
+  signer would be actively misleading), and a list of every signature
+  with a live Verified/Tampered status (re-verified on every render,
+  not a cached flag) plus a Remove action. `#doc-state`'s new
+  `signatures=` field (`"N/valid"`/`"N/invalid"`, or `""` for an
+  unsigned document) is the e2e hook for all of this, since a
+  signature's own validity isn't something canvas pixels alone can
+  confirm.
+
+  **Still open:** no export integration (a signed document's own
+  PDF/DOCX/etc. export carries no visible "signed by" mark or
+  signature block -- exporting was judged a separate, meaningfully
+  larger problem than verifying inside the app itself, not attempted
+  here) and no way to *import* someone else's signing key across
+  browsers/devices (today's key is generated once per browser and
+  never leaves it, so the same person signing from two different
+  browsers gets two different, independently-valid identities rather
+  than one portable one) -- both natural follow-on work, not required
+  for v1.
+
+  Verified by native tests in `model/signing_test.go`
+  (`TestSigningKeyEncodeDecodeRoundTrip`,
+  `TestDecodeSigningKeyRejectsGarbage`,
+  `TestSignDocumentAndVerifySignature`,
+  `TestVerifySignatureDetectsTampering`,
+  `TestVerifySignatureRejectsAWrongKey`,
+  `TestVerifySignatureRejectsMalformedFieldsWithoutError`,
+  `TestSignDocumentTwiceAllowsMultipleSigners`, `TestRemoveSignature`,
+  `TestHashDocumentContentIsStableAndChangesWithContent`), and new
+  `verify_signing.ts` e2e coverage driving a full sign/tamper-detect/
+  remove cycle through the real File menu, panel, and browser prompt/
+  confirm dialogs.
