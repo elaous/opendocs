@@ -41,34 +41,56 @@ const maxUndoDepth = 100
 // recorded snapshot (the document's own state as of the last call to
 // record, undo, or redo) -- callers restore *stack/redoStack*
 // entries, never current itself.
+//
+// History (task #118) rides this exact same call site -- see
+// history.go's own doc comment for why -- one entry per real
+// checkpoint, index-aligned with Stack: groupStart holds the snapshot
+// a coalescing group started from, so a rapid burst of edits (which
+// share one Stack/History entry, same as undo already coalesces them)
+// gets one description covering the group's own net effect, not just
+// its first keystroke.
 type UndoState struct {
-	Stack      []string
-	RedoStack  []string
-	Current    string
-	lastEditAt time.Time
+	Stack       []string
+	RedoStack   []string
+	Current     string
+	History     []HistoryEntry
+	RedoHistory []HistoryEntry
+	lastEditAt  time.Time
+	groupStart  string
 }
 
 // Record considers a fresh snapshot next taken at time now: a no-op if
 // it's identical to the already-recorded current (nothing actually
 // changed -- a toggle that ended up back where it started, say), a
 // same-group coalesce if now falls within undoCoalesceWindow of the
-// last edit (current is simply replaced, no new checkpoint pushed),
-// or a fresh checkpoint otherwise -- pushing current onto stack
-// (capped at maxUndoDepth, dropping the oldest) and clearing
-// redoStack, since a new edit branches away from whatever redo
-// history existed.
+// last edit (current is simply replaced, no new checkpoint pushed --
+// History's own last entry is instead re-described against the
+// group's own start and its timestamp bumped to now, so it reflects
+// the whole burst once it settles), or a fresh checkpoint otherwise --
+// pushing current onto stack (capped at maxUndoDepth, dropping the
+// oldest) and clearing redoStack, since a new edit branches away from
+// whatever redo history existed.
 func (u *UndoState) Record(next string, now time.Time) {
 	if next == u.Current {
 		return
 	}
 	coalescing := u.Current != "" && !u.lastEditAt.IsZero() && now.Sub(u.lastEditAt) < undoCoalesceWindow
-	if !coalescing {
+	if coalescing {
+		if m := len(u.History); m > 0 {
+			u.History[m-1] = HistoryEntry{Description: DescribeChange(u.groupStart, next), At: now}
+		}
+	} else {
 		if u.Current != "" {
 			u.Stack = append(u.Stack, u.Current)
 			if len(u.Stack) > maxUndoDepth {
 				u.Stack = u.Stack[len(u.Stack)-maxUndoDepth:]
 			}
+			u.History = append(u.History, HistoryEntry{Description: DescribeChange(u.Current, next), At: now})
+			if len(u.History) > maxUndoDepth {
+				u.History = u.History[len(u.History)-maxUndoDepth:]
+			}
 		}
+		u.groupStart = u.Current
 		u.RedoStack = nil
 	}
 	u.Current = next
@@ -80,7 +102,12 @@ func (u *UndoState) Record(next string, now time.Time) {
 // popped snapshot for the caller to actually restore. Clears
 // lastEditAt so the very next edit after an Undo always starts a
 // fresh group rather than silently coalescing into whatever was
-// happening before the Undo.
+// happening before the Undo. History's own last entry (the
+// description of the checkpoint being undone) moves to RedoHistory in
+// lockstep with Stack/RedoStack, so an undone edit stops appearing in
+// the history panel until/unless Redo brings it back -- History and
+// Stack are always the same length (both only ever grow together, in
+// Record's own non-coalescing branch), so this pop is always safe.
 func (u *UndoState) Undo() (string, bool) {
 	if len(u.Stack) == 0 {
 		return "", false
@@ -88,6 +115,10 @@ func (u *UndoState) Undo() (string, bool) {
 	prev := u.Stack[len(u.Stack)-1]
 	u.Stack = u.Stack[:len(u.Stack)-1]
 	u.RedoStack = append(u.RedoStack, u.Current)
+	if m := len(u.History); m > 0 {
+		u.RedoHistory = append(u.RedoHistory, u.History[m-1])
+		u.History = u.History[:m-1]
+	}
 	u.Current = prev
 	u.lastEditAt = time.Time{}
 	return prev, true
@@ -95,7 +126,8 @@ func (u *UndoState) Undo() (string, bool) {
 
 // Redo is undo's mirror: pops the most recently undone snapshot,
 // pushes the pre-Redo current back onto stack, and returns the
-// snapshot to restore.
+// snapshot to restore -- RedoHistory's own tail moves back onto
+// History the same way.
 func (u *UndoState) Redo() (string, bool) {
 	if len(u.RedoStack) == 0 {
 		return "", false
@@ -103,6 +135,10 @@ func (u *UndoState) Redo() (string, bool) {
 	next := u.RedoStack[len(u.RedoStack)-1]
 	u.RedoStack = u.RedoStack[:len(u.RedoStack)-1]
 	u.Stack = append(u.Stack, u.Current)
+	if m := len(u.RedoHistory); m > 0 {
+		u.History = append(u.History, u.RedoHistory[m-1])
+		u.RedoHistory = u.RedoHistory[:m-1]
+	}
 	u.Current = next
 	u.lastEditAt = time.Time{}
 	return next, true

@@ -1797,3 +1797,65 @@ unedited from its original text.
   at least one real break (`hyphens>0`), and the Settings panel's own
   "Hyphenation" checkbox round-trips and actually gates it end to end
   against a real headless-Chromium run.
+
+- **Command history panel (task #118).** **Done.** A read-only
+  `#history-panel` (toolbar button, mirroring `#outline-panel`'s own
+  shape) listing every recorded edit's own description and timestamp,
+  newest first -- no click-to-restore, that's task #157's own, still-
+  open Document versioning, not this one.
+
+  The interesting design question was where a *description* comes
+  from at all: undo (`undo.go`) is deliberately snapshot-based, not
+  command/operation-based, specifically so that none of this app's
+  dozens of toolbar/menu/keyboard-shortcut call sites ever needs to
+  describe its own intent -- teaching each one to do that for History
+  would have undone that whole design. Instead, `model/history.go`'s
+  `DescribeChange(prev, next string) string` diffs the exact same pair
+  of `marshalDocument` snapshots `UndoState.Record` already receives,
+  in priority order: structural block changes first (image/table
+  inserted or removed, a block added/removed/changed kind -- checked
+  first since, e.g., Enter both splits a block *and* inserts the "\n"
+  character that did it, and the block-level signal is the more useful
+  one to report); then total text content (typed/deleted/replaced,
+  rune-counted); then per-character formatting (Bold/Italic/.../link/
+  color/highlight/comment/style, whichever field's own rune-weighted
+  count actually changed); then document-level settings (page size,
+  margins, tags, styles, header/footer, background, frames); then a
+  generic fallback. This is a best-effort heuristic, not a real
+  command log -- a rare edit that touches two categories in one
+  coalesced burst (e.g. typing while also toggling Bold) only reports
+  its single most prominent signal -- but it gets a genuinely readable
+  label with zero changes to any existing call site.
+
+  `UndoState` gained `History`/`RedoHistory []HistoryEntry` fields,
+  index-aligned with `Stack`/`RedoStack` and moved between them by
+  `Undo`/`Redo` the same way (an undone edit stops appearing in the
+  panel until/unless Redo brings it back), and `Record`'s own
+  coalescing branch re-describes the *group's* net effect against
+  where the group started (not just the latest keystroke) each time it
+  extends, so a fast typing burst reads as one "Typed N characters"
+  entry covering the whole burst once it settles, not just its first
+  character.
+
+  Verified by `model/history_test.go` (`DescribeChange` against real
+  documents built with `newTestDoc`/`newDocument` -- typed/deleted/
+  replaced text, Bold applied/removed, an image and a table inserted/
+  removed, a block kind conversion, a page-size change, a tag added,
+  the empty-prev and invalid-JSON fallback cases) and new cases in
+  `model/undo_test.go` (one history entry per fresh checkpoint, none
+  for the very first edit, in-place updates while coalescing, and the
+  History/RedoHistory move on Undo/Redo) -- plus `verify_layout.ts`'s
+  own e2e coverage: the panel opens with real entries already listed
+  from the session's own earlier edits, each with a non-empty
+  description and timestamp, and a fresh edit made after closing the
+  panel (past `undoCoalesceWindow` so it starts its own checkpoint)
+  shows up as exactly one new, most-recent entry the next time it
+  opens.
+
+  Also fixed in passing: the Subscript toolbar button's own Google
+  Fonts icon subset request (`index.html`) was missing `subscript`
+  from its `icon_names=` list -- a latent bug from Subscript
+  formatting's own PR that the e2e suite's DOM-level assertions
+  couldn't catch (a missing icon glyph doesn't fail a click handler or
+  a `#doc-state` check, it just silently shows blank/fallback text).
+  `history` was added to the same list for the new History button.

@@ -124,6 +124,72 @@ func TestUndoStateNewEditAfterUndoClearsRedo(t *testing.T) {
 	}
 }
 
+func TestUndoStateRecordAppendsOneHistoryEntryPerCheckpoint(t *testing.T) {
+	u := &UndoState{Current: "a", lastEditAt: time.Now().Add(-2 * undoCoalesceWindow)}
+	u.Record("b", time.Now())
+	if len(u.History) != 1 {
+		t.Fatalf("history after one fresh checkpoint = %v, want 1 entry", u.History)
+	}
+	if u.History[0].Description == "" {
+		t.Fatalf("history entry has no description")
+	}
+	if u.History[0].At.IsZero() {
+		t.Fatalf("history entry has a zero timestamp")
+	}
+}
+
+func TestUndoStateRecordFirstEverEditLogsNoHistory(t *testing.T) {
+	// Same "nothing to compare against yet" rule Stack itself follows.
+	u := &UndoState{}
+	u.Record("a", time.Now())
+	if len(u.History) != 0 {
+		t.Fatalf("history after the very first edit = %v, want empty", u.History)
+	}
+}
+
+func TestUndoStateRecordCoalescingUpdatesLastHistoryEntryInPlace(t *testing.T) {
+	now := time.Now()
+	u := &UndoState{Current: "a", lastEditAt: now.Add(-2 * undoCoalesceWindow)}
+	u.Record("ab", now) // fresh checkpoint: "a" -> "ab"
+	if len(u.History) != 1 {
+		t.Fatalf("history after the seeding checkpoint = %v, want 1 entry", u.History)
+	}
+	first := u.History[0]
+
+	u.Record("abc", now.Add(undoCoalesceWindow/2)) // coalesces
+	if len(u.History) != 1 {
+		t.Fatalf("history after a coalescing edit = %v, want still 1 entry (updated in place)", u.History)
+	}
+	if u.History[0].At.Equal(first.At) {
+		t.Fatalf("history entry's own timestamp wasn't bumped by the coalescing edit")
+	}
+}
+
+func TestUndoStateUndoMovesHistoryEntryToRedoHistory(t *testing.T) {
+	u := &UndoState{Current: "a"}
+	past := time.Now().Add(-2 * undoCoalesceWindow)
+	u.Record("b", past)
+	if len(u.History) != 1 {
+		t.Fatalf("history before undo = %v, want 1 entry", u.History)
+	}
+
+	u.Undo()
+	if len(u.History) != 0 {
+		t.Fatalf("history after undo = %v, want empty (the undone edit's entry moved to redoHistory)", u.History)
+	}
+	if len(u.RedoHistory) != 1 {
+		t.Fatalf("redoHistory after undo = %v, want 1 entry", u.RedoHistory)
+	}
+
+	u.Redo()
+	if len(u.History) != 1 {
+		t.Fatalf("history after redo = %v, want 1 entry (moved back from redoHistory)", u.History)
+	}
+	if len(u.RedoHistory) != 0 {
+		t.Fatalf("redoHistory after redo = %v, want empty", u.RedoHistory)
+	}
+}
+
 func TestUndoStateUndoBreaksCoalescing(t *testing.T) {
 	u := &UndoState{Current: "a"}
 	past := time.Now().Add(-2 * undoCoalesceWindow)

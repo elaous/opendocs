@@ -1250,9 +1250,9 @@ func (ed *editor) updateToolbarState() {
 // control can't dispatch click/change at all, covering every one of
 // them without a second guard inside each handler (see viewMode's own
 // doc comment). Deliberately left off: navigation/view-only controls
-// (Pageless, View Margins, Shortcuts, Outline, Zoom, Settings, Find,
-// the File menu button itself) -- none of them mutate this document's
-// own content.
+// (Pageless, View Margins, Shortcuts, Outline, the command History
+// panel, Zoom, Settings, Find, the File menu button itself) -- none of
+// them mutate this document's own content.
 var mutatingToolbarIDs = []string{
 	"toolbar-style", "toolbar-link", "toolbar-fontfamily-btn",
 	"toolbar-fontsize", "toolbar-float", "toolbar-wrap",
@@ -1866,6 +1866,7 @@ func (ed *editor) wire() {
 	ed.wirePageElementsPanel()
 	ed.wireMarginsPanel()
 	ed.wireOutlinePanel()
+	ed.wireHistoryPanel()
 	ed.wireKeyBindingsPanel()
 
 	ed.onFontPicked = ed.applyFontToSelection
