@@ -272,6 +272,18 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			item("format_underlined", "Underline", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatUnderline); ed.redraw(); ed.save() })
 			item("format_clear", "Clear Formatting", "", func() { ed.doc.ClearSelectionFormatAllCursors(); ed.redraw(); ed.save() })
 			item("format_paint", "Copy Formatting", "Copy this selection's formatting, then drag-select new text to apply it", ed.armCopyFormat)
+			// Task #97's own redesign: on-request and scoped to whatever
+			// text is currently selected (CharFormat.Hyphenatable, see its
+			// own doc comment), not a single always-on document-wide
+			// toggle -- so, like Bold/Italic above, this only makes sense
+			// with a real selection to mark.
+			if ed.doc.HasSelection() {
+				item("remove", "Hyphenate", "Allow a long word in this selection to break onto two lines with a hyphen, if it doesn't otherwise fit", func() {
+					ed.doc.ToggleSelectionFormatAllCursors(model.FormatHyphenatable)
+					ed.redraw()
+					ed.save()
+				})
+			}
 		}
 		item("content_copy", "Copy", "Copy the selection to the clipboard", ed.copySelection)
 		if !ed.viewMode {

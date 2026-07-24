@@ -95,6 +95,24 @@ type CharFormat struct {
 	// (Word/Docs support several on the same run) aren't modeled, a
 	// deliberate v1 scope cut (comment.go's own doc comment).
 	CommentID string
+	// Hyphenatable marks a character as eligible for task #97's own
+	// word-lookahead hyphenation at layout time (hyphenation.go/
+	// layout.go) -- set via ToggleSelectionFormatAllCursors
+	// (FormatHyphenatable), the canvas context menu's own "Hyphenate"
+	// action. Deliberately on-request and scoped to whatever text the
+	// user selected when they asked for it, not a single always-on
+	// document-wide toggle: the same "attach metadata to the character
+	// itself, not a separately-tracked buffer position" trick CommentID
+	// above already uses, so a hyphenated run survives ordinary
+	// insert/delete without any extra position-rebasing logic, and
+	// layoutDocument's own word-lookahead still recomputes *where*
+	// (never *whether*) to break a given word fresh on every redraw --
+	// nothing about the chosen break point itself is ever stored. Not
+	// reset by Clear Formatting (clearSelectionFormat): like Href/
+	// CommentID, this is a data association a user explicitly asked
+	// for, not a visual style Clear Formatting's own "how does this
+	// text look" scope covers.
+	Hyphenatable bool
 }
 
 // Char pairs a rune with its own format in a single buffer.GapBuffer
@@ -764,6 +782,10 @@ const (
 	FormatSuperscript
 	FormatStrikethrough
 	FormatSubscript
+	// FormatHyphenatable flips CharFormat.Hyphenatable -- see that
+	// field's own doc comment. Unlike Superscript/Subscript, it has no
+	// mutually-exclusive counterpart to clear alongside it.
+	FormatHyphenatable
 )
 
 // fieldOf returns a pointer to the field kind selects within f, so
@@ -781,6 +803,8 @@ func (kind formatKind) fieldOf(f *CharFormat) *bool {
 		return &f.Strikethrough
 	case FormatSubscript:
 		return &f.Subscript
+	case FormatHyphenatable:
+		return &f.Hyphenatable
 	default:
 		return &f.Superscript
 	}
@@ -975,14 +999,16 @@ func (d *Document) SetSelectionHighlightAllCursors(color string) {
 	}
 }
 
-// visualFormat returns f with Href/CommentID zeroed -- the "visual
-// formatting only" scope clearSelectionFormat already draws, reused
-// here so Copy Formatting's own snapshot/apply pair can never carry a
-// copied selection's own hyperlink destination or comment-thread
-// anchor onto an unrelated run of text it gets painted onto.
+// visualFormat returns f with Href/CommentID/Hyphenatable zeroed --
+// the "visual formatting only" scope clearSelectionFormat already
+// draws, reused here so Copy Formatting's own snapshot/apply pair can
+// never carry a copied selection's own hyperlink destination,
+// comment-thread anchor, or hyphenation eligibility onto an unrelated
+// run of text it gets painted onto.
 func visualFormat(f CharFormat) CharFormat {
 	f.Href = ""
 	f.CommentID = ""
+	f.Hyphenatable = false
 	return f
 }
 

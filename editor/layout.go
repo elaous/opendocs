@@ -38,19 +38,22 @@ import (
 // document_test.go/layout_test.go can exercise them natively without
 // a browser.
 //
-// hyphenationEnabled (config.AppConfig.HyphenationEnabled) gates task
-// #97's own word-lookahead: whenever the loop below is about to start
-// a word that provably won't fit the rest of its row as a whole, it
-// looks for a hyph-en-us break point (model.HyphenatePositions/
-// HyphenationBreak, hyphenation.go) whose own prefix does fit, and if
-// one exists, forces the row to break there instead of at wherever
-// plain per-character overflow would otherwise land -- recording the
-// inserted "-" glyph's own position in the returned Layout's Hyphens
-// for main.gox's redraw to paint. Finding no valid break point (a
-// very long word, a non-alphabetic token, or simply hyphenationEnabled
-// false) falls through to that same unchanged per-character wrap,
+// Task #97's own word-lookahead is gated per-character on
+// CharFormat.Hyphenatable (see that field's own doc comment for why
+// this is on-request/selection-scoped rather than a single always-on
+// document-wide toggle): whenever the loop below is about to start a
+// word whose own first character carries Hyphenatable and that
+// provably won't fit the rest of its row as a whole, it looks for a
+// hyph-en-us break point (model.HyphenatePositions/HyphenationBreak,
+// hyphenation.go) whose own prefix does fit, and if one exists, forces
+// the row to break there instead of at wherever plain per-character
+// overflow would otherwise land -- recording the inserted "-" glyph's
+// own position in the returned Layout's Hyphens for main.gox's redraw
+// to paint. Finding no valid break point (a very long word, a
+// non-alphabetic token, or simply a word nobody ever asked to be
+// hyphenated) falls through to that same unchanged per-character wrap,
 // exactly as if this whole feature didn't exist.
-func layoutDocument(ctx *html.Context2D, d *model.Document, hyphenationEnabled bool) *model.Layout {
+func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 	n := d.Len()
 	lay := &model.Layout{Chars: make([]model.CharLayout, n+1)}
 	// nextForcedBreak is set by the word-lookahead below to a buffer
@@ -572,7 +575,7 @@ func layoutDocument(ctx *html.Context2D, d *model.Document, hyphenationEnabled b
 			advanceRow()
 			nextForcedBreak = -1
 		}
-		if hyphenationEnabled && nextForcedBreak < 0 && model.IsHyphenWordChar(ch) &&
+		if nextForcedBreak < 0 && d.FmtAt(i).Hyphenatable && model.IsHyphenWordChar(ch) &&
 			(i == 0 || !model.IsHyphenWordChar(d.RuneAt(i-1))) {
 			// Starting a brand-new word: look ahead to its own end
 			// (never crosses '\n'/SoftLineBreak, both handled by their

@@ -630,8 +630,9 @@ type HyphenMark struct {
 // (Pages) whenever a row wouldn't fit within the current one's content
 // bottom. Line breaks within a page happen on '\n' (an explicit
 // Enter), a soft break, a hyphenation.go-chosen break point (Hyphens
-// records where each inserted "-" glyph goes) when HyphenationEnabled
-// finds one, or, failing all three, mid-word -- this is a character-
+// records where each inserted "-" glyph goes) for a word marked
+// CharFormat.Hyphenatable, or, failing all three, mid-word -- this is
+// a character-
 // based wrap, not word-based, so a very long unbroken (or
 // unhyphenatable) word can still overflow a line.
 type Layout struct {

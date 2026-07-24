@@ -96,7 +96,6 @@ func (ed *editor) openSettingsPanel() {
 	ed.element("settings-translate-target-lang").SetValue(ed.config.TranslateTargetLang)
 	ed.element("settings-strip-image-metadata").AsInput().SetChecked(ed.config.StripImageMetadata)
 	ed.element("settings-grammar-check-enabled").AsInput().SetChecked(ed.config.GrammarCheckEnabled)
-	ed.element("settings-hyphenation-enabled").AsInput().SetChecked(ed.config.HyphenationEnabled)
 	ed.element("settings-panel").ClassListRemove("hidden")
 }
 
@@ -125,7 +124,6 @@ func (ed *editor) saveSettingsPanel() {
 	ed.config.TranslateTargetLang = ed.element("settings-translate-target-lang").GetValue()
 	ed.config.StripImageMetadata = ed.element("settings-strip-image-metadata").AsInput().Checked()
 	ed.config.GrammarCheckEnabled = ed.element("settings-grammar-check-enabled").AsInput().Checked()
-	ed.config.HyphenationEnabled = ed.element("settings-hyphenation-enabled").AsInput().Checked()
 
 	ed.saveConfig()
 	ed.applyConfig()
