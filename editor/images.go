@@ -192,6 +192,25 @@ func (ed *editor) replaceImageFile(file browser.File, done func()) {
 	}()
 }
 
+// openImageCaptionPrompt prompts for the image block under the
+// primary cursor's own caption/legend text (task #158), prefilled
+// with current -- the same Window.Prompt pattern tag.go's own
+// openBlockTagPrompt and comment.go's own editComment both use for a
+// single text field. Per Window.Prompt's own doc comment, both
+// Cancel and an explicitly-blanked confirm return "", so (like
+// openBlockTagPrompt) an empty answer is treated as "no change," not
+// "clear" -- "Clear Caption" is its own separate context-menu item
+// (canvascontextmenu.go) for that.
+func (ed *editor) openImageCaptionPrompt(current string) {
+	answer := browser.Window().Prompt("Caption for this image", current)
+	if answer == "" {
+		return
+	}
+	ed.doc.SetImageCaption(answer)
+	ed.redraw()
+	ed.save()
+}
+
 // downloadCurrentImage triggers a browser download of the image block
 // the primary cursor is currently on -- the "Download Image" context-
 // menu action (task #119, the write-the-file-out half of "edit with

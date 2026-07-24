@@ -29,7 +29,11 @@ func (RTF) Export(snap Snapshot) ([]byte, error) {
 	for _, b := range snap.Blocks {
 		switch b.Kind {
 		case Image:
-			body.WriteString(`{\pard\i [Image]\par}` + "\n")
+			caption := ""
+			if b.ImageCaption != "" {
+				caption = " " + escapeRTFText(b.ImageCaption)
+			}
+			body.WriteString(`{\pard\i [Image]` + caption + `\par}` + "\n")
 			continue
 		case TableCell:
 			if b.TableRow == 0 && b.TableCol == 0 {

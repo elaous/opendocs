@@ -185,6 +185,36 @@ func TestExportPDFUndecodableImageFallsBackToPlaceholder(t *testing.T) {
 	}
 }
 
+func TestExportPDFImageWithCaptionProducesValidPDF(t *testing.T) {
+	// A caption is drawn through the same subset-embedded font as every
+	// other PDF text (see TestExportPDFUndecodableImageFallsBackToPlaceholder's
+	// own doc comment for why that rules out a direct substring match on
+	// its text) -- this only asserts the export still succeeds and still
+	// embeds the real image, for both the decodable and undecodable
+	// image paths a caption can be drawn alongside.
+	const onePxRedPNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	d := newDocument()
+	d.InsertImage(onePxRedPNG, 10, 10)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetImageCaption("A red square")
+
+	data, err := d.ExportPDF()
+	if err != nil {
+		t.Fatalf("ExportPDF: %v", err)
+	}
+	if !bytes.Contains(data, []byte("/Subtype /Image")) {
+		t.Fatalf("ExportPDF() with a captioned image produced no /Subtype /Image XObject: %s", data)
+	}
+
+	d2 := newDocument()
+	d2.InsertImage("data:image/svg+xml;base64,PHN2Zy8+", 10, 10)
+	d2.Cursor, d2.Anchor = 0, 0
+	d2.SetImageCaption("A red square")
+	if _, err := d2.ExportPDF(); err != nil {
+		t.Fatalf("ExportPDF (undecodable image, captioned): %v", err)
+	}
+}
+
 func TestExportPDFTableBlockProducesValidPDFWithNoImageXObject(t *testing.T) {
 	d := newDocument()
 	d.InsertTable(2, 2)

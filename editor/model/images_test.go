@@ -88,6 +88,65 @@ func TestImageRowHeightFloorsAtALineAndUsesScaledHeight(t *testing.T) {
 	}
 }
 
+func TestImageRowHeightGrowsForANonFloatingCaptionOnly(t *testing.T) {
+	base := BlockMeta{ImageW: 400, ImageH: 300}
+	if got, want := ImageRowHeight(base, 624), 300.0; got != want {
+		t.Fatalf("imageRowHeight(no caption) = %v, want %v", got, want)
+	}
+
+	captioned := base
+	captioned.ImageCaption = "a legend"
+	if got, want := ImageRowHeight(captioned, 624), 300.0+ImageCaptionExtraHeight; got != want {
+		t.Fatalf("imageRowHeight(captioned, in-flow) = %v, want %v (natural height plus the caption strip)", got, want)
+	}
+
+	floating := captioned
+	floating.ImageFloat = FloatLeft
+	if got, want := ImageRowHeight(floating, 624), 300.0; got != want {
+		t.Fatalf("imageRowHeight(captioned, floating) = %v, want %v (a float's caption doesn't grow its row)", got, want)
+	}
+}
+
+func TestSetImageCaptionOnlyAffectsImageLines(t *testing.T) {
+	d := newTestDoc("text line")
+	d.SetImageCaption("nope")
+	if d.Blocks[0].ImageCaption != "" {
+		t.Fatalf("SetImageCaption on a text line changed it: %+v", d.Blocks[0])
+	}
+
+	d = newDocument()
+	d.InsertImage(testImageSrc, 100, 100)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetImageCaption("A photo of a cat")
+	if d.Blocks[0].ImageCaption != "A photo of a cat" {
+		t.Fatalf("SetImageCaption on the image line didn't stick: %+v", d.Blocks[0])
+	}
+
+	d.ClearImageCaption()
+	if d.Blocks[0].ImageCaption != "" {
+		t.Fatalf("ClearImageCaption left %q, want empty", d.Blocks[0].ImageCaption)
+	}
+}
+
+func TestImageCaptionRoundTripsThroughMarshalUnmarshal(t *testing.T) {
+	d := newDocument()
+	d.InsertImage(testImageSrc, 100, 100)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetImageCaption("caption text")
+
+	data, err := MarshalDocument(d)
+	if err != nil {
+		t.Fatalf("marshalDocument: %v", err)
+	}
+	got, err := UnmarshalDocument(data, "replica-caption")
+	if err != nil {
+		t.Fatalf("unmarshalDocument: %v", err)
+	}
+	if got.Blocks[0].ImageCaption != "caption text" {
+		t.Fatalf("ImageCaption didn't round-trip: %+v", got.Blocks[0])
+	}
+}
+
 func TestImageBlockRoundTripsThroughMarshalUnmarshal(t *testing.T) {
 	d := newDocument()
 	d.InsertImage(testImageSrc, 320, 240)

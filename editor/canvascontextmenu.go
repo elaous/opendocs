@@ -38,6 +38,7 @@ import (
 	"syscall/js"
 
 	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/gojiberry/domrt/browser"
 )
 
 // wireCanvasContextMenu hooks up the canvas's own right-click.
@@ -145,6 +146,10 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 				item("crop_free", "Reset Crop", "Remove all crop from this image", func() { ed.doc.SetImageClip(0, 0, 0, 0); ed.redraw(); ed.save() })
 			}
 			item("upload_file", "Replace Image…", "Pick a file to replace this image with, keeping its float/wrap/crop/rotation", func() { ed.element("image-replace-file-input").Click() })
+			item("text_fields", "Edit Caption…", "Add or change this image's own caption/legend text", func() { ed.openImageCaptionPrompt(meta.ImageCaption) })
+			if meta.ImageCaption != "" {
+				item("text_fields", "Clear Caption", "Remove this image's own caption", func() { ed.doc.ClearImageCaption(); ed.redraw(); ed.save() })
+			}
 			item("delete", "Delete Image", "Remove this image from the document", func() { ed.doc.DeleteImageBlock(); ed.redraw(); ed.save() })
 		}
 	} else if onTable {
@@ -295,6 +300,33 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 	}
 
 	root.AppendChild(menu)
+
+	// Clamp the menu fully inside the viewport: task #158 added two
+	// more items to the image submenu, which was already tall enough
+	// to push a menu opened near the canvas's own bottom edge past the
+	// window's bottom with no way to reach the last item(s) at all --
+	// a real, general positioning gap this menu never guarded against
+	// before, not specific to that one submenu. Measured only after
+	// appending, since the menu's own height/width depend on how many
+	// items it actually ended up with.
+	rect := menu.BoundingRect()
+	win := browser.Window()
+	left, top := x, y
+	if overflowX := rect.Right - float64(win.InnerWidth()); overflowX > 0 {
+		left -= overflowX
+	}
+	if overflowY := rect.Bottom - float64(win.InnerHeight()); overflowY > 0 {
+		top -= overflowY
+	}
+	if left < 0 {
+		left = 0
+	}
+	if top < 0 {
+		top = 0
+	}
+	if left != x || top != y {
+		menu.SetAttribute("style", fmt.Sprintf("left: %.0fpx; top: %.0fpx;", left, top))
+	}
 }
 
 // closeCanvasContextMenu hides the menu.

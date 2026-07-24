@@ -1070,6 +1070,11 @@ func (ed *editor) updateDebugState() {
 			" imageClipRight=" + formatNumber(cursorBlock.ImageClipRight) +
 			" imageClipBottom=" + formatNumber(cursorBlock.ImageClipBottom) +
 			" imageClipLeft=" + formatNumber(cursorBlock.ImageClipLeft) +
+			// imageCaption (task #158): a test's own hook for confirming
+			// SetImageCaption/ClearImageCaption stuck, the same
+			// #doc-state-not-canvas-pixels convention imageFloat/imageWrap/
+			// imageRotation already use.
+			" imageCaption=" + cursorBlock.ImageCaption +
 			" cursorX=" + itoa(int(ed.lastLayout.Chars[ed.doc.Cursor].X)) +
 			" cursorY=" + itoa(int(ed.lastLayout.Chars[ed.doc.Cursor].Y)) +
 			" frameX=" + itoa(int(f.X)) +

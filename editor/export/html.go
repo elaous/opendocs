@@ -77,7 +77,19 @@ func renderHTMLDocument(snap Snapshot, xhtml bool) string {
 				// takes.
 				body.WriteString("<pre><code>" + escapeHTMLText(rawCodeText(b.Segments)) + "</code></pre>\n")
 			case Image:
-				body.WriteString("<img src=\"" + escapeHTMLAttr(b.ImageSrc) + "\" alt=\"\"" + imgSelfClose + "\n")
+				// A caption becomes both the <img>'s own alt text (screen
+				// readers, and the browser's own broken-image fallback)
+				// and a visible <figcaption> underneath -- wrapping the
+				// <img> in a <figure> only when there's a caption to
+				// caption, so an uncaptioned image's own markup is
+				// unchanged from before task #158.
+				alt := escapeHTMLAttr(b.ImageCaption)
+				img := "<img src=\"" + escapeHTMLAttr(b.ImageSrc) + "\" alt=\"" + alt + "\"" + imgSelfClose + "\n"
+				if b.ImageCaption == "" {
+					body.WriteString(img)
+				} else {
+					body.WriteString("<figure>\n" + img + "<figcaption>" + escapeHTMLText(b.ImageCaption) + "</figcaption>\n</figure>\n")
+				}
 			case TableCell:
 				if b.TableRow == 0 && b.TableCol == 0 {
 					body.WriteString("<p><em>[Table]</em></p>\n")

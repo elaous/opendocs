@@ -205,7 +205,7 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
     'Float: None', 'Float: Left', 'Float: Center', 'Float: Right', 'Wrap: Box', 'Wrap: Contour',
     'Rotate 90°',
     'Crop Top +', 'Crop Top -', 'Crop Right +', 'Crop Right -', 'Crop Bottom +', 'Crop Bottom -', 'Crop Left +', 'Crop Left -',
-    'Replace Image…', 'Delete Image',
+    'Replace Image…', 'Edit Caption…', 'Delete Image',
   ];
   assert(items.length === wantImageItems.length && wantImageItems.every((w, i) => items[i]!.includes(w)),
     `expected the image-only menu (in order), got ${JSON.stringify(items)}`);
@@ -272,6 +272,54 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
   await page.waitForSelector('.canvas-contextmenu');
   items = await page.locator('.canvas-contextmenu button').allTextContents();
   assert(!items.some(i => i.includes('Reset Crop')), 'Reset Crop should disappear again once back at zero crop');
+  await page.locator('.canvas-contextmenu-backdrop').click({ position: { x: 5, y: 5 } });
+  await page.waitForSelector('.canvas-contextmenu button', { state: 'hidden' });
+
+  // --- Edit Caption… / Clear Caption (task #158): a Window.Prompt
+  // dialog, the same pattern verify_layout.ts's own page-size dialog
+  // handler uses -- accept with real text to set a caption, accept
+  // with "" (Cancel's own return value too, per Window.Prompt's own
+  // doc comment) to confirm that's treated as "no change," then
+  // Clear Caption to remove it outright. ---
+  state = await docState(page);
+  assert(field(state, 'imageCaption') === '', `a freshly-inserted image should start with no caption, got imageCaption=${field(state, 'imageCaption')}`);
+
+  await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  items = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(!items.some(i => i.includes('Clear Caption')), 'Clear Caption should not show up before any caption is set');
+  const captionDialogHandler = async (d: import('playwright').Dialog) => { await d.accept('A blue rectangle'); };
+  page.on('dialog', captionDialogHandler);
+  await menuItem(menu, 'Edit Caption…').click();
+  await page.waitForTimeout(150);
+  page.off('dialog', captionDialogHandler);
+  state = await docState(page);
+  assert(field(state, 'imageCaption') === 'A blue rectangle', `Edit Caption… should stick, got imageCaption=${field(state, 'imageCaption')}`);
+
+  // A cancelled (or blanked) prompt is a no-op, not a clear.
+  const cancelDialogHandler = async (d: import('playwright').Dialog) => { await d.dismiss(); };
+  page.on('dialog', cancelDialogHandler);
+  await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  await menuItem(menu, 'Edit Caption…').click();
+  await page.waitForTimeout(150);
+  page.off('dialog', cancelDialogHandler);
+  state = await docState(page);
+  assert(field(state, 'imageCaption') === 'A blue rectangle', `a cancelled Edit Caption… prompt should leave the caption untouched, got imageCaption=${field(state, 'imageCaption')}`);
+
+  await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  items = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(items.some(i => i.includes('Clear Caption')), `expected Clear Caption to show up once a caption is set, got ${JSON.stringify(items)}`);
+  await menuItem(menu, 'Clear Caption').click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'imageCaption') === '', `Clear Caption should remove the caption, got imageCaption=${field(state, 'imageCaption')}`);
+
+  await canvas.click({ position: { x: 20, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  items = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(!items.some(i => i.includes('Clear Caption')), 'Clear Caption should disappear again once the caption is empty');
   await page.locator('.canvas-contextmenu-backdrop').click({ position: { x: 5, y: 5 } });
   await page.waitForSelector('.canvas-contextmenu button', { state: 'hidden' });
 

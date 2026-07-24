@@ -288,6 +288,23 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 					ed.ctx.Restore()
 				}
 			}
+			// Caption (task #158): drawn into the strip
+			// ImageCaptionExtraHeight reserved below the image -- only
+			// for a non-floating image, matching ImageRowHeight's own
+			// guard for reserving that space at all in the first place
+			// (see BlockMeta.ImageCaption's own doc comment for why a
+			// floating image's caption isn't rendered). Small muted
+			// italic text, the same "page furniture, not document
+			// content" styling drawPageElements' own header/footer text
+			// uses.
+			if meta.ImageCaption != "" && meta.ImageFloat == model.FloatNone {
+				ed.ctx.Save()
+				ed.ctx.SetFont("italic " + strconv.Itoa(int(pageElementFontSize)) + "px sans-serif")
+				ed.ctx.SetFillStyle("rgb(107, 114, 128)")
+				ed.ctx.SetTextBaseline("top")
+				ed.ctx.FillText(meta.ImageCaption, cl.X, top+h+2)
+				ed.ctx.Restore()
+			}
 		case model.BlockTableCell:
 			// cl.X is already this cell's own true left edge (see
 			// layout.go's table branch); tableCellRect only needs to
