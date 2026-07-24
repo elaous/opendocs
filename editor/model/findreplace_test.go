@@ -222,6 +222,173 @@ func TestDocumentReplaceAllMatchesAppliesHighestPositionFirst(t *testing.T) {
 	}
 }
 
+func cursorRanges(cs []Cursor) [][2]int {
+	out := make([][2]int, len(cs))
+	for i, c := range cs {
+		lo, hi := c.Anchor, c.Pos
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		out[i] = [2]int{lo, hi}
+	}
+	return out
+}
+
+func TestWordRangeAtInsideWord(t *testing.T) {
+	d := newTestDoc("hello world")
+	if start, end := d.wordRangeAt(2); start != 0 || end != 5 {
+		t.Fatalf("wordRangeAt(2) = (%d, %d), want (0, 5)", start, end)
+	}
+}
+
+func TestWordRangeAtBeforeWord(t *testing.T) {
+	d := newTestDoc("hello world")
+	if start, end := d.wordRangeAt(0); start != 0 || end != 5 {
+		t.Fatalf("wordRangeAt(0) = (%d, %d), want (0, 5)", start, end)
+	}
+}
+
+func TestWordRangeAtAfterWord(t *testing.T) {
+	d := newTestDoc("hello world")
+	if start, end := d.wordRangeAt(5); start != 0 || end != 5 {
+		t.Fatalf("wordRangeAt(5) = (%d, %d), want (0, 5) (touching \"hello\"'s own end)", start, end)
+	}
+}
+
+func TestWordRangeAtInWhitespaceFindsNextWord(t *testing.T) {
+	d := newTestDoc("hello   world")
+	if start, end := d.wordRangeAt(6); start != 8 || end != 13 {
+		t.Fatalf("wordRangeAt(6) = (%d, %d), want (8, 13) (\"world\")", start, end)
+	}
+}
+
+func TestWordRangeAtNoWordAnywhereAfter(t *testing.T) {
+	d := newTestDoc("hello   ")
+	if start, end := d.wordRangeAt(6); start != end {
+		t.Fatalf("wordRangeAt(6) = (%d, %d), want start == end (no word left)", start, end)
+	}
+}
+
+func TestSelectNextOccurrenceBootstrapsFromWordAtCursor(t *testing.T) {
+	d := newTestDoc("cat dog cat")
+	d.Cursor, d.Anchor = 1, 1 // inside "cat"
+
+	d.SelectNextOccurrence()
+
+	if d.Anchor != 0 || d.Cursor != 3 {
+		t.Fatalf("Anchor/Cursor = %d/%d, want 0/3 (\"cat\" selected)", d.Anchor, d.Cursor)
+	}
+}
+
+func TestSelectNextOccurrenceAddsNextMatchAsNewCursor(t *testing.T) {
+	d := newTestDoc("cat dog cat")
+	d.Anchor, d.Cursor = 0, 3 // "cat" selected
+
+	d.SelectNextOccurrence()
+
+	cursors := d.Cursors()
+	if len(cursors) != 2 {
+		t.Fatalf("len(Cursors()) = %d, want 2, got %+v", len(cursors), cursors)
+	}
+	got := cursorRanges(cursors)
+	want := [][2]int{{0, 3}, {8, 11}}
+	if got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("cursor ranges = %v, want %v", got, want)
+	}
+}
+
+func TestSelectNextOccurrenceWrapsAroundToStart(t *testing.T) {
+	d := newTestDoc("cat dog cat")
+	d.Anchor, d.Cursor = 8, 11 // the second "cat" already selected
+
+	d.SelectNextOccurrence()
+
+	cursors := d.Cursors()
+	if len(cursors) != 2 {
+		t.Fatalf("len(Cursors()) = %d, want 2, got %+v", len(cursors), cursors)
+	}
+	got := cursorRanges(cursors)
+	want := [][2]int{{0, 3}, {8, 11}}
+	if got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("cursor ranges = %v, want %v (wrapped around to the first \"cat\")", got, want)
+	}
+}
+
+func TestSelectNextOccurrenceNoOpWhenEveryOccurrenceAlreadySelected(t *testing.T) {
+	d := newTestDoc("cat dog")
+	d.Anchor, d.Cursor = 0, 3 // "cat" -- only one occurrence in the whole document
+
+	d.SelectNextOccurrence()
+
+	if len(d.ExtraCursors) != 0 {
+		t.Fatalf("ExtraCursors = %+v, want none (the only occurrence is already selected)", d.ExtraCursors)
+	}
+}
+
+func TestSelectNextOccurrenceMatchesSubstringInsideLongerWords(t *testing.T) {
+	d := newTestDoc("cat category")
+	d.Anchor, d.Cursor = 0, 3 // "cat"
+
+	d.SelectNextOccurrence()
+
+	cursors := d.Cursors()
+	got := cursorRanges(cursors)
+	want := [][2]int{{0, 3}, {4, 7}}
+	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("cursor ranges = %v, want %v (matches \"cat\" inside \"category\" too, not whole-word-only)", got, want)
+	}
+}
+
+func TestSelectAllOccurrencesBootstrapsFromWordAtCursor(t *testing.T) {
+	d := newTestDoc("cat dog cat bird cat")
+	d.Cursor, d.Anchor = 1, 1 // inside the first "cat", no selection yet
+
+	d.SelectAllOccurrences()
+
+	cursors := d.Cursors()
+	got := cursorRanges(cursors)
+	want := [][2]int{{0, 3}, {8, 11}, {17, 20}}
+	if len(got) != len(want) {
+		t.Fatalf("len(Cursors()) = %d, want %d, got %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("cursor %d = %v, want %v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestSelectAllOccurrencesReplacesExistingCursors(t *testing.T) {
+	d := newTestDoc("cat dog cat")
+	d.Anchor, d.Cursor = 0, 3                      // "cat" selected
+	d.ExtraCursors = []Cursor{{Pos: 5, Anchor: 5}} // an unrelated extra cursor
+
+	d.SelectAllOccurrences()
+
+	cursors := d.Cursors()
+	got := cursorRanges(cursors)
+	want := [][2]int{{0, 3}, {8, 11}}
+	if len(got) != len(want) {
+		t.Fatalf("len(Cursors()) = %d, want %d, got %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("cursor %d = %v, want %v (the unrelated extra cursor should be gone)", i, got[i], want[i])
+		}
+	}
+}
+
+func TestSelectAllOccurrencesNoOpWithNoWordAtCursorAndNoSelection(t *testing.T) {
+	d := newTestDoc("   ")
+	d.Cursor, d.Anchor = 1, 1
+
+	d.SelectAllOccurrences()
+
+	if len(d.ExtraCursors) != 0 || d.HasSelection() {
+		t.Fatalf("expected a no-op with no word to bootstrap from, got cursor=%d anchor=%d extra=%+v", d.Cursor, d.Anchor, d.ExtraCursors)
+	}
+}
+
 func TestIsWordRune(t *testing.T) {
 	for _, r := range []rune{'a', 'Z', '0', '_'} {
 		if !isWordRune(r) {

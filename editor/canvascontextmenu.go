@@ -281,6 +281,9 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 		// the same gating Add Comment above takes.
 		if ed.doc.HasSelection() {
 			item("keyboard_double_arrow_right", "Add Cursors to Line Ends", "Add a cursor at the end of each line this selection spans (Shift+Alt+I)", func() { ed.doc.AddCursorsToLineEnds(); ed.redraw() })
+			// Task #156's own item: same cursor/selection-only, both-modes
+			// footing as Add Cursors to Line Ends just above.
+			item("select_all", "Select All Occurrences", "Select every occurrence of this selection's own text (Ctrl/Cmd+Alt+L)", func() { ed.doc.SelectAllOccurrences(); ed.redraw() })
 		}
 		item("menu_book", "Define", "Look up the selected word's definition", ed.defineSelection)
 		item("search", "Search", "Web search for the selected text", ed.searchSelection)

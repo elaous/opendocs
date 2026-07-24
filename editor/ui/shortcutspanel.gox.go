@@ -60,6 +60,8 @@ func ShortcutsPanel() gox.Node {
 		keyBindingRow("moveLineDown", "Move current line down"),
 		keyBindingRow("duplicateLine", "Duplicate current line"),
 		keyBindingRow("addCursorsToLineEnds", "Add cursors to selected lines' ends"),
+		keyBindingRow("selectNextOccurrence", "Add selection to next occurrence"),
+		keyBindingRow("selectAllOccurrences", "Select all occurrences"),
 	)
 	resetRow := gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
 		btn("keybindings-reset", "Restore every command above to its original binding", "Reset to Defaults"),

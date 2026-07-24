@@ -1898,3 +1898,51 @@ unedited from its original text.
   end to end, including that typing afterward really fans out to both
   new cursors at once) and `verify_canvascontextmenu.ts` (the menu
   item's own presence/absence gating and effect).
+
+- **Select All Occurrences of the current selection (task #156).**
+  **Done.** VSCode's own Ctrl+D ("Add Selection to Next Find Match")
+  and Ctrl+Shift+L ("Select All Occurrences of Find Match") -- the
+  latter as Ctrl+Alt+L here, since Ctrl+Shift+L was already this app's
+  own `CommandLowercase` default (the same "pick a free combination
+  when the natural one is taken" call `CommandCopyFormat`'s own
+  Ctrl+Alt+C already makes). Both reuse `findreplace.go`'s own
+  `FindAll` (already Find & Replace's "Replace All" own search-all-
+  matches logic) rather than a second string-search implementation,
+  exactly the natural reuse this entry originally flagged.
+
+  `Document.SelectNextOccurrence` (Ctrl+D): with no selection,
+  bootstraps by selecting the word touching the cursor (a new
+  `wordRangeAt` helper, independently scanning backward and forward
+  from the cursor so it correctly handles the cursor sitting before,
+  inside, or after a word); with a selection, finds the next
+  occurrence of its own text (case-sensitive literal substring, not
+  whole-word-only -- selecting part of a word still matches that
+  substring inside longer words too, VSCode's own behavior) starting
+  just past the current selection and wrapping to the document's
+  start, skipping any occurrence a live cursor already covers, and
+  adds it as a new cursor alongside every cursor already live --
+  repeated presses build up one more occurrence at a time, the same
+  incremental shape VSCode's own Ctrl+D has. A no-op once every
+  occurrence is already selected.
+
+  `Document.SelectAllOccurrences` (Ctrl+Alt+L): same no-selection
+  bootstrap, then selects every occurrence at once -- replacing
+  whatever cursor(s) were live, unlike `SelectNextOccurrence`'s own
+  incremental add. Also reachable from a new "Select All Occurrences"
+  canvas-context-menu item, offered only with a real selection, next
+  to Add Cursors to Line Ends.
+
+  Verified by new native tests in `model/findreplace_test.go`
+  (`wordRangeAt` from inside/before/after a word and from whitespace
+  with a word further on or none at all; `SelectNextOccurrence`
+  bootstrapping from the word at the cursor, adding the next match,
+  wrapping around, a no-op once every occurrence is covered, and
+  matching a substring inside a longer word; `SelectAllOccurrences`
+  bootstrapping from the cursor's own word, replacing pre-existing
+  cursors, and a no-op with neither a selection nor a word at the
+  cursor) and new e2e coverage in `verify_editing.ts` (Ctrl+D building
+  up multiple cursors one at a time, a no-op once every occurrence is
+  covered, typing fanning out to all of them at once, and Ctrl+Alt+L
+  selecting every occurrence in one shot including its own no-
+  selection bootstrap) and `verify_canvascontextmenu.ts` (the menu
+  item's own effect).

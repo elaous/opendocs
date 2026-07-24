@@ -198,3 +198,127 @@ func (d *Document) ReplaceAllMatches(matches []FindMatch, newText string) int {
 	}
 	return len(matches)
 }
+
+// wordRangeAt returns the [start, end) range of the word touching
+// position idx -- the word containing idx if idx sits inside or right
+// against one, or the next word after idx if idx sits in whitespace/
+// punctuation with no word touching it at all (start == end if there
+// is no word anywhere at or after idx either). Walking backward from
+// idx and forward from idx independently, rather than first deciding
+// "which word is this," correctly handles idx sitting at either edge
+// of a word (immediately before its first letter or immediately after
+// its last) as well as squarely inside one.
+func (d *Document) wordRangeAt(idx int) (int, int) {
+	n := d.Len()
+	start, end := idx, idx
+	for start > 0 && isWordRune(d.RuneAt(start-1)) {
+		start--
+	}
+	for end < n && isWordRune(d.RuneAt(end)) {
+		end++
+	}
+	if start != end {
+		return start, end
+	}
+	for end < n && !isWordRune(d.RuneAt(end)) {
+		end++
+	}
+	start = end
+	for end < n && isWordRune(d.RuneAt(end)) {
+		end++
+	}
+	return start, end
+}
+
+// SelectNextOccurrence is VSCode's own Ctrl+D ("Add Selection to Next
+// Find Match", task #156): with no selection, selects the word
+// touching the primary cursor first -- the same "nothing selected
+// yet" bootstrap VSCode's own Ctrl+D takes, so the very first press
+// has something to search for. With a selection already live, finds
+// the next occurrence of that selection's own text (a literal,
+// case-sensitive substring match -- not whole-word-only, so selecting
+// part of a word and repeating still matches that substring inside
+// longer words too, the same posture VSCode's own Ctrl+D takes) and
+// adds it as a new cursor alongside every cursor already live, rather
+// than replacing them -- repeated presses build up one more
+// occurrence at a time. Search starts just past the primary
+// selection's own end and wraps to the document's start once it runs
+// off the end; occurrences some other live cursor already covers are
+// skipped, so this always either adds a genuinely new one or, once
+// every occurrence is already selected, is a no-op.
+func (d *Document) SelectNextOccurrence() {
+	if !d.HasSelection() {
+		start, end := d.wordRangeAt(d.Cursor)
+		if start == end {
+			return
+		}
+		d.Anchor, d.Cursor = start, end
+		return
+	}
+	lo, hi := d.Selection()
+	query := d.TextRange(lo, hi)
+	if query == "" {
+		return
+	}
+	matches := d.FindAll(query, true, false)
+	if len(matches) == 0 {
+		return
+	}
+
+	selected := make(map[[2]int]bool, len(d.Cursors()))
+	for _, c := range d.Cursors() {
+		clo, chi := c.Anchor, c.Pos
+		if clo > chi {
+			clo, chi = chi, clo
+		}
+		selected[[2]int{clo, chi}] = true
+	}
+	pick := func(from int) (FindMatch, bool) {
+		for _, m := range matches {
+			if m.Start >= from && !selected[[2]int{m.Start, m.End}] {
+				return m, true
+			}
+		}
+		return FindMatch{}, false
+	}
+	next, ok := pick(hi)
+	if !ok {
+		next, ok = pick(0)
+	}
+	if !ok {
+		return
+	}
+	d.setCursors(append(d.Cursors(), Cursor{Pos: next.End, Anchor: next.Start}))
+}
+
+// SelectAllOccurrences is VSCode's own Ctrl+Alt+L ("Select All
+// Occurrences of Find Match", task #156 -- Ctrl+Shift+L in VSCode
+// itself, already this app's own CommandLowercase default so it can't
+// be reused here without breaking that existing shortcut). Same
+// no-selection bootstrap SelectNextOccurrence's own doc comment
+// describes, then selects every occurrence of the resulting
+// selection's own text at once -- replacing whatever cursor(s) were
+// live beforehand, unlike SelectNextOccurrence's own incremental add.
+func (d *Document) SelectAllOccurrences() {
+	if !d.HasSelection() {
+		start, end := d.wordRangeAt(d.Cursor)
+		if start == end {
+			return
+		}
+		d.Anchor, d.Cursor = start, end
+	}
+	lo, hi := d.Selection()
+	query := d.TextRange(lo, hi)
+	if query == "" {
+		return
+	}
+	matches := d.FindAll(query, true, false)
+	if len(matches) == 0 {
+		return
+	}
+	cs := make([]Cursor, len(matches))
+	for i, m := range matches {
+		cs[i] = Cursor{Pos: m.End, Anchor: m.Start}
+	}
+	d.setCursors(cs)
+}
