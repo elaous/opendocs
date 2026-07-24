@@ -9,6 +9,7 @@ func TestParseFormatKindRecognizesEveryName(t *testing.T) {
 		"underline":     FormatUnderline,
 		"strikethrough": FormatStrikethrough,
 		"superscript":   FormatSuperscript,
+		"subscript":     FormatSubscript,
 	}
 	for name, want := range cases {
 		got, ok := ParseFormatKind(name)

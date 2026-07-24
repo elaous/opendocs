@@ -127,6 +127,9 @@ func wrapRTFRunFormatting(text string, f Format) string {
 	if f.Superscript {
 		prefix += `\super `
 	}
+	if f.Subscript {
+		prefix += `\sub `
+	}
 	if prefix == "" {
 		return text
 	}

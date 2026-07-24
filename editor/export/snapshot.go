@@ -31,8 +31,8 @@ const (
 // "Link", the same condition every exporter used to check directly
 // against charFormat before Snapshot existed.
 type Format struct {
-	Bold, Italic, Underline, Strikethrough, Superscript bool
-	Href                                                string
+	Bold, Italic, Underline, Strikethrough, Superscript, Subscript bool
+	Href                                                           string
 }
 
 // Segment is one contiguous run of a block's own text sharing one

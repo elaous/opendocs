@@ -196,6 +196,10 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await page.keyboard.press('Control+.');
   state = await docState(page);
   assert(field(state, 'selSuperscript') === 'true', 'Ctrl+. toggled Superscript, got selSuperscript=' + field(state, 'selSuperscript'));
+  await page.keyboard.press('Control+,');
+  state = await docState(page);
+  assert(field(state, 'selSubscript') === 'true', 'Ctrl+, toggled Subscript, got selSubscript=' + field(state, 'selSubscript'));
+  assert(field(state, 'selSuperscript') === 'false', 'turning Subscript on cleared the pre-existing Superscript, got selSuperscript=' + field(state, 'selSuperscript'));
 
   // --- Toolbar buttons for the same, plus case transforms and list toggles ---
   await clearDoc(page, box);
@@ -207,6 +211,10 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await page.click('#toolbar-superscript');
   state = await docState(page);
   assert(field(state, 'selSuperscript') === 'true', 'toolbar Superscript button toggled it on, got selSuperscript=' + field(state, 'selSuperscript'));
+  await page.click('#toolbar-subscript');
+  state = await docState(page);
+  assert(field(state, 'selSubscript') === 'true', 'toolbar Subscript button toggled it on, got selSubscript=' + field(state, 'selSubscript'));
+  assert(field(state, 'selSuperscript') === 'false', 'toolbar Subscript button cleared the pre-existing Superscript, got selSuperscript=' + field(state, 'selSuperscript'));
   await page.click('#toolbar-strikethrough');
   state = await docState(page);
   assert(field(state, 'selStrikethrough') === 'true', 'toolbar Strike button toggled it on, got selStrikethrough=' + field(state, 'selStrikethrough'));

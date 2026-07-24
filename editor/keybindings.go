@@ -200,6 +200,12 @@ func (ed *editor) commandRegistry() map[string]func() {
 			}
 			ed.doc.ToggleSelectionFormatAllCursors(model.FormatSuperscript)
 		},
+		model.CommandSubscript: func() {
+			if ed.viewMode {
+				return
+			}
+			ed.doc.ToggleSelectionFormatAllCursors(model.FormatSubscript)
+		},
 		model.CommandClearFormatting: func() {
 			if ed.viewMode {
 				return

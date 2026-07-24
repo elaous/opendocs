@@ -280,6 +280,36 @@ func TestToggleUnderlineAndSuperscriptAllCursors(t *testing.T) {
 	}
 }
 
+func TestSuperscriptAndSubscriptAreMutuallyExclusive(t *testing.T) {
+	d := newTestDoc("aabbcc")
+	d.Cursor, d.Anchor = 0, 2 // selects "aa"
+
+	d.ToggleSelectionFormatAllCursors(FormatSuperscript)
+	if f := d.FmtAt(0); !f.Superscript || f.Subscript {
+		t.Fatalf("expected Superscript on, Subscript off, got %+v", f)
+	}
+
+	// Turning Subscript on should clear the pre-existing Superscript --
+	// a glyph can't be simultaneously raised and lowered.
+	d.ToggleSelectionFormatAllCursors(FormatSubscript)
+	if f := d.FmtAt(0); f.Superscript || !f.Subscript {
+		t.Fatalf("expected Subscript on, Superscript cleared, got %+v", f)
+	}
+
+	// And the reverse: turning Superscript back on clears Subscript.
+	d.ToggleSelectionFormatAllCursors(FormatSuperscript)
+	if f := d.FmtAt(0); !f.Superscript || f.Subscript {
+		t.Fatalf("expected Superscript on, Subscript cleared, got %+v", f)
+	}
+
+	// Toggling Superscript back off leaves both clear, same as any
+	// other format.
+	d.ToggleSelectionFormatAllCursors(FormatSuperscript)
+	if f := d.FmtAt(0); f.Superscript || f.Subscript {
+		t.Fatalf("expected both off, got %+v", f)
+	}
+}
+
 func TestTitleCaseCapitalizesEachWord(t *testing.T) {
 	d := newTestDoc("the QUICK brown-FOX jumps")
 	d.Cursor, d.Anchor = 0, d.Len()

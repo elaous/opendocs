@@ -97,10 +97,10 @@ func markdownInline(segs []Segment) string {
 // wrapMarkdownRun wraps text in f's own formatting syntax. Bold and
 // italic nest outermost-in as **bold** / *italic* the same order
 // every common Markdown flavor expects for combined emphasis
-// (***bold italic***); Underline/Superscript have no native Markdown
-// syntax at all, so they fall back to inline HTML the way GitHub's
-// own Markdown renderer (and most others) already accept passed
-// through unescaped.
+// (***bold italic***); Underline/Superscript/Subscript have no native
+// Markdown syntax at all, so they fall back to inline HTML the way
+// GitHub's own Markdown renderer (and most others) already accept
+// passed through unescaped.
 func wrapMarkdownRun(text string, f Format) string {
 	if text == "" {
 		return text
@@ -113,6 +113,9 @@ func wrapMarkdownRun(text string, f Format) string {
 	}
 	if f.Superscript {
 		text = "<sup>" + text + "</sup>"
+	}
+	if f.Subscript {
+		text = "<sub>" + text + "</sub>"
 	}
 	if f.Strikethrough {
 		text = "~~" + text + "~~"

@@ -163,6 +163,9 @@ func wrapHTMLRun(text string, f Format) string {
 	if f.Superscript {
 		text = "<sup>" + text + "</sup>"
 	}
+	if f.Subscript {
+		text = "<sub>" + text + "</sub>"
+	}
 	if f.Strikethrough {
 		text = "<s>" + text + "</s>"
 	}

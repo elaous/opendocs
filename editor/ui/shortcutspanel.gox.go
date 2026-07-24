@@ -48,6 +48,7 @@ func ShortcutsPanel() gox.Node {
 		keyBindingRow("italic", "Italic"),
 		keyBindingRow("underline", "Underline"),
 		keyBindingRow("superscript", "Superscript"),
+		keyBindingRow("subscript", "Subscript"),
 		keyBindingRow("clearFormatting", "Clear Formatting"),
 		keyBindingRow("copyFormat", "Copy Formatting"),
 		keyBindingRow("uppercase", "UPPERCASE selection"),

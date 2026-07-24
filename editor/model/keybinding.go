@@ -37,6 +37,7 @@ const (
 	CommandItalic          = "italic"
 	CommandUnderline       = "underline"
 	CommandSuperscript     = "superscript"
+	CommandSubscript       = "subscript"
 	CommandClearFormatting = "clearFormatting"
 	CommandCopyFormat      = "copyFormat"
 	CommandUppercase       = "uppercase"
@@ -58,6 +59,7 @@ var CommandOrder = []string{
 	CommandItalic,
 	CommandUnderline,
 	CommandSuperscript,
+	CommandSubscript,
 	CommandClearFormatting,
 	CommandCopyFormat,
 	CommandUppercase,
@@ -80,6 +82,7 @@ var CommandLabels = map[string]string{
 	CommandItalic:          "Italic",
 	CommandUnderline:       "Underline",
 	CommandSuperscript:     "Superscript",
+	CommandSubscript:       "Subscript",
 	CommandClearFormatting: "Clear Formatting",
 	CommandCopyFormat:      "Copy Formatting",
 	CommandUppercase:       "UPPERCASE selection",
@@ -110,6 +113,7 @@ func DefaultKeyBindings() []KeyBinding {
 		{Command: CommandItalic, Key: "i", Ctrl: true},
 		{Command: CommandUnderline, Key: "u", Ctrl: true},
 		{Command: CommandSuperscript, Key: ".", Ctrl: true},
+		{Command: CommandSubscript, Key: ",", Ctrl: true},
 		{Command: CommandClearFormatting, Key: "\\", Ctrl: true},
 		// Not Ctrl+Shift+C: that combination is a reserved Chrome
 		// DevTools shortcut ("Inspect Element") intercepted at the

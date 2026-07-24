@@ -63,6 +63,7 @@ type CharFormat struct {
 	Underline     bool
 	Strikethrough bool
 	Superscript   bool
+	Subscript     bool
 	StyleName     string
 	FontSize      float64
 	FontFamily    string
@@ -762,6 +763,7 @@ const (
 	FormatUnderline
 	FormatSuperscript
 	FormatStrikethrough
+	FormatSubscript
 )
 
 // fieldOf returns a pointer to the field kind selects within f, so
@@ -777,6 +779,8 @@ func (kind formatKind) fieldOf(f *CharFormat) *bool {
 		return &f.Underline
 	case FormatStrikethrough:
 		return &f.Strikethrough
+	case FormatSubscript:
+		return &f.Subscript
 	default:
 		return &f.Superscript
 	}
@@ -786,7 +790,12 @@ func (kind formatKind) fieldOf(f *CharFormat) *bool {
 // character in [lo, hi). The new value is based on the *first*
 // selected character, so selecting mixed formatting and clicking Bold
 // makes the whole selection bold (rather than an inconsistent
-// per-char toggle).
+// per-char toggle). Superscript and Subscript are mutually exclusive
+// -- switching one on for a character clears the other, the same
+// convention every real word processor's own Superscript/Subscript
+// pair follows, since a glyph can't visually be raised and lowered at
+// once and FontFor's own 0.65x shrink doesn't stack -- toggling either
+// one off just leaves both off, no special-casing needed there.
 func (d *Document) toggleSelectionFormat(lo, hi int, kind formatKind) {
 	if hi <= lo || lo < 0 || hi > d.Len() {
 		return
@@ -796,6 +805,11 @@ func (d *Document) toggleSelectionFormat(lo, hi int, kind formatKind) {
 	for i := lo; i < hi; i++ {
 		f := d.FmtAt(i)
 		*kind.fieldOf(&f) = target
+		if target && kind == FormatSuperscript {
+			f.Subscript = false
+		} else if target && kind == FormatSubscript {
+			f.Superscript = false
+		}
 		d.SetFmtAt(i, f)
 	}
 }
@@ -1021,7 +1035,7 @@ func (d *Document) ApplySelectionFormatAllCursors(f CharFormat) {
 // clearSelectionFormat resets every *visual* charFormat field across
 // every character in [lo, hi) back to its "inherit from the block/
 // paragraph Style" default: Bold/Italic/Underline/Strikethrough/
-// Superscript/StyleName/FontSize/FontFamily/Color/Highlight. Href and
+// Superscript/Subscript/StyleName/FontSize/FontFamily/Color/Highlight. Href and
 // CommentID are deliberately left untouched -- a hyperlink's
 // destination and a comment thread's anchor are data associations, not
 // visual formatting, the same distinction real word processors' own
@@ -1038,6 +1052,7 @@ func (d *Document) clearSelectionFormat(lo, hi int) {
 		f.Underline = false
 		f.Strikethrough = false
 		f.Superscript = false
+		f.Subscript = false
 		f.StyleName = ""
 		f.FontSize = 0
 		f.FontFamily = ""
@@ -1151,6 +1166,7 @@ type Run struct {
 	Underline     bool    `json:"underline"`
 	Strikethrough bool    `json:"strikethrough,omitempty"`
 	Superscript   bool    `json:"superscript"`
+	Subscript     bool    `json:"subscript,omitempty"`
 	StyleName     string  `json:"styleName,omitempty"`
 	FontSize      float64 `json:"fontSize,omitempty"`
 	FontFamily    string  `json:"fontFamily,omitempty"`
@@ -1242,7 +1258,7 @@ func (d *Document) Runs() []Run {
 		if m := len(out); m > 0 &&
 			out[m-1].Bold == c.Fmt.Bold && out[m-1].Italic == c.Fmt.Italic &&
 			out[m-1].Underline == c.Fmt.Underline && out[m-1].Strikethrough == c.Fmt.Strikethrough &&
-			out[m-1].Superscript == c.Fmt.Superscript &&
+			out[m-1].Superscript == c.Fmt.Superscript && out[m-1].Subscript == c.Fmt.Subscript &&
 			out[m-1].StyleName == c.Fmt.StyleName &&
 			out[m-1].FontSize == c.Fmt.FontSize && out[m-1].FontFamily == c.Fmt.FontFamily &&
 			out[m-1].Color == c.Fmt.Color && out[m-1].Highlight == c.Fmt.Highlight &&
@@ -1253,6 +1269,7 @@ func (d *Document) Runs() []Run {
 		out = append(out, Run{
 			Text: string(c.Rune), Bold: c.Fmt.Bold, Italic: c.Fmt.Italic,
 			Underline: c.Fmt.Underline, Strikethrough: c.Fmt.Strikethrough, Superscript: c.Fmt.Superscript,
+			Subscript: c.Fmt.Subscript,
 			StyleName: c.Fmt.StyleName,
 			FontSize:  c.Fmt.FontSize, FontFamily: c.Fmt.FontFamily,
 			Color: c.Fmt.Color, Highlight: c.Fmt.Highlight, Href: c.Fmt.Href,
@@ -1310,7 +1327,7 @@ func UnmarshalDocument(data, replica string) (*Document, error) {
 	for _, r := range sd.Runs {
 		for _, ch := range r.Text {
 			items = append(items, Char{Rune: ch, Fmt: CharFormat{
-				Bold: r.Bold, Italic: r.Italic, Underline: r.Underline, Strikethrough: r.Strikethrough, Superscript: r.Superscript,
+				Bold: r.Bold, Italic: r.Italic, Underline: r.Underline, Strikethrough: r.Strikethrough, Superscript: r.Superscript, Subscript: r.Subscript,
 				StyleName: r.StyleName, FontSize: r.FontSize, FontFamily: r.FontFamily,
 				Color: r.Color, Highlight: r.Highlight, Href: r.Href, CommentID: r.CommentID,
 			}})
@@ -1399,6 +1416,7 @@ type FormatState struct {
 	Underline     Uniform[bool]
 	Strikethrough Uniform[bool]
 	Superscript   Uniform[bool]
+	Subscript     Uniform[bool]
 	StyleName     Uniform[string]
 	FontSize      Uniform[float64]
 	FontFamily    Uniform[string]
@@ -1423,6 +1441,7 @@ func (d *Document) CurrentFormat() FormatState {
 		Underline:     selectionUniform(d, lo, hi, func(f CharFormat) bool { return f.Underline }),
 		Strikethrough: selectionUniform(d, lo, hi, func(f CharFormat) bool { return f.Strikethrough }),
 		Superscript:   selectionUniform(d, lo, hi, func(f CharFormat) bool { return f.Superscript }),
+		Subscript:     selectionUniform(d, lo, hi, func(f CharFormat) bool { return f.Subscript }),
 		StyleName:     selectionUniform(d, lo, hi, func(f CharFormat) string { return f.StyleName }),
 		FontSize:      selectionUniform(d, lo, hi, func(f CharFormat) float64 { return f.FontSize }),
 		FontFamily:    selectionUniform(d, lo, hi, func(f CharFormat) string { return f.FontFamily }),
