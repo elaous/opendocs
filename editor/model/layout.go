@@ -320,18 +320,35 @@ func RowBoxTop(baselineY, rh float64) float64 {
 	return baselineY - rh + (LineHeight - FontSize)
 }
 
+// ImageCaptionExtraHeight is how much taller a non-floating BlockImage
+// row grows when its own ImageCaption is set (task #158) -- one extra
+// LineHeight, reserved at the bottom of the row's own box (RowBoxTop
+// grows a box upward from its baseline, and rendering.go's own
+// BlockImage case already draws the image anchored to the box's top
+// edge, so this extra height lands as empty space below the image
+// with no other adjustment needed) for the caption text to draw into.
+// Only ever added for an in-flow image (ImageFloat == FloatNone) --
+// see BlockMeta.ImageCaption's own doc comment for why a floating
+// image's caption isn't reflected in layout at all.
+const ImageCaptionExtraHeight = LineHeight
+
 // ImageRowHeight is the row height a BlockImage line needs: the
 // image's natural height, scaled down proportionally when its natural
 // width exceeds the available frame width (never scaled up -- a small
 // image stays its own size), and never below lineHeight, so the
 // caret, hit-testing, and selection on the image's line keep at least
-// a text row to work with even for a sliver of an image.
+// a text row to work with even for a sliver of an image. Grown by
+// ImageCaptionExtraHeight when a non-floating image carries a caption
+// (see that constant's own doc comment).
 // imageDisplaySize is the matching width/height pair the renderer
 // draws at, from the same math, so layout and drawing can't disagree.
 func ImageRowHeight(meta BlockMeta, availWidth float64) float64 {
 	_, h := ImageDisplaySize(meta, availWidth)
 	if h < LineHeight {
 		h = LineHeight
+	}
+	if meta.ImageCaption != "" && meta.ImageFloat == FloatNone {
+		h += ImageCaptionExtraHeight
 	}
 	return h
 }

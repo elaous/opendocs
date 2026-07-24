@@ -200,6 +200,22 @@ func TestExportDOCXImageBecomesPlaceholder(t *testing.T) {
 	}
 }
 
+func TestExportDOCXImageCaptionAppendedAfterPlaceholder(t *testing.T) {
+	d := newDocument()
+	d.InsertImage("data:image/png;base64,AAAA", 10, 10)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetImageCaption("A red square")
+
+	data, err := d.ExportDOCX()
+	if err != nil {
+		t.Fatalf("ExportDOCX: %v", err)
+	}
+	doc := docxFiles(t, data)["word/document.xml"]
+	if !strings.Contains(doc, "[Image]") || !strings.Contains(doc, "A red square") {
+		t.Fatalf("document.xml missing the [Image] placeholder or its caption: %s", doc)
+	}
+}
+
 func TestExportDOCXTableBecomesSinglePlaceholder(t *testing.T) {
 	d := newDocument()
 	d.InsertTable(2, 2)

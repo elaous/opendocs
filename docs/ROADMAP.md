@@ -204,20 +204,17 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
      trigger now that rotating a landscape image to portrait can double
      its own row height.
   6. **Metadata: clean geo data (task #130).** **Done, v1** -- see
-     docs/CHANGELOG.md for the full writeup. **Still open: import a
-     legend from it.** A caption/legend feature doesn't exist at all
-     yet (`BlockMeta` has no caption field; every `ExportHTML`/
-     `ExportEPUB` `<img>` tag's own `alt=""` is always empty -- see
-     `exportmodel.go`/`exportepubmodel.go`) -- this is the bigger,
-     still-unbuilt half of task #130's own original scope: its own UI
-     (an editable text line under or beside an image block), plus
-     threading through layout and every `ExportX`'s own image-block
-     case. Once that exists, auto-populating it from
+     docs/CHANGELOG.md for the full writeup. **Caption/legend field
+     (task #158): Done, v1** -- see docs/CHANGELOG.md for the full
+     writeup. `BlockMeta.ImageCaption`, editable via the canvas
+     context menu's own "Edit Caption…"/"Clear Caption", threaded
+     through layout (an extra reserved row strip) and every `ExportX`'s
+     own image-block case. Scoped to non-floating images only for v1;
+     auto-populating a new image's own caption from
      `model.ParseImageMetadata`'s own `Description` field (EXIF
-     `ImageDescription` or XMP `dc:description`, whichever the source
-     image actually carries) when present is a small follow-on, not a
-     new parsing effort -- that reading already works today, just with
-     nowhere yet to put what it reads.
+     `ImageDescription` or XMP `dc:description`) at insert time is
+     still open -- a small follow-on, not a new parsing effort, since
+     that reading already works today.
   7. **Edit/open with an external editor (task #119).** **Done, v1** --
      see docs/CHANGELOG.md for the full writeup. A browser sandbox has
      no way to hand a file to an arbitrary OS app and get the edited

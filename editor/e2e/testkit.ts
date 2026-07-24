@@ -30,11 +30,12 @@ export async function docState(page: Page): Promise<string> {
 }
 
 // field extracts one space-delimited key=value pair out of #doc-state.
-// "text"/"selStyleName"/"blockStyleName" are special-cased since their
-// own values can legitimately contain spaces (document text, or a
-// style name like "Heading 2") and so can't be delimited the same
-// plain way the fields around them are -- each is anchored to the
-// next known field's own name instead of a bare space.
+// "text"/"selStyleName"/"blockStyleName"/"imageCaption" are
+// special-cased since their own values can legitimately contain
+// spaces (document text, a style name like "Heading 2", or a
+// user-typed caption/legend, task #158) and so can't be delimited the
+// same plain way the fields around them are -- each is anchored to
+// the next known field's own name instead of a bare space.
 export function field(state: string, name: string): string | undefined {
   if (name === 'text') {
     const m = state.match(/^text=([\s\S]*) cursor=/);
@@ -46,6 +47,10 @@ export function field(state: string, name: string): string | undefined {
   }
   if (name === 'blockStyleName') {
     const m = state.match(/ blockStyleName=([\s\S]*?) scrollY=/);
+    return m ? m[1] : undefined;
+  }
+  if (name === 'imageCaption') {
+    const m = state.match(/ imageCaption=([\s\S]*?) cursorX=/);
     return m ? m[1] : undefined;
   }
   const m = state.match(new RegExp(name + '=([^ ]*)'));

@@ -29,13 +29,14 @@ func (d *Document) exportSnapshot() export.Snapshot {
 	for li, b := range d.Blocks {
 		line := lines[li]
 		eb := export.Block{
-			Kind:     exportBlockKind(b.Kind),
-			Level:    b.Level,
-			ImageSrc: b.ImageSrc,
-			ImageW:   b.ImageW,
-			ImageH:   b.ImageH,
-			TableRow: b.TableRow,
-			TableCol: b.TableCol,
+			Kind:         exportBlockKind(b.Kind),
+			Level:        b.Level,
+			ImageSrc:     b.ImageSrc,
+			ImageW:       b.ImageW,
+			ImageH:       b.ImageH,
+			ImageCaption: b.ImageCaption,
+			TableRow:     b.TableRow,
+			TableCol:     b.TableCol,
 		}
 		if b.Kind != BlockImage && b.Kind != BlockTableCell {
 			eb.Segments = exportSegments(d, line.Start, line.End)

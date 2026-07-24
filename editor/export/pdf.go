@@ -410,7 +410,11 @@ func drawPDFWrappedBlock(pdf *gopdf.GoPdf, tokenLines [][]pdfToken, x0, fontSize
 func renderPDFImage(pdf *gopdf.GoPdf, snap Snapshot, b Block, contentWidth float64) error {
 	img, err := decodeDataURLImage(b.ImageSrc)
 	if err != nil {
-		wrapped, werr := wrapPDFTokens(pdf, []pdfToken{{text: "[Image]"}}, contentWidth, false, false, true, pdfBaseFontSize)
+		text := "[Image]"
+		if b.ImageCaption != "" {
+			text += " " + b.ImageCaption
+		}
+		wrapped, werr := wrapPDFTokens(pdf, pdfTokenize([]Segment{{Text: text}}), contentWidth, false, false, true, pdfBaseFontSize)
 		if werr != nil {
 			return werr
 		}
@@ -433,6 +437,16 @@ func renderPDFImage(pdf *gopdf.GoPdf, snap Snapshot, b Block, contentWidth float
 		return err
 	}
 	pdf.SetY(y + h + pdfBaseFontSize*pdfLineHeightMult*0.3)
+
+	if b.ImageCaption != "" {
+		wrapped, werr := wrapPDFTokens(pdf, pdfTokenize([]Segment{{Text: b.ImageCaption}}), contentWidth, false, false, true, pdfBaseFontSize)
+		if werr != nil {
+			return werr
+		}
+		if err := drawPDFWrappedBlock(pdf, wrapped, pxToPt(snap.MarginLeft), pdfBaseFontSize, false, false, true, "", 0); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

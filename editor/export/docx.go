@@ -127,6 +127,9 @@ func renderDOCXBlock(doc *docx.RootDoc, b Block) error {
 		return nil
 	case Image:
 		p.AddText("[Image]").Italic(true)
+		if b.ImageCaption != "" {
+			p.AddText(" " + b.ImageCaption).Italic(true)
+		}
 		return nil
 	}
 

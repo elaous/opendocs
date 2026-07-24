@@ -243,6 +243,21 @@ type BlockMeta struct {
 	// height swap). 90/270 swap the displayed width/height from the
 	// (post-crop) source's own natural ones; 0/180 don't.
 	ImageRotation int
+	// ImageCaption is a BlockImage's own optional caption/legend text
+	// (task #158), drawn in the newly-reserved strip below the image
+	// (see ImageCaptionExtraHeight, layout.go) and threaded into every
+	// ExportX's own image handling (alt text, a <figcaption>, or an
+	// appended line, depending on what the format supports). v1 scope
+	// is deliberately narrower than "any image": a floating image
+	// (ImageFloat != FloatNone) can still carry a caption in the data
+	// model via SetImageCaption, but it isn't rendered and reserves no
+	// extra layout space -- a floating image's own exclusion rect is
+	// already load-bearing for text wrap around it (layout.go's
+	// FloatExclusion/ContourExclusions), and growing it to fit a
+	// caption too is a meaningfully separate wrapping problem, not
+	// attempted here. Empty means no caption, the same "" convention
+	// Tag/StyleName/Alignment already use.
+	ImageCaption string
 	// LineHeightMultiplier/IndentExtra/SpaceBefore/FirstLineIndent are
 	// direct per-block overrides of the same-named Style fields -- the
 	// paragraph-formatting cascade's most specific layer
@@ -837,6 +852,29 @@ func (d *Document) SetImageWrapContour(contour bool) {
 		return
 	}
 	d.Blocks[li].WrapContour = contour
+}
+
+// SetImageCaption sets the caption/legend text of the image block
+// under the primary cursor (task #158) -- the canvas context menu's
+// "Edit Caption…" action, a no-op on non-image lines like
+// SetImageFloat/SetImageWrapContour. caption is stored verbatim,
+// including "" (the same effect ClearImageCaption below has, kept as
+// its own named method purely for a clearer call site in the "Clear
+// Caption" menu item).
+func (d *Document) SetImageCaption(caption string) {
+	d.CollapseCursors()
+	li := LineContaining(d.LogicalLines(), d.Cursor)
+	if li < 0 || li >= len(d.Blocks) || d.Blocks[li].Kind != BlockImage {
+		return
+	}
+	d.Blocks[li].ImageCaption = caption
+}
+
+// ClearImageCaption removes the caption/legend text of the image
+// block under the primary cursor -- see SetImageCaption's own doc
+// comment.
+func (d *Document) ClearImageCaption() {
+	d.SetImageCaption("")
 }
 
 // ReplaceImageSrc swaps the image block under the primary cursor's

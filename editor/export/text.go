@@ -21,7 +21,11 @@ func (PlainText) Export(snap Snapshot) ([]byte, error) {
 	for _, b := range snap.Blocks {
 		switch b.Kind {
 		case Image:
-			sb.WriteString("[Image]\n\n")
+			if b.ImageCaption != "" {
+				sb.WriteString("[Image] " + b.ImageCaption + "\n\n")
+			} else {
+				sb.WriteString("[Image]\n\n")
+			}
 			continue
 		case TableCell:
 			if b.TableRow == 0 && b.TableCol == 0 {

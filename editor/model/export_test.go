@@ -89,6 +89,21 @@ func TestExportMarkdownImageBlock(t *testing.T) {
 	}
 }
 
+func TestExportMarkdownImageBlockWithCaption(t *testing.T) {
+	d := newDocument()
+	d.InsertImage("data:image/png;base64,AAAA", 10, 10)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetImageCaption("A red square")
+
+	got := d.ExportMarkdown()
+	if !strings.Contains(got, "![A red square](data:image/png;base64,AAAA)") {
+		t.Fatalf("ExportMarkdown() = %q, want the caption as alt text", got)
+	}
+	if !strings.Contains(got, "*A red square*") {
+		t.Fatalf("ExportMarkdown() = %q, want a separate visible italic caption line", got)
+	}
+}
+
 func TestExportMarkdownTableBlock(t *testing.T) {
 	d := newDocument()
 	d.InsertTable(2, 2)
@@ -213,6 +228,18 @@ func TestExportTextImageBlockBecomesPlaceholder(t *testing.T) {
 	}
 }
 
+func TestExportTextImageBlockWithCaption(t *testing.T) {
+	d := newDocument()
+	d.InsertImage("data:image/png;base64,AAAA", 10, 10)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetImageCaption("A red square")
+
+	got := d.ExportText()
+	if !strings.Contains(got, "[Image] A red square") {
+		t.Fatalf("ExportText() = %q, want the caption appended after the placeholder", got)
+	}
+}
+
 func TestExportTextTableBlockBecomesSinglePlaceholder(t *testing.T) {
 	d := newDocument()
 	d.Insert("before")
@@ -310,6 +337,21 @@ func TestExportHTMLImageBlock(t *testing.T) {
 	got := d.ExportHTML()
 	if !strings.Contains(got, `<img src="data:image/png;base64,AAAA" alt="">`) {
 		t.Fatalf("ExportHTML() = %q, want it to contain the image tag", got)
+	}
+}
+
+func TestExportHTMLImageBlockWithCaptionGetsFigureAndAlt(t *testing.T) {
+	d := newDocument()
+	d.InsertImage("data:image/png;base64,AAAA", 10, 10)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetImageCaption("A red square")
+
+	got := d.ExportHTML()
+	if !strings.Contains(got, `<img src="data:image/png;base64,AAAA" alt="A red square">`) {
+		t.Fatalf("ExportHTML() = %q, want the caption as real alt text", got)
+	}
+	if !strings.Contains(got, "<figure>") || !strings.Contains(got, "<figcaption>A red square</figcaption>") {
+		t.Fatalf("ExportHTML() = %q, want a <figure>/<figcaption> wrapping the captioned image", got)
 	}
 }
 
@@ -429,6 +471,18 @@ func TestExportRTFImageBlockBecomesPlaceholder(t *testing.T) {
 	got := d.ExportRTF()
 	if !strings.Contains(got, `{\pard\i [Image]\par}`) {
 		t.Fatalf("ExportRTF() = %q, want an italic [Image] placeholder", got)
+	}
+}
+
+func TestExportRTFImageBlockWithCaptionAppendedAfterPlaceholder(t *testing.T) {
+	d := newDocument()
+	d.InsertImage("data:image/png;base64,AAAA", 10, 10)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetImageCaption("A red square")
+
+	got := d.ExportRTF()
+	if !strings.Contains(got, `{\pard\i [Image] A red square\par}`) {
+		t.Fatalf("ExportRTF() = %q, want the caption appended after the italic [Image] placeholder", got)
 	}
 }
 

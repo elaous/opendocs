@@ -25,8 +25,16 @@ func (Markdown) Export(snap Snapshot) ([]byte, error) {
 			// A BlockImage line's own text content is always empty --
 			// the image itself is Block.ImageSrc, already a data: URL,
 			// which Markdown's own image syntax can reference directly
-			// with no separate asset step.
-			sb.WriteString("![](" + b.ImageSrc + ")\n\n")
+			// with no separate asset step. The caption becomes the
+			// image's own alt text, plus a separate italic line right
+			// below it -- GitHub-flavored Markdown (and most other
+			// renderers) never actually displays alt text, only a
+			// tooltip/accessibility attribute, so an alt-only caption
+			// would be invisible to a reader of the rendered document.
+			sb.WriteString("![" + escapeMarkdownText(b.ImageCaption) + "](" + b.ImageSrc + ")\n\n")
+			if b.ImageCaption != "" {
+				sb.WriteString("*" + escapeMarkdownText(b.ImageCaption) + "*\n\n")
+			}
 			continue
 		case TableCell:
 			// v1 doesn't render the table's own cell content into

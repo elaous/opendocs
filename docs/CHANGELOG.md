@@ -1946,3 +1946,83 @@ unedited from its original text.
   selecting every occurrence in one shot including its own no-
   selection bootstrap) and `verify_canvascontextmenu.ts` (the menu
   item's own effect).
+
+- **Image caption/legend field (task #158).** **Done, v1.** The
+  bigger, previously-unbuilt half of task #130's own original scope --
+  see that entry above for the metadata-cleaning half. A new
+  `BlockMeta.ImageCaption string` field (no JSON tags anywhere on
+  `BlockMeta` already, so no extra (un)marshaling code needed), edited
+  via two new canvas-context-menu items on an image block: "Edit
+  Caption…" (a `Window.Prompt` dialog, mirroring `tag.go`'s own
+  `openBlockTagPrompt` -- both Cancel and an explicitly-blanked prompt
+  return `""`, so an empty answer is "no change," not "clear") and
+  "Clear Caption" (shown only once a caption is actually set, mirroring
+  "Reset Crop"'s own conditional-visibility pattern).
+
+  Scoped to non-floating (in-flow) images only for v1: a floating
+  image can still carry a caption in the data model via the new
+  `SetImageCaption`/`ClearImageCaption` methods, but it isn't rendered
+  and reserves no extra layout space -- a floating image's own
+  exclusion rect is already load-bearing for text wrap around it
+  (`layout.go`'s `FloatExclusion`/`ContourExclusions`), and growing it
+  to also fit a caption is a meaningfully separate wrapping problem,
+  not attempted here.
+
+  Layout: a new `ImageCaptionExtraHeight` constant (one `LineHeight`)
+  grows `ImageRowHeight`'s own return value whenever a non-floating
+  image carries a caption -- guarded inside `ImageRowHeight` itself so
+  all three of its call sites (`model.RowHeightAt`, the wasm-only
+  `layoutDocument`, and `rendering.go`'s own decoration pass) stay
+  consistent regardless of a pre-existing, unrelated inconsistency
+  between them (two of the three already special-case a floating image
+  to skip `ImageRowHeight` entirely; the third doesn't, but its own
+  result there is only used for gutter-line drawing, not the image's
+  actual draw position, so it was left alone as out of scope).
+  Rendering needed no adjustment to the image's own draw position at
+  all: `RowBoxTop` grows a row's box *upward* from its baseline, and a
+  non-floating image already draws anchored to the box's *top* edge
+  (`rendering.go`'s own `BlockImage` case), so the extra reserved
+  height simply lands as empty space at the bottom of the box -- the
+  caption text draws directly into that strip, small/italic/muted gray
+  (`rgb(107, 114, 128)`), the same "page furniture, not document
+  content" styling `drawPageElements`' own header/footer text already
+  uses.
+
+  Export: every `ExportX` now threads `ImageCaption` through, each in
+  the shape that format actually supports -- HTML wraps a captioned
+  `<img>` in a real `<figure>`/`<figcaption>` and sets a real (rather
+  than always-empty) `alt`; EPUB gets this for free (its own exporter
+  already reuses HTML's renderer); Markdown sets the caption as `alt`
+  *and* writes it again as a separate italic line directly below the
+  image, since GitHub-flavored Markdown (and most other renderers)
+  never actually displays `alt` text, only a tooltip/accessibility
+  attribute a visible caption can't rely on; DOCX/RTF/PlainText each
+  append the caption text right after their own existing `[Image]`
+  placeholder; PDF draws the caption as its own wrapped text block
+  below the real embedded image, or below the `[Image]` fallback
+  placeholder on the (rare) undecodable-image path, reusing the same
+  token-wrap/draw pipeline every other PDF text block already goes
+  through.
+
+  **Still open:** auto-populating a newly-inserted image's own caption
+  from `model.ParseImageMetadata`'s own `Description` field (EXIF
+  `ImageDescription` or XMP `dc:description`) when present -- task
+  #130's own entry already flagged this as "a small follow-on, not a
+  new parsing effort" once a caption field existed to populate, and
+  that's still true; not attempted in this pass to keep it scoped to
+  the field/layout/export/UI work above.
+
+  Verified by new native tests in `model/images_test.go`
+  (`ImageRowHeight` growing only for a non-floating captioned image,
+  `SetImageCaption`/`ClearImageCaption` only affecting an image line,
+  and the caption round-tripping through marshal/unmarshal),
+  `model/export_test.go` (Markdown's alt-plus-italic-line, HTML's
+  `<figure>`/`<figcaption>`/real `alt`, RTF's appended placeholder
+  text, and PlainText's appended placeholder text),
+  `model/exportdocx_test.go` (the appended placeholder text), and
+  `model/exportpdf_test.go` (both the real-image and undecodable-image
+  paths still produce a valid PDF with a caption set), and new e2e
+  coverage in `verify_canvascontextmenu.ts` (the "Edit Caption…"/
+  "Clear Caption" menu items' own presence/absence gating, a
+  successful caption edit, and a cancelled prompt leaving the caption
+  untouched).

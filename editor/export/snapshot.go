@@ -64,16 +64,17 @@ type Segment struct {
 // computed 1-based position within its consecutive numbered run
 // (NumberedIndex, editor's own numberedItemIndex called once by
 // document.exportSnapshot rather than by each Exporter separately).
-// TableRow/TableCol/ImageW/ImageH/ImageSrc are meaningful only for
-// their own matching Kind (TableCell/Image respectively) and zero
-// otherwise, mirroring BlockMeta's own "fields only some kinds use"
-// shape.
+// TableRow/TableCol/ImageW/ImageH/ImageSrc/ImageCaption are meaningful
+// only for their own matching Kind (TableCell/Image respectively) and
+// zero otherwise, mirroring BlockMeta's own "fields only some kinds
+// use" shape.
 type Block struct {
 	Kind          BlockKind
 	Level         int
 	ImageSrc      string
 	ImageW        float64
 	ImageH        float64
+	ImageCaption  string
 	TableRow      int
 	TableCol      int
 	NumberedIndex int
