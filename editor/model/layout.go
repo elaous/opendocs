@@ -320,6 +320,39 @@ func RowBoxTop(baselineY, rh float64) float64 {
 	return baselineY - rh + (LineHeight - FontSize)
 }
 
+// FrameTopBaseline is the baseline a row of height rh should land at
+// when it starts a fresh frame/column/page (task #159), chosen so
+// RowBoxTop's own upward overhang above frameY never exceeds the
+// (LineHeight-FontSize) overhang an *ordinary* row -- rh == LineHeight,
+// the common case -- already has: for rh <= LineHeight this returns
+// frameY unchanged (byte-identical to before this fix, so an ordinary
+// document's layout is untouched), and for rh > LineHeight it shifts
+// the baseline down by exactly (rh - LineHeight), which makes
+// RowBoxTop(FrameTopBaseline(frameY, rh), rh) equal frameY-FontSize
+// for *every* rh > LineHeight -- the same small, already-shipped
+// overhang, never a bigger one no matter how tall rh actually is.
+//
+// The bug this fixes: landing a row directly at frameY itself (baseline
+// = frameY, what every fresh-frame-top landing used to do
+// unconditionally) leaves RowBoxTop's overhang scaling with rh --
+// negligible for an ordinary text row, but for a non-floating image
+// (rh can run into the hundreds of pixels, task #108's own portrait-
+// rotation making it worse still) that overhang pushes the image's own
+// top edge far above frameY, off the page/frame entirely, clipping it.
+// Every place layoutDocument lands a row at a fresh frame/column/
+// page's own top -- the document's very first row, advanceRow's
+// frame-overflow branch, and a column-region transition's own fresh
+// page -- must derive its baseline from this function instead of using
+// the frame's Y directly.
+//
+//nolint:unused // called from layout.go (js/wasm-only); invisible to a native-only lint pass, see ../.golangci.yml
+func FrameTopBaseline(frameY, rh float64) float64 {
+	if rh <= LineHeight {
+		return frameY
+	}
+	return frameY + (rh - LineHeight)
+}
+
 // ImageCaptionExtraHeight is how much taller a non-floating BlockImage
 // row grows when its own ImageCaption is set (task #158) -- one extra
 // LineHeight, reserved at the bottom of the row's own box (RowBoxTop

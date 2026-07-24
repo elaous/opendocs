@@ -184,7 +184,12 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 	// every block transition (see the '\n' branch below).
 	indR := d.StyleForBlock(0).IndentRight
 	rowHeight := rowHeightAtLine(0, frames[frameIdx].W-ind-indR)
-	x, y, line := frames[frameIdx].X+ind, frames[frameIdx].Y, 0
+	// The document's very first row is the first "fresh frame top"
+	// landing task #159 fixed -- see model.FrameTopBaseline's own doc
+	// comment for why frames[frameIdx].Y itself is the wrong baseline
+	// whenever rowHeight is taller than an ordinary text row (a
+	// non-floating image, most commonly).
+	x, y, line := frames[frameIdx].X+ind, model.FrameTopBaseline(frames[frameIdx].Y, rowHeight), 0
 
 	// rowLeft/rowContentRight/rowWidth/rowLogicalLine are per-visual-row
 	// bookkeeping for applyRowAlignment (layout.go), the second
@@ -365,8 +370,14 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 				}
 				// Landing at a fresh frame/column/page's own top is
 				// never owed extra space above it, the same reasoning
-				// startRow's own unconditional discard uses.
-				nextY = frames[frameIdx].Y
+				// startRow's own unconditional discard uses. The
+				// baseline itself still needs FrameTopBaseline, not
+				// frames[frameIdx].Y directly (task #159) -- rowHeight
+				// here is already this row's own (the caller updates it
+				// before calling advanceRow), so a tall row (an image)
+				// lands with its own top flush against the fresh
+				// frame's top instead of extending above it.
+				nextY = model.FrameTopBaseline(frames[frameIdx].Y, rowHeight)
 			}
 			y = nextY
 			if spans := rowIntervalsHere(y); len(spans) > 0 {
@@ -514,7 +525,13 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 					regionStartPage = -1
 					frames = framesFor(page, 0)
 					frameIdx = 0
-					y, line = frames[0].Y, line+1
+					// Another "fresh page top" landing (task #159) --
+					// rowHeight was already recomputed for logicalLine
+					// just above, so FrameTopBaseline keeps a tall row
+					// (an image starting a new column-count region)
+					// flush against this page's own top instead of
+					// extending above it.
+					y, line = model.FrameTopBaseline(frames[0].Y, rowHeight), line+1
 					startRow(y)
 					openRow()
 					continue

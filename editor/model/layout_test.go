@@ -205,6 +205,37 @@ func TestLineHeightForScalesByStyleMultiplier(t *testing.T) {
 	}
 }
 
+func TestFrameTopBaselineIsUnchangedForAnOrdinaryRow(t *testing.T) {
+	// rh == LineHeight is the ordinary-paragraph case (the overwhelming
+	// majority of rows): FrameTopBaseline must return frameY completely
+	// unchanged, so a document that never has an oversized row lands
+	// byte-identical to before task #159's fix -- no visible shift for
+	// the common case, only for a row taller than LineHeight.
+	frameY := 96.0
+	if got := FrameTopBaseline(frameY, LineHeight); got != frameY {
+		t.Fatalf("FrameTopBaseline(%v, LineHeight) = %v, want %v unchanged", frameY, got, frameY)
+	}
+}
+
+func TestFrameTopBaselineCapsATallRowsOverhangAtTheOrdinaryAmount(t *testing.T) {
+	// task #159: a non-floating image's row height can be many times a
+	// normal text row's -- landing its baseline at the frame's own Y
+	// directly (the bug) leaves RowBoxTop's own overhang above frameY
+	// scaling with rh, pushing a tall row's top edge far above the
+	// frame, off the page entirely. FrameTopBaseline caps that overhang
+	// at exactly what an ordinary row (rh == LineHeight) already has --
+	// frameY-FontSize -- for every rh above LineHeight, regardless of
+	// how much taller rh actually gets.
+	frameY := 96.0
+	wantBoxTop := frameY - FontSize
+	for _, rh := range []float64{LineHeight + 1, 40, 300, 800, 5000} {
+		baseline := FrameTopBaseline(frameY, rh)
+		if got := RowBoxTop(baseline, rh); got != wantBoxTop {
+			t.Fatalf("RowBoxTop(FrameTopBaseline(%v, %v), %v) = %v, want %v (the same overhang an ordinary row already has, regardless of rh)", frameY, rh, rh, got, wantBoxTop)
+		}
+	}
+}
+
 func TestPageTopIncreasesByPageHeightPlusGap(t *testing.T) {
 	d := newDocument()
 	_, h := d.PageDimensions()
