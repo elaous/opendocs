@@ -169,6 +169,40 @@ func (d *Document) DuplicateLine() {
 	d.Anchor = d.Cursor
 }
 
+// AddCursorsToLineEnds converts the current selection into one cursor
+// per logical line it spans, each landed at that line's own end and
+// collapsed (no residual selection) -- VSCode's own Shift+Alt+I
+// ("Add Cursors to Line Ends", task #155). A no-op with no selection.
+// Collapses to the primary cursor's own selection first (see
+// moveLineUp's own doc comment for why: a pre-existing multi-cursor
+// selection spanning several lines each has no single well-defined
+// answer for "cursors at these lines' own ends" without inventing a
+// merge rule nothing else in this file needs).
+//
+// hi (Selection's own exclusive upper bound) is looked up via hi-1,
+// not hi itself: hi landing exactly on a later line's own Start (nothing
+// of that line actually selected, just the previous line's trailing
+// '\n') would otherwise credit that untouched line with its own
+// cursor -- hi-1 is always the last genuinely selected character, so
+// its line is the real last line touched.
+func (d *Document) AddCursorsToLineEnds() {
+	d.CollapseCursors()
+	if !d.HasSelection() {
+		return
+	}
+	lo, hi := d.Selection()
+	lines := d.LogicalLines()
+	firstLi := LineContaining(lines, lo)
+	lastLi := LineContaining(lines, hi-1)
+
+	cs := make([]Cursor, 0, lastLi-firstLi+1)
+	for li := firstLi; li <= lastLi; li++ {
+		pos := lines[li].End
+		cs = append(cs, Cursor{Pos: pos, Anchor: pos})
+	}
+	d.setCursors(cs)
+}
+
 // isWordChar reports whether r counts as part of a "word" for
 // word-boundary movement/selection -- letters, digits, and
 // underscore, the same class \w matches in most regex flavors.

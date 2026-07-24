@@ -275,6 +275,13 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			item("text_fields", "Paste as text", "Paste from the clipboard without formatting", ed.pasteAsText)
 		}
 		item("select_all", "Select All", "", func() { ed.doc.SelectAll(); ed.redraw(); ed.save() })
+		// Task #155's own item: only cursor/selection state changes, no
+		// document content, so (like Select All above) it's offered in
+		// both modes -- but only when there's a real selection to convert,
+		// the same gating Add Comment above takes.
+		if ed.doc.HasSelection() {
+			item("keyboard_double_arrow_right", "Add Cursors to Line Ends", "Add a cursor at the end of each line this selection spans (Shift+Alt+I)", func() { ed.doc.AddCursorsToLineEnds(); ed.redraw() })
+		}
 		item("menu_book", "Define", "Look up the selected word's definition", ed.defineSelection)
 		item("search", "Search", "Web search for the selected text", ed.searchSelection)
 		item("link", "Link…", "Insert or edit a link", ed.openLinkPanel)

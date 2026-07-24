@@ -32,22 +32,23 @@ type KeyBinding struct {
 // cursor sits), or Ctrl+Y (kept as a fixed, non-rebindable alias for
 // CommandRedo -- see DefaultKeyBindings' own doc comment).
 const (
-	CommandSelectAll       = "selectAll"
-	CommandBold            = "bold"
-	CommandItalic          = "italic"
-	CommandUnderline       = "underline"
-	CommandSuperscript     = "superscript"
-	CommandSubscript       = "subscript"
-	CommandClearFormatting = "clearFormatting"
-	CommandCopyFormat      = "copyFormat"
-	CommandUppercase       = "uppercase"
-	CommandLowercase       = "lowercase"
-	CommandUndo            = "undo"
-	CommandRedo            = "redo"
-	CommandOpenFindPanel   = "openFindPanel"
-	CommandMoveLineUp      = "moveLineUp"
-	CommandMoveLineDown    = "moveLineDown"
-	CommandDuplicateLine   = "duplicateLine"
+	CommandSelectAll            = "selectAll"
+	CommandBold                 = "bold"
+	CommandItalic               = "italic"
+	CommandUnderline            = "underline"
+	CommandSuperscript          = "superscript"
+	CommandSubscript            = "subscript"
+	CommandClearFormatting      = "clearFormatting"
+	CommandCopyFormat           = "copyFormat"
+	CommandUppercase            = "uppercase"
+	CommandLowercase            = "lowercase"
+	CommandUndo                 = "undo"
+	CommandRedo                 = "redo"
+	CommandOpenFindPanel        = "openFindPanel"
+	CommandMoveLineUp           = "moveLineUp"
+	CommandMoveLineDown         = "moveLineDown"
+	CommandDuplicateLine        = "duplicateLine"
+	CommandAddCursorsToLineEnds = "addCursorsToLineEnds"
 )
 
 // CommandOrder lists every rebindable command in the order the
@@ -70,6 +71,7 @@ var CommandOrder = []string{
 	CommandMoveLineUp,
 	CommandMoveLineDown,
 	CommandDuplicateLine,
+	CommandAddCursorsToLineEnds,
 }
 
 // CommandLabels is each rebindable command's own display name for the
@@ -77,22 +79,23 @@ var CommandOrder = []string{
 // recognized command" set ParseKeyBindings checks a saved Command
 // name against.
 var CommandLabels = map[string]string{
-	CommandSelectAll:       "Select All",
-	CommandBold:            "Bold",
-	CommandItalic:          "Italic",
-	CommandUnderline:       "Underline",
-	CommandSuperscript:     "Superscript",
-	CommandSubscript:       "Subscript",
-	CommandClearFormatting: "Clear Formatting",
-	CommandCopyFormat:      "Copy Formatting",
-	CommandUppercase:       "UPPERCASE selection",
-	CommandLowercase:       "lowercase selection",
-	CommandUndo:            "Undo",
-	CommandRedo:            "Redo",
-	CommandOpenFindPanel:   "Open Find & Replace",
-	CommandMoveLineUp:      "Move current line up",
-	CommandMoveLineDown:    "Move current line down",
-	CommandDuplicateLine:   "Duplicate current line",
+	CommandSelectAll:            "Select All",
+	CommandBold:                 "Bold",
+	CommandItalic:               "Italic",
+	CommandUnderline:            "Underline",
+	CommandSuperscript:          "Superscript",
+	CommandSubscript:            "Subscript",
+	CommandClearFormatting:      "Clear Formatting",
+	CommandCopyFormat:           "Copy Formatting",
+	CommandUppercase:            "UPPERCASE selection",
+	CommandLowercase:            "lowercase selection",
+	CommandUndo:                 "Undo",
+	CommandRedo:                 "Redo",
+	CommandOpenFindPanel:        "Open Find & Replace",
+	CommandMoveLineUp:           "Move current line up",
+	CommandMoveLineDown:         "Move current line down",
+	CommandDuplicateLine:        "Duplicate current line",
+	CommandAddCursorsToLineEnds: "Add cursors to selected lines' ends",
 }
 
 // DefaultKeyBindings is every rebindable command's own out-of-the-box
@@ -130,6 +133,8 @@ func DefaultKeyBindings() []KeyBinding {
 		{Command: CommandMoveLineUp, Key: "ArrowUp", Alt: true},
 		{Command: CommandMoveLineDown, Key: "ArrowDown", Alt: true},
 		{Command: CommandDuplicateLine, Key: "ArrowDown", Alt: true, Shift: true},
+		// VSCode's own default for "Add Cursors to Line Ends".
+		{Command: CommandAddCursorsToLineEnds, Key: "i", Alt: true, Shift: true},
 	}
 }
 

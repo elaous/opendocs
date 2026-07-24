@@ -93,6 +93,106 @@ func TestDuplicateLineCopiesTextAndKindWithFreshID(t *testing.T) {
 	}
 }
 
+func TestAddCursorsToLineEndsPlacesOnePerSpannedLine(t *testing.T) {
+	d := newTestDoc("first\nsecond\nthird")
+	// Selects from inside "first" through inside "second" -- two lines.
+	d.Anchor, d.Cursor = 2, 9
+
+	d.AddCursorsToLineEnds()
+
+	cursors := d.Cursors()
+	if len(cursors) != 2 {
+		t.Fatalf("len(Cursors()) = %d, want 2, got %+v", len(cursors), cursors)
+	}
+	want := []int{len("first"), len("first\nsecond")}
+	for i, c := range cursors {
+		if c.Pos != want[i] || c.Anchor != want[i] {
+			t.Fatalf("cursor %d = %+v, want a collapsed cursor at %d (line %d's own end)", i, c, want[i], i)
+		}
+	}
+	if d.Cursor != want[0] {
+		t.Fatalf("primary cursor = %d, want %d (the first spanned line's own end)", d.Cursor, want[0])
+	}
+}
+
+func TestAddCursorsToLineEndsSpansThreeLines(t *testing.T) {
+	d := newTestDoc("aa\nbb\ncc\ndd")
+	d.Anchor, d.Cursor = 0, len("aa\nbb\ncc") // spans lines 0, 1, 2 -- not "dd"
+
+	d.AddCursorsToLineEnds()
+
+	cursors := d.Cursors()
+	want := []int{len("aa"), len("aa\nbb"), len("aa\nbb\ncc")}
+	if len(cursors) != len(want) {
+		t.Fatalf("len(Cursors()) = %d, want %d, got %+v", len(cursors), len(want), cursors)
+	}
+	for i, c := range cursors {
+		if c.Pos != want[i] {
+			t.Fatalf("cursor %d.Pos = %d, want %d", i, c.Pos, want[i])
+		}
+	}
+}
+
+func TestAddCursorsToLineEndsExcludesLineOnlyTouchedByBoundary(t *testing.T) {
+	// Selection ends exactly at the start of "third" (its own trailing
+	// '\n' is the last selected character) -- "third" itself has no
+	// character actually selected, so it should get no cursor of its
+	// own.
+	d := newTestDoc("first\nsecond\nthird")
+	d.Anchor, d.Cursor = 0, len("first\nsecond\n")
+
+	d.AddCursorsToLineEnds()
+
+	cursors := d.Cursors()
+	want := []int{len("first"), len("first\nsecond")}
+	if len(cursors) != len(want) {
+		t.Fatalf("len(Cursors()) = %d, want %d (not \"third\"), got %+v", len(cursors), len(want), cursors)
+	}
+	for i, c := range cursors {
+		if c.Pos != want[i] {
+			t.Fatalf("cursor %d.Pos = %d, want %d", i, c.Pos, want[i])
+		}
+	}
+}
+
+func TestAddCursorsToLineEndsSingleLineCollapsesToItsEnd(t *testing.T) {
+	d := newTestDoc("hello world")
+	d.Anchor, d.Cursor = 0, 5 // selects "hello", one line
+
+	d.AddCursorsToLineEnds()
+
+	if len(d.ExtraCursors) != 0 {
+		t.Fatalf("ExtraCursors = %+v, want none (only one line spanned)", d.ExtraCursors)
+	}
+	if d.Cursor != len("hello world") || d.Anchor != d.Cursor {
+		t.Fatalf("cursor = %d/%d, want a collapsed cursor at %d (the line's own end)", d.Cursor, d.Anchor, len("hello world"))
+	}
+}
+
+func TestAddCursorsToLineEndsNoOpWithoutSelection(t *testing.T) {
+	d := newTestDoc("first\nsecond")
+	d.Cursor, d.Anchor = 2, 2 // no selection
+
+	d.AddCursorsToLineEnds()
+
+	if d.Cursor != 2 || d.Anchor != 2 || len(d.ExtraCursors) != 0 {
+		t.Fatalf("expected a no-op with no selection, got cursor=%d anchor=%d extra=%+v", d.Cursor, d.Anchor, d.ExtraCursors)
+	}
+}
+
+func TestAddCursorsToLineEndsCollapsesPreexistingMultiCursor(t *testing.T) {
+	d := newTestDoc("first\nsecond\nthird")
+	d.Anchor, d.Cursor = 0, 5 // primary selects "first"
+	d.ExtraCursors = []Cursor{{Pos: 15, Anchor: 15}}
+
+	d.AddCursorsToLineEnds()
+
+	cursors := d.Cursors()
+	if len(cursors) != 1 || cursors[0].Pos != len("first") {
+		t.Fatalf("expected the pre-existing extra cursor dropped and just one cursor at %d, got %+v", len("first"), cursors)
+	}
+}
+
 func TestWordBoundaryForwardSkipsPunctuationThenWord(t *testing.T) {
 	d := newTestDoc("hello, world!")
 	// From index 0 ("hello, world!"), the next word is "hello", ending at 5.
