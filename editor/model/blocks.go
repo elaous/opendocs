@@ -22,6 +22,19 @@ const (
 	BlockNumberedItem
 	BlockQuote
 	BlockCode
+	// BlockFormula is a math-expression line (task #99): real, editable
+	// text content, the same "just another simple-formatted-line kind"
+	// shape BlockCode already has, not an empty-line-plus-BlockMeta-
+	// widget the way BlockImage/BlockFormField are -- there's no
+	// standalone math-typesetting engine anywhere in this codebase (or
+	// a portable Go one to reach for), so a formula's own "layout" is
+	// just its raw expression text rendered in a visually distinct
+	// (italic serif, lightly tinted background) style, the same honest
+	// degradation ColumnBreak's own static export already takes rather
+	// than attempting real 2D glyph layout (fractions/exponents/
+	// radicals) this codebase has no engine for. See FontFor's own
+	// BlockFormula case and rendering.go's drawBlockDecorations.
+	BlockFormula
 	// BlockImage is a line whose content is an image, not text: the
 	// logical line itself stays empty (no characters besides its '\n'
 	// separator, so every text command degrades sanely), and the image
@@ -79,6 +92,8 @@ func (k BlockKind) String() string {
 		return "tableCell"
 	case BlockFormField:
 		return "formField"
+	case BlockFormula:
+		return "formula"
 	default:
 		return "paragraph"
 	}
@@ -112,6 +127,8 @@ func parseBlockKind(s string) BlockKind {
 		return BlockTableCell
 	case "formField":
 		return BlockFormField
+	case "formula":
+		return BlockFormula
 	default:
 		return BlockParagraph
 	}
@@ -408,6 +425,7 @@ var markdownShortcut = map[string]BlockKind{
 	"*":   BlockBulletItem,
 	"1.":  BlockNumberedItem,
 	">":   BlockQuote,
+	"$$":  BlockFormula,
 }
 
 // TryMarkdownShortcut checks whether the line containing the primary
@@ -463,6 +481,25 @@ func (d *Document) TryMarkdownShortcut(triggerRune rune) bool {
 	d.removeRange(line.Start, d.Cursor)
 	d.Blocks[li].Kind = kind
 	return true
+}
+
+// InsertFormula converts the primary cursor's own current line to
+// BlockFormula -- the toolbar's own Insert Formula button, a discoverable
+// alternative to typing the "$$ " Markdown shortcut (markdownShortcut's
+// own "$$" entry above) for the same conversion. Unlike InsertImage/
+// InsertFormField, this never splits the line or adds a trailing
+// paragraph: a formula holds real, further-typed text (the same shape
+// BlockCode already has), so the cursor stays exactly where it is,
+// ready to keep typing the expression, the same place "$$ " itself
+// would leave it. A no-op on a BlockTableCell line, the same
+// grid-integrity guard TryMarkdownShortcut's own doc comment explains.
+func (d *Document) InsertFormula() {
+	d.CollapseCursors()
+	li := LineContaining(d.LogicalLines(), d.Cursor)
+	if d.Blocks[li].Kind == BlockTableCell {
+		return
+	}
+	d.Blocks[li].Kind = BlockFormula
 }
 
 // TryScriptShortcut is markdownShortcut's own sibling for task #163's

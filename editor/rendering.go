@@ -247,6 +247,14 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 		case model.BlockCode:
 			ed.ctx.SetFillStyle("rgba(243, 244, 246, 1)")
 			ed.ctx.FillRect(colX, boxTop, ed.doc.ColumnWidthAt(n, cl.Column, gap, widths), rh)
+		case model.BlockFormula:
+			// A distinct light-lavender tint from BlockCode's own gray,
+			// so a formula reads as its own kind of box at a glance --
+			// FontFor's own italic-serif choice for BlockFormula is the
+			// text-side half of the same "visually distinct, not really
+			// typeset" treatment (see BlockFormula's own doc comment).
+			ed.ctx.SetFillStyle("rgba(238, 235, 255, 0.6)")
+			ed.ctx.FillRect(colX, boxTop, ed.doc.ColumnWidthAt(n, cl.Column, gap, widths), rh)
 		case model.BlockImage:
 			meta := ed.doc.Blocks[li]
 			w, h := model.ImageDisplaySize(meta, ed.doc.ColumnWidthAt(n, cl.Column, gap, widths))

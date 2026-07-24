@@ -109,6 +109,23 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   assert(field(state, 'text') === 'const x = 1', '``` consumed itself, got: ' + JSON.stringify(field(state, 'text')));
   assert(field(state, 'blocks') === 'code', '``` converted the block to code, got blocks=' + field(state, 'blocks'));
 
+  // --- Markdown shortcut: formula (task #99) ---
+  await clearDoc(page, box);
+  await page.keyboard.type('$$ ');
+  await page.keyboard.type('E = mc^2');
+  state = await docState(page);
+  assert(field(state, 'text') === 'E = mc^2', '"$$ " consumed itself, got: ' + JSON.stringify(field(state, 'text')));
+  assert(field(state, 'blocks') === 'formula', '"$$ " converted the block to a formula, got blocks=' + field(state, 'blocks'));
+
+  // --- Insert Formula toolbar button converts the current (non-empty)
+  // line in place, with no split and no trailing paragraph added. ---
+  await clearDoc(page, box);
+  await page.keyboard.type('x + y = z');
+  await page.click('#toolbar-insert-formula');
+  state = await docState(page);
+  assert(field(state, 'blocks') === 'formula', 'the Insert Formula button should convert the current line, got blocks=' + field(state, 'blocks'));
+  assert(field(state, 'text') === 'x + y = z', 'the Insert Formula button should leave the line\'s own text untouched, got: ' + JSON.stringify(field(state, 'text')));
+
   // --- Regression: move/duplicate line carries its block kind along ---
   await clearDoc(page, box);
   await page.keyboard.type('# Heading');

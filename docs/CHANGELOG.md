@@ -2488,3 +2488,42 @@ unedited from its original text.
   `verify_signing.ts` e2e coverage driving a full sign/tamper-detect/
   remove cycle through the real File menu, panel, and browser prompt/
   confirm dialogs.
+
+- **Insert formula (task #99).** **Done, v1.** A new `BlockFormula`
+  content kind for math-expression lines -- real, editable text
+  content, the same "just another simple-formatted-line kind" shape
+  `BlockCode` already has, not an empty-line-plus-widget the way
+  `BlockImage`/`BlockFormField` are. There's no math-typesetting
+  engine anywhere in this codebase (or a portable Go one to reach
+  for), so a formula's own "layout" is just its raw expression text
+  rendered in a visually distinct style -- italic serif
+  (`FontFor`'s new `BlockFormula` case) on a light-lavender tinted
+  background (`rendering.go`'s `drawBlockDecorations`, mirroring
+  `BlockCode`'s own light-gray fill) -- the same honest degradation
+  `ColumnBreak`'s own static export already takes rather than
+  attempting real 2D glyph layout (fractions/exponents/radicals) this
+  codebase has no engine for.
+
+  Two ways in, both converting the cursor's *current* line in place
+  (no split, no trailing paragraph added, since a formula needs more
+  typing right there, unlike an image/table/form field's own inserted-
+  then-move-past shape): typing `"$$ "` at the start of a line
+  (`markdownShortcut`'s new `"$$"` entry, `model/blocks.go`) --
+  Notion/Pandoc's own convention for this -- or a new "Insert Formula"
+  toolbar button (`InsertFormula`, `editor/formula.go`). No dialog
+  needed for either: a formula has no properties to collect, the same
+  "no panel" shape converting to a code block already has.
+
+  No dedicated `export.BlockKind` either -- `exportBlockKind` maps
+  `BlockFormula` to `export.Code`, the same honest "render the raw
+  text verbatim/monospace" equivalent a code block already gets,
+  needing no changes to `editor/export` itself.
+
+  Verified by native tests in `model/formula_test.go`
+  (`TestMarkdownShortcutDollarDollarConvertsToFormula`,
+  `TestMarkdownShortcutDollarDollarDoesNotFireMidLine`,
+  `TestInsertFormulaConvertsTheCursorsCurrentLine`,
+  `TestInsertFormulaIsANoOpOnATableCell`,
+  `TestBlockFormulaStringAndParseRoundTrip`,
+  `TestFontForBlockFormulaIsItalicSerif`), and new `verify_editing.ts`
+  e2e coverage for both the `"$$ "` shortcut and the toolbar button.

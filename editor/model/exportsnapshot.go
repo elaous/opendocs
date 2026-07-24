@@ -82,6 +82,13 @@ func exportBlockKind(k BlockKind) export.BlockKind {
 		return export.Quote
 	case BlockCode:
 		return export.Code
+	case BlockFormula:
+		// No dedicated export.BlockKind either -- a formula's own raw
+		// expression text, rendered verbatim/monospace the same way a
+		// code block already is, is the honest static equivalent (see
+		// BlockFormula's own doc comment for why there's no real math
+		// typesetting to export in the first place).
+		return export.Code
 	case BlockImage:
 		return export.Image
 	case BlockTableCell:

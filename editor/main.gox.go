@@ -1958,6 +1958,7 @@ func (ed *editor) wire() {
 	ed.wireLinkPanel()
 	ed.wireTablePanel()
 	ed.wireFormFieldPanel()
+	ed.wireFormulaButton()
 	ed.wireCommentUI()
 	ed.wireBlockTag()
 	ed.wireBackgroundPanel()

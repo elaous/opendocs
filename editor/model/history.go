@@ -100,6 +100,8 @@ func blockKindLabel(k BlockKind) string {
 		return "a table"
 	case BlockFormField:
 		return "a form field"
+	case BlockFormula:
+		return "a formula"
 	default:
 		return "a paragraph"
 	}

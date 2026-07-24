@@ -244,15 +244,17 @@ func (d *Document) PagesSpanning(scrollY, viewportH float64) (first, last int) {
 // BlockCode's monospace. k contributes only the quirks intrinsic to
 // the block's structural Kind rather than part of the style/format
 // cascade: BlockCode's monospace family (when neither the style nor
-// an explicit character format overrides it) and BlockQuote's
-// always-italic text.
+// an explicit character format overrides it), BlockQuote's
+// always-italic text, and BlockFormula's own italic-serif look (task
+// #99, the closest this codebase gets to real math typesetting -- see
+// BlockFormula's own doc comment).
 func FontFor(k BlockKind, style Style, f CharFormat) string {
 	weight := ""
 	if f.Bold || style.Bold {
 		weight = "bold "
 	}
 	fontStyle := ""
-	if f.Italic || style.Italic || k == BlockQuote {
+	if f.Italic || style.Italic || k == BlockQuote || k == BlockFormula {
 		fontStyle = "italic "
 	}
 	size := FontSize * style.FontSizeMultiplier
@@ -262,6 +264,8 @@ func FontFor(k BlockKind, style Style, f CharFormat) string {
 	family := "sans-serif"
 	if k == BlockCode {
 		family = "monospace"
+	} else if k == BlockFormula {
+		family = "serif"
 	}
 	if style.FontFamily != "" {
 		family = cssFontFamily(style.FontFamily)

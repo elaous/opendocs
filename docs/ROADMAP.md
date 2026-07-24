@@ -248,11 +248,12 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
      the user likes, and "Replace Image…" picks the edited file back in
      to that exact same block afterward, keeping its float/wrap/crop/
      rotation and position in the document untouched.
-- **Other text elements**: tables, formulas, and a horizontal rule
-  (`<hr>`-equivalent) — like images, none of these fit the current
-  `BlockKind` model (a single formatted-rune line) as-is; each needs
-  its own kind of content (a grid of cells, a math expression) with
-  its own layout rules, not just another font/case transform.
+- **Other text elements**: a horizontal rule (`<hr>`-equivalent) — like
+  images, this doesn't fit the current `BlockKind` model (a single
+  formatted-rune line) as-is; it needs its own kind of content, not
+  just another font/case transform. (Tables and formulas, once also
+  listed here, are both **Done** -- see the Tables and Insert formula
+  entries in docs/CHANGELOG.md.)
 - **Page elements**: running headers/footers, page numbers, and
   footnotes — none of these are part of the document's own linear text
   flow (a footnote's *marker* sits inline, but its *content* renders
