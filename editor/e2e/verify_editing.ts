@@ -201,6 +201,43 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   assert(field(state, 'selSubscript') === 'true', 'Ctrl+, toggled Subscript, got selSubscript=' + field(state, 'selSubscript'));
   assert(field(state, 'selSuperscript') === 'false', 'turning Subscript on cleared the pre-existing Superscript, got selSuperscript=' + field(state, 'selSuperscript'));
 
+  // --- Task #163's own second half: `x^2^`/`x_2_` Markdown typing
+  // triggers for Superscript/Subscript (Pandoc's own closing-delimiter
+  // convention), firing the instant the second matching delimiter is
+  // typed and consuming both. ---
+  await clearDoc(page, box);
+  await page.keyboard.type('x^2^');
+  state = await docState(page);
+  assert(field(state, 'text') === 'x2', `both carets should be consumed, got text=${JSON.stringify(field(state, 'text'))}`);
+  await page.keyboard.press('Shift+ArrowLeft'); // select the just-converted "2"
+  state = await docState(page);
+  assert(field(state, 'selSuperscript') === 'true', 'the "2" between the carets should be Superscript, got selSuperscript=' + field(state, 'selSuperscript'));
+
+  await clearDoc(page, box);
+  await page.keyboard.type('CO_2_');
+  state = await docState(page);
+  assert(field(state, 'text') === 'CO2', `both underscores should be consumed, got text=${JSON.stringify(field(state, 'text'))}`);
+  await page.keyboard.press('Shift+ArrowLeft'); // select the just-converted "2"
+  state = await docState(page);
+  assert(field(state, 'selSubscript') === 'true', 'the "2" between the underscores should be Subscript, got selSubscript=' + field(state, 'selSubscript'));
+
+  // A multi-character span (Avogadro's number) converts as a whole,
+  // not just the character right before the closing caret.
+  await clearDoc(page, box);
+  await page.keyboard.type('10^23^');
+  state = await docState(page);
+  assert(field(state, 'text') === '1023', `got text=${JSON.stringify(field(state, 'text'))}`);
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Shift+ArrowLeft'); // select "23"
+  state = await docState(page);
+  assert(field(state, 'selSuperscript') === 'true', 'the whole "23" span should be Superscript, got selSuperscript=' + field(state, 'selSuperscript'));
+
+  // With no opening delimiter yet, typing a lone caret is left alone.
+  await clearDoc(page, box);
+  await page.keyboard.type('x^y');
+  state = await docState(page);
+  assert(field(state, 'text') === 'x^y', `a single caret should not trigger anything, got text=${JSON.stringify(field(state, 'text'))}`);
+
   // --- Convert selection to multi-cursor (task #155): VSCode's own
   // Shift+Alt+I "Add Cursors to Line Ends", one collapsed cursor per
   // logical line the selection spans, landed at each line's own end. ---

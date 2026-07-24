@@ -592,6 +592,126 @@ func TestMarkdownShortcutBacktickDoesNotFireForJustOneBacktick(t *testing.T) {
 	}
 }
 
+func TestTryScriptShortcutSuperscriptClosingCaret(t *testing.T) {
+	d := newDocument()
+	d.Insert("x^2^") // the second '^' is the just-typed trigger
+	d.Cursor, d.Anchor = 4, 4
+
+	if fired := d.TryScriptShortcut('^'); !fired {
+		t.Fatal("expected \"x^2^\" to fire the Superscript shortcut")
+	}
+	if got, want := d.String(), "x2"; got != want {
+		t.Fatalf("text: got %q, want %q (both carets consumed)", got, want)
+	}
+	if got := d.FmtAt(0).Superscript; got {
+		t.Fatal("expected \"x\" to stay plain")
+	}
+	if got := d.FmtAt(1).Superscript; !got {
+		t.Fatal("expected \"2\" to be Superscript")
+	}
+	if d.Cursor != 2 || d.Anchor != 2 {
+		t.Fatalf("cursor = %d/%d, want 2/2 (right after the converted span)", d.Cursor, d.Anchor)
+	}
+}
+
+func TestTryScriptShortcutSubscriptClosingUnderscore(t *testing.T) {
+	d := newDocument()
+	d.Insert("CO_2_")
+	d.Cursor, d.Anchor = 5, 5
+
+	if fired := d.TryScriptShortcut('_'); !fired {
+		t.Fatal("expected \"CO_2_\" to fire the Subscript shortcut")
+	}
+	if got, want := d.String(), "CO2"; got != want {
+		t.Fatalf("text: got %q, want %q", got, want)
+	}
+	if got := d.FmtAt(2).Subscript; !got {
+		t.Fatal("expected \"2\" to be Subscript")
+	}
+	if got := d.FmtAt(0).Subscript || d.FmtAt(1).Subscript; got {
+		t.Fatal("expected \"C\"/\"O\" to stay plain")
+	}
+}
+
+func TestTryScriptShortcutHandlesAMultiCharacterSpan(t *testing.T) {
+	d := newDocument()
+	d.Insert("10^23^") // Avogadro's number -- the whole "23" must convert, not just the character right before the caret
+	d.Cursor, d.Anchor = 6, 6
+
+	if fired := d.TryScriptShortcut('^'); !fired {
+		t.Fatal("expected \"10^23^\" to fire")
+	}
+	if got, want := d.String(), "1023"; got != want {
+		t.Fatalf("text: got %q, want %q", got, want)
+	}
+	if !d.FmtAt(2).Superscript || !d.FmtAt(3).Superscript {
+		t.Fatal("expected both \"2\" and \"3\" to be Superscript")
+	}
+}
+
+func TestTryScriptShortcutDoesNotFireWithoutAnOpeningDelimiter(t *testing.T) {
+	d := newDocument()
+	d.Insert("just a caret ^ here")
+	d.Cursor, d.Anchor = 14, 14 // right after the lone '^'
+
+	if fired := d.TryScriptShortcut('^'); fired {
+		t.Fatal("expected no shortcut to fire with only one '^' typed")
+	}
+	if got, want := d.String(), "just a caret ^ here"; got != want {
+		t.Fatalf("text should be untouched, got %q, want %q", got, want)
+	}
+}
+
+func TestTryScriptShortcutDoesNotFireForAnEmptySpan(t *testing.T) {
+	d := newDocument()
+	d.Insert("x^^") // nothing between the two carets
+
+	if fired := d.TryScriptShortcut('^'); fired {
+		t.Fatal("expected an empty \"^^\" span to not fire")
+	}
+	if got, want := d.String(), "x^^"; got != want {
+		t.Fatalf("text should be untouched, got %q, want %q", got, want)
+	}
+}
+
+func TestTryScriptShortcutCollapsesCursorsOnlyWhenItFires(t *testing.T) {
+	d := newDocument()
+	d.Insert("x^2^")
+	d.Cursor, d.Anchor = 4, 4
+	d.ExtraCursors = []Cursor{{Pos: 0, Anchor: 0}}
+
+	if fired := d.TryScriptShortcut('^'); !fired {
+		t.Fatal("expected the shortcut to fire")
+	}
+	if len(d.ExtraCursors) != 0 {
+		t.Fatalf("expected ExtraCursors to be dropped once the shortcut fired, got %+v", d.ExtraCursors)
+	}
+
+	d2 := newDocument()
+	d2.Insert("x^") // no closing delimiter yet -- should not match
+	d2.Cursor, d2.Anchor = 2, 2
+	d2.ExtraCursors = []Cursor{{Pos: 0, Anchor: 0}}
+
+	if fired := d2.TryScriptShortcut('^'); fired {
+		t.Fatal("expected no shortcut to fire with a single '^'")
+	}
+	if len(d2.ExtraCursors) != 1 {
+		t.Fatalf("expected ExtraCursors to survive when no shortcut fires, got %+v", d2.ExtraCursors)
+	}
+}
+
+func TestTryScriptShortcutWorksInsideATableCell(t *testing.T) {
+	// Unlike TryMarkdownShortcut, this only ever touches CharFormat,
+	// never a block's own Kind, so a table cell needs no guard at all.
+	d := newDocument()
+	d.InsertTable(1, 1) // leaves the cursor at the new cell's own start
+	d.Insert("x^2^")
+
+	if fired := d.TryScriptShortcut('^'); !fired {
+		t.Fatal("expected the Superscript shortcut to fire inside a table cell")
+	}
+}
+
 // TestNewlineSmartCollapsesCursors checks that Enter's list-continuation
 // logic -- a per-line, primary-cursor-specific decision -- collapses
 // any active multi-cursor state first (see newlineSmart's doc

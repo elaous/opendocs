@@ -397,6 +397,70 @@ func (d *Document) TryMarkdownShortcut(triggerRune rune) bool {
 	return true
 }
 
+// TryScriptShortcut is markdownShortcut's own sibling for task #163's
+// `x^2^`/`x_2_` Superscript/Subscript typing shortcuts (Pandoc's own
+// closing-delimiter convention): unlike TryMarkdownShortcut, this
+// converts a mid-line *span*'s CharFormat, not a whole line's own
+// Kind, so it can't reuse that function's line-Kind-only shape --
+// triggered the moment the *second* matching delimiter (`^` for
+// Superscript, `_` for Subscript) is typed, it scans backward for the
+// nearest unmatched opening delimiter of the same rune since the
+// current line's own start, and if one exists with at least one
+// character between the two, removes both delimiters and turns
+// everything that was between them into one Superscript/Subscript
+// span via toggleSelectionFormat -- exactly ToggleSelectionFormatAllCursors'
+// own single-cursor building block, just fed a range this hook
+// computed instead of a live selection. No opening delimiter found (or
+// an empty `^^`/`__` immediately typed) simply doesn't fire, leaving
+// the typed text alone -- the same "no match, no-op" posture
+// TryMarkdownShortcut already takes. Reports whether a conversion
+// happened. Must be called immediately after the triggering rune has
+// already been inserted.
+//
+// Multi-cursor support isn't implemented, for the same reason
+// TryMarkdownShortcut's own doc comment gives: this only collapses to
+// the primary cursor when a span actually converts (not
+// unconditionally), so ordinary multi-cursor typing that never
+// happens to complete a `^.../_...` pair is unaffected. Unlike
+// TryMarkdownShortcut, there's no BlockTableCell guard -- this only
+// ever touches CharFormat, never a block's own Kind, so it's just as
+// safe inside a table cell as anywhere else.
+func (d *Document) TryScriptShortcut(triggerRune rune) bool {
+	var kind formatKind
+	switch triggerRune {
+	case '^':
+		kind = FormatSuperscript
+	case '_':
+		kind = FormatSubscript
+	default:
+		return false
+	}
+
+	lines := d.LogicalLines()
+	li := LineContaining(lines, d.Cursor)
+	line := lines[li]
+
+	closeIdx := d.Cursor - 1 // the just-typed closing delimiter itself
+	openIdx := -1
+	for i := closeIdx - 1; i >= line.Start; i-- {
+		if d.RuneAt(i) == triggerRune {
+			openIdx = i
+			break
+		}
+	}
+	if openIdx < 0 || closeIdx-openIdx < 2 {
+		return false
+	}
+
+	d.CollapseCursors()
+	d.removeRange(closeIdx, closeIdx+1)
+	d.removeRange(openIdx, openIdx+1)
+	spanLo, spanHi := openIdx, closeIdx-1
+	d.toggleSelectionFormat(spanLo, spanHi, kind)
+	d.Cursor, d.Anchor = spanHi, spanHi
+	return true
+}
+
 // removeRange deletes buf[lo:hi) and collapses the primary cursor to
 // lo. Callers must already have collapsed ExtraCursors first (see
 // tryMarkdownShortcut), since this only ever touches the primary.

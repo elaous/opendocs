@@ -1666,6 +1666,11 @@ func (ed *editor) wire() {
 		ed.doc.Insert(v)
 		if v == " " || v == "`" {
 			ed.doc.TryMarkdownShortcut(rune(v[0]))
+		} else if v == "^" || v == "_" {
+			// Task #163's own second half: a closing `^`/`_` may complete
+			// a "x^2^"/"x_2_" Superscript/Subscript span -- see
+			// TryScriptShortcut's own doc comment (model/blocks.go).
+			ed.doc.TryScriptShortcut(rune(v[0]))
 		}
 		ed.caretOn = true
 		ed.redraw()
