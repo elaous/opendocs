@@ -98,6 +98,8 @@ func blockKindLabel(k BlockKind) string {
 		return "an image"
 	case BlockTableCell:
 		return "a table"
+	case BlockFormField:
+		return "a form field"
 	default:
 		return "a paragraph"
 	}
@@ -122,6 +124,13 @@ func describeBlockChange(p, n serializedDocument) (string, bool) {
 			return "Inserted an image", true
 		}
 		return "Removed an image", true
+	}
+
+	if d := countBlockKind(n.Blocks, BlockFormField) - countBlockKind(p.Blocks, BlockFormField); d != 0 {
+		if d > 0 {
+			return "Inserted a form field", true
+		}
+		return "Removed a form field", true
 	}
 
 	pTable, nTable := countBlockKind(p.Blocks, BlockTableCell), countBlockKind(n.Blocks, BlockTableCell)

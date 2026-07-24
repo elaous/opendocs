@@ -159,6 +159,14 @@ type editor struct {
 	// wire's OnMouseDown handler and explodeColumn.
 	explodeMode bool
 
+	// formFillMode is task #96's own toggle (formfields.go): while true,
+	// clicking a BlockFormField line's own row (wire's OnMouseDown)
+	// fills it in (a prompt for text/number/number-range, an immediate
+	// toggle/cycle for checkbox/select) instead of placing the text
+	// cursor there like an ordinary click would. Independent of
+	// viewMode -- see formfields.go's own top doc comment for why.
+	formFillMode bool
+
 	// viewMode is task #133's Edit ('e', false, the default and every
 	// prior behavior)/View ('v', true) toggle: true blocks every
 	// mutating entry point -- typing, toolbar buttons, mutating keyboard
@@ -692,6 +700,9 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			}
 			return model.ImageRowHeight(ed.doc.Blocks[li], ed.doc.ColumnWidthAt(cols, col, gap, widths))
 		}
+		if li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockFormField {
+			return model.FormFieldRowHeight(ed.doc.Blocks[li])
+		}
 		maxSize := 0.0
 		if li >= 0 && li < len(lineMaxSizes) {
 			maxSize = lineMaxSizes[li]
@@ -1177,6 +1188,24 @@ func (ed *editor) updateDebugState() {
 			" marginBottom=" + formatNumber(ed.doc.EffectiveMarginBottom()) +
 			" peerCount=" + itoa(len(ed.peers)) +
 			" peerNames=" + peerNamesJoined(ed.peers) +
+			// formFieldType/formFieldValue/formFieldChecked (task #95/#96):
+			// a test's own hook for confirming InsertFormField/
+			// SetFormFieldValue/ToggleFormFieldChecked/CycleFormFieldOption
+			// actually reached the document, without trying to read the
+			// widget back off the canvas -- "" for a cursor that isn't on
+			// a BlockFormField at all, the same "harmless to read
+			// unconditionally" footing tableScheme's own doc comment
+			// above takes. formFieldValue can itself contain a space (a
+			// typed text value), so it isn't the *very* last field the
+			// way styleFontFamily's own doc comment explains for itself,
+			// but it's still anchored to the fixed, space-free
+			// formFieldChecked= immediately after it (testkit.ts's own
+			// field() special-cases it the same way selStyleName/
+			// blockStyleName/imageCaption already are).
+			" formFieldType=" + cursorBlock.FormFieldType.String() +
+			" formFieldValue=" + cursorBlock.FormFieldValue +
+			" formFieldChecked=" + boolstr(model.FormFieldChecked(cursorBlock)) +
+			" formFillMode=" + boolstr(ed.formFillMode) +
 			// The cursor block's own resolved *style-level* font family
 			// (styleeditor.go's Style.FontFamily), distinct from
 			// selFontFamily above (a *character*-level override) -- the
@@ -1563,6 +1592,13 @@ func (ed *editor) wire() {
 
 		p := ed.doc.PageAt(docY)
 		idx := model.HitTest(ed.lastLayout, p, lx, docY)
+		if ed.formFillMode {
+			li := model.LineContaining(ed.doc.LogicalLines(), idx)
+			if li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockFormField {
+				ed.fillFormField(li)
+				return
+			}
+		}
 		if evt.AltKey {
 			ed.doc.AddCursorAt(idx)
 		} else {
@@ -1916,6 +1952,7 @@ func (ed *editor) wire() {
 	})
 	ed.wireLinkPanel()
 	ed.wireTablePanel()
+	ed.wireFormFieldPanel()
 	ed.wireCommentUI()
 	ed.wireBlockTag()
 	ed.wireBackgroundPanel()

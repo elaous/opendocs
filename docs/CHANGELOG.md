@@ -2315,3 +2315,101 @@ unedited from its original text.
   coverage driving the full save (labeled and unlabeled)/list/restore/
   delete cycle through the real File menu, panel, and browser
   prompt/confirm dialogs.
+
+- **Form fields (task #95) and fill mode (task #96).** **Done, v1.**
+  Five insertable field kinds -- text, number, checkbox, select, and
+  number range -- as a new `BlockFormField` content kind
+  (`model/formfields.go`), the same "empty logical line, real content
+  lives on `BlockMeta`" shape `BlockImage` already established rather
+  than a formatted-line `BlockKind`. Every kind shares one flat
+  `BlockMeta.FormFieldValue string` rather than a typed union (a bool
+  for checkbox, a float64 for number/number-range, ...): a single flat
+  field `marshalDocument`/`unmarshalDocument` already serializes for
+  free as part of `BlockMeta`, with every mutator
+  (`SetFormFieldValue`/`ToggleFormFieldChecked`/`CycleFormFieldOption`)
+  validating against the field's own `FormFieldType` before writing,
+  so nothing downstream needs the Go type system to enforce it.
+  `InsertFormField` mirrors `InsertImage`'s own "convert an empty
+  paragraph in place, otherwise split around a fresh line" shape,
+  rejecting an unlabeled field outright the same way `InsertImage`
+  rejects a blank `src`.
+
+  A new Insert Form Field toolbar button opens `#formfield-panel`
+  (`ui/formfieldpanel.gox`, `editor/formfields.go`) -- a label + type
+  picker, with the type `<select>`'s own "change" event
+  (`refreshFormFieldPanelVisibility`) showing only the property group
+  relevant to the selected kind (text: placeholder/min/max
+  length/autocomplete; number and number range share Min/Max/Step;
+  select: a comma-separated options list). Rendering
+  (`rendering.go`'s new `drawFormField`, dispatched from
+  `drawBlockDecorations`'s existing per-`BlockKind` switch, the same
+  place `BlockImage`/`BlockTableCell` already draw their own pixels)
+  draws a bold label above a bordered input box showing the current
+  value or a greyed placeholder, except checkbox (a single inline row:
+  glyph + label, like a real `<input type=checkbox>`) and number range
+  (a slider track, filled portion, and thumb instead of a text box --
+  visually distinct from a plain number field). `FormFieldRowHeight`
+  (`model/formfields.go`) is a fourth `ImageRowHeight`-style row-height
+  dispatch site, needed in all four places this codebase's own
+  per-`BlockKind` row-height math is independently duplicated
+  (`layout.go`'s `layoutDocument`, `main.gox`'s `redrawImpl`,
+  `rendering.go`'s `drawBlockDecorations`, and `model.RowHeightAt`).
+
+  **Fill mode** (`ed.formFillMode`, a plain independent toggle from
+  `ed.viewMode` -- see `formfields.go`'s own top doc comment for why a
+  View-mode share-link recipient can still fill out a form without
+  being able to edit the surrounding document) is a new toolbar
+  toggle button; while on, a left-click on a `BlockFormField` line's
+  own row (`wire`'s `OnMouseDown`, gated the same "char-index
+  `HitTest` then `Kind` check" way `canvascontextmenu.go`'s own
+  image/table detection already works, no rect-based hit test needed)
+  fills it in instead of placing the text cursor there: checkbox
+  toggles and select cycles to its next option immediately on click,
+  while text/number/number-range prompt for a new value
+  (`Window.Prompt`, the same complexity-avoidance trade Insert Link's
+  own label/href dialog and the page-size Custom prompt already take
+  over real in-place canvas text editing or a drag-driven slider
+  thumb). A cancelled/blank prompt leaves the field's own prior value
+  untouched -- tag.go's own `openBlockTagPrompt` precedent, since a
+  filled-in form value is exactly the kind of real data silently
+  wiping would be destructive to (unlike task #157's own
+  `saveNamedVersion`, which always saves regardless of what the prompt
+  returns -- an unlabeled version isn't destructive the same way). A
+  number/number-range value outside `[FormFieldMin, FormFieldMax]`
+  clamps rather than rejects, matching how a real `<input type=number
+  min max>`/`type=range` already clamps in a browser.
+
+  A form field has no dedicated `export.BlockKind` -- there's no
+  meaningful "interactive widget" concept in a static Markdown/HTML/
+  RTF/EPUB/PDF/DOCX export, so `exportBlockKind` maps `BlockFormField`
+  to `export.Paragraph` and `FormFieldExportText` renders its current
+  state as one plain text line (`"Label: value"`, or a Unicode
+  checkbox glyph plus label) that every existing Exporter already
+  knows how to render as an ordinary paragraph, with no changes to
+  `editor/export` itself needed.
+
+  **Still open:** no drag-to-set-the-slider (number range's own value
+  only ever changes via the same prompt every other kind uses, not by
+  dragging its own thumb), no in-place typing (every value entry goes
+  through `Window.Prompt`, not real canvas text input), and no
+  required-field validation (an unfilled form saves/exports exactly
+  as-is, the same way an empty document does) -- all documented v1
+  scope cuts, not oversights.
+
+  Verified by native tests in `model/formfields_test.go`
+  (`TestFormFieldTypeStringAndParseRoundTrip`,
+  `TestInsertFormFieldConvertsAnEmptyParagraphInPlace`,
+  `TestInsertFormFieldSplitsANonEmptyLineAroundTheField`,
+  `TestInsertFormFieldRejectsAnEmptyLabel`,
+  `TestFormFieldRowHeightIsSmallerForCheckboxThanEveryOtherKind`,
+  `TestSetFormFieldValueOnText`,
+  `TestSetFormFieldValueOnNumberClampsToBounds`,
+  `TestSetFormFieldValueOnSelectRequiresAKnownOption`,
+  `TestSetFormFieldValueOnWrongLineOrKindFails`,
+  `TestToggleFormFieldChecked`,
+  `TestCycleFormFieldOptionWrapsAndStartsAtTheFirst`,
+  `TestCycleFormFieldOptionRejectsNoOptionsOrWrongKind`,
+  `TestFormFieldExportText`), and new `verify_formfields.ts` e2e
+  coverage driving the Insert dialog's own type-dependent property
+  visibility and a full insert/fill/read-back cycle for every field
+  kind through the real toolbar, panel, and canvas clicks.

@@ -45,6 +45,13 @@ const (
 	// InsertTable for how a table is created and BlockMeta's own
 	// TableRow doc comment for the rest of the fields.
 	BlockTableCell
+	// BlockFormField is a line whose content is an interactive form
+	// widget, not text: the same "empty logical line, real content on
+	// BlockMeta" shape BlockImage already established (FormFieldType/
+	// FormFieldLabel/... below, see formfields.go). The row's height
+	// comes from the field's own fixed widget geometry, not a font
+	// metric or an image's natural size -- see FormFieldRowHeight.
+	BlockFormField
 )
 
 // String names k the way #doc-state (and a future toolbar) reports it,
@@ -70,6 +77,8 @@ func (k BlockKind) String() string {
 		return "image"
 	case BlockTableCell:
 		return "tableCell"
+	case BlockFormField:
+		return "formField"
 	default:
 		return "paragraph"
 	}
@@ -101,6 +110,8 @@ func parseBlockKind(s string) BlockKind {
 		return BlockImage
 	case "tableCell":
 		return BlockTableCell
+	case "formField":
+		return BlockFormField
 	default:
 		return BlockParagraph
 	}
@@ -364,6 +375,23 @@ type BlockMeta struct {
 	// tag from its blocks' tags is still open, not attempted here; see
 	// docs/ROADMAP.md's own Tag system entry.
 	Tag string
+
+	// FormFieldType/FormFieldLabel/... describe a BlockFormField line's
+	// own widget -- task #95/#96, see formfields.go for the full
+	// doc comment on the field-kind-specific property split and
+	// FormFieldValue's own "one string holds every kind's value"
+	// design.
+	FormFieldType         FormFieldType
+	FormFieldLabel        string
+	FormFieldPlaceholder  string
+	FormFieldMinLen       int
+	FormFieldMaxLen       int
+	FormFieldAutocomplete string
+	FormFieldMin          float64
+	FormFieldMax          float64
+	FormFieldStep         float64
+	FormFieldOptions      []string
+	FormFieldValue        string
 }
 
 // markdownShortcut maps a line's exact text so far (not including the
@@ -1825,6 +1853,9 @@ func (d *Document) RowHeightAt(idx int) float64 {
 			cols := EffectiveColumnCount(d.Blocks, li)
 			gap := EffectiveColumnGap(d.Blocks, li)
 			return ImageRowHeight(d.Blocks[li], d.ColumnContentWidth(cols, gap))
+		}
+		if d.Blocks[li].Kind == BlockFormField {
+			return FormFieldRowHeight(d.Blocks[li])
 		}
 		sizes := d.MaxFontSizeByLine()
 		maxSize := 0.0

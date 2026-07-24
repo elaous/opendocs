@@ -38,8 +38,11 @@ func (d *Document) exportSnapshot() export.Snapshot {
 			TableRow:     b.TableRow,
 			TableCol:     b.TableCol,
 		}
-		if b.Kind != BlockImage && b.Kind != BlockTableCell {
+		if b.Kind != BlockImage && b.Kind != BlockTableCell && b.Kind != BlockFormField {
 			eb.Segments = exportSegments(d, line.Start, line.End)
+		}
+		if b.Kind == BlockFormField {
+			eb.Segments = []export.Segment{{Text: FormFieldExportText(b)}}
 		}
 		if b.Kind == BlockNumberedItem {
 			eb.NumberedIndex = NumberedItemIndex(d.Blocks, li)
@@ -83,6 +86,11 @@ func exportBlockKind(k BlockKind) export.BlockKind {
 		return export.Image
 	case BlockTableCell:
 		return export.TableCell
+	case BlockFormField:
+		// No dedicated export.BlockKind -- FormFieldExportText's own doc
+		// comment explains why a static export just renders it as an
+		// ordinary paragraph of text.
+		return export.Paragraph
 	default:
 		return export.Paragraph
 	}

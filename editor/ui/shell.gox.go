@@ -50,6 +50,7 @@ func Body() gox.Node {
 		LinkPanel(),
 		LinkPreview(),
 		TablePanel(),
+		FormFieldPanel(),
 		CommentPanel(),
 		CommentsPanel(),
 		CommentPreview(),

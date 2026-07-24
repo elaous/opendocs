@@ -243,6 +243,8 @@ func Toolbar() gox.Node {
 		),
 		iconBtn("toolbar-insert-image", "add_photo_alternate", "Insert image", ""),
 		iconBtn("toolbar-insert-table", "table", "Insert table", ""),
+		iconBtn("toolbar-insert-formfield", "input", "Insert a form field", ""),
+		iconBtn("toolbar-form-fill-mode", "checklist", "Form fill mode -- click a form field to fill it in instead of editing the document", ""),
 		iconBtn("toolbar-background", "wallpaper", "Background images -- fixed or random per page", ""),
 		iconBtn("toolbar-pageelements", "numbers", "Page numbers, header & footer", ""),
 		iconBtn("toolbar-margins", "margins", "Page margins", ""),

@@ -1221,13 +1221,6 @@ depends on what:
   same single-card context menu a right-click does; nothing else in
   this app has a multi-item bulk-selection pattern yet either, so this
   would be the first.
-- **Forms.** Insertable form fields (text, number, checkbox, select,
-  number range), each with their own properties (text: min/max length,
-  autocomplete; number: min/max/step) -- a new content kind, the same
-  "doesn't fit a single formatted-line `BlockKind`" situation tables/
-  formulas are in. A fill-out mode for actually entering/collecting
-  data into those fields, distinct from editing them, follows once the
-  fields themselves exist.
 - **Links** are **Done** (see the `link.go`/`model/link.go` entry
   above): a real `href` field on `charFormat`, an Insert Link dialog
   (label + href directly, `#link-panel`), a search-assisted flow for

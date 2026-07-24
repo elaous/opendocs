@@ -90,7 +90,9 @@ const documentPreviewMaxLines = 8
 // documentTitle does instead of drawing a pixel-accurate thumbnail.
 // An image block's own line is empty (see BlockImage's own doc
 // comment), so it gets a plain "[Image]" placeholder rather than a
-// blank line in the preview.
+// blank line in the preview -- a form-field block's own line is
+// likewise empty (see BlockFormField's own doc comment), getting its
+// own label-bearing placeholder instead.
 func documentPreview(d *Document) string {
 	var lines []string
 	for i, lr := range d.LogicalLines() {
@@ -98,9 +100,12 @@ func documentPreview(d *Document) string {
 			break
 		}
 		var text string
-		if d.Blocks[i].Kind == BlockImage {
+		switch d.Blocks[i].Kind {
+		case BlockImage:
 			text = "[Image]"
-		} else {
+		case BlockFormField:
+			text = "[" + d.Blocks[i].FormFieldLabel + "]"
+		default:
 			text = strings.TrimSpace(d.TextRange(lr.Start, lr.End))
 		}
 		if text == "" {

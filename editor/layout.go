@@ -93,6 +93,9 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 			}
 			return model.ImageRowHeight(d.Blocks[li], availWidth)
 		}
+		if li >= 0 && li < len(d.Blocks) && d.Blocks[li].Kind == model.BlockFormField {
+			return model.FormFieldRowHeight(d.Blocks[li])
+		}
 		maxSize := 0.0
 		if li >= 0 && li < len(lineMaxSizes) {
 			maxSize = lineMaxSizes[li]

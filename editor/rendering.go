@@ -209,6 +209,9 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 				rh = ed.doc.TableRowHeightsAt(start, rows, tblCols, lineMaxSizes)[ed.doc.Blocks[li].TableRow]
 			}
 		}
+		if kind == model.BlockFormField {
+			rh = model.FormFieldRowHeight(ed.doc.Blocks[li])
+		}
 		if y < ed.doc.EffectiveMarginTop()-rh*2 || y > float64(ed.canvas.Height())/ed.zoom+rh*2 {
 			continue
 		}
@@ -332,6 +335,134 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 				ed.ctx.SetStrokeStyle(border)
 				ed.ctx.StrokeRect(cl.X, boxTop, cellW, rh)
 			}
+		case model.BlockFormField:
+			ed.drawFormField(ed.doc.Blocks[li], cl.X, boxTop, ed.doc.ColumnWidthAt(n, cl.Column, gap, widths), rh)
 		}
+	}
+}
+
+// formFieldLabelFont/formFieldValueFont are the fixed, document-font-
+// independent sizes every form-field widget draws its label/value text
+// at -- UI chrome for a fixed-size widget, the same "real px value, not
+// derived from the document's own style" reasoning FormFieldRowHeight's
+// own doc comment gives for the widget's geometry.
+var (
+	formFieldLabelFont = model.FontFor(model.BlockParagraph, model.NormalStyle(), model.CharFormat{Bold: true, FontSize: 13})
+	formFieldValueFont = model.FontFor(model.BlockParagraph, model.NormalStyle(), model.CharFormat{FontSize: 15})
+)
+
+// drawFormField draws one BlockFormField line's own widget within the
+// row box (x, boxTop, w, rh) drawBlockDecorations already computed --
+// a checkbox draws as a single inline row (glyph + label); every other
+// kind draws a label line above a fixed-height input box/slider (see
+// FormFieldRowHeight's own doc comment for why checkbox alone gets the
+// single-row treatment). Values/placeholders are read-only decoration
+// here regardless of fill mode -- editor/formfields.go's own mouse
+// handling is what actually changes FormFieldValue; this function only
+// ever reflects whatever the block's current BlockMeta already holds.
+func (ed *editor) drawFormField(meta model.BlockMeta, x, boxTop, w, rh float64) {
+	ed.ctx.Save()
+	defer ed.ctx.Restore()
+
+	if meta.FormFieldType == model.FormFieldCheckbox {
+		size := model.FormFieldCheckboxSize
+		cy := boxTop + (rh-size)/2
+		ed.ctx.SetStrokeStyle("rgb(107, 114, 128)")
+		ed.ctx.StrokeRect(x, cy, size, size)
+		if model.FormFieldChecked(meta) {
+			ed.ctx.SetFillStyle("rgb(37, 99, 235)")
+			ed.ctx.FillRect(x+3, cy+3, size-6, size-6)
+		}
+		ed.ctx.SetFillStyle("rgb(31, 41, 55)")
+		ed.ctx.SetFont(formFieldValueFont)
+		ed.ctx.FillText(meta.FormFieldLabel, x+size+8, boxTop+rh-model.FontSize/2)
+		return
+	}
+
+	labelY := boxTop
+	ed.ctx.SetTextBaseline("top")
+	ed.ctx.SetFillStyle("rgb(55, 65, 81)")
+	ed.ctx.SetFont(formFieldLabelFont)
+	ed.ctx.FillText(meta.FormFieldLabel, x, labelY)
+
+	inputTop := boxTop + model.FormFieldLabelHeight + model.FormFieldGap
+	inputH := model.FormFieldInputHeight
+
+	if meta.FormFieldType == model.FormFieldNumberRange {
+		// A slider, not a bordered text box: a track line, a filled
+		// portion up to the current value, and a circular thumb --
+		// visually distinct from FormFieldNumber's own plain input box,
+		// the same "range vs number" distinction a real
+		// `<input type=range>` vs `type=number` draws.
+		trackY := inputTop + inputH/2
+		ed.ctx.SetStrokeStyle("rgb(203, 213, 225)")
+		ed.ctx.SetLineWidth(4)
+		ed.ctx.BeginPath()
+		ed.ctx.MoveTo(x, trackY)
+		ed.ctx.LineTo(x+w, trackY)
+		ed.ctx.Stroke()
+
+		frac := 0.0
+		if meta.FormFieldMax > meta.FormFieldMin {
+			if v, err := strconv.ParseFloat(meta.FormFieldValue, 64); err == nil {
+				frac = (v - meta.FormFieldMin) / (meta.FormFieldMax - meta.FormFieldMin)
+			}
+		}
+		if frac < 0 {
+			frac = 0
+		}
+		if frac > 1 {
+			frac = 1
+		}
+		thumbX := x + w*frac
+		ed.ctx.SetStrokeStyle("rgb(37, 99, 235)")
+		ed.ctx.BeginPath()
+		ed.ctx.MoveTo(x, trackY)
+		ed.ctx.LineTo(thumbX, trackY)
+		ed.ctx.Stroke()
+		ed.ctx.SetLineWidth(1)
+
+		ed.ctx.SetFillStyle("rgb(37, 99, 235)")
+		ed.ctx.BeginPath()
+		ed.ctx.Arc(thumbX, trackY, 7, 0, 2*math.Pi, false)
+		ed.ctx.Fill()
+
+		ed.ctx.SetFillStyle("rgb(75, 85, 99)")
+		ed.ctx.SetFont(formFieldValueFont)
+		ed.ctx.SetTextAlign("right")
+		valueText := meta.FormFieldValue
+		if valueText == "" {
+			valueText = "(unset)"
+		}
+		ed.ctx.FillText(valueText, x+w, inputTop)
+		return
+	}
+
+	ed.ctx.SetStrokeStyle("rgb(203, 213, 225)")
+	ed.ctx.StrokeRect(x, inputTop, w, inputH)
+
+	text := meta.FormFieldValue
+	placeholder := text == ""
+	if placeholder {
+		switch meta.FormFieldType {
+		case model.FormFieldSelect:
+			text = "Choose one"
+		default:
+			text = meta.FormFieldPlaceholder
+		}
+	}
+	if placeholder {
+		ed.ctx.SetFillStyle("rgb(156, 163, 175)")
+	} else {
+		ed.ctx.SetFillStyle("rgb(17, 24, 39)")
+	}
+	ed.ctx.SetFont(formFieldValueFont)
+	ed.ctx.SetTextBaseline("middle")
+	ed.ctx.FillText(text, x+8, inputTop+inputH/2)
+
+	if meta.FormFieldType == model.FormFieldSelect {
+		ed.ctx.SetFillStyle("rgb(107, 114, 128)")
+		ed.ctx.SetTextAlign("right")
+		ed.ctx.FillText("▾", x+w-8, inputTop+inputH/2)
 	}
 }
