@@ -37,9 +37,31 @@ import (
 // lineHeightFor) are pure logic and live in layout.go instead, so
 // document_test.go/layout_test.go can exercise them natively without
 // a browser.
-func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
+//
+// hyphenationEnabled (config.AppConfig.HyphenationEnabled) gates task
+// #97's own word-lookahead: whenever the loop below is about to start
+// a word that provably won't fit the rest of its row as a whole, it
+// looks for a hyph-en-us break point (model.HyphenatePositions/
+// HyphenationBreak, hyphenation.go) whose own prefix does fit, and if
+// one exists, forces the row to break there instead of at wherever
+// plain per-character overflow would otherwise land -- recording the
+// inserted "-" glyph's own position in the returned Layout's Hyphens
+// for main.gox's redraw to paint. Finding no valid break point (a
+// very long word, a non-alphabetic token, or simply hyphenationEnabled
+// false) falls through to that same unchanged per-character wrap,
+// exactly as if this whole feature didn't exist.
+func layoutDocument(ctx *html.Context2D, d *model.Document, hyphenationEnabled bool) *model.Layout {
 	n := d.Len()
 	lay := &model.Layout{Chars: make([]model.CharLayout, n+1)}
+	// nextForcedBreak is set by the word-lookahead below to a buffer
+	// index a hyphenation decision has already committed to breaking
+	// at -- checked once per iteration, right before the ordinary
+	// overflow check, so that decision is honored even for a character
+	// that would, on its own, still fit the row (the whole point of
+	// choosing to break earlier: reserving room for the hyphen glyph
+	// itself and landing on a linguistically valid point instead of
+	// wherever pixels alone would have cut the word).
+	nextForcedBreak := -1
 
 	logicalLine := 0
 	kindOf := func(li int) model.BlockKind {
@@ -537,6 +559,51 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 			closeRow()
 			advanceRow()
 			continue
+		}
+		if i == nextForcedBreak {
+			// A hyphenation decision below already committed to
+			// breaking exactly here, reserving room for the "-" glyph
+			// this records -- honored even if ch alone would still fit
+			// the row, since that's the whole point of choosing a
+			// linguistically valid point ahead of wherever pixels
+			// alone would otherwise cut the word.
+			lay.Hyphens = append(lay.Hyphens, model.HyphenMark{X: x, Y: y})
+			closeRow()
+			advanceRow()
+			nextForcedBreak = -1
+		}
+		if hyphenationEnabled && nextForcedBreak < 0 && model.IsHyphenWordChar(ch) &&
+			(i == 0 || !model.IsHyphenWordChar(d.RuneAt(i-1))) {
+			// Starting a brand-new word: look ahead to its own end
+			// (never crosses '\n'/SoftLineBreak, both handled by their
+			// own branches above and neither a word char) and, only if
+			// it's long enough to possibly have a valid Leftmin/
+			// Rightmin=2 break point at all, measure it whole against
+			// this row's remaining width -- exactly once per word, not
+			// once per character, and never for a word that fits fine
+			// as-is.
+			wordEnd := i + 1
+			for wordEnd < n && model.IsHyphenWordChar(d.RuneAt(wordEnd)) {
+				wordEnd++
+			}
+			if wordEnd-i >= 5 {
+				ctx.SetFont(model.FontFor(kindOf(logicalLine), d.EffectiveStyle(logicalLine, i), d.FmtAt(i)))
+				word := d.TextRange(i, wordEnd)
+				runeWidths := make([]float64, 0, wordEnd-i)
+				fullWidth := 0.0
+				for _, r := range word {
+					rw := ctx.MeasureTextWidth(string(r))
+					runeWidths = append(runeWidths, rw)
+					fullWidth += rw
+				}
+				if x+fullWidth > intervals[iv][1] && x > intervals[iv][0] {
+					hyphenWidth := ctx.MeasureTextWidth("-")
+					positions := model.HyphenatePositions(word)
+					if offset, ok := model.HyphenationBreak(runeWidths, positions, intervals[iv][1]-x, hyphenWidth); ok {
+						nextForcedBreak = i + offset
+					}
+				}
+			}
 		}
 		ctx.SetFont(model.FontFor(kindOf(logicalLine), d.EffectiveStyle(logicalLine, i), d.FmtAt(i)))
 		w := ctx.MeasureTextWidth(string(ch))

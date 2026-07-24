@@ -30,6 +30,7 @@ var editorE2EScripts = []string{
 	"e2e/verify_canvascontextmenu.ts",
 	"e2e/verify_spellcheck.ts",
 	"e2e/verify_grammarcheck.ts",
+	"e2e/verify_hyphenation.ts",
 	"e2e/verify_tables.ts",
 	"e2e/verify_comments.ts",
 	"e2e/verify_background.ts",

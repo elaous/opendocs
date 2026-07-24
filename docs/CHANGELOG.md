@@ -1731,3 +1731,69 @@ unedited from its original text.
   extended with presence assertions: each tab's own `#doc-state`
   reports exactly one peer (the other tab), correctly excluding
   itself, through the real relay end to end.
+
+- **Hyphenization (task #97).** **Done.** A discovery made while
+  scoping this task turned out to matter more than the task itself:
+  `layoutDocument` (`editor/layout.go`) never actually word-wrapped at
+  all -- it measured and placed one character at a time, wrapping the
+  instant a row ran out of room regardless of whether that landed
+  mid-word (`Layout`'s own pre-existing doc comment already said as
+  much: "this is a character-based wrap, not word-based"). So
+  "hyphenization" here is really two things: a small, deliberately
+  scoped word-lookahead added to that same loop (only for a word that
+  wouldn't fit its row as a whole -- everything else is byte-for-byte
+  the same character wrap as before), and the actual hyphenation
+  decision layered on top of it once that lookahead exists.
+
+  The algorithm itself is [Liang's](https://www.tug.org/docs/liang%20/liang-thesis.pdf),
+  the same one TeX has used since the 1980s, via
+  [speedata/hyphenation](https://github.com/speedata/hyphenation) (cc0/
+  public domain) -- not reimplemented here, since a correct, already-
+  tested Go port already exists. Pattern data is the real,
+  canonical `hyph-en-us` set from
+  [hyphenation/tex-hyphen](https://github.com/hyphenation/tex-hyphen)
+  (Gerard D.C. Kuiken, 1990/2004/2005 -- free redistribution with
+  copyright/license notice preserved, see `dict/README.md`), gzip-
+  compressed to ~17KB and embedded via `go:embed` the same way
+  `dict/en.txt.gz` is (`spell.go`'s own precedent) rather than fetched
+  on demand -- small enough not to need task #105's own download-and-
+  cache shape, and English-only for now (a genuine per-language pack
+  is future work, see the Language Hub entry above).
+
+  `editor/model/hyphenation.go` is the pure half: `HyphenatePositions`
+  wraps the library (`Leftmin`/`Rightmin` both 2, so a break always
+  keeps at least 2 real letters on each side -- without that the raw
+  algorithm happily proposes ugly fragments like "a-larm"); a new
+  `HyphenationBreak` picks the *latest* candidate break point whose own
+  prefix (plus the hyphen glyph's own measured width) still fits the
+  row's remaining space, given each rune's own width the caller
+  already measured -- pure geometry, no Context2D dependency, so it's
+  natively unit-testable with fake widths.
+  `editor/layout.go`'s own integration is a single, bounded addition:
+  spotting the start of a word, measuring it whole (once per word, not
+  once per character) against the row's remaining width, and --  only
+  if it doesn't fit *and* `HyphenationEnabled` finds a break that does
+  -- forcing the row to end exactly there instead of wherever the
+  plain per-character check would have landed, recording the inserted
+  "-" glyph's own position on the returned `Layout`'s new `Hyphens`
+  field for `main.gox`'s redraw to paint. Nothing is ever written into
+  the document's own buffer -- a soft, computed-every-redraw hyphen,
+  the same way word-wrap itself has always been recomputed from
+  scratch rather than persisted, so an edit anywhere earlier in the
+  paragraph naturally moves or removes it along with everything else.
+
+  Gated by a new `HyphenationEnabled` config field (default true, the
+  same "on unless turned off" footing `SpellCheckEnabled`/
+  `GrammarCheckEnabled` already stand on) with its own Settings panel
+  checkbox, following that exact same round-trip pattern.
+
+  Verified by new native tests in `editor/model/hyphenation_test.go`
+  (`HyphenatePositions` against real known words -- "developers"/
+  "computer" match the library's own README examples once narrowed by
+  Leftmin/Rightmin=2 -- plus `IsHyphenWordChar` and `HyphenationBreak`'s
+  own geometry logic with fake rune widths) and the new
+  `verify_hyphenation.ts` e2e: a long word fits a page-wide row
+  untouched (`hyphens=0`), the same text narrowed to 4 columns forces
+  at least one real break (`hyphens>0`), and the Settings panel's own
+  "Hyphenation" checkbox round-trips and actually gates it end to end
+  against a real headless-Chromium run.

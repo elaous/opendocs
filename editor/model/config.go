@@ -74,6 +74,23 @@ type AppConfig struct {
 	// doc comment) and always available offline.
 	GrammarCheckEnabled bool `json:"grammarCheckEnabled"`
 
+	// HyphenationEnabled gates layoutDocument's own word-lookahead
+	// (main.gox's editor/layout.go): whenever a word wouldn't otherwise
+	// fit on its row as a whole, this decides whether to look for a
+	// linguistically valid break point (HyphenatePositions,
+	// hyphenation.go) and insert a soft, redraw-computed hyphen there
+	// instead of falling through to the plain character-level wrap
+	// every row still uses when no valid break point fits (a very long
+	// word, a non-alphabetic token, or -- v1's real scope limit, unlike
+	// GrammarCheckEnabled's language-agnostic three rules -- any
+	// language other than English, since only `hyph-en-us`'s own
+	// patterns are embedded so far). Defaults to true, the same "on
+	// unless the user turns it off" footing SpellCheckEnabled/
+	// GrammarCheckEnabled already stand on -- a no-op for a document
+	// hyphenation can't help is harmless, so there's no reason to make
+	// English writers opt in first.
+	HyphenationEnabled bool `json:"hyphenationEnabled"`
+
 	// TranslateBackendURL is a gojiberry/translateserver base URL --
 	// empty (the default) means no real translate backend is
 	// configured, so the canvas context menu's own Translate action
@@ -139,6 +156,7 @@ func DefaultConfig() AppConfig {
 		SpellCheckEnabled:   true,
 		SpellCheckLanguage:  "en",
 		GrammarCheckEnabled: true,
+		HyphenationEnabled:  true,
 		TranslateTargetLang: "EN-US",
 	}
 }
