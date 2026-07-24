@@ -69,6 +69,8 @@ func (ed *editor) wireDesignMode() {
 func (ed *editor) visibleFrameInstances(lay *model.Layout, viewportH float64) []model.FrameInstance {
 	firstPage, lastPage := ed.doc.PagesSpanning(ed.scrollY, viewportH)
 	lineCols := model.ColumnCountsByLine(ed.doc.Blocks)
+	lineGaps := model.ColumnGapsByLine(ed.doc.Blocks)
+	lineWidths := model.ColumnWidthsByLine(ed.doc.Blocks)
 	lines := ed.doc.LogicalLines()
 
 	seen := map[model.FrameKey]bool{}
@@ -87,9 +89,17 @@ func (ed *editor) visibleFrameInstances(lay *model.Layout, viewportH float64) []
 		if li < len(lineCols) {
 			cols = lineCols[li]
 		}
+		gap := model.DefaultColumnGap
+		if li < len(lineGaps) {
+			gap = lineGaps[li]
+		}
+		var widths []float64
+		if li < len(lineWidths) {
+			widths = lineWidths[li]
+		}
 		out = append(out, model.FrameInstance{
 			Page: cl.Page, Column: cl.Column, Cols: cols,
-			Frames: ed.doc.EffectiveFrames(cl.Page, cl.Column, cols),
+			Frames: ed.doc.EffectiveFrames(cl.Page, cl.Column, cols, gap, widths),
 		})
 	}
 	return out
@@ -258,8 +268,11 @@ func (ed *editor) explodeColumn(fi model.FrameInstance, scopeToPage bool) {
 // wide field to read instead.
 func (ed *editor) frameAtCursor() model.Frame {
 	cl := ed.lastLayout.Chars[ed.doc.Cursor]
-	cols := model.EffectiveColumnCount(ed.doc.Blocks, ed.doc.LineOf(ed.doc.Cursor))
-	frames := ed.doc.EffectiveFrames(cl.Page, cl.Column, cols)
+	li := ed.doc.LineOf(ed.doc.Cursor)
+	cols := model.EffectiveColumnCount(ed.doc.Blocks, li)
+	gap := model.EffectiveColumnGap(ed.doc.Blocks, li)
+	widths := model.EffectiveColumnWidths(ed.doc.Blocks, li)
+	frames := ed.doc.EffectiveFrames(cl.Page, cl.Column, cols, gap, widths)
 	for _, f := range frames {
 		if cl.Y >= f.Y && cl.Y <= f.Y+f.H {
 			return f

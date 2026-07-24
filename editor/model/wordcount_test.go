@@ -47,6 +47,12 @@ func TestCountWordsAllWhitespaceIsZero(t *testing.T) {
 	}
 }
 
+func TestCountWordsAcrossColumnBreak(t *testing.T) {
+	if n := CountWords("first" + string(ColumnBreak) + "second"); n != 2 {
+		t.Fatalf("countWords(across a column break) = %d, want 2", n)
+	}
+}
+
 func TestCountCharactersEmpty(t *testing.T) {
 	if n := CountCharacters(""); n != 0 {
 		t.Fatalf("countCharacters(\"\") = %d, want 0", n)
@@ -63,6 +69,13 @@ func TestCountCharactersExcludesBlockSeparatorsAndSoftBreaks(t *testing.T) {
 	s := "ab\ncd" + string(SoftLineBreak) + "ef"
 	if n := CountCharacters(s); n != 6 {
 		t.Fatalf("countCharacters(with \\n and soft break) = %d, want 6 (excluding the 2 separators)", n)
+	}
+}
+
+func TestCountCharactersExcludesColumnBreaks(t *testing.T) {
+	s := "ab\ncd" + string(ColumnBreak) + "ef"
+	if n := CountCharacters(s); n != 6 {
+		t.Fatalf("countCharacters(with \\n and column break) = %d, want 6 (excluding the 2 separators)", n)
 	}
 }
 

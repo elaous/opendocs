@@ -38,6 +38,23 @@ import (
 // without incrementing the logical line index.
 const SoftLineBreak = ' '
 
+// ColumnBreak (U+2029 PARAGRAPH SEPARATOR) is Ctrl/Cmd+Shift+Enter's
+// character (task #136): forces the text flow to jump straight to the
+// top of the *next column* -- or the next page, in a single-column
+// region, the natural fallback -- rather than merely wrapping onto a
+// new row the way SoftLineBreak does. Same footing as SoftLineBreak in
+// every other respect: it doesn't start a new logical line or
+// BlockMeta (still the same paragraph), so ordinary insert/backspace/
+// delete and every cursor-fan-out method need no special-casing for
+// it, and export approximates it as a plain SoftBreak segment (see
+// exportSegments) rather than adding a whole new Segment kind just for
+// a distinction static export formats have no real column-flow
+// semantics to represent anyway. Only layout.go's layoutDocument
+// treats it specially, forcing an unconditional jump to the next
+// column instead of advanceRow's own "does this row still fit here"
+// check.
+const ColumnBreak = ' '
+
 // CharFormat is the formatting applied to a single character.
 // StyleName references a *character*-scoped named style (Link is the
 // only built-in one -- see styles.go's Style.CharacterStyle) the same
@@ -290,6 +307,17 @@ type Document struct {
 	MarginTop    float64
 	MarginRight  float64
 	MarginBottom float64
+
+	// Signatures holds every cryptographic signature ever applied to
+	// this document (task #98, signing.go) -- a document-level slice,
+	// not anchored to any block/text range, since signing is an act
+	// over the document's own whole content at a point in time.
+	// Multiple people can each sign the same document, the same real
+	// multi-party-contract shape a slice (rather than a single
+	// optional field) exists for. Nil for a document that's never been
+	// signed, so an older save's "no signatures" state round-trips
+	// unchanged.
+	Signatures []Signature
 }
 
 // newDocument returns an empty document with the single BlockMeta a
@@ -398,20 +426,22 @@ func (d *Document) deleteRange(lo, hi int) {
 }
 
 // resetBlockIfEmptyDoc resets the document's one remaining (empty)
-// block back to Paragraph, with no column-count marker of its own,
-// once every character has been deleted -- matching Google Docs:
-// deleting everything, including a heading, leaves plain "Normal
-// text" behind rather than an empty heading. ColumnCount resets for
-// the same reason Kind does: an empty document should start as a
-// clean blank slate, not carry forward a page-layout mode left over
-// from content that no longer exists. Called once after insert/
-// backspace/delete fan out across every cursor, rather than per-
-// cursor, since only the *document's* final emptiness matters, not
-// any single cursor's edit.
+// block back to Paragraph, with no column-count/column-gap/column-
+// widths marker of its own, once every character has been deleted --
+// matching Google Docs: deleting everything, including a heading,
+// leaves plain "Normal text" behind rather than an empty heading.
+// ColumnCount/ColumnGap/ColumnWidths reset for the same reason Kind
+// does: an empty document should start as a clean blank slate, not
+// carry forward a page-layout mode left over from content that no
+// longer exists. Called once after insert/backspace/delete fan out
+// across every cursor, rather than per-cursor, since only the
+// *document's* final emptiness matters, not any single cursor's edit.
 func (d *Document) resetBlockIfEmptyDoc() {
 	if d.Len() == 0 && len(d.Blocks) > 0 {
 		d.Blocks[0].Kind = BlockParagraph
 		d.Blocks[0].ColumnCount = 0
+		d.Blocks[0].ColumnGap = 0
+		d.Blocks[0].ColumnWidths = nil
 		d.Blocks[0].ImageSrc, d.Blocks[0].ImageW, d.Blocks[0].ImageH = "", 0, 0
 	}
 }
@@ -1272,6 +1302,10 @@ type serializedDocument struct {
 	MarginTop    float64 `json:"marginTop,omitempty"`
 	MarginRight  float64 `json:"marginRight,omitempty"`
 	MarginBottom float64 `json:"marginBottom,omitempty"`
+	// Signatures round-trips document.Signatures (task #98) -- omitted
+	// entirely for a document that's never been signed, so older saves
+	// load unchanged.
+	Signatures []Signature `json:"signatures,omitempty"`
 }
 
 // Runs merges d's per-character format into the fewest Runs that
@@ -1330,6 +1364,7 @@ func MarshalDocument(d *Document) (string, error) {
 		MarginTop:          d.MarginTop,
 		MarginRight:        d.MarginRight,
 		MarginBottom:       d.MarginBottom,
+		Signatures:         d.Signatures,
 	})
 	if err != nil {
 		return "", err
@@ -1376,6 +1411,7 @@ func UnmarshalDocument(data, replica string) (*Document, error) {
 	d.MarginTop = sd.MarginTop
 	d.MarginRight = sd.MarginRight
 	d.MarginBottom = sd.MarginBottom
+	d.Signatures = sd.Signatures
 	if len(sd.Blocks) > 0 {
 		d.Blocks = sd.Blocks
 	}

@@ -109,6 +109,23 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   assert(field(state, 'text') === 'const x = 1', '``` consumed itself, got: ' + JSON.stringify(field(state, 'text')));
   assert(field(state, 'blocks') === 'code', '``` converted the block to code, got blocks=' + field(state, 'blocks'));
 
+  // --- Markdown shortcut: formula (task #99) ---
+  await clearDoc(page, box);
+  await page.keyboard.type('$$ ');
+  await page.keyboard.type('E = mc^2');
+  state = await docState(page);
+  assert(field(state, 'text') === 'E = mc^2', '"$$ " consumed itself, got: ' + JSON.stringify(field(state, 'text')));
+  assert(field(state, 'blocks') === 'formula', '"$$ " converted the block to a formula, got blocks=' + field(state, 'blocks'));
+
+  // --- Insert Formula toolbar button converts the current (non-empty)
+  // line in place, with no split and no trailing paragraph added. ---
+  await clearDoc(page, box);
+  await page.keyboard.type('x + y = z');
+  await page.click('#toolbar-insert-formula');
+  state = await docState(page);
+  assert(field(state, 'blocks') === 'formula', 'the Insert Formula button should convert the current line, got blocks=' + field(state, 'blocks'));
+  assert(field(state, 'text') === 'x + y = z', 'the Insert Formula button should leave the line\'s own text untouched, got: ' + JSON.stringify(field(state, 'text')));
+
   // --- Regression: move/duplicate line carries its block kind along ---
   await clearDoc(page, box);
   await page.keyboard.type('# Heading');
@@ -237,6 +254,50 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await page.keyboard.type('x^y');
   state = await docState(page);
   assert(field(state, 'text') === 'x^y', `a single caret should not trigger anything, got text=${JSON.stringify(field(state, 'text'))}`);
+
+  // --- Task #162's own link half: "[label](url)" converts the moment
+  // the closing ')' is typed, dropping the brackets/parens/url text
+  // and leaving just the label carrying the Link character style. ---
+  await clearDoc(page, box);
+  await page.keyboard.type('see [gojiberry](https://example.com) for more');
+  state = await docState(page);
+  assert(field(state, 'text') === 'see gojiberry for more', `brackets/parens/url should be consumed, got text=${JSON.stringify(field(state, 'text'))}`);
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  state = await docState(page);
+  assert(field(state, 'selStyleName') === 'Link', 'the converted "gojiberry" label should carry the Link style, got selStyleName=' + field(state, 'selStyleName'));
+  assert(field(state, 'selHref') === 'https://example.com', 'the converted label should carry the typed href, got selHref=' + field(state, 'selHref'));
+
+  // A destination that doesn't look like a URL leaves the typed text alone.
+  await clearDoc(page, box);
+  await page.keyboard.type('[label](not a url)');
+  state = await docState(page);
+  assert(field(state, 'text') === '[label](not a url)', `a non-URL destination should not trigger anything, got text=${JSON.stringify(field(state, 'text'))}`);
+
+  // --- Task #162's own table half: a separator row ("|---|---|")
+  // completed at the document's very end converts it, and the header
+  // row above it, into a real table -- see TryTableShortcut's own
+  // doc comment (model/blocks.go). ---
+  await clearDoc(page, box);
+  await page.keyboard.type('| Name | Age |');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('|---|---|');
+  await page.keyboard.press('Enter');
+  state = await docState(page);
+  assert(field(state, 'text') === 'Name\nAge\n', `pipe/dash syntax should be dropped and each header cell's own text kept, got text=${JSON.stringify(field(state, 'text'))}`);
+  assert(field(state, 'blocks') === 'tableCell,tableCell,paragraph', 'the header row should become 2 table cells plus a trailing paragraph, got blocks=' + field(state, 'blocks'));
 
   // --- Convert selection to multi-cursor (task #155): VSCode's own
   // Shift+Alt+I "Add Cursors to Line Ends", one collapsed cursor per

@@ -29,10 +29,18 @@ const (
 	// one seamless strip.
 	pageGap = 24.0
 
-	// ColumnGap is the horizontal whitespace between two adjacent
-	// columns, wherever a block's own effective column count (see
-	// blocks.go's BlockMeta.ColumnCount) is more than 1.
-	ColumnGap = 24.0
+	// DefaultColumnGap is the horizontal whitespace between two
+	// adjacent columns (wherever a block's own effective column count,
+	// blocks.go's BlockMeta.ColumnCount, is more than 1) before task
+	// #136's own column-spacing sub-feature existed -- and still is,
+	// for a document that's never touched the Column Spacing picker.
+	// ColumnContentWidth/ColumnLeft below no longer read this directly:
+	// every real call site instead resolves BlockMeta.ColumnGap via
+	// EffectiveColumnGap/ColumnGapsByLine (blocks.go), which both fall
+	// back to this same constant, the same "0/unset degrades to a sane
+	// default" footing resolveMargin (margins.go) already established
+	// for margins.
+	DefaultColumnGap = 24.0
 )
 
 // pageSizeName is a document's page-size choice: one of the two named
@@ -98,21 +106,67 @@ func (d *Document) PageDimensions() (w, h float64) {
 
 // ColumnContentWidth returns the width of one column when a page's
 // content area (this document's own page width minus its left/right
-// margins) is divided into n even columns with columnGap of
-// whitespace between each.
-func (d *Document) ColumnContentWidth(n int) float64 {
+// margins) is divided into n even columns with gap of whitespace
+// between each -- the caller's own resolved EffectiveColumnGap/
+// ColumnGapsByLine value (task #136), not a bare package constant.
+func (d *Document) ColumnContentWidth(n int, gap float64) float64 {
 	w, _ := d.PageDimensions()
 	total := w - d.EffectiveMarginLeft() - d.EffectiveMarginRight()
-	return (total - float64(n-1)*ColumnGap) / float64(n)
+	return (total - float64(n-1)*gap) / float64(n)
 }
 
 // ColumnLeft returns the absolute X coordinate of column index c's own
-// left edge (0-based) when a page is divided into n columns. Degenerate
-// case n=1 reduces to exactly d.marginLeft(), the single-column
-// position this editor started with -- so a ColumnCount-1 document
-// lays out identically to before columns existed.
-func (d *Document) ColumnLeft(n, c int) float64 {
-	return d.EffectiveMarginLeft() + float64(c)*(d.ColumnContentWidth(n)+ColumnGap)
+// left edge (0-based) when a page is divided into n columns with gap
+// of whitespace between each. Degenerate case n=1 reduces to exactly
+// d.marginLeft() regardless of gap, the single-column position this
+// editor started with -- so a ColumnCount-1 document lays out
+// identically to before columns existed.
+func (d *Document) ColumnLeft(n, c int, gap float64) float64 {
+	return d.EffectiveMarginLeft() + float64(c)*(d.ColumnContentWidth(n, gap)+gap)
+}
+
+// ColumnWidthAt returns column c's own content width, honoring an
+// explicit per-column weight-ratio list (task #136's asymmetric 2+1/
+// 1+2 layouts, BlockMeta.ColumnWidths) instead of assuming n equal
+// columns the way ColumnContentWidth does -- e.g. weights [2, 1] gives
+// column 0 twice column 1's width, both narrower than an even 2-way
+// split so the two still sum (plus gap) to the same page content
+// width. A nil weights (or one whose length doesn't match n -- a
+// stale inherited marker left over from a since-changed ColumnCount,
+// see EffectiveColumnWidths' own doc comment) falls back to
+// ColumnContentWidth's plain even split, so every caller already
+// written against the uniform case keeps working unchanged.
+func (d *Document) ColumnWidthAt(n, c int, gap float64, weights []float64) float64 {
+	if len(weights) != n {
+		return d.ColumnContentWidth(n, gap)
+	}
+	sum := 0.0
+	for _, w := range weights {
+		sum += w
+	}
+	if sum <= 0 {
+		return d.ColumnContentWidth(n, gap)
+	}
+	pw, _ := d.PageDimensions()
+	total := pw - d.EffectiveMarginLeft() - d.EffectiveMarginRight() - float64(n-1)*gap
+	return total * weights[c] / sum
+}
+
+// ColumnLeftAt returns column c's own left edge X, honoring weights
+// the exact same way ColumnWidthAt does -- summing every earlier
+// column's own weighted width plus its trailing gap, rather than
+// ColumnLeft's plain c*(evenWidth+gap). Falls back to ColumnLeft
+// itself under the same "nil or mismatched-length weights" condition
+// ColumnWidthAt falls back to ColumnContentWidth under.
+func (d *Document) ColumnLeftAt(n, c int, gap float64, weights []float64) float64 {
+	if len(weights) != n {
+		return d.ColumnLeft(n, c, gap)
+	}
+	x := d.EffectiveMarginLeft()
+	for i := 0; i < c; i++ {
+		x += d.ColumnWidthAt(n, i, gap, weights) + gap
+	}
+	return x
 }
 
 // pageForY returns which page absolute Y coordinate y falls within --
@@ -190,15 +244,17 @@ func (d *Document) PagesSpanning(scrollY, viewportH float64) (first, last int) {
 // BlockCode's monospace. k contributes only the quirks intrinsic to
 // the block's structural Kind rather than part of the style/format
 // cascade: BlockCode's monospace family (when neither the style nor
-// an explicit character format overrides it) and BlockQuote's
-// always-italic text.
+// an explicit character format overrides it), BlockQuote's
+// always-italic text, and BlockFormula's own italic-serif look (task
+// #99, the closest this codebase gets to real math typesetting -- see
+// BlockFormula's own doc comment).
 func FontFor(k BlockKind, style Style, f CharFormat) string {
 	weight := ""
 	if f.Bold || style.Bold {
 		weight = "bold "
 	}
 	fontStyle := ""
-	if f.Italic || style.Italic || k == BlockQuote {
+	if f.Italic || style.Italic || k == BlockQuote || k == BlockFormula {
 		fontStyle = "italic "
 	}
 	size := FontSize * style.FontSizeMultiplier
@@ -208,6 +264,8 @@ func FontFor(k BlockKind, style Style, f CharFormat) string {
 	family := "sans-serif"
 	if k == BlockCode {
 		family = "monospace"
+	} else if k == BlockFormula {
+		family = "serif"
 	}
 	if style.FontFamily != "" {
 		family = cssFontFamily(style.FontFamily)

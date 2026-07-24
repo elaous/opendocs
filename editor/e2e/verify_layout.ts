@@ -391,6 +391,39 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   state = await docState(page);
   assert(field(state, 'cursorCol') === '1', 'clicking past the column boundary landed in column 1, got cursorCol=' + field(state, 'cursorCol'));
 
+  // --- Task #136: Column Spacing. ColumnGap is a per-block marker on
+  // the exact same "0 means inherit" footing as ColumnCount (see
+  // BlockMeta.ColumnGap), so the toolbar's own picker mirrors
+  // Columns:N's behavior -- "columnGap=" in #doc-state reports the
+  // effective gap *at the cursor*, defaulting to 24 (defaultColumnGap)
+  // until the picker is ever touched. ---
+  assert(field(state, 'columnGap') === '24', 'a document that has never touched the Column Spacing picker reports the 24px default, got columnGap=' + field(state, 'columnGap'));
+  await page.selectOption('#toolbar-columngap', '48');
+  state = await docState(page);
+  assert(field(state, 'columnGap') === '48', 'the Column Spacing picker set columnGap=48 at the cursor, got columnGap=' + field(state, 'columnGap'));
+
+  // --- Task #136: asymmetric "2+1"/"1+2" column widths. ColumnWidths
+  // is a per-block weight-ratio list on the same "nil means inherit/
+  // even split" footing as ColumnCount/ColumnGap -- "columnWidths=" in
+  // #doc-state reports the effective list *at the cursor*, empty for
+  // an even split. ---
+  await page.click('#toolbar-columns-2-1');
+  state = await docState(page);
+  assert(field(state, 'columns') === '2', 'the "2+1" button set columns=2, got columns=' + field(state, 'columns'));
+  assert(field(state, 'columnWidths') === '2,1', 'the "2+1" button set columnWidths=2,1, got columnWidths=' + field(state, 'columnWidths'));
+
+  await page.click('#toolbar-columns-1-2');
+  state = await docState(page);
+  assert(field(state, 'columnWidths') === '1,2', 'the "1+2" button set columnWidths=1,2, got columnWidths=' + field(state, 'columnWidths'));
+
+  // Picking a plain N-column layout clears any asymmetric override on
+  // that same block (BlockMeta.ColumnWidths' own doc comment) rather
+  // than leaving a stale weight list behind it.
+  await page.click('#toolbar-columns-3');
+  state = await docState(page);
+  assert(field(state, 'columns') === '3', 'toolbar Columns:3 applied on top of the "1+2" region, got columns=' + field(state, 'columns'));
+  assert(field(state, 'columnWidths') === '', 'toolbar Columns:3 cleared the prior asymmetric override, got columnWidths=' + field(state, 'columnWidths'));
+
   // --- Columns: applying a column-count change to a selection bounds
   // it to just the selected blocks -- a marker restoring the prior
   // value is written to the block right after the selection, so
@@ -493,6 +526,30 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   state = await docState(page);
   assert(field(state, 'cursor') === '0', 'ArrowUp at the very top of column 0 stayed in place rather than jumping to column 1, got cursor=' + field(state, 'cursor'));
   assert(field(state, 'cursorCol') === '0', 'ArrowUp at the top clamped within column 0, got cursorCol=' + field(state, 'cursorCol'));
+
+  // --- Task #136: Column Break (Ctrl/Cmd+Shift+Enter) forces an
+  // unconditional jump to the next column, unlike a plain Enter/
+  // Shift+Enter which only wrap within whatever room is left. Still
+  // in the 2-column document set up just above (columns=2, cursor at
+  // the very start, column 0). ---
+  await clickCanvas(canvas, 10, 20); // top of column 0, the very first character
+  state = await docState(page);
+  assert(field(state, 'cursorCol') === '0', 'set up back at the very start, in column 0, got cursorCol=' + field(state, 'cursorCol'));
+  await page.keyboard.press('Control+Shift+Enter');
+  state = await docState(page);
+  assert(field(state, 'cursorCol') === '1', 'Ctrl+Shift+Enter jumped the cursor from column 0 straight to column 1, got cursorCol=' + field(state, 'cursorCol'));
+  assert(field(state, 'blocks') === 'paragraph,paragraph,paragraph,paragraph,paragraph', 'a column break stays within the same paragraph block (no new block), got blocks=' + field(state, 'blocks'));
+
+  // A column break in a single-column region has no next column to
+  // jump to, so it falls back to the next page instead.
+  await clearDoc(page, box);
+  await page.keyboard.type('single column');
+  state = await docState(page);
+  assert(field(state, 'pages') === '1', 'starting content fits on page 1, got pages=' + field(state, 'pages'));
+  await page.keyboard.press('Control+Shift+Enter');
+  state = await docState(page);
+  assert(field(state, 'pages') === '2', 'a column break with no further column falls back to the next page, got pages=' + field(state, 'pages'));
+  assert(field(state, 'cursorPage') === '1', "the cursor followed the break onto the new page (0-indexed), got cursorPage=" + field(state, 'cursorPage'));
 
   // --- Page size: the toolbar picker switches the document's page
   // dimensions (Letter/A4/Custom), a per-document choice. Verified

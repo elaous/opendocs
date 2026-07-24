@@ -38,8 +38,11 @@ func (d *Document) exportSnapshot() export.Snapshot {
 			TableRow:     b.TableRow,
 			TableCol:     b.TableCol,
 		}
-		if b.Kind != BlockImage && b.Kind != BlockTableCell {
+		if b.Kind != BlockImage && b.Kind != BlockTableCell && b.Kind != BlockFormField {
 			eb.Segments = exportSegments(d, line.Start, line.End)
+		}
+		if b.Kind == BlockFormField {
+			eb.Segments = []export.Segment{{Text: FormFieldExportText(b)}}
 		}
 		if b.Kind == BlockNumberedItem {
 			eb.NumberedIndex = NumberedItemIndex(d.Blocks, li)
@@ -79,10 +82,22 @@ func exportBlockKind(k BlockKind) export.BlockKind {
 		return export.Quote
 	case BlockCode:
 		return export.Code
+	case BlockFormula:
+		// No dedicated export.BlockKind either -- a formula's own raw
+		// expression text, rendered verbatim/monospace the same way a
+		// code block already is, is the honest static equivalent (see
+		// BlockFormula's own doc comment for why there's no real math
+		// typesetting to export in the first place).
+		return export.Code
 	case BlockImage:
 		return export.Image
 	case BlockTableCell:
 		return export.TableCell
+	case BlockFormField:
+		// No dedicated export.BlockKind -- FormFieldExportText's own doc
+		// comment explains why a static export just renders it as an
+		// ordinary paragraph of text.
+		return export.Paragraph
 	default:
 		return export.Paragraph
 	}
@@ -91,22 +106,26 @@ func exportBlockKind(k BlockKind) export.BlockKind {
 // exportSegments splits d's characters in [lo, hi) into maximal runs
 // of identical charFormat, exactly like every ExportX function used
 // to do independently before Snapshot existed -- computed once here
-// instead of five times, once per format. A soft line break becomes
-// its own SoftBreak segment rather than a character inside a text
-// run, so a format-specific Exporter never has to special-case
-// scanning for it itself.
+// instead of five times, once per format. A soft line break (or a
+// column break, approximated the same way -- static export formats
+// have no real column-flow semantics to represent a jump-to-next-
+// column with, so this is the honest, simplest degradation rather
+// than a whole new Segment kind just for that distinction) becomes its
+// own SoftBreak segment rather than a character inside a text run, so
+// a format-specific Exporter never has to special-case scanning for
+// either one itself.
 func exportSegments(d *Document, lo, hi int) []export.Segment {
 	var segs []export.Segment
 	i := lo
 	for i < hi {
-		if d.RuneAt(i) == SoftLineBreak {
+		if r := d.RuneAt(i); r == SoftLineBreak || r == ColumnBreak {
 			segs = append(segs, export.Segment{SoftBreak: true})
 			i++
 			continue
 		}
 		f := d.FmtAt(i)
 		j := i + 1
-		for j < hi && d.RuneAt(j) != SoftLineBreak && d.FmtAt(j) == f {
+		for j < hi && d.RuneAt(j) != SoftLineBreak && d.RuneAt(j) != ColumnBreak && d.FmtAt(j) == f {
 			j++
 		}
 		segs = append(segs, export.Segment{

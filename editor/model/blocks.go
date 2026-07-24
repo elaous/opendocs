@@ -22,6 +22,19 @@ const (
 	BlockNumberedItem
 	BlockQuote
 	BlockCode
+	// BlockFormula is a math-expression line (task #99): real, editable
+	// text content, the same "just another simple-formatted-line kind"
+	// shape BlockCode already has, not an empty-line-plus-BlockMeta-
+	// widget the way BlockImage/BlockFormField are -- there's no
+	// standalone math-typesetting engine anywhere in this codebase (or
+	// a portable Go one to reach for), so a formula's own "layout" is
+	// just its raw expression text rendered in a visually distinct
+	// (italic serif, lightly tinted background) style, the same honest
+	// degradation ColumnBreak's own static export already takes rather
+	// than attempting real 2D glyph layout (fractions/exponents/
+	// radicals) this codebase has no engine for. See FontFor's own
+	// BlockFormula case and rendering.go's drawBlockDecorations.
+	BlockFormula
 	// BlockImage is a line whose content is an image, not text: the
 	// logical line itself stays empty (no characters besides its '\n'
 	// separator, so every text command degrades sanely), and the image
@@ -45,6 +58,13 @@ const (
 	// InsertTable for how a table is created and BlockMeta's own
 	// TableRow doc comment for the rest of the fields.
 	BlockTableCell
+	// BlockFormField is a line whose content is an interactive form
+	// widget, not text: the same "empty logical line, real content on
+	// BlockMeta" shape BlockImage already established (FormFieldType/
+	// FormFieldLabel/... below, see formfields.go). The row's height
+	// comes from the field's own fixed widget geometry, not a font
+	// metric or an image's natural size -- see FormFieldRowHeight.
+	BlockFormField
 )
 
 // String names k the way #doc-state (and a future toolbar) reports it,
@@ -70,6 +90,10 @@ func (k BlockKind) String() string {
 		return "image"
 	case BlockTableCell:
 		return "tableCell"
+	case BlockFormField:
+		return "formField"
+	case BlockFormula:
+		return "formula"
 	default:
 		return "paragraph"
 	}
@@ -101,6 +125,10 @@ func parseBlockKind(s string) BlockKind {
 		return BlockImage
 	case "tableCell":
 		return BlockTableCell
+	case "formField":
+		return BlockFormField
+	case "formula":
+		return BlockFormula
 	default:
 		return BlockParagraph
 	}
@@ -214,12 +242,48 @@ type BlockMeta struct {
 	ID          string
 	Kind        BlockKind
 	ColumnCount int
-	StyleName   string
-	ImageSrc    string
-	ImageW      float64
-	ImageH      float64
-	ImageFloat  ImageFloat
-	WrapContour bool
+	// ColumnGap is task #136's own column-spacing sub-feature: the
+	// horizontal whitespace between adjacent columns wherever
+	// ColumnCount (in effect at this block, not necessarily set on it
+	// directly) is more than 1. On the exact same sparse "0 means
+	// inherit whatever was in effect at the previous block" footing as
+	// ColumnCount itself (see ColumnCount's own doc comment) rather
+	// than a per-document setting -- a column-count region that starts
+	// partway through a document can reasonably want its own spacing
+	// too, and piggybacking on the same per-block marker mechanism
+	// ColumnCount already established avoids inventing a second,
+	// differently-shaped way to say "from here on". EffectiveColumnGap/
+	// ColumnGapsByLine resolve it exactly as EffectiveColumnCount/
+	// ColumnCountsByLine already do for ColumnCount, falling back to
+	// DefaultColumnGap (layout.go) rather than to 1 when nothing in the
+	// document has ever set one -- so an older save (or a document
+	// that's never touched the Column Spacing picker) keeps today's
+	// fixed-24px behavior unchanged.
+	ColumnGap float64
+	// ColumnWidths is task #136's own asymmetric-column sub-feature
+	// (the "2+1"/"1+2" presets): an explicit per-column weight-ratio
+	// list -- e.g. [2, 1] gives column 0 twice column 1's width -- on
+	// the exact same sparse "0/nil means inherit whatever was in
+	// effect at the previous block" footing ColumnCount/ColumnGap
+	// already use, resolved by EffectiveColumnWidths/ColumnWidthsByLine
+	// the same way. nil (every existing document, and any new one that
+	// never touches the "2+1"/"1+2" buttons) means "even split",
+	// exactly the ColumnContentWidth math already in effect before
+	// this field existed -- ColumnWidthAt/ColumnLeftAt (layout.go) both
+	// fall back to that plain uniform math whenever len(ColumnWidths)
+	// doesn't match the effective ColumnCount in play (a stale marker
+	// inherited across a since-changed column count, most simply
+	// self-correcting rather than needing ColumnCount and ColumnWidths
+	// to be kept in lockstep everywhere). SetColumnCount clears this on
+	// the block it writes to -- picking a plain 1/2/3/4 layout means
+	// "even split", not "keep whatever asymmetry was set before".
+	ColumnWidths []float64
+	StyleName    string
+	ImageSrc     string
+	ImageW       float64
+	ImageH       float64
+	ImageFloat   ImageFloat
+	WrapContour  bool
 	// ImageClipTop/Right/Bottom/Left are a floating-image's own crop
 	// insets (task #108), each a 0..1 fraction of the *natural* image's
 	// own width (Left/Right) or height (Top/Bottom) trimmed off that
@@ -328,6 +392,23 @@ type BlockMeta struct {
 	// tag from its blocks' tags is still open, not attempted here; see
 	// docs/ROADMAP.md's own Tag system entry.
 	Tag string
+
+	// FormFieldType/FormFieldLabel/... describe a BlockFormField line's
+	// own widget -- task #95/#96, see formfields.go for the full
+	// doc comment on the field-kind-specific property split and
+	// FormFieldValue's own "one string holds every kind's value"
+	// design.
+	FormFieldType         FormFieldType
+	FormFieldLabel        string
+	FormFieldPlaceholder  string
+	FormFieldMinLen       int
+	FormFieldMaxLen       int
+	FormFieldAutocomplete string
+	FormFieldMin          float64
+	FormFieldMax          float64
+	FormFieldStep         float64
+	FormFieldOptions      []string
+	FormFieldValue        string
 }
 
 // markdownShortcut maps a line's exact text so far (not including the
@@ -344,6 +425,7 @@ var markdownShortcut = map[string]BlockKind{
 	"*":   BlockBulletItem,
 	"1.":  BlockNumberedItem,
 	">":   BlockQuote,
+	"$$":  BlockFormula,
 }
 
 // TryMarkdownShortcut checks whether the line containing the primary
@@ -399,6 +481,25 @@ func (d *Document) TryMarkdownShortcut(triggerRune rune) bool {
 	d.removeRange(line.Start, d.Cursor)
 	d.Blocks[li].Kind = kind
 	return true
+}
+
+// InsertFormula converts the primary cursor's own current line to
+// BlockFormula -- the toolbar's own Insert Formula button, a discoverable
+// alternative to typing the "$$ " Markdown shortcut (markdownShortcut's
+// own "$$" entry above) for the same conversion. Unlike InsertImage/
+// InsertFormField, this never splits the line or adds a trailing
+// paragraph: a formula holds real, further-typed text (the same shape
+// BlockCode already has), so the cursor stays exactly where it is,
+// ready to keep typing the expression, the same place "$$ " itself
+// would leave it. A no-op on a BlockTableCell line, the same
+// grid-integrity guard TryMarkdownShortcut's own doc comment explains.
+func (d *Document) InsertFormula() {
+	d.CollapseCursors()
+	li := LineContaining(d.LogicalLines(), d.Cursor)
+	if d.Blocks[li].Kind == BlockTableCell {
+		return
+	}
+	d.Blocks[li].Kind = BlockFormula
 }
 
 // TryScriptShortcut is markdownShortcut's own sibling for task #163's
@@ -474,6 +575,136 @@ func (d *Document) removeRange(lo, hi int) {
 	d.Anchor = lo
 }
 
+// insertPlainTextAt inserts s's runes at raw buffer position pos with
+// a zero-value CharFormat, the same "insert directly into the buffer,
+// bypassing the cursor" primitive InsertLink's own d.buf.InsertAt call
+// already establishes -- used by tryTableShortcut to fill in each
+// header cell's own text at an exact position, independent of wherever
+// the primary cursor currently sits.
+func (d *Document) insertPlainTextAt(pos int, s string) {
+	runes := []rune(s)
+	items := make([]Char, len(runes))
+	for i, r := range runes {
+		items[i] = Char{Rune: r}
+	}
+	d.buf.InsertAt(pos, items...)
+}
+
+// tableSeparatorCols reports the column count of a Markdown table
+// separator row (e.g. "|---|:---:|---|"): s must start and end with
+// '|', splitting the interior into cells each made up only of '-' (at
+// least one) with optional leading/trailing ':' alignment markers --
+// captured only to validate the shape, not applied anywhere, since
+// this codebase's own table model has no per-column alignment concept
+// yet. Any other content (a real header row, most commonly) reports
+// ok=false.
+func tableSeparatorCols(s string) (cols int, ok bool) {
+	if len(s) < 2 || s[0] != '|' || s[len(s)-1] != '|' {
+		return 0, false
+	}
+	cells := strings.Split(s[1:len(s)-1], "|")
+	for _, c := range cells {
+		c = strings.TrimSpace(c)
+		c = strings.TrimPrefix(c, ":")
+		c = strings.TrimSuffix(c, ":")
+		if c == "" || strings.Trim(c, "-") != "" {
+			return 0, false
+		}
+	}
+	return len(cells), true
+}
+
+// tablePipeRowCells splits a Markdown pipe-row line (e.g.
+// "| Name | Age |") into its own cell texts, trimmed of surrounding
+// whitespace -- s must start and end with '|', the same shape
+// tableSeparatorCols requires. ok is false for anything else
+// (including a line missing either outer pipe).
+func tablePipeRowCells(s string) (cells []string, ok bool) {
+	if len(s) < 2 || s[0] != '|' || s[len(s)-1] != '|' {
+		return nil, false
+	}
+	parts := strings.Split(s[1:len(s)-1], "|")
+	cells = make([]string, len(parts))
+	for i, p := range parts {
+		cells[i] = strings.TrimSpace(p)
+	}
+	return cells, true
+}
+
+// TryTableShortcut is Markdown auto-conversion's table half (task
+// #162): the Enter right after a just-typed separator row
+// ("|---|---|", tableSeparatorCols) converts that row and the header
+// row immediately above it into a real single-row BlockTableCell
+// table (the same InsertTable/retagTable grid every other table on
+// this document uses), each header cell's own typed text copied into
+// its matching cell -- the pipe/dash syntax is dropped entirely, the
+// same "shortcut consumes itself" posture TryMarkdownShortcut already
+// takes. Only fires at the very end of the document (the common
+// "typing a table live" case): mid-document, deciding what happens to
+// whatever already follows the separator row is a meaningfully bigger
+// problem (splitting it around the new table the way InsertTable's
+// own two-branch shape already knows how to, but only for an *empty*
+// insertion point) than this v1 attempts -- see docs/ROADMAP.md's own
+// note on this. Reports whether a conversion happened; false leaves
+// NewlineSmart's own normal Enter behavior untouched.
+//
+// Multi-cursor support isn't implemented, for the same reason every
+// other single-line structural shortcut in this file gives -- this is
+// only ever called from NewlineSmart, which already collapses to the
+// primary cursor before doing anything else.
+func (d *Document) TryTableShortcut() bool {
+	lines := d.LogicalLines()
+	li := LineContaining(lines, d.Cursor)
+	if li == 0 || li != len(lines)-1 || d.Cursor != d.Len() {
+		return false // only fires completing the document's own last line
+	}
+	if d.Blocks[li].Kind != BlockParagraph {
+		return false
+	}
+	sepLine := lines[li]
+	cols, ok := tableSeparatorCols(d.TextRange(sepLine.Start, sepLine.End))
+	if !ok {
+		return false
+	}
+	if d.Blocks[li-1].Kind != BlockParagraph {
+		return false
+	}
+	headerLine := lines[li-1]
+	cells, ok := tablePipeRowCells(d.TextRange(headerLine.Start, headerLine.End))
+	if !ok || len(cells) != cols {
+		return false
+	}
+
+	// Drop the separator row entirely (and the '\n' that led into it),
+	// then the header row's own pipe syntax, leaving one empty
+	// paragraph line exactly where InsertTable's own "convert an empty
+	// paragraph in place" branch expects one.
+	d.deleteRange(headerLine.End, sepLine.End)
+	d.deleteRange(headerLine.Start, headerLine.End)
+	rowStart := headerLine.Start
+
+	// Inserting cols newlines at that single empty line produces
+	// cols+1 lines in its place -- the first cols become this table's
+	// own row, the (cols+1)th a fresh trailing paragraph after it,
+	// exactly the shape InsertTable's own doc comment describes.
+	d.Cursor, d.Anchor = rowStart, rowStart
+	d.Insert(strings.Repeat("\n", cols))
+	d.retagTable(li-1, 1, cols, nil, TableSchemeDefault)
+
+	lines = d.LogicalLines()
+	for c := cols - 1; c >= 0; c-- {
+		if cells[c] == "" {
+			continue
+		}
+		d.insertPlainTextAt(lines[li-1+c].Start, cells[c])
+	}
+
+	lines = d.LogicalLines()
+	trailing := lines[li-1+cols].Start
+	d.Cursor, d.Anchor = trailing, trailing
+	return true
+}
+
 // NewlineSmart handles the Enter key specifically -- unlike insert
 // ("\n"), which a plain multi-line paste also goes through and which
 // always defaults new lines to Paragraph, this implements Notion/
@@ -510,6 +741,14 @@ func (d *Document) NewlineSmart() {
 	// touching Blocks at all.
 	if kind == BlockTableCell {
 		d.Insert(string(SoftLineBreak))
+		return
+	}
+
+	// Task #162's own table half: a separator row ("|---|---|") just
+	// completed at the document's very end converts it, and the
+	// header row above it, into a real table instead of an ordinary
+	// new line -- see TryTableShortcut's own doc comment.
+	if d.TryTableShortcut() {
 		return
 	}
 
@@ -628,6 +867,166 @@ func (d *Document) SetColumnCount(n int) {
 		d.Blocks[last+1].ColumnCount = EffectiveColumnCount(d.Blocks, last)
 	}
 	d.Blocks[first].ColumnCount = n
+	// Picking a plain N-column layout means "even split, no
+	// asymmetry" -- clear any "2+1"/"1+2" override this exact block
+	// previously carried (see BlockMeta.ColumnWidths) rather than
+	// leaving a now-stale weight list behind it.
+	d.Blocks[first].ColumnWidths = nil
+}
+
+// minColumnGap/maxColumnGap bound SetColumnGap's input, the same
+// "clamp rather than reject" posture SetColumnCount's own [1, 4] clamp
+// takes. minColumnGap is deliberately > 0: 0 is ColumnGap's own
+// "inherit" sentinel (see BlockMeta.ColumnGap), so a real override can
+// never collide with it.
+const (
+	minColumnGap = 4.0
+	maxColumnGap = 120.0
+)
+
+// EffectiveColumnGap returns the column gap actually in effect at
+// block li -- its own ColumnGap if it explicitly set one, otherwise the
+// nearest explicit value at or before li, or DefaultColumnGap if none
+// of blocks[0:li+1] ever set one. The exact same shape as
+// EffectiveColumnCount, just resolving ColumnGap instead of ColumnCount
+// and falling back to DefaultColumnGap instead of 1.
+func EffectiveColumnGap(blocks []BlockMeta, li int) float64 {
+	for i := li; i >= 0; i-- {
+		if blocks[i].ColumnGap > 0 {
+			return blocks[i].ColumnGap
+		}
+	}
+	return DefaultColumnGap
+}
+
+// ColumnGapsByLine returns, for every block in blocks, the column gap
+// actually in effect there -- the exact same shape as
+// ColumnCountsByLine, just resolving ColumnGap instead of ColumnCount.
+func ColumnGapsByLine(blocks []BlockMeta) []float64 {
+	out := make([]float64, len(blocks))
+	gap := DefaultColumnGap
+	for i, b := range blocks {
+		if b.ColumnGap > 0 {
+			gap = b.ColumnGap
+		}
+		out[i] = gap
+	}
+	return out
+}
+
+// SetColumnGap changes the horizontal whitespace between columns from
+// here on, clamped to [minColumnGap, maxColumnGap] -- the Column
+// Spacing picker's own effect, mirroring SetColumnCount exactly (same
+// open-ended "from here on" marker with no selection, same
+// selection-bounded restore-the-prior-value-just-past-it behavior with
+// one) with ColumnGap in place of ColumnCount throughout.
+func (d *Document) SetColumnGap(px float64) {
+	if px < minColumnGap {
+		px = minColumnGap
+	}
+	if px > maxColumnGap {
+		px = maxColumnGap
+	}
+	d.CollapseCursors()
+	lines := d.LogicalLines()
+	lo, hi := d.Selection()
+	first := LineContaining(lines, lo)
+	last := first
+	bounded := d.HasSelection()
+	if bounded {
+		last = LineContaining(lines, hi)
+	}
+	if bounded && last+1 < len(d.Blocks) && d.Blocks[last+1].ColumnGap == 0 {
+		d.Blocks[last+1].ColumnGap = EffectiveColumnGap(d.Blocks, last)
+	}
+	d.Blocks[first].ColumnGap = px
+}
+
+// EffectiveColumnWidths returns the column width-ratio list actually in
+// effect at block li -- its own ColumnWidths if it explicitly set one
+// (len > 0), otherwise the nearest explicit list at or before li, or
+// nil if none of blocks[0:li+1] ever set one (meaning "even split",
+// see BlockMeta.ColumnWidths). The exact same shape as
+// EffectiveColumnCount/EffectiveColumnGap, just resolving ColumnWidths
+// and falling back to nil instead of a numeric default.
+func EffectiveColumnWidths(blocks []BlockMeta, li int) []float64 {
+	for i := li; i >= 0; i-- {
+		if len(blocks[i].ColumnWidths) > 0 {
+			return blocks[i].ColumnWidths
+		}
+	}
+	return nil
+}
+
+// ColumnWidthsByLine returns, for every block in blocks, the column
+// width-ratio list actually in effect there -- the exact same shape as
+// ColumnCountsByLine/ColumnGapsByLine, just resolving ColumnWidths.
+func ColumnWidthsByLine(blocks []BlockMeta) [][]float64 {
+	out := make([][]float64, len(blocks))
+	var widths []float64
+	for i, b := range blocks {
+		if len(b.ColumnWidths) > 0 {
+			widths = b.ColumnWidths
+		}
+		out[i] = widths
+	}
+	return out
+}
+
+// ColumnWidthsEqual reports whether a and b are the same width-ratio
+// list -- both nil (or both empty) counts as equal. Slices aren't
+// comparable with Go's own == the way ColumnCount/ColumnGap's plain
+// ints are, so layout.go's own region-transition check (editor
+// package, wasm-only) uses this instead to detect whether
+// ColumnWidths actually changed between two adjacent lines.
+func ColumnWidthsEqual(a, b []float64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// SetColumnWidths applies an explicit width-ratio layout (task #136's
+// asymmetric "2+1"/"1+2" presets) from here on -- e.g. weights
+// [2, 1] for "2+1" (a wide column then a narrow one), [1, 2] for "1+2"
+// (the mirror image). Sets both ColumnCount (len(weights), clamped to
+// [1, 4] the same as SetColumnCount) and ColumnWidths (a copy of
+// weights) together on the same block, mirroring SetColumnCount's own
+// open-ended (no selection) / selection-bounded behavior exactly --
+// restoring both the prior ColumnCount and ColumnWidths on the block
+// right after a bounded selection, not just ColumnCount. A nil or
+// empty weights is a no-op: there's no sensible "0-column" layout to
+// apply.
+func (d *Document) SetColumnWidths(weights []float64) {
+	if len(weights) == 0 {
+		return
+	}
+	n := len(weights)
+	if n > 4 {
+		n = 4
+		weights = weights[:4]
+	}
+	cp := append([]float64(nil), weights...)
+	d.CollapseCursors()
+	lines := d.LogicalLines()
+	lo, hi := d.Selection()
+	first := LineContaining(lines, lo)
+	last := first
+	bounded := d.HasSelection()
+	if bounded {
+		last = LineContaining(lines, hi)
+	}
+	if bounded && last+1 < len(d.Blocks) && d.Blocks[last+1].ColumnCount == 0 {
+		d.Blocks[last+1].ColumnCount = EffectiveColumnCount(d.Blocks, last)
+		d.Blocks[last+1].ColumnWidths = EffectiveColumnWidths(d.Blocks, last)
+	}
+	d.Blocks[first].ColumnCount = n
+	d.Blocks[first].ColumnWidths = cp
 }
 
 // SetBlockStyle sets StyleName to name on every block spanned by the
@@ -1489,7 +1888,11 @@ func (d *Document) RowHeightAt(idx int) float64 {
 			// overrides) -- close enough for the caret/scroll uses this
 			// serves; the layout pass itself uses the real frame width.
 			cols := EffectiveColumnCount(d.Blocks, li)
-			return ImageRowHeight(d.Blocks[li], d.ColumnContentWidth(cols))
+			gap := EffectiveColumnGap(d.Blocks, li)
+			return ImageRowHeight(d.Blocks[li], d.ColumnContentWidth(cols, gap))
+		}
+		if d.Blocks[li].Kind == BlockFormField {
+			return FormFieldRowHeight(d.Blocks[li])
 		}
 		sizes := d.MaxFontSizeByLine()
 		maxSize := 0.0

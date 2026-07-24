@@ -2176,3 +2176,354 @@ unedited from its original text.
   the submenu's own three items, applying Banded Rows and confirming a
   *different* cell in the same table reports the same scheme, and
   clearing back to Default).
+
+- **Markdown auto-conversion: links and tables (task #162).** **Done.**
+  Today's `markdownShortcut` map (`blocks.go`) only ever covered
+  whole-*line* Kind conversions (`#`/`##`/`###`, `-`/`*`, `1.`, `>`,
+  code's triple-backtick); links and tables needed two genuinely
+  different mechanisms, since neither is a whole-line conversion.
+
+  **Link syntax, `[label](url)`** (`model/link.go`): converts a
+  mid-line *span*, not a whole line's own Kind, so it can't reuse
+  `TryMarkdownShortcut`'s line-Kind-only shape -- `TryLinkShortcut`
+  fires the moment the closing `)` is typed, scanning backward on the
+  current line for a well-formed, immediately-adjacent
+  `[label](url)`: the `(` right before the `)`, a `]` immediately
+  before *that* (Markdown's own no-gap-between-them syntax), then the
+  `[` matching it, aborting early on any unrelated bracket/paren hit
+  along the way (so it can never reach back across an earlier,
+  already-converted part of the line -- that text no longer contains
+  any brackets/parens of its own once `InsertLink` has replaced it).
+  `LooksLikeURL` (moved here from `clipboard.go`, which now calls this
+  copy instead of keeping its own) validates the destination the same
+  conservative "`http(s)://` prefix only" way paste-a-URL-over-a-
+  selection already did. An empty label/url, a non-URL destination, or
+  a malformed/gapped pattern simply doesn't fire, leaving the typed
+  text alone -- the same "no match, no-op" posture every existing
+  shortcut takes.
+
+  **Table syntax, `| a | b |`** (`model/blocks.go`): fires from
+  `NewlineSmart`, the moment Enter completes a separator row
+  (`|---|---|`, `tableSeparatorCols` validates the shape -- each cell
+  only `-` with optional `:` alignment markers, parsed but not applied
+  anywhere, since this table model has no per-column alignment concept
+  yet) immediately below a matching pipe-row header
+  (`tablePipeRowCells`) with the same column count. `TryTableShortcut`
+  drops both rows' own pipe/dash syntax entirely and converts them into
+  a real single-row `BlockTableCell` grid (the same `retagTable`
+  machinery `InsertTable` itself uses), each header cell's own typed
+  text copied into its matching cell, with one trailing empty
+  paragraph left after the table to keep typing on -- exactly
+  `InsertTable`'s own "empty paragraph converts in place, one trailing
+  line after" shape. Column count/header cell mismatch, a non-pipe-row
+  header, or an ordinary line simply doesn't fire.
+
+  **Still open:** the table conversion only fires completing the
+  *document's own last line* -- mid-document, deciding what happens to
+  whatever already follows the separator row (splitting it around the
+  new table the way `InsertTable`'s own two-branch shape already knows
+  how to, but only for an *empty* insertion point) is a meaningfully
+  bigger problem than this pass attempts, the same "documented v1 scope
+  cut" every other feature in this file takes. Multi-row tables (a
+  header plus real data rows, not just the header alone) aren't
+  auto-detected either -- typing further `| a | b |` rows below an
+  already-converted table doesn't append to it; a user can still do
+  that manually via the toolbar/context menu's own row-insert actions.
+
+  Verified by native tests in `model/link_test.go`
+  (`TestLooksLikeURL`, `TestTryLinkShortcutConvertsAWellFormedSpan`,
+  `TestTryLinkShortcutDoesNotFireForANonURLDestination`,
+  `TestTryLinkShortcutRequiresNoGapBetweenBracketAndParen`,
+  `TestTryLinkShortcutDoesNotFireForAnEmptyLabelOrURL`,
+  `TestTryLinkShortcutCollapsesCursorsOnlyWhenItFires`,
+  `TestTryLinkShortcutWorksInsideATableCell`,
+  `TestTryLinkShortcutIgnoresAnEarlierUnrelatedParenPair`) and
+  `model/tables_test.go` (`TestTableSeparatorCols`,
+  `TestTablePipeRowCells`,
+  `TestTryTableShortcutConvertsHeaderAndSeparatorIntoATable`,
+  `TestTryTableShortcutConvertsAThreeColumnTable`, plus the
+  no-match cases), and new `verify_editing.ts` e2e coverage for both
+  the link conversion (including a non-URL destination left untouched)
+  and the table conversion.
+
+- **Document versioning (task #157).** **Done, v1.** Today's
+  `storage.Adapter` (`storage.go`) only ever held *current* state --
+  saving overwrites, with no timeline of past states to look back
+  through at all. `storage/versions.go` adds a deliberately separate
+  `VersionStore` interface (`SaveVersion`/`ListVersions`/`LoadVersion`/
+  `DeleteVersion`, keyed by document ID *plus* a version's own
+  identity, a dimension `Adapter`'s plain per-ID methods have no room
+  for) rather than a second method set bolted onto `Adapter`: version
+  history deliberately does **not** follow a document's own
+  configurable live storage backend choice (LocalStorage/IndexedDB/
+  Remote) at all -- it always persists through its own dedicated
+  IndexedDB database (`"ondesign-versions"`, `storage/
+  browserversions.go`'s `IndexedDBVersionStore`), entirely separate
+  from the live document's own `"ondesign"` database, regardless of
+  which backend the document itself is saved through. Teaching all
+  three existing backends this same second, timeline-shaped operation
+  (and, for Remote, a whole server-side API addition to
+  `gojiberry/docstore`) was judged a meaningfully larger, separate
+  change, not attempted here -- the same documented v1 scope cut every
+  other feature in this file takes. `formatVersionID` renders a
+  nanosecond-precision UTC timestamp in a fixed-width, lexicographically
+  sortable layout, so `sortVersionsNewestFirst` needs no separate
+  timestamp parse-and-compare step; `IndexedDBVersionStore` has no
+  secondary index to filter by document ID (gojiberry's own IndexedDB
+  wrapper doesn't expose one) -- `ListVersions` fetches the whole
+  `"versions"` object store via `GetAll()` and filters/sorts
+  client-side instead, plenty cheap at this app's single-user local-
+  editor scale.
+
+  v1 is an explicit, user-triggered "Save Version Now" action only
+  (optionally labeled via a `Window.Prompt`, `versions.go`'s
+  `saveNamedVersion`) -- not an automatic autosave-cadence snapshot.
+  Unlike `tag.go`'s own `openBlockTagPrompt` (where a cancelled/blank
+  prompt means "no change", to avoid silently wiping existing data), an
+  unlabeled version is a valid, common, low-risk outcome, not a
+  destructive one -- so `saveNamedVersion` always saves regardless of
+  what the prompt returns, showing an unlabeled version as
+  "Unlabeled" in the list rather than treating "" as "abort". A new
+  "Version History…" File menu item (`ui/filemenu.gox`, a "restore"
+  Material Symbols glyph added to `index.html`'s own subsetted
+  `icon_names=`) opens `VersionPanel` (`ui/versionpanel.gox`, modeled
+  directly on the read-only `HistoryPanel` command-history panel but
+  adding the Save button that one doesn't need), listing every saved
+  version newest first with Restore/Delete actions per row. Restoring
+  mirrors `documentmanager.go`'s own `openDocument` almost exactly --
+  "restoring just replaces, the same way opening a different document
+  already does" -- flushing any pending autosave first, replacing
+  `ed.doc` wholesale, and resetting undo history (`ed.initUndo()`), not
+  trying to make the restore itself undoable via the in-app undo stack;
+  it also explicitly re-saves through `ed.storage` afterward, unlike
+  `openDocument`, since restoring overwrites what "current" means for
+  the *same* document ID (switching to a different document's own
+  storage record needs no such re-save, since that record is already
+  correct and untouched).
+
+  **Still open:** no automatic autosave-cadence snapshotting (ROADMAP's
+  own pre-existing sketch flagged the "avoid drowning small documents
+  in near-duplicate versions" risk this would need to solve first) and
+  no version diff view (what changed between two versions, rather than
+  just the whole content back then) -- both natural follow-on work, not
+  required for v1.
+
+  Verified by native tests in `storage/versions_test.go`
+  (`TestFormatVersionIDIsFixedWidthAndSortableChronologically`,
+  `TestVersionKeyDisambiguatesDocuments`,
+  `TestSortVersionsNewestFirst`), and new `verify_versions.ts` e2e
+  coverage driving the full save (labeled and unlabeled)/list/restore/
+  delete cycle through the real File menu, panel, and browser
+  prompt/confirm dialogs.
+
+- **Form fields (task #95) and fill mode (task #96).** **Done, v1.**
+  Five insertable field kinds -- text, number, checkbox, select, and
+  number range -- as a new `BlockFormField` content kind
+  (`model/formfields.go`), the same "empty logical line, real content
+  lives on `BlockMeta`" shape `BlockImage` already established rather
+  than a formatted-line `BlockKind`. Every kind shares one flat
+  `BlockMeta.FormFieldValue string` rather than a typed union (a bool
+  for checkbox, a float64 for number/number-range, ...): a single flat
+  field `marshalDocument`/`unmarshalDocument` already serializes for
+  free as part of `BlockMeta`, with every mutator
+  (`SetFormFieldValue`/`ToggleFormFieldChecked`/`CycleFormFieldOption`)
+  validating against the field's own `FormFieldType` before writing,
+  so nothing downstream needs the Go type system to enforce it.
+  `InsertFormField` mirrors `InsertImage`'s own "convert an empty
+  paragraph in place, otherwise split around a fresh line" shape,
+  rejecting an unlabeled field outright the same way `InsertImage`
+  rejects a blank `src`.
+
+  A new Insert Form Field toolbar button opens `#formfield-panel`
+  (`ui/formfieldpanel.gox`, `editor/formfields.go`) -- a label + type
+  picker, with the type `<select>`'s own "change" event
+  (`refreshFormFieldPanelVisibility`) showing only the property group
+  relevant to the selected kind (text: placeholder/min/max
+  length/autocomplete; number and number range share Min/Max/Step;
+  select: a comma-separated options list). Rendering
+  (`rendering.go`'s new `drawFormField`, dispatched from
+  `drawBlockDecorations`'s existing per-`BlockKind` switch, the same
+  place `BlockImage`/`BlockTableCell` already draw their own pixels)
+  draws a bold label above a bordered input box showing the current
+  value or a greyed placeholder, except checkbox (a single inline row:
+  glyph + label, like a real `<input type=checkbox>`) and number range
+  (a slider track, filled portion, and thumb instead of a text box --
+  visually distinct from a plain number field). `FormFieldRowHeight`
+  (`model/formfields.go`) is a fourth `ImageRowHeight`-style row-height
+  dispatch site, needed in all four places this codebase's own
+  per-`BlockKind` row-height math is independently duplicated
+  (`layout.go`'s `layoutDocument`, `main.gox`'s `redrawImpl`,
+  `rendering.go`'s `drawBlockDecorations`, and `model.RowHeightAt`).
+
+  **Fill mode** (`ed.formFillMode`, a plain independent toggle from
+  `ed.viewMode` -- see `formfields.go`'s own top doc comment for why a
+  View-mode share-link recipient can still fill out a form without
+  being able to edit the surrounding document) is a new toolbar
+  toggle button; while on, a left-click on a `BlockFormField` line's
+  own row (`wire`'s `OnMouseDown`, gated the same "char-index
+  `HitTest` then `Kind` check" way `canvascontextmenu.go`'s own
+  image/table detection already works, no rect-based hit test needed)
+  fills it in instead of placing the text cursor there: checkbox
+  toggles and select cycles to its next option immediately on click,
+  while text/number/number-range prompt for a new value
+  (`Window.Prompt`, the same complexity-avoidance trade Insert Link's
+  own label/href dialog and the page-size Custom prompt already take
+  over real in-place canvas text editing or a drag-driven slider
+  thumb). A cancelled/blank prompt leaves the field's own prior value
+  untouched -- tag.go's own `openBlockTagPrompt` precedent, since a
+  filled-in form value is exactly the kind of real data silently
+  wiping would be destructive to (unlike task #157's own
+  `saveNamedVersion`, which always saves regardless of what the prompt
+  returns -- an unlabeled version isn't destructive the same way). A
+  number/number-range value outside `[FormFieldMin, FormFieldMax]`
+  clamps rather than rejects, matching how a real `<input type=number
+  min max>`/`type=range` already clamps in a browser.
+
+  A form field has no dedicated `export.BlockKind` -- there's no
+  meaningful "interactive widget" concept in a static Markdown/HTML/
+  RTF/EPUB/PDF/DOCX export, so `exportBlockKind` maps `BlockFormField`
+  to `export.Paragraph` and `FormFieldExportText` renders its current
+  state as one plain text line (`"Label: value"`, or a Unicode
+  checkbox glyph plus label) that every existing Exporter already
+  knows how to render as an ordinary paragraph, with no changes to
+  `editor/export` itself needed.
+
+  **Still open:** no drag-to-set-the-slider (number range's own value
+  only ever changes via the same prompt every other kind uses, not by
+  dragging its own thumb), no in-place typing (every value entry goes
+  through `Window.Prompt`, not real canvas text input), and no
+  required-field validation (an unfilled form saves/exports exactly
+  as-is, the same way an empty document does) -- all documented v1
+  scope cuts, not oversights.
+
+  Verified by native tests in `model/formfields_test.go`
+  (`TestFormFieldTypeStringAndParseRoundTrip`,
+  `TestInsertFormFieldConvertsAnEmptyParagraphInPlace`,
+  `TestInsertFormFieldSplitsANonEmptyLineAroundTheField`,
+  `TestInsertFormFieldRejectsAnEmptyLabel`,
+  `TestFormFieldRowHeightIsSmallerForCheckboxThanEveryOtherKind`,
+  `TestSetFormFieldValueOnText`,
+  `TestSetFormFieldValueOnNumberClampsToBounds`,
+  `TestSetFormFieldValueOnSelectRequiresAKnownOption`,
+  `TestSetFormFieldValueOnWrongLineOrKindFails`,
+  `TestToggleFormFieldChecked`,
+  `TestCycleFormFieldOptionWrapsAndStartsAtTheFirst`,
+  `TestCycleFormFieldOptionRejectsNoOptionsOrWrongKind`,
+  `TestFormFieldExportText`), and new `verify_formfields.ts` e2e
+  coverage driving the Insert dialog's own type-dependent property
+  visibility and a full insert/fill/read-back cycle for every field
+  kind through the real toolbar, panel, and canvas clicks.
+
+- **Digital signatures (task #98).** **Done, v1**, for the "web-
+  standard signing path" half of this task's own ROADMAP entry --
+  "regional signature systems reached through the plugin API" (that
+  entry's own second half) stays exactly where the entry always
+  scoped it, the plugin API (task #71), not attempted here, since
+  those vary too much by jurisdiction to bake into the core app.
+  `model/signing.go` is a real cryptographic signature over a
+  document's own content (ECDSA P-256/SHA-256, Go's standard
+  `crypto/ecdsa`) rather than a drawn/typed signature widget inserted
+  into the document (that's closer to a form field, task #95's own
+  scope) -- pure, portable Go code that compiles identically for a
+  native unit test and for `GOOS=js GOARCH=wasm`, with no browser
+  SubtleCrypto interop needed at all. `Document.Signatures []Signature`
+  is document-level, not anchored to any block/text range (signing is
+  an act over the *whole document's* content at a point in time, the
+  same flat-slice posture Comments/Tags already take), letting
+  multiple people each sign the same document -- a real multi-party
+  contract's own shape.
+
+  `SignDocument` hashes a `serializedDocument` snapshot with its own
+  `Signatures` field cleared first (so a document's own accumulated
+  signatures never feed back into what each one covers) and signs that
+  hash; the resulting `Signature.PublicKey` (x509 PKIX DER, base64)
+  travels inside the document itself, so anyone who opens it --not
+  just the original signer -- can call `VerifySignature`, which always
+  *re-hashes the document's current content* rather than trusting the
+  stored `ContentHash`, so any edit made after signing is caught by
+  the cryptographic check itself. `editor/signing.go` generates this
+  browser's own signing key once and persists it in LocalStorage
+  (`"ondesign-signing-key"`, the same "this browser's own identity"
+  footing `authTokenStorageKey` already takes for a session token) --
+  entirely separate from a saved document's own embedded public key,
+  and unrelated to task #141's own OIDC sign-in (`SignerName` is free
+  text, only *defaulted* from a signed-in user's own display name via
+  `commentAuthorName`).
+
+  A new "Signatures…" File menu item opens `#signing-panel`
+  (`ui/signingpanel.gox`, modeled on `VersionPanel`'s own shape): the
+  document's current content fingerprint, a "Sign Document" button
+  (prompting for a signer name -- an empty/cancelled prompt aborts the
+  whole action outright, unlike a version's own optional label or a
+  form field's "leave the prior value alone" precedent, since there's
+  no prior value here to preserve and a signature with no identified
+  signer would be actively misleading), and a list of every signature
+  with a live Verified/Tampered status (re-verified on every render,
+  not a cached flag) plus a Remove action. `#doc-state`'s new
+  `signatures=` field (`"N/valid"`/`"N/invalid"`, or `""` for an
+  unsigned document) is the e2e hook for all of this, since a
+  signature's own validity isn't something canvas pixels alone can
+  confirm.
+
+  **Still open:** no export integration (a signed document's own
+  PDF/DOCX/etc. export carries no visible "signed by" mark or
+  signature block -- exporting was judged a separate, meaningfully
+  larger problem than verifying inside the app itself, not attempted
+  here) and no way to *import* someone else's signing key across
+  browsers/devices (today's key is generated once per browser and
+  never leaves it, so the same person signing from two different
+  browsers gets two different, independently-valid identities rather
+  than one portable one) -- both natural follow-on work, not required
+  for v1.
+
+  Verified by native tests in `model/signing_test.go`
+  (`TestSigningKeyEncodeDecodeRoundTrip`,
+  `TestDecodeSigningKeyRejectsGarbage`,
+  `TestSignDocumentAndVerifySignature`,
+  `TestVerifySignatureDetectsTampering`,
+  `TestVerifySignatureRejectsAWrongKey`,
+  `TestVerifySignatureRejectsMalformedFieldsWithoutError`,
+  `TestSignDocumentTwiceAllowsMultipleSigners`, `TestRemoveSignature`,
+  `TestHashDocumentContentIsStableAndChangesWithContent`), and new
+  `verify_signing.ts` e2e coverage driving a full sign/tamper-detect/
+  remove cycle through the real File menu, panel, and browser prompt/
+  confirm dialogs.
+
+- **Insert formula (task #99).** **Done, v1.** A new `BlockFormula`
+  content kind for math-expression lines -- real, editable text
+  content, the same "just another simple-formatted-line kind" shape
+  `BlockCode` already has, not an empty-line-plus-widget the way
+  `BlockImage`/`BlockFormField` are. There's no math-typesetting
+  engine anywhere in this codebase (or a portable Go one to reach
+  for), so a formula's own "layout" is just its raw expression text
+  rendered in a visually distinct style -- italic serif
+  (`FontFor`'s new `BlockFormula` case) on a light-lavender tinted
+  background (`rendering.go`'s `drawBlockDecorations`, mirroring
+  `BlockCode`'s own light-gray fill) -- the same honest degradation
+  `ColumnBreak`'s own static export already takes rather than
+  attempting real 2D glyph layout (fractions/exponents/radicals) this
+  codebase has no engine for.
+
+  Two ways in, both converting the cursor's *current* line in place
+  (no split, no trailing paragraph added, since a formula needs more
+  typing right there, unlike an image/table/form field's own inserted-
+  then-move-past shape): typing `"$$ "` at the start of a line
+  (`markdownShortcut`'s new `"$$"` entry, `model/blocks.go`) --
+  Notion/Pandoc's own convention for this -- or a new "Insert Formula"
+  toolbar button (`InsertFormula`, `editor/formula.go`). No dialog
+  needed for either: a formula has no properties to collect, the same
+  "no panel" shape converting to a code block already has.
+
+  No dedicated `export.BlockKind` either -- `exportBlockKind` maps
+  `BlockFormula` to `export.Code`, the same honest "render the raw
+  text verbatim/monospace" equivalent a code block already gets,
+  needing no changes to `editor/export` itself.
+
+  Verified by native tests in `model/formula_test.go`
+  (`TestMarkdownShortcutDollarDollarConvertsToFormula`,
+  `TestMarkdownShortcutDollarDollarDoesNotFireMidLine`,
+  `TestInsertFormulaConvertsTheCursorsCurrentLine`,
+  `TestInsertFormulaIsANoOpOnATableCell`,
+  `TestBlockFormulaStringAndParseRoundTrip`,
+  `TestFontForBlockFormulaIsItalicSerif`), and new `verify_editing.ts`
+  e2e coverage for both the `"$$ "` shortcut and the toolbar button.

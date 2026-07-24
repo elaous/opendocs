@@ -59,48 +59,71 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
      priority right now, so this and any further frame-feature work is
      on hold until those catch up.
 
-  Still open, a smaller UI-layer slice independent of phase 3: today's
-  toolbar exposes exactly four separate buttons
-  (`toolbar-columns-1`..`toolbar-columns-4`, `main.gox`'s own
-  `SetColumnCount(count)` wiring), each an equal-width split
-  (`columnContentWidth`'s own even division). A real column-layout
-  picker, closer to what Word/Pages/InDesign expose, would replace
-  those four buttons with **one** "Columns" toolbar icon (a 2-column
-  glyph, since that's the most reached-for non-default layout) that
-  opens a dropdown menu -- the same open/backdrop/item shape
-  `canvascontextmenu.go`'s own `item` helper already establishes --
-  listing every layout option as its own icon **plus** label, each
-  icon literally the layout it names: a set of parallel vertical
-  lines divided the way that option divides the page, so "2+1" reads
-  as two lines close together then a gap then one line further right
-  (a wide column then a narrow one), "1+2" the mirror image (narrow
-  then wide), and 1/2/3/4 each just that many evenly-spaced lines --
-  new custom icon assets, not existing Material Symbols glyphs (no
-  stock icon set draws "unequal column split" at this level of
-  literalness). The layout set itself: **1, 2, 3, 4** (today's even
-  splits, unchanged), plus **2+1** and **1+2** -- three columns total
-  where two of them are merged into one wide column, wide-then-narrow
-  or narrow-then-wide -- which needs `BlockMeta.ColumnCount` to carry
-  more than a bare integer (an explicit width-ratio list, the same
-  shape `TableColWidths` already establishes for a table's own
-  columns above, e.g. `ColumnWidths []float64` alongside it, nil
-  meaning "even split" so every existing document/test keeps its
-  current 1/2/3/4 meaning unchanged).
-
-  The same menu would add two items with no toolbar equivalent today
-  at all: **Add Column Break**, a forced break that moves whatever
-  comes after the cursor to the start of the *next* column
-  immediately (InDesign/Word's own "column break," distinct from
-  `SetColumnCount`'s "how many columns from here on" mode switch --
-  needs a new marker layout.go's own column-flow math recognizes,
-  since nothing today lets a user force an early column boundary
-  independent of where content naturally overflows one), and a
-  **Column spacing** number input exposing `columnGap` (hardcoded at
-  24px today, `layout.go`) as a per-document or per-region
-  setting instead of a fixed constant -- most naturally another
-  `BlockMeta` field alongside `ColumnCount`/`ColumnWidths`, following
-  the same sparse "0 means inherit the value in effect before this
-  block" marker convention `ColumnCount` itself already uses.
+  A smaller UI-layer slice independent of phase 3, task #136 (column-
+  layout picker: icons for 1/2/3/4/2+1/1+2, column break, spacing):
+  - **Done: Column Break.** Ctrl/Cmd+Shift+Enter inserts `model.ColumnBreak`
+    (U+2029 PARAGRAPH SEPARATOR), `SoftLineBreak`'s (U+2028) sibling --
+    a forced break that jumps the flow straight to the top of the
+    *next column* (or the next page, in a single-column region, the
+    natural fallback), distinct from `SetColumnCount`'s "how many
+    columns from here on" mode switch. Doesn't start a new logical
+    line/`BlockMeta` (same footing as `SoftLineBreak`), so ordinary
+    insert/backspace/delete and cursor-fan-out need no special-casing;
+    only `layout.go`'s `layoutDocument` (the new `advanceColumn`
+    closure) and `exportSegments` (approximated as a plain `SoftBreak`
+    segment -- static export formats have no real column-flow
+    semantics to represent a column jump with) treat it specially.
+  - **Done: Column spacing.** `BlockMeta.ColumnGap` exposes the
+    horizontal whitespace between columns (hardcoded at 24px before
+    this) as a per-block marker on the exact same sparse "0 means
+    inherit the value in effect before this block" convention
+    `ColumnCount` itself already uses -- `EffectiveColumnGap`/
+    `ColumnGapsByLine` mirror `EffectiveColumnCount`/
+    `ColumnCountsByLine` exactly, and `SetColumnGap` mirrors
+    `SetColumnCount`'s own open-ended/selection-bounded behavior,
+    clamped to `[minColumnGap, maxColumnGap]` = `[4, 120]`px. Wired to
+    a `toolbar-columngap` picker (12/24/36/48px) next to the column-
+    count buttons, reported via `#doc-state`'s `columnGap=` field.
+  - **Done: asymmetric "2+1"/"1+2" column widths.** `BlockMeta.ColumnWidths
+    []float64` is an explicit per-column weight-ratio list -- `[2, 1]`
+    for "2+1" (a wide column then a narrow one), `[1, 2]` for "1+2"
+    (the mirror image) -- on the same sparse "nil means inherit/even
+    split" footing `ColumnCount`/`ColumnGap` already use
+    (`EffectiveColumnWidths`/`ColumnWidthsByLine` mirror
+    `EffectiveColumnCount`/`ColumnCountsByLine` exactly).
+    `ColumnWidthAt`/`ColumnLeftAt` (`model/layout.go`) are the weighted
+    siblings of `ColumnContentWidth`/`ColumnLeft`, falling back to
+    that same plain even split whenever `len(weights) != n` (a stale
+    marker inherited across a since-changed column count, self-
+    correcting rather than needing the two fields kept in lockstep).
+    `SetColumnWidths` mirrors `SetColumnCount`'s own open-ended/
+    selection-bounded behavior, setting both `ColumnCount` and
+    `ColumnWidths` together; `SetColumnCount` in turn clears
+    `ColumnWidths` on the block it writes to, so picking a plain
+    1/2/3/4 layout means "even split" again, not "keep whatever
+    asymmetry was set before". Wired to two new toolbar buttons
+    (`toolbar-columns-2-1`/`toolbar-columns-1-2`, plain "2+1"/"1+2"
+    text labels, the same convention 1/2/3/4 already use), reported
+    via `#doc-state`'s new `columnWidths=` field (comma-joined, e.g.
+    `"2,1"`, empty for an even split).
+  - Still open: today's toolbar exposes six separate buttons
+    (1/2/3/4/2+1/1+2, plain text/digit labels) rather than **one**
+    "Columns" toolbar icon (a 2-column glyph, since that's the most
+    reached-for non-default layout) that opens a dropdown menu -- the
+    same open/backdrop/item shape `canvascontextmenu.go`'s own `item`
+    helper already establishes -- listing every layout option as its
+    own icon **plus** label, each icon literally the layout it names:
+    a set of parallel vertical lines divided the way that option
+    divides the page, so "2+1" reads as two lines close together then
+    a gap then one line further right, "1+2" the mirror image, and
+    1/2/3/4 each just that many evenly-spaced lines. This needs new
+    custom icon assets, not existing Material Symbols glyphs (no stock
+    icon set draws "unequal column split" at this level of
+    literalness, and this codebase has zero custom-SVG-icon precedent
+    anywhere -- see toolbar.gox's own `iconSpan`, ligature-based
+    Material Symbols only) -- a pure UI-polish item, independent of the
+    data model/layout math above, which is already fully in place and
+    usable via the six existing buttons.
 - **Typography.** **Done** for the browser: font size and font family
   as per-character/selection properties (`charFormat.FontSize`/
   `FontFamily`, the formatting cascade's most specific layer — an
@@ -225,11 +248,12 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
      the user likes, and "Replace Image…" picks the edited file back in
      to that exact same block afterward, keeping its float/wrap/crop/
      rotation and position in the document untouched.
-- **Other text elements**: tables, formulas, and a horizontal rule
-  (`<hr>`-equivalent) — like images, none of these fit the current
-  `BlockKind` model (a single formatted-rune line) as-is; each needs
-  its own kind of content (a grid of cells, a math expression) with
-  its own layout rules, not just another font/case transform.
+- **Other text elements**: a horizontal rule (`<hr>`-equivalent) — like
+  images, this doesn't fit the current `BlockKind` model (a single
+  formatted-rune line) as-is; it needs its own kind of content, not
+  just another font/case transform. (Tables and formulas, once also
+  listed here, are both **Done** -- see the Tables and Insert formula
+  entries in docs/CHANGELOG.md.)
 - **Page elements**: running headers/footers, page numbers, and
   footnotes — none of these are part of the document's own linear text
   flow (a footnote's *marker* sits inline, but its *content* renders
@@ -429,55 +453,6 @@ depends on what:
   remote peer -- `sync.go`'s `docSync` only carries `ID`/`Kind`
   (string)/`Content`/`Order` into a `gojiberry/crdt.Block`, a
   pre-existing, documented gap this simply inherits.
-- **Markdown auto-conversion: links and tables.** Today's
-  `markdownShortcut` map (`blocks.go`) only covers whole-*line* Kind
-  conversions -- `#`/`##`/`###`, `-`/`*`, `1.`, `>`, and code's
-  triple-backtick, each triggered by typing the one character right
-  after the recognized prefix (a space, or the third backtick) and
-  consuming that trigger text. Links and tables need two genuinely
-  different mechanisms, neither built yet:
-  - **Link syntax, `[label](url)`.** Unlike the existing shortcuts,
-    this converts a *span* mid-line, not a whole line's own Kind, so
-    it can't reuse `TryMarkdownShortcut`'s line-Kind-only shape
-    directly -- it needs its own hook, triggered the moment the
-    closing `)` is typed: scan backward on the current line for a
-    well-formed `[...](...)` immediately before the cursor (bounded
-    by the line start or wherever the last successful conversion left
-    off, so it can't reach back across an earlier, already-settled
-    part of the line), validate the URL the same conservative way
-    `looksLikeURL` already does for paste-a-URL-over-a-selection
-    (clipboard.go), then delete the whole matched span and replace it
-    with just the label text carrying `StyleName: "Link"` and `Href`
-    -- exactly `Document.InsertLink`'s own existing shape (`link.go`),
-    just fed a range this hook computed instead of the Insert Link
-    dialog's own selection. An incomplete or malformed pattern (no
-    closing paren yet, an unbalanced bracket, a URL that fails the
-    loose check) simply doesn't trigger, leaving the typed text alone
-    -- the same "no match, no-op" posture `TryMarkdownShortcut` already
-    takes.
-  - **Table syntax, `| a | b |`.** A real markdown table is normally a
-    header row, a separator row (`|---|---|`), and one or more data
-    rows -- detecting the whole shape (not just one row in isolation)
-    is what lets the column *count* and the *real* row count both be
-    inferred from what was actually typed, rather than needing a
-    separate row/column prompt the way the toolbar's Insert Table
-    button still would. The natural trigger point is the Enter right
-    after a separator row is completed: at that point the header row
-    above it fixes the column count, and `InsertTable(rows, cols)`
-    (`blocks.go`) converts the whole typed block into a real
-    `BlockTableCell` grid in one shot, dropping the pipe/dash syntax
-    entirely and copying each header/data cell's own text into its
-    matching cell. Simpler alternative, if the multi-line parse proves
-    fragile in practice: convert on the very first `| a | b |` row
-    alone (no separator row required), immediately, the same
-    single-line-trigger shape every existing shortcut already uses --
-    fewer typed characters recognized correctly, but one mechanism
-    instead of two, and still upgradable to the fuller header+
-    separator detection later without changing the data model. Either
-    way, undo is free: both would go through `InsertLink`/
-    `InsertTable`, ordinary buffer mutations `save()`'s own snapshot-
-    based undo already covers with no extra wiring, the same as every
-    existing shortcut.
 - **Language.** A spell checker is **Done** (task #79): `spell.go`
   (no build tag, the same "pure logic gets a plain native unit test"
   split `layout.go`/`config.go` establish) embeds
@@ -1247,45 +1222,6 @@ depends on what:
   same single-card context menu a right-click does; nothing else in
   this app has a multi-item bulk-selection pattern yet either, so this
   would be the first.
-- **Document versioning.** The fuller version of the "Revision
-  history/restore" gap the Collaboration entry above already flags in
-  passing: today `storage.go`'s adapters only ever hold *current*
-  state -- saving overwrites, there's no timeline of past ones to look
-  back through at all, autosave or otherwise. Needed: a snapshot taken
-  on some cadence (autosave already debounces saves on a timer,
-  `main.gox`'s `ed.save()` -- a version could piggyback on a coarser
-  version of that same timer, or a store-a-snapshot-only-when-it's-
-  meaningfully-different heuristic instead of one per save to avoid
-  drowning small documents in near-duplicate versions), or on demand
-  (an explicit "Save a named version" action, the same "let a real
-  moment be findable later" reasoning tags/named styles already use
-  elsewhere in this app); a `StorageAdapter`-level (or sibling) place
-  to persist them keyed by document ID + timestamp, since today's
-  `List`/`Save`/`Load`/`Delete` interface has no notion of "which
-  version" at all, only "the document"; and a UI -- most naturally a
-  panel reachable from the document manager card's own context menu
-  (`documentmanager.go`) or the File menu -- to browse a document's own
-  version list (timestamp, and a named-version's own label) and
-  restore one, most simply by loading it as the current state (a real
-  three-way merge against live edits is a further, harder step, not
-  needed for a first cut: restoring just replaces, the same way
-  opening a different document already does). A version diff view
-  (what changed between two versions, not just "here's the whole
-  content back then") is natural follow-on work once plain restore
-  exists, not required for v1. Like a table's own `TableRow`/`TableCol`
-  and a comment's own `CommentID` (see the Tables and Collaboration
-  entries above), this only ever needs to work against one adapter's
-  own local timeline -- it has no interaction with `sync.go`'s live
-  CRDT merge at all, a different, already-live mechanism for
-  reconciling concurrent edits in real time rather than restoring a
-  past snapshot.
-- **Forms.** Insertable form fields (text, number, checkbox, select,
-  number range), each with their own properties (text: min/max length,
-  autocomplete; number: min/max/step) -- a new content kind, the same
-  "doesn't fit a single formatted-line `BlockKind`" situation tables/
-  formulas are in. A fill-out mode for actually entering/collecting
-  data into those fields, distinct from editing them, follows once the
-  fields themselves exist.
 - **Links** are **Done** (see the `link.go`/`model/link.go` entry
   above): a real `href` field on `charFormat`, an Insert Link dialog
   (label + href directly, `#link-panel`), a search-assisted flow for
@@ -1355,10 +1291,6 @@ depends on what:
   see the Tag system and Background images entries above for what
   shipped there (both were also once described in this same bullet,
   back when neither existed yet).
-- **Signing.** Digital signatures via both a web-standard signing path
-  and regional signature systems reached through the plugin API (not
-  baked into the core app, since those systems vary a lot by
-  jurisdiction).
 - **Platform and polish.** Accessibility (a canvas-rendered document has
   no screen-reader story at all today -- needs an ARIA-live/shadow-DOM
   text mirror or similar on top of the existing rendering); an in-app

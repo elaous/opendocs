@@ -99,13 +99,13 @@ func TestApplyHandleDeltaClampsToMinimumSizeKeepingFixedEdge(t *testing.T) {
 
 func TestDefaultFrameMatchesColumnGeometry(t *testing.T) {
 	d := newDocument()
-	f := d.defaultFrame(1, 2, 3)
-	wantX := d.ColumnLeft(3, 2)
+	f := d.defaultFrame(1, 2, 3, DefaultColumnGap, nil)
+	wantX := d.ColumnLeft(3, 2, DefaultColumnGap)
 	wantY := d.PageTop(1) + d.EffectiveMarginTop()
-	wantW := d.ColumnContentWidth(3)
+	wantW := d.ColumnContentWidth(3, DefaultColumnGap)
 	wantH := d.PageContentBottom(1) - wantY
 	if f.X != wantX || f.Y != wantY || f.W != wantW || f.H != wantH {
-		t.Fatalf("defaultFrame(1, 2, 3) = %+v, want {X:%v Y:%v W:%v H:%v}", f, wantX, wantY, wantW, wantH)
+		t.Fatalf("defaultFrame(1, 2, 3, DefaultColumnGap, nil) = %+v, want {X:%v Y:%v W:%v H:%v}", f, wantX, wantY, wantW, wantH)
 	}
 }
 
@@ -118,8 +118,8 @@ func TestFramesForColumnNilWhenNeverTouched(t *testing.T) {
 
 func TestEffectiveFramesFallsBackToDefault(t *testing.T) {
 	d := newDocument()
-	got := d.EffectiveFrames(0, 0, 1)
-	want := d.defaultFrame(0, 0, 1)
+	got := d.EffectiveFrames(0, 0, 1, DefaultColumnGap, nil)
+	want := d.defaultFrame(0, 0, 1, DefaultColumnGap, nil)
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("effectiveFrames on an untouched document = %+v, want [%+v]", got, want)
 	}
@@ -130,7 +130,7 @@ func TestEffectiveFramesReturnsTheOverrideWhenOneExists(t *testing.T) {
 	chain := []Frame{{X: 1, Y: 2, W: 3, H: 4}}
 	d.SetFramesForColumn(0, 0, chain, false)
 
-	got := d.EffectiveFrames(0, 0, 1)
+	got := d.EffectiveFrames(0, 0, 1, DefaultColumnGap, nil)
 	if len(got) != 1 || got[0] != chain[0] {
 		t.Fatalf("effectiveFrames after an override = %+v, want %+v (the override, not a synthesized default)", got, chain)
 	}

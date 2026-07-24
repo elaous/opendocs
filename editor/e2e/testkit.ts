@@ -53,6 +53,10 @@ export function field(state: string, name: string): string | undefined {
     const m = state.match(/ imageCaption=([\s\S]*?) cursorX=/);
     return m ? m[1] : undefined;
   }
+  if (name === 'formFieldValue') {
+    const m = state.match(/ formFieldValue=([\s\S]*?) formFieldChecked=/);
+    return m ? m[1] : undefined;
+  }
   const m = state.match(new RegExp(name + '=([^ ]*)'));
   return m ? m[1] : undefined;
 }

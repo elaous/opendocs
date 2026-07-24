@@ -74,6 +74,8 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 		return model.BlockParagraph
 	}
 	lineCols := model.ColumnCountsByLine(d.Blocks)
+	lineGaps := model.ColumnGapsByLine(d.Blocks)
+	lineWidths := model.ColumnWidthsByLine(d.Blocks)
 	lineMaxSizes := d.MaxFontSizeByLine()
 	// availWidth is the frame width the row will flow in -- an image
 	// line's height depends on it (imageRowHeight scales the image down
@@ -90,6 +92,9 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 				return model.LineHeight
 			}
 			return model.ImageRowHeight(d.Blocks[li], availWidth)
+		}
+		if li >= 0 && li < len(d.Blocks) && d.Blocks[li].Kind == model.BlockFormField {
+			return model.FormFieldRowHeight(d.Blocks[li])
 		}
 		maxSize := 0.0
 		if li >= 0 && li < len(lineMaxSizes) {
@@ -112,8 +117,22 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 		}
 		return 1
 	}
+	gapAt := func(li int) float64 {
+		if li >= 0 && li < len(lineGaps) {
+			return lineGaps[li]
+		}
+		return model.DefaultColumnGap
+	}
+	widthsAt := func(li int) []float64 {
+		if li >= 0 && li < len(lineWidths) {
+			return lineWidths[li]
+		}
+		return nil
+	}
 
 	cols := colsAt(0)
+	gap := gapAt(0)
+	widths := widthsAt(0)
 	// slot is a linear index over every (page, column) text-flow
 	// position within the *current* column region: column 0 of the
 	// region's own starting page fills top-to-bottom first, then column
@@ -159,7 +178,7 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 				H: 1e18,
 			}}
 		}
-		fr := d.EffectiveFrames(page, col, cols)
+		fr := d.EffectiveFrames(page, col, cols, gap, widths)
 		if page == regionStartPage {
 			fr = model.ClampFrameChainTop(fr, regionTop)
 		}
@@ -390,6 +409,30 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 		firstLineIndentPending = false
 		openRow()
 	}
+
+	// advanceColumn is ColumnBreak's own forced jump (task #136):
+	// unlike advanceRow, which only moves past the current frame once
+	// a row genuinely doesn't fit, this unconditionally advances
+	// straight to the next column -- skipping any remaining frames
+	// still linked within the current column's own chain (Design
+	// mode's stacked frames, task #37/#40's own phase 2), since "go to
+	// the next column" means exactly that, not "keep filling this
+	// column's own linked frames until they run out too." slot++
+	// naturally wraps to the next page once the last column of the
+	// current row is exhausted (pageOf/colOf's own division/modulo),
+	// the sensible fallback in a single-column region. A fresh frame/
+	// column/page's own top is never owed extra space above it, the
+	// same reasoning startRow's own unconditional discard uses --
+	// task #159's FrameTopBaseline keeps a tall row's own box flush
+	// against that top rather than extending above it.
+	advanceColumn := func() {
+		slot++
+		frames = framesFor(pageOf(slot), colOf(slot))
+		frameIdx = 0
+		y, line = model.FrameTopBaseline(frames[frameIdx].Y, rowHeight), line+1
+		startRow(y)
+		openRow()
+	}
 	startRow(y)
 	openRow()
 
@@ -499,23 +542,25 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 				}
 			}
 
-			if newCols := colsAt(logicalLine); newCols != cols {
-				// The upcoming block's own column count differs from the
-				// region we've been flowing through -- reflowing to a
-				// different column grid needs a fresh row, which normally
-				// advanceRow already gives every block transition. But if
-				// the current column isn't column 0, column 0's own X-band
-				// on this page is already packed solid all the way to the
-				// page's bottom (that's the only way flow ever reaches a
-				// later column), so there's no safe room left on this page
-				// for the new grid's own column 0 without overlapping it --
-				// the new region has to start on a fresh page instead. If
-				// we're still within column 0's own band, though, it's
-				// safe to keep going right where that band's content left
-				// off, same page: the two regions occupy the same X range
-				// in sequence, never at once.
+			newCols, newGap, newWidths := colsAt(logicalLine), gapAt(logicalLine), widthsAt(logicalLine)
+			if newCols != cols || newGap != gap || !model.ColumnWidthsEqual(newWidths, widths) {
+				// The upcoming block's own column count, gap, or width
+				// ratios differs from the region we've been flowing
+				// through -- reflowing to a different column grid needs a
+				// fresh row, which normally advanceRow already gives every
+				// block transition. But if the current column isn't
+				// column 0, column 0's own X-band on this page is already
+				// packed solid all the way to the page's bottom (that's
+				// the only way flow ever reaches a later column), so
+				// there's no safe room left on this page for the new
+				// grid's own column 0 without overlapping it -- the new
+				// region has to start on a fresh page instead. If we're
+				// still within column 0's own band, though, it's safe to
+				// keep going right where that band's content left off,
+				// same page: the two regions occupy the same X range in
+				// sequence, never at once.
 				page, col := pageOf(slot), colOf(slot)
-				cols = newCols
+				cols, gap, widths = newCols, newGap, newWidths
 				if col != 0 {
 					page++
 					slot = page * cols
@@ -578,6 +623,17 @@ func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
 			lay.Chars[i] = model.CharLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 			closeRow()
 			advanceRow()
+			continue
+		}
+		if ch == model.ColumnBreak {
+			// A column break (Ctrl/Cmd+Shift+Enter, task #136) forces an
+			// unconditional jump to the next column -- unlike
+			// SoftLineBreak just above, which only wraps within whatever
+			// room is left in the current one. Same "no new logical
+			// line/block" footing as SoftLineBreak otherwise.
+			lay.Chars[i] = model.CharLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
+			closeRow()
+			advanceColumn()
 			continue
 		}
 		if i == nextForcedBreak {
