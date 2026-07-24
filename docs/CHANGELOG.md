@@ -2245,3 +2245,73 @@ unedited from its original text.
   no-match cases), and new `verify_editing.ts` e2e coverage for both
   the link conversion (including a non-URL destination left untouched)
   and the table conversion.
+
+- **Document versioning (task #157).** **Done, v1.** Today's
+  `storage.Adapter` (`storage.go`) only ever held *current* state --
+  saving overwrites, with no timeline of past states to look back
+  through at all. `storage/versions.go` adds a deliberately separate
+  `VersionStore` interface (`SaveVersion`/`ListVersions`/`LoadVersion`/
+  `DeleteVersion`, keyed by document ID *plus* a version's own
+  identity, a dimension `Adapter`'s plain per-ID methods have no room
+  for) rather than a second method set bolted onto `Adapter`: version
+  history deliberately does **not** follow a document's own
+  configurable live storage backend choice (LocalStorage/IndexedDB/
+  Remote) at all -- it always persists through its own dedicated
+  IndexedDB database (`"ondesign-versions"`, `storage/
+  browserversions.go`'s `IndexedDBVersionStore`), entirely separate
+  from the live document's own `"ondesign"` database, regardless of
+  which backend the document itself is saved through. Teaching all
+  three existing backends this same second, timeline-shaped operation
+  (and, for Remote, a whole server-side API addition to
+  `gojiberry/docstore`) was judged a meaningfully larger, separate
+  change, not attempted here -- the same documented v1 scope cut every
+  other feature in this file takes. `formatVersionID` renders a
+  nanosecond-precision UTC timestamp in a fixed-width, lexicographically
+  sortable layout, so `sortVersionsNewestFirst` needs no separate
+  timestamp parse-and-compare step; `IndexedDBVersionStore` has no
+  secondary index to filter by document ID (gojiberry's own IndexedDB
+  wrapper doesn't expose one) -- `ListVersions` fetches the whole
+  `"versions"` object store via `GetAll()` and filters/sorts
+  client-side instead, plenty cheap at this app's single-user local-
+  editor scale.
+
+  v1 is an explicit, user-triggered "Save Version Now" action only
+  (optionally labeled via a `Window.Prompt`, `versions.go`'s
+  `saveNamedVersion`) -- not an automatic autosave-cadence snapshot.
+  Unlike `tag.go`'s own `openBlockTagPrompt` (where a cancelled/blank
+  prompt means "no change", to avoid silently wiping existing data), an
+  unlabeled version is a valid, common, low-risk outcome, not a
+  destructive one -- so `saveNamedVersion` always saves regardless of
+  what the prompt returns, showing an unlabeled version as
+  "Unlabeled" in the list rather than treating "" as "abort". A new
+  "Version History…" File menu item (`ui/filemenu.gox`, a "restore"
+  Material Symbols glyph added to `index.html`'s own subsetted
+  `icon_names=`) opens `VersionPanel` (`ui/versionpanel.gox`, modeled
+  directly on the read-only `HistoryPanel` command-history panel but
+  adding the Save button that one doesn't need), listing every saved
+  version newest first with Restore/Delete actions per row. Restoring
+  mirrors `documentmanager.go`'s own `openDocument` almost exactly --
+  "restoring just replaces, the same way opening a different document
+  already does" -- flushing any pending autosave first, replacing
+  `ed.doc` wholesale, and resetting undo history (`ed.initUndo()`), not
+  trying to make the restore itself undoable via the in-app undo stack;
+  it also explicitly re-saves through `ed.storage` afterward, unlike
+  `openDocument`, since restoring overwrites what "current" means for
+  the *same* document ID (switching to a different document's own
+  storage record needs no such re-save, since that record is already
+  correct and untouched).
+
+  **Still open:** no automatic autosave-cadence snapshotting (ROADMAP's
+  own pre-existing sketch flagged the "avoid drowning small documents
+  in near-duplicate versions" risk this would need to solve first) and
+  no version diff view (what changed between two versions, rather than
+  just the whole content back then) -- both natural follow-on work, not
+  required for v1.
+
+  Verified by native tests in `storage/versions_test.go`
+  (`TestFormatVersionIDIsFixedWidthAndSortableChronologically`,
+  `TestVersionKeyDisambiguatesDocuments`,
+  `TestSortVersionsNewestFirst`), and new `verify_versions.ts` e2e
+  coverage driving the full save (labeled and unlabeled)/list/restore/
+  delete cycle through the real File menu, panel, and browser
+  prompt/confirm dialogs.

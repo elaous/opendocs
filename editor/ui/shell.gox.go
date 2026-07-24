@@ -59,6 +59,7 @@ func Body() gox.Node {
 		ShortcutsPanel(),
 		OutlinePanel(),
 		HistoryPanel(),
+		VersionPanel(),
 		DocManagerPanel(),
 		SpecialCharPanel(),
 		BulletListPanel(),

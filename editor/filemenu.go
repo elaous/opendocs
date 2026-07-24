@@ -31,8 +31,11 @@
 // (task #86) opens SharePanel (openSharePanel, share.go) -- the most
 // document-lifecycle-shaped of the three, but still a dedicated panel
 // rather than an instant action, since generating a link needs a mode
-// picker and somewhere to show/copy the result. This was task #127's
-// own concretely-scoped
+// picker and somewhere to show/copy the result. Version History… (task
+// #157) opens VersionPanel (openVersionPanel, versions.go) the same
+// way -- saving/restoring a version needs its own list and a Save
+// button, not something a single click can do on its own. This was
+// task #127's own concretely-scoped
 // first slice of "A File menu": Import (parsing TXT/Markdown/RTF/DOCX
 // back into Blocks) and Print (task #93, real
 // `@media print`/`window.print()` canvas styling) are both
@@ -59,6 +62,10 @@ func (ed *editor) wireFileMenu() {
 	ed.on("file-menu-duplicate", "click", func() {
 		ed.closeFileMenu()
 		ed.duplicateDocument(ed.docID)
+	})
+	ed.on("file-menu-versions", "click", func() {
+		ed.closeFileMenu()
+		ed.openVersionPanel()
 	})
 	ed.on("file-menu-share", "click", func() {
 		ed.closeFileMenu()

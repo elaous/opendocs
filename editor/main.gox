@@ -312,6 +312,14 @@ type editor struct {
 	// very next autosave without a reload.
 	storage storage.Adapter
 
+	// versions is document versioning's own persistence (task #157,
+	// editor/storage/versions.go's own doc comment) -- always an
+	// IndexedDBVersionStore regardless of cfg.StorageBackend/ed.storage's
+	// own choice, since version history deliberately doesn't follow the
+	// document's own configurable live storage backend at all. See
+	// versions.go (this package) for the panel wiring built on it.
+	versions storage.VersionStore
+
 	// docID is the currently-open document's own storage identity --
 	// storage.DefaultDocID until the document manager panel
 	// (documentmanager.go, task #81) opens or creates a different one.
@@ -425,6 +433,7 @@ func newEditor(doc *html.Document) *editor {
 		autosaveDelayMs: cfg.AutosaveDelayMs,
 		config:          cfg,
 		storage:         adapter,
+		versions:        &storage.IndexedDBVersionStore{},
 		findCurrent:     -1,
 		commentsFilter:  model.DefaultCommentFilter,
 		keyBindings:     loadKeyBindings(),
@@ -1912,6 +1921,7 @@ func (ed *editor) wire() {
 	ed.wireMarginsPanel()
 	ed.wireOutlinePanel()
 	ed.wireHistoryPanel()
+	ed.wireVersionPanel()
 	ed.wireKeyBindingsPanel()
 
 	ed.onFontPicked = ed.applyFontToSelection
