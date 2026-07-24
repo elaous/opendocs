@@ -313,10 +313,21 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 			// already use for their own frame-width approximation.
 			meta := ed.doc.Blocks[li]
 			_, cellW := model.TableCellRect(meta, 0, ed.doc.ColumnContentWidth(n))
-			ed.ctx.SetFillStyle("rgb(249, 250, 251)")
-			ed.ctx.FillRect(cl.X, boxTop, cellW, rh)
-			ed.ctx.SetStrokeStyle("rgb(209, 213, 219)")
-			ed.ctx.StrokeRect(cl.X, boxTop, cellW, rh)
+			// Task #153's own color scheme picks the fill/border colors
+			// -- meta.TableRow doubles as "is this the header row" (row
+			// 0), the same simplification TableCellColors' own doc
+			// comment explains. TableSchemeDefault (every table's own
+			// zero-value) reproduces the exact fixed colors this cell
+			// always drew with before that task.
+			fill, border := model.TableCellColors(meta.TableScheme, meta.TableRow)
+			if fill != "" {
+				ed.ctx.SetFillStyle(fill)
+				ed.ctx.FillRect(cl.X, boxTop, cellW, rh)
+			}
+			if border != "" {
+				ed.ctx.SetStrokeStyle(border)
+				ed.ctx.StrokeRect(cl.X, boxTop, cellW, rh)
+			}
 		}
 	}
 }

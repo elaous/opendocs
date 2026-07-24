@@ -313,6 +313,156 @@ func TestDeleteTableBlockWholeDocument(t *testing.T) {
 	}
 }
 
+// assertUniformTableScheme fails t unless every one of a table's own
+// cells (starting at block index start, rows*cols of them) carries
+// exactly want as its own TableScheme.
+func assertUniformTableScheme(t *testing.T, d *Document, start, rows, cols int, want string) {
+	t.Helper()
+	for i := start; i < start+rows*cols; i++ {
+		if got := d.Blocks[i].TableScheme; got != want {
+			t.Fatalf("Blocks[%d].TableScheme = %q, want %q (every cell in a table should share one scheme)", i, got, want)
+		}
+	}
+}
+
+func TestSetTableSchemeAppliesToEveryCell(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 3)
+	d.Cursor, d.Anchor = 0, 0
+
+	d.SetTableScheme(TableSchemeBanded)
+	assertUniformTableScheme(t, d, 0, 2, 3, TableSchemeBanded)
+}
+
+func TestSetTableSchemeIsANoOpOutsideATable(t *testing.T) {
+	d := newTestDoc("not a table")
+	d.Cursor, d.Anchor = 0, 0
+
+	d.SetTableScheme(TableSchemeBanded) // should not panic or touch anything
+	if d.Blocks[0].Kind == BlockTableCell {
+		t.Fatal("a plain paragraph should not have become a table cell")
+	}
+}
+
+func TestTableSchemeSurvivesInsertRowAboveTheFirstRow(t *testing.T) {
+	// Inserting a row *before* row 0 places a fresh, zero-valued cell
+	// at the table's own start index -- retagTable's own doc comment
+	// explains why the scheme must be captured before that insert, not
+	// re-read from Blocks[start] afterward.
+	d := newDocument()
+	d.InsertTable(2, 2)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetTableScheme(TableSchemeBanded)
+
+	d.Cursor, d.Anchor = 0, 0 // back on row 0
+	d.InsertTableRow(true)    // insert above
+	assertBlocksInvariant(t, d)
+
+	start, rows, cols, ok := d.TableBoundsAt(0)
+	if !ok {
+		t.Fatal("block 0 should still be a table cell")
+	}
+	assertUniformTableScheme(t, d, start, rows, cols, TableSchemeBanded)
+}
+
+func TestTableSchemeSurvivesInsertColumnBeforeTheFirstColumn(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetTableScheme(TableSchemeBordered)
+
+	d.Cursor, d.Anchor = 0, 0 // (0,0)
+	d.InsertTableColumn(true) // insert before column 0
+	assertBlocksInvariant(t, d)
+
+	start, rows, cols, ok := d.TableBoundsAt(0)
+	if !ok {
+		t.Fatal("block 0 should still be a table cell")
+	}
+	assertUniformTableScheme(t, d, start, rows, cols, TableSchemeBordered)
+}
+
+func TestTableSchemeSurvivesDeleteRowAndColumn(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(3, 3)
+	d.Cursor, d.Anchor = 0, 0
+	d.SetTableScheme(TableSchemeBanded)
+
+	d.Cursor, d.Anchor = 0, 0
+	d.DeleteTableRow()
+	assertBlocksInvariant(t, d)
+	start, rows, cols, ok := d.TableBoundsAt(0)
+	if !ok {
+		t.Fatal("block 0 should still be a table cell")
+	}
+	assertUniformTableScheme(t, d, start, rows, cols, TableSchemeBanded)
+
+	d.Cursor, d.Anchor = 0, 0
+	d.DeleteTableColumn()
+	assertBlocksInvariant(t, d)
+	start, rows, cols, ok = d.TableBoundsAt(0)
+	if !ok {
+		t.Fatal("block 0 should still be a table cell")
+	}
+	assertUniformTableScheme(t, d, start, rows, cols, TableSchemeBanded)
+}
+
+func TestTableCellColorsDefaultMatchesTheOriginalFixedLook(t *testing.T) {
+	// TableSchemeDefault (every table's own zero-value) must reproduce
+	// the exact colors every table cell drew with before this task, so
+	// a document saved before the feature existed renders unchanged.
+	fill, border := TableCellColors(TableSchemeDefault, 0)
+	if fill != "rgb(249, 250, 251)" || border != "rgb(209, 213, 219)" {
+		t.Fatalf("default header-row colors = %q/%q, changed from the original fixed look", fill, border)
+	}
+	fill, border = TableCellColors(TableSchemeDefault, 3)
+	if fill != "rgb(249, 250, 251)" || border != "rgb(209, 213, 219)" {
+		t.Fatalf("default data-row colors = %q/%q, changed from the original fixed look", fill, border)
+	}
+}
+
+func TestTableCellColorsBandedAlternatesAndMarksTheHeader(t *testing.T) {
+	headerFill, _ := TableCellColors(TableSchemeBanded, 0)
+	row1Fill, _ := TableCellColors(TableSchemeBanded, 1)
+	row2Fill, _ := TableCellColors(TableSchemeBanded, 2)
+	if headerFill == row1Fill {
+		t.Fatal("the header row should look distinct from a data row")
+	}
+	if row1Fill == row2Fill {
+		t.Fatal("adjacent data rows should alternate fill under a banded scheme")
+	}
+}
+
+func TestTableCellColorsBorderedHasNoFill(t *testing.T) {
+	for _, row := range []int{0, 1, 2} {
+		fill, border := TableCellColors(TableSchemeBordered, row)
+		if fill != "" {
+			t.Fatalf("row %d fill = %q, want no fill at all under TableSchemeBordered", row, fill)
+		}
+		if border == "" {
+			t.Fatalf("row %d should still have a visible border under TableSchemeBordered", row)
+		}
+	}
+}
+
+func TestTableSchemeOptionsIncludesEveryBuiltinScheme(t *testing.T) {
+	want := map[string]bool{TableSchemeDefault: false, TableSchemeBanded: false, TableSchemeBordered: false}
+	for _, opt := range TableSchemeOptions {
+		if _, ok := want[opt.Scheme]; !ok {
+			t.Fatalf("unexpected scheme %q in TableSchemeOptions", opt.Scheme)
+		}
+		want[opt.Scheme] = true
+		if opt.Label == "" {
+			t.Fatalf("scheme %q has no label", opt.Scheme)
+		}
+	}
+	for scheme, seen := range want {
+		if !seen {
+			t.Fatalf("TableSchemeOptions is missing scheme %q", scheme)
+		}
+	}
+}
+
 func TestTableTabMovesForwardAndWraps(t *testing.T) {
 	d := newDocument()
 	d.InsertTable(2, 2)

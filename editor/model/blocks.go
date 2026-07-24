@@ -313,6 +313,10 @@ type BlockMeta struct {
 	TableRows      int
 	TableCols      int
 	TableColWidths []float64
+	// TableScheme is this table's own color scheme (task #153) -- see
+	// tablescheme.go's own doc comment. Shared across every cell the
+	// same way TableRows/TableCols/TableColWidths already are.
+	TableScheme string
 
 	// Tag is this block's own free-text label (task #83's Tag system,
 	// tag.go) -- at most one per block, the same "singular per-
@@ -1112,14 +1116,18 @@ func equalColWidths(cols int) []float64 {
 
 // retagTable relabels rows*cols consecutive lines starting at start as
 // one table's cells, row-major: TableRow/TableCol from position,
-// TableRows/TableCols/TableColWidths shared across all of them. Used
-// after any structural change to a table (row/column insert or
-// delete) to bring every cell's own bookkeeping back in sync in one
-// pass, rather than trying to patch just the cells a given change
-// actually touched -- simpler, and cheap enough (a table's own cell
-// count, bounded by maxTableRows*maxTableCols) to always just redo the
-// whole table.
-func (d *Document) retagTable(start, rows, cols int, widths []float64) {
+// TableRows/TableCols/TableColWidths/TableScheme shared across all of
+// them. Used after any structural change to a table (row/column
+// insert or delete) to bring every cell's own bookkeeping back in sync
+// in one pass, rather than trying to patch just the cells a given
+// change actually touched -- simpler, and cheap enough (a table's own
+// cell count, bounded by maxTableRows*maxTableCols) to always just
+// redo the whole table. scheme must be read by the caller *before*
+// any buffer mutation that could place a freshly-inserted (so far
+// zero-valued) cell at start -- see InsertTableRow/InsertTableColumn's
+// own doc comments for why they capture it up front instead of
+// re-reading d.Blocks[start] here.
+func (d *Document) retagTable(start, rows, cols int, widths []float64, scheme string) {
 	if len(widths) != cols {
 		widths = equalColWidths(cols)
 	}
@@ -1132,6 +1140,7 @@ func (d *Document) retagTable(start, rows, cols int, widths []float64) {
 			d.Blocks[li].TableRows = rows
 			d.Blocks[li].TableCols = cols
 			d.Blocks[li].TableColWidths = widths
+			d.Blocks[li].TableScheme = scheme
 		}
 	}
 }
@@ -1202,7 +1211,7 @@ func (d *Document) InsertTable(rows, cols int) {
 		start = li + 1
 		d.Insert("\n" + strings.Repeat("\n", n))
 	}
-	d.retagTable(start, rows, cols, nil)
+	d.retagTable(start, rows, cols, nil, TableSchemeDefault)
 	startPos := d.LogicalLines()[start].Start
 	d.Cursor, d.Anchor = startPos, startPos
 }
@@ -1226,6 +1235,12 @@ func (d *Document) InsertTableRow(before bool) {
 		insertRow++
 	}
 	widths := d.Blocks[start].TableColWidths
+	// Captured now, before Insert below can place a fresh (so far
+	// zero-valued) cell at index start itself -- inserting a row
+	// *above* the first row does exactly that, and retagTable's own
+	// doc comment explains why re-reading d.Blocks[start].TableScheme
+	// after the mutation would be wrong in that case.
+	scheme := d.Blocks[start].TableScheme
 	lines := d.LogicalLines()
 	targetLi := start + insertRow*cols
 	pos := d.buf.Len()
@@ -1234,7 +1249,7 @@ func (d *Document) InsertTableRow(before bool) {
 	}
 	d.Cursor, d.Anchor = pos, pos
 	d.Insert(strings.Repeat("\n", cols))
-	d.retagTable(start, rows+1, cols, widths)
+	d.retagTable(start, rows+1, cols, widths, scheme)
 }
 
 // InsertTableColumn inserts one new blank cell into every row of the
@@ -1259,6 +1274,11 @@ func (d *Document) InsertTableColumn(before bool) {
 	if !before {
 		insertCol++
 	}
+	// Captured now, before the loop below can place a fresh (so far
+	// zero-valued) cell at index start itself -- inserting a column
+	// before column 0 does exactly that on its own last (row 0)
+	// iteration -- see retagTable's own doc comment.
+	scheme := d.Blocks[start].TableScheme
 	for r := rows - 1; r >= 0; r-- {
 		rowStart := start + r*cols
 		targetLi := rowStart + insertCol
@@ -1270,7 +1290,7 @@ func (d *Document) InsertTableColumn(before bool) {
 		d.Cursor, d.Anchor = pos, pos
 		d.Insert("\n")
 	}
-	d.retagTable(start, rows, cols+1, nil)
+	d.retagTable(start, rows, cols+1, nil, scheme)
 }
 
 // DeleteTableRow removes the row the primary cursor's cell is on from
@@ -1295,7 +1315,8 @@ func (d *Document) DeleteTableRow() {
 	rowStart := start + row*cols
 	d.deleteBlockLines(rowStart, cols)
 	widths := d.Blocks[start].TableColWidths
-	d.retagTable(start, rows-1, cols, widths)
+	scheme := d.Blocks[start].TableScheme
+	d.retagTable(start, rows-1, cols, widths, scheme)
 	lines := d.LogicalLines()
 	targetLi := Clamp(rowStart, start, len(d.Blocks)-1)
 	pos := lines[targetLi].Start
@@ -1325,7 +1346,12 @@ func (d *Document) DeleteTableColumn() {
 		rowStart := start + r*cols
 		d.deleteBlockLines(rowStart+col, 1)
 	}
-	d.retagTable(start, rows, cols-1, nil)
+	// Safe to read after the deletions above (unlike the insert-side
+	// functions): deleting only ever removes cells, so whatever
+	// remains at index start is still one of the table's own
+	// pre-existing cells, never a freshly fabricated zero-valued one.
+	scheme := d.Blocks[start].TableScheme
+	d.retagTable(start, rows, cols-1, nil, scheme)
 	lines := d.LogicalLines()
 	targetLi := Clamp(start, 0, len(d.Blocks)-1)
 	pos := lines[targetLi].Start
@@ -1357,6 +1383,26 @@ func (d *Document) DeleteTableBlock() {
 	targetLi := Clamp(start, 0, len(d.Blocks)-1)
 	pos := lines[targetLi].Start
 	d.Cursor, d.Anchor = pos, pos
+}
+
+// SetTableScheme sets the color scheme (task #153, see tablescheme.go)
+// of the whole table the primary cursor's cell belongs to -- the
+// context menu's own Table Color submenu, a no-op when the cursor
+// isn't in a table cell. Unlike InsertTableRow/Column, this never
+// mutates the buffer at all (no cell is inserted, deleted, or moved),
+// so there's no fresh-zero-valued-cell hazard to worry about here --
+// every cell in [start, start+rows*cols) is already a real, existing
+// table cell.
+func (d *Document) SetTableScheme(scheme string) {
+	d.CollapseCursors()
+	li := d.LineOf(d.Cursor)
+	start, rows, cols, ok := d.TableBoundsAt(li)
+	if !ok {
+		return
+	}
+	for i := start; i < start+rows*cols; i++ {
+		d.Blocks[i].TableScheme = scheme
+	}
 }
 
 // TableTab moves the primary cursor to the next (or, backward, the

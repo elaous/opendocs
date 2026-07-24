@@ -1135,6 +1135,14 @@ func (ed *editor) updateDebugState() {
 			// rather than a real one.
 			" tags=" + strings.Join(ed.doc.Tags, ",") +
 			" blockTag=" + ed.doc.BlockTagAt(ed.doc.LineOf(ed.doc.Cursor)) +
+			// tableScheme (task #153): a test's own hook for confirming
+			// the context menu's own Table Color items reached the
+			// document -- "" both for an untouched table (the zero-value
+			// TableSchemeDefault) and for a cursor that isn't on a table
+			// cell at all (TableScheme is meaningless there, the same
+			// "harmless to read unconditionally" footing every other
+			// table-only BlockMeta field already takes).
+			" tableScheme=" + ed.doc.Blocks[ed.doc.LineOf(ed.doc.Cursor)].TableScheme +
 			// marginLeft/marginTop/marginRight/marginBottom (task #85): a
 			// test's own hook for confirming the Margins panel actually
 			// reached the document -- the *resolved* px value (marginLeft()
