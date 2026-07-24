@@ -755,6 +755,35 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   state = await docState(page);
   assert(field(state, 'cursor') === '17', 'clicking the "Section" entry moved the cursor to that heading\'s own start, got cursor=' + field(state, 'cursor'));
 
+  // --- Command history panel (task #118): a description + timestamp
+  // per recorded edit, derived by diffing undo checkpoints
+  // (model/history.go's DescribeChange) -- no click-to-restore, just a
+  // live read-only list. ---
+  await page.click('#toolbar-history');
+  assert(await page.locator('#history-panel').isVisible(), 'toolbar History button opened the panel');
+  const historyItemsBefore = await page.locator('.history-item').count();
+  assert(historyItemsBefore > 0, 'the history panel already lists entries for this session\'s own earlier edits, got ' + historyItemsBefore);
+  const firstDescription = await page.locator('.history-item-description').first().textContent();
+  assert(!!firstDescription && firstDescription.length > 0, 'the most recent history entry has a real description, got ' + JSON.stringify(firstDescription));
+  const firstTime = await page.locator('.history-item-time').first().textContent();
+  assert(!!firstTime && firstTime.length > 0, 'the most recent history entry has a real timestamp, got ' + JSON.stringify(firstTime));
+  await page.click('#history-close');
+  assert(await page.locator('#history-panel').isHidden(), 'Close hid the history panel');
+
+  // A fresh edit after closing shows up as a new, most-recent entry
+  // the next time the panel opens -- waited past undoCoalesceWindow
+  // (700ms) first so this edit starts its own checkpoint instead of
+  // merging into whatever group the "more text" typing above landed
+  // in (model/undo.go's own coalescing rule).
+  await page.focus('#editor-hidden-input');
+  await page.waitForTimeout(800);
+  await page.keyboard.type(' extra');
+  await page.click('#toolbar-history');
+  const historyItemsAfter = await page.locator('.history-item').count();
+  assert(historyItemsAfter === historyItemsBefore + 1, 'typing after closing the panel added exactly one new history entry, got ' + historyItemsBefore + ' -> ' + historyItemsAfter);
+  const newestDescription = await page.locator('.history-item-description').first().textContent();
+  assert(newestDescription === 'Typed 6 characters', 'the newest entry describes the just-typed text, got ' + JSON.stringify(newestDescription));
+  await page.click('#history-close');
 
   report(errors);
   await browser.close();
