@@ -495,55 +495,6 @@ depends on what:
     `InsertTable`, ordinary buffer mutations `save()`'s own snapshot-
     based undo already covers with no extra wiring, the same as every
     existing shortcut.
-- **Subscript formatting, plus a `x^y` Markdown trigger for
-  Superscript.** Two related, but separate, pieces of work:
-  - **Subscript formatting: done.** Mirrors `Superscript`
-    (`document.go`) at every layer: `CharFormat.Subscript bool` plus
-    its own `FormatSubscript` toggle-command constant and `fieldOf`
-    case; `FontFor` (`layout.go`) shrinks it the same `0.65`x
-    Superscript uses (`f.Superscript || f.Subscript`, one shared
-    branch, since the shrink itself doesn't differ, only the draw-time
-    baseline direction does); `main.gox`'s draw loop lowers the glyph
-    by `FontSize*0.15` (Superscript raises by `FontSize*0.35` --
-    subscripts conventionally drop less than superscripts rise); a
-    `#toolbar-subscript` button and active-state reflection; a default
-    `Ctrl+,` keybinding (`Ctrl+.` is Superscript's own, both
-    rebindable per task #125); a `selSubscript` `#doc-state` field
-    alongside `selSuperscript`; round-trips through marshal/unmarshal
-    and the export `Segment` DTO; real `<sub>`/`\sub` in HTML/RTF/
-    Markdown (Markdown via the same inline-HTML fallback Underline/
-    Superscript already use), and the same documented "dropped rather
-    than approximated badly" fallback PDF/DOCX already give
-    Superscript. Superscript and Subscript are also now mutually
-    exclusive -- toggling one on for a selection clears the other,
-    since a glyph can't be simultaneously raised and lowered and the
-    font-size shrink doesn't stack (`toggleSelectionFormat`,
-    `document.go`). The scripting plugin API's `ParseFormatKind`
-    (`pluginapi.go`) also recognizes `"subscript"` now, alongside
-    `"superscript"`.
-  - **A `^` Markdown trigger for (already-existing) Superscript** is
-    the other half, and needs its own new hook the same way the link/
-    table shortcuts above do -- none of today's `markdownShortcut` map
-    entries apply mid-run character formatting, only whole-line Kind
-    conversions. Two designs, differing in how the span's own end gets
-    decided: **closing-caret** (Pandoc's own convention: `x^2^`,
-    triggering the instant the *second* `^` is typed, turning
-    everything between the two carets into one Superscript span and
-    consuming both delimiters) handles a multi-character exponent
-    (`x^10^`) correctly and unambiguously, the same "trigger consumes
-    its own delimiters" shape the link syntax above already takes;
-    **single-character** (matching the user's own literal `x^y`
-    example: `^` immediately toggles Superscript on for exactly the
-    next character typed, then back off, no closing delimiter needed
-    at all) is simpler to implement and matches simple chemistry/math
-    notation (`H^2` for a superscript 2) but can't express a multi-
-    character exponent in one uninterrupted trigger. Whichever is
-    picked, applying it is just `ToggleSelectionFormatAllCursors`/
-    `CharFormat.Superscript` on the matched span -- Subscript above
-    would want the exact same trigger mechanism made available for a
-    `_` (underscore) delimiter once it exists, `x_2_`/`x_2` for CO_2-
-    style subscripts, the same way this file's own convention already
-    pairs Superscript/Subscript everywhere else they're mentioned.
 - **Language.** A spell checker is **Done** (task #79): `spell.go`
   (no build tag, the same "pure logic gets a plain native unit test"
   split `layout.go`/`config.go` establish) embeds

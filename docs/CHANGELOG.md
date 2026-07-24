@@ -2054,3 +2054,62 @@ unedited from its original text.
   "Clear Caption" menu items' own presence/absence gating, a
   successful caption edit, and a cancelled prompt leaving the caption
   untouched).
+
+- **Subscript formatting, plus `x^2^`/`x_2_` Markdown triggers for
+  Superscript/Subscript (task #163).** **Done.** Subscript mirrors
+  `Superscript` (`document.go`) at every layer: `CharFormat.Subscript
+  bool` plus its own `FormatSubscript` toggle-command constant and
+  `fieldOf` case; `FontFor` (`layout.go`) shrinks it the same `0.65`x
+  Superscript uses (`f.Superscript || f.Subscript`, one shared branch,
+  since the shrink itself doesn't differ, only the draw-time baseline
+  direction does); `main.gox`'s draw loop lowers the glyph by
+  `FontSize*0.15` (Superscript raises by `FontSize*0.35` --
+  subscripts conventionally drop less than superscripts rise); a
+  `#toolbar-subscript` button and active-state reflection; a default
+  `Ctrl+,` keybinding (`Ctrl+.` is Superscript's own, both rebindable
+  per task #125); a `selSubscript` `#doc-state` field alongside
+  `selSuperscript`; round-trips through marshal/unmarshal and the
+  export `Segment` DTO; real `<sub>`/`\sub` in HTML/RTF/Markdown
+  (Markdown via the same inline-HTML fallback Underline/Superscript
+  already use), and the same documented "dropped rather than
+  approximated badly" fallback PDF/DOCX already give Superscript.
+  Superscript and Subscript are also mutually exclusive -- toggling one
+  on for a selection clears the other, since a glyph can't be
+  simultaneously raised and lowered and the font-size shrink doesn't
+  stack (`toggleSelectionFormat`, `document.go`). The scripting plugin
+  API's `ParseFormatKind` (`pluginapi.go`) also recognizes
+  `"subscript"` now, alongside `"superscript"`.
+
+  The `^`/`_` Markdown triggers are `TryMarkdownShortcut`'s own sibling
+  (`TryScriptShortcut`, `model/blocks.go`) -- needed a new hook since
+  none of `markdownShortcut`'s map entries apply mid-run character
+  formatting, only whole-line Kind conversions. Uses Pandoc's own
+  closing-delimiter convention (weighed against a simpler single-
+  character alternative that couldn't express a multi-character span):
+  triggers the instant the *second* matching delimiter (`^` for
+  Superscript, `_` for Subscript) is typed, scanning backward on the
+  current line for the nearest unmatched opening delimiter of the same
+  rune, and if one exists with at least one character between the two,
+  removes both delimiters and turns everything that was between them
+  into one Superscript/Subscript span via `toggleSelectionFormat` --
+  correctly handling a multi-character span (`10^23^`, `CO_2_`) in one
+  uninterrupted trigger. No match (no opening delimiter yet, or an
+  empty `^^`/`__`) is a no-op, leaving the typed text alone, the same
+  "no match, no-op" posture `TryMarkdownShortcut` already takes. Wired
+  into `main.gox`'s own "input" listener right alongside
+  `TryMarkdownShortcut`. Unlike that function, no `BlockTableCell`
+  guard is needed -- this only ever touches `CharFormat`, never a
+  block's own `Kind`, so it works the same inside a table cell as
+  anywhere else. Multi-cursor support isn't implemented, for the same
+  reason `TryMarkdownShortcut`'s own doc comment gives: only collapses
+  to the primary cursor when a span actually converts, so ordinary
+  multi-cursor typing that never happens to complete a pair is
+  unaffected.
+
+  Verified by native tests in `model/document_test.go`
+  (`TestTryScriptShortcut*`: single- and multi-character spans for both
+  delimiters, no match without an opening delimiter, no match for an
+  empty span, ExtraCursors collapsing only when a span actually fires,
+  and working the same inside a table cell) and new `verify_editing.ts`
+  e2e coverage (`x^2^`/`CO_2_`/`10^23^` converting and applying the
+  right format, and a lone `^` with no opening delimiter left alone).
