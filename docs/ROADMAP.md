@@ -491,21 +491,6 @@ depends on what:
     `_` (underscore) delimiter once it exists, `x_2_`/`x_2` for CO_2-
     style subscripts, the same way this file's own convention already
     pairs Superscript/Subscript everywhere else they're mentioned.
-- **Convert selection to multi-cursor (end of line/paragraph).** A
-  command -- reachable from a keyboard shortcut and a new item in the
-  canvas context menu whenever a non-empty selection is active --
-  that takes today's single selection and turns it into one cursor
-  per line (or, alternately, per paragraph/block) the selection spans,
-  each landed at that line's/paragraph's own end, ready to type the
-  same trailing text onto every one of them at once (e.g. adding a
-  suffix to every line in a pasted list). Builds on
-  `Document.ExtraCursors`, the same mechanism Alt+Click already uses
-  to add a cursor -- this just derives a whole batch of them from one
-  selection's own span instead of one click at a time. The exact
-  default keybinding is still open; whatever's picked should go
-  through task #125's own rebindable-command table
-  (`editor/model/keybinding.go`) like every other shortcut, not a
-  second hardcoded case in `OnKeyDown`.
 - **Select All Occurrences of the current selection.** Today,
   Ctrl/Cmd+A (`CommandSelectAll`) always selects the *whole document*
   regardless of what, if anything, is already selected. The ask here

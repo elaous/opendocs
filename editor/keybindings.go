@@ -256,5 +256,8 @@ func (ed *editor) commandRegistry() map[string]func() {
 			}
 			ed.doc.DuplicateLine()
 		},
+		// Not viewMode-gated: only cursor/selection state changes, no
+		// document content -- same footing CommandSelectAll stands on.
+		model.CommandAddCursorsToLineEnds: ed.doc.AddCursorsToLineEnds,
 	}
 }

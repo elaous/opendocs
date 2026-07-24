@@ -201,6 +201,56 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   assert(field(state, 'selSubscript') === 'true', 'Ctrl+, toggled Subscript, got selSubscript=' + field(state, 'selSubscript'));
   assert(field(state, 'selSuperscript') === 'false', 'turning Subscript on cleared the pre-existing Superscript, got selSuperscript=' + field(state, 'selSuperscript'));
 
+  // --- Convert selection to multi-cursor (task #155): VSCode's own
+  // Shift+Alt+I "Add Cursors to Line Ends", one collapsed cursor per
+  // logical line the selection spans, landed at each line's own end. ---
+  await clearDoc(page, box);
+  await page.keyboard.type('aa');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('bb');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('cc');
+  // This app's own Home moves to the *current row's* own start, not the
+  // document's (there's no separate Ctrl+Home "go to document start"
+  // binding) -- so reaching position 0 from the end of "cc" is ArrowUp
+  // twice (onto "aa"'s own row) then Home.
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Home');
+  // Selects "aa\nbb\n" (through "bb"'s own trailing newline) -- none of
+  // "cc" is selected, so it should get no cursor of its own.
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowRight');
+  state = await docState(page);
+  assert(field(state, 'sel') === '0-6', 'selected through "bb"\'s own trailing newline, got sel=' + field(state, 'sel'));
+
+  await page.keyboard.press('Shift+Alt+I');
+  state = await docState(page);
+  assert(field(state, 'cursors') === '2-2,5-5', 'Shift+Alt+I placed one collapsed cursor at the end of "aa" (2) and "bb" (5), not "cc", got cursors=' + field(state, 'cursors'));
+
+  // Typing now fans out to both cursors at once, each at its own
+  // line's own end -- the actual point of the feature.
+  await page.keyboard.type(';');
+  state = await docState(page);
+  assert(field(state, 'text') === 'aa;\nbb;\ncc', 'typing after Shift+Alt+I appended to both line ends at once, got: ' + JSON.stringify(field(state, 'text')));
+
+  // A single-line selection collapses to one cursor at its own end,
+  // not a no-op.
+  await clearDoc(page, box);
+  await page.keyboard.type('hello world');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight'); // selects "hello"
+  await page.keyboard.press('Shift+Alt+I');
+  state = await docState(page);
+  assert(field(state, 'cursors') === '11-11', 'a single-line selection collapses to one cursor at the line\'s own end, got cursors=' + field(state, 'cursors'));
+
+  // No selection at all is a no-op.
+  await page.keyboard.press('Home');
+  state = await docState(page);
+  const cursorsBefore = field(state, 'cursors');
+  await page.keyboard.press('Shift+Alt+I');
+  state = await docState(page);
+  assert(field(state, 'cursors') === cursorsBefore, 'Shift+Alt+I with no selection is a no-op, got cursors=' + field(state, 'cursors') + ' want ' + cursorsBefore);
+
   // --- Toolbar buttons for the same, plus case transforms and list toggles ---
   await clearDoc(page, box);
   await page.keyboard.type('toolbar test');

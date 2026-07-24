@@ -1859,3 +1859,42 @@ unedited from its original text.
   couldn't catch (a missing icon glyph doesn't fail a click handler or
   a `#doc-state` check, it just silently shows blank/fallback text).
   `history` was added to the same list for the new History button.
+
+- **Convert selection to multi-cursor, end of line/paragraph (task
+  #155).** **Done.** VSCode's own Shift+Alt+I ("Add Cursors to Line
+  Ends"): converts the current selection into one collapsed cursor per
+  logical line it spans, each landed at that line's own end, ready to
+  type the same trailing text onto every one of them at once (e.g.
+  adding a suffix to every line in a pasted list). `model/linewise.go`'s
+  new `AddCursorsToLineEnds` reuses that same file's own
+  `LogicalLines`/`LineContaining` -- exactly VSCode's own "line"
+  granularity, not layout's word-wrapped visual rows -- and builds on
+  `Document.ExtraCursors`/`setCursors`, the same mechanism Alt+Click
+  already uses to add one cursor, just deriving a whole batch from one
+  selection's own span instead of one click at a time. Collapses to
+  the primary cursor's own selection first (`CollapseCursors`, the
+  same "no well-defined merge rule for a pre-existing multi-cursor
+  selection" reasoning `moveLineUp`/`moveLineDown`/`duplicateLine`
+  already give). The selection's own exclusive upper bound is looked
+  up via `hi-1`, not `hi`: a selection ending exactly at a later
+  line's own start (nothing of that line actually selected, just the
+  previous line's trailing `\n`) would otherwise wrongly credit that
+  untouched line with its own cursor.
+
+  Wired as `CommandAddCursorsToLineEnds` through task #125's own
+  rebindable-command table (default `Shift+Alt+I`, matching VSCode) --
+  not viewMode-gated, since only cursor/selection state changes, no
+  document content, the same footing `CommandSelectAll` already
+  stands on -- and as a new canvas-context-menu item ("Add Cursors to
+  Line Ends"), offered only when a real selection exists, right next
+  to Select All.
+
+  Verified by new native tests in `model/linewise_test.go`
+  (one-cursor-per-line across two and three spanned lines, the
+  boundary-exclusion case, a single-line selection collapsing to one
+  cursor rather than a no-op, no-op with no selection, and a
+  pre-existing multi-cursor selection collapsing to the primary first)
+  and new e2e coverage in `verify_editing.ts` (the keyboard shortcut
+  end to end, including that typing afterward really fans out to both
+  new cursors at once) and `verify_canvascontextmenu.ts` (the menu
+  item's own presence/absence gating and effect).

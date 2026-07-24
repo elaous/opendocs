@@ -53,6 +53,32 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
   assert(field(state, 'selBold') === 'true', `Bold from the context menu should apply to the (still-live) selection, got selBold=${field(state, 'selBold')}`);
   assert(await page.locator('.canvas-contextmenu button').count() === 0, 'the menu should close itself after an action');
 
+  // --- Task #155's own "Add Cursors to Line Ends" item: only offered
+  // with a real selection, and reaches the same AddCursorsToLineEnds
+  // the keyboard shortcut does. ---
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight'); // re-select "hello"
+  await canvas.click({ position: { x: 30, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  items = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(items.some(i => i.includes('Add Cursors to Line Ends')), `expected the Add Cursors to Line Ends item with a real selection, got ${JSON.stringify(items)}`);
+  await menuItem(menu, 'Add Cursors to Line Ends').click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  // "hello world" is one logical line (no '\n' anywhere in it), so even
+  // though only "hello" (0-5) was selected, the cursor lands at the
+  // *line's* own end (11) -- the same line-granularity (not selection-
+  // boundary) behavior TestAddCursorsToLineEndsSingleLineCollapsesToItsEnd
+  // covers natively.
+  assert(field(state, 'cursors') === '11-11', `the context menu item collapsed to one cursor at "hello world"'s own line end, got cursors=${field(state, 'cursors')}`);
+
+  await canvas.click({ position: { x: 30, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  items = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(!items.some(i => i.includes('Add Cursors to Line Ends')), `expected no Add Cursors to Line Ends item with no selection (cursor collapsed by the previous action), got ${JSON.stringify(items)}`);
+  await page.locator('.canvas-contextmenu-backdrop').click({ position: { x: 5, y: 5 } });
+  await page.waitForSelector('.canvas-contextmenu button', { state: 'hidden' });
+
   // --- Right-click outside the selection collapses it there instead
   // (a plain click's own effect, matching OnMouseDown). ---
   await canvas.click({ position: { x: 250, y: 20 }, button: 'right' });
