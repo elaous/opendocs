@@ -640,3 +640,191 @@ func TestDuplicateLineNoOpInTableCell(t *testing.T) {
 		t.Fatalf("len(d.Blocks) changed from %d to %d; duplicateLine should be a no-op on a table cell", before, got)
 	}
 }
+
+// TestTableSeparatorCols covers tableSeparatorCols' own shape-only
+// validation (task #162's table auto-conversion).
+func TestTableSeparatorCols(t *testing.T) {
+	cases := []struct {
+		s        string
+		wantCols int
+		wantOK   bool
+	}{
+		{"|---|---|", 2, true},
+		{"|-|", 1, true},
+		{"|:---|---:|:---:|", 3, true},
+		{"| --- | --- |", 2, true},
+		{"Name | Age", 0, false}, // missing outer pipes
+		{"|---||---|", 0, false}, // an empty cell
+		{"|abc|---|", 0, false},  // a real header row, not a separator
+		{"|:|", 0, false},        // a lone colon, no dashes
+	}
+	for _, tc := range cases {
+		cols, ok := tableSeparatorCols(tc.s)
+		if ok != tc.wantOK || (ok && cols != tc.wantCols) {
+			t.Fatalf("tableSeparatorCols(%q) = (%d, %v), want (%d, %v)", tc.s, cols, ok, tc.wantCols, tc.wantOK)
+		}
+	}
+}
+
+// TestTablePipeRowCells covers tablePipeRowCells' own cell-splitting
+// (task #162's table auto-conversion).
+func TestTablePipeRowCells(t *testing.T) {
+	cells, ok := tablePipeRowCells("| Name | Age |")
+	if !ok {
+		t.Fatal("expected a well-formed pipe row to parse")
+	}
+	if want := []string{"Name", "Age"}; !stringSlicesEqual(cells, want) {
+		t.Fatalf("tablePipeRowCells(...) = %v, want %v", cells, want)
+	}
+	if _, ok := tablePipeRowCells("Name | Age"); ok {
+		t.Fatal("expected a row missing outer pipes to not parse")
+	}
+}
+
+func stringSlicesEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// TestTryTableShortcutConvertsHeaderAndSeparatorIntoATable covers task
+// #162's own table half: the Enter that completes a separator row
+// right after a header row converts both into a real one-row table,
+// dropping the pipe/dash syntax and leaving a fresh trailing paragraph
+// to keep typing on below it.
+func TestTryTableShortcutConvertsHeaderAndSeparatorIntoATable(t *testing.T) {
+	d := newDocument()
+	d.Insert("| Name | Age |")
+	d.NewlineSmart()
+	d.Insert("|---|---|")
+
+	d.NewlineSmart()
+	assertBlocksInvariant(t, d)
+
+	if got, want := len(d.Blocks), 3; got != want { // 2 cells + 1 trailing paragraph
+		t.Fatalf("len(d.Blocks) = %d, want %d", got, want)
+	}
+	if got := d.Blocks[0].Kind; got != BlockTableCell {
+		t.Fatalf("Blocks[0].Kind = %v, want BlockTableCell", got)
+	}
+	if got := d.Blocks[1].Kind; got != BlockTableCell {
+		t.Fatalf("Blocks[1].Kind = %v, want BlockTableCell", got)
+	}
+	if got := d.Blocks[2].Kind; got != BlockParagraph {
+		t.Fatalf("Blocks[2].Kind = %v, want BlockParagraph (the trailing line)", got)
+	}
+	if got, want := d.Blocks[0].TableRows, 1; got != want {
+		t.Fatalf("Blocks[0].TableRows = %d, want %d", got, want)
+	}
+	if got, want := d.Blocks[0].TableCols, 2; got != want {
+		t.Fatalf("Blocks[0].TableCols = %d, want %d", got, want)
+	}
+	if got, want := d.String(), "Name\nAge\n"; got != want {
+		t.Fatalf("d.String() = %q, want %q (pipe/dash syntax dropped, each header cell's own text copied in)", got, want)
+	}
+	trailingStart := d.LogicalLines()[2].Start
+	if d.Cursor != trailingStart || d.Anchor != trailingStart {
+		t.Fatalf("cursor = %d/%d, want %d/%d (the fresh trailing paragraph)", d.Cursor, d.Anchor, trailingStart, trailingStart)
+	}
+}
+
+func TestTryTableShortcutConvertsAThreeColumnTable(t *testing.T) {
+	d := newDocument()
+	d.Insert("| A | B | C |")
+	d.NewlineSmart()
+	d.Insert("|---|---|---|")
+
+	if fired := d.TryTableShortcut(); !fired {
+		t.Fatal("expected the table shortcut to fire")
+	}
+	assertBlocksInvariant(t, d)
+	if got, want := d.String(), "A\nB\nC\n"; got != want {
+		t.Fatalf("d.String() = %q, want %q", got, want)
+	}
+	if got, want := d.Blocks[1].TableCol, 1; got != want {
+		t.Fatalf("Blocks[1].TableCol = %d, want %d", got, want)
+	}
+}
+
+func TestTryTableShortcutDoesNotFireWithoutAMatchingHeaderRow(t *testing.T) {
+	d := newDocument()
+	text := "just some text\n|---|---|"
+	d.Insert("just some text")
+	d.NewlineSmart()
+	d.Insert("|---|---|")
+
+	if fired := d.TryTableShortcut(); fired {
+		t.Fatal("expected no conversion without a matching pipe-row header above the separator")
+	}
+	if got := d.String(); got != text {
+		t.Fatalf("text should be untouched, got %q, want %q", got, text)
+	}
+}
+
+func TestTryTableShortcutDoesNotFireOnColumnCountMismatch(t *testing.T) {
+	d := newDocument()
+	text := "| A | B |\n|---|---|---|"
+	d.Insert("| A | B |")
+	d.NewlineSmart()
+	d.Insert("|---|---|---|") // 3 columns, header only has 2
+
+	if fired := d.TryTableShortcut(); fired {
+		t.Fatal("expected no conversion when the separator's column count doesn't match the header's")
+	}
+	if got := d.String(); got != text {
+		t.Fatalf("text should be untouched, got %q, want %q", got, text)
+	}
+}
+
+func TestTryTableShortcutDoesNotFireForAnOrdinaryLine(t *testing.T) {
+	d := newDocument()
+	text := "line one\nline two"
+	d.Insert("line one")
+	d.NewlineSmart()
+	d.Insert("line two")
+
+	if fired := d.TryTableShortcut(); fired {
+		t.Fatal("expected an ordinary second line to not fire the table shortcut")
+	}
+	if got := d.String(); got != text {
+		t.Fatalf("text should be untouched, got %q, want %q", got, text)
+	}
+}
+
+func TestTryTableShortcutDoesNotFireMidDocument(t *testing.T) {
+	// Only fires completing the document's own last line (see
+	// TryTableShortcut's own doc comment) -- not with more content
+	// already sitting after the cursor.
+	d := newDocument()
+	d.Insert("| A | B |")
+	d.NewlineSmart()
+	d.Insert("|---|---|")
+	d.Insert("\nmore content below")
+	d.Cursor, d.Anchor = len("| A | B |\n|---|---|"), len("| A | B |\n|---|---|")
+
+	if fired := d.TryTableShortcut(); fired {
+		t.Fatal("expected no conversion when the separator row isn't the document's own last line")
+	}
+}
+
+func TestTryTableShortcutViaNewlineSmartLeavesOrdinaryEnterUntouched(t *testing.T) {
+	// NewlineSmart's own normal behavior must survive completely
+	// unaffected whenever TryTableShortcut doesn't fire.
+	d := newDocument()
+	d.Insert("hello")
+	d.NewlineSmart()
+	d.Insert("world")
+
+	if got, want := d.String(), "hello\nworld"; got != want {
+		t.Fatalf("d.String() = %q, want %q", got, want)
+	}
+	if got, want := len(d.Blocks), 2; got != want {
+		t.Fatalf("len(d.Blocks) = %d, want %d", got, want)
+	}
+}

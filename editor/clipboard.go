@@ -21,20 +21,11 @@ package editor
 
 import (
 	"net/url"
-	"strings"
 	"unicode"
 
 	"github.com/elaous/OnDesign/editor/translate"
 	"github.com/elaous/gojiberry/domrt/browser"
 )
-
-// looksLikeURL is deliberately conservative -- an http(s):// prefix
-// only, not a general "does this smell like a domain name" heuristic --
-// since a false positive here would silently turn an ordinary pasted
-// sentence into a broken link instead of inserting it as text.
-func looksLikeURL(s string) bool {
-	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
-}
 
 // selectedText is the primary cursor's own selected text, or "" with
 // none.

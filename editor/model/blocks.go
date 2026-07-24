@@ -510,6 +510,136 @@ func (d *Document) removeRange(lo, hi int) {
 	d.Anchor = lo
 }
 
+// insertPlainTextAt inserts s's runes at raw buffer position pos with
+// a zero-value CharFormat, the same "insert directly into the buffer,
+// bypassing the cursor" primitive InsertLink's own d.buf.InsertAt call
+// already establishes -- used by tryTableShortcut to fill in each
+// header cell's own text at an exact position, independent of wherever
+// the primary cursor currently sits.
+func (d *Document) insertPlainTextAt(pos int, s string) {
+	runes := []rune(s)
+	items := make([]Char, len(runes))
+	for i, r := range runes {
+		items[i] = Char{Rune: r}
+	}
+	d.buf.InsertAt(pos, items...)
+}
+
+// tableSeparatorCols reports the column count of a Markdown table
+// separator row (e.g. "|---|:---:|---|"): s must start and end with
+// '|', splitting the interior into cells each made up only of '-' (at
+// least one) with optional leading/trailing ':' alignment markers --
+// captured only to validate the shape, not applied anywhere, since
+// this codebase's own table model has no per-column alignment concept
+// yet. Any other content (a real header row, most commonly) reports
+// ok=false.
+func tableSeparatorCols(s string) (cols int, ok bool) {
+	if len(s) < 2 || s[0] != '|' || s[len(s)-1] != '|' {
+		return 0, false
+	}
+	cells := strings.Split(s[1:len(s)-1], "|")
+	for _, c := range cells {
+		c = strings.TrimSpace(c)
+		c = strings.TrimPrefix(c, ":")
+		c = strings.TrimSuffix(c, ":")
+		if c == "" || strings.Trim(c, "-") != "" {
+			return 0, false
+		}
+	}
+	return len(cells), true
+}
+
+// tablePipeRowCells splits a Markdown pipe-row line (e.g.
+// "| Name | Age |") into its own cell texts, trimmed of surrounding
+// whitespace -- s must start and end with '|', the same shape
+// tableSeparatorCols requires. ok is false for anything else
+// (including a line missing either outer pipe).
+func tablePipeRowCells(s string) (cells []string, ok bool) {
+	if len(s) < 2 || s[0] != '|' || s[len(s)-1] != '|' {
+		return nil, false
+	}
+	parts := strings.Split(s[1:len(s)-1], "|")
+	cells = make([]string, len(parts))
+	for i, p := range parts {
+		cells[i] = strings.TrimSpace(p)
+	}
+	return cells, true
+}
+
+// TryTableShortcut is Markdown auto-conversion's table half (task
+// #162): the Enter right after a just-typed separator row
+// ("|---|---|", tableSeparatorCols) converts that row and the header
+// row immediately above it into a real single-row BlockTableCell
+// table (the same InsertTable/retagTable grid every other table on
+// this document uses), each header cell's own typed text copied into
+// its matching cell -- the pipe/dash syntax is dropped entirely, the
+// same "shortcut consumes itself" posture TryMarkdownShortcut already
+// takes. Only fires at the very end of the document (the common
+// "typing a table live" case): mid-document, deciding what happens to
+// whatever already follows the separator row is a meaningfully bigger
+// problem (splitting it around the new table the way InsertTable's
+// own two-branch shape already knows how to, but only for an *empty*
+// insertion point) than this v1 attempts -- see docs/ROADMAP.md's own
+// note on this. Reports whether a conversion happened; false leaves
+// NewlineSmart's own normal Enter behavior untouched.
+//
+// Multi-cursor support isn't implemented, for the same reason every
+// other single-line structural shortcut in this file gives -- this is
+// only ever called from NewlineSmart, which already collapses to the
+// primary cursor before doing anything else.
+func (d *Document) TryTableShortcut() bool {
+	lines := d.LogicalLines()
+	li := LineContaining(lines, d.Cursor)
+	if li == 0 || li != len(lines)-1 || d.Cursor != d.Len() {
+		return false // only fires completing the document's own last line
+	}
+	if d.Blocks[li].Kind != BlockParagraph {
+		return false
+	}
+	sepLine := lines[li]
+	cols, ok := tableSeparatorCols(d.TextRange(sepLine.Start, sepLine.End))
+	if !ok {
+		return false
+	}
+	if d.Blocks[li-1].Kind != BlockParagraph {
+		return false
+	}
+	headerLine := lines[li-1]
+	cells, ok := tablePipeRowCells(d.TextRange(headerLine.Start, headerLine.End))
+	if !ok || len(cells) != cols {
+		return false
+	}
+
+	// Drop the separator row entirely (and the '\n' that led into it),
+	// then the header row's own pipe syntax, leaving one empty
+	// paragraph line exactly where InsertTable's own "convert an empty
+	// paragraph in place" branch expects one.
+	d.deleteRange(headerLine.End, sepLine.End)
+	d.deleteRange(headerLine.Start, headerLine.End)
+	rowStart := headerLine.Start
+
+	// Inserting cols newlines at that single empty line produces
+	// cols+1 lines in its place -- the first cols become this table's
+	// own row, the (cols+1)th a fresh trailing paragraph after it,
+	// exactly the shape InsertTable's own doc comment describes.
+	d.Cursor, d.Anchor = rowStart, rowStart
+	d.Insert(strings.Repeat("\n", cols))
+	d.retagTable(li-1, 1, cols, nil, TableSchemeDefault)
+
+	lines = d.LogicalLines()
+	for c := cols - 1; c >= 0; c-- {
+		if cells[c] == "" {
+			continue
+		}
+		d.insertPlainTextAt(lines[li-1+c].Start, cells[c])
+	}
+
+	lines = d.LogicalLines()
+	trailing := lines[li-1+cols].Start
+	d.Cursor, d.Anchor = trailing, trailing
+	return true
+}
+
 // NewlineSmart handles the Enter key specifically -- unlike insert
 // ("\n"), which a plain multi-line paste also goes through and which
 // always defaults new lines to Paragraph, this implements Notion/
@@ -546,6 +676,14 @@ func (d *Document) NewlineSmart() {
 	// touching Blocks at all.
 	if kind == BlockTableCell {
 		d.Insert(string(SoftLineBreak))
+		return
+	}
+
+	// Task #162's own table half: a separator row ("|---|---|") just
+	// completed at the document's very end converts it, and the
+	// header row above it, into a real table instead of an ordinary
+	// new line -- see TryTableShortcut's own doc comment.
+	if d.TryTableShortcut() {
 		return
 	}
 

@@ -2176,3 +2176,72 @@ unedited from its original text.
   the submenu's own three items, applying Banded Rows and confirming a
   *different* cell in the same table reports the same scheme, and
   clearing back to Default).
+
+- **Markdown auto-conversion: links and tables (task #162).** **Done.**
+  Today's `markdownShortcut` map (`blocks.go`) only ever covered
+  whole-*line* Kind conversions (`#`/`##`/`###`, `-`/`*`, `1.`, `>`,
+  code's triple-backtick); links and tables needed two genuinely
+  different mechanisms, since neither is a whole-line conversion.
+
+  **Link syntax, `[label](url)`** (`model/link.go`): converts a
+  mid-line *span*, not a whole line's own Kind, so it can't reuse
+  `TryMarkdownShortcut`'s line-Kind-only shape -- `TryLinkShortcut`
+  fires the moment the closing `)` is typed, scanning backward on the
+  current line for a well-formed, immediately-adjacent
+  `[label](url)`: the `(` right before the `)`, a `]` immediately
+  before *that* (Markdown's own no-gap-between-them syntax), then the
+  `[` matching it, aborting early on any unrelated bracket/paren hit
+  along the way (so it can never reach back across an earlier,
+  already-converted part of the line -- that text no longer contains
+  any brackets/parens of its own once `InsertLink` has replaced it).
+  `LooksLikeURL` (moved here from `clipboard.go`, which now calls this
+  copy instead of keeping its own) validates the destination the same
+  conservative "`http(s)://` prefix only" way paste-a-URL-over-a-
+  selection already did. An empty label/url, a non-URL destination, or
+  a malformed/gapped pattern simply doesn't fire, leaving the typed
+  text alone -- the same "no match, no-op" posture every existing
+  shortcut takes.
+
+  **Table syntax, `| a | b |`** (`model/blocks.go`): fires from
+  `NewlineSmart`, the moment Enter completes a separator row
+  (`|---|---|`, `tableSeparatorCols` validates the shape -- each cell
+  only `-` with optional `:` alignment markers, parsed but not applied
+  anywhere, since this table model has no per-column alignment concept
+  yet) immediately below a matching pipe-row header
+  (`tablePipeRowCells`) with the same column count. `TryTableShortcut`
+  drops both rows' own pipe/dash syntax entirely and converts them into
+  a real single-row `BlockTableCell` grid (the same `retagTable`
+  machinery `InsertTable` itself uses), each header cell's own typed
+  text copied into its matching cell, with one trailing empty
+  paragraph left after the table to keep typing on -- exactly
+  `InsertTable`'s own "empty paragraph converts in place, one trailing
+  line after" shape. Column count/header cell mismatch, a non-pipe-row
+  header, or an ordinary line simply doesn't fire.
+
+  **Still open:** the table conversion only fires completing the
+  *document's own last line* -- mid-document, deciding what happens to
+  whatever already follows the separator row (splitting it around the
+  new table the way `InsertTable`'s own two-branch shape already knows
+  how to, but only for an *empty* insertion point) is a meaningfully
+  bigger problem than this pass attempts, the same "documented v1 scope
+  cut" every other feature in this file takes. Multi-row tables (a
+  header plus real data rows, not just the header alone) aren't
+  auto-detected either -- typing further `| a | b |` rows below an
+  already-converted table doesn't append to it; a user can still do
+  that manually via the toolbar/context menu's own row-insert actions.
+
+  Verified by native tests in `model/link_test.go`
+  (`TestLooksLikeURL`, `TestTryLinkShortcutConvertsAWellFormedSpan`,
+  `TestTryLinkShortcutDoesNotFireForANonURLDestination`,
+  `TestTryLinkShortcutRequiresNoGapBetweenBracketAndParen`,
+  `TestTryLinkShortcutDoesNotFireForAnEmptyLabelOrURL`,
+  `TestTryLinkShortcutCollapsesCursorsOnlyWhenItFires`,
+  `TestTryLinkShortcutWorksInsideATableCell`,
+  `TestTryLinkShortcutIgnoresAnEarlierUnrelatedParenPair`) and
+  `model/tables_test.go` (`TestTableSeparatorCols`,
+  `TestTablePipeRowCells`,
+  `TestTryTableShortcutConvertsHeaderAndSeparatorIntoATable`,
+  `TestTryTableShortcutConvertsAThreeColumnTable`, plus the
+  no-match cases), and new `verify_editing.ts` e2e coverage for both
+  the link conversion (including a non-URL destination left untouched)
+  and the table conversion.

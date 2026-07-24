@@ -1694,6 +1694,11 @@ func (ed *editor) wire() {
 			// a "x^2^"/"x_2_" Superscript/Subscript span -- see
 			// TryScriptShortcut's own doc comment (model/blocks.go).
 			ed.doc.TryScriptShortcut(rune(v[0]))
+		} else if v == ")" {
+			// Task #162's own Markdown link auto-conversion: a closing
+			// ')' may complete a "[label](url)" span -- see
+			// TryLinkShortcut's own doc comment (model/link.go).
+			ed.doc.TryLinkShortcut(rune(v[0]))
 		}
 		ed.caretOn = true
 		ed.redraw()
@@ -1741,7 +1746,7 @@ func (ed *editor) wire() {
 			}
 		}
 		pasted := clipboard.Call("getData", "text/plain").String()
-		if ed.doc.HasSelection() && looksLikeURL(pasted) {
+		if ed.doc.HasSelection() && model.LooksLikeURL(pasted) {
 			event.Call("preventDefault")
 			ed.doc.InsertLink(ed.selectedText(), pasted)
 			ed.redraw()

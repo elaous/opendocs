@@ -67,3 +67,148 @@ func TestLinkAtIsFalseOutsideAnyLinkRun(t *testing.T) {
 		t.Fatalf("linkAt(0) (before the very first character) = ok, want false")
 	}
 }
+
+func TestLooksLikeURL(t *testing.T) {
+	cases := []struct {
+		s    string
+		want bool
+	}{
+		{"https://example.com", true},
+		{"http://example.com", true},
+		{"example.com", false},
+		{"ftp://example.com", false},
+		{"", false},
+		{"see https://example.com", false}, // must be a prefix, not just contained
+	}
+	for _, tc := range cases {
+		if got := LooksLikeURL(tc.s); got != tc.want {
+			t.Fatalf("LooksLikeURL(%q) = %v, want %v", tc.s, got, tc.want)
+		}
+	}
+}
+
+// TestTryLinkShortcutConvertsAWellFormedSpan covers task #162's own
+// "[label](url)" typing shortcut, converting the moment the closing
+// ')' is typed.
+func TestTryLinkShortcutConvertsAWellFormedSpan(t *testing.T) {
+	d := newDocument()
+	d.Insert("see [gojiberry](https://example.com)") // the ')' just typed
+
+	if fired := d.TryLinkShortcut(')'); !fired {
+		t.Fatal("expected \"[gojiberry](https://example.com)\" to fire the link shortcut")
+	}
+	if got, want := d.String(), "see gojiberry"; got != want {
+		t.Fatalf("text: got %q, want %q (brackets/parens/url consumed)", got, want)
+	}
+	href, ok := d.LinkAt(len(d.String()))
+	if !ok || href != "https://example.com" {
+		t.Fatalf("linkAt(end) = (%q, %v), want (https://example.com, true)", href, ok)
+	}
+	if d.Cursor != d.Len() || d.Anchor != d.Len() {
+		t.Fatalf("cursor = %d/%d, want %d/%d (right after the converted label)", d.Cursor, d.Anchor, d.Len(), d.Len())
+	}
+}
+
+func TestTryLinkShortcutDoesNotFireForANonURLDestination(t *testing.T) {
+	d := newDocument()
+	text := "[label](not a url)"
+	d.Insert(text)
+
+	if fired := d.TryLinkShortcut(')'); fired {
+		t.Fatal("expected a non-URL destination to not fire")
+	}
+	if got := d.String(); got != text {
+		t.Fatalf("text should be untouched, got %q, want %q", got, text)
+	}
+}
+
+func TestTryLinkShortcutDoesNotFireWithoutBrackets(t *testing.T) {
+	d := newDocument()
+	text := "just (https://example.com)"
+	d.Insert(text)
+
+	if fired := d.TryLinkShortcut(')'); fired {
+		t.Fatal("expected a bare parenthesized URL with no [label] to not fire")
+	}
+	if got := d.String(); got != text {
+		t.Fatalf("text should be untouched, got %q, want %q", got, text)
+	}
+}
+
+func TestTryLinkShortcutRequiresNoGapBetweenBracketAndParen(t *testing.T) {
+	d := newDocument()
+	text := "[label] (https://example.com)"
+	d.Insert(text)
+
+	if fired := d.TryLinkShortcut(')'); fired {
+		t.Fatal("expected a space between ']' and '(' to not fire (not valid Markdown link syntax)")
+	}
+	if got := d.String(); got != text {
+		t.Fatalf("text should be untouched, got %q, want %q", got, text)
+	}
+}
+
+func TestTryLinkShortcutDoesNotFireForAnEmptyLabelOrURL(t *testing.T) {
+	for _, text := range []string{"[](https://example.com)", "[label]()"} {
+		d := newDocument()
+		d.Insert(text)
+		if fired := d.TryLinkShortcut(')'); fired {
+			t.Fatalf("expected %q (empty label or url) to not fire", text)
+		}
+		if got := d.String(); got != text {
+			t.Fatalf("text should be untouched, got %q, want %q", got, text)
+		}
+	}
+}
+
+func TestTryLinkShortcutCollapsesCursorsOnlyWhenItFires(t *testing.T) {
+	d := newDocument()
+	d.Insert("[a](https://example.com)")
+	d.ExtraCursors = []Cursor{{Pos: 0, Anchor: 0}}
+
+	if fired := d.TryLinkShortcut(')'); !fired {
+		t.Fatal("expected the shortcut to fire")
+	}
+	if len(d.ExtraCursors) != 0 {
+		t.Fatalf("expected ExtraCursors to be dropped once the shortcut fired, got %+v", d.ExtraCursors)
+	}
+
+	d2 := newDocument()
+	d2.Insert("[a](not a url)")
+	d2.ExtraCursors = []Cursor{{Pos: 0, Anchor: 0}}
+
+	if fired := d2.TryLinkShortcut(')'); fired {
+		t.Fatal("expected no shortcut to fire for a non-URL destination")
+	}
+	if len(d2.ExtraCursors) != 1 {
+		t.Fatalf("expected ExtraCursors to survive when no shortcut fires, got %+v", d2.ExtraCursors)
+	}
+}
+
+func TestTryLinkShortcutWorksInsideATableCell(t *testing.T) {
+	// Like TryScriptShortcut, this only ever touches CharFormat, never
+	// a block's own Kind, so a table cell needs no guard at all.
+	d := newDocument()
+	d.InsertTable(1, 1) // leaves the cursor at the new cell's own start
+	d.Insert("[a](https://example.com)")
+
+	if fired := d.TryLinkShortcut(')'); !fired {
+		t.Fatal("expected the link shortcut to fire inside a table cell")
+	}
+}
+
+func TestTryLinkShortcutIgnoresAnEarlierUnrelatedParenPair(t *testing.T) {
+	// A plain "(hi)" earlier on the line must not be mistaken for the
+	// URL half of a later, unrelated "(" -- the backward scan aborts
+	// on the first unmatched ')' it meets rather than skipping past it.
+	d := newDocument()
+	text := "(hi) [a](https://example.com)"
+	d.Insert(text)
+
+	if fired := d.TryLinkShortcut(')'); !fired {
+		t.Fatal("expected the real link span to still fire despite the earlier unrelated parens")
+	}
+	if got, want := d.String(), "(hi) a"; got != want {
+		t.Fatalf("text: got %q, want %q", got, want)
+	}
+}

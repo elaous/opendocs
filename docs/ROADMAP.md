@@ -452,55 +452,6 @@ depends on what:
   remote peer -- `sync.go`'s `docSync` only carries `ID`/`Kind`
   (string)/`Content`/`Order` into a `gojiberry/crdt.Block`, a
   pre-existing, documented gap this simply inherits.
-- **Markdown auto-conversion: links and tables.** Today's
-  `markdownShortcut` map (`blocks.go`) only covers whole-*line* Kind
-  conversions -- `#`/`##`/`###`, `-`/`*`, `1.`, `>`, and code's
-  triple-backtick, each triggered by typing the one character right
-  after the recognized prefix (a space, or the third backtick) and
-  consuming that trigger text. Links and tables need two genuinely
-  different mechanisms, neither built yet:
-  - **Link syntax, `[label](url)`.** Unlike the existing shortcuts,
-    this converts a *span* mid-line, not a whole line's own Kind, so
-    it can't reuse `TryMarkdownShortcut`'s line-Kind-only shape
-    directly -- it needs its own hook, triggered the moment the
-    closing `)` is typed: scan backward on the current line for a
-    well-formed `[...](...)` immediately before the cursor (bounded
-    by the line start or wherever the last successful conversion left
-    off, so it can't reach back across an earlier, already-settled
-    part of the line), validate the URL the same conservative way
-    `looksLikeURL` already does for paste-a-URL-over-a-selection
-    (clipboard.go), then delete the whole matched span and replace it
-    with just the label text carrying `StyleName: "Link"` and `Href`
-    -- exactly `Document.InsertLink`'s own existing shape (`link.go`),
-    just fed a range this hook computed instead of the Insert Link
-    dialog's own selection. An incomplete or malformed pattern (no
-    closing paren yet, an unbalanced bracket, a URL that fails the
-    loose check) simply doesn't trigger, leaving the typed text alone
-    -- the same "no match, no-op" posture `TryMarkdownShortcut` already
-    takes.
-  - **Table syntax, `| a | b |`.** A real markdown table is normally a
-    header row, a separator row (`|---|---|`), and one or more data
-    rows -- detecting the whole shape (not just one row in isolation)
-    is what lets the column *count* and the *real* row count both be
-    inferred from what was actually typed, rather than needing a
-    separate row/column prompt the way the toolbar's Insert Table
-    button still would. The natural trigger point is the Enter right
-    after a separator row is completed: at that point the header row
-    above it fixes the column count, and `InsertTable(rows, cols)`
-    (`blocks.go`) converts the whole typed block into a real
-    `BlockTableCell` grid in one shot, dropping the pipe/dash syntax
-    entirely and copying each header/data cell's own text into its
-    matching cell. Simpler alternative, if the multi-line parse proves
-    fragile in practice: convert on the very first `| a | b |` row
-    alone (no separator row required), immediately, the same
-    single-line-trigger shape every existing shortcut already uses --
-    fewer typed characters recognized correctly, but one mechanism
-    instead of two, and still upgradable to the fuller header+
-    separator detection later without changing the data model. Either
-    way, undo is free: both would go through `InsertLink`/
-    `InsertTable`, ordinary buffer mutations `save()`'s own snapshot-
-    based undo already covers with no extra wiring, the same as every
-    existing shortcut.
 - **Language.** A spell checker is **Done** (task #79): `spell.go`
   (no build tag, the same "pure logic gets a plain native unit test"
   split `layout.go`/`config.go` establish) embeds
