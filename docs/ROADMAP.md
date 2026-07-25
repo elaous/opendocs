@@ -1598,47 +1598,48 @@ depends on what:
   benchmark, since the thing being measured -- browser-side heap
   behavior, detached DOM nodes, `js.Func` reference lifetimes -- only
   exists once the WASM module is actually running in a real browser.
-- **Import document(s) from Google Docs or Word 365: not started.**
-  Export already covers seven formats (`editor/export`'s `Exporter`
-  interface, task #72/#148); nothing today reads an *external* document
-  back in -- `newDocumentFromManager`/`newDocumentFromTemplate` only
-  ever start from blank or a built-in template. Both Google Docs and
-  Word 365 already normalize to the same well-defined interchange
-  format worth targeting first: OOXML `.docx` (Word 365 natively; a
-  Google Doc via File > Download > Microsoft Word). One importer
-  covers both sources rather than two bespoke ones -- no need to touch
-  either service's own API just to read a file the user already
-  exported. `github.com/gomutex/godocx` (already a dependency, used
-  today only for *writing* `.docx` in `editor/export/docx.go`) exposes
-  `godocx.OpenDocument(fileName string)` for reading one back --
-  worth verifying whether that file-path-based API works against
-  Go/WASM's own in-memory virtual filesystem (write the fetched/
-  dropped bytes via `os.WriteFile` to a temp path, `OpenDocument` that
-  path, same shape `wasm_exec.js`'s bundled fs shim is meant for) or
-  needs an `io.Reader`-based path patched in upstream instead -- not
-  confirmed either way yet, no reading code exists in this repo today
-  to check against.
+- **Import document(s) from Google Docs or Word 365: Done, v1** -- see
+  CHANGELOG.md for the full writeup. The file-picker half of this
+  entry's own original two-path sketch shipped (File menu's Import
+  Word Document…, a real `.docx` parsed via `editor/docximport` into
+  a new document); a real Google Drive/Microsoft Graph picker (OAuth
+  consent, list-and-pick a file, fetch it server-side or via a signed
+  URL -- a materially bigger scope needing a new backend proxy in the
+  same shape as `translateserver`/`fontserver`, since the app itself
+  is a static WASM bundle with nowhere to hold either service's own
+  OAuth client secret) was correctly identified here as not blocking
+  the simpler path and remains not started.
 
-  Getting the file's own bytes into the app has two independent paths,
-  both worth having rather than either/or: a plain "Import..." File
-  menu item (drag-drop or a file picker, the same `<input type=file>`
-  shape image insertion already uses) needs no API integration at all
-  and covers "I already downloaded a .docx"; a real Google
-  Drive/Microsoft Graph picker (OAuth consent, list-and-pick a file,
-  fetch it server-side or via a signed URL) is a materially bigger
-  scope on its own -- a new backend proxy in the same shape as
-  `translateserver`/`fontserver` (the app itself is a static WASM
-  bundle with nowhere to hold either service's own OAuth client
-  secret), plus real UI for browsing the connected account's own
-  files -- and shouldn't block the first, simpler path from shipping.
-  Converting the parsed `.docx` structure (paragraphs, runs with
-  bold/italic/underline, basic tables) into `model.Document`'s own
-  block/`CharFormat` shape is the same kind of format-specific mapping
-  `editor/export/docx.go` already does in reverse; expect the same
-  scope limits that export's own doc comment already documents for
-  what a hand-rolled OOXML writer can round-trip faithfully (no
-  tracked-changes/comments import, no complex nested-table layouts)
-  to apply symmetrically to import.
+  One thing this entry got wrong, corrected once actually building it:
+  `godocx.OpenDocument(fileName string)`'s own file-path-based API was
+  flagged as needing verification against Go/WASM's virtual
+  filesystem -- turned out to be moot. Reading its own source showed
+  `OpenDocument` is just `os.ReadFile` wrapped around the real unpacker,
+  `packager.Unpack(content *[]byte)`, which takes an in-memory byte
+  slice directly -- `docximport.FromBytes` calls that lower-level
+  function itself, no filesystem (virtual or otherwise) touched at
+  all.
+
+  Confirmed real, still-open gaps in this v1, matching the scope
+  limits `editor/export/docx.go`'s own doc comment already draws in
+  the opposite direction: tables import as a single "[Table]"
+  placeholder block (no real grid reconstruction), embedded images
+  aren't read at all (no relationship-to-media-part resolution
+  attempted), and a numbered list imports indistinguishably from a
+  bulleted one (resolving that for real needs parsing
+  `word/numbering.xml`'s own abstract numbering definitions -- real
+  complexity, not attempted, the same gap `ExportDOCX`'s own doc
+  comment already flags for custom multi-level numbering the other
+  direction). One gap found that's neither this codebase's own scope
+  choice nor anticipated by this entry's original sketch: a confirmed
+  bug in `github.com/gomutex/godocx` v0.1.5 itself -- its own
+  `Paragraph.UnmarshalXML` has no case for a `<w:hyperlink>` element at
+  all, so parsing a real .docx silently discards a hyperlink's entire
+  subtree, its own visible text included, not just the link. Confirmed
+  by reading that function's own source, and by a canary test
+  (`docximport_test.go`'s `TestRealHyperlinkRoundTripLosesItsOwnText`)
+  that will start failing -- a signal to revisit, not silently pass
+  through a regression -- the day a godocx upgrade fixes it.
 - **A login page + a dev/test auth-bypass build flag: Done** -- see
   CHANGELOG.md for the full writeup. Both stayed exactly the "two
   independent, but related" pieces this entry originally sketched: a

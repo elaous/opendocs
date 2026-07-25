@@ -2416,6 +2416,7 @@ func Main() {
 	ed.wireSpecialCharPicker()
 	ed.wireDocumentManager()
 	ed.wireFileMenu()
+	ed.wireDocxImport()
 	ed.wireTableOfContents()
 	ed.wireIndex()
 	ed.wirePrint()

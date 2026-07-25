@@ -3279,3 +3279,81 @@ unedited from its original text.
   won't satisfy `docstore`'s own server-side ACL enforcement -- see
   ROADMAP.md's own note on a fake-but-real OIDC provider as the
   follow-on for actually exercising those paths end to end.
+- **Import document(s) from Google Docs or Word 365 (task #171), v1.**
+  A new File menu item, Import Word Document…, reads a real `.docx`
+  file (Word 365 natively, or a Google Doc via its own File > Download
+  > Microsoft Word) and replaces the current session with a brand new
+  document built from it -- the same flush-current/fresh-ID-and-
+  replica/save-immediately shape `newDocumentFromManager`/
+  `newDocumentFromTemplate` already share. Both sources normalize to
+  the same OOXML interchange format, so one importer covers both --
+  nothing here talks to either service's own API, or needs to.
+
+  New `editor/docximport` package (no `js`/`wasm` build tag, no
+  `editor/model` dependency, same footing `editor/export` already
+  stands on): `FromBytes` parses real `.docx` bytes into an
+  `editor/export.Snapshot` -- the exact same plain, format-agnostic
+  shape every `ExportX` method already builds going the other way,
+  reused rather than inventing a second one. `packager.Unpack(content
+  *[]byte)`, the real OOXML-zip unpacker `godocx.OpenDocument` itself
+  just wraps around `os.ReadFile`, is called directly on the fetched/
+  dropped bytes -- resolving a gap the ROADMAP's own original entry
+  had flagged as unverified (whether reading would need Go/WASM's
+  virtual filesystem at all): it doesn't, there's a lower-level
+  in-memory entry point the whole time.
+
+  New `model.Document.ImportSnapshot` (`importsnapshot.go`) is the
+  write half, the exact reverse of `exportsnapshot.go`'s own
+  `exportSnapshot`: mirrors `ApplyTemplate`'s own two-pass shape (one
+  bulk `Insert` call with `"\n"` as the block separator, then a second
+  pass walking `d.Blocks` to set each one's own `Kind`/`Level` and, new
+  here, each character's own `CharFormat` via `SetFmtAt`) rather than
+  touching the gap buffer directly, so every safety property
+  `Insert`/`SetFmtAt` already have (multi-cursor rebasing, undo-history
+  entries) comes along for free and no new low-level buffer-invariant
+  code exists at all. A link imports via the same `StyleName == "Link"`
+  convention every other link in this app already uses (`InsertLink`,
+  paste-a-URL-over-a-selection), so an imported link is indistinguishable
+  from one created any other way -- hover preview, Edit Link, and Clear
+  Formatting's own "visualFormat only" exclusion all already know how
+  to treat it with no special-casing needed.
+
+  Scoped deliberately in this v1, matching the same limits
+  `ExportDOCX`'s own doc comment already draws going the other way:
+  paragraph text, inline bold/italic/underline/strikethrough and
+  hyperlinks, and heading/quote/list block structure import; tables
+  become a single "[Table]" placeholder block, embedded images aren't
+  read at all, and a numbered list imports indistinguishably from a
+  bulleted one (real numbered-vs-bulleted resolution needs parsing
+  `word/numbering.xml`'s own abstract numbering definitions -- not
+  attempted).
+
+  One confirmed bug found in `github.com/gomutex/godocx` v0.1.5
+  itself, not a gap in this codebase's own logic: `Paragraph.UnmarshalXML`
+  has no case for a `<w:hyperlink>` element at all (only `"r"`/`"pPr"`),
+  so it falls into the default branch's `d.Skip()` -- which discards
+  the *entire* subtree, the link's own visible text included, not just
+  the href. Confirmed by reading that function's own source, and
+  isolated with two tests rather than one: `TestImportParagraphHyperlink`
+  calls this package's own import logic directly against a
+  hand-built `ctypes.Hyperlink` (proving the logic itself is correct),
+  while `TestRealHyperlinkRoundTripLosesItsOwnText` documents that a
+  *real* `Write`-then-`Unpack` round trip loses that text today --
+  kept as a canary, not a comment that could rot silently, so a future
+  godocx upgrade that fixes the bug gets caught by a newly-failing
+  test rather than the fix going unnoticed.
+
+  New tests: `docximport_test.go`'s own suite (round-tripping through
+  `export.DOCX{}.Export` for headings/lists/quotes/inline formatting/
+  tables, since that's real OOXML produced by a genuinely different
+  implementation of the same format, not a hand-rolled fixture that
+  might only ever happen to match this package's own assumptions,
+  plus the two hyperlink tests above); `model/importsnapshot_test.go`
+  (block kinds/levels, inline formatting, links, soft breaks, cursor
+  reset); `editor/docximport_e2e_test.go`'s own `TestDocxImportEndToEnd`
+  (unlike every other e2e test here, needs a real file on disk for
+  Playwright's `setInputFiles` to pick, so it builds one with godocx's
+  own public API -- genuinely independent of the code under test,
+  the same "don't test a bug against its own broken output" reasoning
+  the round-trip tests above already follow -- and gets its own
+  dedicated httptest server rather than joining `editorE2EScripts`).
