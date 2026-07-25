@@ -635,7 +635,14 @@ depends on what:
     output) -- and, since an LLM call is far slower than a pattern
     match or even a LanguageTool call, the same async/debounce design
     gap the LanguageTool path above already calls out applies here
-    even more.
+    even more. Standing up the model service itself is now **Done**
+    (`scripts/start-ollama.sh`, see the README's own "Local LLM
+    (Ollama)" section and the CHANGELOG's own entry) -- checks out/
+    starts `ollama serve`, downloads the chosen model on first run,
+    and picks which model via a `--model` flag, `$OLLAMA_MODEL`, or an
+    interactive checkbox-style menu. The client-side integration this
+    bullet's own paragraph above describes (the `AppConfig` field, the
+    actual `/api/generate` call and response contract) is still open.
   - **Inline squiggle interaction, well beyond today's "right-click
     for suggestions" baseline**: on hover over a flagged span (red for
     spelling, blue for grammar -- already the two squiggle colors

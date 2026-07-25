@@ -101,6 +101,31 @@ exactly which Settings panel field or URL query param each one needs
 (a container's own internal hostname is never reachable from a
 browser running on the host, only `localhost:<published-port>`).
 
+### Local LLM (Ollama), for grammar-check
+
+`scripts/start-ollama.sh` sets up and runs a local
+[Ollama](https://ollama.com) model service at `http://localhost:11434`
+-- the local-LLM grammar-check backend
+[docs/ROADMAP.md](docs/ROADMAP.md)'s own "Further spell/grammar work
+sketched out" entry describes (task #160). It requires the `ollama`
+CLI already installed (see [ollama.com/download](https://ollama.com/download)
+-- this script doesn't attempt to install `ollama` itself); it starts
+the `ollama serve` daemon if one isn't already running, downloads the
+chosen model the first time it's needed (a no-op on every run after
+that), and leaves the server running in the foreground:
+
+```
+./scripts/start-ollama.sh              # interactive checkbox-style model picker
+OLLAMA_MODEL=mistral ./scripts/start-ollama.sh   # non-interactive, via env var
+./scripts/start-ollama.sh --model gemma2         # non-interactive, via flag
+./scripts/start-ollama.sh --check                # dry run, no side effects
+./scripts/start-ollama.sh --help
+```
+
+OnDesign's own client-side integration (an `AppConfig` field, the
+actual `/api/generate` call) is still open -- this script only stands
+the service itself up.
+
 ## Roadmap
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for known gaps, prioritized,
