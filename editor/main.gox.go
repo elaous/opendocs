@@ -2047,6 +2047,7 @@ func (ed *editor) wire() {
 	ed.wireSpellGrammarPanel()
 	ed.wireHistoryPanel()
 	ed.wireVersionPanel()
+	ed.wireTemplatesPanel()
 	ed.wireSigningPanel()
 	ed.wireKeyBindingsPanel()
 

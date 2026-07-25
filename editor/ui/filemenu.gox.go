@@ -43,6 +43,8 @@ func fileMenuItem(id, iconName, title, label string) gox.Node {
 // directly, the same "menu item opens a dedicated panel" shape
 // Open Documents… already has with the document manager. Account…
 // (task #141) is the same kind of exception, opening AccountPanel.
+// New from Template… (task #94) follows the same shape too, opening
+// TemplatesPanel.
 // #file-menu-backdrop catches an outside click to close the menu, the
 // same pattern task #126's own #docmanager-contextmenu-backdrop
 // already established. Every item is wired in filemenu.go to a
@@ -62,6 +64,7 @@ func FileMenu() gox.Node {
 		gox.El("div", []gox.Attr{gox.A("id", "file-menu-backdrop"), gox.A("class", "file-menu-backdrop hidden")}),
 		gox.El("div", []gox.Attr{gox.A("id", "file-menu"), gox.A("class", "file-menu hidden")},
 			fileMenuItem("file-menu-new", "note_add", "Start a new blank document", "New Document"),
+			fileMenuItem("file-menu-templates", "dashboard_customize", "Start a new document from a built-in template", "New from Template…"),
 			fileMenuItem("file-menu-open", "folder_open", "Browse, open, or duplicate saved documents", "Open Documents…"),
 			fileMenuItem("file-menu-versions", "restore", "Save and restore versions of this document", "Version History…"),
 			fileMenuItem("file-menu-signing", "draw", "Sign this document, or check existing signatures", "Signatures…"),

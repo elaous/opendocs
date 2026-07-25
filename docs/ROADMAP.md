@@ -1025,10 +1025,14 @@ depends on what:
   each format's own structure back into `Blocks`/`charFormat`, the
   reverse direction of task #72's Export -- that task covers
   OnDesign -> those formats, not the way back), not yet broken out as
-  its own line item anywhere in this file. Document templates (start
-  from pre-filled content+styles rather than a blank page, plus saving
-  the current document as one) feed the manager's own "New Document
-  from Template."
+  its own line item anywhere in this file. Document templates (task
+  #94) are **Done, v1** -- see CHANGELOG.md; the current document
+  manager's own "New Document" stays a plain blank document as before,
+  with template-backed creation living as its own File menu entry
+  instead (`file-menu-templates` -> `TemplatesPanel`) rather than
+  folded into this grid. Still open there: saving the *current*
+  document as a new, user-defined template (today's scope is the
+  fixed built-in set only, `model.BuiltinTemplates`).
   Also still open: a further interaction pass on the card grid itself,
   closer to how Drive's own grid actually behaves day to day (task
   #126). **Done — click-to-open + context menu.** Clicking a card

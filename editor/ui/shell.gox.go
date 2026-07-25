@@ -63,6 +63,7 @@ func Body() gox.Node {
 		SpellGrammarPanel(),
 		HistoryPanel(),
 		VersionPanel(),
+		TemplatesPanel(),
 		SigningPanel(),
 		DocManagerPanel(),
 		SpecialCharPanel(),

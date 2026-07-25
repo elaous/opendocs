@@ -2845,3 +2845,57 @@ unedited from its original text.
   covered end to end there -- no real Ollama server is available in
   the sandboxed test environment -- so `grammarllm`'s own request/
   response parsing is what carries that coverage natively instead.
+
+- **Document templates (task #94).** **Done, v1.** A fixed, curated
+  set of four built-in starting points -- Meeting Notes, Resume,
+  Business Letter, Project Report -- an otherwise-blank new document
+  can be pre-filled from instead of starting from one empty paragraph.
+  `model/templates.go` (no build tag) is the pure data + logic half:
+  `Template`/`TemplateLine` (a line's own `BlockKind`/`Level`/starting
+  text, mirroring `BlockMeta`'s own fields), `BuiltinTemplates`, and
+  `ApplyTemplate(d *Document, t Template)`, which fills an otherwise-
+  fresh document (`NewDocumentWithReplica`'s own single empty
+  paragraph) by joining every line's text with `"\n"` into one
+  `Insert` call -- growing `Blocks` to exactly `len(t.Lines)` entries
+  the same way any newline-containing insert already does -- then
+  overwriting each new block's `Kind`/`Level` to match, in order.
+  Deliberately the fixed built-in set only, not a whole templates
+  subsystem: no user-authored/saved templates, and no "save the
+  current document as a template" yet either -- the same "ship a
+  curated list, not a whole subsystem" scope cut task #73's default
+  bullet symbol and task #105's bundled dictionaries already took.
+
+  On the browser side, `templates.go` (`js && wasm`) is the thin
+  wiring: a new File menu item, "New from Template…"
+  (`file-menu-templates`, `dashboard_customize` added to index.html's
+  own curated Material Symbols subset), opens `#templates-panel`
+  (`ui/templatespanel.gox`) -- one card per `model.BuiltinTemplates`
+  entry, its own `.template-item`/`-label`/`-meta`/`-actions` classes
+  sharing CSS declarations with `VersionPanel`'s own `.version-item`
+  family (`index.html`, combined selectors) rather than duplicating
+  the rules, since a template card is the same "title, one line of
+  detail, an action button" shape a saved version already is -- but
+  deliberately *not* the literal same class names. That was the first
+  attempt, and the new `verify_templates.ts` e2e coverage below caught
+  the bug it created before landing: `verify_versions.ts`'s own
+  version-count assertion locates saved versions via an unscoped
+  `page.locator('.version-item')`, so a shared class silently inflated
+  that count by however many template cards also happened to be in
+  the DOM (the templates panel renders its static list once at boot,
+  regardless of which panel is open) -- a real cross-feature test
+  collision, not a flaky one, since it failed the same way in
+  isolation. `newDocumentFromTemplate` mirrors `newDocumentFromManager`'s
+  own flush-current/fresh-ID-and-replica/save-immediately shape
+  exactly, just calling `model.ApplyTemplate` instead of leaving the new
+  document's single default paragraph alone, then resetting the
+  cursor to position 0 -- the natural place to start filling a
+  template in, rather than `ApplyTemplate`'s own default of leaving it
+  at the end of the inserted text.
+
+  Verified by native tests (`model/templates_test.go`: every built-in
+  template's own block count/kinds round-trip through `ApplyTemplate`
+  correctly, an unknown ID looks up as not-found) and new
+  `verify_templates.ts` e2e coverage: the panel lists all four
+  templates by name, and picking Meeting Notes starts a new document
+  whose text and block-kind sequence (`heading1`, ..., `heading2`,
+  `bullet`, ...) match that template exactly, cursor reset to the top.
