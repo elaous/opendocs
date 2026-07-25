@@ -96,6 +96,8 @@ func (ed *editor) openSettingsPanel() {
 	ed.element("settings-translate-target-lang").SetValue(ed.config.TranslateTargetLang)
 	ed.element("settings-strip-image-metadata").AsInput().SetChecked(ed.config.StripImageMetadata)
 	ed.element("settings-grammar-check-enabled").AsInput().SetChecked(ed.config.GrammarCheckEnabled)
+	ed.element("settings-grammar-backend-url").SetValue(ed.config.GrammarBackendURL)
+	ed.element("settings-grammar-backend-model").SetValue(model.EffectiveGrammarBackendModel(ed.config))
 	ed.element("settings-panel").ClassListRemove("hidden")
 }
 
@@ -124,6 +126,8 @@ func (ed *editor) saveSettingsPanel() {
 	ed.config.TranslateTargetLang = ed.element("settings-translate-target-lang").GetValue()
 	ed.config.StripImageMetadata = ed.element("settings-strip-image-metadata").AsInput().Checked()
 	ed.config.GrammarCheckEnabled = ed.element("settings-grammar-check-enabled").AsInput().Checked()
+	ed.config.GrammarBackendURL = ed.element("settings-grammar-backend-url").GetValue()
+	ed.config.GrammarBackendModel = ed.element("settings-grammar-backend-model").GetValue()
 
 	ed.saveConfig()
 	ed.applyConfig()

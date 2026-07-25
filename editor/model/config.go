@@ -102,6 +102,45 @@ type AppConfig struct {
 	// a stock photo have no metadata worth stripping in the first
 	// place.
 	StripImageMetadata bool `json:"stripImageMetadata"`
+
+	// GrammarBackendURL is a local Ollama server's own base URL (e.g.
+	// "http://localhost:11434", scripts/start-ollama.sh's own default
+	// port) -- empty (the default) means no LLM grammar backend is
+	// configured, so grammarcheck.go's own grammarIssues keeps serving
+	// just model.GrammarCheckRanges' three offline pattern rules.
+	// Unlike TranslateBackendURL, this never needs to hold a real API
+	// key (Ollama runs locally with none), so there's no reason this
+	// couldn't default to a same-origin guess the way SpellCheckLanguage
+	// defaults to "en" -- left opt-in anyway, since a configured-but-
+	// unreachable backend would otherwise silently eat the debounce
+	// delay described on GrammarBackendModel's own doc comment on every
+	// keystroke pause for a server that was never actually running.
+	GrammarBackendURL string `json:"grammarBackendURL"`
+	// GrammarBackendModel is which model grammarllm.Fetch asks the
+	// configured GrammarBackendURL to run -- falls back to
+	// defaultGrammarBackendModel (below) when empty, the same
+	// DefaultBulletSymbol/EffectiveBulletSymbol empty-string-fallback
+	// shape, so a saved config from before this field existed (or one
+	// that just never touched it) still names a real model rather than
+	// asking Ollama to run "".
+	GrammarBackendModel string `json:"grammarBackendModel"`
+}
+
+// defaultGrammarBackendModel is GrammarBackendModel's own fallback --
+// the same default model scripts/start-ollama.sh's own DEFAULT_MODEL
+// pulls, so the two pieces of infrastructure agree out of the box
+// without the user having to type a model name twice.
+const defaultGrammarBackendModel = "llama3.2"
+
+// EffectiveGrammarBackendModel is cfg.GrammarBackendModel with the
+// empty-string fallback applied -- the one place grammarcheck.go
+// needs to call, the same role EffectiveBulletSymbol plays for
+// DefaultBulletSymbol.
+func EffectiveGrammarBackendModel(cfg AppConfig) string {
+	if cfg.GrammarBackendModel == "" {
+		return defaultGrammarBackendModel
+	}
+	return cfg.GrammarBackendModel
 }
 
 // defaultBulletSymbol is defaultConfig's own starting value for

@@ -399,6 +399,33 @@ type editor struct {
 	grammarCacheText   string
 	grammarCacheIssues []model.GrammarIssue
 
+	// grammarLLMTimerID/grammarLLMTimerActive back
+	// scheduleGrammarLLMCheck's own debounce (grammarcheck.go, task
+	// #160) -- the same restart-on-every-call shape saveTimerID/
+	// saveTimerActive give save()'s own autosave debounce, just its
+	// own separate timer/key so the two debounces (a local write vs. a
+	// real network call to a local LLM) don't share state and so a
+	// pending one clearing doesn't cancel the other. grammarLLMIssues/
+	// grammarLLMIssuesText are the last real response actually
+	// received, and the exact document text it was computed against --
+	// grammarIssues (grammarcheck.go) only merges them in when
+	// grammarLLMIssuesText still matches the document's own current
+	// text, so a stale, since-superseded response is never shown
+	// against text it wasn't actually checked against.
+	grammarLLMTimerID     int
+	grammarLLMTimerActive bool
+	grammarLLMIssues      []model.GrammarIssue
+	grammarLLMIssuesText  string
+
+	// spellGrammarFilter is the dedicated Spelling & Grammar panel's
+	// own filter-tab state (spellgrammarpanel.go, task #160) -- one of
+	// spellGrammarFilterAll/-Spelling/-Grammar. Deliberately left at
+	// its own Go zero value ("", spellGrammarFilterAll) rather than
+	// seeded in newEditor the way commentsFilter needs
+	// model.DefaultCommentFilter -- "All" already is the zero value
+	// here, so there's nothing to seed.
+	spellGrammarFilter string
+
 	// busyKeys backs tryBeginAsync/endAsync (guard.go, task #164): a
 	// keyed re-entrancy guard for every button/action that launches a
 	// goroutine hitting the network/IndexedDB, so a second click while
@@ -1702,6 +1729,14 @@ func (ed *editor) wire() {
 			} else {
 				ed.hideCommentPreview()
 			}
+			// Task #160's own inline squiggle hover tooltip -- the same
+			// third-parallel-overlay shape Link/Comment already are just
+			// above, see spellgrammarinline.go's own doc comment.
+			if text, ok := ed.spellGrammarPreviewAt(idx); ok {
+				ed.showSpellGrammarPreview(text, evt.X, evt.Y)
+			} else {
+				ed.hideSpellGrammarPreview()
+			}
 			return
 		}
 		ed.doc.MoveCursor(idx, true)
@@ -1710,6 +1745,7 @@ func (ed *editor) wire() {
 	ed.canvasElem.AddEventListener("mouseleave", jsFuncOf(func() {
 		ed.hideLinkPreview()
 		ed.hideCommentPreview()
+		ed.hideSpellGrammarPreview()
 	}))
 	ed.canvasElem.OnMouseUp(func(evt html.MouseEvent) {
 		if ed.designMode {
@@ -1884,14 +1920,14 @@ func (ed *editor) wire() {
 			if e.CtrlKey || e.MetaKey {
 				ed.doc.MoveCursors(func(pos int) int { return model.WordBoundaryBackward(ed.doc, pos) }, e.ShiftKey)
 			} else {
-				ed.doc.MoveCursors(func(pos int) int { return pos - 1 }, e.ShiftKey)
+				ed.doc.MoveCursors(func(pos int) int { return model.PrevGraphemeBoundary(ed.doc, pos) }, e.ShiftKey)
 			}
 		case "ArrowRight":
 			e.PreventDefault()
 			if e.CtrlKey || e.MetaKey {
 				ed.doc.MoveCursors(func(pos int) int { return model.WordBoundaryForward(ed.doc, pos) }, e.ShiftKey)
 			} else {
-				ed.doc.MoveCursors(func(pos int) int { return pos + 1 }, e.ShiftKey)
+				ed.doc.MoveCursors(func(pos int) int { return model.NextGraphemeBoundary(ed.doc, pos) }, e.ShiftKey)
 			}
 		case "ArrowUp":
 			e.PreventDefault()
@@ -1931,6 +1967,14 @@ func (ed *editor) wire() {
 				return
 			}
 			if !e.ShiftKey && ed.tryAutocomplete() {
+				return
+			}
+			// Task #160's own Tab-to-fix: a flagged span's own top
+			// suggestion, slotted in right after tryAutocomplete per
+			// docs/ROADMAP.md's own precedence note -- autocompletion
+			// targets an unflagged partial word being typed, a flagged
+			// span is a different, essentially non-overlapping case.
+			if !e.ShiftKey && ed.trySpellGrammarFix() {
 				return
 			}
 			if e.ShiftKey {
@@ -1998,8 +2042,10 @@ func (ed *editor) wire() {
 	ed.wirePageElementsPanel()
 	ed.wireMarginsPanel()
 	ed.wireOutlinePanel()
+	ed.wireSpellGrammarPanel()
 	ed.wireHistoryPanel()
 	ed.wireVersionPanel()
+	ed.wireTemplatesPanel()
 	ed.wireSigningPanel()
 	ed.wireKeyBindingsPanel()
 
@@ -2222,6 +2268,7 @@ func Main() {
 	ed.refreshStyleOptions()
 	ed.refreshViewModeUI()
 	ed.ensureLanguageLoaded(ed.config.SpellCheckLanguage)
+	ed.checkLanguageMismatch()
 	ed.resizeCanvas()
 	ed.redraw()
 

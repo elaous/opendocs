@@ -240,3 +240,14 @@ func TestIsWordCharClassifiesLettersDigitsUnderscore(t *testing.T) {
 		}
 	}
 }
+
+func TestIsWordCharIncludesCombiningMarks(t *testing.T) {
+	// Thai tone mark and Devanagari vowel sign -- see IsCombiningMark's
+	// own doc comment for why these count as part of the word they
+	// attach to for Ctrl+Left/Right word-boundary jumps.
+	for _, r := range []rune{'่', 'ा'} {
+		if !isWordChar(r) {
+			t.Fatalf("isWordChar(%q) = false, want true (a combining mark)", r)
+		}
+	}
+}

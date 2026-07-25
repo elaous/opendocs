@@ -57,3 +57,12 @@ func commentFilterTab(id, label string) gox.Node {
 func CommentPreview() gox.Node {
 	return gox.El("div", []gox.Attr{gox.A("id", "comment-preview"), gox.A("class", "hidden")})
 }
+
+// SpellGrammarPreview renders #spellgrammar-preview: the pointer-
+// following hover tooltip spellgrammarinline.go's own showSpellGrammarPreview/
+// hideSpellGrammarPreview toggle (task #160) -- shares #link-preview's
+// own CSS rule too, the same positioning/look every hover tooltip in
+// this app uses.
+func SpellGrammarPreview() gox.Node {
+	return gox.El("div", []gox.Attr{gox.A("id", "spellgrammar-preview"), gox.A("class", "hidden")})
+}

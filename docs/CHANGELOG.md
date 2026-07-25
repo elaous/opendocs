@@ -2744,3 +2744,205 @@ unedited from its original text.
   rather than letting headless Chromium try to spawn a real popup
   tab), confirming it's a `blob:` object URL whose own bytes really do
   start with the `%PDF-` magic bytes.
+
+- **Spell/grammar check v2: language detection, local LLM backend,
+  inline squiggle UX, dedicated panel (task #160).** **Done** -- all
+  four pieces the "Further spell/grammar work sketched out" section
+  above used to describe as not-started.
+
+  **Automatic language detection** (`model/langdetect.go`, no build
+  tag) is a deliberately scoped-down alternative to the section
+  above's original `lingua-go` suggestion: rather than a general-
+  purpose n-gram classifier, `DetectLanguage` only distinguishes among
+  the four languages `model.AvailableLanguages` already ships
+  dictionaries for (en/es/fr/de), each via its own ~19 highest-
+  frequency stopwords, requiring at least 12 sample words and at least
+  3 stopword matches with no tie before returning a language at all --
+  short or ambiguous text just reports `ok=false` rather than
+  guessing. Wired up as a `document.go`-level, on-load check exactly
+  as the sketch called for (`langdetect.go`'s wasm-only
+  `checkLanguageMismatch`, called from `openDocument`'s own success
+  path), not a per-keystroke one: detecting a mismatch against
+  `appConfig.SpellCheckLanguage` prompts with `browser.Window().Confirm`
+  (the same "ask before acting" pattern `deleteDocument`'s own
+  destructive-action confirm already uses) rather than silently
+  switching, and only then updates the language, downloads its
+  dictionary if needed, and refreshes the spell-check status.
+
+  **A local LLM as a real grammar backend** builds on top of task
+  #164's own `scripts/start-ollama.sh` (already **Done** as of that
+  entry) with the actual client-side integration this section
+  described as still open: `AppConfig` gained `GrammarBackendURL`/
+  `GrammarBackendModel` (empty URL is the off default, mirroring
+  `TranslateBackendURL`'s own opt-in shape), two new Settings-panel
+  fields, and a new `editor/grammarllm` subpackage split the same way
+  task #148/#149's own subpackage extractions were: `grammarllm.go`
+  (no build tag) parses Ollama's `/api/generate` response -- extracted
+  from the model's own possibly-noisy wrapper text by locating the
+  outermost `[...]` via `strings.IndexByte`/`LastIndexByte` rather
+  than requiring the whole response to already be valid JSON -- into
+  `[]Issue`, independently unit-tested against synthetic noisy/
+  malformed/out-of-range responses with no real Ollama server needed;
+  `fetch.go` (`js && wasm`) is the thin `browser.FetchOpts` POST
+  itself. `grammarcheck.go`'s `grammarIssues` now merges the LLM's own
+  issues into the same three offline rules' output once a check
+  resolves, debounced 2000ms after the text last changed
+  (`scheduleGrammarLLMCheck`, mirroring `save()`'s own autosave
+  debounce timer fields, just a longer delay since an LLM call is far
+  slower than a local write) and guarded against overlap via task
+  #164's own `tryBeginAsync`/`endAsync`. A result is dropped rather
+  than applied if the document's text has moved on by the time it
+  resolves (`ed.grammarLLMIssuesText == text`, checked both when the
+  goroutine stores its result and when `grammarIssues` reads it back)
+  so a slow, now-stale LLM response can never clobber a newer edit.
+
+  **Inline squiggle interaction** (`spellgrammarinline.go`) adds the
+  hover tooltip and Tab-to-fix this section asked for, as a third
+  `OnMouseMove` check alongside the existing Link/Comment preview
+  overlays (`showSpellGrammarPreview`/`hideSpellGrammarPreview`,
+  sharing `#link-preview`/`#comment-preview`'s own CSS rule under a
+  new `#spellgrammar-preview` id) and a new case in `OnKeyDown`'s own
+  Tab chain, slotted in right after `tryAutocomplete` exactly as this
+  section's own precedence discussion called for (`trySpellGrammarFix`).
+  Deliberately *not* attempted, each explained in the file's own doc
+  comment: a plain click anywhere on a flagged span silently applying
+  its top suggestion (a real behavior change to what an ordinary click
+  does today, with no visible affordance) and showing the tooltip when
+  the cursor lands on a flagged span via keyboard navigation rather
+  than the mouse (would need a document-position-to-client-coordinates
+  conversion nothing in this codebase does today; `canvasLocal` only
+  goes the other way).
+
+  **A dedicated spelling/grammar panel** (`spellgrammarpanel.go`,
+  `ui/spellgrammarpanel.gox`) mirrors `comment.go`'s own filter-tab/
+  render-from-scratch shape (task #137) closely: a single scrollable
+  `#spellgrammar-list`, three filter tabs (All/Spelling/Grammar) atop
+  it, each entry click-to-jump-to (moves the cursor, closes the panel)
+  plus its own inline Fix button, opened from a new toolbar button
+  reusing the `spellcheck` icon already in the Material Symbols
+  subset. One bug caught by the new e2e coverage below and fixed
+  before landing: the Fix button was gated on `suggestion != ""`,
+  which is correct for a spelling entry (no dictionary candidate found
+  at all) but wrong for a grammar entry -- `repeatedWordIssues`'
+  own empty `Suggestion` (`model/grammar.go`) means "delete the
+  flagged span", the exact case `describeGrammarFix`'s context-menu
+  equivalent already spells out as "nothing (removes the repeated
+  text)" rather than "no fix available". `spellGrammarEntry` now
+  carries its own explicit `hasFix` bool (always true for a grammar
+  entry, `suggestion != ""` for a spelling one) instead of overloading
+  an empty string with two different meanings.
+
+  Verified by native tests (`model/langdetect_test.go`,
+  `model/config_test.go`, `grammarllm/grammarllm_test.go`) and new
+  `verify_spellgrammarv2.ts` e2e coverage across all four pieces:
+  opening a saved Spanish document through the document manager
+  prompts to switch languages and really does on accept; the panel
+  lists both a misspelled word and a repeated-word grammar issue,
+  filters correctly, and its Fix buttons actually fix (including the
+  empty-suggestion grammar case above); click-to-jump moves the
+  cursor to the right offset; the hover tooltip shows the right
+  suggestion; Tab applies it. The local-LLM backend itself isn't
+  covered end to end there -- no real Ollama server is available in
+  the sandboxed test environment -- so `grammarllm`'s own request/
+  response parsing is what carries that coverage natively instead.
+
+- **Document templates (task #94).** **Done, v1.** A fixed, curated
+  set of four built-in starting points -- Meeting Notes, Resume,
+  Business Letter, Project Report -- an otherwise-blank new document
+  can be pre-filled from instead of starting from one empty paragraph.
+  `model/templates.go` (no build tag) is the pure data + logic half:
+  `Template`/`TemplateLine` (a line's own `BlockKind`/`Level`/starting
+  text, mirroring `BlockMeta`'s own fields), `BuiltinTemplates`, and
+  `ApplyTemplate(d *Document, t Template)`, which fills an otherwise-
+  fresh document (`NewDocumentWithReplica`'s own single empty
+  paragraph) by joining every line's text with `"\n"` into one
+  `Insert` call -- growing `Blocks` to exactly `len(t.Lines)` entries
+  the same way any newline-containing insert already does -- then
+  overwriting each new block's `Kind`/`Level` to match, in order.
+  Deliberately the fixed built-in set only, not a whole templates
+  subsystem: no user-authored/saved templates, and no "save the
+  current document as a template" yet either -- the same "ship a
+  curated list, not a whole subsystem" scope cut task #73's default
+  bullet symbol and task #105's bundled dictionaries already took.
+
+  On the browser side, `templates.go` (`js && wasm`) is the thin
+  wiring: a new File menu item, "New from Template…"
+  (`file-menu-templates`, `dashboard_customize` added to index.html's
+  own curated Material Symbols subset), opens `#templates-panel`
+  (`ui/templatespanel.gox`) -- one card per `model.BuiltinTemplates`
+  entry, its own `.template-item`/`-label`/`-meta`/`-actions` classes
+  sharing CSS declarations with `VersionPanel`'s own `.version-item`
+  family (`index.html`, combined selectors) rather than duplicating
+  the rules, since a template card is the same "title, one line of
+  detail, an action button" shape a saved version already is -- but
+  deliberately *not* the literal same class names. That was the first
+  attempt, and the new `verify_templates.ts` e2e coverage below caught
+  the bug it created before landing: `verify_versions.ts`'s own
+  version-count assertion locates saved versions via an unscoped
+  `page.locator('.version-item')`, so a shared class silently inflated
+  that count by however many template cards also happened to be in
+  the DOM (the templates panel renders its static list once at boot,
+  regardless of which panel is open) -- a real cross-feature test
+  collision, not a flaky one, since it failed the same way in
+  isolation. `newDocumentFromTemplate` mirrors `newDocumentFromManager`'s
+  own flush-current/fresh-ID-and-replica/save-immediately shape
+  exactly, just calling `model.ApplyTemplate` instead of leaving the new
+  document's single default paragraph alone, then resetting the
+  cursor to position 0 -- the natural place to start filling a
+  template in, rather than `ApplyTemplate`'s own default of leaving it
+  at the end of the inserted text.
+
+  Verified by native tests (`model/templates_test.go`: every built-in
+  template's own block count/kinds round-trip through `ApplyTemplate`
+  correctly, an unknown ID looks up as not-found) and new
+  `verify_templates.ts` e2e coverage: the panel lists all four
+  templates by name, and picking Meeting Notes starts a new document
+  whose text and block-kind sequence (`heading1`, ..., `heading2`,
+  `bullet`, ...) match that template exactly, cursor reset to the top.
+
+- **Internationalization v1: script-aware cursor movement (task
+  #134).** **Done, v1** -- see ROADMAP.md's own updated entry for the
+  larger rendering-engine work (real Arabic/Hebrew shaping, a
+  paragraph-level RTL mode, Thai/Devanagari glyph reordering, word-wrap
+  not splitting a cluster across rows) still open beyond this slice.
+
+  CJK, Korean, Cyrillic, and Greek needed no code change at all --
+  confirmed, not assumed, by new e2e coverage typing a mix of all four
+  and reading the exact text back through `#doc-state`: each of their
+  own codepoints is already an independently-positioned glyph the
+  existing per-character `layoutDocument`/`redrawImpl` model measures,
+  wraps, and draws correctly, and the canvas's own generic
+  `sans-serif` font family already triggers the browser's normal
+  per-script system-font fallback -- there was nothing here to fix,
+  only to verify.
+
+  The genuinely new piece is `model/graphemes.go` (no build tag):
+  `IsCombiningMark` classifies a rune as Unicode
+  Nonspacing_Mark/Spacing_Combining_Mark/Enclosing_Mark (Thai vowel/
+  tone signs, Devanagari vowel signs, Hebrew niqqud, Arabic harakat --
+  Go's own `unicode` package tables, no new dependency), and
+  `NextGraphemeBoundary`/`PrevGraphemeBoundary` step a whole base
+  character plus every combining mark stacked on it as one atomic
+  unit, mirroring `WordBoundaryForward`/`WordBoundaryBackward`'s own
+  shape exactly. `main.gox`'s plain (non-Ctrl) ArrowLeft/ArrowRight
+  case now calls these instead of a flat `pos ± 1`, so the cursor can
+  no longer land in the middle of a Thai consonant-plus-marks cluster
+  the way a naive per-codepoint step would -- this matters specifically
+  for Thai (which has no precomposed forms the way Vietnamese's
+  Latin-plus-diacritic letters usually do, so a base consonant and its
+  vowel/tone marks are always separate codepoints) and Devanagari/
+  Hebrew/Arabic diacritics. `isWordChar` (`linewise.go`) now also
+  counts a combining mark as part of its word, so Ctrl+Left/Right word
+  jumps get the same one-atomic-cluster treatment rather than stopping
+  mid-cluster. Backspace/Delete are deliberately left alone -- removing
+  one combining mark at a time (the existing per-codepoint behavior) is
+  itself a reasonable, common editor convention for correcting just a
+  diacritic without retyping the whole cluster, not a bug to fix here.
+
+  Verified by native tests (`model/graphemes_test.go`,
+  `model/linewise_test.go`) and new `verify_i18n.ts` e2e coverage: a
+  mixed CJK/Korean/Cyrillic/Greek string round-trips exactly; typing a
+  Thai cluster (ก + ี + ่) followed by a plain letter, ArrowLeft/
+  ArrowRight each land the cursor at the cluster's own edge in one
+  keypress (never between the base consonant and its marks), and
+  Ctrl+ArrowLeft jumps the whole cluster-plus-letter word in one step.

@@ -24,8 +24,8 @@ func TestParseConfigInvalidJSONReturnsDefaults(t *testing.T) {
 }
 
 func TestParseConfigDecodesEveryField(t *testing.T) {
-	got := ParseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com","defaultBulletSymbol":"-","spellCheckEnabled":false,"spellCheckCustomWords":["gojiberry"],"spellCheckLanguage":"fr","grammarCheckEnabled":false,"translateBackendURL":"https://translate.example.com","translateTargetLang":"JA"}`)
-	want := AppConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com", DefaultBulletSymbol: "-", SpellCheckEnabled: false, SpellCheckCustomWords: []string{"gojiberry"}, SpellCheckLanguage: "fr", GrammarCheckEnabled: false, TranslateBackendURL: "https://translate.example.com", TranslateTargetLang: "JA"}
+	got := ParseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com","defaultBulletSymbol":"-","spellCheckEnabled":false,"spellCheckCustomWords":["gojiberry"],"spellCheckLanguage":"fr","grammarCheckEnabled":false,"translateBackendURL":"https://translate.example.com","translateTargetLang":"JA","grammarBackendURL":"http://localhost:11434","grammarBackendModel":"mistral"}`)
+	want := AppConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com", DefaultBulletSymbol: "-", SpellCheckEnabled: false, SpellCheckCustomWords: []string{"gojiberry"}, SpellCheckLanguage: "fr", GrammarCheckEnabled: false, TranslateBackendURL: "https://translate.example.com", TranslateTargetLang: "JA", GrammarBackendURL: "http://localhost:11434", GrammarBackendModel: "mistral"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseConfig(full) = %+v, want %+v", got, want)
 	}
@@ -109,6 +109,21 @@ func TestDefaultConfigValues(t *testing.T) {
 	}
 	if got.TranslateTargetLang != "EN-US" {
 		t.Fatalf("defaultConfig().TranslateTargetLang = %q, want \"EN-US\"", got.TranslateTargetLang)
+	}
+	if got.GrammarBackendURL != "" {
+		t.Fatalf("defaultConfig().GrammarBackendURL = %q, want empty (no LLM grammar backend configured out of the box)", got.GrammarBackendURL)
+	}
+	if got.GrammarBackendModel != "" {
+		t.Fatalf("defaultConfig().GrammarBackendModel = %q, want empty (EffectiveGrammarBackendModel supplies the real fallback)", got.GrammarBackendModel)
+	}
+}
+
+func TestEffectiveGrammarBackendModel(t *testing.T) {
+	if got := EffectiveGrammarBackendModel(AppConfig{GrammarBackendModel: "mistral"}); got != "mistral" {
+		t.Fatalf("EffectiveGrammarBackendModel(custom) = %q, want %q", got, "mistral")
+	}
+	if got := EffectiveGrammarBackendModel(AppConfig{}); got != defaultGrammarBackendModel {
+		t.Fatalf("EffectiveGrammarBackendModel(empty) = %q, want defaultGrammarBackendModel (%q)", got, defaultGrammarBackendModel)
 	}
 }
 

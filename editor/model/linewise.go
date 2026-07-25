@@ -204,10 +204,16 @@ func (d *Document) AddCursorsToLineEnds() {
 }
 
 // isWordChar reports whether r counts as part of a "word" for
-// word-boundary movement/selection -- letters, digits, and
-// underscore, the same class \w matches in most regex flavors.
+// word-boundary movement/selection -- letters, digits, underscore
+// (the same class \w matches in most regex flavors), and combining
+// marks (task #134's own IsCombiningMark: Thai/Devanagari vowel and
+// tone signs, Hebrew niqqud, Arabic harakat, ...), so a Ctrl+Left/
+// Right word jump stops at a whole base+marks cluster's own edge
+// rather than mid-cluster, the same "one atomic step" treatment
+// NextGraphemeBoundary/PrevGraphemeBoundary (graphemes.go) already
+// give a plain, unmodified Left/Right.
 func isWordChar(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || IsCombiningMark(r)
 }
 
 // WordBoundaryForward returns the index just past the end of the next
