@@ -1627,3 +1627,95 @@ depends on what:
   benchmark, since the thing being measured -- browser-side heap
   behavior, detached DOM nodes, `js.Func` reference lifetimes -- only
   exists once the WASM module is actually running in a real browser.
+- **Import document(s) from Google Docs or Word 365: not started.**
+  Export already covers seven formats (`editor/export`'s `Exporter`
+  interface, task #72/#148); nothing today reads an *external* document
+  back in -- `newDocumentFromManager`/`newDocumentFromTemplate` only
+  ever start from blank or a built-in template. Both Google Docs and
+  Word 365 already normalize to the same well-defined interchange
+  format worth targeting first: OOXML `.docx` (Word 365 natively; a
+  Google Doc via File > Download > Microsoft Word). One importer
+  covers both sources rather than two bespoke ones -- no need to touch
+  either service's own API just to read a file the user already
+  exported. `github.com/gomutex/godocx` (already a dependency, used
+  today only for *writing* `.docx` in `editor/export/docx.go`) exposes
+  `godocx.OpenDocument(fileName string)` for reading one back --
+  worth verifying whether that file-path-based API works against
+  Go/WASM's own in-memory virtual filesystem (write the fetched/
+  dropped bytes via `os.WriteFile` to a temp path, `OpenDocument` that
+  path, same shape `wasm_exec.js`'s bundled fs shim is meant for) or
+  needs an `io.Reader`-based path patched in upstream instead -- not
+  confirmed either way yet, no reading code exists in this repo today
+  to check against.
+
+  Getting the file's own bytes into the app has two independent paths,
+  both worth having rather than either/or: a plain "Import..." File
+  menu item (drag-drop or a file picker, the same `<input type=file>`
+  shape image insertion already uses) needs no API integration at all
+  and covers "I already downloaded a .docx"; a real Google
+  Drive/Microsoft Graph picker (OAuth consent, list-and-pick a file,
+  fetch it server-side or via a signed URL) is a materially bigger
+  scope on its own -- a new backend proxy in the same shape as
+  `translateserver`/`fontserver` (the app itself is a static WASM
+  bundle with nowhere to hold either service's own OAuth client
+  secret), plus real UI for browsing the connected account's own
+  files -- and shouldn't block the first, simpler path from shipping.
+  Converting the parsed `.docx` structure (paragraphs, runs with
+  bold/italic/underline, basic tables) into `model.Document`'s own
+  block/`CharFormat` shape is the same kind of format-specific mapping
+  `editor/export/docx.go` already does in reverse; expect the same
+  scope limits that export's own doc comment already documents for
+  what a hand-rolled OOXML writer can round-trip faithfully (no
+  tracked-changes/comments import, no complex nested-table layouts)
+  to apply symmetrically to import.
+- **A login page + a dev/test auth-bypass build flag: not started.**
+  Task #141 already built real OIDC sign-in end to end
+  (`gojiberry/auth`'s `Manager`, `docstore`'s optional `/auth/*`
+  mount, this repo's own `identity.go`/Account panel) -- but signing in
+  is entirely optional today: the app is fully usable, and every
+  document fully editable, with nobody signed in at all. What's being
+  asked for here is a different, bigger thing -- an actual gate in
+  front of the app that blocks use until someone's signed in, for a
+  deployment that wants that (an org rolling out a shared `docstore`
+  with real per-document ACLs, say) -- which has to stay a deliberate,
+  opt-in *deployment* choice (a new config, distinct from anything
+  `AppConfig` already carries, since that's a per-document/browser
+  setting persisted in storage, not a whole-app access-control
+  decision) rather than something forced onto every consumer of this
+  codebase, including the fully-offline, no-backend-configured use this
+  app was built to support as its own default.
+
+  The dev/test bypass is the more concretely-scoped half, and worth
+  separating from the gate itself: a build-time flag (Go's own
+  `-ldflags "-X pkg.varName=value"`, injected at `go build` time rather
+  than an `AppConfig`/env toggle read at runtime -- the same
+  distinction task #94's compiled-in template text or this file's own
+  "Go toolchain" entries already draw between build-time and runtime
+  configuration) that, when set, skips the gate and populates
+  `ed.currentUser` with a fixed, obviously-fake identity (something
+  like `dev-user@local.test` / "Dev User", not a randomly-generated one
+  -- a stable ID keeps dev testing of comments/@mentions/ACLs
+  deterministic across runs, and an obviously-fake address means it's
+  never mistaken for a real credential if it ever ends up in a
+  screenshot or log). Concretely, a second Makefile target alongside
+  the existing `wasm` one (`make wasm-dev`, adding the `-ldflags`) --
+  never the default `make wasm` a real deploy uses -- keeps "did I
+  accidentally ship the bypass" a build-target choice, not a config
+  file someone forgot to flip back.
+
+  One real gap worth calling out in that design: the bypass as sketched
+  only fabricates identity *client-side* -- it wouldn't hand the
+  client a bearer token `docstore`'s own ACL enforcement (task #140)
+  would actually accept, since nothing server-side ever issued one. For
+  local UI/UX iteration on the login screen itself, that's fine; for
+  actually exercising server-enforced ACL/sharing paths end to end (the
+  new `integration/` package, task #161, is exactly the kind of test
+  that would want this), a fake-but-real login is worth more than a
+  stubbed one -- `gojiberry/auth`'s own test suite already drives a
+  real login → callback round trip against a fake OIDC provider
+  (`oidctest`-based) for exactly this reason, and standing up that same
+  fake provider as a `docker-compose.yml` service `auth.Manager` can
+  point `IssuerURL` at would give integration tests (and local dev) a
+  real, server-trusted session instead of a client-only stub -- a
+  second thing worth building alongside the simpler bypass, not instead
+  of it.
