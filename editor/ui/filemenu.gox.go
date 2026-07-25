@@ -65,6 +65,8 @@ func FileMenu() gox.Node {
 			fileMenuItem("file-menu-open", "folder_open", "Browse, open, or duplicate saved documents", "Open Documents…"),
 			fileMenuItem("file-menu-versions", "restore", "Save and restore versions of this document", "Version History…"),
 			fileMenuItem("file-menu-signing", "draw", "Sign this document, or check existing signatures", "Signatures…"),
+			fileMenuItem("file-menu-toc", "toc", "Insert a table of contents generated from this document's own headings", "Insert Table of Contents"),
+			fileMenuItem("file-menu-index", "bookmark_add", "Insert a back-of-book index from every term marked so far (canvas context menu's own Mark for Index…)", "Insert Index"),
 			fileMenuItem("file-menu-duplicate", "content_copy", "Duplicate the current document", "Duplicate"),
 			fileMenuItem("file-menu-share", "link", "Share this document by link", "Share…"),
 			fileMenuItem("file-menu-language", "language", "Spell check language and downloadable dictionaries", "Language…"),

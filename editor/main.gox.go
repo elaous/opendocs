@@ -2200,6 +2200,8 @@ func Main() {
 	ed.wireSpecialCharPicker()
 	ed.wireDocumentManager()
 	ed.wireFileMenu()
+	ed.wireTableOfContents()
+	ed.wireIndex()
 	ed.wireAccountPanel()
 	ed.wireSharePanel()
 	ed.wirePeopleSection()

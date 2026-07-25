@@ -1233,16 +1233,11 @@ depends on what:
   `comment.go`'s own doc comment draws between comments (v1,
   shipped) and track changes (still open) -- left as its own follow-up
   task. A margins editor is now **Done** (task #85, see its own entry
-  below). A table of contents (auto-generated from headings; a
-  **document outline/navigator** covering the in-app "jump to a
-  heading" need is **Done**, see `outline.go`/`model/outline.go` above,
-  but that's editor chrome, not real document content, so a generated
-  table of contents inserted into the document itself remains a
-  distinct, separate gap) and a back-of-book index (page-number
-  references collected across the document) are all still open too --
-  see the Tag system and Background images entries above for what
-  shipped there (both were also once described in this same bullet,
-  back when neither existed yet).
+  below). A table of contents and a back-of-book index are now
+  **Done** too (task #87, see the CHANGELOG's own entry) -- see the Tag
+  system and Background images entries above for what else shipped
+  there (both were also once described in this same bullet, back when
+  neither existed yet).
 - **Platform and polish.** Accessibility (a canvas-rendered document has
   no screen-reader story at all today -- needs an ARIA-live/shadow-DOM
   text mirror or similar on top of the existing rendering); an in-app

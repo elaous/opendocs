@@ -1117,6 +1117,30 @@ func TestMarshalUnmarshalRoundTrip(t *testing.T) {
 	}
 }
 
+func TestIndexMarksRoundTripThroughMarshalUnmarshal(t *testing.T) {
+	d := newTestDoc("some text")
+	d.MarkForIndex(0, "some")
+	d.MarkForIndex(5, "text")
+
+	data, err := MarshalDocument(d)
+	if err != nil {
+		t.Fatalf("marshalDocument: %v", err)
+	}
+	got, err := UnmarshalDocument(data, "replica-x")
+	if err != nil {
+		t.Fatalf("unmarshalDocument: %v", err)
+	}
+	if len(got.IndexMarks) != 2 {
+		t.Fatalf("IndexMarks after round trip = %v, want 2 entries", got.IndexMarks)
+	}
+	if got.IndexMarks[0] != (IndexMark{Term: "some", Pos: 0}) {
+		t.Fatalf("IndexMarks[0] = %+v, want {Term: some, Pos: 0}", got.IndexMarks[0])
+	}
+	if got.IndexMarks[1] != (IndexMark{Term: "text", Pos: 5}) {
+		t.Fatalf("IndexMarks[1] = %+v, want {Term: text, Pos: 5}", got.IndexMarks[1])
+	}
+}
+
 func TestRunsMergesAdjacentCharactersWithIdenticalFormat(t *testing.T) {
 	d := newTestDoc("abcdef")
 	d.Anchor, d.Cursor = 0, 3 // "abc"

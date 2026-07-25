@@ -318,6 +318,21 @@ type Document struct {
 	// signed, so an older save's "no signatures" state round-trips
 	// unchanged.
 	Signatures []Signature
+
+	// IndexMarks holds every back-of-book index entry ever added (task
+	// #87, indexmarks.go) -- Term plus the document position it was
+	// marked at. Deliberately a raw position, not a per-character
+	// anchor the way Comments' own CommentID is (charFormat.CommentID's
+	// own doc comment): an index entry, unlike a comment, has no
+	// visible highlighted range of its own to keep in sync as text
+	// around it is edited, so there's nothing for a per-character field
+	// to buy here that a plain Pos doesn't already give more simply.
+	// The tradeoff (documented on GenerateIndex, model/indexmarks.go)
+	// is the same one a printed book's own index already has against a
+	// later reprint's changed pagination: editing the document
+	// elsewhere after marking a term can leave that mark's own page
+	// number stale until the index is regenerated.
+	IndexMarks []IndexMark
 }
 
 // newDocument returns an empty document with the single BlockMeta a
@@ -1306,6 +1321,10 @@ type serializedDocument struct {
 	// entirely for a document that's never been signed, so older saves
 	// load unchanged.
 	Signatures []Signature `json:"signatures,omitempty"`
+	// IndexMarks round-trips document.IndexMarks (task #87) -- omitted
+	// entirely for a document with no marked index entries, so older
+	// saves load unchanged.
+	IndexMarks []IndexMark `json:"indexMarks,omitempty"`
 }
 
 // Runs merges d's per-character format into the fewest Runs that
@@ -1365,6 +1384,7 @@ func MarshalDocument(d *Document) (string, error) {
 		MarginRight:        d.MarginRight,
 		MarginBottom:       d.MarginBottom,
 		Signatures:         d.Signatures,
+		IndexMarks:         d.IndexMarks,
 	})
 	if err != nil {
 		return "", err
@@ -1412,6 +1432,7 @@ func UnmarshalDocument(data, replica string) (*Document, error) {
 	d.MarginRight = sd.MarginRight
 	d.MarginBottom = sd.MarginBottom
 	d.Signatures = sd.Signatures
+	d.IndexMarks = sd.IndexMarks
 	if len(sd.Blocks) > 0 {
 		d.Blocks = sd.Blocks
 	}

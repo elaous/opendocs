@@ -2606,3 +2606,55 @@ unedited from its original text.
   exists for. Confirms exactly one duplicate from the two overlapping
   calls, and that the guard releases afterward (a later, genuinely
   separate Duplicate still works).
+
+- **Index and table of contents (task #87).** **Done.** The ROADMAP's
+  own long-standing distinction -- the document outline/navigator
+  (task #110) is editor chrome, not real document content, so a real,
+  inserted table of contents remained its own gap -- is closed by two
+  new, deliberately one-shot generators: `model.GenerateTableOfContents`
+  (`model/toc.go`) formats `Document.Outline()`'s own heading list into
+  a static block of leader-dotted "label ... page" lines, 2-space-
+  indented per level beyond the first; `model.GenerateIndex`
+  (`model/indexmarks.go`) formats every marked `IndexMark` into an
+  alphabetized (case-insensitively grouped, deduped-and-sorted-by-page)
+  back-of-book listing. Neither is a live-updating field -- like
+  Word's own un-updated TOC, or this app's own BlockFormula ("no real
+  math typesetting"), each reflects the document exactly as it stood
+  the moment its own File menu item ran, and doesn't reflow on later
+  edits; re-running the same command replaces it with a fresh one.
+
+  Both are pure functions taking a `pageOf(pos int) int` callback
+  rather than computing page numbers themselves, so neither needs a
+  real layout pass (or any js/wasm dependency) to unit test -- the
+  wasm-only halves (`toc.go`/`indexmarks.go`) supply the real one,
+  `charPage`, backed by `layoutDocument`'s own
+  `Layout.Chars[pos].Page` (already computed, per character, for every
+  other page-aware feature -- page-number footers, `pagesSpanning`, and
+  so on -- to read).
+
+  `IndexMark` (`Term` plus the position it was marked at) is a plain
+  `document.IndexMarks` slice entry -- a raw position, not a per-
+  character anchor the way `Comment`'s own `CommentID` is
+  (`charFormat.CommentID`'s own doc comment): an index entry has no
+  highlighted range of its own to keep in sync as text is edited
+  elsewhere, so a per-character field would buy nothing a plain `Pos`
+  doesn't already give more simply. The honestly-documented tradeoff
+  (`IndexMark`'s own doc comment) is the same one a printed book's own
+  index already has against a later reprint's changed pagination: a
+  mark's own page number can go stale until Insert Index is re-run.
+  Marking is the canvas context menu's own new "Mark for Index…" item
+  (gated Edit-mode-and-has-a-selection, the same as Add Comment),
+  prompting for the term (prefilled with the selection) via a real
+  `Window.Prompt`.
+
+  Both generators are new File menu items -- Insert Table of Contents,
+  Insert Index -- inserted via `Document.InsertPlain` (embedded `\n`s
+  become real paragraph blocks, the same mechanism a plain multi-line
+  paste already relies on).
+
+  Verified by native tests (`model/toc_test.go`, `model/indexmarks_test.go`,
+  plus an `IndexMarks` round-trip case in `model/document_test.go`) and
+  new `verify_toc.ts` e2e coverage: a two-heading document's own
+  generated TOC (indentation, leader dots, page numbers), and a full
+  Mark for Index → Insert Index cycle through the real context menu
+  and its `Window.Prompt` dialog.
