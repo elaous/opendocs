@@ -1661,23 +1661,31 @@ depends on what:
   at would give integration tests (and local dev) a real,
   server-trusted session instead of a client-only stub. Not attempted
   here.
-- **Import CLI, then a real long-running import job (task #172).**
-  `editor/docximport` and `editor/model.ImportSnapshot` (task #171,
-  above) are already plain, no-build-tag native Go -- no browser or
-  WASM runtime needed to run them at all, the same footing
-  `editor/export` already stands on. A native CLI (`editor/cmd/import`
-  or similar, mirroring `editor/cmd/genindex`'s own thin-`main`-over-
-  a-real-package shape) that reads a `.docx` off disk and writes out
-  an OnDesign-native document (or feeds one straight into a configured
-  storage backend) is close to free given that -- no new parsing or
-  conversion logic, just a second entry point onto the same
-  `docximport.FromBytes`/`model.ImportSnapshot` pipeline
-  `docximport_wire.go`'s browser-side `importDocxFile` already drives.
-  Scoped today to whatever formats `editor/docximport` itself supports
-  (`.docx` only, task #171) -- built so a second import format (a real
-  Google Docs/Drive path, the still-not-started half of task #171's
-  own entry above; `.odt`; plain Markdown) is a new subcommand or flag
-  onto the same CLI, not a new tool.
+- **Import CLI: Done. Then a real long-running import job: not
+  started (task #172).** `editor/docximport` and
+  `editor/model.ImportSnapshot` (task #171, above) are already plain,
+  no-build-tag native Go -- no browser or WASM runtime needed to run
+  them at all, the same footing `editor/export` already stands on.
+  `editor/cmd/import` (mirroring `editor/cmd/genindex`'s own
+  thin-`main`-over-a-real-package shape) reads a `.docx` off disk and
+  either writes out an OnDesign-native document (`-out <path>`,
+  stdout by default) or `PUT`s it straight to a configured `docstore`
+  server (`-remote <baseURL>`, plain `net/http` -- not a reuse of
+  `editor/storage`'s `RemoteAdapter`, since that type is built on
+  `gojiberry/domrt/browser`'s `Fetch` and only compiles under
+  `GOOS=js`) -- close to free given the pipeline already existed, just
+  a second entry point onto the same `docximport.FromBytes`/
+  `model.ImportSnapshot` calls `docximport_wire.go`'s browser-side
+  `importDocxFile` already drives. Scoped today to whatever formats
+  `editor/docximport` itself supports (`.docx` only, task #171) --
+  `formatFor`'s own extension-keyed dispatch is where a second import
+  format (a real Google Docs/Drive path, the still-not-started half of
+  task #171's own entry above; `.odt`; plain Markdown) becomes a new
+  case, not a new tool. `make import-cli` builds it; tests
+  (`cmd/import/main_test.go`) cover stdout/`-out`/`-remote` (against a
+  real `httptest.Server`, asserting the exact PUT method/path/body a
+  live `docstore` would see), the `-out`/`-remote` mutual-exclusion
+  guard, an unsupported extension, and a missing file.
 
   The second half -- moving imports to a real long-running operation
   -- matters more once that second format lands than it does for

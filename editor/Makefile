@@ -48,6 +48,13 @@ serve:
 	@echo "open http://localhost:8080/"
 	python3 -m http.server 8080
 
+# import-cli builds task #172's own native import CLI -- a plain
+# `go build`/`go install ./cmd/import` also works, this is just a
+# convenient parallel to wasm/wasm-dev above with a fixed output name.
+.PHONY: import-cli
+import-cli:
+	go build -o import ./cmd/import
+
 .PHONY: test
 test: generate
 	go test ./...

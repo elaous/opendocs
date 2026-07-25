@@ -3406,3 +3406,43 @@ unedited from its original text.
   `docstore/build_test.go`'s `TestBuildAdapterMinioRequiresBucket`/
   `TestBuildAdapterMinioBuildsAnS3Adapter` (mirroring the existing `"s3"`
   coverage exactly).
+- **Import CLI (task #172), CLI half only.** `editor/cmd/import` is a
+  new native binary (`editor/cmd/genindex`'s own thin-`main`-over-a-
+  real-package shape) over the exact same `docximport.FromBytes`/
+  `model.ImportSnapshot` pipeline `docximport_wire.go`'s browser-side
+  `importDocxFile` already drives -- both `editor/docximport` and
+  `model.ImportSnapshot` were already plain, no-build-tag Go, so this
+  needed no new parsing/conversion logic, just a second entry point.
+  `run(args, stdout)` (`cmd/import/main.go`) reads a file, dispatches
+  on its extension (`formatFor` -- `.docx` only today, the one point a
+  second import format becomes a new `case`, not a new tool), builds a
+  fresh `model.Document` (`NewDocumentWithReplica` + `SetPageSize` +
+  `ImportSnapshot`), and either writes `model.MarshalDocument`'s own
+  output to stdout (default), a `-out <path>` file, or `PUT`s it
+  straight to a `docstore` server's `/docs/{id}` route with
+  `-remote <baseURL>` (`-docid` picks the ID, otherwise a fresh
+  `model.NewDocumentID()`) -- printing the ID actually used either
+  way stdout wasn't already the destination. `-remote` is plain
+  `net/http`, not a reuse of `editor/storage`'s `RemoteAdapter`, since
+  that type is built on `gojiberry/domrt/browser`'s `Fetch` and only
+  ever compiles under `GOOS=js` -- this is a native binary, so it
+  needs its own client. `make import-cli` builds it.
+
+  New tests (`cmd/import/main_test.go`, `docxFixture` building a real
+  `.docx` via `export.DOCX{}.Export`, the same "genuinely different
+  implementation of the format" reasoning `editor/docximport`'s own
+  tests already follow): stdout output is valid JSON containing the
+  imported text; `-out` writes to a file instead of stdout;
+  `-out`/`-remote` together is rejected; an unsupported extension and
+  a missing input file both error; `-remote` against a real
+  `httptest.Server` asserts the exact `PUT /docs/{id}` method, path,
+  and body a live `docstore` would see, and a non-2xx response from
+  that server surfaces its own response body in the returned error.
+
+  Not attempted here, and tracked as the still-open half of task #172
+  in ROADMAP.md: moving a slow import to a real long-running,
+  cancelable job with progress reporting -- today's `.docx`-only
+  scope parses well under a second either from the CLI or the
+  browser, so this stays a single synchronous call on both sides,
+  matching what `importDocxFile` already does; that changes once a
+  network-fetch-based import format (Google Docs/Drive) exists.
