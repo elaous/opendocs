@@ -186,10 +186,14 @@ export async function launchEditor(port: string, chromiumPath: string, querySuff
 
 // report prints the final pass/fail summary every verify_*.ts script
 // ends with, ignoring "Failed to load resource" console errors (a
-// 404'd favicon, the Google Fonts link unreachable in a sandboxed
-// test environment) -- expected degradation, not a real application
+// 404'd favicon, say) -- expected degradation, not a real application
 // failure -- and sets process.exitCode so the calling `bun` process
-// (and so the Go test driving it) reports failure correctly.
+// (and so the Go test driving it) reports failure correctly. The
+// fonts are no longer part of that expected-degradation list since
+// task #173 vendored them locally under assets/fonts/ -- a failed
+// fetch there is a real bug (a bad path, a missing file), not a
+// sandboxed test environment's own lack of internet access the way a
+// Google-hosted stylesheet's own unreachability used to be.
 export function report(errors: string[]): void {
   const realErrors = errors.filter(e => !e.includes('Failed to load resource'));
   if (realErrors.length) {

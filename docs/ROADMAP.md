@@ -1712,53 +1712,18 @@ depends on what:
   synchronous call, which is the right scope for what it needs to do
   today.
 - **Privacy-by-default: proxy/vendor fonts+icons instead of calling
-  Google directly (task #173).** See [PRIVACY.md](PRIVACY.md) for the
-  full evaluation of where this project's own "safe, ad-free, private,
-  no tracking" framing does and doesn't hold up today -- short
-  version, everything except this one gap already does:
-  `editor/index.html` unconditionally loads Google Fonts' CSS for the
-  Lora family and Google's own Material Symbols icon font (the
-  toolbar/menu icon set the entire UI chrome depends on) from
-  `fonts.googleapis.com`/`fonts.gstatic.com` on every single page
-  load, with no opt-out and no configuration gating it the way every
-  real backend integration in this app (translate, grammar-LLM, voice,
-  remote storage, sign-in, the optional font *catalog* behind
-  `?fonts=`) already requires. Font choice itself isn't the open
-  question -- Lora's already a fine, already-integrated pick, no
-  reason to relitigate it -- how the bytes reach the browser is.
-
-  Decided approach: **fetch once through a single, shared, controlled
-  identity and vendor the result**, not a live per-request runtime
-  proxy every page load has to hit. `gojiberry/fontserver` already
-  proxies *part* of Google Fonts this exact way --
-  `handleGoogleFonts`/`fetchGoogleFonts` (`fontserver/server.go`)
-  fetches the Google Fonts Developer API's own catalog listing through
-  one server-side API key (never the browser's own identity) and
-  serves a TTL-cached result, with `fetchGoogleFonts` deliberately
-  swappable so tests never hit the real network -- exactly the
-  "one shared identity talks to Google, not each end user" shape
-  wanted here, just applied today to catalog *metadata* (family names/
-  variants for the font picker), not the actual CSS+font-file bytes
-  `index.html` loads unconditionally. Extending that same
-  shape -- a cached route serving real font bytes instead of just
-  metadata -- to fetch Lora's three cuts (regular/bold/italic, the
-  same ones `index.html`'s current `<link>` requests) and a
-  Material-Symbols subset limited to exactly the glyphs `toolbar.gox`'s
-  own `iconSpan` ligature list uses (subset via a tool like
-  `fonttools`' `pyftsubset`, not the full multi-MB variable font),
-  then checking the fetched `.woff2` files into this repo and
-  referencing them via local `@font-face` rules in `index.html`'s own
-  hand-maintained `<style>` block, removes the Google dependency from
-  runtime entirely -- no live proxy has to be running just to load the
-  editor, matching the existing "fully offline-capable by default"
-  posture (PRIVACY.md) rather than trading one always-on Google call
-  for an always-on proxy call. The one piece that does need periodic
-  re-running (not a live service, a `make`-style regenerate step) is
-  Material Symbols: new features add new icons to `iconSpan`'s own
-  list over time, so the vendored subset needs regenerating -- through
-  that same shared/controlled fetch path, never an individual
-  contributor's own machine hitting Google's CDN directly -- whenever
-  that list grows. Not started.
+  Google directly (task #173): Done** -- see CHANGELOG.md for the full
+  writeup. Lora and Material Symbols Outlined are both vendored under
+  `editor/assets/fonts/` and referenced via local `@font-face` rules
+  in `index.html`'s own hand-maintained `<style>` block -- fetched
+  once through a controlled request and checked in, not a live
+  runtime proxy. Lora's own scope is deliberately restricted to Latin
+  + Latin Extended (matching this app's own documented language
+  support) rather than every unicode-range Google's default request
+  serves. **Still open**: Material Symbols' vendored subset needs
+  re-fetching (same controlled, fetch-once process) whenever
+  `toolbar.gox`'s own `iconSpan` ligature list gains a new icon --
+  not automated, a manual step for whoever adds the next icon.
 - **Infrastructure deploy options: an Encore *port*, not a rewrite,
   plus a non-Encore-Cloud abstraction to sit behind it (task #174).**
   A deployment/platform split exposed as two enum-string settings --
@@ -1846,32 +1811,20 @@ depends on what:
   just defaulting `ForcePathStyle` to what MinIO actually needs) --
   `docker-compose.yml`'s own comment now documents it as a real
   alternative to `localfs`.
-- **Storage remaining/quota per backend (task #177).** Directly
-  motivated by [LIMITS.md](LIMITS.md)'s own finding that most storage
-  backends here have no enforced ceiling at all -- knowing *how much
-  is actually left* is a different, complementary question worth its
-  own answer regardless of whether a hard cap ever gets added. Shape
-  differs by backend, since "how much space is left" isn't a question
-  every backend can even answer the same way: `LocalStorageAdapter`/
-  `IndexedDBAdapter` (`editor/storage/browser.go`) can ask the browser
-  directly -- the Storage API's own `navigator.storage.estimate()`
-  reports `{usage, quota}` for the current origin, a real number
-  `gojiberry/domrt/browser` doesn't expose a binding for yet, the
-  first piece of new surface this needs. `RemoteAdapter` (talking to
-  `docstore`) is the harder case: Postgres/MongoDB/S3/LocalFS each
-  have their own notion of "space left" (a configured disk quota, a
-  database's own size limit, a bucket's billing-tier cap) that
-  `docstore.Adapter`'s own interface has no method for at all today --
-  a new optional `QuotaReporter` interface (`Usage(ctx) (used, quota
-  int64, err error)`, an adapter implementing it if it can answer the
-  question and simply not implementing it -- "quota: not available"
-  displayed exactly like today's other honestly-unknown states,
-  e.g. `dictFor`'s own "language not available" -- if it can't) is the
-  natural shape, mirroring `docstore.Adapter`'s own existing pattern
-  of narrow, optional-feature interfaces rather than forcing every
-  adapter to answer a question some of them structurally can't.
-  Surfaced somewhere in the Document Manager or Settings panel once
-  built. Not started.
+- **Storage remaining/quota per backend (task #177): Done, v1** -- see
+  CHANGELOG.md for the full writeup. `gojiberry/docstore` gained an
+  optional `QuotaReporter` interface (`LocalFSAdapter` the only
+  implementation for now, via the underlying disk's own free space) and
+  a `GET /quota` route; `editor/storage` gained its own mirrored
+  `QuotaReporter`, implemented by all three client adapters
+  (`LocalStorageAdapter`/`IndexedDBAdapter` via the browser's own
+  `navigator.storage.estimate()`, `RemoteAdapter` via that new route);
+  the Settings panel shows the *currently saved* backend's own answer,
+  refreshed every time the panel opens. **Still open**: Postgres/
+  MongoDB/S3/Memory adapters don't implement `QuotaReporter` at all
+  (none has a generic, queryable notion of "quota" this package could
+  answer for them) -- they report "not available," honestly, not a
+  wrong or made-up number.
 - **Opt-in, command-only telemetry for debugging (task #178).**
   Deliberately scoped narrower than analytics: which commands/
   keyboard shortcuts fire (a fixed, enumerable set of command
@@ -1921,44 +1874,16 @@ depends on what:
   started; a design sketch (packaging shape, which of the
   download/upload round trips above are worth upgrading to native
   dialogs first) rather than a build in progress.
-- **A real, navigable accessible text surface -- what task #88's own
-  "Done, v1" doesn't cover, surfaced specifically by a braille-display
-  question (task #179).** Checked directly against the code rather
-  than assumed: task #88's entire screen-reader story is `#a11y-live`
-  (`a11y.go`/`model/a11y.go`), an `aria-live="polite"` region that
-  announces `DescribeCursorContext`'s own short "the current line" or
-  "N characters selected: `<text>`" summary, and only when the cursor
-  moves or the text changes. There is no stable, navigable text
-  surface anywhere -- `#editor-hidden-input` carries `role="textbox"`
-  for its own accessible name, but its own `"input"` listener
-  (`main.gox`) treats any non-empty value as freshly-typed content and
-  immediately clears it, so it can never hold the real document text
-  either. That shape is fine for *speech*: a screen reader speaking a
-  transient announcement each time the cursor moves reads naturally,
-  the same way it would narrate a live chat. It's a materially worse
-  fit for a **braille display** specifically -- those work best
-  mirroring a stable buffer a user pans across at their own pace using
-  their own virtual/browse-mode cursor, not a value that changes out
-  from under them on every visual-cursor move, with nothing to pan
-  back to once it's gone.
-
-  The fix is a second, genuinely different accessible surface from
-  `#a11y-live`, not a bigger version of the same thing: a visually-
-  hidden, read-only text mirror of the document's own current content
-  (`d.String()`, already the same plain-text projection `outline()`/
-  `documentPreview` already compute elsewhere) kept in sync on redraw
-  the same way `#a11y-live` is, but *not* wired to any `"input"`
-  listener at all -- so assistive tech's own browse-mode cursor (what
-  a braille display actually follows) can move through it
-  independently of the canvas's own cursor, without that navigation
-  ever being mistaken for typed input the way writing into
-  `#editor-hidden-input` would be. Keeping the *canvas* cursor and the
-  *mirror's* own browse-mode position in sync in the other direction
-  (jumping the real cursor to wherever a braille/screen-reader user
-  navigated to) is real, unsolved follow-on design -- worth having the
-  read-only mirror surface first and proving it's actually navigable
-  in a real screen reader before taking on that harder, bidirectional
-  half. Not started.
+- **A real, navigable accessible text surface for braille displays
+  (task #179): Done, v1** -- see CHANGELOG.md for the full writeup.
+  `#a11y-document-text`, a new visually-hidden, read-only landmark
+  region kept in sync with the document's own full text, sitting
+  alongside (not replacing) task #88's own `#a11y-live` announcement
+  region. **Still open**: keeping the *canvas* cursor in sync with
+  wherever a braille/screen-reader user's own browse-mode cursor
+  navigates to *within* the mirror (the harder, bidirectional half) --
+  v1 is read-only, deliberately proving the surface is navigable at
+  all before taking that on.
 - **Braille transcription/embossing export (task #180).** A
   genuinely different, and genuinely bigger, ask from task #179 above
   -- not about *reading* the app's own UI via a braille display, but
@@ -2054,3 +1979,64 @@ depends on what:
   footing it landed on originally) is worth keeping regardless of how
   configurable everything else becomes. Not started; this entry itself
   is the sketch, gated on the perf-testing entry above landing first.
+- **GitHub Actions CI (free tier only), plus a local pre-push lint
+  hook (task #182).** Nothing runs any of this repo's own checks
+  automatically today -- `make test`/`make lint` (and `go build`/
+  `go vet`/`gofmt -l .` for both native and `GOOS=js GOARCH=wasm`) only
+  ever run when a contributor remembers to run them by hand.
+
+  **CI, scoped deliberately to what the free tier actually gives for
+  free**: standard `ubuntu-latest` GitHub-hosted runners only -- no
+  macOS/Windows runners (both consume a private repo's own monthly
+  free-minutes budget at a multiplier even though the job itself runs
+  no faster), no larger paid runners, no self-hosted fleet. The one
+  real structural wrinkle a workflow file has to solve that a purely
+  single-repo project wouldn't: this repo's own `go.mod` `replace`s
+  `github.com/elaous/gojiberry` with `../gojiberry`, so CI needs a
+  second `actions/checkout` step for `elaous/gojiberry` alongside the
+  primary one, laid out as an actual sibling directory on the runner's
+  own filesystem (`path: gojiberry` relative to the shared parent
+  workspace directory `actions/checkout` already uses for the primary
+  repo) -- not something `actions/checkout`'s defaults hand you for
+  free the way a single-repo project gets. Worth deciding deliberately
+  whether that second checkout tracks gojiberry's own `main` (matching
+  what local dev already assumes -- `../gojiberry` is just "whatever's
+  checked out there") or pins a specific ref for reproducibility; not
+  resolved here.
+
+  **Split fast checks from the full e2e suite, not run everything on
+  every push**: `go build`/`go vet`/`gofmt -l .`/`make lint` (both
+  native and wasm passes) are each fast enough to run on every push
+  with Go module/build caching (`actions/setup-go`'s own built-in
+  cache). `make test`'s own Playwright-driven e2e suite is a
+  materially different cost -- measured directly on this exact
+  codebase mid-session: ~449s (~7.5 minutes) for the full suite in
+  this environment, which already has a pre-installed Chromium; a bare
+  `ubuntu-latest` runner needs its own browser-install step first
+  (`bunx playwright install --with-deps chromium` or similar), adding
+  more on top. Running that on every single push to every branch --
+  this repo's own commit history runs frequent, small, incremental
+  pushes -- would burn through a private repo's free-minutes budget
+  fast; gating the full e2e job to `pull_request` events (and pushes
+  to `main`) rather than every branch push is the natural way to keep
+  this genuinely free-tier-shaped rather than technically-runs-on-the-
+  free-tier-but-exhausts-it-in-a-week.
+
+  **The pre-push lint hook** is the local complement, not a
+  replacement: catching a lint failure before it ever reaches CI saves
+  both the round trip and the minutes that CI run would have cost.
+  Since `.git/hooks/` itself is never version-controlled, the natural
+  mechanism is a checked-in hook script (e.g. `.githooks/pre-push`,
+  just calling `make lint`) plus `git config core.hooksPath .githooks`
+  as the one-time opt-in a contributor runs locally (documented in
+  README.md's own setup section) -- no copying/symlinking into
+  `.git/hooks/` needed, `core.hooksPath` points git at a real,
+  version-controlled directory directly. Worth noting `make lint`
+  itself already takes real time (two full `golangci-lint` passes,
+  native and wasm) -- a pre-*push* hook, not pre-*commit*, is the
+  right frequency for a check this size, the same reasoning behind
+  gating CI's own e2e job to less-than-every-push above. Not started
+  -- gojiberry likely wants its own equivalent CI workflow too (no
+  sibling-checkout complexity there, since it's the dependency, not
+  the dependent), a separate, simpler task in that repo, not attempted
+  here.

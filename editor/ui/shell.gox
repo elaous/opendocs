@@ -110,6 +110,24 @@ func Body() gox.Node {
 			gox.A("id", "a11y-live"), gox.A("class", "hidden-input"),
 			gox.A("aria-live", "polite"), gox.A("aria-atomic", "true"),
 		}),
+		// a11y-document-text (task #179) is a real, navigable
+		// accessible text surface -- what a11y-live above deliberately
+		// doesn't provide: a stable block of the document's own full
+		// plain text (a11y.go's updateA11yDocumentText,
+		// model.Document.String()) a screen reader's own browse-mode
+		// cursor can pan through at its own pace, independent of
+		// wherever the canvas's own cursor currently sits -- what a
+		// connected braille display actually needs, since it mirrors
+		// that browse-mode position rather than transient aria-live
+		// announcements. role="region" plus a real aria-label makes it
+		// a discoverable, named landmark (a screen reader's own
+		// "Regions"/landmark navigation), not just incidentally
+		// present in the page; no aria-live here at all, since unlike
+		// a11y-live this is meant to be *read*, not *announced*.
+		gox.El("div", []gox.Attr{
+			gox.A("id", "a11y-document-text"), gox.A("class", "hidden-input"),
+			gox.A("role", "region"), gox.A("aria-label", "Document text (read-only)"),
+		}),
 
 		gox.El("span", []gox.Attr{gox.A("id", "doc-state")}, gox.Text("(pending)")),
 

@@ -45,6 +45,17 @@ func SettingsPanel() gox.Node {
 				gox.A("placeholder", "https://example.com"),
 			}),
 		),
+		// settings-storage-quota (task #177) reports the *currently
+		// saved* backend's own "how much space is left" answer, if it
+		// has one -- config.go's openSettingsPanel refreshes it (a
+		// real, potentially async check: storage.QuotaReporter,
+		// LocalStorage/IndexedDB via the browser's own Storage API,
+		// Remote via a GET /quota round trip) every time this panel
+		// opens, since switching the backend picker above doesn't
+		// retroactively update it -- it always describes the backend
+		// actually in effect right now, not whatever the picker
+		// happens to show unsaved.
+		gox.El("div", []gox.Attr{gox.A("id", "settings-storage-quota")}),
 		gox.El("label", nil,
 			gox.Text("Default bullet symbol "),
 			gox.El("input", []gox.Attr{

@@ -505,6 +505,14 @@ type editor struct {
 	// screen reader's own aria-live announcement for content it
 	// already read.
 	a11yLastAnnounced string
+
+	// a11yDocTextLastRendered is updateA11yDocumentText's own sibling
+	// cache (a11y.go, task #179) for #a11y-document-text -- the same
+	// "skip the DOM write when nothing actually changed" reasoning as
+	// a11yLastAnnounced above, just guarding a different element: the
+	// full-document read-only mirror, not the per-cursor-move
+	// announcement.
+	a11yDocTextLastRendered string
 }
 
 func newEditor(doc *html.Document) *editor {
@@ -1151,6 +1159,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	ed.updateToolbarState()
 	ed.updateWordCount()
 	ed.updateA11yLive()
+	ed.updateA11yDocumentText()
 }
 
 // drawPeerCursors paints task #92's own live collaborator presence:

@@ -3446,3 +3446,186 @@ unedited from its original text.
   browser, so this stays a single synchronous call on both sides,
   matching what `importDocxFile` already does; that changes once a
   network-fetch-based import format (Google Docs/Drive) exists.
+- **A real, navigable accessible text surface for braille displays
+  (task #179).** Task #88's own "Done, v1" accessibility pass
+  (`#a11y-live`, an `aria-live="polite"` region announcing
+  `DescribeCursorContext`'s own short per-cursor-move summary) works
+  fine for *speech* but is a poor fit for a **braille display**
+  specifically, confirmed by reading the code directly rather than
+  assumed: those work best mirroring a stable buffer a user pans
+  across at their own pace via their screen reader's own browse-mode
+  cursor, not a value that changes out from under them on every
+  cursor move with nothing to pan back to once it's gone --
+  `#editor-hidden-input` (`role="textbox"`) can't fill that role
+  either, since its own `"input"` listener (`main.gox`) treats any
+  non-empty value as freshly-typed content and immediately clears it.
+
+  `#a11y-document-text` (`ui/shell.gox`) is a new, third element,
+  genuinely different from both -- not a bigger version of
+  `#a11y-live`: a visually-hidden `<div role="region"
+  aria-label="Document text (read-only)">` (the same `.hidden-input`
+  CSS technique -- absolute-positioned 1px, `opacity: 0`, never
+  `display: none`/`visibility: hidden`, both of which would also hide
+  it from assistive tech -- `#a11y-live`/`#editor-hidden-input`
+  already use), carrying **no** `aria-live` attribute at all, since
+  unlike `#a11y-live` this is meant to be *read* via browse mode, not
+  *announced*. `role="region"` plus a real `aria-label` makes it a
+  discoverable, named landmark (a screen reader's own "Regions" list),
+  not just incidentally present in the page.
+
+  `a11y.go`'s new `updateA11yDocumentText` keeps its `textContent` in
+  sync with `model.Document.String()` (the document's own full plain
+  text, block separators included) on every redraw, right after
+  `updateA11yLive` -- the same no-op-when-unchanged guard
+  (`ed.a11yDocTextLastRendered`, a sibling field to
+  `a11yLastAnnounced`) so an ordinary repaint that touched neither the
+  document's text nor its cursor doesn't rewrite the DOM or risk
+  disturbing wherever a screen reader's own browse-mode cursor
+  currently sits within it.
+
+  Verified end to end (`e2e/verify_a11y.ts`, extended rather than a
+  new script, since it already drives task #88's own accessibility
+  markup): the static `role`/`aria-label` markup and the *absence* of
+  `aria-live`; typing populates it with the *whole* document's text
+  (both lines typed, not just the current one the way `#a11y-live`
+  only ever holds) -- proving it's a real full-document mirror, not
+  another per-line announcement; and selecting text (no text actually
+  changed, just the cursor) leaves it untouched while `#a11y-live`
+  does change to a selection summary, proving the two elements are
+  genuinely decoupled rather than the same content duplicated twice.
+
+  **Still open, tracked in ROADMAP.md's own task #179 entry**: this
+  v1 is read-only in one direction only -- keeping the *canvas*
+  cursor in sync with wherever a user's own browse-mode cursor
+  navigates to *within* the mirror (jumping the real edit cursor
+  there) is real, unsolved follow-on design, deliberately not
+  attempted before proving the read-only surface is actually
+  navigable in a real screen reader first.
+- **Privacy-by-default: self-host fonts/icons instead of calling
+  Google directly (task #173).** `index.html` used to load Lora's web
+  font and the Material Symbols icon font from
+  `fonts.googleapis.com`/`fonts.gstatic.com` unconditionally on every
+  page load -- the one default-on third-party network call in an
+  otherwise fully opt-in app (docs/PRIVACY.md documents every other
+  real backend integration here as genuinely opt-in). Decided
+  approach: fetch once through a single controlled request and vendor
+  the result, not a live per-request runtime proxy every page load
+  would have to hit -- keeps the "fully offline-capable by default"
+  posture intact rather than trading one always-on Google call for an
+  always-on proxy call.
+
+  Both are now vendored under `editor/assets/fonts/` and referenced
+  via local `@font-face` rules in `index.html`'s own hand-maintained
+  `<style>` block. Lora's scope is deliberately restricted to Latin +
+  Latin Extended unicode ranges (4 `.woff2` files: normal 400/700 and
+  italic 400, each split latin/latin-ext) rather than all 7 ranges
+  Google's own default request serves (Cyrillic, Greek/Math symbols,
+  Vietnamese, ...) -- matching the western-European language support
+  this app already documents (README.md's own "Language support"
+  section), not a realistic need for a serif *body-text* font here.
+  Material Symbols Outlined is a single vendored file -- Google's own
+  `&icon_names=` subsetting had already reduced it to just the glyphs
+  `toolbar.gox`'s own `iconSpan` ligature list uses (under 10KB, down
+  from ~295KB unsubsetted), so vendoring it was fetching that exact
+  already-subsetted response once rather than re-subsetting anything
+  locally. `.material-symbols-outlined`'s own base CSS rules
+  (font-family, line-height, feature-settings, and so on -- previously
+  supplied by Google's own stylesheet) are now merged into this file's
+  existing toolbar-specific override rule, since there's no longer a
+  separate Google-served stylesheet to split them from.
+
+  Verified end to end with a new dedicated script
+  (`e2e/verify_selfhostedfonts.ts`, since it needs its own request
+  listener attached *before* navigation -- `testkit.ts`'s own shared
+  `launchEditor` navigates internally, too late to catch the very
+  requests that matter here): zero requests to either Google host ever
+  fire; every vendored font file is actually served with real content
+  (a deterministic check, not dependent on the CSS Font Loading API's
+  own lazy-load timing); and a real toolbar icon glyph renders with a
+  nonzero width. That last, seemingly-redundant check caught a real
+  bug during development: a CSS comment inside the new `@font-face`
+  block was accidentally closed with `-->` (HTML comment syntax)
+  instead of `*/` (CSS), silently swallowing the Material Symbols
+  `@font-face` rule itself into the unterminated comment -- the
+  toolbar still rendered *something* (literal fallback text like
+  "format_bold" instead of the bold icon), so a plain "did an element
+  exist" check would have missed it; only actually looking at
+  `document.fonts`/a real screenshot surfaced it. `testkit.ts`'s own
+  `report()` doc comment, which used to list "the Google Fonts link
+  unreachable in a sandboxed test environment" as expected,
+  filtered-out degradation, is updated too -- a failed font fetch is a
+  real bug now, not an artifact of a test environment with no outbound
+  internet access.
+
+  **Still open, tracked in ROADMAP.md's own task #173 entry**:
+  Material Symbols' vendored file needs re-fetching (the same
+  controlled, fetch-once process) whenever a new icon is added to
+  `iconSpan`'s own list -- not automated, a manual step for whoever
+  adds the next icon.
+- **Storage remaining/quota per backend (task #177).** Directly
+  motivated by [LIMITS.md](LIMITS.md)'s own finding that most storage
+  backends here have no enforced ceiling at all -- knowing *how much
+  is actually left* is a different, complementary question worth its
+  own answer.
+
+  `gojiberry/docstore` gained `QuotaReporter` (`Usage(ctx) (Quota,
+  error)`), an `Adapter`'s own optional sibling mirroring
+  `docstore.Adapter`'s existing "narrow, optional-feature interface"
+  shape -- an adapter implements it only if it has a real, checkable
+  answer, so `Postgres`/`MongoDB`/`S3`/`Memory` simply don't (none has
+  a generic, queryable notion of "quota" this package could answer for
+  them). `LocalFSAdapter` does, via the underlying disk's own free
+  space (`diskusage_linux.go`'s `syscall.Statfs`, Linux-only --
+  `diskusage_other.go`'s stub covers every other `GOOS` honestly rather
+  than pretending to support them). `Server` gained `GET /quota`
+  (`handleQuota`), type-asserting its own configured `Adapter` against
+  `QuotaReporter` and reporting `{"available":false}` -- always `200`,
+  never an error status, since "this backend can't answer that" is a
+  normal, expected response shape here -- rather than a wrong or
+  made-up number for one that doesn't implement it.
+  `gojiberry/domrt/browser` gained `EstimateStorage`
+  (`navigator.storage.estimate()`, erroring cleanly on an older
+  browser with no `StorageManager` API at all rather than panicking).
+
+  On the OnDesign side, `editor/storage` gained its own mirrored
+  `Quota`/`QuotaReporter` (a separate type from `docstore.Quota`,
+  deliberately -- `LocalStorageAdapter`/`IndexedDBAdapter`'s own answer
+  comes from the browser's Storage API, nothing to do with `docstore`
+  at all, so neither should have to import it just to satisfy this
+  interface), implemented by all three client adapters:
+  `LocalStorageAdapter`/`IndexedDBAdapter` both via
+  `browser.EstimateStorage` (reporting the same origin-wide
+  LocalStorage+IndexedDB+Cache-Storage estimate either way, since
+  neither backend has its own separate quota API), `RemoteAdapter` via
+  a `GET /quota` round trip to the configured `docstore` server,
+  surfacing `available:false` as an ordinary error so a caller's own
+  "not available" handling stays uniform whether an adapter doesn't
+  implement `QuotaReporter` at all or implements it and reports
+  exactly this. `storage.FormatByteSize64` mirrors
+  `model.formatByteSize`'s own KB/MB/GB formatting over `int64` instead
+  of `int` -- a disk's own `Quota.Total` can run well past what a
+  32-bit `int` holds on this app's wasm32 target, unlike the
+  per-document byte counts the `int` version was written for.
+
+  The Settings panel's new `#settings-storage-quota` line
+  (`ui/settingspanel.gox`, `config.go`'s `refreshStorageQuota`) reports
+  the *currently saved* backend's own answer -- `storageAdapterFor(ed.config)`,
+  not whatever the backend picker above happens to show unsaved --
+  refreshed in its own `tryBeginAsync`-guarded goroutine every time the
+  panel opens (`openAccountPanel`'s own established shape, task #141),
+  since both the browser's own Storage API check and especially a real
+  `GET /quota` network round trip can genuinely block.
+
+  New tests: `docstore/server_test.go`'s quota-route coverage (not
+  available when the adapter doesn't implement `QuotaReporter`, a real
+  answer via a small `fakeQuotaAdapter` when it does, 405 on the wrong
+  method); `docstore/localfs_test.go`'s
+  `TestLocalFSAdapterUsageReportsRealDiskSpace` (skipped outside
+  Linux); `editor/storage/adapter_test.go`'s `TestFormatByteSize64`;
+  and a new `e2e/verify_storagequota.ts`, confirming the Settings panel
+  actually resolves to a real "X used of Y" answer (not "not
+  available") for the default LocalStorage backend in a real browser.
+
+  **Still open**: only `LocalFSAdapter`/`RemoteAdapter`-talking-to-
+  `LocalFSAdapter` have a real answer today -- Postgres/MongoDB/S3
+  report "not available," honestly, not attempted here.
