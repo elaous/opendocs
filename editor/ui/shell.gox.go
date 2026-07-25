@@ -45,6 +45,7 @@ func Body() gox.Node {
 		gox.El("h1", nil, gox.Text("OnDesign editor")),
 		gox.El("p", nil, gox.Text(introText)),
 
+		SignInGate(),
 		Toolbar(),
 		FindPanel(),
 		LinkPanel(),

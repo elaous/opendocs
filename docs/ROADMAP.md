@@ -1598,95 +1598,326 @@ depends on what:
   benchmark, since the thing being measured -- browser-side heap
   behavior, detached DOM nodes, `js.Func` reference lifetimes -- only
   exists once the WASM module is actually running in a real browser.
-- **Import document(s) from Google Docs or Word 365: not started.**
-  Export already covers seven formats (`editor/export`'s `Exporter`
-  interface, task #72/#148); nothing today reads an *external* document
-  back in -- `newDocumentFromManager`/`newDocumentFromTemplate` only
-  ever start from blank or a built-in template. Both Google Docs and
-  Word 365 already normalize to the same well-defined interchange
-  format worth targeting first: OOXML `.docx` (Word 365 natively; a
-  Google Doc via File > Download > Microsoft Word). One importer
-  covers both sources rather than two bespoke ones -- no need to touch
-  either service's own API just to read a file the user already
-  exported. `github.com/gomutex/godocx` (already a dependency, used
-  today only for *writing* `.docx` in `editor/export/docx.go`) exposes
-  `godocx.OpenDocument(fileName string)` for reading one back --
-  worth verifying whether that file-path-based API works against
-  Go/WASM's own in-memory virtual filesystem (write the fetched/
-  dropped bytes via `os.WriteFile` to a temp path, `OpenDocument` that
-  path, same shape `wasm_exec.js`'s bundled fs shim is meant for) or
-  needs an `io.Reader`-based path patched in upstream instead -- not
-  confirmed either way yet, no reading code exists in this repo today
-  to check against.
+- **Import document(s) from Google Docs or Word 365: Done, v1** -- see
+  CHANGELOG.md for the full writeup. The file-picker half of this
+  entry's own original two-path sketch shipped (File menu's Import
+  Word Document…, a real `.docx` parsed via `editor/docximport` into
+  a new document); a real Google Drive/Microsoft Graph picker (OAuth
+  consent, list-and-pick a file, fetch it server-side or via a signed
+  URL -- a materially bigger scope needing a new backend proxy in the
+  same shape as `translateserver`/`fontserver`, since the app itself
+  is a static WASM bundle with nowhere to hold either service's own
+  OAuth client secret) was correctly identified here as not blocking
+  the simpler path and remains not started.
 
-  Getting the file's own bytes into the app has two independent paths,
-  both worth having rather than either/or: a plain "Import..." File
-  menu item (drag-drop or a file picker, the same `<input type=file>`
-  shape image insertion already uses) needs no API integration at all
-  and covers "I already downloaded a .docx"; a real Google
-  Drive/Microsoft Graph picker (OAuth consent, list-and-pick a file,
-  fetch it server-side or via a signed URL) is a materially bigger
-  scope on its own -- a new backend proxy in the same shape as
-  `translateserver`/`fontserver` (the app itself is a static WASM
-  bundle with nowhere to hold either service's own OAuth client
-  secret), plus real UI for browsing the connected account's own
-  files -- and shouldn't block the first, simpler path from shipping.
-  Converting the parsed `.docx` structure (paragraphs, runs with
-  bold/italic/underline, basic tables) into `model.Document`'s own
-  block/`CharFormat` shape is the same kind of format-specific mapping
-  `editor/export/docx.go` already does in reverse; expect the same
-  scope limits that export's own doc comment already documents for
-  what a hand-rolled OOXML writer can round-trip faithfully (no
-  tracked-changes/comments import, no complex nested-table layouts)
-  to apply symmetrically to import.
-- **A login page + a dev/test auth-bypass build flag: not started.**
-  Task #141 already built real OIDC sign-in end to end
-  (`gojiberry/auth`'s `Manager`, `docstore`'s optional `/auth/*`
-  mount, this repo's own `identity.go`/Account panel) -- but signing in
-  is entirely optional today: the app is fully usable, and every
-  document fully editable, with nobody signed in at all. What's being
-  asked for here is a different, bigger thing -- an actual gate in
-  front of the app that blocks use until someone's signed in, for a
-  deployment that wants that (an org rolling out a shared `docstore`
-  with real per-document ACLs, say) -- which has to stay a deliberate,
-  opt-in *deployment* choice (a new config, distinct from anything
-  `AppConfig` already carries, since that's a per-document/browser
-  setting persisted in storage, not a whole-app access-control
-  decision) rather than something forced onto every consumer of this
-  codebase, including the fully-offline, no-backend-configured use this
-  app was built to support as its own default.
+  One thing this entry got wrong, corrected once actually building it:
+  `godocx.OpenDocument(fileName string)`'s own file-path-based API was
+  flagged as needing verification against Go/WASM's virtual
+  filesystem -- turned out to be moot. Reading its own source showed
+  `OpenDocument` is just `os.ReadFile` wrapped around the real unpacker,
+  `packager.Unpack(content *[]byte)`, which takes an in-memory byte
+  slice directly -- `docximport.FromBytes` calls that lower-level
+  function itself, no filesystem (virtual or otherwise) touched at
+  all.
 
-  The dev/test bypass is the more concretely-scoped half, and worth
-  separating from the gate itself: a build-time flag (Go's own
-  `-ldflags "-X pkg.varName=value"`, injected at `go build` time rather
-  than an `AppConfig`/env toggle read at runtime -- the same
-  distinction task #94's compiled-in template text or this file's own
-  "Go toolchain" entries already draw between build-time and runtime
-  configuration) that, when set, skips the gate and populates
-  `ed.currentUser` with a fixed, obviously-fake identity (something
-  like `dev-user@local.test` / "Dev User", not a randomly-generated one
-  -- a stable ID keeps dev testing of comments/@mentions/ACLs
-  deterministic across runs, and an obviously-fake address means it's
-  never mistaken for a real credential if it ever ends up in a
-  screenshot or log). Concretely, a second Makefile target alongside
-  the existing `wasm` one (`make wasm-dev`, adding the `-ldflags`) --
-  never the default `make wasm` a real deploy uses -- keeps "did I
-  accidentally ship the bypass" a build-target choice, not a config
-  file someone forgot to flip back.
+  Confirmed real, still-open gaps in this v1, matching the scope
+  limits `editor/export/docx.go`'s own doc comment already draws in
+  the opposite direction: tables import as a single "[Table]"
+  placeholder block (no real grid reconstruction), embedded images
+  aren't read at all (no relationship-to-media-part resolution
+  attempted), and a numbered list imports indistinguishably from a
+  bulleted one (resolving that for real needs parsing
+  `word/numbering.xml`'s own abstract numbering definitions -- real
+  complexity, not attempted, the same gap `ExportDOCX`'s own doc
+  comment already flags for custom multi-level numbering the other
+  direction). One gap found that's neither this codebase's own scope
+  choice nor anticipated by this entry's original sketch: a confirmed
+  bug in `github.com/gomutex/godocx` v0.1.5 itself -- its own
+  `Paragraph.UnmarshalXML` has no case for a `<w:hyperlink>` element at
+  all, so parsing a real .docx silently discards a hyperlink's entire
+  subtree, its own visible text included, not just the link. Confirmed
+  by reading that function's own source, and by a canary test
+  (`docximport_test.go`'s `TestRealHyperlinkRoundTripLosesItsOwnText`)
+  that will start failing -- a signal to revisit, not silently pass
+  through a regression -- the day a godocx upgrade fixes it.
+- **A login page + a dev/test auth-bypass build flag: Done** -- see
+  CHANGELOG.md for the full writeup. Both stayed exactly the "two
+  independent, but related" pieces this entry originally sketched: a
+  deployment-opt-in gate blocking the whole app until sign-in (never
+  forced onto the default fully-offline experience), and a separate,
+  narrower build-time bypass for local dev/test/CI.
 
-  One real gap worth calling out in that design: the bypass as sketched
-  only fabricates identity *client-side* -- it wouldn't hand the
-  client a bearer token `docstore`'s own ACL enforcement (task #140)
-  would actually accept, since nothing server-side ever issued one. For
-  local UI/UX iteration on the login screen itself, that's fine; for
-  actually exercising server-enforced ACL/sharing paths end to end (the
-  new `integration/` package, task #161, is exactly the kind of test
-  that would want this), a fake-but-real login is worth more than a
-  stubbed one -- `gojiberry/auth`'s own test suite already drives a
-  real login → callback round trip against a fake OIDC provider
-  (`oidctest`-based) for exactly this reason, and standing up that same
-  fake provider as a `docker-compose.yml` service `auth.Manager` can
-  point `IssuerURL` at would give integration tests (and local dev) a
-  real, server-trusted session instead of a client-only stub -- a
-  second thing worth building alongside the simpler bypass, not instead
-  of it.
+  Still open: the bypass as built only fabricates identity
+  *client-side* -- it doesn't hand the client a bearer token
+  `docstore`'s own ACL enforcement (task #140) would actually accept,
+  since nothing server-side ever issued one. For actually exercising
+  server-enforced ACL/sharing paths end to end (the `integration/`
+  package, task #161, is exactly the kind of test that would want
+  this), a fake-but-real login is worth more than a stubbed one --
+  `gojiberry/auth`'s own test suite already drives a real login →
+  callback round trip against a fake OIDC provider (`oidctest`-based)
+  for exactly this reason, and standing up that same fake provider as
+  a `docker-compose.yml` service `auth.Manager` can point `IssuerURL`
+  at would give integration tests (and local dev) a real,
+  server-trusted session instead of a client-only stub. Not attempted
+  here.
+- **Import CLI: Done. Then a real long-running import job: not
+  started (task #172).** `editor/docximport` and
+  `editor/model.ImportSnapshot` (task #171, above) are already plain,
+  no-build-tag native Go -- no browser or WASM runtime needed to run
+  them at all, the same footing `editor/export` already stands on.
+  `editor/cmd/import` (mirroring `editor/cmd/genindex`'s own
+  thin-`main`-over-a-real-package shape) reads a `.docx` off disk and
+  either writes out an OnDesign-native document (`-out <path>`,
+  stdout by default) or `PUT`s it straight to a configured `docstore`
+  server (`-remote <baseURL>`, plain `net/http` -- not a reuse of
+  `editor/storage`'s `RemoteAdapter`, since that type is built on
+  `gojiberry/domrt/browser`'s `Fetch` and only compiles under
+  `GOOS=js`) -- close to free given the pipeline already existed, just
+  a second entry point onto the same `docximport.FromBytes`/
+  `model.ImportSnapshot` calls `docximport_wire.go`'s browser-side
+  `importDocxFile` already drives. Scoped today to whatever formats
+  `editor/docximport` itself supports (`.docx` only, task #171) --
+  `formatFor`'s own extension-keyed dispatch is where a second import
+  format (a real Google Docs/Drive path, the still-not-started half of
+  task #171's own entry above; `.odt`; plain Markdown) becomes a new
+  case, not a new tool. `make import-cli` builds it; tests
+  (`cmd/import/main_test.go`) cover stdout/`-out`/`-remote` (against a
+  real `httptest.Server`, asserting the exact PUT method/path/body a
+  live `docstore` would see), the `-out`/`-remote` mutual-exclusion
+  guard, an unsupported extension, and a missing file.
+
+  The second half -- moving imports to a real long-running operation
+  -- matters more once that second format lands than it does for
+  today's `.docx`-only scope: `importDocxFile`
+  (`docximport_wire.go`) is a single `tryBeginAsync`-guarded call that
+  either finishes or doesn't (see `guard.go`, task #164) with no
+  progress reporting and no way to cancel a slow one mid-flight -- fine
+  for a local file that parses in well under a second, not fine for a
+  network-fetch-based import (an OAuth round trip plus a Drive API
+  download, potentially a large file over a slow connection) that
+  could run for many seconds to minutes. The natural shape is a real
+  job: a started/running/done-or-failed status with incremental
+  progress the caller can poll (or a JS Promise/callback the browser
+  side subscribes to), and a cancel path that actually aborts the
+  in-flight fetch (`browser.FetchOptions.Timeout`'s own
+  `AbortController`, task #169, is the mechanism already available to
+  wire a cancel button into) rather than just letting a stale request
+  run to completion with nothing listening for the result. Both the
+  CLI above and the browser's own File menu would drive the same job
+  type -- the CLI polling/blocking on it directly, the browser wiring
+  a progress bar/cancel button to it -- rather than the browser and
+  CLI each getting their own bespoke long-running-operation handling.
+  Not started; today's docx import (task #171) stays a simple
+  synchronous call, which is the right scope for what it needs to do
+  today.
+- **Privacy-by-default: proxy/vendor fonts+icons instead of calling
+  Google directly (task #173).** See [PRIVACY.md](PRIVACY.md) for the
+  full evaluation of where this project's own "safe, ad-free, private,
+  no tracking" framing does and doesn't hold up today -- short
+  version, everything except this one gap already does:
+  `editor/index.html` unconditionally loads Google Fonts' CSS for the
+  Lora family and Google's own Material Symbols icon font (the
+  toolbar/menu icon set the entire UI chrome depends on) from
+  `fonts.googleapis.com`/`fonts.gstatic.com` on every single page
+  load, with no opt-out and no configuration gating it the way every
+  real backend integration in this app (translate, grammar-LLM, voice,
+  remote storage, sign-in, the optional font *catalog* behind
+  `?fonts=`) already requires. Font choice itself isn't the open
+  question -- Lora's already a fine, already-integrated pick, no
+  reason to relitigate it -- how the bytes reach the browser is.
+
+  Decided approach: **fetch once through a single, shared, controlled
+  identity and vendor the result**, not a live per-request runtime
+  proxy every page load has to hit. `gojiberry/fontserver` already
+  proxies *part* of Google Fonts this exact way --
+  `handleGoogleFonts`/`fetchGoogleFonts` (`fontserver/server.go`)
+  fetches the Google Fonts Developer API's own catalog listing through
+  one server-side API key (never the browser's own identity) and
+  serves a TTL-cached result, with `fetchGoogleFonts` deliberately
+  swappable so tests never hit the real network -- exactly the
+  "one shared identity talks to Google, not each end user" shape
+  wanted here, just applied today to catalog *metadata* (family names/
+  variants for the font picker), not the actual CSS+font-file bytes
+  `index.html` loads unconditionally. Extending that same
+  shape -- a cached route serving real font bytes instead of just
+  metadata -- to fetch Lora's three cuts (regular/bold/italic, the
+  same ones `index.html`'s current `<link>` requests) and a
+  Material-Symbols subset limited to exactly the glyphs `toolbar.gox`'s
+  own `iconSpan` ligature list uses (subset via a tool like
+  `fonttools`' `pyftsubset`, not the full multi-MB variable font),
+  then checking the fetched `.woff2` files into this repo and
+  referencing them via local `@font-face` rules in `index.html`'s own
+  hand-maintained `<style>` block, removes the Google dependency from
+  runtime entirely -- no live proxy has to be running just to load the
+  editor, matching the existing "fully offline-capable by default"
+  posture (PRIVACY.md) rather than trading one always-on Google call
+  for an always-on proxy call. The one piece that does need periodic
+  re-running (not a live service, a `make`-style regenerate step) is
+  Material Symbols: new features add new icons to `iconSpan`'s own
+  list over time, so the vendored subset needs regenerating -- through
+  that same shared/controlled fetch path, never an individual
+  contributor's own machine hitting Google's CDN directly -- whenever
+  that list grows. Not started.
+- **Infrastructure deploy options: an Encore *port*, not a rewrite,
+  plus a non-Encore-Cloud abstraction to sit behind it (task #174).**
+  A deployment/platform split exposed as two enum-string settings --
+  `deployment` (`local`/`aws`/`gcp` for now) and `platform`
+  (`mobile`/`desktop`/`web`) -- switching how and where the backend
+  services (`docstore`/`fontserver`/`syncserver`/`translateserver`/
+  `voiceserver`) and the client itself get deployed, without touching
+  application code to do it. `legacy/` (this repo's own original,
+  sidelined direction, see README.md's own "Where things stand") was
+  already built on `encore.dev` -- real prior experience with it in
+  this exact codebase, not a cold pick.
+
+  **Port, explicitly not a rewrite**: today's five gojiberry backend
+  services are plain `net/http` servers configured by hand through
+  environment variables (`docstore.ConfigFromEnv`'s own doc comment,
+  `docker-compose.yml`'s own environment blocks); the internal
+  business logic in each (`docstore.Adapter`, `fontserver.Server`,
+  and so on) stays exactly as-is. "Port" means wrapping each existing
+  handler behind a thin Encore service entrypoint and declaring only
+  the infra resources Encore's own tooling needs to see (a `sqldb`
+  reference where Postgres is already the backend, a `storage.Bucket`
+  where S3/MinIO already is) -- an adapter layer around the existing
+  services, not a reimplementation of what any of them do internally,
+  the same "wrap, don't rewrite" spirit `S3Adapter`'s own MinIO-
+  compatibility (task #176, below) already takes with the AWS SDK.
+
+  **A non-Encore-Cloud abstraction**, since Encore's own infra-as-code
+  magic (one declaration, provisioned equivalently across AWS/GCP/
+  whichever cloud) is specifically tied to Encore Cloud's own hosted
+  build/provisioning pipeline -- `encore build docker` does produce a
+  plain, self-hostable Docker image from an Encore app with no
+  Encore Cloud dependency, but at that point the actual AWS-vs-GCP
+  infra behind it is back to being the deployer's own problem again,
+  which defeats the point of a `deployment=aws`/`gcp` switch in the
+  first place. Researched rather than assumed nothing exists: two real
+  candidates match "code-first infra abstraction, self-hostable, not
+  Terraform" reasonably well --
+  [**Nitric**](https://nitric.io) is the closer DX match to Encore
+  itself -- resources declared directly in application code
+  (`nitric.NewBucket`, `nitric.NewApi`, ...) in Go/TypeScript/Python,
+  open source, no forced hosted cloud, deploying the same code to
+  AWS/GCP/Azure -- worth evaluating first since it's the most direct
+  like-for-like swap for what Encore's own DX already trained this
+  codebase's prior direction to expect.
+  [**Crossplane**](https://www.crossplane.io) takes a different,
+  Kubernetes-native shape -- infra "Compositions" defined once,
+  consumed via simple claims, control-loop reconciliation instead of
+  HCL plan/apply -- more mature and more widely production-proven than
+  Nitric, at the cost of needing a Kubernetes cluster to run on rather
+  than being cloud-agnostic all the way down.
+  [**Pulumi**](https://www.pulumi.com) is the fallback if neither
+  fits -- still IaC-flavored (you write per-resource infra code, not
+  Encore/Nitric's higher-level "declare a bucket, get a bucket"
+  abstraction), but at least real Go rather than HCL, which was the
+  specific objection to Terraform.
+
+  Given real candidates exist, building a bespoke abstraction from
+  scratch isn't the first move -- evaluating Nitric (and Crossplane as
+  the fallback if Nitric's own maturity or Kubernetes-free story
+  doesn't hold up under real use) against this codebase's actual five
+  services is. Either way, the concrete deliverable worth having
+  regardless of which backend wins is a small Go interface this
+  codebase defines and owns (a `Deployer`/`ResourceProvisioner`-shaped
+  contract the `deployment` enum dispatches on) that Nitric, Crossplane,
+  or a hand-rolled implementation could each satisfy -- so picking a
+  concrete backend later doesn't mean re-deciding the shape of
+  `deployment`/`platform` again from scratch.
+
+  `platform` is the more separable half of the original two-enum
+  idea: `mobile`/`desktop`/`web` is arguably not an infra-provisioning
+  concern at all, since it's about the *client*, not the backend --
+  gojiberry's own `gox` already renders one component tree to SSR
+  HTML, a WASM-mounted DOM, or a native Gio window (README.md's own
+  opening description), and Gio itself targets mobile (Android/iOS)
+  as well as desktop, a second, independent route to
+  `platform=mobile`/`platform=desktop` alongside the Electron-specific
+  desktop track below (task #175) -- worth designing `platform` as
+  its own orthogonal axis from `deployment` rather than folding it
+  into the same infra-provisioning question. Not started; a design
+  sketch, not a build in progress.
+- **A MinIO-specific `docstore` adapter (task #176): Done** -- see
+  CHANGELOG.md for the full writeup. `S3Config` gained
+  `Endpoint`/`ForcePathStyle`, and a `"minio"` backend name is now
+  registered alongside `"s3"` (identical `S3Adapter` underneath,
+  just defaulting `ForcePathStyle` to what MinIO actually needs) --
+  `docker-compose.yml`'s own comment now documents it as a real
+  alternative to `localfs`.
+- **Storage remaining/quota per backend (task #177).** Directly
+  motivated by [LIMITS.md](LIMITS.md)'s own finding that most storage
+  backends here have no enforced ceiling at all -- knowing *how much
+  is actually left* is a different, complementary question worth its
+  own answer regardless of whether a hard cap ever gets added. Shape
+  differs by backend, since "how much space is left" isn't a question
+  every backend can even answer the same way: `LocalStorageAdapter`/
+  `IndexedDBAdapter` (`editor/storage/browser.go`) can ask the browser
+  directly -- the Storage API's own `navigator.storage.estimate()`
+  reports `{usage, quota}` for the current origin, a real number
+  `gojiberry/domrt/browser` doesn't expose a binding for yet, the
+  first piece of new surface this needs. `RemoteAdapter` (talking to
+  `docstore`) is the harder case: Postgres/MongoDB/S3/LocalFS each
+  have their own notion of "space left" (a configured disk quota, a
+  database's own size limit, a bucket's billing-tier cap) that
+  `docstore.Adapter`'s own interface has no method for at all today --
+  a new optional `QuotaReporter` interface (`Usage(ctx) (used, quota
+  int64, err error)`, an adapter implementing it if it can answer the
+  question and simply not implementing it -- "quota: not available"
+  displayed exactly like today's other honestly-unknown states,
+  e.g. `dictFor`'s own "language not available" -- if it can't) is the
+  natural shape, mirroring `docstore.Adapter`'s own existing pattern
+  of narrow, optional-feature interfaces rather than forcing every
+  adapter to answer a question some of them structurally can't.
+  Surfaced somewhere in the Document Manager or Settings panel once
+  built. Not started.
+- **Opt-in, command-only telemetry for debugging (task #178).**
+  Deliberately scoped narrower than analytics: which commands/
+  keyboard shortcuts fire (a fixed, enumerable set of command
+  identifiers -- "bold", "insert-table", "export-pdf", and so on) and
+  coarse counts/timing, never raw keystrokes, never selection or
+  document content, never a document's own ID/filename/tags, and never
+  the authenticated identity task #141's sign-in system establishes --
+  a hard payload allowlist, not just a stated intention, the same way
+  `comment.go`'s own `CommentID`-per-character field is a real
+  structural constraint rather than a policy note. Deliberately
+  designed to preserve, not quietly erode, the "no tracking" framing
+  [PRIVACY.md](PRIVACY.md) documents: unlike task #173's fonts/icons
+  fix (removing an accidental default-on leak), this is a genuinely
+  new capability, so it needs to earn its place under the same opt-in
+  rules every real backend integration here already follows --
+  `AppConfig` gains a `TelemetryBackendURL` (Settings panel, empty/
+  off by default, no hardcoded vendor endpoint, the identical shape
+  `TranslateBackendURL`/`GrammarLLMBackendURL` already take) rather
+  than a bundled analytics SDK phoning home to a fixed address, so a
+  deployment that never configures it never sends anything, and a
+  deployment that does is pointed at whatever collector *that
+  deployer* runs or trusts, not a vendor this project picked for them.
+  The toggle itself needs to be a real, visible, off-by-default
+  Settings switch with the exact payload shape shown right next to it
+  -- for a self-hosted multi-user deployment specifically, "opt-in"
+  has to mean the person using the editor consents, not just the
+  operator flipping a build flag on for everyone silently. Not
+  started.
+- **Electron desktop port (task #175).** Packaging the existing
+  `main.wasm`/`index.html` bundle inside an Electron shell for a real
+  installable desktop app -- the canvas-rendered editor itself needs
+  no change at all (Electron's own Chromium provides the identical
+  DOM/`Context2D` APIs this app already targets), so this is
+  packaging and a thin main-process integration layer on top of an
+  unmodified renderer, not a rewrite. What Electron's main process
+  buys over a plain browser tab, concretely: real OS Open/Save dialogs
+  in place of today's download/upload-file round trip (`images.go`'s
+  own `readImageSrc`/download-then-replace pattern, `docximport_wire.go`'s
+  file-input-based import, and every `exportAs` download all currently
+  go through the browser's own file-picker/download APIs, which
+  Electron's `dialog` module could make a real native save-in-place
+  instead of), and local machine font enumeration for the font picker
+  -- already flagged as blocked on exactly this in ROADMAP.md's own
+  Typography entry above ("local machine fonts once an Electron
+  desktop build exists"), since a browser tab has no filesystem access
+  to read installed fonts from and Electron's main process does. Not
+  started; a design sketch (packaging shape, which of the
+  download/upload round trips above are worth upgrading to native
+  dialogs first) rather than a build in progress.

@@ -27,6 +27,7 @@ package editor
 import (
 	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/gojiberry/domrt/html"
 )
 
 const authTokenStorageKey = "ondesign-auth-token"
@@ -74,12 +75,22 @@ func (ed *editor) clearAuthToken() {
 // other failure (no token, no server configured, a network error)
 // just leaves ed.currentUser nil without touching the stored token,
 // since those are all conditions that might resolve on their own
-// (server comes back up, StorageRemoteURL gets configured later).
+// (server comes back up, StorageRemoteURL gets configured later) --
+// except under task #170's own dev auth bypass (authgate.go), where
+// "no token, no server configured" is the *expected*, permanent state
+// (there's no real session to ever resolve), so this leaves
+// ed.currentUser untouched instead of clobbering the fixed devUser
+// Main() installed back to nil on every call (this one included --
+// openAccountPanel's own goroutine calls this again each time the
+// Account panel opens, which would otherwise silently sign the dev
+// identity back out the moment anyone looked at it).
 func (ed *editor) refreshCurrentUser() {
 	base := ed.authBaseURL()
 	token, ok := ed.authToken()
 	if base == "" || !ok {
-		ed.currentUser = nil
+		if !devAuthBypassActive() {
+			ed.currentUser = nil
+		}
 		return
 	}
 	resp, err := browser.FetchOpts(model.AuthMeURL(base), browser.FetchOptions{
@@ -232,13 +243,14 @@ func (ed *editor) renderAccountPanel() {
 	container := ed.element("account-content")
 	container.SetInnerHTML("")
 
-	if ed.authBaseURL() == "" {
-		msg := ed.document.CreateElement("p")
-		msg.SetTextContent("Configure a document server URL in Settings (Storage backend: Remote) to sign in.")
-		container.AppendChild(msg)
-		return
-	}
-
+	// Checked before authBaseURL()'s own "no server configured" branch
+	// below: a signed-in identity is meaningful on its own regardless
+	// of *how* it got there -- normally that implies a server (real
+	// sign-in needs one to talk to), but task #170's own dev auth
+	// bypass (authgate.go) installs a fixed identity with no server
+	// configured at all, and "Signed in as Dev User" is the true,
+	// non-misleading thing to show then, not the same "configure a
+	// server" hint someone who's never signed in at all would see.
 	if ed.currentUser != nil {
 		info := ed.document.CreateElement("p")
 		info.SetTextContent("Signed in as " + model.IdentityDisplayName(*ed.currentUser))
@@ -251,6 +263,22 @@ func (ed *editor) renderAccountPanel() {
 		return
 	}
 
+	if ed.authBaseURL() == "" {
+		msg := ed.document.CreateElement("p")
+		msg.SetTextContent("Configure a document server URL in Settings (Storage backend: Remote) to sign in.")
+		container.AppendChild(msg)
+		return
+	}
+
+	ed.appendSignInProviderButtons(container)
+}
+
+// appendSignInProviderButtons appends the "No sign-in providers..."
+// message or one "Sign in with ..." button per ed.authProviders entry
+// to container -- the shared tail end of renderAccountPanel and
+// showSignInGate's own renderSignInGateContent (authgate.go), factored
+// out once the gate needed the exact same rendering a second time.
+func (ed *editor) appendSignInProviderButtons(container *html.Element) {
 	if len(ed.authProviders) == 0 {
 		msg := ed.document.CreateElement("p")
 		msg.SetTextContent("No sign-in providers are configured on this server.")

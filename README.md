@@ -15,8 +15,12 @@ Further reading, split out of this file to keep it short:
 walkthrough of `editor/`), [docs/TESTING.md](docs/TESTING.md) (what's
 verified and how), [docs/MANUAL_TESTING.md](docs/MANUAL_TESTING.md)
 (a human-walkable checklist for the things easier to judge by eye than
-to assert on), and [docs/ROADMAP.md](docs/ROADMAP.md) (known gaps, not
-oversights).
+to assert on), [docs/ROADMAP.md](docs/ROADMAP.md) (known gaps, not
+oversights), [docs/LIMITS.md](docs/LIMITS.md) (what actually bounds
+document/page/table/image size today, checked against the code), and
+[docs/PRIVACY.md](docs/PRIVACY.md) (an honest check of this project's
+own "safe, ad-free, private, no tracking" framing against what the
+code actually does).
 
 ## Where things stand
 
@@ -202,3 +206,11 @@ closing the English-only gaps" entry for the plan to close these.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for known gaps, prioritized,
 including what's next and what's deliberately deferred.
+
+## License
+
+Free for noncommercial use under the [PolyForm Noncommercial License
+1.0.0](LICENSE) -- personal projects, research, education, and use by
+charitable/public-interest organizations, source available at no
+charge. Commercial use (running this as part of a business or a paid
+product) needs a separate [commercial license](COMMERCIAL-LICENSE.md).

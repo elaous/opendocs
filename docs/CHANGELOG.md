@@ -3205,3 +3205,244 @@ unedited from its original text.
   mechanism being tested) -- kept in its own script, not folded into
   `verify_saveerror.ts`'s faster failing-backend cases, so its ~30s
   cost doesn't slow down the rest of that file's own iteration speed.
+- **A login page + a dev/test auth-bypass build flag.** Task #141
+  already built real OIDC sign-in end to end, but signing in stayed
+  entirely optional -- this adds an actual gate blocking the whole app
+  until someone's signed in, and a separate build-time bypass for
+  local dev/test/CI. Both stay deliberately opt-in: neither `make wasm`
+  (the default) nor anything reachable from it changes at all -- the
+  fully-offline, no-backend-configured experience this app was built
+  around by default is completely unaffected unless a build explicitly
+  opts in.
+
+  `authgate.go`'s `requireSignInBuildFlag`/`devAuthBypassBuildFlag` are
+  ldflags-settable strings (Go's `-ldflags "-X ..."` only sets string
+  package-level vars) baked in at compile time, not read from
+  `AppConfig` or an env var at runtime -- a real *deployment* decision
+  belongs in the compiled bundle a deployer chooses to ship, not a
+  client-side setting a browser could just clear. Two new Makefile
+  targets: `make wasm-signin-required` (gates the app) and `make
+  wasm-dev` (gates it too, but installs a fixed, obviously-fake
+  identity -- `dev-user@local.test` / "Dev User" -- instead of ever
+  showing the gate) alongside the unchanged default `make wasm`.
+
+  `Main()` (`main.gox`) now resolves identity (consume any
+  `#auth_token=...`, refresh the current session, then fall back to
+  the fixed dev identity if `devAuthBypassActive()` and nobody's really
+  signed in) *before* anything else, and returns early into a new
+  `#signin-gate` overlay (`ui/signingate.gox`, `authgate.go`'s
+  `showSignInGate`) when `signInRequired()` and still nobody's signed
+  in -- before `ed.wire()` or any of the rest of normal startup ever
+  runs, so no toolbar/canvas interaction is wired at all while the gate
+  is up. The gate reuses `identity.go`'s own provider-button rendering
+  directly (`appendSignInProviderButtons`, extracted out of
+  `renderAccountPanel` once the gate needed the exact same list a
+  second time) rather than duplicating it; clicking a provider button
+  is the same `beginSignIn` real-page-navigation redirect the Account
+  panel already uses, so completing sign-in is an ordinary fresh page
+  load landing back with a token to consume, not a state the gate
+  itself has to track.
+
+  Two real bugs caught along the way, both in existing code the dev
+  bypass exposed rather than anything new: `renderAccountPanel`
+  checked "is a document server configured" before "is anyone signed
+  in," so a dev-bypassed identity with no server configured showed the
+  "configure a server" hint instead of "Signed in as Dev User" -- fixed
+  by checking `ed.currentUser` first, since a signed-in identity is
+  meaningful regardless of *how* it got there. `refreshCurrentUser`
+  unconditionally nil'd `ed.currentUser` whenever there was no
+  token/server to check against -- harmless for a real session (there
+  was never anything to lose), but it silently signed the dev identity
+  back out every time `openAccountPanel`'s own goroutine called it
+  again (i.e. every time anyone opened the Account panel) -- fixed to
+  leave `ed.currentUser` untouched under `devAuthBypassActive()`.
+
+  New `authgate_test.go`: unlike every other e2e test here, which all
+  share one plain `make wasm`-equivalent build via `buildWASM`/
+  `TestEditorEndToEnd`'s own shared httptest server, these build flags
+  only take effect at compile time, so testing them for real needs a
+  genuinely different compiled `main.wasm` per combination -- new
+  `buildWASMVariant` builds one into its own temp directory with the
+  given `-ldflags` and serves it from its own httptest server.
+  `TestSignInGateEndToEnd`/`e2e/verify_signingate.ts` drive the
+  `wasm-signin-required` build: the gate with no server configured (a
+  "contact your administrator" message, no button to click), and with
+  a provider registered (a real "Sign in with Google" button that
+  navigates the whole page to its own login URL on click).
+  `TestDevAuthBypassEndToEnd`/`e2e/verify_devauthbypass.ts` drive the
+  `wasm-dev` build: the gate never shows, typing works immediately (
+  proving `ed.wire()` actually ran, not just that the overlay happens
+  to be invisible), and the Account panel confirms the fixed dev
+  identity is really signed in.
+
+  Still open: the bypass only fabricates identity client-side, so it
+  won't satisfy `docstore`'s own server-side ACL enforcement -- see
+  ROADMAP.md's own note on a fake-but-real OIDC provider as the
+  follow-on for actually exercising those paths end to end.
+- **Import document(s) from Google Docs or Word 365 (task #171), v1.**
+  A new File menu item, Import Word Document…, reads a real `.docx`
+  file (Word 365 natively, or a Google Doc via its own File > Download
+  > Microsoft Word) and replaces the current session with a brand new
+  document built from it -- the same flush-current/fresh-ID-and-
+  replica/save-immediately shape `newDocumentFromManager`/
+  `newDocumentFromTemplate` already share. Both sources normalize to
+  the same OOXML interchange format, so one importer covers both --
+  nothing here talks to either service's own API, or needs to.
+
+  New `editor/docximport` package (no `js`/`wasm` build tag, no
+  `editor/model` dependency, same footing `editor/export` already
+  stands on): `FromBytes` parses real `.docx` bytes into an
+  `editor/export.Snapshot` -- the exact same plain, format-agnostic
+  shape every `ExportX` method already builds going the other way,
+  reused rather than inventing a second one. `packager.Unpack(content
+  *[]byte)`, the real OOXML-zip unpacker `godocx.OpenDocument` itself
+  just wraps around `os.ReadFile`, is called directly on the fetched/
+  dropped bytes -- resolving a gap the ROADMAP's own original entry
+  had flagged as unverified (whether reading would need Go/WASM's
+  virtual filesystem at all): it doesn't, there's a lower-level
+  in-memory entry point the whole time.
+
+  New `model.Document.ImportSnapshot` (`importsnapshot.go`) is the
+  write half, the exact reverse of `exportsnapshot.go`'s own
+  `exportSnapshot`: mirrors `ApplyTemplate`'s own two-pass shape (one
+  bulk `Insert` call with `"\n"` as the block separator, then a second
+  pass walking `d.Blocks` to set each one's own `Kind`/`Level` and, new
+  here, each character's own `CharFormat` via `SetFmtAt`) rather than
+  touching the gap buffer directly, so every safety property
+  `Insert`/`SetFmtAt` already have (multi-cursor rebasing, undo-history
+  entries) comes along for free and no new low-level buffer-invariant
+  code exists at all. A link imports via the same `StyleName == "Link"`
+  convention every other link in this app already uses (`InsertLink`,
+  paste-a-URL-over-a-selection), so an imported link is indistinguishable
+  from one created any other way -- hover preview, Edit Link, and Clear
+  Formatting's own "visualFormat only" exclusion all already know how
+  to treat it with no special-casing needed.
+
+  Scoped deliberately in this v1, matching the same limits
+  `ExportDOCX`'s own doc comment already draws going the other way:
+  paragraph text, inline bold/italic/underline/strikethrough and
+  hyperlinks, and heading/quote/list block structure import; tables
+  become a single "[Table]" placeholder block, embedded images aren't
+  read at all, and a numbered list imports indistinguishably from a
+  bulleted one (real numbered-vs-bulleted resolution needs parsing
+  `word/numbering.xml`'s own abstract numbering definitions -- not
+  attempted).
+
+  One confirmed bug found in `github.com/gomutex/godocx` v0.1.5
+  itself, not a gap in this codebase's own logic: `Paragraph.UnmarshalXML`
+  has no case for a `<w:hyperlink>` element at all (only `"r"`/`"pPr"`),
+  so it falls into the default branch's `d.Skip()` -- which discards
+  the *entire* subtree, the link's own visible text included, not just
+  the href. Confirmed by reading that function's own source, and
+  isolated with two tests rather than one: `TestImportParagraphHyperlink`
+  calls this package's own import logic directly against a
+  hand-built `ctypes.Hyperlink` (proving the logic itself is correct),
+  while `TestRealHyperlinkRoundTripLosesItsOwnText` documents that a
+  *real* `Write`-then-`Unpack` round trip loses that text today --
+  kept as a canary, not a comment that could rot silently, so a future
+  godocx upgrade that fixes the bug gets caught by a newly-failing
+  test rather than the fix going unnoticed.
+
+  New tests: `docximport_test.go`'s own suite (round-tripping through
+  `export.DOCX{}.Export` for headings/lists/quotes/inline formatting/
+  tables, since that's real OOXML produced by a genuinely different
+  implementation of the same format, not a hand-rolled fixture that
+  might only ever happen to match this package's own assumptions,
+  plus the two hyperlink tests above); `model/importsnapshot_test.go`
+  (block kinds/levels, inline formatting, links, soft breaks, cursor
+  reset); `editor/docximport_e2e_test.go`'s own `TestDocxImportEndToEnd`
+  (unlike every other e2e test here, needs a real file on disk for
+  Playwright's `setInputFiles` to pick, so it builds one with godocx's
+  own public API -- genuinely independent of the code under test,
+  the same "don't test a bug against its own broken output" reasoning
+  the round-trip tests above already follow -- and gets its own
+  dedicated httptest server rather than joining `editorE2EScripts`).
+- **A MinIO-specific `docstore` adapter (task #176).** `docstore/s3.go`'s
+  own doc comment already called its `S3Adapter` usable against
+  "S3 (or S3-compatible: MinIO, R2, etc.)" -- true of the adapter's
+  actual `PutObject`/`GetObject`/`DeleteObject`/`ListObjectsV2` calls,
+  plain AWS SDK v2 calls that work against any S3-compatible server.
+  What wasn't true: `S3Config` (`docstore.go`'s
+  `RegisterAdapter("s3", ...)`, driven by
+  `GOJIBERRY_DOCSTORE_BACKEND=s3` the same way `docker-compose.yml`
+  already configures `localfs`) only ever decoded a `bucket`/`prefix`
+  and built the AWS client via `awsconfig.LoadDefaultConfig` -- no
+  custom endpoint, no path-style-addressing toggle, both of which
+  MinIO (and most other S3-compatible servers) need and real AWS
+  doesn't -- so the env-var-driven deployment path this app's own
+  Settings panel and `docker-compose.yml` actually exercise genuinely
+  couldn't point at MinIO, even though the adapter code underneath
+  technically could if a caller hand-built the `*s3.Client` in Go
+  instead of going through `ConfigFromEnv`.
+
+  `S3Config` (`gojiberry/docstore/s3.go`) gained `Endpoint string` and
+  `ForcePathStyle *bool` -- a pointer, not a plain `bool`, specifically
+  so an explicit `"forcePathStyle": false` in `BackendConfig` can be
+  told apart from simply not setting it at all. Both thread into
+  `s3.NewFromConfig`'s own functional options
+  (`s3.Options.BaseEndpoint`/`UsePathStyle`) inside a new
+  `newS3AdapterFactory(backendPathStyleDefault bool)` -- no change to
+  `S3Adapter` itself, which already didn't care what's on the other
+  end of the AWS SDK calls it makes. `resolvePathStyle` (config's own
+  explicit choice wins; `backendPathStyleDefault` applies otherwise)
+  is pulled out as a small pure function specifically so this one real
+  decision has a plain native test, rather than needing a live
+  MinIO/AWS endpoint just to exercise a two-way branch.
+  `RegisterAdapter("minio", newS3AdapterFactory(true))` sits alongside
+  the existing `RegisterAdapter("s3", newS3AdapterFactory(false))` --
+  the identical adapter and config either way, `"minio"` only
+  differing in which way `ForcePathStyle` defaults, so a deployer
+  pointing at a self-hosted MinIO instance doesn't need to know the
+  AWS-vs-MinIO addressing distinction exists at all to configure it
+  correctly (`{"bucket":"docs","endpoint":"http://minio:9000"}` is
+  enough). `docker-compose.yml`'s own `docstore` service comment and
+  `gojiberry/README.md`'s own `docstore` section both now document
+  `"minio"` as a real, named alternative to `localfs`, not just an
+  implied side effect of `"s3"` happening to also work against it.
+
+  New tests: `docstore/s3_test.go`'s `TestResolvePathStyle*` (explicit
+  config wins over either backend's own default; each backend's own
+  default applies when unset) and `TestS3ConfigDecodesEndpointAndForcePathStyle`;
+  `docstore/build_test.go`'s `TestBuildAdapterMinioRequiresBucket`/
+  `TestBuildAdapterMinioBuildsAnS3Adapter` (mirroring the existing `"s3"`
+  coverage exactly).
+- **Import CLI (task #172), CLI half only.** `editor/cmd/import` is a
+  new native binary (`editor/cmd/genindex`'s own thin-`main`-over-a-
+  real-package shape) over the exact same `docximport.FromBytes`/
+  `model.ImportSnapshot` pipeline `docximport_wire.go`'s browser-side
+  `importDocxFile` already drives -- both `editor/docximport` and
+  `model.ImportSnapshot` were already plain, no-build-tag Go, so this
+  needed no new parsing/conversion logic, just a second entry point.
+  `run(args, stdout)` (`cmd/import/main.go`) reads a file, dispatches
+  on its extension (`formatFor` -- `.docx` only today, the one point a
+  second import format becomes a new `case`, not a new tool), builds a
+  fresh `model.Document` (`NewDocumentWithReplica` + `SetPageSize` +
+  `ImportSnapshot`), and either writes `model.MarshalDocument`'s own
+  output to stdout (default), a `-out <path>` file, or `PUT`s it
+  straight to a `docstore` server's `/docs/{id}` route with
+  `-remote <baseURL>` (`-docid` picks the ID, otherwise a fresh
+  `model.NewDocumentID()`) -- printing the ID actually used either
+  way stdout wasn't already the destination. `-remote` is plain
+  `net/http`, not a reuse of `editor/storage`'s `RemoteAdapter`, since
+  that type is built on `gojiberry/domrt/browser`'s `Fetch` and only
+  ever compiles under `GOOS=js` -- this is a native binary, so it
+  needs its own client. `make import-cli` builds it.
+
+  New tests (`cmd/import/main_test.go`, `docxFixture` building a real
+  `.docx` via `export.DOCX{}.Export`, the same "genuinely different
+  implementation of the format" reasoning `editor/docximport`'s own
+  tests already follow): stdout output is valid JSON containing the
+  imported text; `-out` writes to a file instead of stdout;
+  `-out`/`-remote` together is rejected; an unsupported extension and
+  a missing input file both error; `-remote` against a real
+  `httptest.Server` asserts the exact `PUT /docs/{id}` method, path,
+  and body a live `docstore` would see, and a non-2xx response from
+  that server surfaces its own response body in the returned error.
+
+  Not attempted here, and tracked as the still-open half of task #172
+  in ROADMAP.md: moving a slow import to a real long-running,
+  cancelable job with progress reporting -- today's `.docx`-only
+  scope parses well under a second either from the CLI or the
+  browser, so this stays a single synchronous call on both sides,
+  matching what `importDocxFile` already does; that changes once a
+  network-fetch-based import format (Google Docs/Drive) exists.

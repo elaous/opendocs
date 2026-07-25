@@ -44,13 +44,16 @@
 // browse-a-list action, not a single click, the same shape Open
 // Documents… already has with the document manager.
 // This was task #127's own concretely-scoped first slice of "A File
-// menu": Import (parsing TXT/Markdown/RTF/DOCX back into Blocks) was
+// menu": Import (parsing an external document back into Blocks) was
 // left out as a still-unbuilt feature in its own right, not yet
-// reachable from anywhere -- see docs/ROADMAP.md's own File-menu
-// entry for why. Print (task #93, print.go) has since landed --
-// opening the document as a PDF in a new tab rather than
+// reachable from anywhere. Print (task #93, print.go) has since
+// landed -- opening the document as a PDF in a new tab rather than
 // `@media print`/`window.print()` canvas styling, see print.go's own
-// doc comment for why.
+// doc comment for why. Import Word Document… (task #171) has too --
+// docximport_wire.go's own importDocxFile, a real .docx parsed by
+// editor/docximport into a brand new document, the same
+// "menu item opens a dedicated flow" shape as the panel-opening items
+// above rather than one-click, since it needs a file picker first.
 package editor
 
 // wireFileMenu hooks up the File button, the backdrop's outside-click
