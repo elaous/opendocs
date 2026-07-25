@@ -1993,3 +1993,64 @@ depends on what:
   format list (`fileMenuExportFormatIDs`, `filemenu.go`). Not started
   -- a real, separately-scoped feature from task #179's own
   accessibility gap, not a natural extension of it.
+- **A build-time feature config -- flags or a TOML manifest to compile
+  out whole subsystems for constrained deployments (task #181).**
+  Motivation: everything shippable today assumes a device with room to
+  spare -- a constrained deployment (older hardware, a kiosk, a low-
+  power embedded browser) may want a materially smaller, lighter
+  `main.wasm` with whole optional subsystems simply absent, not just
+  configured-off at runtime the way translate/grammar-LLM/voice/remote
+  storage/sign-in already are (all of those still ship their full code
+  in every build; "opt-in" there means "no network call without
+  configuration," not "not present in the binary at all").
+
+  **Explicitly sequenced after real perf/memory measurements exist --
+  not started until then.** ROADMAP.md's own "Performance testing and
+  memory-leak detection" entry above is itself still just a design
+  sketch, no actual numbers yet -- and numbers are the entire point
+  here: a feature-flag file's own comments claiming "this one's
+  expensive" without a real measurement behind it would be exactly the
+  kind of unverified assertion this project's own documentation
+  culture (LIMITS.md, PRIVACY.md -- checked against the code, not
+  assumed) explicitly avoids. The right order is measure first
+  (per-feature heap growth, `js.Func`/DOM listener counts, WASM binary
+  size contribution), *then* build the config with each flag's own
+  measured cost written directly into its comment -- not guess at
+  which features are "heavy" and let a stale guess sit in a config
+  file indefinitely.
+
+  Shape of the work, once that measurement exists: this codebase is
+  already close to shaped for this. Task #144 already split `main.gox`
+  into one dedicated wiring file per feature, each with its own
+  `wireX()` entry point `Main()` calls directly (`wireVoiceOver`/
+  `wireDictation`/`wireSigningPanel`/`wireSpecialCharPicker`/
+  `wireSharePanel`, and roughly two dozen more) -- the natural
+  granularity for a real build-tag-driven exclusion, not a new
+  decomposition this would have to invent. Each optional feature's own
+  file would gain a real Go build tag (e.g. `//go:build
+  ondesign_voice`), paired with a tiny always-present stub file under
+  the negated tag providing a no-op `wireVoiceOver`/etc., so `Main()`
+  itself never needs conditional logic sprinkled through it -- the
+  same "one file compiles in, a matching stub compiles out, the caller
+  never branches" shape task #170's own `authgate.go` already
+  established with ldflags-set build variables, just via build tags
+  instead of ldflags here since the goal is excluding code from the
+  binary outright, not just branching on a linked-in flag. A single
+  `editor/features.toml` would be the human-readable source of truth
+  -- one entry per optional feature, on by default (nothing here is
+  default-off today), each with its own doc comment carrying that
+  feature's measured resource cost once known -- with a small
+  generator (mirroring `goxc`/`genindex`'s own "generate from a
+  checked-in source of truth" pattern) turning a chosen subset into
+  the actual `-tags` string `make wasm` passes to `go build`, the same
+  way `wasm-signin-required`/`wasm-dev` already are separate Makefile
+  targets for separate build variants.
+
+  Worth deciding deliberately, once this is actually built, which
+  features *shouldn't* be flaggable at all -- accessibility (task #88)
+  is the clearest candidate: unlike Voice/Signatures/Comments, it's
+  not a discretionary feature a constrained deployment would
+  reasonably want to shed, and shipping it unconditionally (the same
+  footing it landed on originally) is worth keeping regardless of how
+  configurable everything else becomes. Not started; this entry itself
+  is the sketch, gated on the perf-testing entry above landing first.
