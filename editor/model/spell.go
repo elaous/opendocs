@@ -7,12 +7,14 @@
 // settings/network wiring on top; see dict/README.md for every
 // dictionary's own provenance and license.
 //
-// English is embedded in the wasm binary itself (enDictGz below) and
-// always available offline. Every other language in availableLanguages
-// is fetched over HTTP and cached in IndexedDB the first time it's
-// selected (langpack.go's ensureLanguageLoaded) rather than embedded,
-// so picking a language you never use never costs the binary's own
-// download size -- see availableLanguages' own doc comment.
+// English is embedded in the wasm binary itself (enAffGz/enDicGz
+// below, a real Hunspell affix-compressed dictionary -- see
+// hunspell.go and dict/README.md) and always available offline. Every
+// other language in availableLanguages is fetched over HTTP and cached
+// in IndexedDB the first time it's selected (langpack.go's
+// ensureLanguageLoaded) rather than embedded, so picking a language
+// you never use never costs the binary's own download size -- see
+// availableLanguages' own doc comment.
 package model
 
 import (
@@ -24,8 +26,11 @@ import (
 	"unicode"
 )
 
-//go:embed dict/en.txt.gz
-var enDictGz []byte
+//go:embed dict/en_US.aff.gz
+var enAffGz []byte
+
+//go:embed dict/en_US.dic.gz
+var enDicGz []byte
 
 // languagePack describes one downloadable spell-check dictionary.
 // File is a path relative to editor/'s own served root (the same
@@ -43,8 +48,9 @@ type languagePack struct {
 // as <option> values). Every non-English entry is sourced from
 // lorenbrichter/Words (CC0 -- public domain; see dict/README.md), one
 // plain lowercase, newline-separated, gzip-compressed word list per
-// language -- the same shape dict/en.txt.gz's own embedded copy has,
-// so parseWordList/gunzipToString handle either one identically.
+// language -- unlike English's own embedded Hunspell dictionary (task
+// #135's own follow-on migrated only English so far; see
+// dict/README.md).
 var AvailableLanguages = []languagePack{
 	{"en", "English", "dict/en.txt.gz"},
 	{"es", "Spanish (Español)", "dict/es.txt.gz"},
@@ -83,37 +89,33 @@ var commonContractions = []string{
 
 var spellDict map[string]struct{}
 
-// loadSpellDictionary parses the embedded English word list (plus
-// commonContractions) on first call -- decompressing ~370k words costs
-// a few tens of milliseconds, not worth paying at package init for a
-// document that never runs spell-check (View mode, or any native test
-// unrelated to it) -- and caches the result for every later call.
+// loadSpellDictionary expands the embedded English Hunspell dictionary
+// (plus commonContractions) on first call -- task #135's own switch
+// from a flat 370k-word list to real Hunspell `.aff`/`.dic` data (see
+// dict/README.md for provenance/license, and this package's own
+// hunspell.go for what subset of the format is actually supported) --
+// and caches the result for every later call, the same "don't pay this
+// cost for a document that never runs spell-check" reasoning the flat
+// list's own loader already had.
 func loadSpellDictionary() map[string]struct{} {
 	if spellDict != nil {
 		return spellDict
 	}
-	spellDict = parseWordList(enDictGz)
+	aff, err := GunzipToString(enAffGz)
+	if err != nil {
+		spellDict = map[string]struct{}{}
+		return spellDict
+	}
+	dic, err := GunzipToString(enDicGz)
+	if err != nil {
+		spellDict = map[string]struct{}{}
+		return spellDict
+	}
+	spellDict = ExpandHunspellDictionary(dic, aff)
 	for _, w := range commonContractions {
 		spellDict[w] = struct{}{}
 	}
 	return spellDict
-}
-
-func parseWordList(gz []byte) map[string]struct{} {
-	set := make(map[string]struct{}, 400000)
-	r, err := gzip.NewReader(bytes.NewReader(gz))
-	if err != nil {
-		return set
-	}
-	defer func() { _ = r.Close() }()
-	scanner := bufio.NewScanner(r)
-	for scanner.Scan() {
-		w := strings.TrimSpace(scanner.Text())
-		if w != "" {
-			set[w] = struct{}{}
-		}
-	}
-	return set
 }
 
 // GunzipToString decompresses gz (a gzip-compressed word list, the

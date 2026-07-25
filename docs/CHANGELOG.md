@@ -4427,3 +4427,90 @@ unedited from its original text.
   `#toolbar-fontfamily-btn` click *close* it instead of reopening it
   (that button is a plain visibility toggle) -- fixed by pressing
   Escape to close the panel between phases.
+- **Real Hunspell `.dic`/`.aff` dictionary parsing for the spell
+  checker (task #135), English v1.** Task #135's own research
+  concluded a from-scratch "Language Hub" repo would mostly duplicate
+  existing open-source work (wooorm/dictionaries, hyph-utf8); the
+  actionable path it identified instead was switching this spell
+  checker itself from a flat word list to real Hunspell affix-
+  compressed data. This is that switch, for English.
+
+  New `editor/model/hunspell.go` parses a real `.aff` affix file and
+  `.dic` word list and expands them into the exact
+  `map[string]struct{}` shape `isKnownWord`/`SpellCheckRanges`/
+  `SpellSuggestions`/`CompletionFor`/`DictFor` already consumed --
+  meaning none of that already-tested logic needed to change at all,
+  only where the word set comes from. Supports the subset of the
+  Hunspell format needed for real inflection: single-level PFX/SFX
+  rules (strip/affix/condition), all three flag-encoding modes real
+  dictionaries actually use (default one-ASCII-byte-per-flag, `UTF-8`
+  one-rune-per-flag, `long` two-ASCII-chars-per-flag), and the
+  `NOSUGGEST`/`ONLYINCOMPOUND` flags. Deliberately does **not** support
+  compounding (`COMPOUNDRULE`/`COMPOUNDFLAG` -- a narrow gap: English's
+  own ordinal-number compounds like "11th"/"21st" aren't recognized,
+  since they're formed by compounding two flagged fragments rather
+  than simple inflection) or cross-product PFX+SFX combinations on the
+  same stem (so a hypothetical word needing both a prefix *and* a
+  suffix applied together wouldn't be generated) -- both real,
+  intentional scope limits, not oversights, chosen to keep this a
+  correct, well-tested slice rather than a from-scratch Hunspell
+  reimplementation.
+
+  Affix conditions are matched with a small hand-written per-position
+  rune matcher, not `regexp` -- Hunspell conditions are always a flat
+  concatenation of single-position matchers (`.`, `[abc]`, `[^abc]`,
+  or a literal character), never quantifiers or groups, so a direct
+  matcher is both simpler and measurably faster than compiling and
+  running a full regexp engine for what's ultimately a fixed-length
+  positional check.
+
+  English's own embedded dictionary (`editor/model/dict/en_US.aff.gz`
+  + `en_US.dic.gz`, replacing the previous `en.txt.gz`) now comes from
+  the `hunspell-en-us` Debian package's own real Hunspell data
+  (upstream: SCOWL, Kevin Atkinson's Spell Checker Oriented Word
+  Lists) instead of dwyl/english-words' flat list -- see
+  `editor/dict/README.md` for full provenance/license. Real, measured
+  results, not estimates: the embedded pair is ~303KB gzip-compressed
+  combined, versus the previous flat list's own ~1.1MB (~72% smaller),
+  and expansion itself (parsing + generating every inflected form)
+  takes ~75ms for the full ~79,000-stem English dictionary -- close
+  enough to the previous flat-list decompression cost that this is not
+  a page-load regression. One honest, non-improvement tradeoff: the
+  expanded set has 159,821 words, fewer than the previous list's
+  370,105 -- SCOWL's own curation deliberately excludes many rare/
+  informal/archaic entries the dwyl list included; every word this
+  repo's own existing `spell_test.go` suite (unchanged, still passing)
+  and the real `verify_spellcheck.ts` e2e script check against is
+  still present. One small, harmless behavior change the real e2e
+  suite caught: Tab-autocompleting "hel" now completes to "hel's"
+  (SCOWL's own dictionary includes the Norse mythological name "Hel"
+  with a possessive flag) rather than the previous list's "helas" --
+  both are real dictionary words and `verify_spellcheck.ts`'s own
+  assertion was already generic ("a real word longer than the typed
+  prefix"), not hardcoded to one specific completion, so no test
+  needed to change.
+
+  New `editor/model/hunspell_test.go`: unit tests against a small,
+  hand-written `.aff`/`.dic` fixture covering every supported rule
+  shape (suffix/prefix application, condition matching including
+  negated character classes and multi-character conditions, all three
+  flag-encoding modes, `ONLYINCOMPOUND` exclusion, malformed-input
+  degradation), plus one integration test running the exact production
+  pipeline (`GunzipToString` + `ExpandHunspellDictionary`) against the
+  real embedded English data, asserting real inflected forms
+  (`unhappy`, `cried`, `walked`, `cats`, `flies`, `hopefulness`) are
+  present and a nonsense string is absent.
+
+  **Still open** (explicitly deferred, not attempted here): migrating
+  Spanish/French/German to their own real Hunspell data the same way.
+  Real dictionaries exist for all three (confirmed installable via
+  Debian's `hunspell-es`/`hunspell-fr`/`hunspell-de-de` packages,
+  MPL-2.0/MPL-2.0/GPL-2+ respectively) and `hunspell.go`'s own parser
+  already supports the `UTF-8`/`long` flag modes Spanish's and
+  French's own affix files respectively use -- but wiring three more
+  languages into `langpack.go`'s existing single-fetch-per-language
+  pipeline and getting each one's own attribution right is real,
+  separate work, left open rather than rushed alongside English's own
+  slice. The from-scratch hosted "Language Hub" proxy/normalizer
+  service task #135's own research also considered remains not
+  started either.

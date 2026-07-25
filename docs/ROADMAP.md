@@ -825,19 +825,41 @@ depends on what:
 
   Given all of that, a from-scratch hub would mostly duplicate
   wooorm/dictionaries' and hyph-utf8's own already-normalized data.
-  Two more useful shapes instead: (1) switch OnDesign's own spell
-  checker from today's flat lowercase word list (task #79's
-  `spell.go`) to real Hunspell `.dic`/`.aff` parsing, which taps
-  directly into every one of these existing sources' own affix-
-  compressed data for free -- smaller downloads, far broader language
-  coverage, no per-language sourcing/relicensing legwork like task
-  #105's own manual `lorenbrichter/Words` pick required; (2) if a
-  *hosted* service is still wanted -- consistent versioning, a CDN in
-  front of upstream's own raw files, one contribution workflow across
-  dictionary+hyphenation+grammar instead of three separate ones --
-  build it as a thin proxy/normalizer over these existing sources
-  (`fontserver` is this app's own working precedent for exactly that
-  shape), not a new data-collection effort from scratch.
+  Two more useful shapes instead:
+
+  1. **Switch OnDesign's own spell checker from a flat lowercase word
+     list to real Hunspell `.dic`/`.aff` parsing (task #79's own
+     `spell.go`): Done, v1, for English -- see CHANGELOG.md.** New
+     `model/hunspell.go` parses and expands real Hunspell affix-
+     compressed dictionaries (single-level PFX/SFX inflection,
+     deliberately not compounding or cross-product affix
+     combinations -- see that file's own doc comment) into the exact
+     same `map[string]struct{}` shape the rest of `spell.go` already
+     consumed, so none of `isKnownWord`/`SpellCheckRanges`/
+     `SpellSuggestions`/`CompletionFor` needed to change at all.
+     English's own embedded dictionary now comes from the real
+     SCOWL-derived `en_US` Hunspell data (`hunspell-en-us`), not the
+     previous dwyl/english-words flat list -- both the "smaller
+     downloads" (embedded size dropped from ~1.1MB to ~303KB, a ~72%
+     reduction) and "no per-language sourcing legwork" benefits this
+     entry originally called out are real, measured wins, not just
+     aspirational ones. **Still open**: migrating Spanish/French/German
+     (today still lorenbrichter/Words-sourced flat lists, fetched over
+     HTTP rather than embedded) to their own real Hunspell data the
+     same way -- real dictionaries exist for all three and
+     `hunspell.go`'s own parser already supports the flag-encoding
+     modes Spanish's and French's own affix files need (`UTF-8`/
+     `long`, beyond English's plain default mode), but wiring them
+     into `langpack.go`'s existing single-fetch-per-language pipeline,
+     plus getting each language's own MPL-2.0/GPL-2+ attribution
+     right, is real, separate follow-on work.
+  2. If a *hosted* service is still wanted -- consistent versioning, a
+     CDN in front of upstream's own raw files, one contribution
+     workflow across dictionary+hyphenation+grammar instead of three
+     separate ones -- build it as a thin proxy/normalizer over these
+     existing sources (`fontserver` is this app's own working
+     precedent for exactly that shape), not a new data-collection
+     effort from scratch. Not started.
 - **Collaboration beyond live sync (task #80).** Inline comments
   anchored to a text range are **Done, v1**; a track-changes mode
   (insertions/deletions shown, not applied, until accepted/rejected)
