@@ -46,6 +46,7 @@ import (
 
 	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/OnDesign/editor/storage"
+	"github.com/elaous/OnDesign/editor/telemetry"
 	"github.com/elaous/gojiberry/crdt"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
@@ -513,6 +514,18 @@ type editor struct {
 	// full-document read-only mirror, not the per-cursor-move
 	// announcement.
 	a11yDocTextLastRendered string
+
+	// telemetryRecorder accumulates command-fired counts between
+	// flushes (task #178, telemetry_wiring.go) -- nil until the first
+	// command actually fires while telemetry is enabled, the same lazy-
+	// init telemetryRecorder.Record's own caller (recordTelemetryCommand)
+	// relies on. telemetryTimerID/telemetryTimerActive are
+	// scheduleTelemetryFlush's own self-rescheduling SetTimeout state,
+	// the same shape saveTimerID/saveTimerActive give save()'s debounce
+	// above, just recurring instead of one-shot.
+	telemetryRecorder    *telemetry.Recorder
+	telemetryTimerID     int
+	telemetryTimerActive bool
 }
 
 func newEditor(doc *html.Document) *editor {
@@ -2419,6 +2432,7 @@ func Main() {
 	ed.wireStyleEditor()
 	ed.wireConfig()
 	ed.applyConfig()
+	ed.applyTelemetryConfig()
 	ed.wirePlugins()
 	ed.wireFindReplace()
 	ed.wireBulletListEditor()

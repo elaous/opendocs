@@ -1854,34 +1854,21 @@ depends on what:
   (none has a generic, queryable notion of "quota" this package could
   answer for them) -- they report "not available," honestly, not a
   wrong or made-up number.
-- **Opt-in, command-only telemetry for debugging (task #178).**
-  Deliberately scoped narrower than analytics: which commands/
-  keyboard shortcuts fire (a fixed, enumerable set of command
-  identifiers -- "bold", "insert-table", "export-pdf", and so on) and
-  coarse counts/timing, never raw keystrokes, never selection or
-  document content, never a document's own ID/filename/tags, and never
-  the authenticated identity task #141's sign-in system establishes --
-  a hard payload allowlist, not just a stated intention, the same way
-  `comment.go`'s own `CommentID`-per-character field is a real
-  structural constraint rather than a policy note. Deliberately
-  designed to preserve, not quietly erode, the "no tracking" framing
-  [PRIVACY.md](PRIVACY.md) documents: unlike task #173's fonts/icons
-  fix (removing an accidental default-on leak), this is a genuinely
-  new capability, so it needs to earn its place under the same opt-in
-  rules every real backend integration here already follows --
-  `AppConfig` gains a `TelemetryBackendURL` (Settings panel, empty/
-  off by default, no hardcoded vendor endpoint, the identical shape
-  `TranslateBackendURL`/`GrammarLLMBackendURL` already take) rather
-  than a bundled analytics SDK phoning home to a fixed address, so a
-  deployment that never configures it never sends anything, and a
-  deployment that does is pointed at whatever collector *that
-  deployer* runs or trusts, not a vendor this project picked for them.
-  The toggle itself needs to be a real, visible, off-by-default
-  Settings switch with the exact payload shape shown right next to it
-  -- for a self-hosted multi-user deployment specifically, "opt-in"
-  has to mean the person using the editor consents, not just the
-  operator flipping a build flag on for everyone silently. Not
-  started.
+- **Opt-in, command-only telemetry for debugging (task #178): Done** --
+  see CHANGELOG.md for the full writeup. `editor/telemetry` (a fixed,
+  hand-curated command-identifier allowlist, an in-memory
+  `Recorder`/`Payload`, and a `Send` POSTing to a configured
+  collector) is genuinely independent of `editor`'s own document/
+  model types -- a payload can structurally never carry document
+  content, a document's own ID/tags, or the authenticated identity.
+  `AppConfig` gained both `TelemetryEnabled` (the real opt-in -- a
+  person's own consent, off by default) and `TelemetryBackendURL`
+  (where to send it, empty by default, no hardcoded vendor endpoint),
+  deliberately two separate fields rather than "URL set means on":
+  for a self-hosted, multi-user deployment, an operator configuring a
+  collector isn't the same thing as an individual user consenting to
+  it. The Settings panel shows the exact payload shape in visible
+  text next to the toggle, not only in a hover tooltip.
 - **Electron desktop port (task #175).** Packaging the existing
   `main.wasm`/`index.html` bundle inside an Electron shell for a real
   installable desktop app -- the canvas-rendered editor itself needs

@@ -129,6 +129,26 @@ func SettingsPanel() gox.Node {
 				gox.A("placeholder", "http://localhost:8084"),
 			}),
 		),
+		gox.El("label", nil,
+			gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", "settings-telemetry-enabled")}),
+			gox.Text(" Send anonymous usage telemetry"),
+		),
+		// The exact payload shape, shown here rather than only in a
+		// hover tooltip (task #178's own roadmap entry calls for this
+		// explicitly) -- "opt-in" for a self-hosted, possibly
+		// multi-user deployment has to mean the person using the
+		// editor can actually see what they're agreeing to, not just
+		// an operator's own build-time flag.
+		gox.El("p", []gox.Attr{gox.A("class", "telemetry-payload-shape")},
+			gox.Text("When on, sends which built-in commands you used and how often (e.g. \"bold\", \"undo\", \"export-pdf\") in periodic batches to the URL below. Never sends keystrokes, document content, document names/tags, or your account identity."),
+		),
+		gox.El("label", nil,
+			gox.Text("Telemetry backend URL "),
+			gox.El("input", []gox.Attr{
+				gox.A("type", "text"), gox.A("id", "settings-telemetry-backend-url"),
+				gox.A("placeholder", "https://example.com"),
+			}),
+		),
 		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
 			btn("settings-save", "", "Save"),
 		),

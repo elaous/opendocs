@@ -3714,3 +3714,73 @@ unedited from its original text.
   dev already assumes -- `../gojiberry` is just "whatever's checked out
   there"); worth reconsidering if that ever causes a flaky/surprising
   CI break unrelated to this repo's own change.
+
+- **Opt-in, command-only telemetry for debugging (task #178).** New
+  `editor/telemetry` package, split the same way `grammarllm` already
+  is: `telemetry.go` (pure, natively testable -- no js/wasm dependency
+  at all) and `fetch.go` (`//go:build js && wasm`, the actual POST).
+  `Commands` is a fixed, hand-curated allowlist -- every
+  `model.CommandOrder` keybinding-dispatched command (bold, undo,
+  selectAll, ...) plus a handful of toolbar-only actions the roadmap's
+  own examples called out (`insertTable`, `export-txt`/`-html`/`-rtf`/
+  `-epub`/`-pdf`/`-docx`/`-md`) -- and `Recorder.Record` silently drops
+  anything not on it, a real structural constraint (verified by
+  `telemetry_test.go`'s own `TestRecordIgnoresAnythingNotOnTheAllowlist`),
+  not just caller discipline. `Recorder.Flush` returns the accumulated
+  `Payload` (`intervalStart`/`intervalEnd`/`commands` -- a map of
+  identifier to count, nothing else) and resets the window; `ok` is
+  false when nothing fired, so a caller can skip an empty POST.
+
+  `AppConfig` gained two new fields, deliberately kept separate rather
+  than the "URL set means on" shape every other `*BackendURL` field
+  here already takes: `TelemetryEnabled` (a person's own consent,
+  false by default) and `TelemetryBackendURL` (where to send it, empty
+  by default, no hardcoded vendor endpoint -- the same shape
+  `TranslateBackendURL`/`GrammarBackendURL`/`VoiceBackendURL` already
+  use). Both have to be true before anything sends: for a self-hosted,
+  possibly multi-user deployment, an operator configuring a collector
+  isn't the same thing as the person sitting at the keyboard
+  consenting to it. The Settings panel (`ui/settingspanel.gox`) shows
+  the exact payload shape in a visible `<p>` next to the checkbox, not
+  only in a hover tooltip -- the roadmap entry called for this
+  explicitly.
+
+  `editor`'s own `telemetry_wiring.go` ties it together:
+  `recordTelemetryCommand` (a no-op unless both config fields are set,
+  so nothing accumulates in memory at all for a user who never opted
+  in) is hooked at three dispatch points -- `keybindings.go`'s
+  `runCommand` (every keyboard-shortcut-driven command),
+  `export.go`'s `exportAs` (the format switch is already a hard
+  allowlist of its own), and `table.go`'s `commitTablePanel`.
+  `applyTelemetryConfig` starts or cancels a self-rescheduling
+  `SetTimeout` (`scheduleTelemetryFlush`, `telemetryFlushIntervalMs` =
+  20s, the same self-rescheduling shape `save()`'s own one-shot
+  debounce uses, just recurring) -- called once at startup and again
+  on every settings save, so toggling telemetry off actually cancels
+  the pending timer rather than letting it fire once more against a
+  now-unconfigured backend. `flushTelemetryNow` sends under a
+  `tryBeginAsync`/`endAsync` guard (task #164) in its own goroutine,
+  silently dropping a delivery failure -- telemetry is best-effort
+  background reporting with no user-facing error state of its own.
+
+  New tests: `telemetry_test.go`'s `Recorder`/allowlist coverage
+  (ignoring off-list identifiers, accumulating counts, `Flush`
+  resetting the window, `IsCommand`); `model/config_test.go` extended
+  for the two new fields; and `e2e/verify_telemetry.ts`, which mocks
+  the configured collector's own `/telemetry` endpoint via
+  `page.route` (fulfilling every request including the CORS preflight
+  a JSON POST triggers, the same shape
+  `verify_canvascontextmenu.ts`'s own translate-backend mock already
+  uses) and proves three things a UI-only test couldn't: configuring a
+  backend URL alone sends nothing until the checkbox is actually
+  checked; firing Ctrl+B twice and Ctrl+Z once produces exactly
+  `commands: {bold: 2, undo: 1}` once the flush interval elapses; and
+  the wire bytes never contain the document's own text or any field
+  beyond `commands`/`intervalStart`/`intervalEnd`.
+
+  **Still open**: the command allowlist is deliberately narrow --
+  most toolbar-only actions (insert image, insert link, most panel
+  opens) aren't instrumented, only the keybinding-dispatched set plus
+  the two explicitly-named exceptions the roadmap called out. Widening
+  it is a matter of adding more `recordTelemetryCommand` call sites and
+  allowlist entries, not a design change.

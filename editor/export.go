@@ -31,6 +31,7 @@ import (
 // call site today, but this keeps a stray future typo degrading
 // gracefully rather than silently doing nothing).
 func (ed *editor) exportAs(format string) {
+	ed.recordTelemetryCommand("export-" + format)
 	switch format {
 	case "txt":
 		ed.downloadFile("document.txt", "text/plain", ed.doc.ExportText())

@@ -99,6 +99,8 @@ func (ed *editor) openSettingsPanel() {
 	ed.element("settings-grammar-backend-url").SetValue(ed.config.GrammarBackendURL)
 	ed.element("settings-grammar-backend-model").SetValue(model.EffectiveGrammarBackendModel(ed.config))
 	ed.element("settings-voice-backend-url").SetValue(ed.config.VoiceBackendURL)
+	ed.element("settings-telemetry-enabled").AsInput().SetChecked(ed.config.TelemetryEnabled)
+	ed.element("settings-telemetry-backend-url").SetValue(ed.config.TelemetryBackendURL)
 	ed.element("settings-panel").ClassListRemove("hidden")
 	ed.refreshStorageQuota()
 }
@@ -163,9 +165,12 @@ func (ed *editor) saveSettingsPanel() {
 	ed.config.GrammarBackendURL = ed.element("settings-grammar-backend-url").GetValue()
 	ed.config.GrammarBackendModel = ed.element("settings-grammar-backend-model").GetValue()
 	ed.config.VoiceBackendURL = ed.element("settings-voice-backend-url").GetValue()
+	ed.config.TelemetryEnabled = ed.element("settings-telemetry-enabled").AsInput().Checked()
+	ed.config.TelemetryBackendURL = ed.element("settings-telemetry-backend-url").GetValue()
 
 	ed.saveConfig()
 	ed.applyConfig()
+	ed.applyTelemetryConfig()
 	// Rebuild the storage adapter so a backend switch takes effect on
 	// the very next autosave, not just after a reload -- storage.go's
 	// storageAdapterFor's own doc comment.
