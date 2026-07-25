@@ -9,5 +9,8 @@
   },
   "devDependencies": {
     "electron": "^33"
+  },
+  "dependencies": {
+    "font-list": "^2.1.0"
   }
 }

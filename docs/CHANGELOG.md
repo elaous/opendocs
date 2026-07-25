@@ -4383,3 +4383,47 @@ unedited from its original text.
   a silent save-to-Downloads or a browser-chrome download prompt) was
   a real gap, and it's the one this entry closes. Local machine font
   enumeration for the font picker remains open.
+- **Electron: local machine font enumeration (task #175 follow-on).**
+  Closes the last open item from task #175's own original ROADMAP
+  sketch (and the Typography entry's own "local machine fonts once an
+  Electron desktop build exists" note). `electron/main.js` registers
+  an `ipcMain.handle('list-fonts', ...)` backed by the `font-list` npm
+  package (shells out to each OS's own font-enumeration mechanism --
+  `fc-list` on Linux, confirmed working in this sandbox), and new
+  `electron/preload.js` exposes it to the page as
+  `ondesignElectron.listFonts()` via `contextBridge` -- the sanctioned
+  way to cross the `contextIsolation: true` boundary `main.js`'s
+  `BrowserWindow` already sets, rather than turning that protection
+  off.
+
+  `editor/fontpicker.go` gained `systemFontsAvailable`/
+  `loadSystemFonts`: a new `fontEntry` `Source` value, `"system"`,
+  alongside the existing `"builtin"`/`"local"`/`"google"` -- and, like
+  `"builtin"`, needs no `@font-face` or stylesheet `<link>` at all,
+  since a font actually installed on the user's own machine is already
+  resolvable by family name the same way `"serif"`/`"monospace"` are.
+  `loadSystemFonts` runs unconditionally (not gated behind `?fonts=`
+  the way the existing fontserver fetch is, since local font
+  enumeration depends only on which shell this build is running
+  inside, not on any deployer configuration), under its own
+  `tryBeginAsync`/`endAsync` key (`"load-system-fonts"`, distinct from
+  `"load-fonts"`) so it can run independently of, and concurrently
+  with, the fontserver fetch with no ordering dependency between them.
+  Degrades to "no system fonts offered" -- the same posture an
+  unconfigured fontserver or a plain (non-Electron) browser tab
+  already takes -- rather than surfacing an error the picker has no UI
+  to show, both when `ondesignElectron` itself is absent and when
+  `font-list`'s own enumeration command fails on an unsupported
+  platform.
+
+  New `electron/e2e/verify_electron_fonts.ts` opens the real font
+  picker, confirms a font this sandbox actually has installed (DejaVu
+  Sans) shows up in the list, picks it against a real selection, and
+  asserts it actually applies -- no dialog-mocking needed here, unlike
+  the Save-dialog e2e test: the real `font-list` package running
+  against this sandbox's own real `fc-list` output is exactly what's
+  under test. One real test bug caught while writing it: leaving the
+  font picker panel open after the first assertion made the next
+  `#toolbar-fontfamily-btn` click *close* it instead of reopening it
+  (that button is a plain visibility toggle) -- fixed by pressing
+  Escape to close the panel between phases.

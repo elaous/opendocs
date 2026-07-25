@@ -1,9 +1,10 @@
 'use strict';
 
-const { app, BrowserWindow, dialog } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const fontList = require('font-list');
 
 // OnDesign's own canvas-rendered editor is served over a real local
 // HTTP server here, not loaded via a bare file:// URL, for the same
@@ -89,6 +90,28 @@ function wireNativeSaveDialog(win) {
   });
 }
 
+// 'list-fonts' backs preload.js's own ondesignElectron.listFonts()
+// bridge -- fontpicker.go's loadSystemFonts merges whatever comes back
+// into the picker's own list (Source: "system"), alongside the
+// existing builtin/local/google entries. font-list shells out to each
+// OS's own font-enumeration mechanism (fc-list on Linux, a
+// PowerShell/registry query on Windows, system_profiler on macOS) --
+// registered once here, not per-window, since ipcMain.handle itself
+// is a single global registration regardless of how many
+// BrowserWindows end up calling it.
+ipcMain.handle('list-fonts', async () => {
+  try {
+    return await fontList.getFonts({ disableQuoting: true });
+  } catch {
+    // A platform this package doesn't support, or its own
+    // font-enumeration command missing/failing -- degrade to "no
+    // system fonts offered" the same way loadFonts already degrades
+    // to just the four builtins with no fontserver configured, rather
+    // than surfacing an error the picker has no UI to show.
+    return [];
+  }
+});
+
 let mainWindow = null;
 let server = null;
 
@@ -102,6 +125,7 @@ async function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      preload: path.join(__dirname, 'preload.js'),
     },
   });
   mainWindow.setMenuBarVisibility(false);

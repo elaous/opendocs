@@ -137,11 +137,13 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
   font arrives), and rows that grow to fit the largest run on the line
   (`rowHeightForLine`/`maxFontSizeByLine` — the "tallest thing on the
   line sets the line's height" rule every text engine uses; a smaller
-  run never shrinks a row below its style's own height). Still open: a
-  fuller font *catalog* (today's picker is a fixed short list), and
-  local machine fonts once an Electron desktop build exists (a browser
-  tab can't read the filesystem for this; Electron's main process
-  can).
+  run never shrinks a row below its style's own height). Local machine
+  fonts, once blocked on a browser tab having no filesystem access to
+  read them from: Done as part of task #175's own Electron follow-on
+  work (`electron/main.js`'s `list-fonts` IPC handler, backed by the
+  `font-list` npm package) -- see CHANGELOG.md. Still open: a fuller
+  font *catalog* (today's picker is a fixed short list) for
+  non-Electron (plain browser) deployments.
 - **Custom style editing UI**: `document.Styles` (the override half of
   the named-styles cascade above) can only be populated
   programmatically or via a saved document today — a dialog for
@@ -1905,13 +1907,11 @@ depends on what:
   provides the identical DOM/`Context2D` APIs the browser build
   already targets, so this is packaging plus a thin main-process
   integration layer (`electron/main.js`), not a renderer rewrite.
-  A real native OS Save dialog for every `exportAs` download landed as
-  a same-task follow-on -- see CHANGELOG.md. **Still open**: local
-  machine font enumeration for the font picker, already flagged as
-  blocked on exactly this in ROADMAP.md's own Typography entry above
-  ("local machine fonts once an Electron desktop build exists"), since
-  a browser tab has no filesystem access to read installed fonts from
-  and Electron's main process does. The image-insert and DOCX-import
+  A real native OS Save dialog for every `exportAs` download, and
+  local machine font enumeration for the font picker, both landed as
+  same-task follow-ons -- see CHANGELOG.md; the Typography entry
+  above's own "local machine fonts once an Electron desktop build
+  exists" is now closed too. The image-insert and DOCX-import
   upload round trips turned out not to need an upgrade at all:
   `<input type="file">` already shows a real native OS file picker in
   any Chromium-based app, browser tab included, so the "open" half of
@@ -2009,3 +2009,24 @@ depends on what:
   pass over the app, scope to be defined once underway. Expected to
   spin off its own separate, concrete issues/bug fixes/enhancements
   once run.
+- **Research: a future Wails port instead of Electron (task #175's own
+  desktop shell). Not started -- research only, no build in progress.**
+  Wails (a Go-native alternative: an OS-native webview -- WebView2/
+  WebKitGTK/WebKit -- instead of a bundled Chromium, with Go methods
+  bound straight into the page's own JS, no separate IPC/preload
+  boilerplate) would fit this codebase's own all-Go stack better than
+  Node/Electron, and ships a much smaller binary since it doesn't
+  bundle a full Chromium build. Weighed against the current Electron
+  build (kept, not replaced, for now -- see `electron/README.md`) and
+  found to be a real pivot, not a quick swap, mainly on two points:
+  Wails has no equivalent to Electron's `session.on('will-download')`
+  (the mechanism `main.js`'s own `wireNativeSaveDialog` uses for the
+  native Save dialog this task already shipped), so that would need
+  reworking as a direct Go-bound `SaveFileDialog` call from
+  `export.go` instead of a download-interception hook; and Playwright's
+  `_electron` support (what makes `electron_test.go` a real,
+  driving-the-actual-app e2e test today) has no Wails counterpart, so
+  the whole e2e testing approach for the desktop shell would need
+  rethinking from scratch. Font enumeration would if anything get
+  *simpler* under Wails (shell out to `fc-list`/equivalent directly
+  from Go, no `font-list` npm dependency or IPC bridge needed).

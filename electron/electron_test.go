@@ -35,6 +35,7 @@ import (
 var electronE2EScripts = []string{
 	"e2e/verify_electron.ts",
 	"e2e/verify_electron_export.ts",
+	"e2e/verify_electron_fonts.ts",
 }
 
 // TestElectronEndToEnd builds the WASM client (if it isn't already

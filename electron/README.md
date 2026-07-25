@@ -26,21 +26,26 @@ from a `file://` origin).
 ## What's in v1, and what isn't
 
 v1 is the packaging shape itself: an installable desktop shell around
-the unmodified renderer, plus one real native-dialog upgrade:
-`main.js`'s own `wireNativeSaveDialog` intercepts every File > Export
-download at the session level and shows a real OS "Save As" dialog
-instead of silently dropping the file in the Downloads folder --
-needs no renderer changes at all, since Electron intercepts the
-download regardless of how the page triggered it.
+the unmodified renderer, plus two real native-capability upgrades:
 
-Still **not** done: upgrading the image-insert and DOCX-import upload
-round trips (both already show a real native OS file picker today,
-since that's how `<input type="file">` behaves in any Chromium-based
-app, browser tab included -- the open half of "Open/Save dialogs"
-already had a native dialog before this app was ever packaged for
-Electron), and local machine font enumeration for the font picker.
-Font enumeration is real follow-on work, not required for a real
-installable app to exist.
+- `main.js`'s own `wireNativeSaveDialog` intercepts every File >
+  Export download at the session level and shows a real OS "Save As"
+  dialog instead of silently dropping the file in the Downloads
+  folder -- needs no renderer changes at all, since Electron
+  intercepts the download regardless of how the page triggered it.
+- `main.js`'s `'list-fonts'` IPC handler (backed by the `font-list`
+  npm package) plus `preload.js`'s `ondesignElectron.listFonts()`
+  bridge feed `editor/fontpicker.go`'s own `loadSystemFonts`: every
+  font actually installed on the user's machine shows up in the font
+  picker (Source `"system"`), needing no `@font-face`/stylesheet --
+  an installed system font already resolves by family name the same
+  way `"serif"`/`"monospace"` do.
+
+The image-insert and DOCX-import upload round trips never needed an
+upgrade at all: `<input type="file">` already shows a real native OS
+file picker in any Chromium-based app, browser tab included, so the
+"open" half of "Open/Save dialogs" had a native dialog before this app
+was ever packaged for Electron.
 
 ## Tests
 
@@ -64,6 +69,13 @@ own `editorE2EScripts`):
   exported file actually lands, with the right content, at the path
   the mock "chose" -- plus that cancelling the dialog writes nothing
   and doesn't wedge the app for the next export.
+- `e2e/verify_electron_fonts.ts` opens the real font picker, confirms
+  a real font this sandbox actually has installed (DejaVu Sans, part
+  of any Linux box's default fontconfig fonts) shows up in the list,
+  picks it against a real selection, and asserts it actually applies
+  -- no mocking needed here, since the real `font-list` package
+  running against this sandbox's own real `fc-list` is exactly what's
+  being tested.
 
 ```sh
 npm install          # electron/ -- installs the electron devDependency
