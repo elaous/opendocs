@@ -1898,16 +1898,16 @@ depends on what:
   collector isn't the same thing as an individual user consenting to
   it. The Settings panel shows the exact payload shape in visible
   text next to the toggle, not only in a hover tooltip.
-- **Electron desktop port (task #175).** Packaging the existing
-  `main.wasm`/`index.html` bundle inside an Electron shell for a real
-  installable desktop app -- the canvas-rendered editor itself needs
-  no change at all (Electron's own Chromium provides the identical
-  DOM/`Context2D` APIs this app already targets), so this is
-  packaging and a thin main-process integration layer on top of an
-  unmodified renderer, not a rewrite. What Electron's main process
-  buys over a plain browser tab, concretely: real OS Open/Save dialogs
-  in place of today's download/upload-file round trip (`images.go`'s
-  own `readImageSrc`/download-then-replace pattern, `docximport_wire.go`'s
+- **Electron desktop port (task #175): Done, v1** -- see CHANGELOG.md
+  for the full writeup. New top-level `electron/`: a real, installable
+  desktop app packaging the existing `editor/main.wasm`/`index.html`
+  bundle completely unmodified -- Electron's own bundled Chromium
+  provides the identical DOM/`Context2D` APIs the browser build
+  already targets, so this is packaging plus a thin main-process
+  integration layer (`electron/main.js`), not a renderer rewrite.
+  **Still open**: real OS Open/Save dialogs in place of today's
+  download/upload-file round trip (`images.go`'s own
+  `readImageSrc`/download-then-replace pattern, `docximport_wire.go`'s
   file-input-based import, and every `exportAs` download all currently
   go through the browser's own file-picker/download APIs, which
   Electron's `dialog` module could make a real native save-in-place
@@ -1915,10 +1915,9 @@ depends on what:
   -- already flagged as blocked on exactly this in ROADMAP.md's own
   Typography entry above ("local machine fonts once an Electron
   desktop build exists"), since a browser tab has no filesystem access
-  to read installed fonts from and Electron's main process does. Not
-  started; a design sketch (packaging shape, which of the
-  download/upload round trips above are worth upgrading to native
-  dialogs first) rather than a build in progress.
+  to read installed fonts from and Electron's main process does. Both
+  are real follow-on work, not required for v1's own installable-app
+  bar.
 - **A real, navigable accessible text surface for braille displays
   (task #179): Done, v1** -- see CHANGELOG.md for the full writeup.
   `#a11y-document-text`, a new visually-hidden, read-only landmark
@@ -1994,3 +1993,20 @@ depends on what:
   workflow (no sibling-checkout complexity there, since it's the
   dependency, not the dependent) remains a separate, not-yet-tracked
   task in that repo.
+- **Manual testing pass: reserved, owner's own.** Not queued for
+  automated implementation -- a hands-on walkthrough of the live app
+  (beyond `docs/TESTING.md`'s per-feature checklist and the automated
+  e2e suite, both already real coverage), looking for whatever only
+  shows up under an actual person's own use. Expected to spin off its
+  own separate, concrete issues/bug fixes/enhancements once run, each
+  tracked on its own rather than folded back into this entry.
+- **Menus: reserved, owner's own** (might grow into a few more
+  entries once underway). Revisiting menu structure/contents by hand
+  -- File menu, toolbar, right-click context menu, and whatever else
+  turns out to need it -- on top of task #127's own existing
+  classification audit. Expected to spin off its own separate,
+  concrete issues/bug fixes/enhancements once run.
+- **UI design: reserved, owner's own.** A broader visual/UX design
+  pass over the app, scope to be defined once underway. Expected to
+  spin off its own separate, concrete issues/bug fixes/enhancements
+  once run.

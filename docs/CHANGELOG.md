@@ -4254,3 +4254,85 @@ unedited from its original text.
   sitting behind it. Fixed by explicitly closing the panel
   (`#plugins-close`) at the end of each phase before starting the
   next.
+- **Electron desktop port (task #175).** New top-level `electron/`:
+  a real, installable desktop app packaging the existing
+  `editor/main.wasm`/`index.html` bundle completely unmodified.
+
+  `electron/main.js` is the whole main-process integration layer:
+  it serves `../editor` over a real local HTTP server (127.0.0.1, an
+  OS-assigned port), then points a `BrowserWindow` at it. Deliberately
+  not a bare `file://` load -- Chromium refuses to `fetch()` a WASM
+  module from a `file://` origin (no Content-Type, and `file://`
+  fetches are opaque/CORS-blocked for anything but the top-level
+  navigation itself), so `main.wasm` would never load. A plain local
+  HTTP server sidesteps that the same way `editor_test.go`'s own
+  `httptest.NewServer` already does for the browser-based e2e suite.
+
+  `electron/e2e/verify_electron.ts` drives the real packaged app end
+  to end via Playwright's own Electron-application support
+  (`playwright._electron`): launches it, types into the real
+  canvas-rendered editor running inside it, and asserts the typed text
+  lands in `#doc-state` -- the same round trip `editor/e2e`'s own
+  scripts assert against a plain browser tab, just through Electron's
+  own app shell instead. `electron/electron_test.go`'s
+  `TestElectronEndToEnd` wraps it in `go test`, skipping (not failing)
+  when `node`, `xvfb-run`, or either directory's own `node_modules`
+  install aren't available, mirroring every other e2e test's own
+  posture in this repo.
+
+  One real, non-obvious debugging finding along the way: unlike every
+  other e2e script in this repo (which all run under bun -- see
+  `editor/editor_test.go`'s own doc comment), `verify_electron.ts` has
+  to run under plain `node`. Playwright's `_electron` support attaches
+  to a launched Electron app by reading its stderr line by line,
+  waiting for its own `Debugger listening on ws://...`/`DevTools
+  listening on ws://...` startup announcements before it will do
+  anything else -- confirmed by hand that the underlying Electron
+  process really does print both lines correctly and really does open
+  a real, working window (checked via a raw, no-Playwright launch with
+  an explicit `--remote-debugging-port`, and separately by curling its
+  DevTools `/json` endpoint) -- but `electron.launch()` itself hung
+  past its own 30s timeout every single time it was tried under bun's
+  own `child_process` stdio implementation, never printing so much as
+  "electron launched." The exact same script, byte for byte, worked on
+  the first try under `node`. Every other e2e script's own
+  `chromium.launch()` call never hits this at all: it talks to
+  Playwright's bundled browser over a dedicated pipe/websocket
+  transport, not Node's `readline`-over-stderr, so bun's own stdio
+  quirk (whatever it turns out to be) never gets exercised there.
+  `node`'s own built-in TypeScript type-stripping runs
+  `verify_electron.ts` directly with no separate build/transpile step,
+  so the switch cost nothing beyond picking a different interpreter in
+  `electron_test.go`.
+
+  Also worth recording since it wasn't obvious going in:
+  `electron.launch()` needs its own real app-path argument (`'.'`) in
+  its own `args` even though `cwd` is already set to the app's own
+  directory -- omitting it (tried once, on the theory that `cwd` alone
+  should be enough) left Electron with no app to load at all, which
+  hung `firstWindow()` for an entirely different reason than the
+  bun/node divide above and cost real time to tell apart from it.
+
+  **Still open** (deliberately out of v1's own scope -- see
+  `electron/README.md`): real OS Open/Save dialogs in place of the
+  editor's existing download/upload-file round trips, and local
+  machine font enumeration for the font picker. Both are genuine wins
+  Electron's main process could provide over a plain browser tab, but
+  neither blocks a real installable desktop app from existing, which
+  is v1's own bar.
+
+  Deliberately not wired into `.github/workflows/ci.yml` yet: that
+  workflow's own `e2e` job runs on bare `ubuntu-latest` and only
+  installs the system libraries Playwright's own `--with-deps
+  chromium` knows it needs, and this repo's own experience with
+  `verify_export.ts`/`pdftotext` earlier is a direct warning that a
+  bare runner is missing dependencies this sandbox's own dev image
+  quietly already has -- Electron's bundled Chromium likely needs a
+  similar (not necessarily identical) native-lib set, unverified from
+  here. `TestElectronEndToEnd` skips cleanly, not fails, when its own
+  infra (`node`, `xvfb-run`, either directory's `node_modules`) isn't
+  present, so leaving CI untouched costs nothing today; wiring it in
+  needs a real GitHub Actions run to confirm what `apt-get install`
+  line (if any) Electron itself actually needs first, the same way
+  poppler-utils got added for `pdftotext` only after a real failure
+  showed it was missing, not guessed at in advance.

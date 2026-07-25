@@ -65,6 +65,12 @@ and every editor feature built on top of them (styles, typography,
 images, sync/collaboration, scripting, and the rest) are documented
 file by file in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## `electron/`
+
+A real, installable desktop app (task #175) -- the same `editor/`
+bundle unmodified, packaged inside an Electron shell rather than
+served to a browser tab. See [electron/README.md](electron/README.md).
+
 ## Running it
 
 ```
