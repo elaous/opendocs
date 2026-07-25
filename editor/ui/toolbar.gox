@@ -226,6 +226,7 @@ func Toolbar() gox.Node {
 		iconBtn("toolbar-view-margins", "margin", "Show a light guide line at each page's margin boundary", ""),
 		iconBtn("toolbar-shortcuts", "keyboard", "Keyboard shortcut reference", ""),
 		iconBtn("toolbar-outline", "toc", "Document outline -- jump to a heading", ""),
+		iconBtn("toolbar-spellgrammar", "spellcheck", "Spelling & Grammar -- every flagged issue in this document", ""),
 		iconBtn("toolbar-history", "history", "Command history -- what changed and when", ""),
 		iconBtn("toolbar-add-comment", "add_comment", "Add a comment on the selected text", ""),
 		iconBtn("toolbar-comments", "comment", "Comments -- view, resolve, or delete", ""),

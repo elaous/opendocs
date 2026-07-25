@@ -3,12 +3,12 @@ package ui
 import "github.com/elaous/gojiberry/gox"
 
 // SettingsPanel renders #settings-panel: theme, autosave interval,
-// default page size, storage backend, default bullet symbol, and the
-// real translate backend's own URL/target language (config.go/
-// config.go). The spell checker's own enable toggle and language
-// picker live in their own LanguagePanel instead (the File menu's
-// "Language…" item) rather than as two more fields lost in this
-// general form.
+// default page size, storage backend, default bullet symbol, the real
+// translate backend's own URL/target language, and (task #160) the
+// local-LLM grammar backend's own URL/model (config.go/config.go).
+// The spell checker's own enable toggle and language picker live in
+// their own LanguagePanel instead (the File menu's "Language…" item)
+// rather than as two more fields lost in this general form.
 func SettingsPanel() gox.Node {
 	children := append(panelHeading("settings-close", "Settings"),
 		gox.El("label", nil,
@@ -93,6 +93,20 @@ func SettingsPanel() gox.Node {
 		gox.El("label", []gox.Attr{gox.A("title", "Flags repeated words, extra spaces, and missing capitalization at the start of a sentence with a blue squiggly underline")},
 			gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", "settings-grammar-check-enabled")}),
 			gox.Text(" Grammar check"),
+		),
+		gox.El("label", []gox.Attr{gox.A("title", "A local Ollama server's own base URL (scripts/start-ollama.sh) -- catches context-dependent agreement mistakes the offline grammar rules above can't, on top of them, not instead")},
+			gox.Text("Grammar LLM backend URL "),
+			gox.El("input", []gox.Attr{
+				gox.A("type", "text"), gox.A("id", "settings-grammar-backend-url"),
+				gox.A("placeholder", "http://localhost:11434"),
+			}),
+		),
+		gox.El("label", nil,
+			gox.Text("Grammar LLM model "),
+			gox.El("input", []gox.Attr{
+				gox.A("type", "text"), gox.A("id", "settings-grammar-backend-model"),
+				gox.A("placeholder", "llama3.2"),
+			}),
 		),
 		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
 			btn("settings-save", "", "Save"),

@@ -2744,3 +2744,104 @@ unedited from its original text.
   rather than letting headless Chromium try to spawn a real popup
   tab), confirming it's a `blob:` object URL whose own bytes really do
   start with the `%PDF-` magic bytes.
+
+- **Spell/grammar check v2: language detection, local LLM backend,
+  inline squiggle UX, dedicated panel (task #160).** **Done** -- all
+  four pieces the "Further spell/grammar work sketched out" section
+  above used to describe as not-started.
+
+  **Automatic language detection** (`model/langdetect.go`, no build
+  tag) is a deliberately scoped-down alternative to the section
+  above's original `lingua-go` suggestion: rather than a general-
+  purpose n-gram classifier, `DetectLanguage` only distinguishes among
+  the four languages `model.AvailableLanguages` already ships
+  dictionaries for (en/es/fr/de), each via its own ~19 highest-
+  frequency stopwords, requiring at least 12 sample words and at least
+  3 stopword matches with no tie before returning a language at all --
+  short or ambiguous text just reports `ok=false` rather than
+  guessing. Wired up as a `document.go`-level, on-load check exactly
+  as the sketch called for (`langdetect.go`'s wasm-only
+  `checkLanguageMismatch`, called from `openDocument`'s own success
+  path), not a per-keystroke one: detecting a mismatch against
+  `appConfig.SpellCheckLanguage` prompts with `browser.Window().Confirm`
+  (the same "ask before acting" pattern `deleteDocument`'s own
+  destructive-action confirm already uses) rather than silently
+  switching, and only then updates the language, downloads its
+  dictionary if needed, and refreshes the spell-check status.
+
+  **A local LLM as a real grammar backend** builds on top of task
+  #164's own `scripts/start-ollama.sh` (already **Done** as of that
+  entry) with the actual client-side integration this section
+  described as still open: `AppConfig` gained `GrammarBackendURL`/
+  `GrammarBackendModel` (empty URL is the off default, mirroring
+  `TranslateBackendURL`'s own opt-in shape), two new Settings-panel
+  fields, and a new `editor/grammarllm` subpackage split the same way
+  task #148/#149's own subpackage extractions were: `grammarllm.go`
+  (no build tag) parses Ollama's `/api/generate` response -- extracted
+  from the model's own possibly-noisy wrapper text by locating the
+  outermost `[...]` via `strings.IndexByte`/`LastIndexByte` rather
+  than requiring the whole response to already be valid JSON -- into
+  `[]Issue`, independently unit-tested against synthetic noisy/
+  malformed/out-of-range responses with no real Ollama server needed;
+  `fetch.go` (`js && wasm`) is the thin `browser.FetchOpts` POST
+  itself. `grammarcheck.go`'s `grammarIssues` now merges the LLM's own
+  issues into the same three offline rules' output once a check
+  resolves, debounced 2000ms after the text last changed
+  (`scheduleGrammarLLMCheck`, mirroring `save()`'s own autosave
+  debounce timer fields, just a longer delay since an LLM call is far
+  slower than a local write) and guarded against overlap via task
+  #164's own `tryBeginAsync`/`endAsync`. A result is dropped rather
+  than applied if the document's text has moved on by the time it
+  resolves (`ed.grammarLLMIssuesText == text`, checked both when the
+  goroutine stores its result and when `grammarIssues` reads it back)
+  so a slow, now-stale LLM response can never clobber a newer edit.
+
+  **Inline squiggle interaction** (`spellgrammarinline.go`) adds the
+  hover tooltip and Tab-to-fix this section asked for, as a third
+  `OnMouseMove` check alongside the existing Link/Comment preview
+  overlays (`showSpellGrammarPreview`/`hideSpellGrammarPreview`,
+  sharing `#link-preview`/`#comment-preview`'s own CSS rule under a
+  new `#spellgrammar-preview` id) and a new case in `OnKeyDown`'s own
+  Tab chain, slotted in right after `tryAutocomplete` exactly as this
+  section's own precedence discussion called for (`trySpellGrammarFix`).
+  Deliberately *not* attempted, each explained in the file's own doc
+  comment: a plain click anywhere on a flagged span silently applying
+  its top suggestion (a real behavior change to what an ordinary click
+  does today, with no visible affordance) and showing the tooltip when
+  the cursor lands on a flagged span via keyboard navigation rather
+  than the mouse (would need a document-position-to-client-coordinates
+  conversion nothing in this codebase does today; `canvasLocal` only
+  goes the other way).
+
+  **A dedicated spelling/grammar panel** (`spellgrammarpanel.go`,
+  `ui/spellgrammarpanel.gox`) mirrors `comment.go`'s own filter-tab/
+  render-from-scratch shape (task #137) closely: a single scrollable
+  `#spellgrammar-list`, three filter tabs (All/Spelling/Grammar) atop
+  it, each entry click-to-jump-to (moves the cursor, closes the panel)
+  plus its own inline Fix button, opened from a new toolbar button
+  reusing the `spellcheck` icon already in the Material Symbols
+  subset. One bug caught by the new e2e coverage below and fixed
+  before landing: the Fix button was gated on `suggestion != ""`,
+  which is correct for a spelling entry (no dictionary candidate found
+  at all) but wrong for a grammar entry -- `repeatedWordIssues`'
+  own empty `Suggestion` (`model/grammar.go`) means "delete the
+  flagged span", the exact case `describeGrammarFix`'s context-menu
+  equivalent already spells out as "nothing (removes the repeated
+  text)" rather than "no fix available". `spellGrammarEntry` now
+  carries its own explicit `hasFix` bool (always true for a grammar
+  entry, `suggestion != ""` for a spelling one) instead of overloading
+  an empty string with two different meanings.
+
+  Verified by native tests (`model/langdetect_test.go`,
+  `model/config_test.go`, `grammarllm/grammarllm_test.go`) and new
+  `verify_spellgrammarv2.ts` e2e coverage across all four pieces:
+  opening a saved Spanish document through the document manager
+  prompts to switch languages and really does on accept; the panel
+  lists both a misspelled word and a repeated-word grammar issue,
+  filters correctly, and its Fix buttons actually fix (including the
+  empty-suggestion grammar case above); click-to-jump moves the
+  cursor to the right offset; the hover tooltip shows the right
+  suggestion; Tab applies it. The local-LLM backend itself isn't
+  covered end to end there -- no real Ollama server is available in
+  the sandboxed test environment -- so `grammarllm`'s own request/
+  response parsing is what carries that coverage natively instead.

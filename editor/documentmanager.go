@@ -476,6 +476,7 @@ func (ed *editor) openDocument(id string) {
 		ed.element("docmanager-panel").ClassListAdd("hidden")
 		ed.resizeCanvas()
 		ed.redraw()
+		ed.checkLanguageMismatch()
 	}()
 }
 
