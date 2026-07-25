@@ -149,6 +149,13 @@ func SettingsPanel() gox.Node {
 				gox.A("placeholder", "https://example.com"),
 			}),
 		),
+		gox.El("label", []gox.Attr{gox.A("title", "A gojiberry/brailleserver deployment's own base URL, fronting a local liblouis install (lou_translate) for File > Export > Braille (.brf) -- real Grade 1/Grade 2 transcription, since liblouis has no Go binding and can only run server-side")},
+			gox.Text("Braille backend URL "),
+			gox.El("input", []gox.Attr{
+				gox.A("type", "text"), gox.A("id", "settings-braille-backend-url"),
+				gox.A("placeholder", "http://localhost:8085"),
+			}),
+		),
 		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
 			btn("settings-save", "", "Save"),
 		),

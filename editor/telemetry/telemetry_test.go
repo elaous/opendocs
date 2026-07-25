@@ -80,7 +80,7 @@ func TestFlushStartsAFreshWindow(t *testing.T) {
 }
 
 func TestIsCommandCoversExpectedIdentifiers(t *testing.T) {
-	for _, id := range []string{"bold", "undo", "redo", "insertTable", "export-pdf", "export-md"} {
+	for _, id := range []string{"bold", "undo", "redo", "insertTable", "export-pdf", "export-md", "export-brf"} {
 		if !IsCommand(id) {
 			t.Errorf("IsCommand(%q) = false, want true", id)
 		}

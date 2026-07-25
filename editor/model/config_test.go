@@ -24,8 +24,8 @@ func TestParseConfigInvalidJSONReturnsDefaults(t *testing.T) {
 }
 
 func TestParseConfigDecodesEveryField(t *testing.T) {
-	got := ParseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com","defaultBulletSymbol":"-","spellCheckEnabled":false,"spellCheckCustomWords":["gojiberry"],"spellCheckLanguage":"fr","grammarCheckEnabled":false,"translateBackendURL":"https://translate.example.com","translateTargetLang":"JA","grammarBackendURL":"http://localhost:11434","grammarBackendModel":"mistral","voiceBackendURL":"http://localhost:8084","telemetryEnabled":true,"telemetryBackendURL":"https://telemetry.example.com"}`)
-	want := AppConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com", DefaultBulletSymbol: "-", SpellCheckEnabled: false, SpellCheckCustomWords: []string{"gojiberry"}, SpellCheckLanguage: "fr", GrammarCheckEnabled: false, TranslateBackendURL: "https://translate.example.com", TranslateTargetLang: "JA", GrammarBackendURL: "http://localhost:11434", GrammarBackendModel: "mistral", VoiceBackendURL: "http://localhost:8084", TelemetryEnabled: true, TelemetryBackendURL: "https://telemetry.example.com"}
+	got := ParseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com","defaultBulletSymbol":"-","spellCheckEnabled":false,"spellCheckCustomWords":["gojiberry"],"spellCheckLanguage":"fr","grammarCheckEnabled":false,"translateBackendURL":"https://translate.example.com","translateTargetLang":"JA","grammarBackendURL":"http://localhost:11434","grammarBackendModel":"mistral","voiceBackendURL":"http://localhost:8084","telemetryEnabled":true,"telemetryBackendURL":"https://telemetry.example.com","brailleBackendURL":"https://braille.example.com"}`)
+	want := AppConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com", DefaultBulletSymbol: "-", SpellCheckEnabled: false, SpellCheckCustomWords: []string{"gojiberry"}, SpellCheckLanguage: "fr", GrammarCheckEnabled: false, TranslateBackendURL: "https://translate.example.com", TranslateTargetLang: "JA", GrammarBackendURL: "http://localhost:11434", GrammarBackendModel: "mistral", VoiceBackendURL: "http://localhost:8084", TelemetryEnabled: true, TelemetryBackendURL: "https://telemetry.example.com", BrailleBackendURL: "https://braille.example.com"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseConfig(full) = %+v, want %+v", got, want)
 	}
@@ -127,6 +127,9 @@ func TestDefaultConfigValues(t *testing.T) {
 	}
 	if got.TelemetryBackendURL != "" {
 		t.Fatalf("defaultConfig().TelemetryBackendURL = %q, want empty (no collector configured out of the box)", got.TelemetryBackendURL)
+	}
+	if got.BrailleBackendURL != "" {
+		t.Fatalf("defaultConfig().BrailleBackendURL = %q, want empty (no braille backend configured out of the box)", got.BrailleBackendURL)
 	}
 }
 

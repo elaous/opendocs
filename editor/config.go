@@ -101,6 +101,7 @@ func (ed *editor) openSettingsPanel() {
 	ed.element("settings-voice-backend-url").SetValue(ed.config.VoiceBackendURL)
 	ed.element("settings-telemetry-enabled").AsInput().SetChecked(ed.config.TelemetryEnabled)
 	ed.element("settings-telemetry-backend-url").SetValue(ed.config.TelemetryBackendURL)
+	ed.element("settings-braille-backend-url").SetValue(ed.config.BrailleBackendURL)
 	ed.element("settings-panel").ClassListRemove("hidden")
 	ed.refreshStorageQuota()
 }
@@ -167,6 +168,7 @@ func (ed *editor) saveSettingsPanel() {
 	ed.config.VoiceBackendURL = ed.element("settings-voice-backend-url").GetValue()
 	ed.config.TelemetryEnabled = ed.element("settings-telemetry-enabled").AsInput().Checked()
 	ed.config.TelemetryBackendURL = ed.element("settings-telemetry-backend-url").GetValue()
+	ed.config.BrailleBackendURL = ed.element("settings-braille-backend-url").GetValue()
 
 	ed.saveConfig()
 	ed.applyConfig()

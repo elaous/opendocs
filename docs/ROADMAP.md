@@ -1900,40 +1900,20 @@ depends on what:
   navigates to *within* the mirror (the harder, bidirectional half) --
   v1 is read-only, deliberately proving the surface is navigable at
   all before taking that on.
-- **Braille transcription/embossing export (task #180).** A
-  genuinely different, and genuinely bigger, ask from task #179 above
-  -- not about *reading* the app's own UI via a braille display, but
-  producing real contracted (Grade 1/Grade 2) braille output from a
-  document's own content, either as a downloadable `.brf` (Braille
-  Ready Format, the plain-text-with-braille-cell-mapping format real
-  embosser hardware and braille-display software both consume) or
-  routed straight to a connected embosser. Real transcription --
-  correctly applying Grade 2's own contraction rules -- is
-  language-dependent, standardized, non-trivial logic no one should
-  hand-roll here: [**liblouis**](https://liblouis.io) is the
-  standard, actively-maintained open-source braille translation
-  engine (LGPL, used by NVDA's own braille support among others) and
-  the only realistic foundation for this. liblouis is a C library
-  with no native Go binding in this stack today, but it ships its own
-  `lou_translate` CLI -- the exact shape `gojiberry/voiceserver`
-  already establishes for exec'd, optionally-configured external
-  tooling (`PiperBinary`/`WhisperBinary`, gated by an env-configured
-  path, `/speak`/`/transcribe` both answering a graceful "not
-  configured" without one -- `voiceserver/server.go`'s own
-  `exec.Command` calls), rather than a new client-side WASM-embedded
-  approach the way `editor/model/hyphenation.go`'s own embedded
-  pattern file is for its much smaller Latin-hyphenation problem.
-
-  Shape of the work, following that same precedent: a new
-  `gojiberry/brailleserver` (or a new route on `voiceserver`, if the
-  "optional external accessibility tooling, exec'd, gracefully absent
-  without it" grouping reads as one concern rather than two) wrapping
-  `lou_translate`, `editor/export`'s existing `Exporter` interface
-  gaining a `BRF` implementation the same way `DOCX`/`EPUB`/etc.
-  already plug in, and a File-menu Export item alongside the existing
-  format list (`fileMenuExportFormatIDs`, `filemenu.go`). Not started
-  -- a real, separately-scoped feature from task #179's own
-  accessibility gap, not a natural extension of it.
+- **Braille transcription/embossing export (task #180): Done** -- see
+  CHANGELOG.md for the full writeup. `gojiberry/brailleserver` wraps
+  liblouis's own `lou_translate` CLI (the same exec'd-external-tool
+  shape `voiceserver` already establishes), reachable via
+  `editor/braille`'s `Fetch`; `editor/export` gained a `BRF` type, and
+  File > Export > Braille (.brf) is its own async, guarded action
+  (`export_braille.go`) rather than one more case in `exportAs`'s
+  synchronous switch, since real transcription needs that network
+  round trip. **Diverged from the sketch in one honest way**: the
+  `Exporter` interface's "Snapshot in, bytes out, no I/O" contract
+  doesn't fit a format that fundamentally needs a network call, so
+  `BRF.Export` wraps an *already-translated* Braille string (a struct
+  field set by the caller before `Export` runs) rather than doing the
+  translation itself.
 - **A build-time feature config -- flags or a TOML manifest to compile
   out whole subsystems for constrained deployments (task #181).**
   Motivation: everything shippable today assumes a device with room to

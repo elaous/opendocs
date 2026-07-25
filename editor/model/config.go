@@ -156,6 +156,16 @@ type AppConfig struct {
 	// this never sends anything, and one that does is pointed at
 	// whatever collector that deployer runs or trusts.
 	TelemetryBackendURL string `json:"telemetryBackendURL"`
+
+	// BrailleBackendURL is a gojiberry/brailleserver base URL (task
+	// #180) -- empty (the default) means File > Export > Braille
+	// (.brf) has no offline fallback to degrade to (unlike Translate's
+	// own Google Translate tab, or Voice's own graceful no-op): real
+	// Grade 1/Grade 2 transcription needs liblouis, which only runs
+	// server-side, so exportBRF shows an explanatory alert instead of
+	// attempting anything. Same shape as every other *BackendURL field
+	// here: no hardcoded vendor endpoint, opt-in via configuration.
+	BrailleBackendURL string `json:"brailleBackendURL"`
 }
 
 // defaultGrammarBackendModel is GrammarBackendModel's own fallback --

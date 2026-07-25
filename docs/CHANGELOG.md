@@ -3808,3 +3808,70 @@ unedited from its original text.
   the two explicitly-named exceptions the roadmap called out. Widening
   it is a matter of adding more `recordTelemetryCommand` call sites and
   allowlist entries, not a design change.
+
+- **Braille transcription/embossing export (task #180).** New
+  `gojiberry/brailleserver`: the same environment-configured, CORS-
+  open, single-binary shape as `voiceserver`, wrapping liblouis's own
+  `lou_translate` CLI (`POST /translate` pipes text into its stdin and
+  reads the ASCII-braille text it writes to stdout -- liblouis's own
+  default output encoding, and already BRF's own on-the-wire
+  representation, so no re-encoding is needed downstream).
+  `LouTranslateBinary` left unset reports `503` rather than refusing
+  to start; `Table` picks the default translation table
+  (`en-us-g2.ctb`, contracted Grade 2 US English out of the box),
+  overridable per request via the JSON body's own `table` field.
+  `Server.translate` is a swappable func field, the same shape
+  `voiceserver`'s own `speak`/`transcribe` fields establish, so tests
+  cover the full HTTP surface without a real liblouis install.
+  `cmd/brailleserver`/its own Dockerfile mirror `cmd/voiceserver`'s.
+
+  On the OnDesign side: `editor/braille` (js&&wasm) is a thin fetch
+  wrapper, the same shape `editor/translate`'s own `Fetch` takes for
+  `translateserver`. `AppConfig` gained `BrailleBackendURL`, same
+  footing as every other `*BackendURL` field -- empty by default, no
+  hardcoded vendor endpoint. `editor/export` gained a `BRF` type.
+
+  **Diverged from the original roadmap sketch in one honest way,
+  found while actually building it**: the sketch said BRF would be
+  "an Exporter implementation the same way DOCX/EPUB/etc. already plug
+  in," but every existing `Exporter` is a pure, synchronous
+  `Snapshot -> bytes` function -- real transcription needs a network
+  round trip (liblouis has no Go binding, so correct Grade 1/Grade 2
+  contraction can only run server-side), which doesn't fit that
+  contract at all. Resolved by leaning on `Exporter`'s own doc comment,
+  which already anticipated "a future format needing configuration...
+  would carry it as its own struct fields, set before Export is
+  called": `BRF{Braille string}.Export` just returns `Braille`'s own
+  bytes verbatim, and the real work (the actual `braille.Fetch` round
+  trip) happens one layer up, in a new `export_braille.go`. Braille
+  export is consequently wired as its own async, guarded action
+  (`exportBRF`, called directly from the File menu) rather than one
+  more case in `exportAs`'s existing synchronous switch -- the same
+  shape `toggleReadAloud`/`translateSelection` already take for a
+  backend-required feature with no offline fallback. With no
+  `BrailleBackendURL` configured, `exportBRF` shows an explanatory
+  `Alert` (`voiceover.go`'s own established precedent) instead of
+  attempting anything: unlike Translate's own Google Translate tab,
+  there's no reasonable client-side fallback for real transcription.
+
+  New tests: `gojiberry/brailleserver/server_test.go`'s HTTP-surface
+  coverage (503 unconfigured, 400 empty text, per-request table
+  override, 502 on a `lou_translate` failure, CORS headers, and
+  `ConfigFromEnv`'s own Grade-2 default); `editor/export/brf_test.go`
+  (`BRF.Export` returns its own `Braille` field verbatim regardless of
+  `Snapshot` content); `model/config_test.go` extended for the new
+  field; and `e2e/verify_braille.ts`, which confirms the "configure a
+  backend first" alert with nothing set, then mocks the configured
+  collector (fulfilling the CORS preflight a JSON POST triggers, the
+  same shape `verify_canvascontextmenu.ts`'s own translate mock
+  already uses) and confirms a real `document.brf` download comes back
+  with the mocked backend's own translated content, and that the
+  request sent to it carries the document's plain text, not
+  canvas-rendered formatting.
+
+  **Still open**: no client-side Grade 1/Grade 2 picker in the
+  Settings panel -- the server's own configured default table is
+  authoritative for now, matching this task's own v1 scope; "routed
+  straight to a connected embosser" (the sketch's other output path,
+  alongside downloadable `.brf`) wasn't attempted, since a `.brf`
+  download is already what real embosser software consumes directly.

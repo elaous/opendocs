@@ -107,13 +107,21 @@ func (ed *editor) wireFileMenu() {
 			ed.exportAs(format)
 		})
 	}
+	// "brf" (task #180) isn't in fileMenuExportFormatIDs above: real
+	// Braille transcription needs a network round trip, so it's wired
+	// to its own exportBRF (export_braille.go) instead of exportAs's
+	// synchronous switch.
+	ed.on("file-menu-export-brf", "click", func() {
+		ed.closeFileMenu()
+		ed.exportBRF()
+	})
 }
 
 // fileMenuExportFormatIDs mirrors ui/filemenu.gox's own
-// fileMenuExportFormats value list -- kept as a plain Go slice here
-// (rather than reflecting over the rendered DOM) since wireFileMenu
-// needs each format string standalone to pass to exportAs, not just
-// the button id it's embedded in.
+// fileMenuExportFormats value list, minus "brf" -- kept as a plain Go
+// slice here (rather than reflecting over the rendered DOM) since
+// wireFileMenu needs each format string standalone to pass to
+// exportAs, not just the button id it's embedded in.
 var fileMenuExportFormatIDs = []string{"md", "txt", "html", "rtf", "epub", "pdf", "docx"}
 
 // toggleFileMenu shows or hides #file-menu and its own backdrop

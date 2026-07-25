@@ -13,6 +13,16 @@ import "github.com/elaous/gojiberry/gox"
 // without one (Markdown/Text/RTF/Word) share the generic "description"
 // document glyph rather than reaching for an unrelated icon just to
 // make every row different.
+// "brf" (task #180) is the one entry here filemenu.go's own
+// wireFileMenu doesn't route through exportAs -- real Braille
+// transcription needs a network round trip to a configured
+// gojiberry/brailleserver deployment, so it's wired to its own
+// exportBRF instead, an async, guarded action (the same shape
+// toggleReadAloud/translateSelection already take for a backend-
+// required feature with no offline fallback) rather than one more
+// case in exportAs's own synchronous switch. Still rendered here
+// alongside every other format so it looks and behaves like an
+// ordinary Export submenu item.
 var fileMenuExportFormats = []struct{ Value, Label, Icon string }{
 	{"md", "Markdown (.md)", "description"},
 	{"txt", "Text (.txt)", "description"},
@@ -21,6 +31,7 @@ var fileMenuExportFormats = []struct{ Value, Label, Icon string }{
 	{"epub", "EPUB (.epub)", "menu_book"},
 	{"pdf", "PDF (.pdf)", "picture_as_pdf"},
 	{"docx", "Word (.docx)", "description"},
+	{"brf", "Braille (.brf)", "description"},
 }
 
 func fileMenuItem(id, iconName, title, label string) gox.Node {

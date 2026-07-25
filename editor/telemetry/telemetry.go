@@ -51,6 +51,7 @@ var Commands = map[string]bool{
 	"export-pdf":           true,
 	"export-docx":          true,
 	"export-md":            true,
+	"export-brf":           true,
 }
 
 // IsCommand reports whether id is on the fixed Commands allowlist.
