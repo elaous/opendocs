@@ -57,7 +57,7 @@ func loadHyphenationPatterns() *hyphenation.Lang {
 		hyphenLang = &hyphenation.Lang{}
 		return hyphenLang
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 	l, err := hyphenation.New(bufio.NewReader(r))
 	if err != nil || l == nil {
 		hyphenLang = &hyphenation.Lang{}

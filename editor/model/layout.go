@@ -262,9 +262,10 @@ func FontFor(k BlockKind, style Style, f CharFormat) string {
 		size = f.FontSize
 	}
 	family := "sans-serif"
-	if k == BlockCode {
+	switch k {
+	case BlockCode:
 		family = "monospace"
-	} else if k == BlockFormula {
+	case BlockFormula:
 		family = "serif"
 	}
 	if style.FontFamily != "" {

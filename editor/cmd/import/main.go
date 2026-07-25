@@ -87,12 +87,12 @@ func run(args []string, stdout io.Writer) error {
 		if err := putRemote(*remote, id, marshaled); err != nil {
 			return err
 		}
-		fmt.Fprintln(stdout, id)
-		return nil
+		_, err := fmt.Fprintln(stdout, id)
+		return err
 	}
 	if *out == "" {
-		fmt.Fprintln(stdout, marshaled)
-		return nil
+		_, err := fmt.Fprintln(stdout, marshaled)
+		return err
 	}
 	return os.WriteFile(*out, []byte(marshaled), 0644)
 }
@@ -128,7 +128,7 @@ func putRemote(baseURL, id, marshaled string) error {
 	if err != nil {
 		return fmt.Errorf("PUT %s: %w", url, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(resp.Body)
 		return fmt.Errorf("PUT %s: %s: %s", url, resp.Status, strings.TrimSpace(string(body)))

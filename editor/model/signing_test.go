@@ -175,8 +175,8 @@ func TestSignDocumentTwiceAllowsMultipleSigners(t *testing.T) {
 func TestRemoveSignature(t *testing.T) {
 	d := newTestDoc("hello world")
 	priv, _ := GenerateSigningKey()
-	SignDocument(d, priv, "Alice", "2026-07-24T12:00:00Z")
-	SignDocument(d, priv, "Bob", "2026-07-24T13:00:00Z")
+	_, _ = SignDocument(d, priv, "Alice", "2026-07-24T12:00:00Z")
+	_, _ = SignDocument(d, priv, "Bob", "2026-07-24T13:00:00Z")
 
 	if !RemoveSignature(d, 0) {
 		t.Fatalf("RemoveSignature(0) should succeed")

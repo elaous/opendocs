@@ -86,7 +86,7 @@ func TestDescribeChangeFormatToggle(t *testing.T) {
 	}
 
 	// Toggling it back off should read as removed, not applied.
-	prev, next = next, mustMarshal(t, d)
+	prev = next
 	d.ToggleSelectionFormatAllCursors(FormatBold)
 	next = mustMarshal(t, d)
 	if got, want := DescribeChange(prev, next), "Removed Bold"; got != want {
