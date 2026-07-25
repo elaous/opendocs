@@ -166,6 +166,19 @@ type AppConfig struct {
 	// attempting anything. Same shape as every other *BackendURL field
 	// here: no hardcoded vendor endpoint, opt-in via configuration.
 	BrailleBackendURL string `json:"brailleBackendURL"`
+
+	// UILanguage is which of UILanguages' own Code values the app's own
+	// chrome (toolbar, File menu, Settings panel heading/Save button --
+	// see i18n.go's own doc comment for this v1 slice's exact scope)
+	// renders in -- "" (the default) is English, needing no lookup at
+	// all since it's simply whatever text ui/*.gox already ships.
+	// Deliberately separate from SpellCheckLanguage above: which
+	// language a *document's own content* is checked against and which
+	// language the *app's own UI* renders in are independent choices --
+	// someone spell-checking a Spanish-language document from an
+	// English-language toolbar (or the reverse) is a completely
+	// ordinary, expected combination, not a mismatch to reconcile.
+	UILanguage string `json:"uiLanguage"`
 }
 
 // defaultGrammarBackendModel is GrammarBackendModel's own fallback --
@@ -246,5 +259,19 @@ func ParseConfig(raw string) AppConfig {
 	if _, ok := LanguagePackByCode(cfg.SpellCheckLanguage); !ok {
 		cfg.SpellCheckLanguage = "en"
 	}
+	if !IsValidUILanguage(cfg.UILanguage) {
+		cfg.UILanguage = ""
+	}
 	return cfg
+}
+
+// IsValidUILanguage reports whether code is one of UILanguages' own
+// Code values.
+func IsValidUILanguage(code string) bool {
+	for _, l := range UILanguages {
+		if l.Code == code {
+			return true
+		}
+	}
+	return false
 }

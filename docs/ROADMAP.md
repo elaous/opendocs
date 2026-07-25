@@ -702,64 +702,59 @@ depends on what:
   pattern already proven out by `spell.go`'s own dictionary lookup, so
   adding it to these four features is additive scaffolding around
   existing logic, not a rearchitecture of any of them.
-- **UI internationalization (i18n) and localization (l10n): not
-  started at all.** A genuinely different gap from the adapter plan
+- **UI internationalization (i18n) and localization (l10n): Done, v1
+  for the toolbar and File menu (Spanish)** -- see CHANGELOG.md for
+  the full writeup. A genuinely different gap from the adapter plan
   above, which is about *document content* (hyphenation patterns,
   grammar rules, template text) -- this one is about the *app's own
-  chrome*: every toolbar tooltip, menu item, panel label, dialog
-  message, and `Alert`/`Confirm` prompt across every `ui/*.gox` file
-  and every wasm-only `.go` file's own inline strings is a hardcoded
-  English literal, with zero message-catalog infrastructure to swap
-  them for another language at all -- a Spanish-speaking user gets a
-  Spanish-checked, Spanish-hyphenated document inside an entirely
-  English-labeled toolbar.
+  chrome*: toolbar tooltips, menu items, and panel labels.
 
-  Library choice, evaluated against two purpose-built options plus one
-  that came up and doesn't hold up on inspection:
-  - **[nicksnyder/go-i18n](https://github.com/nicksnyder/go-i18n)
-    (v2)** -- the recommended pick. Message files in whichever of
-    JSON/TOML/YAML a translator finds easiest to edit (TOML reads
-    cleanest for short UI strings), full CLDR pluralization across
-    200+ locales, and -- the deciding factor given how many strings
-    already exist to migrate -- its own `goi18n` CLI extracts
-    `Message` literals straight out of Go source and manages
-    merging/syncing translation files across languages as new strings
-    get added, rather than requiring every one of the ~150 existing
-    hardcoded strings across ~30 `ui/*.gox` files to be found and
-    wrapped by hand.
-  - **[golang.org/x/text/language](https://pkg.go.dev/golang.org/x/text/language)**
-    -- not a competing choice, a complementary one: just the BCP-47
-    language-tag parsing/matching piece (`language.MatchStrings` and
-    friends), useful for matching a browser's own `navigator.language`
-    against whichever locales OnDesign actually ships translations
-    for. `golang.org/x/text/message` (the *rest* of that module, its
-    own full message-catalog system) would be the natural alternative
-    to go-i18n specifically, but go-i18n's own extraction tooling and
-    simpler `Localizer.Localize(...)` API make it the more practical
-    fit for retrofitting an existing, string-heavy codebase rather
-    than one built catalog-first from day one.
-  - **[qiuzhanghua/i10n](https://github.com/qiuzhanghua/i10n)** --
-    considered and set aside: its own README is a single descriptive
-    line ("like Java") with no documented API, no comparison to either
-    option above, and no visible sign of the maturity/adoption either
-    established alternative already has. Nothing about it justifies
-    picking it over a well-known, actively-maintained option for a
-    problem two solid libraries already solve.
+  **Diverged from this entry's own original library sketch below, for
+  a real architectural reason discovered while actually building
+  this, not a preference call.** The sketch assumed a `T(key, args...)`
+  helper threaded through `ui/*.gox`'s own `gox.Text`/`gox.A` calls,
+  picking which locale bundle to render *from* -- go-i18n's own natural
+  shape. But `ui/*.gox` is rendered exactly once, host-side, at build
+  time (`cmd/genindex`, into the checked-in `index.html`) -- never
+  re-invoked once the wasm binary is actually running (confirmed by
+  grepping for it: no wasm-side `.go` file imports `editor/ui` at
+  all). There is no live render step to plug a `Localizer` into; the
+  real problem is "change already-rendered static HTML at runtime,"
+  not "which message-catalog library formats strings," and go-i18n
+  solves the latter, not the former. The actual fix: `editor/i18n.go`
+  (wasm-only) applies `model.UITranslations` directly to the live DOM
+  by element id, the exact same runtime-mutation idiom every other
+  dynamic piece of this app's chrome already uses -- no rendering
+  library involved at all. One real, tractable markup change was
+  needed to make every label independently addressable without
+  disturbing its own icon: `fileMenuItem`/`panelHeading`
+  (`ui/common.gox`/`ui/filemenu.gox`) now wrap a button's own label in
+  its own `id="{id}-label"` span rather than a bare text-node sibling
+  of the icon, since setting a whole button's own `textContent`
+  directly would silently wipe out the icon alongside it. This also
+  means CLDR pluralization/200-locale coverage/automated extraction
+  tooling (go-i18n's own real strengths) aren't available here -- a
+  real, honest cost, acceptable for now since this v1 slice's own
+  strings are all static UI labels with no runtime interpolation or
+  count-based plurals to format, not because the tradeoff would stay
+  fine at open-ended scale.
 
-  Shape of the work once a library's picked: a small `T(key string,
-  args ...any) string`-style helper (or whatever go-i18n's own
-  `Localizer` wrapper ends up being called) threaded through every
-  `ui/*.gox` component in place of today's literal `gox.Text("...")`/
-  `gox.A("title", "...")` calls, a new `AppConfig.UILanguage` field
-  (Settings panel, the same shape `SpellCheckLanguage` already takes)
-  picking which bundle loads, and per-locale TOML files under a new
-  `editor/locales/` (or similar) directory that `goi18n extract` seeds
-  from the current English strings as its own first pass. A genuinely
-  large-surface-area change (every `ui/*.gox` file touched at least
-  once) but a mechanical one, not an architectural one -- unlike the
-  document-content adapters above, there's no existing per-language
-  lookup pattern to extend here, since nothing like it exists yet at
-  all. Not started.
+  Coverage, deliberately not the entire app: `model/i18n.go`'s
+  `UITranslations` covers `ui/toolbar.gox` and `ui/filemenu.gox` in
+  full (the chrome a person sees and touches constantly), plus
+  `ui/settingspanel.gox`'s own panel heading and Save button -- not
+  every field there, most of which are operator/deployer-facing
+  configuration (backend URLs, a telemetry payload description, 23
+  translate-target-language names) rather than everyday end-user
+  chrome. Two small, explicitly-tracked gaps from a lack of an
+  addressable id in today's markup: the bare "Text color"/"Highlight
+  color" `<label>` tooltips, and the "Columns:" plain-text label
+  (`toolbar.gox`), neither wrapped in an id'd element. **Still open**:
+  every other panel (comments, tables, styles, snippets, forms,
+  signatures, the keyboard shortcut reference), every `Alert`/`Confirm`
+  dialog string scattered through `editor/*.go`, and every language
+  beyond Spanish -- French/German (already-embedded spell-check
+  languages) would be the natural next two.
 - **Timeout/cancellation for third-party backend fetches: Done** --
   see CHANGELOG.md for the full writeup. `gojiberry/domrt/browser`'s
   `FetchOptions.Timeout` now aborts a hung request via a real

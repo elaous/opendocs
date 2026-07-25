@@ -24,8 +24,8 @@ func TestParseConfigInvalidJSONReturnsDefaults(t *testing.T) {
 }
 
 func TestParseConfigDecodesEveryField(t *testing.T) {
-	got := ParseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com","defaultBulletSymbol":"-","spellCheckEnabled":false,"spellCheckCustomWords":["gojiberry"],"spellCheckLanguage":"fr","grammarCheckEnabled":false,"translateBackendURL":"https://translate.example.com","translateTargetLang":"JA","grammarBackendURL":"http://localhost:11434","grammarBackendModel":"mistral","voiceBackendURL":"http://localhost:8084","telemetryEnabled":true,"telemetryBackendURL":"https://telemetry.example.com","brailleBackendURL":"https://braille.example.com"}`)
-	want := AppConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com", DefaultBulletSymbol: "-", SpellCheckEnabled: false, SpellCheckCustomWords: []string{"gojiberry"}, SpellCheckLanguage: "fr", GrammarCheckEnabled: false, TranslateBackendURL: "https://translate.example.com", TranslateTargetLang: "JA", GrammarBackendURL: "http://localhost:11434", GrammarBackendModel: "mistral", VoiceBackendURL: "http://localhost:8084", TelemetryEnabled: true, TelemetryBackendURL: "https://telemetry.example.com", BrailleBackendURL: "https://braille.example.com"}
+	got := ParseConfig(`{"theme":"dark","autosaveDelayMs":5000,"defaultPageSize":"a4","storageBackend":"indexeddb","storageRemoteURL":"https://example.com","defaultBulletSymbol":"-","spellCheckEnabled":false,"spellCheckCustomWords":["gojiberry"],"spellCheckLanguage":"fr","grammarCheckEnabled":false,"translateBackendURL":"https://translate.example.com","translateTargetLang":"JA","grammarBackendURL":"http://localhost:11434","grammarBackendModel":"mistral","voiceBackendURL":"http://localhost:8084","telemetryEnabled":true,"telemetryBackendURL":"https://telemetry.example.com","brailleBackendURL":"https://braille.example.com","uiLanguage":"es"}`)
+	want := AppConfig{Theme: "dark", AutosaveDelayMs: 5000, DefaultPageSize: "a4", StorageBackend: "indexeddb", StorageRemoteURL: "https://example.com", DefaultBulletSymbol: "-", SpellCheckEnabled: false, SpellCheckCustomWords: []string{"gojiberry"}, SpellCheckLanguage: "fr", GrammarCheckEnabled: false, TranslateBackendURL: "https://translate.example.com", TranslateTargetLang: "JA", GrammarBackendURL: "http://localhost:11434", GrammarBackendModel: "mistral", VoiceBackendURL: "http://localhost:8084", TelemetryEnabled: true, TelemetryBackendURL: "https://telemetry.example.com", BrailleBackendURL: "https://braille.example.com", UILanguage: "es"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseConfig(full) = %+v, want %+v", got, want)
 	}
@@ -35,6 +35,13 @@ func TestParseConfigInvalidSpellCheckLanguageFallsBackToEnglish(t *testing.T) {
 	got := ParseConfig(`{"spellCheckLanguage":"some-removed-language"}`)
 	if got.SpellCheckLanguage != "en" {
 		t.Fatalf("parseConfig(invalid language).SpellCheckLanguage = %q, want \"en\"", got.SpellCheckLanguage)
+	}
+}
+
+func TestParseConfigInvalidUILanguageFallsBackToEnglish(t *testing.T) {
+	got := ParseConfig(`{"uiLanguage":"some-removed-ui-language"}`)
+	if got.UILanguage != "" {
+		t.Fatalf("parseConfig(invalid UI language).UILanguage = %q, want \"\" (English)", got.UILanguage)
 	}
 }
 
@@ -75,6 +82,9 @@ func TestParseConfigMissingFieldFallsBackToDefault(t *testing.T) {
 	}
 	if got.TelemetryEnabled != false {
 		t.Fatalf("parseConfig(partial).TelemetryEnabled = %v, want false (defaultConfig's own value) for the missing field", got.TelemetryEnabled)
+	}
+	if got.UILanguage != "" {
+		t.Fatalf("parseConfig(partial).UILanguage = %q, want \"\" (defaultConfig's own value) for the missing field", got.UILanguage)
 	}
 }
 
@@ -130,6 +140,20 @@ func TestDefaultConfigValues(t *testing.T) {
 	}
 	if got.BrailleBackendURL != "" {
 		t.Fatalf("defaultConfig().BrailleBackendURL = %q, want empty (no braille backend configured out of the box)", got.BrailleBackendURL)
+	}
+	if got.UILanguage != "" {
+		t.Fatalf("defaultConfig().UILanguage = %q, want empty (English, the app's own chrome as shipped)", got.UILanguage)
+	}
+}
+
+func TestIsValidUILanguage(t *testing.T) {
+	for _, l := range UILanguages {
+		if !IsValidUILanguage(l.Code) {
+			t.Fatalf("IsValidUILanguage(%q) = false, want true", l.Code)
+		}
+	}
+	if IsValidUILanguage("some-removed-ui-language") {
+		t.Fatalf("IsValidUILanguage(unknown) = true, want false")
 	}
 }
 

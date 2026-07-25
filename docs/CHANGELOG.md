@@ -4514,3 +4514,90 @@ unedited from its original text.
   slice. The from-scratch hosted "Language Hub" proxy/normalizer
   service task #135's own research also considered remains not
   started either.
+- **UI internationalization (i18n) and localization (l10n): v1 for
+  the toolbar and File menu, Spanish.** Closes the app-chrome half of
+  ROADMAP.md's own long-standing i18n/l10n gap (the document-content
+  half -- spell check, hyphenation, grammar, translate -- was already
+  done).
+
+  The single most important thing learned building this: `ui/*.gox`
+  is rendered exactly once, host-side, into the checked-in
+  `index.html` (`cmd/genindex`, at build/`go generate` time) -- never
+  re-invoked once the wasm binary is actually running. Confirmed by
+  grep, not assumed: no wasm-side `.go` file anywhere in `editor/`
+  imports `github.com/elaous/OnDesign/editor/ui` at all; only
+  `cmd/genindex` does. This ruled out the library ROADMAP.md's own
+  existing sketch had already recommended (nicksnyder/go-i18n): that
+  library's whole shape is a `Localizer` picking which locale bundle a
+  *live* render pulls strings from, and there is no live render step
+  here to plug one into. The real problem was "mutate already-rendered
+  static HTML at runtime," solved the same way every other dynamic
+  piece of this app's chrome already is -- direct DOM mutation by
+  element id -- not a message-catalog library problem at all.
+
+  New `model/i18n.go` (pure logic, no build tag): `UITranslations`, a
+  `map[string]map[string]string` keyed by locale then by the *exact*
+  English string `ui/*.gox` ships (not an invented key namespace), and
+  `Tr(locale, s string) (string, bool)`, English-never-looked-up,
+  unsupported-locale-or-string both `ok=false`. New wasm-only
+  `editor/i18n.go`: `uiTextTargets`/`uiOptionTargets` list every
+  covered element (id, which attribute, its own English text
+  restated), and `applyUILanguage(locale)` sets each one explicitly
+  (translated-or-English) on every call -- explicit, not "leave
+  whatever's there," since switching back to English has to actively
+  restore it, not just stop translating going forward. Called once at
+  boot (`config.go`'s `applyConfig`) and again whenever the new
+  Settings panel "UI language" picker saves.
+
+  One small, genuinely necessary markup change, not scope creep:
+  `fileMenuItem` (`ui/filemenu.gox`) and the File > Export submenu
+  button now wrap their own visible label in its own
+  `id="{id}-label"` `<span>`, rather than a bare text-node sibling of
+  the icon `<span>` — calling `SetTextContent` on the *button* itself
+  would silently wipe out the icon alongside it (a real DOM
+  `textContent` setter always replaces every child). The button's own
+  aggregate `textContent` (icon ligature name + label) is unchanged by
+  the wrapping, so nothing reading it whole notices. `panelHeading`
+  (`ui/common.gox`, shared by every panel: Shortcuts, Outline, Special
+  Characters, Settings, and more) similarly gained an id on its own
+  `<h3>` (`closeID`'s own `-close` suffix swapped for `-heading`) --
+  a small generalization that gives every panel an addressable
+  heading for free, even though this pass only actually translates
+  Settings' own.
+
+  New `AppConfig.UILanguage` (deliberately separate from
+  `SpellCheckLanguage`: which language a document's own content is
+  checked against and which language the app's own chrome renders in
+  are independent choices, not a mismatch to reconcile), and a new
+  "UI language" picker in the Settings panel (English/Español).
+
+  Coverage: `ui/toolbar.gox` and `ui/filemenu.gox` in full (title
+  attributes, visible button/menu labels, `<select>` titles and their
+  own real, translatable `<option>` labels -- not the ones that are
+  just numbers, percentages, or already-identical words in both
+  languages), plus `ui/settingspanel.gox`'s own panel heading and Save
+  button. Two small, explicitly tracked gaps from a lack of an
+  addressable id in today's markup: the bare "Text color"/"Highlight
+  color" `<label>` tooltips and the "Columns:" plain-text label
+  (`toolbar.gox`) aren't wrapped in an id'd element, so this pass
+  leaves them English-only rather than widening the markup-change
+  scope further to reach them.
+
+  New `model/i18n_test.go` covers `Tr`'s own English/unsupported-
+  locale/unknown-string/known-string cases and a sanity check that no
+  catalog entry was accidentally left blank; `model/config_test.go`
+  gained the new field's own decode/fallback/default coverage, the
+  same shape every other `AppConfig` field already has. New
+  `e2e/verify_i18n_ui.ts` drives the real Settings panel end to end:
+  switches to Spanish and confirms real, different, rendered text
+  (a toolbar tooltip, a File menu label, a `<select>` option) changes
+  immediately with no reload, confirms the file menu item's own icon
+  survives the label swap, confirms the choice persists across a
+  reload (`AppConfig`'s existing LocalStorage path), and confirms
+  switching back to English restores the *exact* original strings,
+  not just "stops showing Spanish."
+
+  **Still open**: every other panel (comments, tables, styles,
+  snippets, forms, signatures, the keyboard shortcut reference), every
+  `Alert`/`Confirm` dialog string scattered through `editor/*.go`, and
+  every language beyond Spanish.
