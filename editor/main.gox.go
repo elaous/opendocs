@@ -424,6 +424,16 @@ type editor struct {
 	// findScopeHi already established for search-within-selection.
 	linkPanelLo, linkPanelHi int
 	tablePanelCursor         int
+
+	// a11yLastAnnounced is the last string updateA11yLive (a11y.go,
+	// task #88) actually wrote into #a11y-live's own textContent --
+	// compared against on every redraw so an unchanged
+	// DescribeCursorContext (most redraws: a plain repaint after
+	// scrolling, zooming, or a formatting toggle whose text and cursor
+	// position didn't move) doesn't touch the DOM or re-trigger a
+	// screen reader's own aria-live announcement for content it
+	// already read.
+	a11yLastAnnounced string
 }
 
 func newEditor(doc *html.Document) *editor {
@@ -971,6 +981,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	ed.updateDebugState()
 	ed.updateToolbarState()
 	ed.updateWordCount()
+	ed.updateA11yLive()
 }
 
 // drawPeerCursors paints task #92's own live collaborator presence:

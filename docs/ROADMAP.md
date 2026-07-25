@@ -1238,9 +1238,8 @@ depends on what:
   system and Background images entries above for what else shipped
   there (both were also once described in this same bullet, back when
   neither existed yet).
-- **Platform and polish.** Accessibility (a canvas-rendered document has
-  no screen-reader story at all today -- needs an ARIA-live/shadow-DOM
-  text mirror or similar on top of the existing rendering); an in-app
+- **Platform and polish.** Accessibility (task #88) is now **Done**
+  too (see the CHANGELOG's own entry); an in-app
   keyboard shortcut reference panel is **Done** (see the "Keyboard
   shortcut reference panel" entry above -- `#shortcuts-panel`, opened
   by the toolbar's Shortcuts button); paste/drag-drop image insertion

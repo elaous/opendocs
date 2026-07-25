@@ -55,17 +55,23 @@ func btnNode(id, title string, content ...gox.Node) gox.Node {
 func iconBtn(id, iconName, title, label string) gox.Node {
 	attrs := []gox.Attr{gox.A("id", id)}
 	if title != "" {
-		attrs = append(attrs, gox.A("title", title))
+		attrs = append(attrs, gox.A("title", title), gox.A("aria-label", title))
 	}
 	return gox.El("button", attrs, iconSpan(iconName), gox.Text(label))
 }
 
 // iconBtnNode is iconBtn's counterpart for a button whose own label is
-// itself markup (e.g. <b>Bold</b>) rather than plain text.
+// itself markup (e.g. <b>Bold</b>) rather than plain text. Its own
+// content is frequently another aria-hidden icon rather than real
+// text (mirroredIcon, below) -- title alone is an inconsistently-
+// honored accessible-name source across screen readers, so (task #88)
+// this sets aria-label from it too, the same as iconBtn, rather than
+// leaving an icon-only button's accessible name resting on title
+// alone.
 func iconBtnNode(id, iconName, title string, content ...gox.Node) gox.Node {
 	attrs := []gox.Attr{gox.A("id", id)}
 	if title != "" {
-		attrs = append(attrs, gox.A("title", title))
+		attrs = append(attrs, gox.A("title", title), gox.A("aria-label", title))
 	}
 	nodes := append([]gox.Node{iconSpan(iconName)}, content...)
 	return gox.El("button", attrs, nodes...)
@@ -115,7 +121,7 @@ func selectEl(id, title string, opts ...gox.Node) gox.Node {
 // <option> doesn't render as an icon in any browser), so those keep
 // just a tooltip, same as before this pass.
 func Toolbar() gox.Node {
-	return gox.El("div", []gox.Attr{gox.A("id", "toolbar")},
+	return gox.El("div", []gox.Attr{gox.A("id", "toolbar"), gox.A("role", "toolbar"), gox.A("aria-label", "Formatting toolbar")},
 		FileMenu(),
 		iconBtn("toolbar-undo", "undo", "Undo (Ctrl/Cmd+Z)", ""),
 		iconBtn("toolbar-redo", "redo", "Redo (Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y)", ""),

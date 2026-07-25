@@ -2658,3 +2658,60 @@ unedited from its original text.
   generated TOC (indentation, leader dots, page numbers), and a full
   Mark for Index → Insert Index cycle through the real context menu
   and its `Window.Prompt` dialog.
+
+- **Accessibility / screen reader support (task #88).** **Done, v1.**
+  Closes this app's own longest-standing "no screen-reader story at
+  all today" gap: a canvas-rendered document has no DOM text of its
+  own for assistive technology to read (see `index.html`'s own intro
+  text -- "there is no contenteditable or `<textarea>` anywhere").
+
+  A new, dedicated `aria-live="polite"` region (`#a11y-live`,
+  visually-hidden the same way `#editor-hidden-input` already is)
+  gets kept in sync, once per redraw, with a new pure function,
+  `model.Document.DescribeCursorContext` (`model/a11y.go`): the full
+  text of the block the (collapsed) cursor sits in -- the same "hear
+  the paragraph you're editing" contract typing into an ordinary
+  `<textarea>` already gives for free -- or, with a real selection, a
+  short "N characters selected: `<text>`" summary, so committing
+  Bold/Italic/a Link/etc. to a selection is intelligible without
+  requiring sighted confirmation of what was acted on. Deliberately a
+  *separate* element from `#editor-hidden-input`, not a reuse of it:
+  that input's own "input" event listener (`main.gox`) treats any
+  non-empty value as freshly-typed content to insert into the
+  document and immediately clears it -- writing an announcement into
+  its value would corrupt the document instead of merely announcing
+  it. The wasm-only half (`a11y.go`) is a thin `updateA11yLive`,
+  called from `redrawImpl` alongside `updateDebugState`/
+  `updateToolbarState`/`updateWordCount`, that no-ops when the text
+  hasn't actually changed (`ed.a11yLastAnnounced`) so an ordinary
+  repaint (scrolling, zooming, a formatting toggle that touched
+  neither the text nor the cursor's own line/selection) doesn't
+  re-trigger a screen reader's own announcement of content it already
+  read.
+
+  Alongside the live region, a toolbar-wide static-markup pass:
+  `#toolbar` itself now carries `role="toolbar"` plus a real
+  `aria-label`; `#editor-hidden-input` carries `role="textbox"`/
+  `aria-multiline="true"`/a real `aria-label` instead of being an
+  unlabeled plain `<input>`; and `ui/toolbar.gox`'s own `iconBtn`/
+  `iconBtnNode` helpers -- shared by essentially every toolbar/panel
+  button in the app -- now set `aria-label` from the same string
+  already passed as `title` whenever one exists, rather than leaving
+  an icon-only button's accessible name resting on `title` alone
+  (inconsistently honored as an accessible-name source across screen
+  readers, unlike a real `aria-label`). One centralized change,
+  applied everywhere those helpers are already used.
+
+  **Still open:** this is a v1, not a full WCAG pass -- keyboard-only
+  navigation of the canvas itself (moving the cursor without a mouse
+  already works via arrow keys/Home/End/etc., but there's no "skip to
+  toolbar"/focus-trap story for panels yet), and richer live
+  announcements for non-text state changes (a toggled Bold/column
+  count/table structure change) beyond what `DescribeCursorContext`
+  already covers, are both natural follow-on work.
+
+  Verified by native tests (`model/a11y_test.go`) and new
+  `verify_a11y.ts` e2e coverage: the static role/aria-label markup,
+  and `#a11y-live` actually announcing a typed line, a selection's own
+  length summary, and the collapse back to plain-line announcement,
+  live.
