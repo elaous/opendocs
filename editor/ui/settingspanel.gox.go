@@ -19,6 +19,13 @@ func SettingsPanel() gox.Node {
 			gox.Text(" Dark theme"),
 		),
 		gox.El("label", nil,
+			gox.Text("UI language "),
+			gox.El("select", []gox.Attr{gox.A("id", "settings-ui-language")},
+				opt("", "English"),
+				opt("es", "Español"),
+			),
+		),
+		gox.El("label", nil,
 			gox.Text("Autosave interval (seconds) "),
 			gox.El("input", []gox.Attr{
 				gox.A("type", "number"), gox.A("id", "settings-autosave-seconds"),

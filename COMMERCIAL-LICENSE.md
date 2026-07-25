@@ -12,6 +12,12 @@ same rights the noncommercial license does (use, modify, distribute
 changes and new works), without the noncommercial-purpose
 restriction.
 
+A commercial license carries the same [DISCLOSURE.md](DISCLOSURE.md)
+addendum the noncommercial license does -- network endpoints (and
+their purpose), including ones reached by bundled third-party
+software, plus Web Workers/Service Workers/cookies/hardware access,
+must be disclosed regardless of which license you're operating under.
+
 ## How it's priced
 
 Two shapes, not mutually exclusive -- which one (or mix) fits depends

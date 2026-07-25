@@ -8,6 +8,13 @@ A commercial license is available for use beyond what this license
 permits -- see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) for
 terms and how to get one.
 
+Every license granted under these terms is additionally conditioned
+on [DISCLOSURE.md](DISCLOSURE.md) -- a binding addendum requiring
+disclosure of network endpoints (and their purpose), including ones
+reached by bundled third-party software, plus Web Workers/Service
+Workers/cookies/hardware access. Read it in full; it is part of what
+you're agreeing to below.
+
 ## Acceptance
 
 In order to get any license under these terms, you must agree

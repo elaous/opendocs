@@ -1,5 +1,11 @@
 # Privacy, tracking, and ads: current state
 
+This document is this project's own disclosure under
+[DISCLOSURE.md](../DISCLOSURE.md), the network & data disclosure
+addendum binding on every license this software is used under (see
+[LICENSE](../LICENSE)) -- kept current as an ordinary part of
+development, not written once and left to go stale.
+
 An honest accounting of whether this codebase actually holds up the
 "safe, ad-free, private, no tracking" bar -- checked by reading the
 code, not asserted. Short answer: close, with one real default-on gap

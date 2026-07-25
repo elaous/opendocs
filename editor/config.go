@@ -62,6 +62,7 @@ func (ed *editor) applyConfig() {
 	} else {
 		ed.document.Body().ClassListRemove("dark")
 	}
+	ed.applyUILanguage(ed.config.UILanguage)
 }
 
 // wireConfig hooks up the toolbar's Settings button and the panel's
@@ -87,6 +88,7 @@ func (ed *editor) wireConfig() {
 // holds from a previous open) so it can never show a stale value.
 func (ed *editor) openSettingsPanel() {
 	ed.element("settings-theme-dark").AsInput().SetChecked(ed.config.Theme == "dark")
+	ed.element("settings-ui-language").SetValue(ed.config.UILanguage)
 	ed.element("settings-autosave-seconds").SetValue(formatNumber(float64(ed.config.AutosaveDelayMs) / 1000))
 	ed.element("settings-default-pagesize").SetValue(ed.config.DefaultPageSize)
 	ed.element("settings-storage-backend").SetValue(ed.config.StorageBackend)
@@ -148,6 +150,9 @@ func (ed *editor) saveSettingsPanel() {
 	ed.config.Theme = "light"
 	if ed.element("settings-theme-dark").AsInput().Checked() {
 		ed.config.Theme = "dark"
+	}
+	if lang := ed.element("settings-ui-language").GetValue(); model.IsValidUILanguage(lang) {
+		ed.config.UILanguage = lang
 	}
 	secsStr := ed.element("settings-autosave-seconds").GetValue()
 	if secs, err := strconv.ParseFloat(secsStr, 64); err == nil && secs > 0 {

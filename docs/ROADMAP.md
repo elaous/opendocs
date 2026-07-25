@@ -137,11 +137,13 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
   font arrives), and rows that grow to fit the largest run on the line
   (`rowHeightForLine`/`maxFontSizeByLine` — the "tallest thing on the
   line sets the line's height" rule every text engine uses; a smaller
-  run never shrinks a row below its style's own height). Still open: a
-  fuller font *catalog* (today's picker is a fixed short list), and
-  local machine fonts once an Electron desktop build exists (a browser
-  tab can't read the filesystem for this; Electron's main process
-  can).
+  run never shrinks a row below its style's own height). Local machine
+  fonts, once blocked on a browser tab having no filesystem access to
+  read them from: Done as part of task #175's own Electron follow-on
+  work (`electron/main.js`'s `list-fonts` IPC handler, backed by the
+  `font-list` npm package) -- see CHANGELOG.md. Still open: a fuller
+  font *catalog* (today's picker is a fixed short list) for
+  non-Electron (plain browser) deployments.
 - **Custom style editing UI**: `document.Styles` (the override half of
   the named-styles cascade above) can only be populated
   programmatically or via a saved document today — a dialog for
@@ -700,64 +702,59 @@ depends on what:
   pattern already proven out by `spell.go`'s own dictionary lookup, so
   adding it to these four features is additive scaffolding around
   existing logic, not a rearchitecture of any of them.
-- **UI internationalization (i18n) and localization (l10n): not
-  started at all.** A genuinely different gap from the adapter plan
+- **UI internationalization (i18n) and localization (l10n): Done, v1
+  for the toolbar and File menu (Spanish)** -- see CHANGELOG.md for
+  the full writeup. A genuinely different gap from the adapter plan
   above, which is about *document content* (hyphenation patterns,
   grammar rules, template text) -- this one is about the *app's own
-  chrome*: every toolbar tooltip, menu item, panel label, dialog
-  message, and `Alert`/`Confirm` prompt across every `ui/*.gox` file
-  and every wasm-only `.go` file's own inline strings is a hardcoded
-  English literal, with zero message-catalog infrastructure to swap
-  them for another language at all -- a Spanish-speaking user gets a
-  Spanish-checked, Spanish-hyphenated document inside an entirely
-  English-labeled toolbar.
+  chrome*: toolbar tooltips, menu items, and panel labels.
 
-  Library choice, evaluated against two purpose-built options plus one
-  that came up and doesn't hold up on inspection:
-  - **[nicksnyder/go-i18n](https://github.com/nicksnyder/go-i18n)
-    (v2)** -- the recommended pick. Message files in whichever of
-    JSON/TOML/YAML a translator finds easiest to edit (TOML reads
-    cleanest for short UI strings), full CLDR pluralization across
-    200+ locales, and -- the deciding factor given how many strings
-    already exist to migrate -- its own `goi18n` CLI extracts
-    `Message` literals straight out of Go source and manages
-    merging/syncing translation files across languages as new strings
-    get added, rather than requiring every one of the ~150 existing
-    hardcoded strings across ~30 `ui/*.gox` files to be found and
-    wrapped by hand.
-  - **[golang.org/x/text/language](https://pkg.go.dev/golang.org/x/text/language)**
-    -- not a competing choice, a complementary one: just the BCP-47
-    language-tag parsing/matching piece (`language.MatchStrings` and
-    friends), useful for matching a browser's own `navigator.language`
-    against whichever locales OnDesign actually ships translations
-    for. `golang.org/x/text/message` (the *rest* of that module, its
-    own full message-catalog system) would be the natural alternative
-    to go-i18n specifically, but go-i18n's own extraction tooling and
-    simpler `Localizer.Localize(...)` API make it the more practical
-    fit for retrofitting an existing, string-heavy codebase rather
-    than one built catalog-first from day one.
-  - **[qiuzhanghua/i10n](https://github.com/qiuzhanghua/i10n)** --
-    considered and set aside: its own README is a single descriptive
-    line ("like Java") with no documented API, no comparison to either
-    option above, and no visible sign of the maturity/adoption either
-    established alternative already has. Nothing about it justifies
-    picking it over a well-known, actively-maintained option for a
-    problem two solid libraries already solve.
+  **Diverged from this entry's own original library sketch below, for
+  a real architectural reason discovered while actually building
+  this, not a preference call.** The sketch assumed a `T(key, args...)`
+  helper threaded through `ui/*.gox`'s own `gox.Text`/`gox.A` calls,
+  picking which locale bundle to render *from* -- go-i18n's own natural
+  shape. But `ui/*.gox` is rendered exactly once, host-side, at build
+  time (`cmd/genindex`, into the checked-in `index.html`) -- never
+  re-invoked once the wasm binary is actually running (confirmed by
+  grepping for it: no wasm-side `.go` file imports `editor/ui` at
+  all). There is no live render step to plug a `Localizer` into; the
+  real problem is "change already-rendered static HTML at runtime,"
+  not "which message-catalog library formats strings," and go-i18n
+  solves the latter, not the former. The actual fix: `editor/i18n.go`
+  (wasm-only) applies `model.UITranslations` directly to the live DOM
+  by element id, the exact same runtime-mutation idiom every other
+  dynamic piece of this app's chrome already uses -- no rendering
+  library involved at all. One real, tractable markup change was
+  needed to make every label independently addressable without
+  disturbing its own icon: `fileMenuItem`/`panelHeading`
+  (`ui/common.gox`/`ui/filemenu.gox`) now wrap a button's own label in
+  its own `id="{id}-label"` span rather than a bare text-node sibling
+  of the icon, since setting a whole button's own `textContent`
+  directly would silently wipe out the icon alongside it. This also
+  means CLDR pluralization/200-locale coverage/automated extraction
+  tooling (go-i18n's own real strengths) aren't available here -- a
+  real, honest cost, acceptable for now since this v1 slice's own
+  strings are all static UI labels with no runtime interpolation or
+  count-based plurals to format, not because the tradeoff would stay
+  fine at open-ended scale.
 
-  Shape of the work once a library's picked: a small `T(key string,
-  args ...any) string`-style helper (or whatever go-i18n's own
-  `Localizer` wrapper ends up being called) threaded through every
-  `ui/*.gox` component in place of today's literal `gox.Text("...")`/
-  `gox.A("title", "...")` calls, a new `AppConfig.UILanguage` field
-  (Settings panel, the same shape `SpellCheckLanguage` already takes)
-  picking which bundle loads, and per-locale TOML files under a new
-  `editor/locales/` (or similar) directory that `goi18n extract` seeds
-  from the current English strings as its own first pass. A genuinely
-  large-surface-area change (every `ui/*.gox` file touched at least
-  once) but a mechanical one, not an architectural one -- unlike the
-  document-content adapters above, there's no existing per-language
-  lookup pattern to extend here, since nothing like it exists yet at
-  all. Not started.
+  Coverage, deliberately not the entire app: `model/i18n.go`'s
+  `UITranslations` covers `ui/toolbar.gox` and `ui/filemenu.gox` in
+  full (the chrome a person sees and touches constantly), plus
+  `ui/settingspanel.gox`'s own panel heading and Save button -- not
+  every field there, most of which are operator/deployer-facing
+  configuration (backend URLs, a telemetry payload description, 23
+  translate-target-language names) rather than everyday end-user
+  chrome. Two small, explicitly-tracked gaps from a lack of an
+  addressable id in today's markup: the bare "Text color"/"Highlight
+  color" `<label>` tooltips, and the "Columns:" plain-text label
+  (`toolbar.gox`), neither wrapped in an id'd element. **Still open**:
+  every other panel (comments, tables, styles, snippets, forms,
+  signatures, the keyboard shortcut reference), every `Alert`/`Confirm`
+  dialog string scattered through `editor/*.go`, and every language
+  beyond Spanish -- French/German (already-embedded spell-check
+  languages) would be the natural next two.
 - **Timeout/cancellation for third-party backend fetches: Done** --
   see CHANGELOG.md for the full writeup. `gojiberry/domrt/browser`'s
   `FetchOptions.Timeout` now aborts a hung request via a real
@@ -823,19 +820,41 @@ depends on what:
 
   Given all of that, a from-scratch hub would mostly duplicate
   wooorm/dictionaries' and hyph-utf8's own already-normalized data.
-  Two more useful shapes instead: (1) switch OnDesign's own spell
-  checker from today's flat lowercase word list (task #79's
-  `spell.go`) to real Hunspell `.dic`/`.aff` parsing, which taps
-  directly into every one of these existing sources' own affix-
-  compressed data for free -- smaller downloads, far broader language
-  coverage, no per-language sourcing/relicensing legwork like task
-  #105's own manual `lorenbrichter/Words` pick required; (2) if a
-  *hosted* service is still wanted -- consistent versioning, a CDN in
-  front of upstream's own raw files, one contribution workflow across
-  dictionary+hyphenation+grammar instead of three separate ones --
-  build it as a thin proxy/normalizer over these existing sources
-  (`fontserver` is this app's own working precedent for exactly that
-  shape), not a new data-collection effort from scratch.
+  Two more useful shapes instead:
+
+  1. **Switch OnDesign's own spell checker from a flat lowercase word
+     list to real Hunspell `.dic`/`.aff` parsing (task #79's own
+     `spell.go`): Done, v1, for English -- see CHANGELOG.md.** New
+     `model/hunspell.go` parses and expands real Hunspell affix-
+     compressed dictionaries (single-level PFX/SFX inflection,
+     deliberately not compounding or cross-product affix
+     combinations -- see that file's own doc comment) into the exact
+     same `map[string]struct{}` shape the rest of `spell.go` already
+     consumed, so none of `isKnownWord`/`SpellCheckRanges`/
+     `SpellSuggestions`/`CompletionFor` needed to change at all.
+     English's own embedded dictionary now comes from the real
+     SCOWL-derived `en_US` Hunspell data (`hunspell-en-us`), not the
+     previous dwyl/english-words flat list -- both the "smaller
+     downloads" (embedded size dropped from ~1.1MB to ~303KB, a ~72%
+     reduction) and "no per-language sourcing legwork" benefits this
+     entry originally called out are real, measured wins, not just
+     aspirational ones. **Still open**: migrating Spanish/French/German
+     (today still lorenbrichter/Words-sourced flat lists, fetched over
+     HTTP rather than embedded) to their own real Hunspell data the
+     same way -- real dictionaries exist for all three and
+     `hunspell.go`'s own parser already supports the flag-encoding
+     modes Spanish's and French's own affix files need (`UTF-8`/
+     `long`, beyond English's plain default mode), but wiring them
+     into `langpack.go`'s existing single-fetch-per-language pipeline,
+     plus getting each language's own MPL-2.0/GPL-2+ attribution
+     right, is real, separate follow-on work.
+  2. If a *hosted* service is still wanted -- consistent versioning, a
+     CDN in front of upstream's own raw files, one contribution
+     workflow across dictionary+hyphenation+grammar instead of three
+     separate ones -- build it as a thin proxy/normalizer over these
+     existing sources (`fontserver` is this app's own working
+     precedent for exactly that shape), not a new data-collection
+     effort from scratch. Not started.
 - **Collaboration beyond live sync (task #80).** Inline comments
   anchored to a text range are **Done, v1**; a track-changes mode
   (insertions/deletions shown, not applied, until accepted/rejected)
@@ -1556,67 +1575,27 @@ depends on what:
   from an ordinary save -- v1 retries the same backend on a timer
   until it succeeds, but doesn't yet reconcile a fallback write against
   a remote that changed independently in the meantime.
-- **Performance testing and memory-leak detection: not started.** The
-  rendering benchmarks task #128 added (`gojiberry/examples/domrt-
-  bench`) measure a single `patch`/`patchChildren` call's own CPU cost
-  in isolation -- nothing today measures what happens to a *long-lived*
-  editing session, which is the shape actual memory leaks take in a
-  WASM SPA that's designed to stay open in one tab for hours. (Task
-  #181's own build-time feature config did land, measuring each
-  optional subsystem's static WASM *binary-size* contribution -- a
-  much narrower, differential-`go-build`-answerable question than
-  this entry's own runtime heap-growth/leak-auditing scope, which
-  remains exactly as open as before; see that task's own CHANGELOG.md
-  entry for why the two turned out to be separable.) Concrete
-  risk surfaces specific to this codebase, roughly in order of how
-  likely each is to actually leak:
-  - **`domrt`'s own `patch`/`patchChildren`.** Every diff/patch cycle
-    replaces some subtree of real DOM nodes; if any removed node is
-    still referenced from a Go-side closure or event listener (`js.Func`
-    values registered via `Call("addEventListener", ...)` are the classic
-    culprit -- a `js.Func` that's never `.Release()`d keeps both the JS
-    closure *and* the Go-side function alive forever, and keeps whatever
-    DOM node it's attached to unreachable by the browser's own GC even
-    after `patch` detaches it from the tree), that node and its whole
-    subtree becomes a detached-node leak invisible to `domrt`'s own
-    bookkeeping. Worth auditing every `jsFuncOf`/`Call("addEventListener"
-    ...)` site in `editor/` for a matching `.Release()` on
-    teardown/re-render, not just assuming Go's GC will eventually
-    collect a `js.Func` the JS side isn't done with.
-  - **Undo/redo and document-version history.** `Document` snapshots
-    accumulate on every push to the undo stack and again on every
-    `SaveVersion` (task #157) -- both are unbounded today (no LRU cap
-    seen in `undo.go`/`versions.go`), so a long editing session with
-    frequent saves keeps every past snapshot resident in the WASM heap
-    for the lifetime of the tab. Worth measuring what "long" actually
-    means in practice (heap size after N edits/versions) before deciding
-    whether a cap or an eviction policy is even needed.
-  - **Panel open/close cycles.** Settings, comments, templates, find &
-    replace, and the other dialog-style panels each wire their own
-    `jsFuncOf` event handlers when opened; if any panel's close path
-    doesn't release every handler it registered on open, repeatedly
-    opening/closing the same panel leaks a little more each time --
-    exactly the kind of slow, easy-to-miss leak a single manual QA pass
-    (`docs/MANUAL_TESTING.md`, task #122) wouldn't surface, but a
-    scripted "open/close 500 times, compare heap before and after" check
-    would.
-  - **Raw WASM heap growth over time**, independent of any specific
-    leak above -- `performance.memory` (Chrome-only, but Playwright's
-    own bundled Chromium qualifies) or `WebAssembly.Memory`'s own
-    `buffer.byteLength` sampled at intervals through a scripted long-
-    running session (type, format, undo, save, repeat for N minutes)
-    would give a first empirical signal of whether *any* of the above
-    is a real problem in practice before investing in fixing a
-    specific one.
-
-  No design taken further than this sketch yet. The natural next step
-  is a new Playwright-driven script (mirroring `domrt-bench`'s own
-  pattern of driving a WASM page and reading measurements back out, but
-  sampling heap size over a scripted sequence of realistic actions
-  rather than timing a single patch call) rather than a native Go
-  benchmark, since the thing being measured -- browser-side heap
-  behavior, detached DOM nodes, `js.Func` reference lifetimes -- only
-  exists once the WASM module is actually running in a real browser.
+- **Performance testing and memory-leak detection: Done, v1** -- see
+  CHANGELOG.md for the full writeup. `editor/e2e/perf_memory.ts` +
+  `editor/perf_test.go` (`BenchmarkMemoryGrowth`, gated behind
+  `-bench`, not part of `go test ./...`'s default run) drives 300
+  realistic clear/type/undo/clear cycles in a real headless Chromium
+  and samples `performance.memory.usedJSHeapSize` throughout, to see
+  the actual growth curve rather than a start/end delta. Result: heap
+  grows once during warmup then stays flat -- no sustained
+  per-iteration leak in that scenario, consistent with WASM's own
+  monotonic-growth-only memory model. Along the way, this also found
+  and fixed a real, confirmed leak (`documentmanager.go`'s dynamically
+  rebuilt cards/context menu never released their `js.Func` listeners
+  before discarding the elements they were attached to) and surfaced
+  the same still-unfixed pattern in roughly a dozen other panel files,
+  plus a framework-level gap in gojiberry's own `SetTimeout`/
+  `SetInterval`. **Still open**: the other files sharing
+  documentmanager.go's old bug, the gojiberry `SetTimeout`/`SetInterval`
+  fix, and a dedicated test for `storage/versions.go`'s own uncapped
+  `SaveVersion` growth (unbounded IndexedDB storage, not heap -- a
+  different kind of "leak" than this entry's own heap-sampling script
+  measures).
 - **Import document(s) from Google Docs or Word 365: Done, v1** -- see
   CHANGELOG.md for the full writeup. The file-picker half of this
   entry's own original two-path sketch shipped (File menu's Import
@@ -1898,27 +1877,23 @@ depends on what:
   collector isn't the same thing as an individual user consenting to
   it. The Settings panel shows the exact payload shape in visible
   text next to the toggle, not only in a hover tooltip.
-- **Electron desktop port (task #175).** Packaging the existing
-  `main.wasm`/`index.html` bundle inside an Electron shell for a real
-  installable desktop app -- the canvas-rendered editor itself needs
-  no change at all (Electron's own Chromium provides the identical
-  DOM/`Context2D` APIs this app already targets), so this is
-  packaging and a thin main-process integration layer on top of an
-  unmodified renderer, not a rewrite. What Electron's main process
-  buys over a plain browser tab, concretely: real OS Open/Save dialogs
-  in place of today's download/upload-file round trip (`images.go`'s
-  own `readImageSrc`/download-then-replace pattern, `docximport_wire.go`'s
-  file-input-based import, and every `exportAs` download all currently
-  go through the browser's own file-picker/download APIs, which
-  Electron's `dialog` module could make a real native save-in-place
-  instead of), and local machine font enumeration for the font picker
-  -- already flagged as blocked on exactly this in ROADMAP.md's own
-  Typography entry above ("local machine fonts once an Electron
-  desktop build exists"), since a browser tab has no filesystem access
-  to read installed fonts from and Electron's main process does. Not
-  started; a design sketch (packaging shape, which of the
-  download/upload round trips above are worth upgrading to native
-  dialogs first) rather than a build in progress.
+- **Electron desktop port (task #175): Done, v1** -- see CHANGELOG.md
+  for the full writeup. New top-level `electron/`: a real, installable
+  desktop app packaging the existing `editor/main.wasm`/`index.html`
+  bundle completely unmodified -- Electron's own bundled Chromium
+  provides the identical DOM/`Context2D` APIs the browser build
+  already targets, so this is packaging plus a thin main-process
+  integration layer (`electron/main.js`), not a renderer rewrite.
+  A real native OS Save dialog for every `exportAs` download, and
+  local machine font enumeration for the font picker, both landed as
+  same-task follow-ons -- see CHANGELOG.md; the Typography entry
+  above's own "local machine fonts once an Electron desktop build
+  exists" is now closed too. The image-insert and DOCX-import
+  upload round trips turned out not to need an upgrade at all:
+  `<input type="file">` already shows a real native OS file picker in
+  any Chromium-based app, browser tab included, so the "open" half of
+  "Open/Save dialogs" was never actually the gap the original sketch
+  assumed it was.
 - **A real, navigable accessible text surface for braille displays
   (task #179): Done, v1** -- see CHANGELOG.md for the full writeup.
   `#a11y-document-text`, a new visually-hidden, read-only landmark
@@ -1961,10 +1936,9 @@ depends on what:
   **Diverged from this entry's own original sketch in two honest
   ways.** First, this entry had explicitly sequenced the whole task
   after ROADMAP.md's own "Performance testing and memory-leak
-  detection" entry landed with real numbers -- that entry is *still*
-  not started (heap growth over a long session, `js.Func`/DOM-listener
-  leak auditing, and the rest of its own three-item list remain
-  exactly as open as before); what actually unblocked this task was
+  detection" entry landed with real numbers -- at the time this task
+  shipped, that entry was still not started (it has since landed, see
+  its own CHANGELOG.md writeup); what actually unblocked this task was
   realizing the *specific* measurement task #181 itself needs -- each
   optional subsystem's own WASM binary-size contribution -- is a much
   narrower, more tractable question than that entry's full scope, and
@@ -1994,3 +1968,41 @@ depends on what:
   workflow (no sibling-checkout complexity there, since it's the
   dependency, not the dependent) remains a separate, not-yet-tracked
   task in that repo.
+- **Manual testing pass: reserved, owner's own.** Not queued for
+  automated implementation -- a hands-on walkthrough of the live app
+  (beyond `docs/TESTING.md`'s per-feature checklist and the automated
+  e2e suite, both already real coverage), looking for whatever only
+  shows up under an actual person's own use. Expected to spin off its
+  own separate, concrete issues/bug fixes/enhancements once run, each
+  tracked on its own rather than folded back into this entry.
+- **Menus: reserved, owner's own** (might grow into a few more
+  entries once underway). Revisiting menu structure/contents by hand
+  -- File menu, toolbar, right-click context menu, and whatever else
+  turns out to need it -- on top of task #127's own existing
+  classification audit. Expected to spin off its own separate,
+  concrete issues/bug fixes/enhancements once run.
+- **UI design: reserved, owner's own.** A broader visual/UX design
+  pass over the app, scope to be defined once underway. Expected to
+  spin off its own separate, concrete issues/bug fixes/enhancements
+  once run.
+- **Research: a future Wails port instead of Electron (task #175's own
+  desktop shell). Not started -- research only, no build in progress.**
+  Wails (a Go-native alternative: an OS-native webview -- WebView2/
+  WebKitGTK/WebKit -- instead of a bundled Chromium, with Go methods
+  bound straight into the page's own JS, no separate IPC/preload
+  boilerplate) would fit this codebase's own all-Go stack better than
+  Node/Electron, and ships a much smaller binary since it doesn't
+  bundle a full Chromium build. Weighed against the current Electron
+  build (kept, not replaced, for now -- see `electron/README.md`) and
+  found to be a real pivot, not a quick swap, mainly on two points:
+  Wails has no equivalent to Electron's `session.on('will-download')`
+  (the mechanism `main.js`'s own `wireNativeSaveDialog` uses for the
+  native Save dialog this task already shipped), so that would need
+  reworking as a direct Go-bound `SaveFileDialog` call from
+  `export.go` instead of a download-interception hook; and Playwright's
+  `_electron` support (what makes `electron_test.go` a real,
+  driving-the-actual-app e2e test today) has no Wails counterpart, so
+  the whole e2e testing approach for the desktop shell would need
+  rethinking from scratch. Font enumeration would if anything get
+  *simpler* under Wails (shell out to `fc-list`/equivalent directly
+  from Go, no `font-list` npm dependency or IPC bridge needed).

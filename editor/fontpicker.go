@@ -23,7 +23,9 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"syscall/js"
 
+	"github.com/elaous/gojiberry/domrt"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
 )
@@ -35,10 +37,15 @@ const fontPickerPreviewCap = 50
 
 // fontEntry is one family the picker can offer. Source decides how
 // ensureFontFaceLoaded makes it actually renderable: "builtin"
-// families are already loaded by index.html and need nothing further.
+// families are already loaded by index.html and need nothing further,
+// and neither does "system" -- a font already installed on the user's
+// own machine (task #175's own Electron follow-on, see
+// systemFontsAvailable/loadSystemFonts below) is already resolvable by
+// family name the same way "serif"/"monospace" are, no @font-face or
+// stylesheet <link> needed.
 type fontEntry struct {
 	Name   string
-	Source string // "builtin", "local", "google"
+	Source string // "builtin", "local", "google", "system"
 }
 
 // fontVariant is one local family's single weight/style cut, enough
@@ -116,6 +123,7 @@ func (ed *editor) loadFonts() {
 	ed.fonts = builtinFonts()
 	ed.fontsBase = fontServerURL()
 	ed.renderFontPickerList(ed.fontPickerQuery)
+	ed.loadSystemFonts()
 	if ed.fontsBase == "" {
 		return
 	}
@@ -155,6 +163,58 @@ func (ed *editor) loadFonts() {
 			}
 			seen[f.Family] = true
 			ed.fonts = append(ed.fonts, fontEntry{Name: f.Family, Source: "google"})
+		}
+		ed.renderFontPickerList(ed.fontPickerQuery)
+	}()
+}
+
+// systemFontsAvailable reports whether ondesignElectron.listFonts is
+// present -- electron/preload.js's own contextBridge, wired up only
+// when this build is actually running inside the Electron shell (task
+// #175's own follow-on): a plain browser tab has no such global, so
+// this degrades to the same "no system fonts offered" posture as an
+// unconfigured fontserver, not an error.
+func systemFontsAvailable() bool {
+	bridge := js.Global().Get("ondesignElectron")
+	return bridge.Truthy() && bridge.Get("listFonts").Truthy()
+}
+
+// loadSystemFonts merges the local machine's own installed font
+// families (main.js's 'list-fonts' IPC handler, backed by the
+// font-list npm package) into ed.fonts, Source "system" -- orthogonal
+// to fontServerURL's own ?fonts= opt-in above, since local font
+// enumeration depends only on which shell this build is running
+// inside, not on any deployer configuration. Guarded by its own
+// tryBeginAsync/endAsync key (not "load-fonts": this and the
+// fontserver fetch above are independent operations with no ordering
+// dependency, safe to run concurrently -- see this file's own
+// loadFonts doc comment for why re-entrancy guarding matters here at
+// all).
+func (ed *editor) loadSystemFonts() {
+	if !systemFontsAvailable() {
+		return
+	}
+	if !ed.tryBeginAsync("load-system-fonts") {
+		return
+	}
+	go func() {
+		defer ed.endAsync("load-system-fonts")
+		promise := js.Global().Get("ondesignElectron").Call("listFonts")
+		result, err := domrt.Await(promise)
+		if err != nil {
+			return
+		}
+		seen := make(map[string]bool, len(ed.fonts))
+		for _, f := range ed.fonts {
+			seen[f.Name] = true
+		}
+		for i := 0; i < result.Length(); i++ {
+			name := result.Index(i).String()
+			if name == "" || seen[name] {
+				continue
+			}
+			seen[name] = true
+			ed.fonts = append(ed.fonts, fontEntry{Name: name, Source: "system"})
 		}
 		ed.renderFontPickerList(ed.fontPickerQuery)
 	}()

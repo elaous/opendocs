@@ -137,6 +137,8 @@ func (ed *editor) openDocumentManager() {
 // comment describes for a blocking IndexedDB/Remote call reached
 // directly from a JS-callback goroutine.
 func (ed *editor) renderDocumentManagerList() {
+	releaseJSFuncs(ed.docManagerCardFuncs)
+	ed.docManagerCardFuncs = nil
 	grid := ed.element("docmanager-list")
 	grid.SetInnerHTML("")
 	loading := ed.document.CreateElement("div")
@@ -220,6 +222,8 @@ func (ed *editor) populateDocManagerTagFilterOptions() {
 // "don't just show a blank panel" posture the outline panel's own
 // empty state takes.
 func (ed *editor) renderDocumentManagerMessage(text string) {
+	releaseJSFuncs(ed.docManagerCardFuncs)
+	ed.docManagerCardFuncs = nil
 	grid := ed.element("docmanager-list")
 	grid.SetInnerHTML("")
 	empty := ed.document.CreateElement("div")
@@ -238,6 +242,8 @@ func (ed *editor) renderDocumentManagerMessage(text string) {
 // openDocManagerMenu). Called from applyDocumentManagerFilter every
 // time the loaded list, search query, or sort mode changes.
 func (ed *editor) renderDocumentManagerCards(summaries []model.DocumentSummary) {
+	releaseJSFuncs(ed.docManagerCardFuncs)
+	ed.docManagerCardFuncs = nil
 	if len(summaries) == 0 {
 		if ed.docManagerQuery != "" {
 			ed.renderDocumentManagerMessage("No documents match \"" + ed.docManagerQuery + "\"")
@@ -286,10 +292,13 @@ func (ed *editor) renderDocumentManagerCards(summaries []model.DocumentSummary) 
 		card.AppendChild(info)
 
 		if id != currentID {
-			card.AddEventListener("click", jsFuncOf(func() { ed.openDocument(id) }))
+			openFn := jsFuncOf(func() { ed.openDocument(id) })
+			card.AddEventListener("click", openFn)
+			ed.docManagerCardFuncs = append(ed.docManagerCardFuncs, openFn)
 		}
-		card.OnContextMenu(func(x, y float64) { ed.openDocManagerMenu(id, x, y) })
-		ed.wireDocManagerLongPress(card, id)
+		ctxFn := card.OnContextMenu(func(x, y float64) { ed.openDocManagerMenu(id, x, y) })
+		ed.docManagerCardFuncs = append(ed.docManagerCardFuncs, ctxFn)
+		ed.docManagerCardFuncs = append(ed.docManagerCardFuncs, ed.wireDocManagerLongPress(card, id)...)
 
 		grid.AppendChild(card)
 	}
@@ -308,7 +317,11 @@ func (ed *editor) renderDocumentManagerCards(summaries []model.DocumentSummary) 
 // long-press is, to suppress the browser's own synthetic click that
 // would otherwise follow and immediately open the document underneath
 // the menu that's now showing.
-func (ed *editor) wireDocManagerLongPress(card *html.Element, id string) {
+// wireDocManagerLongPress returns the three js.Func values it attaches
+// (touchstart/touchmove/touchend) so the caller can track them
+// alongside card's own other listeners for release on the next
+// rebuild -- see docManagerCardFuncs's own doc comment.
+func (ed *editor) wireDocManagerLongPress(card *html.Element, id string) []js.Func {
 	window := browser.Window()
 	timerActive := false
 	var timerID int
@@ -322,7 +335,7 @@ func (ed *editor) wireDocManagerLongPress(card *html.Element, id string) {
 		}
 	}
 
-	card.AddEventListener("touchstart", js.FuncOf(func(this js.Value, args []js.Value) any {
+	touchstartFn := js.FuncOf(func(this js.Value, args []js.Value) any {
 		if len(args) == 0 {
 			return nil
 		}
@@ -340,8 +353,9 @@ func (ed *editor) wireDocManagerLongPress(card *html.Element, id string) {
 			ed.openDocManagerMenu(id, startX, startY)
 		}, docManagerLongPressMS)
 		return nil
-	}))
-	card.AddEventListener("touchmove", js.FuncOf(func(this js.Value, args []js.Value) any {
+	})
+	card.AddEventListener("touchstart", touchstartFn)
+	touchmoveFn := js.FuncOf(func(this js.Value, args []js.Value) any {
 		if len(args) == 0 || !timerActive {
 			return nil
 		}
@@ -356,14 +370,17 @@ func (ed *editor) wireDocManagerLongPress(card *html.Element, id string) {
 			cancel()
 		}
 		return nil
-	}))
-	card.AddEventListener("touchend", js.FuncOf(func(this js.Value, args []js.Value) any {
+	})
+	card.AddEventListener("touchmove", touchmoveFn)
+	touchendFn := js.FuncOf(func(this js.Value, args []js.Value) any {
 		cancel()
 		if fired && len(args) > 0 {
 			args[0].Call("preventDefault")
 		}
 		return nil
-	}))
+	})
+	card.AddEventListener("touchend", touchendFn)
+	return []js.Func{touchstartFn, touchmoveFn, touchendFn}
 }
 
 // openDocManagerMenu shows a small Duplicate/Delete menu for the card
@@ -376,12 +393,16 @@ func (ed *editor) wireDocManagerLongPress(card *html.Element, id string) {
 // already showing -- at most one is ever open. The full-viewport
 // backdrop underneath closes it on any outside click.
 func (ed *editor) openDocManagerMenu(id string, x, y float64) {
+	releaseJSFuncs(ed.docManagerMenuFuncs)
+	ed.docManagerMenuFuncs = nil
 	root := ed.element("docmanager-contextmenu")
 	root.SetInnerHTML("")
 
 	backdrop := ed.document.CreateElement("div")
 	backdrop.ClassListAdd("docmanager-contextmenu-backdrop")
-	backdrop.AddEventListener("click", jsFuncOf(ed.closeDocManagerMenu))
+	backdropFn := jsFuncOf(ed.closeDocManagerMenu)
+	backdrop.AddEventListener("click", backdropFn)
+	ed.docManagerMenuFuncs = append(ed.docManagerMenuFuncs, backdropFn)
 	root.AppendChild(backdrop)
 
 	menu := ed.document.CreateElement("div")
@@ -403,36 +424,65 @@ func (ed *editor) openDocManagerMenu(id string, x, y float64) {
 	dupBtn.SetAttribute("title", "Duplicate this document")
 	dupBtn.AppendChild(menuIcon("content_copy"))
 	dupBtn.AppendChild(ed.document.CreateTextNode("Duplicate"))
-	dupBtn.AddEventListener("click", jsFuncOf(func() {
+	dupFn := jsFuncOf(func() {
 		ed.closeDocManagerMenu()
 		ed.duplicateDocument(id)
-	}))
+	})
+	dupBtn.AddEventListener("click", dupFn)
+	ed.docManagerMenuFuncs = append(ed.docManagerMenuFuncs, dupFn)
 	menu.AppendChild(dupBtn)
 
 	tagBtn := ed.document.CreateElement("button")
 	tagBtn.SetAttribute("title", "Edit this document's own tags")
 	tagBtn.AppendChild(menuIcon("sell"))
 	tagBtn.AppendChild(ed.document.CreateTextNode("Edit Tags…"))
-	tagBtn.AddEventListener("click", jsFuncOf(func() {
+	tagFn := jsFuncOf(func() {
 		ed.closeDocManagerMenu()
 		ed.editDocumentTags(id)
-	}))
+	})
+	tagBtn.AddEventListener("click", tagFn)
+	ed.docManagerMenuFuncs = append(ed.docManagerMenuFuncs, tagFn)
 	menu.AppendChild(tagBtn)
 
 	delBtn := ed.document.CreateElement("button")
 	delBtn.SetAttribute("title", "Delete this document")
 	delBtn.AppendChild(menuIcon("delete"))
 	delBtn.AppendChild(ed.document.CreateTextNode("Delete"))
-	delBtn.AddEventListener("click", jsFuncOf(func() {
+	delFn := jsFuncOf(func() {
 		ed.closeDocManagerMenu()
 		ed.deleteDocument(id)
-	}))
+	})
+	delBtn.AddEventListener("click", delFn)
+	ed.docManagerMenuFuncs = append(ed.docManagerMenuFuncs, delFn)
 	menu.AppendChild(delBtn)
 
 	root.AppendChild(menu)
 }
 
 // closeDocManagerMenu hides whatever openDocManagerMenu last showed.
+//
+// Deliberately does NOT release docManagerMenuFuncs here, even though
+// this also discards the elements they're attached to (the same
+// SetInnerHTML("") pattern that does trigger a release in
+// renderDocumentManagerList/-Cards): every menu button's own handler
+// (dupFn/tagFn/delFn above) calls this as its *first* statement, while
+// still executing as part of that very button's own click dispatch --
+// releasing docManagerMenuFuncs here would release that handler's own
+// underlying js.Func mid-call. Ordinarily harmless (the call already
+// in flight keeps running), except a real click can synchronously
+// dispatch a second time on the same, by-then-detached-but-still-
+// listening button before Go's event loop ever gets a turn -- e.g. two
+// back-to-back native `.click()` calls on the same element, exactly
+// what verify_guard.ts's own rapid-double-Duplicate-click test does --
+// and that second dispatch would then be calling an already-Released
+// func, a hard syscall/js error ("call to released function"), not
+// just a leak. So these are left alive until the *next*
+// openDocManagerMenu call releases them instead (openDocManagerMenu is
+// only ever reached from a fresh right-click/long-press, a genuinely
+// separate later user action, never synchronously nested inside one of
+// this menu's own still-executing button handlers) -- bounding the
+// leak to at most one closed-and-never-reopened menu's worth of funcs,
+// rather than eliminating it outright.
 func (ed *editor) closeDocManagerMenu() {
 	ed.element("docmanager-contextmenu").SetInnerHTML("")
 }

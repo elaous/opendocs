@@ -14,7 +14,11 @@
 // specialchar.go, and so on) already look up by string.
 package ui
 
-import "github.com/elaous/gojiberry/gox"
+import (
+	"strings"
+
+	"github.com/elaous/gojiberry/gox"
+)
 
 // closeButton is the small "×" button every floating panel below uses
 // to dismiss itself -- id varies per panel (e.g. "shortcuts-close"),
@@ -52,10 +56,16 @@ func modalPanel(panelID, innerExtraClass string, children ...gox.Node) gox.Node 
 }
 
 // panelHeading renders a closeButton followed by an <h3> title, the
-// first two children of every modalPanel body.
+// first two children of every modalPanel body. The <h3> itself gets
+// an id too (closeID's own "-close" suffix swapped for "-heading") --
+// UI-language switching (editor/i18n.go's applyUILanguage) needs a
+// stable, addressable target to translate a panel's own heading text
+// at runtime, the same reason every other runtime-mutable string in
+// this app already has one.
 func panelHeading(closeID, title string) []gox.Node {
+	headingID := strings.TrimSuffix(closeID, "-close") + "-heading"
 	return []gox.Node{
 		closeButton(closeID),
-		gox.El("h3", nil, gox.Text(title)),
+		gox.El("h3", []gox.Attr{gox.A("id", headingID)}, gox.Text(title)),
 	}
 }

@@ -65,6 +65,12 @@ and every editor feature built on top of them (styles, typography,
 images, sync/collaboration, scripting, and the rest) are documented
 file by file in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## `electron/`
+
+A real, installable desktop app (task #175) -- the same `editor/`
+bundle unmodified, packaged inside an Electron shell rather than
+served to a browser tab. See [electron/README.md](electron/README.md).
+
 ## Running it
 
 ```
@@ -244,3 +250,11 @@ Free for noncommercial use under the [PolyForm Noncommercial License
 charitable/public-interest organizations, source available at no
 charge. Commercial use (running this as part of a business or a paid
 product) needs a separate [commercial license](COMMERCIAL-LICENSE.md).
+
+Both licenses carry a binding [network & data disclosure
+addendum](DISCLOSURE.md): any network endpoint the software (or a
+bundled third-party dependency) talks to, plus any Web
+Worker/Service Worker/cookie/hardware access, must be disclosed along
+with its purpose, to the best of the discloser's ability to determine
+it. See [docs/PRIVACY.md](docs/PRIVACY.md) for this project's own
+current disclosure under that addendum.

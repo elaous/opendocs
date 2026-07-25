@@ -39,7 +39,16 @@ func fileMenuItem(id, iconName, title, label string) gox.Node {
 	if title != "" {
 		attrs = append(attrs, gox.A("title", title))
 	}
-	return gox.El("button", attrs, iconSpan(iconName), gox.Text(label))
+	// label lives in its own id'd child span, not as a bare text-node
+	// sibling of iconSpan -- UI-language switching (editor/i18n.go's
+	// applyUILanguage) needs to replace just the label text at
+	// runtime, and setting textContent on the *button* itself would
+	// wipe out the icon span alongside it (a real DOM textContent
+	// setter always replaces every child, not just text nodes). The
+	// button's own aggregate textContent (icon ligature name + label)
+	// is unchanged by this wrapping, so nothing reading it whole
+	// notices any difference.
+	return gox.El("button", attrs, iconSpan(iconName), gox.El("span", []gox.Attr{gox.A("id", id+"-label")}, gox.Text(label)))
 }
 
 // FileMenu renders the toolbar's own File menu (task #127): a button
@@ -96,7 +105,7 @@ func FileMenu() gox.Node {
 					gox.A("id", "file-menu-export-btn"),
 					gox.A("class", "file-menu-item file-menu-has-submenu"),
 					gox.A("title", "Export the current document"),
-				}, iconSpan("ios_share"), gox.Text("Export ▸")),
+				}, iconSpan("ios_share"), gox.El("span", []gox.Attr{gox.A("id", "file-menu-export-btn-label")}, gox.Text("Export ▸"))),
 				gox.El("div", []gox.Attr{gox.A("id", "file-menu-export-submenu"), gox.A("class", "file-menu-submenu hidden")},
 					exportItems...,
 				),

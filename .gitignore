@@ -29,6 +29,10 @@ wasm_exec.js
 go.work
 go.work.sum
 
+# node_modules (editor/e2e, electron, electron/e2e -- each installed
+# locally via `npm install`/`bun install`, never vendored)
+node_modules/
+
 # env file
 .env
 

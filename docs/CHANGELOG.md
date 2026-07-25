@@ -4254,3 +4254,540 @@ unedited from its original text.
   sitting behind it. Fixed by explicitly closing the panel
   (`#plugins-close`) at the end of each phase before starting the
   next.
+- **Electron desktop port (task #175).** New top-level `electron/`:
+  a real, installable desktop app packaging the existing
+  `editor/main.wasm`/`index.html` bundle completely unmodified.
+
+  `electron/main.js` is the whole main-process integration layer:
+  it serves `../editor` over a real local HTTP server (127.0.0.1, an
+  OS-assigned port), then points a `BrowserWindow` at it. Deliberately
+  not a bare `file://` load -- Chromium refuses to `fetch()` a WASM
+  module from a `file://` origin (no Content-Type, and `file://`
+  fetches are opaque/CORS-blocked for anything but the top-level
+  navigation itself), so `main.wasm` would never load. A plain local
+  HTTP server sidesteps that the same way `editor_test.go`'s own
+  `httptest.NewServer` already does for the browser-based e2e suite.
+
+  `electron/e2e/verify_electron.ts` drives the real packaged app end
+  to end via Playwright's own Electron-application support
+  (`playwright._electron`): launches it, types into the real
+  canvas-rendered editor running inside it, and asserts the typed text
+  lands in `#doc-state` -- the same round trip `editor/e2e`'s own
+  scripts assert against a plain browser tab, just through Electron's
+  own app shell instead. `electron/electron_test.go`'s
+  `TestElectronEndToEnd` wraps it in `go test`, skipping (not failing)
+  when `node`, `xvfb-run`, or either directory's own `node_modules`
+  install aren't available, mirroring every other e2e test's own
+  posture in this repo.
+
+  One real, non-obvious debugging finding along the way: unlike every
+  other e2e script in this repo (which all run under bun -- see
+  `editor/editor_test.go`'s own doc comment), `verify_electron.ts` has
+  to run under plain `node`. Playwright's `_electron` support attaches
+  to a launched Electron app by reading its stderr line by line,
+  waiting for its own `Debugger listening on ws://...`/`DevTools
+  listening on ws://...` startup announcements before it will do
+  anything else -- confirmed by hand that the underlying Electron
+  process really does print both lines correctly and really does open
+  a real, working window (checked via a raw, no-Playwright launch with
+  an explicit `--remote-debugging-port`, and separately by curling its
+  DevTools `/json` endpoint) -- but `electron.launch()` itself hung
+  past its own 30s timeout every single time it was tried under bun's
+  own `child_process` stdio implementation, never printing so much as
+  "electron launched." The exact same script, byte for byte, worked on
+  the first try under `node`. Every other e2e script's own
+  `chromium.launch()` call never hits this at all: it talks to
+  Playwright's bundled browser over a dedicated pipe/websocket
+  transport, not Node's `readline`-over-stderr, so bun's own stdio
+  quirk (whatever it turns out to be) never gets exercised there.
+  `node`'s own built-in TypeScript type-stripping runs
+  `verify_electron.ts` directly with no separate build/transpile step,
+  so the switch cost nothing beyond picking a different interpreter in
+  `electron_test.go`.
+
+  Also worth recording since it wasn't obvious going in:
+  `electron.launch()` needs its own real app-path argument (`'.'`) in
+  its own `args` even though `cwd` is already set to the app's own
+  directory -- omitting it (tried once, on the theory that `cwd` alone
+  should be enough) left Electron with no app to load at all, which
+  hung `firstWindow()` for an entirely different reason than the
+  bun/node divide above and cost real time to tell apart from it.
+
+  **Still open** (deliberately out of v1's own scope -- see
+  `electron/README.md`): real OS Open/Save dialogs in place of the
+  editor's existing download/upload-file round trips, and local
+  machine font enumeration for the font picker. Both are genuine wins
+  Electron's main process could provide over a plain browser tab, but
+  neither blocks a real installable desktop app from existing, which
+  is v1's own bar.
+
+  Deliberately not wired into `.github/workflows/ci.yml` yet: that
+  workflow's own `e2e` job runs on bare `ubuntu-latest` and only
+  installs the system libraries Playwright's own `--with-deps
+  chromium` knows it needs, and this repo's own experience with
+  `verify_export.ts`/`pdftotext` earlier is a direct warning that a
+  bare runner is missing dependencies this sandbox's own dev image
+  quietly already has -- Electron's bundled Chromium likely needs a
+  similar (not necessarily identical) native-lib set, unverified from
+  here. `TestElectronEndToEnd` skips cleanly, not fails, when its own
+  infra (`node`, `xvfb-run`, either directory's `node_modules`) isn't
+  present, so leaving CI untouched costs nothing today; wiring it in
+  needs a real GitHub Actions run to confirm what `apt-get install`
+  line (if any) Electron itself actually needs first, the same way
+  poppler-utils got added for `pdftotext` only after a real failure
+  showed it was missing, not guessed at in advance.
+- **Electron: a real native Save dialog for File > Export (task
+  #175 follow-on).** `electron/main.js`'s new `wireNativeSaveDialog`
+  hooks `will-download` on the window's own session and calls
+  `dialog.showSaveDialogSync` before letting a download proceed,
+  upgrading every one of `export.go`'s seven formats -- text and
+  binary alike, since they all flow through the same session-level
+  event regardless of MIME type -- from a silent save into the
+  Downloads folder to a real OS "Save As" dialog. Needed zero changes
+  to the renderer or any IPC bridge: Electron intercepts the download
+  at the session level no matter how the page triggered it, so the
+  whole upgrade lives entirely in the main process.
+
+  `showSaveDialogSync`, not the async form, is deliberate:
+  `will-download` fires synchronously as part of navigation/download
+  handling, and the synchronous dialog call blocks that handler until
+  the user picks a path or cancels -- the async form would let the
+  download proceed to its default path before the dialog's own
+  promise resolved, defeating the point.
+
+  New `electron/e2e/verify_electron_export.ts` drives the real File >
+  Export menu (three real clicks, mirroring `editor/e2e/verify_export.ts`'s
+  own `exportViaFileMenu`) with `dialog.showSaveDialogSync` mocked via
+  Playwright's own `app.evaluate` -- monkey-patching the module
+  function inside the running main process for the test's own
+  lifetime, the officially documented way to test Electron native
+  dialogs, since nothing in a headless sandbox can click through a
+  real one. Asserts the exported file actually lands, with the right
+  content, at the path the mock "chose," and separately that
+  cancelling the dialog (`showSaveDialogSync` returning `undefined`,
+  its own real "canceled" value) writes nothing and doesn't wedge the
+  app for the next export. `electron_test.go`'s `TestElectronEndToEnd`
+  now runs both e2e scripts as parallel subtests
+  (`electronE2EScripts`), mirroring `editor_test.go`'s own
+  `editorE2EScripts` shape.
+
+  One assumption in the original task #175 ROADMAP sketch turned out
+  to be wrong once actually checked: the sketch framed *both* halves
+  of "Open/Save dialogs" (upload *and* download) as gaps Electron's
+  `dialog` module would need to close. The upload half never was one
+  -- `<input type="file">` (`images.go`'s own image-insert flow,
+  `docximport_wire.go`'s DOCX import) already shows a real native OS
+  file picker in any Chromium-based context, browser tab included,
+  since that's just how the element behaves. Only the download half
+  (no equivalent native "Save As" exists in a plain browser tab, just
+  a silent save-to-Downloads or a browser-chrome download prompt) was
+  a real gap, and it's the one this entry closes. Local machine font
+  enumeration for the font picker remains open.
+- **Electron: local machine font enumeration (task #175 follow-on).**
+  Closes the last open item from task #175's own original ROADMAP
+  sketch (and the Typography entry's own "local machine fonts once an
+  Electron desktop build exists" note). `electron/main.js` registers
+  an `ipcMain.handle('list-fonts', ...)` backed by the `font-list` npm
+  package (shells out to each OS's own font-enumeration mechanism --
+  `fc-list` on Linux, confirmed working in this sandbox), and new
+  `electron/preload.js` exposes it to the page as
+  `ondesignElectron.listFonts()` via `contextBridge` -- the sanctioned
+  way to cross the `contextIsolation: true` boundary `main.js`'s
+  `BrowserWindow` already sets, rather than turning that protection
+  off.
+
+  `editor/fontpicker.go` gained `systemFontsAvailable`/
+  `loadSystemFonts`: a new `fontEntry` `Source` value, `"system"`,
+  alongside the existing `"builtin"`/`"local"`/`"google"` -- and, like
+  `"builtin"`, needs no `@font-face` or stylesheet `<link>` at all,
+  since a font actually installed on the user's own machine is already
+  resolvable by family name the same way `"serif"`/`"monospace"` are.
+  `loadSystemFonts` runs unconditionally (not gated behind `?fonts=`
+  the way the existing fontserver fetch is, since local font
+  enumeration depends only on which shell this build is running
+  inside, not on any deployer configuration), under its own
+  `tryBeginAsync`/`endAsync` key (`"load-system-fonts"`, distinct from
+  `"load-fonts"`) so it can run independently of, and concurrently
+  with, the fontserver fetch with no ordering dependency between them.
+  Degrades to "no system fonts offered" -- the same posture an
+  unconfigured fontserver or a plain (non-Electron) browser tab
+  already takes -- rather than surfacing an error the picker has no UI
+  to show, both when `ondesignElectron` itself is absent and when
+  `font-list`'s own enumeration command fails on an unsupported
+  platform.
+
+  New `electron/e2e/verify_electron_fonts.ts` opens the real font
+  picker, confirms a font this sandbox actually has installed (DejaVu
+  Sans) shows up in the list, picks it against a real selection, and
+  asserts it actually applies -- no dialog-mocking needed here, unlike
+  the Save-dialog e2e test: the real `font-list` package running
+  against this sandbox's own real `fc-list` output is exactly what's
+  under test. One real test bug caught while writing it: leaving the
+  font picker panel open after the first assertion made the next
+  `#toolbar-fontfamily-btn` click *close* it instead of reopening it
+  (that button is a plain visibility toggle) -- fixed by pressing
+  Escape to close the panel between phases.
+- **Real Hunspell `.dic`/`.aff` dictionary parsing for the spell
+  checker (task #135), English v1.** Task #135's own research
+  concluded a from-scratch "Language Hub" repo would mostly duplicate
+  existing open-source work (wooorm/dictionaries, hyph-utf8); the
+  actionable path it identified instead was switching this spell
+  checker itself from a flat word list to real Hunspell affix-
+  compressed data. This is that switch, for English.
+
+  New `editor/model/hunspell.go` parses a real `.aff` affix file and
+  `.dic` word list and expands them into the exact
+  `map[string]struct{}` shape `isKnownWord`/`SpellCheckRanges`/
+  `SpellSuggestions`/`CompletionFor`/`DictFor` already consumed --
+  meaning none of that already-tested logic needed to change at all,
+  only where the word set comes from. Supports the subset of the
+  Hunspell format needed for real inflection: single-level PFX/SFX
+  rules (strip/affix/condition), all three flag-encoding modes real
+  dictionaries actually use (default one-ASCII-byte-per-flag, `UTF-8`
+  one-rune-per-flag, `long` two-ASCII-chars-per-flag), and the
+  `NOSUGGEST`/`ONLYINCOMPOUND` flags. Deliberately does **not** support
+  compounding (`COMPOUNDRULE`/`COMPOUNDFLAG` -- a narrow gap: English's
+  own ordinal-number compounds like "11th"/"21st" aren't recognized,
+  since they're formed by compounding two flagged fragments rather
+  than simple inflection) or cross-product PFX+SFX combinations on the
+  same stem (so a hypothetical word needing both a prefix *and* a
+  suffix applied together wouldn't be generated) -- both real,
+  intentional scope limits, not oversights, chosen to keep this a
+  correct, well-tested slice rather than a from-scratch Hunspell
+  reimplementation.
+
+  Affix conditions are matched with a small hand-written per-position
+  rune matcher, not `regexp` -- Hunspell conditions are always a flat
+  concatenation of single-position matchers (`.`, `[abc]`, `[^abc]`,
+  or a literal character), never quantifiers or groups, so a direct
+  matcher is both simpler and measurably faster than compiling and
+  running a full regexp engine for what's ultimately a fixed-length
+  positional check.
+
+  English's own embedded dictionary (`editor/model/dict/en_US.aff.gz`
+  + `en_US.dic.gz`, replacing the previous `en.txt.gz`) now comes from
+  the `hunspell-en-us` Debian package's own real Hunspell data
+  (upstream: SCOWL, Kevin Atkinson's Spell Checker Oriented Word
+  Lists) instead of dwyl/english-words' flat list -- see
+  `editor/dict/README.md` for full provenance/license. Real, measured
+  results, not estimates: the embedded pair is ~303KB gzip-compressed
+  combined, versus the previous flat list's own ~1.1MB (~72% smaller),
+  and expansion itself (parsing + generating every inflected form)
+  takes ~75ms for the full ~79,000-stem English dictionary -- close
+  enough to the previous flat-list decompression cost that this is not
+  a page-load regression. One honest, non-improvement tradeoff: the
+  expanded set has 159,821 words, fewer than the previous list's
+  370,105 -- SCOWL's own curation deliberately excludes many rare/
+  informal/archaic entries the dwyl list included; every word this
+  repo's own existing `spell_test.go` suite (unchanged, still passing)
+  and the real `verify_spellcheck.ts` e2e script check against is
+  still present. One small, harmless behavior change the real e2e
+  suite caught: Tab-autocompleting "hel" now completes to "hel's"
+  (SCOWL's own dictionary includes the Norse mythological name "Hel"
+  with a possessive flag) rather than the previous list's "helas" --
+  both are real dictionary words and `verify_spellcheck.ts`'s own
+  assertion was already generic ("a real word longer than the typed
+  prefix"), not hardcoded to one specific completion, so no test
+  needed to change.
+
+  New `editor/model/hunspell_test.go`: unit tests against a small,
+  hand-written `.aff`/`.dic` fixture covering every supported rule
+  shape (suffix/prefix application, condition matching including
+  negated character classes and multi-character conditions, all three
+  flag-encoding modes, `ONLYINCOMPOUND` exclusion, malformed-input
+  degradation), plus one integration test running the exact production
+  pipeline (`GunzipToString` + `ExpandHunspellDictionary`) against the
+  real embedded English data, asserting real inflected forms
+  (`unhappy`, `cried`, `walked`, `cats`, `flies`, `hopefulness`) are
+  present and a nonsense string is absent.
+
+  **Still open** (explicitly deferred, not attempted here): migrating
+  Spanish/French/German to their own real Hunspell data the same way.
+  Real dictionaries exist for all three (confirmed installable via
+  Debian's `hunspell-es`/`hunspell-fr`/`hunspell-de-de` packages,
+  MPL-2.0/MPL-2.0/GPL-2+ respectively) and `hunspell.go`'s own parser
+  already supports the `UTF-8`/`long` flag modes Spanish's and
+  French's own affix files respectively use -- but wiring three more
+  languages into `langpack.go`'s existing single-fetch-per-language
+  pipeline and getting each one's own attribution right is real,
+  separate work, left open rather than rushed alongside English's own
+  slice. The from-scratch hosted "Language Hub" proxy/normalizer
+  service task #135's own research also considered remains not
+  started either.
+- **UI internationalization (i18n) and localization (l10n): v1 for
+  the toolbar and File menu, Spanish.** Closes the app-chrome half of
+  ROADMAP.md's own long-standing i18n/l10n gap (the document-content
+  half -- spell check, hyphenation, grammar, translate -- was already
+  done).
+
+  The single most important thing learned building this: `ui/*.gox`
+  is rendered exactly once, host-side, into the checked-in
+  `index.html` (`cmd/genindex`, at build/`go generate` time) -- never
+  re-invoked once the wasm binary is actually running. Confirmed by
+  grep, not assumed: no wasm-side `.go` file anywhere in `editor/`
+  imports `github.com/elaous/OnDesign/editor/ui` at all; only
+  `cmd/genindex` does. This ruled out the library ROADMAP.md's own
+  existing sketch had already recommended (nicksnyder/go-i18n): that
+  library's whole shape is a `Localizer` picking which locale bundle a
+  *live* render pulls strings from, and there is no live render step
+  here to plug one into. The real problem was "mutate already-rendered
+  static HTML at runtime," solved the same way every other dynamic
+  piece of this app's chrome already is -- direct DOM mutation by
+  element id -- not a message-catalog library problem at all.
+
+  New `model/i18n.go` (pure logic, no build tag): `UITranslations`, a
+  `map[string]map[string]string` keyed by locale then by the *exact*
+  English string `ui/*.gox` ships (not an invented key namespace), and
+  `Tr(locale, s string) (string, bool)`, English-never-looked-up,
+  unsupported-locale-or-string both `ok=false`. New wasm-only
+  `editor/i18n.go`: `uiTextTargets`/`uiOptionTargets` list every
+  covered element (id, which attribute, its own English text
+  restated), and `applyUILanguage(locale)` sets each one explicitly
+  (translated-or-English) on every call -- explicit, not "leave
+  whatever's there," since switching back to English has to actively
+  restore it, not just stop translating going forward. Called once at
+  boot (`config.go`'s `applyConfig`) and again whenever the new
+  Settings panel "UI language" picker saves.
+
+  One small, genuinely necessary markup change, not scope creep:
+  `fileMenuItem` (`ui/filemenu.gox`) and the File > Export submenu
+  button now wrap their own visible label in its own
+  `id="{id}-label"` `<span>`, rather than a bare text-node sibling of
+  the icon `<span>` — calling `SetTextContent` on the *button* itself
+  would silently wipe out the icon alongside it (a real DOM
+  `textContent` setter always replaces every child). The button's own
+  aggregate `textContent` (icon ligature name + label) is unchanged by
+  the wrapping, so nothing reading it whole notices. `panelHeading`
+  (`ui/common.gox`, shared by every panel: Shortcuts, Outline, Special
+  Characters, Settings, and more) similarly gained an id on its own
+  `<h3>` (`closeID`'s own `-close` suffix swapped for `-heading`) --
+  a small generalization that gives every panel an addressable
+  heading for free, even though this pass only actually translates
+  Settings' own.
+
+  New `AppConfig.UILanguage` (deliberately separate from
+  `SpellCheckLanguage`: which language a document's own content is
+  checked against and which language the app's own chrome renders in
+  are independent choices, not a mismatch to reconcile), and a new
+  "UI language" picker in the Settings panel (English/Español).
+
+  Coverage: `ui/toolbar.gox` and `ui/filemenu.gox` in full (title
+  attributes, visible button/menu labels, `<select>` titles and their
+  own real, translatable `<option>` labels -- not the ones that are
+  just numbers, percentages, or already-identical words in both
+  languages), plus `ui/settingspanel.gox`'s own panel heading and Save
+  button. Two small, explicitly tracked gaps from a lack of an
+  addressable id in today's markup: the bare "Text color"/"Highlight
+  color" `<label>` tooltips and the "Columns:" plain-text label
+  (`toolbar.gox`) aren't wrapped in an id'd element, so this pass
+  leaves them English-only rather than widening the markup-change
+  scope further to reach them.
+
+  New `model/i18n_test.go` covers `Tr`'s own English/unsupported-
+  locale/unknown-string/known-string cases and a sanity check that no
+  catalog entry was accidentally left blank; `model/config_test.go`
+  gained the new field's own decode/fallback/default coverage, the
+  same shape every other `AppConfig` field already has. New
+  `e2e/verify_i18n_ui.ts` drives the real Settings panel end to end:
+  switches to Spanish and confirms real, different, rendered text
+  (a toolbar tooltip, a File menu label, a `<select>` option) changes
+  immediately with no reload, confirms the file menu item's own icon
+  survives the label swap, confirms the choice persists across a
+  reload (`AppConfig`'s existing LocalStorage path), and confirms
+  switching back to English restores the *exact* original strings,
+  not just "stops showing Spanish."
+
+  **Still open**: every other panel (comments, tables, styles,
+  snippets, forms, signatures, the keyboard shortcut reference), every
+  `Alert`/`Confirm` dialog string scattered through `editor/*.go`, and
+  every language beyond Spanish.
+
+- **Performance testing and memory-leak detection.** **Done, v1.**
+  Added `editor/e2e/perf_memory.ts` + `editor/perf_test.go`
+  (`BenchmarkMemoryGrowth`, run via `go test -run '^$'
+  -bench=BenchmarkMemoryGrowth -benchtime=1x .` -- gated behind
+  `-bench`, not part of `go test ./...`'s default run, the same
+  posture task #128's own `gojiberry/examples/domrt-bench` benchmarks
+  take): a real headless-Chromium script that runs 300 realistic
+  clear/type/undo/clear cycles and samples
+  `performance.memory.usedJSHeapSize` every 10 cycles (forcing
+  `window.gc()` twice with a short pause between, via a
+  `--js-flags=--expose-gc` Chromium launch flag -- a single pass still
+  showed a few hundred KB of noise between otherwise-identical
+  back-to-back samples under manual testing) to see the actual growth
+  *curve*, not just a start/end delta. Deliberately its own standalone
+  script rather than reusing `e2e/testkit.ts`'s shared `launchEditor`:
+  it's the one script in the directory that needs that non-default
+  launch flag, and adding it to the shared helper would affect every
+  other `verify_*.ts` script for no reason. See that script's own doc
+  comment, and `perf_test.go`'s, for why this has to drive a real
+  browser rather than being computed natively -- the thing being
+  measured (real WASM heap growth over a long-lived session) only
+  exists once the module is actually running in one.
+
+  **What running it found:** heap grows once, during the first ~10
+  cycles (roughly 62MB → 77MB across the 31 logged samples), then
+  stays flat -- oscillating within a ~530KB band with no trend -- for
+  the remaining ~290 cycles. That matches ordinary WASM/Go runtime
+  behavior (`WebAssembly.Memory` can only grow, never shrink, by spec,
+  and Go's own allocator doesn't return memory to it either, so the
+  heap grows once to whatever working-set size a workload needs, then
+  gets reused in place by GC) rather than a per-iteration leak in this
+  specific scenario. The naive whole-range `bytes/iter` metric
+  `BenchmarkMemoryGrowth` reports via `b.ReportMetric`
+  (`(lastSample-firstSample)/iterations`, ~52,847 bytes/iter measured)
+  is dominated by that one-time warmup divided across a fixed 300
+  iterations, and so overstates the true steady-state rate; the tail
+  alone (sample 2 through sample 31, i.e. cycle 10 through cycle 300)
+  works out to roughly 490 bytes/iter -- noise-level, given the
+  ~530KB band every individual sample already bounces around in.
+  Future regression comparisons against this benchmark should look at
+  the *shape* of the logged sample array (`b.Logf`'s own output
+  captures `perf_memory.ts`'s full stdout, samples included), not just
+  the single reported metric, since a real slow leak would show up as
+  a rising tail even if it were too gradual to move the naive
+  whole-range number much.
+
+  **An important, honestly-disclosed gap in this specific test
+  scenario, found while tracing through why the curve was so flat:**
+  because `clearDoc`→type→undo→`clearDoc` all land well within
+  `undo.go`'s own `undoCoalesceWindow` (700ms), and `UndoState.Record`'s
+  own guard (`if u.Current != "" { push... }`, inside the
+  non-coalescing branch) means a transition *from* an empty document
+  never pushes a checkpoint onto `Stack` at all, this specific cycle
+  barely touches the undo stack -- tracing it by hand, the entire
+  300-cycle run stays one continuously-coalescing group, `Stack` never
+  growing past whatever it held before the benchmark started. That's a
+  real, disclosed scope limitation of this particular script (it
+  doesn't meaningfully stress-test undo-stack-depth growth despite
+  being partly motivated by that risk), not a claim that the undo
+  stack itself is problem-free -- it just means this specific measured
+  "no leak" result doesn't cover that path. Reading `undo.go` directly
+  while tracing this through turned up a correction to this entry's
+  own earlier guess: `maxUndoDepth = 100` already exists and is
+  already applied on every non-coalescing `Record` push (`Stack`/
+  `History` both capped, oldest dropped), so the in-memory undo stack
+  is already bounded, contrary to what this entry originally
+  speculated ("no LRU cap seen in `undo.go`/`versions.go`"). The other
+  half of that original guess held up on inspection though:
+  `storage/versions.go`'s `VersionStore.SaveVersion` genuinely has no
+  cap or eviction of any kind -- but that's unbounded *IndexedDB*
+  storage growth over a session with many named versions saved (task
+  #177's own per-backend remaining/quota reporting is the relevant
+  existing mitigation to watch, not a heap fix), not resident JS heap
+  growth, and `perf_memory.ts` doesn't exercise it at all (it never
+  calls Save Version). Left as a separate, still-open follow-up: a
+  dedicated test that saves many named versions and checks
+  storage-quota reporting reflects it, rather than folding it into a
+  heap-growth script that wouldn't measure the right thing anyway.
+
+  **A real, confirmed leak this work found (via grepping for
+  `js.FuncOf`/`jsFuncOf` across `editor/`: 43 call sites, versus a
+  single `.Release()` call in the whole package, in `dictation.go`'s
+  own `stopDictation`) and fixed:** `documentmanager.go`'s own card
+  grid (`renderDocumentManagerCards`) and right-click context menu
+  (`openDocManagerMenu`) are both rebuilt from scratch --
+  `SetInnerHTML("")` on their container, then fresh `AddEventListener`
+  calls per newly-created child -- on every re-render: every keystroke
+  in the document manager's own search box, every sort/tag-filter
+  change, every panel reopen, every right-click or long-press on a
+  card. None of the *previous* render's `js.Func` values were ever
+  released before their owning DOM nodes were discarded, so every
+  single one of those rebuilds leaked that render's entire set of
+  click/touch listeners (and everything their closures captured --
+  including a copy of `ed`, the whole editor) forever. This is exactly
+  the `patch`/detached-node leak shape this entry's own original
+  sketch described (a `js.Func` that's never `.Release()`d keeps both
+  the JS closure and the Go-side function alive forever, and keeps
+  whatever DOM node it's attached to unreachable by the browser's own
+  GC even after it's detached from the tree) -- just reached via
+  `SetInnerHTML` instead of `domrt`'s own `patch`, since this whole
+  package predates `domrt`-based rendering for its dynamic panels (see
+  the i18n/l10n entry above for the parallel discovery that `ui/*.gox`
+  is build-time-only and never re-rendered at runtime either).
+
+  Fixed via two new `[]js.Func` fields on `editor`
+  (`docManagerCardFuncs`/`docManagerMenuFuncs`, `main.gox.go`) that
+  track every func the *current* render attached, released through a
+  new shared `releaseJSFuncs` helper (`main.gox.go`, next to
+  `jsFuncOf`). `renderDocumentManagerList`, `renderDocumentManagerMessage`,
+  and `renderDocumentManagerCards` all release+reset
+  `docManagerCardFuncs` before their own `grid.SetInnerHTML("")`
+  (defensively, in all three -- whichever actually held the live cards
+  at the time, cheap and safe to call redundantly since the slice is
+  nil'd right after releasing). `wireDocManagerLongPress` now
+  *returns* its three touchstart/touchmove/touchend funcs instead of
+  discarding them (its own signature changed from no return value to
+  `[]js.Func`), and `card.OnContextMenu(...)`'s own return value
+  (previously discarded entirely, even though
+  `gojiberry/domrt/html/contextmenu.go`'s `OnContextMenu` already
+  returns the `js.Func` it creates specifically so callers *can*
+  release it) is now captured and tracked too.
+
+  `docManagerMenuFuncs` only gets released at the top of
+  `openDocManagerMenu`, though -- **not** in `closeDocManagerMenu`, despite
+  that also discarding the elements they're attached to via the exact
+  same `SetInnerHTML("")` pattern. That asymmetry was the first version
+  of this fix's own real bug, caught by the existing
+  `e2e/verify_guard.ts` (not a new test -- the full suite's own
+  pre-existing `go test ./...` run after this change): every menu
+  button's own handler (`dupFn`/`tagFn`/`delFn`) calls
+  `ed.closeDocManagerMenu()` as its *first* statement, while still
+  executing as part of that very button's own click dispatch --
+  releasing `docManagerMenuFuncs` there released that handler's own
+  underlying `js.Func` mid-call. Harmless for the call already in
+  flight, except a real `.click()` can dispatch a *second* time,
+  synchronously, on the same by-then-detached-but-still-listening
+  button before Go's event loop gets a turn -- exactly what
+  `verify_guard.ts`'s own task #164 double-fire-guard test does
+  (`dup.click(); dup.click();`, "fired again immediately, well before
+  the first Save could land") -- and that second dispatch then calls
+  an already-`Release()`d func: a hard `syscall/js` error ("call to
+  released function"), not just a leak, failing
+  `TestEditorEndToEnd/e2e/verify_guard.ts` outright. Fixed by leaving
+  `docManagerMenuFuncs` alone in `closeDocManagerMenu` and releasing
+  only in `openDocManagerMenu` instead, which is only ever reached from
+  a fresh right-click or long-press timer -- a genuinely separate later
+  user action, never synchronously nested inside one of the current
+  menu's own still-executing button handlers. This bounds (rather than
+  eliminates) the leak: a menu that's closed and never reopened again
+  in the session leaks that one instance's three button funcs until the
+  tab closes, instead of zero -- a deliberate, disclosed tradeoff for
+  correctness over completeness, and a concrete illustration of why
+  the "release before discarding" rule from this entry's own risk
+  sketch isn't safe to apply mechanically at every `SetInnerHTML("")`
+  site without checking whether the code being released might still be
+  on the call stack.
+
+  **Still open -- the same `SetInnerHTML`-rebuild-without-`Release`
+  idiom, confirmed present (via the same grep) but not yet
+  individually audited or fixed, in:** `fontpicker.go`, `signing.go`,
+  `outline.go`, `styleeditor.go`, `plugin.go`, `identity.go`,
+  `collaborators.go`, `canvascontextmenu.go`, `versions.go`,
+  `templates.go`, `snippets.go`, `comment.go`, `specialchar.go`,
+  `background.go`, `spellgrammarpanel.go`. Each needs the same
+  case-by-case treatment documentmanager.go just got (working out
+  which funcs belong to which render, tracking and releasing them),
+  not one generic fix, since every file's own rebuild shape (what gets
+  rebuilt, how often, from where) differs. Also found, one level
+  deeper while looking at how `wireDocManagerLongPress`'s own
+  `window.SetTimeout` fit into this: `gojiberry/domrt/html/window.go`'s
+  own `SetTimeout`/`SetInterval` never release their internal
+  `js.FuncOf` either -- not after the timer fires, and not after
+  `ClearTimeout`/`ClearInterval` cancels it first. That's a
+  framework-level leak surface affecting every caller in both repos
+  (every `browser.Window().SetTimeout` call in OnDesign, plus whatever
+  gojiberry's own examples use it for), and needs its own design
+  decision -- return the `js.Func` for callers to release themselves
+  (matching `OnContextMenu`'s own existing convention), versus having
+  `Window` track and release it internally once the timer fires or is
+  cleared -- rather than a one-off patch reached from this task.
+
+  Verified: native `go build`/`go vet`/`gofmt -l` and `GOOS=js
+  GOARCH=wasm` build/vet clean on both the new files and the
+  `documentmanager.go` fix; the full existing `go test ./...` suite
+  (including `e2e/verify_docmanager.ts`, which already exercises
+  opening the panel, searching, sorting, and the right-click menu)
+  still passes with the fix in place, confirming the release-before-
+  rebuild change didn't change any user-visible document manager
+  behavior.
