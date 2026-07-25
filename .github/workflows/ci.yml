@@ -184,6 +184,14 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
 
+      # verify_export.ts's own PDF-export check shells out to pdftotext
+      # (poppler-utils) as a real, font-aware text extractor rather than
+      # re-parsing gopdf's own output by hand -- present by default in
+      # this sandbox's own dev image, which is why this only surfaced on
+      # a real GitHub Actions run: bare ubuntu-latest doesn't ship it.
+      - name: Install poppler-utils (pdftotext, for verify_export.ts)
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+
       - name: Install e2e dependencies
         working-directory: OnDesign/editor/e2e
         run: |
