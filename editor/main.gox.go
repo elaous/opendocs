@@ -93,6 +93,28 @@ func jsFuncOf(fn func()) js.Func {
 	})
 }
 
+// releaseJSFuncs calls Release on every js.Func in funcs -- syscall/js's
+// own documented contract for js.FuncOf: a Func is never garbage
+// collected on its own, on either side (its JS-side dispatch entry, or
+// the Go closure it wraps and everything that closure captures), until
+// Release is called explicitly. That's harmless for a listener
+// attached once, at startup, to an element that lives for the page's
+// entire session (the ordinary ed.on/wire* pattern almost everything
+// else in this package uses) -- but any feature that rebuilds a
+// dynamic set of elements from scratch (SetInnerHTML(""), then fresh
+// AddEventListener calls per new child -- documentmanager.go's own
+// cards and context menu, see docManagerCardFuncs/docManagerMenuFuncs)
+// must release the *previous* render's own funcs first, or every
+// rebuild leaks that render's whole set of listener closures forever.
+// See docs/ROADMAP.md's own "Performance/memory-leak testing" entry
+// for which other files share this same rebuild idiom and still need
+// the same treatment.
+func releaseJSFuncs(funcs []js.Func) {
+	for _, f := range funcs {
+		f.Release()
+	}
+}
+
 const storageKey = "ondesign-editor-doc"
 
 type editor struct {
@@ -376,6 +398,22 @@ type editor struct {
 	// (task #83); "" (its default, "All tags") matches every document
 	// (see filterDocumentSummariesByTag).
 	docManagerTagFilter string
+
+	// docManagerCardFuncs/docManagerMenuFuncs hold every js.Func
+	// currently attached to, respectively, #docmanager-list's own
+	// cards (click-to-open, right-click/long-press context menu) and
+	// #docmanager-contextmenu's own backdrop/Duplicate/Edit Tags/
+	// Delete buttons -- see releaseJSFuncs's own doc comment for why
+	// these need explicit tracking at all: SetInnerHTML("") (every one
+	// of documentmanager.go's own render* functions rebuilds its
+	// container this way) detaches the DOM nodes these were
+	// registered on, but leaves the js.Func values themselves --  and
+	// everything their closures capture -- alive forever unless
+	// Release is called first. Reset (via releaseJSFuncs) at the top
+	// of every function that's about to discard the elements these are
+	// attached to.
+	docManagerCardFuncs []js.Func
+	docManagerMenuFuncs []js.Func
 
 	// findMatches/findCurrent back the Find & Replace panel
 	// (findreplace.go): findMatches is recomputed on every query/option

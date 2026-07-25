@@ -4601,3 +4601,193 @@ unedited from its original text.
   snippets, forms, signatures, the keyboard shortcut reference), every
   `Alert`/`Confirm` dialog string scattered through `editor/*.go`, and
   every language beyond Spanish.
+
+- **Performance testing and memory-leak detection.** **Done, v1.**
+  Added `editor/e2e/perf_memory.ts` + `editor/perf_test.go`
+  (`BenchmarkMemoryGrowth`, run via `go test -run '^$'
+  -bench=BenchmarkMemoryGrowth -benchtime=1x .` -- gated behind
+  `-bench`, not part of `go test ./...`'s default run, the same
+  posture task #128's own `gojiberry/examples/domrt-bench` benchmarks
+  take): a real headless-Chromium script that runs 300 realistic
+  clear/type/undo/clear cycles and samples
+  `performance.memory.usedJSHeapSize` every 10 cycles (forcing
+  `window.gc()` twice with a short pause between, via a
+  `--js-flags=--expose-gc` Chromium launch flag -- a single pass still
+  showed a few hundred KB of noise between otherwise-identical
+  back-to-back samples under manual testing) to see the actual growth
+  *curve*, not just a start/end delta. Deliberately its own standalone
+  script rather than reusing `e2e/testkit.ts`'s shared `launchEditor`:
+  it's the one script in the directory that needs that non-default
+  launch flag, and adding it to the shared helper would affect every
+  other `verify_*.ts` script for no reason. See that script's own doc
+  comment, and `perf_test.go`'s, for why this has to drive a real
+  browser rather than being computed natively -- the thing being
+  measured (real WASM heap growth over a long-lived session) only
+  exists once the module is actually running in one.
+
+  **What running it found:** heap grows once, during the first ~10
+  cycles (roughly 62MB → 77MB across the 31 logged samples), then
+  stays flat -- oscillating within a ~530KB band with no trend -- for
+  the remaining ~290 cycles. That matches ordinary WASM/Go runtime
+  behavior (`WebAssembly.Memory` can only grow, never shrink, by spec,
+  and Go's own allocator doesn't return memory to it either, so the
+  heap grows once to whatever working-set size a workload needs, then
+  gets reused in place by GC) rather than a per-iteration leak in this
+  specific scenario. The naive whole-range `bytes/iter` metric
+  `BenchmarkMemoryGrowth` reports via `b.ReportMetric`
+  (`(lastSample-firstSample)/iterations`, ~52,847 bytes/iter measured)
+  is dominated by that one-time warmup divided across a fixed 300
+  iterations, and so overstates the true steady-state rate; the tail
+  alone (sample 2 through sample 31, i.e. cycle 10 through cycle 300)
+  works out to roughly 490 bytes/iter -- noise-level, given the
+  ~530KB band every individual sample already bounces around in.
+  Future regression comparisons against this benchmark should look at
+  the *shape* of the logged sample array (`b.Logf`'s own output
+  captures `perf_memory.ts`'s full stdout, samples included), not just
+  the single reported metric, since a real slow leak would show up as
+  a rising tail even if it were too gradual to move the naive
+  whole-range number much.
+
+  **An important, honestly-disclosed gap in this specific test
+  scenario, found while tracing through why the curve was so flat:**
+  because `clearDoc`→type→undo→`clearDoc` all land well within
+  `undo.go`'s own `undoCoalesceWindow` (700ms), and `UndoState.Record`'s
+  own guard (`if u.Current != "" { push... }`, inside the
+  non-coalescing branch) means a transition *from* an empty document
+  never pushes a checkpoint onto `Stack` at all, this specific cycle
+  barely touches the undo stack -- tracing it by hand, the entire
+  300-cycle run stays one continuously-coalescing group, `Stack` never
+  growing past whatever it held before the benchmark started. That's a
+  real, disclosed scope limitation of this particular script (it
+  doesn't meaningfully stress-test undo-stack-depth growth despite
+  being partly motivated by that risk), not a claim that the undo
+  stack itself is problem-free -- it just means this specific measured
+  "no leak" result doesn't cover that path. Reading `undo.go` directly
+  while tracing this through turned up a correction to this entry's
+  own earlier guess: `maxUndoDepth = 100` already exists and is
+  already applied on every non-coalescing `Record` push (`Stack`/
+  `History` both capped, oldest dropped), so the in-memory undo stack
+  is already bounded, contrary to what this entry originally
+  speculated ("no LRU cap seen in `undo.go`/`versions.go`"). The other
+  half of that original guess held up on inspection though:
+  `storage/versions.go`'s `VersionStore.SaveVersion` genuinely has no
+  cap or eviction of any kind -- but that's unbounded *IndexedDB*
+  storage growth over a session with many named versions saved (task
+  #177's own per-backend remaining/quota reporting is the relevant
+  existing mitigation to watch, not a heap fix), not resident JS heap
+  growth, and `perf_memory.ts` doesn't exercise it at all (it never
+  calls Save Version). Left as a separate, still-open follow-up: a
+  dedicated test that saves many named versions and checks
+  storage-quota reporting reflects it, rather than folding it into a
+  heap-growth script that wouldn't measure the right thing anyway.
+
+  **A real, confirmed leak this work found (via grepping for
+  `js.FuncOf`/`jsFuncOf` across `editor/`: 43 call sites, versus a
+  single `.Release()` call in the whole package, in `dictation.go`'s
+  own `stopDictation`) and fixed:** `documentmanager.go`'s own card
+  grid (`renderDocumentManagerCards`) and right-click context menu
+  (`openDocManagerMenu`) are both rebuilt from scratch --
+  `SetInnerHTML("")` on their container, then fresh `AddEventListener`
+  calls per newly-created child -- on every re-render: every keystroke
+  in the document manager's own search box, every sort/tag-filter
+  change, every panel reopen, every right-click or long-press on a
+  card. None of the *previous* render's `js.Func` values were ever
+  released before their owning DOM nodes were discarded, so every
+  single one of those rebuilds leaked that render's entire set of
+  click/touch listeners (and everything their closures captured --
+  including a copy of `ed`, the whole editor) forever. This is exactly
+  the `patch`/detached-node leak shape this entry's own original
+  sketch described (a `js.Func` that's never `.Release()`d keeps both
+  the JS closure and the Go-side function alive forever, and keeps
+  whatever DOM node it's attached to unreachable by the browser's own
+  GC even after it's detached from the tree) -- just reached via
+  `SetInnerHTML` instead of `domrt`'s own `patch`, since this whole
+  package predates `domrt`-based rendering for its dynamic panels (see
+  the i18n/l10n entry above for the parallel discovery that `ui/*.gox`
+  is build-time-only and never re-rendered at runtime either).
+
+  Fixed via two new `[]js.Func` fields on `editor`
+  (`docManagerCardFuncs`/`docManagerMenuFuncs`, `main.gox.go`) that
+  track every func the *current* render attached, released through a
+  new shared `releaseJSFuncs` helper (`main.gox.go`, next to
+  `jsFuncOf`). `renderDocumentManagerList`, `renderDocumentManagerMessage`,
+  and `renderDocumentManagerCards` all release+reset
+  `docManagerCardFuncs` before their own `grid.SetInnerHTML("")`
+  (defensively, in all three -- whichever actually held the live cards
+  at the time, cheap and safe to call redundantly since the slice is
+  nil'd right after releasing). `wireDocManagerLongPress` now
+  *returns* its three touchstart/touchmove/touchend funcs instead of
+  discarding them (its own signature changed from no return value to
+  `[]js.Func`), and `card.OnContextMenu(...)`'s own return value
+  (previously discarded entirely, even though
+  `gojiberry/domrt/html/contextmenu.go`'s `OnContextMenu` already
+  returns the `js.Func` it creates specifically so callers *can*
+  release it) is now captured and tracked too.
+
+  `docManagerMenuFuncs` only gets released at the top of
+  `openDocManagerMenu`, though -- **not** in `closeDocManagerMenu`, despite
+  that also discarding the elements they're attached to via the exact
+  same `SetInnerHTML("")` pattern. That asymmetry was the first version
+  of this fix's own real bug, caught by the existing
+  `e2e/verify_guard.ts` (not a new test -- the full suite's own
+  pre-existing `go test ./...` run after this change): every menu
+  button's own handler (`dupFn`/`tagFn`/`delFn`) calls
+  `ed.closeDocManagerMenu()` as its *first* statement, while still
+  executing as part of that very button's own click dispatch --
+  releasing `docManagerMenuFuncs` there released that handler's own
+  underlying `js.Func` mid-call. Harmless for the call already in
+  flight, except a real `.click()` can dispatch a *second* time,
+  synchronously, on the same by-then-detached-but-still-listening
+  button before Go's event loop gets a turn -- exactly what
+  `verify_guard.ts`'s own task #164 double-fire-guard test does
+  (`dup.click(); dup.click();`, "fired again immediately, well before
+  the first Save could land") -- and that second dispatch then calls
+  an already-`Release()`d func: a hard `syscall/js` error ("call to
+  released function"), not just a leak, failing
+  `TestEditorEndToEnd/e2e/verify_guard.ts` outright. Fixed by leaving
+  `docManagerMenuFuncs` alone in `closeDocManagerMenu` and releasing
+  only in `openDocManagerMenu` instead, which is only ever reached from
+  a fresh right-click or long-press timer -- a genuinely separate later
+  user action, never synchronously nested inside one of the current
+  menu's own still-executing button handlers. This bounds (rather than
+  eliminates) the leak: a menu that's closed and never reopened again
+  in the session leaks that one instance's three button funcs until the
+  tab closes, instead of zero -- a deliberate, disclosed tradeoff for
+  correctness over completeness, and a concrete illustration of why
+  the "release before discarding" rule from this entry's own risk
+  sketch isn't safe to apply mechanically at every `SetInnerHTML("")`
+  site without checking whether the code being released might still be
+  on the call stack.
+
+  **Still open -- the same `SetInnerHTML`-rebuild-without-`Release`
+  idiom, confirmed present (via the same grep) but not yet
+  individually audited or fixed, in:** `fontpicker.go`, `signing.go`,
+  `outline.go`, `styleeditor.go`, `plugin.go`, `identity.go`,
+  `collaborators.go`, `canvascontextmenu.go`, `versions.go`,
+  `templates.go`, `snippets.go`, `comment.go`, `specialchar.go`,
+  `background.go`, `spellgrammarpanel.go`. Each needs the same
+  case-by-case treatment documentmanager.go just got (working out
+  which funcs belong to which render, tracking and releasing them),
+  not one generic fix, since every file's own rebuild shape (what gets
+  rebuilt, how often, from where) differs. Also found, one level
+  deeper while looking at how `wireDocManagerLongPress`'s own
+  `window.SetTimeout` fit into this: `gojiberry/domrt/html/window.go`'s
+  own `SetTimeout`/`SetInterval` never release their internal
+  `js.FuncOf` either -- not after the timer fires, and not after
+  `ClearTimeout`/`ClearInterval` cancels it first. That's a
+  framework-level leak surface affecting every caller in both repos
+  (every `browser.Window().SetTimeout` call in OnDesign, plus whatever
+  gojiberry's own examples use it for), and needs its own design
+  decision -- return the `js.Func` for callers to release themselves
+  (matching `OnContextMenu`'s own existing convention), versus having
+  `Window` track and release it internally once the timer fires or is
+  cleared -- rather than a one-off patch reached from this task.
+
+  Verified: native `go build`/`go vet`/`gofmt -l` and `GOOS=js
+  GOARCH=wasm` build/vet clean on both the new files and the
+  `documentmanager.go` fix; the full existing `go test ./...` suite
+  (including `e2e/verify_docmanager.ts`, which already exercises
+  opening the panel, searching, sorting, and the right-click menu)
+  still passes with the fix in place, confirming the release-before-
+  rebuild change didn't change any user-visible document manager
+  behavior.
