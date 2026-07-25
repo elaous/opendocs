@@ -162,7 +162,10 @@ func (ed *editor) searchSelection() {
 // into the document, just a browser tab pointed at the right query.
 // Runs the real-translation path in its own goroutine -- see
 // copySelection's own doc comment for why a blocking network call can
-// never run directly in a DOM event callback.
+// never run directly in a DOM event callback -- guarded by
+// tryBeginAsync/endAsync (task #164) so a second click while a
+// translation is still in flight can't fire a second overlapping
+// request against the same selection range.
 func (ed *editor) translateSelection() {
 	text := ed.selectedText()
 	if text == "" {
@@ -173,9 +176,13 @@ func (ed *editor) translateSelection() {
 		openLinkURL("https://translate.google.com/?text=" + url.QueryEscape(text))
 		return
 	}
+	if !ed.tryBeginAsync("translate") {
+		return
+	}
 	lo, hi := ed.doc.Selection()
 	target := ed.config.TranslateTargetLang
 	go func() {
+		defer ed.endAsync("translate")
 		translated, err := translate.Fetch(backend, text, target)
 		if err != nil || translated == "" {
 			return

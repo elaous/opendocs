@@ -2527,3 +2527,220 @@ unedited from its original text.
   `TestBlockFormulaStringAndParseRoundTrip`,
   `TestFontForBlockFormulaIsItalicSerif`), and new `verify_editing.ts`
   e2e coverage for both the `"$$ "` shortcut and the toolbar button.
+
+- **Guard buttons against rapid/concurrent double-fire (task #164).**
+  **Done.** The audit this item started from (see this file's own
+  history) split "what if the user mashes buttons" into two genuinely
+  different problems; both are closed now.
+
+  Category 1 -- buttons that kick off real async work with nothing
+  guarding a second click -- gets a new shared, keyed re-entrancy
+  guard (`guard.go`'s `tryBeginAsync(key)`/`endAsync(key)`,
+  generalizing `langpack.go`'s single-purpose
+  `ed.spellLanguageLoading` bool to every other call site the audit
+  named without each needing its own dedicated field): a second call
+  under the same key while the first is still in flight is silently
+  ignored (`tryBeginAsync` returns `false`, and the caller returns
+  immediately) rather than racing it -- "whichever response resolves
+  last silently wins" is exactly the failure mode this closes off.
+  Wired into `clipboard.go`'s `translateSelection` (key
+  `"translate"`), `documentmanager.go`'s `openDocument`
+  (`"doc-open"`), `duplicateDocument` (`"doc-duplicate"`, both its
+  live-document and other-document branches share one key),
+  `editDocumentTags` (`"doc-tags"`, only its other-document branch --
+  the live-document branch is already safe by construction, since a
+  blocking `Window.Prompt` call makes a second click impossible while
+  it's showing), `deleteDocument` (`"doc-delete"`, after the
+  confirmation prompt), `identity.go`'s `openAccountPanel`
+  (`"account-refresh"`) and `signOut` (`"account-signout"`, only its
+  fire-and-forget logout request -- local state already clears
+  synchronously), and `fontpicker.go`'s `loadFonts` (`"load-fonts"`,
+  added defensively per the audit's own naming even though it's not
+  reachable from any button today).
+
+  Category 2 -- the non-modal Link (`link.go`) and Insert Table
+  (`table.go`) panels reading whichever selection/cursor is *current*
+  when finally confirmed, not the one live when the panel opened --
+  gets a capture-at-open/restore-at-commit fix, the same pattern
+  `findreplace.go`'s existing `toggleFindScope` already established
+  for its own "search within selection" toggle
+  (`ed.findScopeLo`/`findScopeHi`). `openLinkPanel` now captures the
+  selection into `ed.linkPanelLo`/`linkPanelHi`; `openTablePanel`
+  captures the cursor into `ed.tablePanelCursor`. Each panel's own
+  `commitXPanel` restores that captured value onto
+  `ed.doc.Cursor`/`Anchor` (clamped to `[0, ed.doc.Len()]` via a new
+  `guard.go` helper, `clampInt`, in case the document shrank while the
+  panel sat open) immediately before calling `InsertLink`/
+  `InsertTable`, since those `model` methods always act on whatever
+  the *current* cursor/selection is. Clicking a different formatting
+  target on the still-clickable canvas underneath while either panel
+  sits open no longer moves where the eventual insert lands.
+
+  Ordinary single-shot handlers (Bold, alignment, column count, and
+  the rest of the toolbar) needed no guard, per the audit's own
+  reasoning: with no goroutine spawned and no prompt/panel wait
+  inside them, JS's own single-threaded event loop already makes two
+  clicks impossible to interleave.
+
+  Both categories are wasm-only code (`guard.go`, like every file it
+  touches, carries the `js && wasm` build tag) with no native-test
+  entry point of their own, so verification is new `verify_guard.ts`
+  e2e coverage instead: the Link panel's own label-prefill and
+  capture-at-open/restore-at-commit behavior (selecting "Hello",
+  opening the panel, clicking into an unrelated later line while it
+  stays open, confirming the link lands on the originally-selected
+  text and nowhere else); the same capture-at-open contract for
+  Insert Table, proven through the resulting block order rather than
+  exact cursor offset, since `InsertTable` keys off which *line* the
+  captured cursor sits on; and `tryBeginAsync`/`endAsync` itself,
+  proven against `duplicateDocument` by firing its Duplicate button's
+  own JS click listener twice back-to-back (bypassing the context
+  menu's normal close-on-click, which would otherwise make a second
+  real UI click impossible) against the IndexedDB storage backend --
+  the default LocalStorage backend's `Save` call is synchronous with
+  no channel/`Await` for the goroutine to ever suspend on, so it runs
+  to full completion (including `endAsync`) before a second,
+  separately-dispatched call could ever race it, leaving nothing for
+  the guard to actually reject; IndexedDB's genuinely asynchronous
+  `onsuccess` completion reproduces the real overlap window the guard
+  exists for. Confirms exactly one duplicate from the two overlapping
+  calls, and that the guard releases afterward (a later, genuinely
+  separate Duplicate still works).
+
+- **Index and table of contents (task #87).** **Done.** The ROADMAP's
+  own long-standing distinction -- the document outline/navigator
+  (task #110) is editor chrome, not real document content, so a real,
+  inserted table of contents remained its own gap -- is closed by two
+  new, deliberately one-shot generators: `model.GenerateTableOfContents`
+  (`model/toc.go`) formats `Document.Outline()`'s own heading list into
+  a static block of leader-dotted "label ... page" lines, 2-space-
+  indented per level beyond the first; `model.GenerateIndex`
+  (`model/indexmarks.go`) formats every marked `IndexMark` into an
+  alphabetized (case-insensitively grouped, deduped-and-sorted-by-page)
+  back-of-book listing. Neither is a live-updating field -- like
+  Word's own un-updated TOC, or this app's own BlockFormula ("no real
+  math typesetting"), each reflects the document exactly as it stood
+  the moment its own File menu item ran, and doesn't reflow on later
+  edits; re-running the same command replaces it with a fresh one.
+
+  Both are pure functions taking a `pageOf(pos int) int` callback
+  rather than computing page numbers themselves, so neither needs a
+  real layout pass (or any js/wasm dependency) to unit test -- the
+  wasm-only halves (`toc.go`/`indexmarks.go`) supply the real one,
+  `charPage`, backed by `layoutDocument`'s own
+  `Layout.Chars[pos].Page` (already computed, per character, for every
+  other page-aware feature -- page-number footers, `pagesSpanning`, and
+  so on -- to read).
+
+  `IndexMark` (`Term` plus the position it was marked at) is a plain
+  `document.IndexMarks` slice entry -- a raw position, not a per-
+  character anchor the way `Comment`'s own `CommentID` is
+  (`charFormat.CommentID`'s own doc comment): an index entry has no
+  highlighted range of its own to keep in sync as text is edited
+  elsewhere, so a per-character field would buy nothing a plain `Pos`
+  doesn't already give more simply. The honestly-documented tradeoff
+  (`IndexMark`'s own doc comment) is the same one a printed book's own
+  index already has against a later reprint's changed pagination: a
+  mark's own page number can go stale until Insert Index is re-run.
+  Marking is the canvas context menu's own new "Mark for Index…" item
+  (gated Edit-mode-and-has-a-selection, the same as Add Comment),
+  prompting for the term (prefilled with the selection) via a real
+  `Window.Prompt`.
+
+  Both generators are new File menu items -- Insert Table of Contents,
+  Insert Index -- inserted via `Document.InsertPlain` (embedded `\n`s
+  become real paragraph blocks, the same mechanism a plain multi-line
+  paste already relies on).
+
+  Verified by native tests (`model/toc_test.go`, `model/indexmarks_test.go`,
+  plus an `IndexMarks` round-trip case in `model/document_test.go`) and
+  new `verify_toc.ts` e2e coverage: a two-heading document's own
+  generated TOC (indentation, leader dots, page numbers), and a full
+  Mark for Index → Insert Index cycle through the real context menu
+  and its `Window.Prompt` dialog.
+
+- **Accessibility / screen reader support (task #88).** **Done, v1.**
+  Closes this app's own longest-standing "no screen-reader story at
+  all today" gap: a canvas-rendered document has no DOM text of its
+  own for assistive technology to read (see `index.html`'s own intro
+  text -- "there is no contenteditable or `<textarea>` anywhere").
+
+  A new, dedicated `aria-live="polite"` region (`#a11y-live`,
+  visually-hidden the same way `#editor-hidden-input` already is)
+  gets kept in sync, once per redraw, with a new pure function,
+  `model.Document.DescribeCursorContext` (`model/a11y.go`): the full
+  text of the block the (collapsed) cursor sits in -- the same "hear
+  the paragraph you're editing" contract typing into an ordinary
+  `<textarea>` already gives for free -- or, with a real selection, a
+  short "N characters selected: `<text>`" summary, so committing
+  Bold/Italic/a Link/etc. to a selection is intelligible without
+  requiring sighted confirmation of what was acted on. Deliberately a
+  *separate* element from `#editor-hidden-input`, not a reuse of it:
+  that input's own "input" event listener (`main.gox`) treats any
+  non-empty value as freshly-typed content to insert into the
+  document and immediately clears it -- writing an announcement into
+  its value would corrupt the document instead of merely announcing
+  it. The wasm-only half (`a11y.go`) is a thin `updateA11yLive`,
+  called from `redrawImpl` alongside `updateDebugState`/
+  `updateToolbarState`/`updateWordCount`, that no-ops when the text
+  hasn't actually changed (`ed.a11yLastAnnounced`) so an ordinary
+  repaint (scrolling, zooming, a formatting toggle that touched
+  neither the text nor the cursor's own line/selection) doesn't
+  re-trigger a screen reader's own announcement of content it already
+  read.
+
+  Alongside the live region, a toolbar-wide static-markup pass:
+  `#toolbar` itself now carries `role="toolbar"` plus a real
+  `aria-label`; `#editor-hidden-input` carries `role="textbox"`/
+  `aria-multiline="true"`/a real `aria-label` instead of being an
+  unlabeled plain `<input>`; and `ui/toolbar.gox`'s own `iconBtn`/
+  `iconBtnNode` helpers -- shared by essentially every toolbar/panel
+  button in the app -- now set `aria-label` from the same string
+  already passed as `title` whenever one exists, rather than leaving
+  an icon-only button's accessible name resting on `title` alone
+  (inconsistently honored as an accessible-name source across screen
+  readers, unlike a real `aria-label`). One centralized change,
+  applied everywhere those helpers are already used.
+
+  **Still open:** this is a v1, not a full WCAG pass -- keyboard-only
+  navigation of the canvas itself (moving the cursor without a mouse
+  already works via arrow keys/Home/End/etc., but there's no "skip to
+  toolbar"/focus-trap story for panels yet), and richer live
+  announcements for non-text state changes (a toggled Bold/column
+  count/table structure change) beyond what `DescribeCursorContext`
+  already covers, are both natural follow-on work.
+
+  Verified by native tests (`model/a11y_test.go`) and new
+  `verify_a11y.ts` e2e coverage: the static role/aria-label markup,
+  and `#a11y-live` actually announcing a typed line, a selection's own
+  length summary, and the collapse back to plain-line announcement,
+  live.
+
+- **Print/print-preview styling (task #93).** **Done.** A new File
+  menu item, Print…, opens the current document as a real PDF in a
+  new tab -- reusing `export/pdf.go`'s own already-correct pipeline
+  (real page geometry and fonts, no browser rendering involved) rather
+  than the `@media print`/`window.print()` route this item's own
+  original ROADMAP framing considered: a `<canvas>` prints at whatever
+  resolution/pagination it happens to be rendered at on screen, not a
+  real page size, so aiming `window.print()` at this app's own canvas
+  would print however the current zoom/scroll happened to look, not
+  the document. The browser's own PDF viewer supplies both the print
+  button (Ctrl/Cmd+P against it goes straight to the OS print dialog,
+  already correctly paginated) and the preview itself, so neither
+  needed building separately.
+
+  `print.go`'s own `printDocument` deliberately doesn't revoke the
+  object URL the way `downloadFile`/`downloadBinaryFile` do
+  immediately after their own `<a download>` click: those have already
+  captured the bytes into a completed download by the time they
+  revoke, but a PDF viewer tab keeps reading from this URL for as long
+  as it stays open -- the browser reclaims it itself once that tab
+  closes or navigates away.
+
+  Verified by new `verify_print.ts` e2e coverage: `window.open` is
+  stubbed to capture the URL (the same technique
+  `verify_canvascontextmenu.ts`'s own Open Link case already uses,
+  rather than letting headless Chromium try to spawn a real popup
+  tab), confirming it's a `blob:` object URL whose own bytes really do
+  start with the `%PDF-` magic bytes.

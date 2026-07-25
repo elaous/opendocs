@@ -444,10 +444,20 @@ func (ed *editor) closeDocManagerMenu() {
 // undo history and any in-progress selection/multi-cursor state (none
 // of which make sense carried over into an entirely different
 // document), and persists id as the one to resume on the next reload.
+// Guarded by tryBeginAsync/endAsync (task #164) -- a card can only be
+// clicked while its own document isn't already open (see
+// renderDocumentManagerCards), but a rapid double-click on two
+// different cards before the first Load lands would otherwise race
+// two swaps against ed.doc/ed.docID; the guard makes the second click
+// a no-op instead.
 func (ed *editor) openDocument(id string) {
+	if !ed.tryBeginAsync("doc-open") {
+		return
+	}
 	ed.flushSave()
 	storage := ed.storage
 	go func() {
+		defer ed.endAsync("doc-open")
 		data, ok, err := storage.Load(id)
 		if err != nil || !ok {
 			return
@@ -481,15 +491,26 @@ func (ed *editor) openDocument(id string) {
 // after it could still race a still-in-flight write and pick up
 // stale content -- reading the live in-memory document sidesteps that
 // race entirely rather than trying to sequence around it.
+//
+// Guarded by tryBeginAsync/endAsync (task #164), one key shared by
+// both branches -- a rapid double-click on the same card's own
+// Duplicate action would otherwise be able to fire two overlapping
+// Saves under two different fresh IDs before the first one's own
+// renderDocumentManagerList lands.
 func (ed *editor) duplicateDocument(id string) {
+	if !ed.tryBeginAsync("doc-duplicate") {
+		return
+	}
 	if id == ed.docID {
 		s, err := model.MarshalDocument(ed.doc)
 		if err != nil {
+			ed.endAsync("doc-duplicate")
 			return
 		}
 		data := []byte(s)
 		storage := ed.storage
 		go func() {
+			defer ed.endAsync("doc-duplicate")
 			if err := storage.Save(model.NewDocumentID(), data); err != nil {
 				return
 			}
@@ -499,6 +520,7 @@ func (ed *editor) duplicateDocument(id string) {
 	}
 	storage := ed.storage
 	go func() {
+		defer ed.endAsync("doc-duplicate")
 		data, ok, err := storage.Load(id)
 		if err != nil || !ok {
 			return
@@ -533,6 +555,12 @@ func (ed *editor) duplicateDocument(id string) {
 // describes (a debounced/still-in-flight save can lose to a Load
 // that reads storage before it lands) would otherwise show stale
 // (pre-edit) tags on the card that was just edited.
+//
+// Only the other-document branch is guarded by tryBeginAsync/endAsync
+// (task #164, key "doc-tags") -- the live-doc branch is synchronous
+// (browser.Window.Prompt blocks the calling goroutine itself until
+// dismissed, so there's no way for a second click to land while one
+// is already showing).
 func (ed *editor) editDocumentTags(id string) {
 	if id == ed.docID {
 		answer := browser.Window().Prompt("Tags (comma-separated)", strings.Join(ed.doc.Tags, ", "))
@@ -550,8 +578,12 @@ func (ed *editor) editDocumentTags(id string) {
 		ed.applyDocumentManagerFilter()
 		return
 	}
+	if !ed.tryBeginAsync("doc-tags") {
+		return
+	}
 	storage := ed.storage
 	go func() {
+		defer ed.endAsync("doc-tags")
 		data, ok, err := storage.Load(id)
 		if err != nil || !ok {
 			return
@@ -584,12 +616,21 @@ func (ed *editor) editDocumentTags(id string) {
 // (nothing forces a switch away); it just disappears from storage and
 // the list, the same way deleting a file a text editor still has open
 // doesn't close that editor.
+//
+// Guarded by tryBeginAsync/endAsync (task #164, key "doc-delete")
+// after the confirmation itself -- Confirm already blocks a second
+// click from opening its own dialog, but two already-confirmed clicks
+// queued up before the first Delete lands could otherwise both fire.
 func (ed *editor) deleteDocument(id string) {
 	if !browser.Window().Confirm("Delete this document? This can't be undone.") {
 		return
 	}
+	if !ed.tryBeginAsync("doc-delete") {
+		return
+	}
 	storage := ed.storage
 	go func() {
+		defer ed.endAsync("doc-delete")
 		if err := storage.Delete(id); err != nil {
 			return
 		}

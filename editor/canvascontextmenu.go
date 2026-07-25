@@ -320,6 +320,12 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 		item("delete", "Clear", "Delete the selection", ed.clearSelection)
 		if !ed.viewMode {
 			item("translate", "Translate", "Open Google Translate for the selected text", ed.translateSelection)
+			// Task #87's own back-of-book index: needs a real selection
+			// to anchor to, so it's gated the same Edit-mode-and-has-a-
+			// selection way Add Comment is just above.
+			if ed.doc.HasSelection() {
+				item("bookmark_add", "Mark for Index…", "Add this selection to the document's own back-of-book index", ed.markSelectionForIndex)
+			}
 		}
 	}
 

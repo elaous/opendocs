@@ -81,6 +81,24 @@ func Body() gox.Node {
 		gox.El("input", []gox.Attr{
 			gox.A("id", "editor-hidden-input"), gox.A("class", "hidden-input"),
 			gox.A("type", "text"), gox.A("autocomplete", "off"),
+			gox.A("role", "textbox"), gox.A("aria-multiline", "true"),
+			gox.A("aria-label", "Document text"),
+		}),
+		// a11y-live (task #88) is the canvas-rendered document's own
+		// screen-reader story: a dedicated, visually-hidden aria-live
+		// region a11y.go's updateA11yLive keeps in sync with whatever a
+		// screen reader should hear after a cursor move or edit
+		// (model.Document.DescribeCursorContext) -- deliberately a
+		// separate element from #editor-hidden-input just above, whose
+		// own "input" listener (main.gox) treats any non-empty value as
+		// freshly-typed content to insert and immediately clears it;
+		// writing an announcement into that element's value would
+		// corrupt the document instead of merely announcing it.
+		// aria-atomic="true" so a screen reader reads the whole updated
+		// string, not just whatever changed within it.
+		gox.El("div", []gox.Attr{
+			gox.A("id", "a11y-live"), gox.A("class", "hidden-input"),
+			gox.A("aria-live", "polite"), gox.A("aria-atomic", "true"),
 		}),
 
 		gox.El("span", []gox.Attr{gox.A("id", "doc-state")}, gox.Text("(pending)")),

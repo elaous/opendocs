@@ -147,15 +147,20 @@ func (ed *editor) beginSignIn(provider string) {
 // see copySelection's own doc comment for why a blocking network call
 // can never run directly in a DOM event callback: this method is
 // itself always reached from one (the Account panel's own Sign Out
-// button, renderAccountPanel).
+// button, renderAccountPanel). The network half is guarded by
+// tryBeginAsync/endAsync (task #164, key "account-signout") -- the
+// button itself vanishes once ed.currentUser clears and the panel
+// repaints, but a click queued up just before that repaint could still
+// reach this method a second time with the same now-cleared token.
 func (ed *editor) signOut() {
 	base := ed.authBaseURL()
 	token, ok := ed.authToken()
 	ed.clearAuthToken()
 	ed.currentUser = nil
 	ed.renderAccountPanel()
-	if ok && base != "" {
+	if ok && base != "" && ed.tryBeginAsync("account-signout") {
 		go func() {
+			defer ed.endAsync("account-signout")
 			_, _ = browser.FetchOpts(model.AuthLogoutURL(base), browser.FetchOptions{
 				Method:  "POST",
 				Headers: map[string]string{"Authorization": "Bearer " + token},
@@ -195,11 +200,19 @@ func (ed *editor) wireAccountPanel() {
 // stays stuck showing a stale "signed out" state right after a login
 // redirect, or a stale provider list after a server config change. See
 // copySelection's own doc comment for why the actual network calls
-// can't run directly in this DOM event callback.
+// can't run directly in this DOM event callback. Guarded by
+// tryBeginAsync/endAsync (task #164, key "account-refresh") -- a rapid
+// close/reopen of the panel would otherwise be able to fire a second
+// overlapping refresh whose response could land, and repaint, after a
+// later one's.
 func (ed *editor) openAccountPanel() {
 	ed.renderAccountPanel()
 	ed.element("account-panel").ClassListRemove("hidden")
+	if !ed.tryBeginAsync("account-refresh") {
+		return
+	}
 	go func() {
+		defer ed.endAsync("account-refresh")
 		ed.refreshCurrentUser()
 		ed.fetchAuthProviders()
 		ed.renderAccountPanel()

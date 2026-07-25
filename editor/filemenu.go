@@ -38,14 +38,14 @@
 // (task #98) opens SigningPanel (openSigningPanel, signing.go) the
 // same way, for the same reason -- signing and checking existing
 // signatures both need their own list/button, not a one-click action.
-// This was task #127's own concretely-scoped
-// first slice of "A File menu": Import (parsing TXT/Markdown/RTF/DOCX
-// back into Blocks) and Print (task #93, real
-// `@media print`/`window.print()` canvas styling) are both
-// still-unbuilt features in their own right, not yet reachable from
-// anywhere -- see docs/ROADMAP.md's own File-menu entry for why they
-// were left out of this menu rather than added as dead/disabled
-// entries pointing at nothing.
+// This was task #127's own concretely-scoped first slice of "A File
+// menu": Import (parsing TXT/Markdown/RTF/DOCX back into Blocks) was
+// left out as a still-unbuilt feature in its own right, not yet
+// reachable from anywhere -- see docs/ROADMAP.md's own File-menu
+// entry for why. Print (task #93, print.go) has since landed --
+// opening the document as a PDF in a new tab rather than
+// `@media print`/`window.print()` canvas styling, see print.go's own
+// doc comment for why.
 package editor
 
 // wireFileMenu hooks up the File button, the backdrop's outside-click

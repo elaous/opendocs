@@ -400,6 +400,40 @@ type editor struct {
 	// GrammarCheckRanges' own v1 pattern rules aren't per-language.
 	grammarCacheText   string
 	grammarCacheIssues []model.GrammarIssue
+
+	// busyKeys backs tryBeginAsync/endAsync (guard.go, task #164): a
+	// keyed re-entrancy guard for every button/action that launches a
+	// goroutine hitting the network/IndexedDB, so a second click while
+	// the first is still in flight is silently ignored instead of
+	// racing it. nil (its own zero value) until the first
+	// tryBeginAsync call lazily allocates it.
+	busyKeys map[string]bool
+
+	// linkPanelLo/linkPanelHi and tablePanelCursor are task #164's own
+	// fix for its "category 2" bug (docs/ROADMAP.md): the Link and
+	// Insert Table panels are non-modal, so the document underneath
+	// stays clickable while either sits open -- without capturing where
+	// to act *once, at open time*, commitLinkPanel/commitTablePanel
+	// would insert at whatever the cursor/selection happens to be at
+	// the moment Insert is actually clicked, silently landing somewhere
+	// the user no longer expects if they clicked around elsewhere first.
+	// openLinkPanel/openTablePanel capture these once; commitLinkPanel/
+	// commitTablePanel restore them onto ed.doc.Cursor/Anchor right
+	// before calling InsertLink/InsertTable, the same "capture once,
+	// don't re-read live" posture toggleFindScope's own findScopeLo/
+	// findScopeHi already established for search-within-selection.
+	linkPanelLo, linkPanelHi int
+	tablePanelCursor         int
+
+	// a11yLastAnnounced is the last string updateA11yLive (a11y.go,
+	// task #88) actually wrote into #a11y-live's own textContent --
+	// compared against on every redraw so an unchanged
+	// DescribeCursorContext (most redraws: a plain repaint after
+	// scrolling, zooming, or a formatting toggle whose text and cursor
+	// position didn't move) doesn't touch the DOM or re-trigger a
+	// screen reader's own aria-live announcement for content it
+	// already read.
+	a11yLastAnnounced string
 }
 
 func newEditor(doc *html.Document) *editor {
@@ -947,6 +981,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	ed.updateDebugState()
 	ed.updateToolbarState()
 	ed.updateWordCount()
+	ed.updateA11yLive()
 }
 
 // drawPeerCursors paints task #92's own live collaborator presence:
@@ -2176,6 +2211,9 @@ func Main() {
 	ed.wireSpecialCharPicker()
 	ed.wireDocumentManager()
 	ed.wireFileMenu()
+	ed.wireTableOfContents()
+	ed.wireIndex()
+	ed.wirePrint()
 	ed.wireAccountPanel()
 	ed.wireSharePanel()
 	ed.wirePeopleSection()

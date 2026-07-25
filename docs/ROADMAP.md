@@ -305,54 +305,6 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
   **Not started**, and worth designing deliberately (a generic
   attribute-based or reflection-driven dispatch, say) rather than
   growing the hand-written switch feature by feature indefinitely.
-- **Rapid/repeated button clicks aren't guarded anywhere** -- raised as
-  a question, then audited (no code changed yet). Two genuinely
-  different problems hide under "what if the user mashes buttons":
-  1. **Buttons that kick off real async work with nothing guarding a
-     second click.** `translateSelection` (`clipboard.go`) spawns an
-     unguarded goroutine hitting the configured
-     `AppConfig.TranslateBackendURL` (`translate/translate.go`) once
-     one is set (a synchronous `window.open` otherwise); every
-     `documentmanager.go` action (open/duplicate/delete/tag-edit) runs
-     through whatever `storage.Adapter` task #121 configured --
-     genuinely slow over `Remote`/IndexedDB; `identity.go`'s
-     `refreshCurrentUser`/`fetchAuthProviders`/`signOut` and
-     `fontpicker.go`'s `loadFonts` both fetch over HTTP with no guard
-     at all. `langpack.go`'s `ensureLanguageLoaded` is the one existing
-     exception, gated by `ed.spellLanguageLoading`. None of the rest
-     disable their own button, or otherwise no-op a repeat click, until
-     the first response/timeout/user-abort actually lands -- two rapid
-     clicks race, and whichever response resolves last silently wins.
-  2. **Buttons/menu items whose own click handler returns before the
-     real work finishes.** Copy Formatting's arm/consume pattern
-     (`copyformat.go`) is already self-contained -- a second real click
-     either applies or re-arms it, no observable in-between state.
-     Every `Window.Prompt`-based flow (tag/caption/comment-edit
-     prompts) is safe by construction, since a native prompt blocks the
-     JS thread outright. The non-modal Link (`link.go`) and Insert
-     Table (`table.go`) panels are the real gap: they stay open across
-     other clicks, and their own `commitXPanel` reads whichever
-     selection/cursor is *current* when finally confirmed, not the one
-     live when the panel opened -- clicking a different formatting
-     button while either sits open can land the eventual insert
-     somewhere the user no longer expects.
-
-     Ordinary single-shot handlers (Bold, alignment, column count, and
-     the rest of the toolbar) need no guard at all: with no goroutine
-     spawned and no prompt/panel wait inside them, JS's own
-     single-threaded event loop already makes two clicks impossible to
-     interleave -- the fix belongs to the two categories above, not a
-     blanket "disable every button while any one is busy" rule, which
-     would make ordinary fast sequential use (toggle Bold, then Italic)
-     feel broken. **Not started.** Two separate, deliberately distinct
-     mechanisms once picked up: a per-action busy/in-flight flag
-     (category 1, disabling only that action's own button until it
-     resolves, errors, times out, or the page is abandoned) and a
-     "one open non-modal panel/deferred flow at a time" gate scoped to
-     button-triggered commands specifically -- explicitly **not**
-     keyboard shortcuts, which stay exactly as synchronous/unguarded as
-     they are today (category 2).
-
 The rest of this section is a wider backlog assembled during PR #18's
 own review -- none of it started yet, grouped by what naturally
 depends on what:
@@ -683,7 +635,14 @@ depends on what:
     output) -- and, since an LLM call is far slower than a pattern
     match or even a LanguageTool call, the same async/debounce design
     gap the LanguageTool path above already calls out applies here
-    even more.
+    even more. Standing up the model service itself is now **Done**
+    (`scripts/start-ollama.sh`, see the README's own "Local LLM
+    (Ollama)" section and the CHANGELOG's own entry) -- checks out/
+    starts `ollama serve`, downloads the chosen model on first run,
+    and picks which model via a `--model` flag, `$OLLAMA_MODEL`, or an
+    interactive checkbox-style menu. The client-side integration this
+    bullet's own paragraph above describes (the `AppConfig` field, the
+    actual `/api/generate` call and response contract) is still open.
   - **Inline squiggle interaction, well beyond today's "right-click
     for suggestions" baseline**: on hover over a flagged span (red for
     spelling, blue for grammar -- already the two squiggle colors
@@ -1281,19 +1240,13 @@ depends on what:
   `comment.go`'s own doc comment draws between comments (v1,
   shipped) and track changes (still open) -- left as its own follow-up
   task. A margins editor is now **Done** (task #85, see its own entry
-  below). A table of contents (auto-generated from headings; a
-  **document outline/navigator** covering the in-app "jump to a
-  heading" need is **Done**, see `outline.go`/`model/outline.go` above,
-  but that's editor chrome, not real document content, so a generated
-  table of contents inserted into the document itself remains a
-  distinct, separate gap) and a back-of-book index (page-number
-  references collected across the document) are all still open too --
-  see the Tag system and Background images entries above for what
-  shipped there (both were also once described in this same bullet,
-  back when neither existed yet).
-- **Platform and polish.** Accessibility (a canvas-rendered document has
-  no screen-reader story at all today -- needs an ARIA-live/shadow-DOM
-  text mirror or similar on top of the existing rendering); an in-app
+  below). A table of contents and a back-of-book index are now
+  **Done** too (task #87, see the CHANGELOG's own entry) -- see the Tag
+  system and Background images entries above for what else shipped
+  there (both were also once described in this same bullet, back when
+  neither existed yet).
+- **Platform and polish.** Accessibility (task #88) is now **Done**
+  too (see the CHANGELOG's own entry); an in-app
   keyboard shortcut reference panel is **Done** (see the "Keyboard
   shortcut reference panel" entry above -- `#shortcuts-panel`, opened
   by the toolbar's Shortcuts button); paste/drag-drop image insertion
@@ -1315,11 +1268,10 @@ depends on what:
   prompting for a registry URL/config and adding it to a per-user list
   gojiberry's fontserver then queries alongside its built-in ones, is
   the planned shape once the backend side of pluggable registries
-  above is built; print/print-preview
-  styling (`@media print`/`window.print()`, distinct from PDF export --
-  a canvas doesn't print natively at the right resolution/pagination); a
+  above is built. Print/print-preview styling (task #93) is now
+  **Done** too, see the CHANGELOG's own entry. A
   native mobile backend eventually, alongside (not replacing) today's
-  browser/WASM one.
+  browser/WASM one, remains open.
 - **Later, explicitly lower priority:** full user-facing app
   documentation with screenshots (distinct from this file's own
   developer-oriented architecture notes), and a handful of real example

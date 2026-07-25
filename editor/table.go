@@ -25,11 +25,16 @@ func (ed *editor) wireTablePanel() {
 
 // openTablePanel resets #table-panel's row/column fields to a
 // reasonable default (3x3, matching the panel's own static HTML
-// defaults, in case an earlier open left different values behind) and
-// shows it.
+// defaults, in case an earlier open left different values behind),
+// captures the cursor's own current position into ed.tablePanelCursor
+// (task #164 -- see the editor struct's own doc comment for why: this
+// panel is non-modal, so commitTablePanel must insert at the cursor
+// position that was live *here*, not wherever it's since moved to
+// while the panel sat open), and shows the panel.
 func (ed *editor) openTablePanel() {
 	ed.element("table-rows").SetValue("3")
 	ed.element("table-cols").SetValue("3")
+	ed.tablePanelCursor = ed.doc.Cursor
 	ed.element("table-panel").ClassListRemove("hidden")
 	ed.element("table-rows").Focus()
 }
@@ -37,7 +42,12 @@ func (ed *editor) openTablePanel() {
 // commitTablePanel reads the panel's own row/column fields, inserts
 // the table (document.InsertTable clamps out-of-range or unparseable
 // values to something sane rather than rejecting them outright), and
-// closes the panel.
+// closes the panel. Restores ed.tablePanelCursor (captured at open
+// time by openTablePanel) onto the document's own cursor/anchor first
+// -- InsertTable itself always acts on the *current* cursor, so this
+// is what actually makes the table land where the panel was opened.
+// Clamped to the document's own current length in case content was
+// deleted (shrinking the document) while the panel was open.
 func (ed *editor) commitTablePanel() {
 	rows, err := strconv.Atoi(ed.element("table-rows").GetValue())
 	if err != nil {
@@ -47,6 +57,8 @@ func (ed *editor) commitTablePanel() {
 	if err != nil {
 		cols = 3
 	}
+	pos := clampInt(ed.tablePanelCursor, 0, ed.doc.Len())
+	ed.doc.Cursor, ed.doc.Anchor = pos, pos
 	ed.doc.InsertTable(rows, cols)
 	ed.element("table-panel").ClassListAdd("hidden")
 	ed.hidden.Focus()
