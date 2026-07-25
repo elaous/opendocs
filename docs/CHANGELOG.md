@@ -4145,3 +4145,71 @@ unedited from its original text.
   same `Document.ExportPDF()`, so an isolated PDF-only exclusion would
   also silently break Print, an awkward coupling not worth taking on
   for one format's own binary-size savings.
+
+- **Infra deploy options via go-cloud, first concrete slice: a
+  `BlobAdapter` for gojiberry's own docstore (task #174).** New
+  `gojiberry/docstore/blob.go`: `BlobAdapter` implements `Adapter`
+  (`Save`/`Load`/`List`/`Delete`) directly on top of
+  [go-cloud](https://gocloud.dev)'s `*blob.Bucket` -- a portable
+  client library, not an infra-provisioning tool, opened by URL
+  scheme (`blob.OpenBucket(ctx, "file:///...")` vs `"s3://..."` vs
+  `"gs://..."` vs `"mem://"`, the driver picked at runtime by which
+  `gocloud.dev/blob/*` package a given binary blank-imports, `fileblob`
+  and `memblob` blank-imported here). Registered as `"blob"` under the
+  same `RegisterAdapter` self-registration convention every other
+  backend uses, config `BlobConfig{URL, Prefix}` -- `Prefix` plays the
+  same role `S3Config.Prefix` already does. Deliberately additive, not
+  a replacement: `S3Adapter`/`LocalFSAdapter` both stay exactly as
+  they are, so no existing deployment's own `GOJIBERRY_DOCSTORE_BACKEND`
+  config needs to change.
+
+  This is the roadmap entry's own concretely-named deliverable ("fold
+  `S3Adapter`/`LocalFSAdapter` into a single go-cloud-backed
+  implementation") landed as a genuinely new, parallel option rather
+  than a swap -- the AWS-SDK-vs-`os`-package split between the two
+  existing adapters collapses into "which URL scheme was configured"
+  for anyone opting into `"blob"`, and GCS support (previously absent
+  entirely) comes along for free as a third scheme, no new adapter
+  code needed for it at all.
+
+  New `docstore/blob_test.go`, following the same
+  `testAdapterConformance` shared-behavioral-contract pattern every
+  other backend's own test file already uses (`s3_test.go`,
+  `localfs_test.go`), plus its own prefix-handling and
+  `BuildAdapter("blob", ...)` config-wiring tests -- all run against a
+  real `*blob.Bucket` opened with `"mem://"` (memblob, go-cloud's own
+  in-memory driver), not a hand-written fake, since go-cloud already
+  ships one that needs no live cloud credential.
+
+  **A real dependency-resolution snag, worth recording**: adding
+  `gocloud.dev` and running a plain `go mod tidy` failed with an
+  "ambiguous import" error for `cloud.google.com/go/compute/metadata`
+  -- `go mod tidy` pulls in a directly-imported package's own *test*
+  dependencies too (`gocloud.dev/blob`'s own tests exercise its GCS
+  driver, `cloud.google.com/go/storage`, which wants a newer, split-out
+  `cloud.google.com/go/compute/metadata` module), and gojiberry's
+  existing (unrelated, pre-existing) dependency on
+  `github.com/spf13/viper` pinned an old `cloud.google.com/go/compute
+  v1.6.1` that still bundled its own `metadata` package internally --
+  two different modules providing the same import path at once, which
+  Go's module resolution correctly refuses to guess between. Fixed by
+  explicitly bumping `cloud.google.com/go/compute` to a version past
+  where that split happened (`v1.65.0`) before re-running `go mod
+  tidy`, letting MVS's own "highest version wins" resolve the ambiguity
+  cleanly rather than picking a side by hand. `go tool golangci-lint`
+  and `go test ./...` both confirmed clean (the only lint findings are
+  three pre-existing, unrelated `errcheck` issues in `auth_test.go`)
+  after the fix. OnDesign's own `go.mod`/`go.sum` needed a matching
+  `go mod tidy` too, since its `replace github.com/elaous/gojiberry =>
+  ../gojiberry` directive picks up gojiberry's new transitive
+  dependency graph directly.
+
+  **Still open**, matching this entry's own roadmap pointer: the
+  `deployment`/`platform` two-enum config switch and the
+  `Deployer`/`ResourceProvisioner`-shaped Go interface this codebase
+  would own are both not started. `BlobAdapter` demonstrates go-cloud's
+  own value concretely but isn't yet wired into any config-driven
+  deployment switch -- a deployer wanting it today configures
+  `GOJIBERRY_DOCSTORE_BACKEND=blob` directly, the same way every other
+  backend already works, not through a higher-level `deployment=aws`/
+  `gcp` setting that doesn't exist yet.

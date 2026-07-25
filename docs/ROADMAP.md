@@ -1829,14 +1829,24 @@ depends on what:
   (real Go, not HCL) -- but is IaC-flavored either way, a different
   layer from what go-cloud itself solves, so not a substitute for it.
 
-  Concrete deliverable, unchanged in shape from the original sketch:
-  a small Go interface this codebase defines and owns (a
-  `Deployer`/`ResourceProvisioner`-shaped contract the `deployment`
-  enum dispatches on) -- go-cloud satisfies the client-library half of
-  that contract directly; the provisioning half (if it ends up needed
-  at all beyond Terraform docs) stays open for a Pulumi-backed
-  implementation later without re-deciding `deployment`/`platform`'s
-  own shape.
+  **Concrete deliverable, first slice: Done, v1** -- see CHANGELOG.md
+  for the full writeup. `gojiberry/docstore` gained a sixth `Adapter`
+  implementation, `BlobAdapter`, built directly on go-cloud's own
+  `*blob.Bucket` (registered as `"blob"`, alongside `"s3"`/`"minio"`,
+  not in place of them) -- exactly the concrete "fold `S3Adapter`/
+  `LocalFSAdapter` into a single go-cloud-backed implementation"
+  deliverable this entry's own sketch called out, minus actually
+  retiring the two existing adapters, which stayed as-is so no
+  existing deployment's own config needs to change. **Still open**:
+  the `deployment`/`platform` enum settings and the
+  `Deployer`/`ResourceProvisioner`-shaped Go interface this codebase
+  would define and own the client-library half of are both not
+  started -- `BlobAdapter` demonstrates go-cloud's own value directly
+  (one adapter, every URL-scheme-selected backend go-cloud supports)
+  but doesn't yet wire it into a `deployment` config switch anywhere;
+  the provisioning half (if it ends up needed at all beyond Terraform
+  docs) remains open for a Pulumi-backed implementation later without
+  re-deciding `deployment`/`platform`'s own shape.
 
   `platform` is the more separable half of the original two-enum
   idea: `mobile`/`desktop`/`web` is arguably not an infra-provisioning
