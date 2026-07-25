@@ -19,6 +19,30 @@ wasm:
 	GOOS=js GOARCH=wasm go build -o main.wasm ./cmd/ondesign
 	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" .
 
+# wasm-signin-required is task #170's own deployment-opt-in build: the
+# whole app is gated behind sign-in (authgate.go's signInRequired())
+# instead of the default plain `wasm` target's fully-optional sign-in.
+# A real deployment choosing this needs a document server with
+# /auth/* actually mounted (gojiberry/docstore's own
+# GOJIBERRY_DOCSTORE_AUTH_PROVIDERS) and StorageRemoteURL pointed at
+# it -- see docs/ROADMAP.md's own entry for the fuller design.
+.PHONY: wasm-signin-required
+wasm-signin-required:
+	GOOS=js GOARCH=wasm go build -ldflags "-X github.com/elaous/OnDesign/editor.requireSignInBuildFlag=1" -o main.wasm ./cmd/ondesign
+	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" .
+
+# wasm-dev is wasm-signin-required's own local dev/test/CI
+# counterpart: gates the app the same way, but installs a fixed,
+# obviously-fake identity (authgate.go's devUser) in place of a real
+# session instead of ever showing the sign-in gate -- never meant to
+# reach a real deployment, kept to its own build target so "did I
+# accidentally ship the bypass" stays a build-target choice, not a
+# config file someone forgot to flip back.
+.PHONY: wasm-dev
+wasm-dev:
+	GOOS=js GOARCH=wasm go build -ldflags "-X github.com/elaous/OnDesign/editor.requireSignInBuildFlag=1 -X github.com/elaous/OnDesign/editor.devAuthBypassBuildFlag=1" -o main.wasm ./cmd/ondesign
+	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" .
+
 .PHONY: serve
 serve:
 	@echo "open http://localhost:8080/"

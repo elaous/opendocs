@@ -3205,3 +3205,77 @@ unedited from its original text.
   mechanism being tested) -- kept in its own script, not folded into
   `verify_saveerror.ts`'s faster failing-backend cases, so its ~30s
   cost doesn't slow down the rest of that file's own iteration speed.
+- **A login page + a dev/test auth-bypass build flag.** Task #141
+  already built real OIDC sign-in end to end, but signing in stayed
+  entirely optional -- this adds an actual gate blocking the whole app
+  until someone's signed in, and a separate build-time bypass for
+  local dev/test/CI. Both stay deliberately opt-in: neither `make wasm`
+  (the default) nor anything reachable from it changes at all -- the
+  fully-offline, no-backend-configured experience this app was built
+  around by default is completely unaffected unless a build explicitly
+  opts in.
+
+  `authgate.go`'s `requireSignInBuildFlag`/`devAuthBypassBuildFlag` are
+  ldflags-settable strings (Go's `-ldflags "-X ..."` only sets string
+  package-level vars) baked in at compile time, not read from
+  `AppConfig` or an env var at runtime -- a real *deployment* decision
+  belongs in the compiled bundle a deployer chooses to ship, not a
+  client-side setting a browser could just clear. Two new Makefile
+  targets: `make wasm-signin-required` (gates the app) and `make
+  wasm-dev` (gates it too, but installs a fixed, obviously-fake
+  identity -- `dev-user@local.test` / "Dev User" -- instead of ever
+  showing the gate) alongside the unchanged default `make wasm`.
+
+  `Main()` (`main.gox`) now resolves identity (consume any
+  `#auth_token=...`, refresh the current session, then fall back to
+  the fixed dev identity if `devAuthBypassActive()` and nobody's really
+  signed in) *before* anything else, and returns early into a new
+  `#signin-gate` overlay (`ui/signingate.gox`, `authgate.go`'s
+  `showSignInGate`) when `signInRequired()` and still nobody's signed
+  in -- before `ed.wire()` or any of the rest of normal startup ever
+  runs, so no toolbar/canvas interaction is wired at all while the gate
+  is up. The gate reuses `identity.go`'s own provider-button rendering
+  directly (`appendSignInProviderButtons`, extracted out of
+  `renderAccountPanel` once the gate needed the exact same list a
+  second time) rather than duplicating it; clicking a provider button
+  is the same `beginSignIn` real-page-navigation redirect the Account
+  panel already uses, so completing sign-in is an ordinary fresh page
+  load landing back with a token to consume, not a state the gate
+  itself has to track.
+
+  Two real bugs caught along the way, both in existing code the dev
+  bypass exposed rather than anything new: `renderAccountPanel`
+  checked "is a document server configured" before "is anyone signed
+  in," so a dev-bypassed identity with no server configured showed the
+  "configure a server" hint instead of "Signed in as Dev User" -- fixed
+  by checking `ed.currentUser` first, since a signed-in identity is
+  meaningful regardless of *how* it got there. `refreshCurrentUser`
+  unconditionally nil'd `ed.currentUser` whenever there was no
+  token/server to check against -- harmless for a real session (there
+  was never anything to lose), but it silently signed the dev identity
+  back out every time `openAccountPanel`'s own goroutine called it
+  again (i.e. every time anyone opened the Account panel) -- fixed to
+  leave `ed.currentUser` untouched under `devAuthBypassActive()`.
+
+  New `authgate_test.go`: unlike every other e2e test here, which all
+  share one plain `make wasm`-equivalent build via `buildWASM`/
+  `TestEditorEndToEnd`'s own shared httptest server, these build flags
+  only take effect at compile time, so testing them for real needs a
+  genuinely different compiled `main.wasm` per combination -- new
+  `buildWASMVariant` builds one into its own temp directory with the
+  given `-ldflags` and serves it from its own httptest server.
+  `TestSignInGateEndToEnd`/`e2e/verify_signingate.ts` drive the
+  `wasm-signin-required` build: the gate with no server configured (a
+  "contact your administrator" message, no button to click), and with
+  a provider registered (a real "Sign in with Google" button that
+  navigates the whole page to its own login URL on click).
+  `TestDevAuthBypassEndToEnd`/`e2e/verify_devauthbypass.ts` drive the
+  `wasm-dev` build: the gate never shows, typing works immediately (
+  proving `ed.wire()` actually ran, not just that the overlay happens
+  to be invisible), and the Account panel confirms the fixed dev
+  identity is really signed in.
+
+  Still open: the bypass only fabricates identity client-side, so it
+  won't satisfy `docstore`'s own server-side ACL enforcement -- see
+  ROADMAP.md's own note on a fake-but-real OIDC provider as the
+  follow-on for actually exercising those paths end to end.

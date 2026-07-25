@@ -2390,6 +2390,21 @@ func Main() {
 	doc := browser.Document()
 	ed := newEditor(doc)
 	ed.caretOn = true
+
+	// Resolve identity before anything else: task #170's own
+	// signInRequired()/devAuthBypassActive() gate (authgate.go) needs
+	// to know whether anyone's really signed in before deciding
+	// whether to show the ordinary app at all.
+	ed.consumeAuthTokenFromLocation()
+	ed.refreshCurrentUser()
+	if ed.currentUser == nil && devAuthBypassActive() {
+		ed.currentUser = &devUser
+	}
+	if signInRequired() && ed.currentUser == nil {
+		ed.showSignInGate()
+		select {} // keep the wasm program alive for the gate's own listeners
+	}
+
 	ed.initUndo()
 	ed.wire()
 	ed.wireStyleEditor()
@@ -2408,8 +2423,6 @@ func Main() {
 	ed.wireSharePanel()
 	ed.wirePeopleSection()
 	ed.wireCanvasContextMenu()
-	ed.consumeAuthTokenFromLocation()
-	ed.refreshCurrentUser()
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.refreshViewModeUI()

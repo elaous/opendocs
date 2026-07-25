@@ -1639,54 +1639,24 @@ depends on what:
   what a hand-rolled OOXML writer can round-trip faithfully (no
   tracked-changes/comments import, no complex nested-table layouts)
   to apply symmetrically to import.
-- **A login page + a dev/test auth-bypass build flag: not started.**
-  Task #141 already built real OIDC sign-in end to end
-  (`gojiberry/auth`'s `Manager`, `docstore`'s optional `/auth/*`
-  mount, this repo's own `identity.go`/Account panel) -- but signing in
-  is entirely optional today: the app is fully usable, and every
-  document fully editable, with nobody signed in at all. What's being
-  asked for here is a different, bigger thing -- an actual gate in
-  front of the app that blocks use until someone's signed in, for a
-  deployment that wants that (an org rolling out a shared `docstore`
-  with real per-document ACLs, say) -- which has to stay a deliberate,
-  opt-in *deployment* choice (a new config, distinct from anything
-  `AppConfig` already carries, since that's a per-document/browser
-  setting persisted in storage, not a whole-app access-control
-  decision) rather than something forced onto every consumer of this
-  codebase, including the fully-offline, no-backend-configured use this
-  app was built to support as its own default.
+- **A login page + a dev/test auth-bypass build flag: Done** -- see
+  CHANGELOG.md for the full writeup. Both stayed exactly the "two
+  independent, but related" pieces this entry originally sketched: a
+  deployment-opt-in gate blocking the whole app until sign-in (never
+  forced onto the default fully-offline experience), and a separate,
+  narrower build-time bypass for local dev/test/CI.
 
-  The dev/test bypass is the more concretely-scoped half, and worth
-  separating from the gate itself: a build-time flag (Go's own
-  `-ldflags "-X pkg.varName=value"`, injected at `go build` time rather
-  than an `AppConfig`/env toggle read at runtime -- the same
-  distinction task #94's compiled-in template text or this file's own
-  "Go toolchain" entries already draw between build-time and runtime
-  configuration) that, when set, skips the gate and populates
-  `ed.currentUser` with a fixed, obviously-fake identity (something
-  like `dev-user@local.test` / "Dev User", not a randomly-generated one
-  -- a stable ID keeps dev testing of comments/@mentions/ACLs
-  deterministic across runs, and an obviously-fake address means it's
-  never mistaken for a real credential if it ever ends up in a
-  screenshot or log). Concretely, a second Makefile target alongside
-  the existing `wasm` one (`make wasm-dev`, adding the `-ldflags`) --
-  never the default `make wasm` a real deploy uses -- keeps "did I
-  accidentally ship the bypass" a build-target choice, not a config
-  file someone forgot to flip back.
-
-  One real gap worth calling out in that design: the bypass as sketched
-  only fabricates identity *client-side* -- it wouldn't hand the
-  client a bearer token `docstore`'s own ACL enforcement (task #140)
-  would actually accept, since nothing server-side ever issued one. For
-  local UI/UX iteration on the login screen itself, that's fine; for
-  actually exercising server-enforced ACL/sharing paths end to end (the
-  new `integration/` package, task #161, is exactly the kind of test
-  that would want this), a fake-but-real login is worth more than a
-  stubbed one -- `gojiberry/auth`'s own test suite already drives a
-  real login → callback round trip against a fake OIDC provider
-  (`oidctest`-based) for exactly this reason, and standing up that same
-  fake provider as a `docker-compose.yml` service `auth.Manager` can
-  point `IssuerURL` at would give integration tests (and local dev) a
-  real, server-trusted session instead of a client-only stub -- a
-  second thing worth building alongside the simpler bypass, not instead
-  of it.
+  Still open: the bypass as built only fabricates identity
+  *client-side* -- it doesn't hand the client a bearer token
+  `docstore`'s own ACL enforcement (task #140) would actually accept,
+  since nothing server-side ever issued one. For actually exercising
+  server-enforced ACL/sharing paths end to end (the `integration/`
+  package, task #161, is exactly the kind of test that would want
+  this), a fake-but-real login is worth more than a stubbed one --
+  `gojiberry/auth`'s own test suite already drives a real login →
+  callback round trip against a fake OIDC provider (`oidctest`-based)
+  for exactly this reason, and standing up that same fake provider as
+  a `docker-compose.yml` service `auth.Manager` can point `IssuerURL`
+  at would give integration tests (and local dev) a real,
+  server-trusted session instead of a client-only stub. Not attempted
+  here.
