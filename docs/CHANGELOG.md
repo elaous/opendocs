@@ -84,12 +84,15 @@ unedited from its original text.
 - **Structural content that doesn't fit today's block model.** Tables
   are **Done, v1** (task #78) -- see the dedicated entry below for
   what shipped and what's still deliberately out of scope (cell
-  word-wrap, merge, per-cell borders/shading). Formulas are still part
-  of the "tables, formulas, hr" gap flagged earlier in this section;
-  snippets (dictionary, bibliography, reference, and quote entries,
-  among others) are smaller, reusable pre-formatted block templates,
-  closer in spirit to the document-templates item below than to
-  tables/formulas.
+  word-wrap, merge, per-cell borders/shading). Formulas are now also
+  **Done, v1** (task #99, see the dedicated entry below). Snippets
+  (dictionary, bibliography, reference, and quote entries) are now
+  also **Done, v1** too (task #102, see the dedicated entry below) --
+  smaller, reusable pre-formatted block content, inserted at the
+  cursor of the document already open, closer in spirit to the
+  document-templates item below than to tables/formulas, which is
+  exactly why it needed its own insertion logic rather than reusing
+  either.
 
 - **Export**. **Done** -- all seven formats (task #72: PDF, MD, TXT,
   RTF, DOCX, HTML, EPUB), staged one at a time:
@@ -3915,3 +3918,85 @@ unedited from its original text.
   straight to a connected embosser" (the sketch's other output path,
   alongside downloadable `.brf`) wasn't attempted, since a `.brf`
   download is already what real embosser software consumes directly.
+
+- **Snippets: dictionary/bibliography/reference/quote entries (task
+  #102).** New `model/snippets.go`: `Snippet{ID, Name, Category,
+  Description, Lines []SnippetLine}`, `BuiltinSnippets` (five entries
+  -- Dictionary Entry, Bibliography Entry in both APA and MLA style,
+  Reference/Footnote, Block Quote), `SnippetByID`, and
+  `InsertSnippet(d, s)`, which inserts `s`'s own `Lines` at the
+  document's current primary cursor. Same "ship a curated, fixed
+  built-in list, not a whole authoring subsystem" cut the earlier
+  document-templates entry above already took, for the same reason:
+  no user-authored/saved snippets in v1, just this list. The one real
+  design difference from `model/templates.go`'s own `ApplyTemplate`
+  (task #94) is *where* the content lands -- a template populates a
+  brand new, otherwise-empty document, while a snippet inserts into
+  whatever document is already open, at wherever the cursor already
+  is, which needed its own insertion logic rather than reusing
+  `ApplyTemplate`'s.
+
+  `InsertSnippet` mirrors `InsertTable`'s own two-branch shape
+  (`blocks.go`) exactly, including its newline accounting: if the
+  cursor sits in an empty paragraph, that line is reused in place
+  (`len(s.Lines)` newlines -- one trailing beyond a plain join, so the
+  empty line's own empty suffix becomes a fresh blank paragraph right
+  after the snippet, ready to keep typing in); otherwise the current
+  line is split, with one additional leading newline, so the
+  cursor's own before/after text on both sides survives as its own
+  unchanged block and the *original* suffix text -- not a separate
+  blank paragraph -- is what follows the snippet, exactly like
+  `InsertTable`'s own `TestInsertTableSplitsANonEmptyLine`. Multi-
+  cursor selections collapse to the primary cursor first, the same
+  "there's no sane multi-cursor reading of this" precedent
+  `InsertTable`/`InsertFormula` both already set.
+
+  On the browser side: `editor/snippets.go` (js&&wasm) mirrors
+  `templates.go`'s own `wireTemplatesPanel`/`renderTemplatesList`
+  shape -- `#snippets-panel` (`ui/snippetspanel.gox`, `SnippetsPanel`)
+  is a static, render-once list, reached from the File menu's new
+  "Insert Snippet…" item (`filemenu.go`/`ui/filemenu.gox`) the same
+  way "New from Template…" already is. `renderSnippetsList` groups
+  cards under a `.snippet-category` heading per `Snippet.Category`
+  (Dictionary/Bibliography/Reference/Quote) rather than
+  `renderTemplatesList`'s flat list, since grouping is what actually
+  helps someone scanning for "a citation" versus "a definition" among
+  five otherwise similarly-shaped cards. Each card reuses
+  `TemplatesPanel`'s own `.template-item`/`-label`/`-meta`/`-actions`
+  CSS, the same "same visual shape, don't duplicate the rules" call
+  `templates.go`'s own doc comment already made for `VersionPanel`.
+  Picking a card calls `insertSnippet`, which runs
+  `model.InsertSnippet` against the document already open, closes the
+  panel, and redraws/saves -- no cursor-position capture at open time
+  the way the (non-modal, toolbar-anchored) Insert Table dialog needs
+  (`table.go`'s own `tablePanelCursor`), since `#snippets-panel` is a
+  full-viewport modal like every other Settings-style panel here,
+  which already blocks the cursor from moving while it's open.
+
+  New tests: `model/snippets_test.go` -- `TestInsertSnippetConverts
+  AnEmptyParagraphInPlace`/`TestInsertSnippetSplitsANonEmptyLine`
+  (mirroring `tables_test.go`'s own two `InsertTable` tests almost
+  line for line, including re-checking `assertBlocksInvariant` after
+  each), `TestInsertSnippetEveryBuiltinSnippetRoundTrips` (every
+  built-in snippet, inserted mid-line, produces the expected block
+  count and keeps `len(d.Blocks)` in sync with `len(d.LogicalLines())`),
+  and `TestSnippetByIDUnknownReturnsFalse`. `e2e/verify_snippets.ts`
+  drives the real panel: card/category-heading counts and labels,
+  inserting Block Quote into the document's own single empty
+  paragraph (reuse branch), then inserting Dictionary Entry mid-line
+  into "hello world" (split branch) and confirming "hello" and
+  "world" both survive as their own separate, unmerged text on either
+  side of the inserted snippet.
+
+  **A real bug caught before ever running, not after**: the first
+  draft of `InsertSnippet`'s split branch didn't add the extra leading
+  newline `InsertTable`'s own formula does, which would have silently
+  merged any real text after the cursor into the snippet's own last
+  line's block instead of preserving it as its own block -- exactly
+  the kind of adjacent-content corruption a structural insert must
+  never cause. Caught by re-deriving `InsertTable`'s own exact
+  newline/segment-merging accounting from its source and its two
+  existing tests before writing this function's own equivalent logic,
+  rather than assuming a first draft that merely "looked right" was
+  correct; `TestInsertSnippetSplitsANonEmptyLine` now pins the fixed
+  behavior down directly.

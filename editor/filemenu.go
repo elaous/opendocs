@@ -42,7 +42,13 @@
 // (openTemplatesPanel, templates.go) the same way, for the same
 // reason again -- picking among several built-in starting points is a
 // browse-a-list action, not a single click, the same shape Open
-// Documents… already has with the document manager.
+// Documents… already has with the document manager. Insert Snippet…
+// (task #102) opens SnippetsPanel (openSnippetsPanel, snippets.go)
+// the same way again -- browsing a short built-in list of dictionary/
+// bibliography/reference/quote entries and inserting the picked one
+// at the cursor (model.InsertSnippet), the same list-then-pick shape
+// as New from Template… just acting on the document already open
+// instead of starting a fresh one.
 // This was task #127's own concretely-scoped first slice of "A File
 // menu": Import (parsing an external document back into Blocks) was
 // left out as a still-unbuilt feature in its own right, not yet
@@ -69,6 +75,10 @@ func (ed *editor) wireFileMenu() {
 	ed.on("file-menu-templates", "click", func() {
 		ed.closeFileMenu()
 		ed.openTemplatesPanel()
+	})
+	ed.on("file-menu-snippets", "click", func() {
+		ed.closeFileMenu()
+		ed.openSnippetsPanel()
 	})
 	ed.on("file-menu-open", "click", func() {
 		ed.closeFileMenu()

@@ -2212,6 +2212,7 @@ func (ed *editor) wire() {
 	ed.wireHistoryPanel()
 	ed.wireVersionPanel()
 	ed.wireTemplatesPanel()
+	ed.wireSnippetsPanel()
 	ed.wireVoiceOver()
 	ed.wireDictation()
 	ed.wireSigningPanel()

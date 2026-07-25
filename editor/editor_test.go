@@ -50,6 +50,7 @@ var editorE2EScripts = []string{
 	"e2e/verify_print.ts",
 	"e2e/verify_spellgrammarv2.ts",
 	"e2e/verify_templates.ts",
+	"e2e/verify_snippets.ts",
 	"e2e/verify_i18n.ts",
 	"e2e/verify_voiceover.ts",
 	"e2e/verify_dictation.ts",

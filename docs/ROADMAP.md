@@ -254,6 +254,13 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
   just another font/case transform. (Tables and formulas, once also
   listed here, are both **Done** -- see the Tables and Insert formula
   entries in docs/CHANGELOG.md.)
+- **Snippets (task #102): dictionary/bibliography/reference/quote
+  entries. Done, v1** -- five built-in snippets (`model.BuiltinSnippets`)
+  inserted at the current cursor via `model.InsertSnippet`, a File
+  menu > "Insert Snippet…" panel modeled directly on the document
+  templates panel (task #94). See docs/CHANGELOG.md for the full
+  writeup, including the newline-accounting bug caught before it ever
+  ran.
 - **Page elements**: running headers/footers, page numbers, and
   footnotes — none of these are part of the document's own linear text
   flow (a footnote's *marker* sits inline, but its *content* renders

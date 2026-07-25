@@ -53,7 +53,10 @@ func fileMenuItem(id, iconName, title, label string) gox.Node {
 // Open Documents… already has with the document manager. Account…
 // (task #141) is the same kind of exception, opening AccountPanel.
 // New from Template… (task #94) follows the same shape too, opening
-// TemplatesPanel.
+// TemplatesPanel. Insert Snippet… (task #102) follows it again,
+// opening SnippetsPanel -- the same "browse a short built-in list"
+// shape, just inserting at the cursor of the document already open
+// rather than starting a fresh one.
 // #file-menu-backdrop catches an outside click to close the menu, the
 // same pattern task #126's own #docmanager-contextmenu-backdrop
 // already established. Every item is wired in filemenu.go to a
@@ -74,6 +77,7 @@ func FileMenu() gox.Node {
 		gox.El("div", []gox.Attr{gox.A("id", "file-menu"), gox.A("class", "file-menu hidden")},
 			fileMenuItem("file-menu-new", "note_add", "Start a new blank document", "New Document"),
 			fileMenuItem("file-menu-templates", "dashboard_customize", "Start a new document from a built-in template", "New from Template…"),
+			fileMenuItem("file-menu-snippets", "content_paste", "Insert a built-in snippet (dictionary, bibliography, reference, or quote entry) at the cursor", "Insert Snippet…"),
 			fileMenuItem("file-menu-import-docx", "upload_file", "Start a new document from a .docx file (Word 365, or a Google Doc downloaded as Word)", "Import Word Document…"),
 			fileMenuItem("file-menu-open", "folder_open", "Browse, open, or duplicate saved documents", "Open Documents…"),
 			fileMenuItem("file-menu-versions", "restore", "Save and restore versions of this document", "Version History…"),
