@@ -3765,6 +3765,20 @@ unedited from its original text.
   ref" error rather than silently building against a mismatched
   gojiberry and passing for the wrong reason.
 
+  **A third real bug, surfaced only once the build itself started
+  passing**: the `e2e` job's own `go test ./...` step failed inside
+  `verify_export.ts`'s PDF-export check with `Executable not found in
+  $PATH: "pdftotext"`. Not a code or test bug -- `verify_export.ts`
+  deliberately shells out to `pdftotext` (from `poppler-utils`) to
+  check the exported PDF's own text content with a real, font-aware
+  extractor rather than hand-parsing `gopdf`'s own output byte layout.
+  `poppler-utils` happens to be preinstalled in this sandbox's own dev
+  image, which is exactly why this never showed up in any local run --
+  a bare `ubuntu-latest` GitHub Actions runner doesn't ship it. Fixed
+  by adding an explicit `sudo apt-get install -y poppler-utils` step to
+  the `e2e` job, right before the existing "Install e2e dependencies"
+  step.
+
 - **Opt-in, command-only telemetry for debugging (task #178).** New
   `editor/telemetry` package, split the same way `grammarllm` already
   is: `telemetry.go` (pure, natively testable -- no js/wasm dependency
