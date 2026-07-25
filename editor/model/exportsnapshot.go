@@ -165,6 +165,69 @@ func (d *Document) ExportMarkdown() string {
 	return string(data)
 }
 
+// ExportSelectionMarkdown serializes the primary cursor's current
+// selection to Markdown -- the canvas context menu's own "Copy as
+// Markdown," right alongside plain Copy (clipboard.go's
+// copySelectionAsMarkdown). Reuses exactly the same per-block
+// rendering ExportMarkdown does for a whole document (export.Markdown
+// itself has no notion of "whole document" vs. "partial selection,"
+// only a Snapshot's own Blocks), just built from the subset of blocks
+// the selection actually touches, with the first/last touched block's
+// own Segments clipped to the selected sub-range -- exportSegments
+// already takes an arbitrary [lo, hi), the same primitive
+// exportSnapshot uses per-block, so no new splitting logic is needed
+// here. "" with no selection.
+//
+// Image/table-cell/form-field blocks are skipped outright when the
+// selection spans one: a table cell's own text already has nothing
+// better than a single "[Table]" placeholder for the whole table in
+// the full exporter (case TableCell in markdown.go), an image has no
+// text of its own to select in the first place, and a form field's
+// export text is a static placeholder, not real selectable content --
+// none of the three have anything more useful to contribute to a
+// text-selection copy than plain Copy's own selectedText already
+// gives.
+func (d *Document) ExportSelectionMarkdown() string {
+	if !d.HasSelection() {
+		return ""
+	}
+	lo, hi := d.Selection()
+	lines := d.LogicalLines()
+
+	var blocks []export.Block
+	for li, b := range d.Blocks {
+		line := lines[li]
+		if line.End <= lo || line.Start >= hi {
+			continue
+		}
+		if b.Kind == BlockImage || b.Kind == BlockTableCell || b.Kind == BlockFormField {
+			continue
+		}
+		segLo, segHi := line.Start, line.End
+		if segLo < lo {
+			segLo = lo
+		}
+		if segHi > hi {
+			segHi = hi
+		}
+		eb := export.Block{
+			Kind:     exportBlockKind(b.Kind),
+			Level:    b.Level,
+			Segments: exportSegments(d, segLo, segHi),
+		}
+		if b.Kind == BlockNumberedItem {
+			eb.NumberedIndex = NumberedItemIndex(d.Blocks, li)
+		}
+		blocks = append(blocks, eb)
+	}
+	if len(blocks) == 0 {
+		return ""
+	}
+
+	data, _ := export.Markdown{}.Export(export.Snapshot{Blocks: blocks})
+	return string(data)
+}
+
 // ExportText serializes d's entire content to plain text.
 func (d *Document) ExportText() string {
 	data, _ := export.PlainText{}.Export(d.exportSnapshot())

@@ -789,26 +789,6 @@ depends on what:
   which has no way to know its own client vanished) -- a real but
   minor resource-accounting concern for a self-hosted single-user
   backend, not attempted here.
-- **Copy as Markdown.** A canvas context-menu action (alongside Copy/
-  Cut/Paste, `clipboard.go`) that converts the current selection (or,
-  with nothing selected, the whole document) to Markdown text and
-  writes it to the real system clipboard via
-  `browser.WriteClipboardText` -- the same real Clipboard API
-  `clipboard.go`'s own plain-text Copy and `share.go`'s own link-copy
-  already use, task #133's own working precedent for real clipboard
-  access from wasm. Distinct from the existing whole-document Markdown
-  *file* export (task #72, `export/markdown.go`'s `Markdown.Export`):
-  that downloads a `.md` file; this copies inline Markdown text ready
-  to paste straight into a GitHub issue, a Slack message, or another
-  Markdown-aware editor, without a file round-trip in between.
-  `export/markdown.go`'s own `markdownInline`/`wrapMarkdownRun`/
-  `escapeMarkdownText` already operate at the `[]Segment` (formatted-
-  run) level, not the whole-`Snapshot` level, so a selection entirely
-  within one block could reuse them close to as-is; a selection
-  spanning multiple blocks would need `Export`'s own per-block-kind
-  formatting (headings, lists, quotes) pulled out into its own
-  reusable helper first, since today that logic only ever runs across
-  a whole document's own block list. Not started.
 - **Language Hub (side project -- a separate open-source repo, not
   part of OnDesign itself).** An aggregator of language data --
   dictionaries, hyphenation patterns, and, longer-term, grammar rules

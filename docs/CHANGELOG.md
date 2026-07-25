@@ -3115,3 +3115,48 @@ unedited from its original text.
   full six-service stack was verified building, starting, and passing
   its own real docstore round-trip end to end during development of
   this change.
+- **Copy as Markdown.** A new canvas context-menu item, right
+  alongside plain Copy (`clipboard.go`'s `copySelectionAsMarkdown`):
+  copies the current selection to the system clipboard as Markdown
+  text -- bold/italic/underline/strikethrough/superscript/subscript/
+  links and heading/list/quote block structure preserved -- instead of
+  the plain-text-only content plain Copy already writes. Distinct from
+  the existing whole-document Markdown *file* export (task #72,
+  `export/markdown.go`'s `Markdown.Export`, which downloads a `.md`
+  file): this copies inline Markdown ready to paste straight into a
+  GitHub issue, a Slack message, or another Markdown-aware editor, no
+  file round-trip in between.
+
+  `model.Document.ExportSelectionMarkdown` (`exportsnapshot.go`) builds
+  the same `export.Snapshot`/`export.Block` shape `ExportMarkdown`
+  already builds for a whole document, just scoped to the subset of
+  blocks the selection touches -- `exportSegments`'s own arbitrary-
+  `[lo, hi)` splitting (already used per-block by the whole-document
+  path) needed no changes at all to also clip the first/last touched
+  block down to the selected sub-range, so the actual new code is
+  small: walk `d.Blocks`, skip anything entirely outside the
+  selection, clip the edges, hand the result to the *existing*
+  `export.Markdown{}.Export`. A simpler design than the ROADMAP's own
+  original sketch (which anticipated needing per-block-kind formatting
+  pulled out of `Export` into its own reusable helper first) --
+  turned out unnecessary once `Snapshot` was built directly instead of
+  bypassing it for a segment-only render.
+
+  Image/table-cell/form-field blocks are skipped outright when a
+  multi-block selection spans one, the same content the whole-document
+  exporter already has nothing better than a placeholder (or nothing
+  at all) to offer for those kinds. One deliberate deviation from the
+  ROADMAP sketch's own "with nothing selected, the whole document"
+  fallback: this returns "" with no selection instead, matching plain
+  Copy's own existing no-op-with-nothing-selected behavior
+  (`copySelection`) rather than introducing a "select nothing, get the
+  whole document" surprise plain Copy doesn't have either.
+
+  New tests: `model/export_test.go`'s
+  `TestExportSelectionMarkdown*` (no selection, a partial in-block
+  selection with formatting, a selection spanning a heading and a
+  paragraph each keeping its own prefix, first/last-block clipping
+  across three blocks, and an image block contributing nothing to a
+  multi-block selection); `e2e/verify_canvascontextmenu.ts`'s own
+  extended Copy/Cut/Paste coverage (real system clipboard, confirming
+  Bold formatting survives as `**...**`).

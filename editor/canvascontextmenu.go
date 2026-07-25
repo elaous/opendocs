@@ -298,6 +298,7 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			}
 		}
 		item("content_copy", "Copy", "Copy the selection to the clipboard", ed.copySelection)
+		item("code", "Copy as Markdown", "Copy the selection to the clipboard as Markdown, preserving formatting and block structure", ed.copySelectionAsMarkdown)
 		if !ed.viewMode {
 			item("content_cut", "Cut", "Cut the selection to the clipboard", ed.cutSelection)
 			item("content_paste", "Paste", "Paste from the clipboard", ed.pasteClipboard)

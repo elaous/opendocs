@@ -169,6 +169,76 @@ func TestExportMarkdownEscapesSpecialCharacters(t *testing.T) {
 	}
 }
 
+func TestExportSelectionMarkdownNoSelectionReturnsEmpty(t *testing.T) {
+	d := newTestDoc("hello world")
+	if got := d.ExportSelectionMarkdown(); got != "" {
+		t.Fatalf("ExportSelectionMarkdown() = %q, want empty with no selection", got)
+	}
+}
+
+func TestExportSelectionMarkdownPartialSelectionWithinOneBlock(t *testing.T) {
+	d := newTestDoc("hello bold world")
+	d.Anchor, d.Cursor = 6, 10 // "bold"
+	d.ToggleSelectionFormatAllCursors(FormatBold)
+
+	d.Anchor, d.Cursor = 0, 10 // "hello bold" -- stops mid-word before " world"
+	got := d.ExportSelectionMarkdown()
+	want := "hello **bold**\n"
+	if got != want {
+		t.Fatalf("ExportSelectionMarkdown() = %q, want %q", got, want)
+	}
+}
+
+func TestExportSelectionMarkdownSpansMultipleBlocksPreservingEachOwnPrefix(t *testing.T) {
+	d := newDocument()
+	d.Insert("Title")
+	d.Blocks[0].Kind = BlockHeading1
+	d.NewlineSmart()
+	d.Insert("body text")
+
+	d.Anchor, d.Cursor = 0, len(d.String())
+	got := d.ExportSelectionMarkdown()
+	want := "# Title\n\nbody text\n"
+	if got != want {
+		t.Fatalf("ExportSelectionMarkdown() = %q, want %q", got, want)
+	}
+}
+
+func TestExportSelectionMarkdownClipsFirstAndLastBlockToTheSelection(t *testing.T) {
+	d := newDocument()
+	d.Insert("one two")
+	d.NewlineSmart()
+	d.Insert("three four")
+	d.NewlineSmart()
+	d.Insert("five six")
+
+	// Select from inside the first block through inside the last one --
+	// "two" (skipping "one "), all of "three four", and "five" (skipping
+	// " six") -- confirming both edge blocks are clipped to the
+	// selection, not included whole.
+	lo := len("one ")
+	hi := len("one two") + 1 + len("three four") + 1 + len("five")
+	d.Anchor, d.Cursor = lo, hi
+	got := d.ExportSelectionMarkdown()
+	want := "two\n\nthree four\n\nfive\n"
+	if got != want {
+		t.Fatalf("ExportSelectionMarkdown() = %q, want %q", got, want)
+	}
+}
+
+func TestExportSelectionMarkdownSkipsImageBlocksInAMultiBlockSelection(t *testing.T) {
+	d := newTestDoc("hello world")
+	d.Cursor, d.Anchor = 5, 5 // between "hello" and " world"
+	d.InsertImage(testImageSrc, 200, 150)
+
+	d.Anchor, d.Cursor = 0, len(d.String())
+	got := d.ExportSelectionMarkdown()
+	want := "hello\n\n world\n"
+	if got != want {
+		t.Fatalf("ExportSelectionMarkdown() = %q, want %q (image block contributes nothing)", got, want)
+	}
+}
+
 func TestExportTextPlainParagraph(t *testing.T) {
 	d := newTestDoc("hello world")
 	got := d.ExportText()

@@ -461,6 +461,22 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
   state = await docState(page);
   assert(field(state, 'text') === 'hello world', 'Copy should not itself change the document');
 
+  // --- Copy as Markdown (right alongside plain Copy above): the same
+  // selection, but formatted -- confirming the clipboard gets real
+  // Markdown syntax, not the plain text plain Copy already covered. ---
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight'); // select "hello" again
+  await page.click('#toolbar-bold');
+  await canvas.click({ position: { x: 30, y: 20 }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  await menuItem(menu, 'Copy as Markdown').click();
+  await page.waitForTimeout(150);
+  clip = await page.evaluate(() => navigator.clipboard.readText());
+  assert(clip === '**hello**\n', `Copy as Markdown should preserve the selection's own Bold formatting, got ${JSON.stringify(clip)}`);
+  state = await docState(page);
+  assert(field(state, 'text') === 'hello world', 'Copy as Markdown should not itself change the document');
+  await page.click('#toolbar-bold'); // toggle Bold back off before Cut below
+
   await canvas.click({ position: { x: 30, y: 20 }, button: 'right' });
   await page.waitForSelector('.canvas-contextmenu');
   await menuItem(menu, 'Cut').click();
