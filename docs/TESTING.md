@@ -301,3 +301,32 @@ failure signal for an obviously broken change (a typo'd id, a panel
 dropped from `Body`'s own call list) than waiting on a full WASM build
 plus Chromium launch to find out.
 
+## Real multi-service integration tests (task #161)
+
+Everything above either mocks a backend at the browser layer
+(`page.route`) or starts one in-process alongside the test binary
+(`sync_e2e_test.go`/`fontpicker_e2e_test.go`'s own `httptest.Server`s)
+-- neither exercises task #143's own `docker-compose.yml` stack as a
+whole: real images, real containers, real networking between them.
+`integration/compose_test.go` does exactly that: builds every service
+fresh, brings the stack up, drives a real headless-Chromium session
+against the `nginx`-served client, and confirms a document actually
+round-trips through the real `docstore` container's own HTTP API over
+the compose network -- not a mock standing in for it. Run it
+explicitly:
+
+```
+go test -tags=integration -timeout 10m ./integration/...
+```
+
+Deliberately gated behind its own `integration` build tag and excluded
+from plain `go test ./...` -- a multi-container Compose build (image
+builds included) takes tens of seconds to minutes, far too slow to pay
+on every local run the rest of this suite stays fast enough for.
+Needs Docker + Compose v2 with a running daemon, gojiberry checked out
+as this repo's own sibling (the same layout `docker-compose.yml`'s own
+build contexts already assume), and the same Playwright/Chromium infra
+every other e2e test here already requires -- skips gracefully
+(doesn't fail) when any of that isn't available, the same "skip when
+infra is missing" posture every other e2e test here already takes.
+

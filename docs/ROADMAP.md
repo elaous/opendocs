@@ -693,6 +693,93 @@ depends on what:
   pattern already proven out by `spell.go`'s own dictionary lookup, so
   adding it to these four features is additive scaffolding around
   existing logic, not a rearchitecture of any of them.
+- **UI internationalization (i18n) and localization (l10n): not
+  started at all.** A genuinely different gap from the adapter plan
+  above, which is about *document content* (hyphenation patterns,
+  grammar rules, template text) -- this one is about the *app's own
+  chrome*: every toolbar tooltip, menu item, panel label, dialog
+  message, and `Alert`/`Confirm` prompt across every `ui/*.gox` file
+  and every wasm-only `.go` file's own inline strings is a hardcoded
+  English literal, with zero message-catalog infrastructure to swap
+  them for another language at all -- a Spanish-speaking user gets a
+  Spanish-checked, Spanish-hyphenated document inside an entirely
+  English-labeled toolbar.
+
+  Library choice, evaluated against two purpose-built options plus one
+  that came up and doesn't hold up on inspection:
+  - **[nicksnyder/go-i18n](https://github.com/nicksnyder/go-i18n)
+    (v2)** -- the recommended pick. Message files in whichever of
+    JSON/TOML/YAML a translator finds easiest to edit (TOML reads
+    cleanest for short UI strings), full CLDR pluralization across
+    200+ locales, and -- the deciding factor given how many strings
+    already exist to migrate -- its own `goi18n` CLI extracts
+    `Message` literals straight out of Go source and manages
+    merging/syncing translation files across languages as new strings
+    get added, rather than requiring every one of the ~150 existing
+    hardcoded strings across ~30 `ui/*.gox` files to be found and
+    wrapped by hand.
+  - **[golang.org/x/text/language](https://pkg.go.dev/golang.org/x/text/language)**
+    -- not a competing choice, a complementary one: just the BCP-47
+    language-tag parsing/matching piece (`language.MatchStrings` and
+    friends), useful for matching a browser's own `navigator.language`
+    against whichever locales OnDesign actually ships translations
+    for. `golang.org/x/text/message` (the *rest* of that module, its
+    own full message-catalog system) would be the natural alternative
+    to go-i18n specifically, but go-i18n's own extraction tooling and
+    simpler `Localizer.Localize(...)` API make it the more practical
+    fit for retrofitting an existing, string-heavy codebase rather
+    than one built catalog-first from day one.
+  - **[qiuzhanghua/i10n](https://github.com/qiuzhanghua/i10n)** --
+    considered and set aside: its own README is a single descriptive
+    line ("like Java") with no documented API, no comparison to either
+    option above, and no visible sign of the maturity/adoption either
+    established alternative already has. Nothing about it justifies
+    picking it over a well-known, actively-maintained option for a
+    problem two solid libraries already solve.
+
+  Shape of the work once a library's picked: a small `T(key string,
+  args ...any) string`-style helper (or whatever go-i18n's own
+  `Localizer` wrapper ends up being called) threaded through every
+  `ui/*.gox` component in place of today's literal `gox.Text("...")`/
+  `gox.A("title", "...")` calls, a new `AppConfig.UILanguage` field
+  (Settings panel, the same shape `SpellCheckLanguage` already takes)
+  picking which bundle loads, and per-locale TOML files under a new
+  `editor/locales/` (or similar) directory that `goi18n extract` seeds
+  from the current English strings as its own first pass. A genuinely
+  large-surface-area change (every `ui/*.gox` file touched at least
+  once) but a mechanical one, not an architectural one -- unlike the
+  document-content adapters above, there's no existing per-language
+  lookup pattern to extend here, since nothing like it exists yet at
+  all. Not started.
+- **Timeout/cancellation for third-party backend fetches: Done** --
+  see CHANGELOG.md for the full writeup. `gojiberry/domrt/browser`'s
+  `FetchOptions.Timeout` now aborts a hung request via a real
+  `AbortController`, and every third-party-backend call site in this
+  repo (`translateSelection`, `runGrammarLLMCheck`, `voice.Speak`/
+  `Transcribe`, `storage.RemoteAdapter`, font/auth/ACL fetches, the
+  language-pack downloader) sets one, so a backend that accepts a
+  connection and then simply never responds no longer wedges the
+  `tryBeginAsync`/`endAsync` guard (`guard.go`, task #164) covering
+  it forever.
+
+  Already true today with zero code needed, and unaffected by the
+  above: closing
+  the browser tab or window mid-request needs no explicit teardown at
+  all -- a browser automatically aborts every in-flight `fetch()` and
+  tears down the entire JS/WASM execution context the instant a tab
+  closes or navigates away, the same guarantee every other web app
+  already gets for free. The one piece of *deliberate* teardown this
+  app does need, and already has, is unrelated to third-party
+  backends specifically: `flushSave`'s own `beforeunload` handler
+  (`main.gox`) flushes whatever's still sitting in `save()`'s own
+  debounce so a tab closing mid-edit doesn't lose the last few
+  keystrokes -- see task #161's own CHANGELOG entry. The one *related*
+  gap worth naming: a request a closed tab aborted client-side may
+  still run to completion server-side with nothing to show for it
+  (`voiceserver`'s own exec'd Piper/whisper subprocess in particular,
+  which has no way to know its own client vanished) -- a real but
+  minor resource-accounting concern for a self-hosted single-user
+  backend, not attempted here.
 - **Language Hub (side project -- a separate open-source repo, not
   part of OnDesign itself).** An aggregator of language data --
   dictionaries, hyphenation patterns, and, longer-term, grammar rules
@@ -1303,20 +1390,38 @@ depends on what:
   including one just-for-fun idea, a Clippy-style helper offering
   unsolicited tips through the same `OnDesign.*` API any other plugin
   uses.
-- **Go toolchain/tooling debt.** Both `go.mod`s (root and `legacy/`,
-  and gojiberry's own) already declare `go 1.25.0`, and every build
-  this session has resolved cleanly -- but only because `GOTOOLCHAIN=
-  auto` (the default) transparently downloads and caches a matching
-  toolchain on demand; the actually-*installed* `go` binary in this
-  environment is 1.24.7. That's a real, if usually invisible,
-  network-at-build-time dependency for any environment that isn't
-  already carrying a cached 1.25.x toolchain -- worth deciding
-  deliberately (pin the `go` directive to a version the base image
-  actually ships, e.g. 1.24, so a cold environment never needs the
-  auto-download at all; or keep 1.25.0 and accept the dependency,
-  documenting it) rather than leaving it as an accident of whichever
-  toolchain happened to write the file. Separately, and regardless of
-  which `go` version is pinned: neither repo tracks its dev-tool
+- **Go toolchain: bumped to 1.26.0 (both repos).** Both `go.mod`s (root
+  OnDesign and gojiberry's own; `legacy/` intentionally left alone,
+  it's frozen) now declare `go 1.26.0`, up from `1.25.0` -- decided
+  deliberately, not just taken because a newer toolchain happened to be
+  cached. Checked Go 1.26's own release notes against this codebase's
+  actual risk surface before bumping: no `crypto/*` breakage (the one
+  caller, `model/signing.go`'s `ecdsa.GenerateKey`/`SignASN1`, already
+  passes `crypto/rand.Reader`, exactly what 1.26 now uses unconditionally
+  regardless of the passed reader, so the change is a no-op here); no
+  CGO anywhere in either repo to be affected by the cgo-call overhead/
+  heap-randomization changes; no reliance on `ServeMux`'s old 301
+  trailing-slash-redirect status anywhere in gojiberry's HTTP servers
+  (`docstore`, `syncserver`, etc.) to be broken by its move to 307; and
+  the WASM sign-extension/non-trapping-float-conversion instructions
+  Go now emits unconditionally have been baseline-supported by every
+  browser this app targets (and by Playwright's own bundled Chromium)
+  for years, so dropping `GOWASM=signext,satconv` support changes
+  nothing observable here. The one concrete upside taken: 1.26's
+  smaller-increment WASM heap management measurably reduces overhead
+  for heaps under ~16MiB, directly relevant to a WASM SPA's own memory
+  footprint (see the new "Performance testing and memory-leak
+  detection" entry below). Verified clean on both repos after the bump:
+  native `go build`/`go vet`/`gofmt -l`, `GOOS=js GOARCH=wasm` build/
+  vet, and the full `go test ./...` suite (editor's own e2e included).
+  The actually-*installed* `go` binary in this environment is still
+  1.24.7 (above 1.26's own minimum bootstrap requirement of 1.24.6, so
+  it qualifies to bootstrap the newer toolchain build) -- `GOTOOLCHAIN=auto`
+  (the default) transparently downloads and caches 1.26.0 on demand,
+  the same accepted network-at-build-time dependency this section
+  flagged before, just one version further on. Separately, and
+  regardless of which `go` version is pinned: neither repo tracks its
+  dev-tool
   dependencies (a linter, and whatever else gets added below) in
   `go.mod` at all today -- Go 1.24 added exactly this via the `tool`
   directive and `go get -tool` (a `require`-like entry for a binary
@@ -1425,66 +1530,163 @@ depends on what:
   against whatever address the deployer actually exposes -- not
   attempted in this v1, which stays local-only (no `/auth/*` wired up
   in `docker-compose.yml` at all).
-- **Real, multi-service integration tests.** Today's "integration"
-  coverage is narrower than it sounds: `sync_e2e_test.go`/
-  `fontpicker_e2e_test.go` do start a real `syncserver.Server`/
-  fontserver instance in-process (an `httptest`-style server inside
-  the same test binary, not a separate container) alongside the
-  editor's own file server, and drive real cross-service traffic
-  through a real headless browser -- genuine integration tests, just
-  narrow ones. Everything else that talks to a backend is mocked at
-  the browser layer instead: `verify_canvascontextmenu.ts`'s own
-  Translate-with-a-configured-backend test intercepts the `/translate`
-  request via `page.route` rather than running a real
-  `translateserver`; `storage.RemoteAdapter` (the docstore client) has
-  native Go tests against an `httptest.NewServer`, but nothing drives
-  it through the actual browser+WASM app end to end the way sync/
-  fontpicker get. And nothing today exercises task #143's own
-  `docker-compose.yml` stack as a whole -- real containers, real
-  networking between them, a document actually round-tripping through
-  `docstore`'s HTTP API from a real headless browser hitting the
-  `nginx`-served client, not just the one-off manual `docker compose
-  up --build` smoke test that entry's own writeup describes. A real
-  version of this would need its own test tier (likely a separate `go
-  test` target or CI job, since `docker compose up`/image builds are
-  far too slow to run on every local `go test ./...`): build every
-  image, bring the stack up, point a headless-browser e2e run at the
-  compose network's own published ports the same way `docker-
-  compose.yml`'s top comment already documents for a human deployer,
-  and tear it down after -- covering the exact cross-container paths
-  today's mocked/in-process tests can't: a save actually reaching
-  `docstore` over the compose network, `syncserver`/`fontserver`/
-  `translateserver` all running as their own real, separately-built
-  containers rather than linked into the test binary. Not started.
-- **Error fallback when a save actually fails -- a real, confirmed gap
-  today, not a hypothetical.** `flushSave` (`main.gox`)
-  calls `storage.Save(docID, []byte(s))` and discards the returned
-  error outright, then unconditionally calls
-  `setSaveStatus(saveStatusSaved)` -- so a `RemoteAdapter.Save` failure
-  (the network's down, `docstore` is unreachable, or it answers with a
-  non-2xx status -- `storage/browser.go`'s own `RemoteAdapter.Save`
-  already returns a real `error` for exactly these cases) shows
-  "Saved" in the toolbar's `#save-status` indicator while the edit
-  silently never left the browser. `LocalStorageAdapter`/
-  `IndexedDBAdapter` can fail too (quota exceeded, private-browsing
-  restrictions, a corrupted IndexedDB), same blind spot. The fix
-  belongs in `flushSave` itself: on a non-nil error from the
-  configured backend, fall back to writing the same already-marshaled
-  bytes to a local adapter (LocalStorage, always available, as the
-  backstop under IndexedDB/Remote the way it already effectively is
-  the default backend) instead of just dropping them, surface a
-  distinct status (e.g. "Not saved -- using local backup", not the
-  same "Saved" text success already uses) so the user actually knows
-  their edit didn't reach the real backend, and retry the real
-  backend's own save on the *next* successful `flushSave` (or a
-  shorter dedicated retry timer while the failure persists) rather
-  than requiring the user to notice and manually resave. Needs its own
-  design pass, not just an error check: how this interacts with the
-  opt-in CRDT sync path (`?sync=`, a genuinely different replication
-  mechanism from `storage.Save`) if both are active on the same
-  document; whether a local fallback write should be flagged
+- **Real, multi-service integration tests (task #161) and save-error
+  fallback (task #161) are both Done** -- see CHANGELOG.md for the
+  full writeup, including a real Dockerfile bug the integration test
+  itself caught before landing. Still open from the save-error
+  fallback's own original design sketch: how a local-fallback write
+  interacts with the opt-in CRDT sync path (`?sync=`, a genuinely
+  different replication mechanism from `storage.Save`) if both are
+  active on the same document, and flagging a local-fallback write
   (`AppConfig`- or per-document-level) so a later reconnect can tell
   "this local copy is newer than what's on the remote backend" apart
-  from an ordinary save; and how long a local-only document should be
-  allowed to drift before the UI escalates past a quiet status-text
-  change. Not started.
+  from an ordinary save -- v1 retries the same backend on a timer
+  until it succeeds, but doesn't yet reconcile a fallback write against
+  a remote that changed independently in the meantime.
+- **Performance testing and memory-leak detection: not started.** The
+  rendering benchmarks task #128 added (`gojiberry/examples/domrt-
+  bench`) measure a single `patch`/`patchChildren` call's own CPU cost
+  in isolation -- nothing today measures what happens to a *long-lived*
+  editing session, which is the shape actual memory leaks take in a
+  WASM SPA that's designed to stay open in one tab for hours. Concrete
+  risk surfaces specific to this codebase, roughly in order of how
+  likely each is to actually leak:
+  - **`domrt`'s own `patch`/`patchChildren`.** Every diff/patch cycle
+    replaces some subtree of real DOM nodes; if any removed node is
+    still referenced from a Go-side closure or event listener (`js.Func`
+    values registered via `Call("addEventListener", ...)` are the classic
+    culprit -- a `js.Func` that's never `.Release()`d keeps both the JS
+    closure *and* the Go-side function alive forever, and keeps whatever
+    DOM node it's attached to unreachable by the browser's own GC even
+    after `patch` detaches it from the tree), that node and its whole
+    subtree becomes a detached-node leak invisible to `domrt`'s own
+    bookkeeping. Worth auditing every `jsFuncOf`/`Call("addEventListener"
+    ...)` site in `editor/` for a matching `.Release()` on
+    teardown/re-render, not just assuming Go's GC will eventually
+    collect a `js.Func` the JS side isn't done with.
+  - **Undo/redo and document-version history.** `Document` snapshots
+    accumulate on every push to the undo stack and again on every
+    `SaveVersion` (task #157) -- both are unbounded today (no LRU cap
+    seen in `undo.go`/`versions.go`), so a long editing session with
+    frequent saves keeps every past snapshot resident in the WASM heap
+    for the lifetime of the tab. Worth measuring what "long" actually
+    means in practice (heap size after N edits/versions) before deciding
+    whether a cap or an eviction policy is even needed.
+  - **Panel open/close cycles.** Settings, comments, templates, find &
+    replace, and the other dialog-style panels each wire their own
+    `jsFuncOf` event handlers when opened; if any panel's close path
+    doesn't release every handler it registered on open, repeatedly
+    opening/closing the same panel leaks a little more each time --
+    exactly the kind of slow, easy-to-miss leak a single manual QA pass
+    (`docs/MANUAL_TESTING.md`, task #122) wouldn't surface, but a
+    scripted "open/close 500 times, compare heap before and after" check
+    would.
+  - **Raw WASM heap growth over time**, independent of any specific
+    leak above -- `performance.memory` (Chrome-only, but Playwright's
+    own bundled Chromium qualifies) or `WebAssembly.Memory`'s own
+    `buffer.byteLength` sampled at intervals through a scripted long-
+    running session (type, format, undo, save, repeat for N minutes)
+    would give a first empirical signal of whether *any* of the above
+    is a real problem in practice before investing in fixing a
+    specific one.
+
+  No design taken further than this sketch yet. The natural next step
+  is a new Playwright-driven script (mirroring `domrt-bench`'s own
+  pattern of driving a WASM page and reading measurements back out, but
+  sampling heap size over a scripted sequence of realistic actions
+  rather than timing a single patch call) rather than a native Go
+  benchmark, since the thing being measured -- browser-side heap
+  behavior, detached DOM nodes, `js.Func` reference lifetimes -- only
+  exists once the WASM module is actually running in a real browser.
+- **Import document(s) from Google Docs or Word 365: not started.**
+  Export already covers seven formats (`editor/export`'s `Exporter`
+  interface, task #72/#148); nothing today reads an *external* document
+  back in -- `newDocumentFromManager`/`newDocumentFromTemplate` only
+  ever start from blank or a built-in template. Both Google Docs and
+  Word 365 already normalize to the same well-defined interchange
+  format worth targeting first: OOXML `.docx` (Word 365 natively; a
+  Google Doc via File > Download > Microsoft Word). One importer
+  covers both sources rather than two bespoke ones -- no need to touch
+  either service's own API just to read a file the user already
+  exported. `github.com/gomutex/godocx` (already a dependency, used
+  today only for *writing* `.docx` in `editor/export/docx.go`) exposes
+  `godocx.OpenDocument(fileName string)` for reading one back --
+  worth verifying whether that file-path-based API works against
+  Go/WASM's own in-memory virtual filesystem (write the fetched/
+  dropped bytes via `os.WriteFile` to a temp path, `OpenDocument` that
+  path, same shape `wasm_exec.js`'s bundled fs shim is meant for) or
+  needs an `io.Reader`-based path patched in upstream instead -- not
+  confirmed either way yet, no reading code exists in this repo today
+  to check against.
+
+  Getting the file's own bytes into the app has two independent paths,
+  both worth having rather than either/or: a plain "Import..." File
+  menu item (drag-drop or a file picker, the same `<input type=file>`
+  shape image insertion already uses) needs no API integration at all
+  and covers "I already downloaded a .docx"; a real Google
+  Drive/Microsoft Graph picker (OAuth consent, list-and-pick a file,
+  fetch it server-side or via a signed URL) is a materially bigger
+  scope on its own -- a new backend proxy in the same shape as
+  `translateserver`/`fontserver` (the app itself is a static WASM
+  bundle with nowhere to hold either service's own OAuth client
+  secret), plus real UI for browsing the connected account's own
+  files -- and shouldn't block the first, simpler path from shipping.
+  Converting the parsed `.docx` structure (paragraphs, runs with
+  bold/italic/underline, basic tables) into `model.Document`'s own
+  block/`CharFormat` shape is the same kind of format-specific mapping
+  `editor/export/docx.go` already does in reverse; expect the same
+  scope limits that export's own doc comment already documents for
+  what a hand-rolled OOXML writer can round-trip faithfully (no
+  tracked-changes/comments import, no complex nested-table layouts)
+  to apply symmetrically to import.
+- **A login page + a dev/test auth-bypass build flag: not started.**
+  Task #141 already built real OIDC sign-in end to end
+  (`gojiberry/auth`'s `Manager`, `docstore`'s optional `/auth/*`
+  mount, this repo's own `identity.go`/Account panel) -- but signing in
+  is entirely optional today: the app is fully usable, and every
+  document fully editable, with nobody signed in at all. What's being
+  asked for here is a different, bigger thing -- an actual gate in
+  front of the app that blocks use until someone's signed in, for a
+  deployment that wants that (an org rolling out a shared `docstore`
+  with real per-document ACLs, say) -- which has to stay a deliberate,
+  opt-in *deployment* choice (a new config, distinct from anything
+  `AppConfig` already carries, since that's a per-document/browser
+  setting persisted in storage, not a whole-app access-control
+  decision) rather than something forced onto every consumer of this
+  codebase, including the fully-offline, no-backend-configured use this
+  app was built to support as its own default.
+
+  The dev/test bypass is the more concretely-scoped half, and worth
+  separating from the gate itself: a build-time flag (Go's own
+  `-ldflags "-X pkg.varName=value"`, injected at `go build` time rather
+  than an `AppConfig`/env toggle read at runtime -- the same
+  distinction task #94's compiled-in template text or this file's own
+  "Go toolchain" entries already draw between build-time and runtime
+  configuration) that, when set, skips the gate and populates
+  `ed.currentUser` with a fixed, obviously-fake identity (something
+  like `dev-user@local.test` / "Dev User", not a randomly-generated one
+  -- a stable ID keeps dev testing of comments/@mentions/ACLs
+  deterministic across runs, and an obviously-fake address means it's
+  never mistaken for a real credential if it ever ends up in a
+  screenshot or log). Concretely, a second Makefile target alongside
+  the existing `wasm` one (`make wasm-dev`, adding the `-ldflags`) --
+  never the default `make wasm` a real deploy uses -- keeps "did I
+  accidentally ship the bypass" a build-target choice, not a config
+  file someone forgot to flip back.
+
+  One real gap worth calling out in that design: the bypass as sketched
+  only fabricates identity *client-side* -- it wouldn't hand the
+  client a bearer token `docstore`'s own ACL enforcement (task #140)
+  would actually accept, since nothing server-side ever issued one. For
+  local UI/UX iteration on the login screen itself, that's fine; for
+  actually exercising server-enforced ACL/sharing paths end to end (the
+  new `integration/` package, task #161, is exactly the kind of test
+  that would want this), a fake-but-real login is worth more than a
+  stubbed one -- `gojiberry/auth`'s own test suite already drives a
+  real login → callback round trip against a fake OIDC provider
+  (`oidctest`-based) for exactly this reason, and standing up that same
+  fake provider as a `docker-compose.yml` service `auth.Manager` can
+  point `IssuerURL` at would give integration tests (and local dev) a
+  real, server-trusted session instead of a client-only stub -- a
+  second thing worth building alongside the simpler bypass, not instead
+  of it.

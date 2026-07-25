@@ -193,6 +193,7 @@ func (ed *editor) fetchACL() (acl model.AclData, status int, err error) {
 	}
 	resp, err := browser.FetchOpts(model.AclURL(base, ed.docID), browser.FetchOptions{
 		Headers: map[string]string{"Authorization": "Bearer " + token},
+		Timeout: backendFetchTimeout,
 	})
 	if err != nil {
 		return model.AclData{}, 0, err
@@ -220,6 +221,7 @@ func (ed *editor) putACL(acl model.AclData) (status int, err error) {
 		Method:  "PUT",
 		Body:    string(data),
 		Headers: map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+		Timeout: backendFetchTimeout,
 	})
 	if err != nil {
 		return 0, err

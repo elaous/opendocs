@@ -60,6 +60,25 @@ func (ed *editor) copySelection() {
 	}()
 }
 
+// copySelectionAsMarkdown writes the selection to the system clipboard
+// as Markdown instead of plain text -- Copy as Markdown, right
+// alongside plain Copy on the canvas context menu, preserving
+// bold/italic/underline/strikethrough/superscript/subscript/link
+// formatting and heading/list/quote block structure that plain
+// copySelection above necessarily drops. A no-op with nothing
+// selected (model.Document.ExportSelectionMarkdown's own "" case); see
+// copySelection's own doc comment for why the actual clipboard write
+// runs in its own goroutine.
+func (ed *editor) copySelectionAsMarkdown() {
+	md := ed.doc.ExportSelectionMarkdown()
+	if md == "" {
+		return
+	}
+	go func() {
+		_ = browser.WriteClipboardText(md)
+	}()
+}
+
 // cutSelection copies the selection to the clipboard, then deletes it.
 // The delete doesn't need to wait for the copy's own goroutine to
 // finish -- WriteClipboardText only reads text, which selectedText

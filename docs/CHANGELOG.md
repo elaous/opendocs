@@ -3045,3 +3045,163 @@ unedited from its original text.
   response really lands at the cursor after Stop) -- not Piper's real
   audio quality or whisper.cpp's real recognition accuracy, which need
   an actual model and a human voice to judge at all.
+
+- **Save-error fallback to local cache, and real multi-service
+  integration tests (task #161).** **Done** -- see ROADMAP.md's own
+  former writeup of both gaps for the full original problem
+  statement.
+
+  `flushSave` (`main.gox`) used to call `storage.Save` and discard the
+  returned error outright, unconditionally showing "Saved" in
+  `#save-status` even when the write never actually reached the
+  configured backend. It now checks the error: on failure,
+  `handleSaveFailure` writes the same already-marshaled bytes to a
+  plain `storage.LocalStorageAdapter` instead (always available
+  regardless of which backend is actually configured -- the same
+  "local is the universal backstop" reasoning `storage.DefaultBackend`
+  already rests on), reports a distinct status ("Not saved -- using
+  local backup", or the more severe "Not saved -- edits may be lost"
+  if even that local write fails too), and arms `scheduleSaveRetry`, a
+  short timer (`saveRetryDelayMs`, separate from `save()`'s own per-
+  edit debounce) that keeps retrying the real backend every few
+  seconds for as long as the failure persists -- so a transient outage
+  (the network blipping, `docstore` restarting) recovers back to
+  "Saved" on its own, with no further typing required. Along the way,
+  `storage.LocalStorageAdapter.Save` itself gained a `recover()`: a
+  full quota or a browser blocking LocalStorage in private-browsing
+  mode makes the underlying `setItem` throw a JS exception, which
+  `syscall/js` surfaces to Go as a **panic**, not a returned error --
+  previously this would have crashed the goroutine outright (including
+  flushSave's own new fallback path, the very last resort once a
+  configured backend has already failed); now it reports cleanly as an
+  `error` instead. Deliberately still open, flagged as its own
+  follow-on design pass rather than attempted here: how a local-
+  fallback write interacts with the opt-in CRDT sync path (`?sync=`, a
+  different replication mechanism entirely) if both are active on the
+  same document, and flagging a fallback write so a later reconnect
+  can tell "this local copy is newer than the remote" apart from an
+  ordinary save. `gojiberry/domrt/browser`'s own IndexedDB wrapper has
+  the same "a thrown JS exception panics instead of erroring" exposure
+  `LocalStorageAdapter` had -- not fixed here, since it's a deeper,
+  separate audit of every `js.Value.Call` site in that package, not a
+  one-line `recover()`.
+
+  New `integration` package (`go test -tags=integration -timeout 10m
+  ./integration/...`, deliberately gated behind its own build tag and
+  excluded from `go test ./...` -- bringing up a multi-container
+  Compose stack, image builds included, is far too slow for that)
+  brings task #143's own `docker-compose.yml` stack up for real (every
+  image built fresh, real containers, real networking between them),
+  drives a real headless-Chromium session against the `nginx`-served
+  client, types a document, and confirms it actually round-trips
+  through the real `docstore` container's own HTTP API over the
+  compose network -- not the in-process `httptest.Server`s
+  `sync_e2e_test.go`/`fontpicker_e2e_test.go` already cover, and not
+  the `page.route`-mocked-at-the-browser-layer coverage every other
+  backend-touching e2e script here settles for. `compose_test.go`
+  skips (doesn't fail) when Docker/Compose/a reachable daemon, a
+  gojiberry sibling checkout, or the usual Playwright infra aren't
+  available. This test earned its keep immediately: it caught a real
+  bug in `gojiberry/cmd/voiceserver/Dockerfile` before it could ship
+  (task #116/#117's own new service) -- an `apk add --no-cache
+  ca-certificates` line copy-pasted from `translateserver`'s own
+  Dockerfile, where it's genuinely needed for DeepL's own outbound
+  HTTPS call, but voiceserver makes no outbound network call at all
+  (it only execs a local subprocess and serves plain HTTP), so the
+  package was both unnecessary and, in a network-restricted build
+  environment, an outright build failure for a dependency the image
+  never used in the first place -- removed, with the reasoning
+  documented on that Dockerfile directly. With that fix in place, the
+  full six-service stack was verified building, starting, and passing
+  its own real docstore round-trip end to end during development of
+  this change.
+- **Copy as Markdown.** A new canvas context-menu item, right
+  alongside plain Copy (`clipboard.go`'s `copySelectionAsMarkdown`):
+  copies the current selection to the system clipboard as Markdown
+  text -- bold/italic/underline/strikethrough/superscript/subscript/
+  links and heading/list/quote block structure preserved -- instead of
+  the plain-text-only content plain Copy already writes. Distinct from
+  the existing whole-document Markdown *file* export (task #72,
+  `export/markdown.go`'s `Markdown.Export`, which downloads a `.md`
+  file): this copies inline Markdown ready to paste straight into a
+  GitHub issue, a Slack message, or another Markdown-aware editor, no
+  file round-trip in between.
+
+  `model.Document.ExportSelectionMarkdown` (`exportsnapshot.go`) builds
+  the same `export.Snapshot`/`export.Block` shape `ExportMarkdown`
+  already builds for a whole document, just scoped to the subset of
+  blocks the selection touches -- `exportSegments`'s own arbitrary-
+  `[lo, hi)` splitting (already used per-block by the whole-document
+  path) needed no changes at all to also clip the first/last touched
+  block down to the selected sub-range, so the actual new code is
+  small: walk `d.Blocks`, skip anything entirely outside the
+  selection, clip the edges, hand the result to the *existing*
+  `export.Markdown{}.Export`. A simpler design than the ROADMAP's own
+  original sketch (which anticipated needing per-block-kind formatting
+  pulled out of `Export` into its own reusable helper first) --
+  turned out unnecessary once `Snapshot` was built directly instead of
+  bypassing it for a segment-only render.
+
+  Image/table-cell/form-field blocks are skipped outright when a
+  multi-block selection spans one, the same content the whole-document
+  exporter already has nothing better than a placeholder (or nothing
+  at all) to offer for those kinds. One deliberate deviation from the
+  ROADMAP sketch's own "with nothing selected, the whole document"
+  fallback: this returns "" with no selection instead, matching plain
+  Copy's own existing no-op-with-nothing-selected behavior
+  (`copySelection`) rather than introducing a "select nothing, get the
+  whole document" surprise plain Copy doesn't have either.
+
+  New tests: `model/export_test.go`'s
+  `TestExportSelectionMarkdown*` (no selection, a partial in-block
+  selection with formatting, a selection spanning a heading and a
+  paragraph each keeping its own prefix, first/last-block clipping
+  across three blocks, and an image block contributing nothing to a
+  multi-block selection); `e2e/verify_canvascontextmenu.ts`'s own
+  extended Copy/Cut/Paste coverage (real system clipboard, confirming
+  Bold formatting survives as `**...**`).
+- **Timeout/cancellation for third-party backend fetches.**
+  `gojiberry/domrt/browser`'s `FetchOptions` gained a `Timeout
+  time.Duration` field: when set, `FetchOpts` (and the new
+  `FetchTimeout` convenience for a plain-GET call) wires a real
+  `window.AbortController` into the request and races a
+  `setTimeout` against it, so a backend that accepts a connection and
+  then simply never responds gets its request cancelled and returns a
+  real error instead of leaving the calling goroutine blocked in
+  `domrt.Await` forever. Zero (the field's own default) preserves the
+  original unbounded wait, so no caller written before `Timeout`
+  existed is affected -- this is purely additive.
+
+  Every third-party-backend fetch in OnDesign now sets one: 15s for
+  ordinary REST-ish calls (`editor/translate`, `storage.RemoteAdapter`'s
+  Save/Load/Delete/List, `collaborators.go`'s ACL fetch/put,
+  `identity.go`'s account refresh/sign-out, `fontpicker.go`'s two
+  fetches, `specialchar.go`'s symbol lookup, all sharing one
+  `guard.go`-defined `backendFetchTimeout` constant since they're
+  exactly the `tryBeginAsync`-guarded call sites this fix exists for),
+  30s for `langpack.go`'s dictionary download (a real, if small, file
+  transfer, not just a JSON round trip), and a more generous 90s for
+  `editor/grammarllm` and `editor/voice` (both do real local-model
+  inference/subprocess work whose own runtime scales with input size,
+  not a typical API call). `storage.RemoteAdapter`'s own case is the
+  most consequential: without a timeout, a hung `Save` would never
+  reach task #161's own save-error fallback at all, since that
+  fallback triggers off `Save` *returning* an error -- a request that
+  never returns, success or failure, never gives the fallback a chance
+  to run.
+
+  New `e2e/verify_fetchtimeout.ts`: configures a Remote backend whose
+  own PUT is mocked via `page.route` to never call
+  `fulfill()`/`continue()`/`abort()` at all (a genuine hang, not a
+  slow-but-eventually-answering response -- the one scenario that was
+  completely untestable before this fix existed, since it would have
+  hung the test itself forever), then confirms task #161's own
+  save-error fallback status still appears within
+  `storage/browser.go`'s 15s `remoteFetchTimeout` plus margin, proving
+  the abort actually fired rather than the request simply being
+  abandoned to run forever server-side while the client moved on.
+  Runs for real wall-clock time (no way to fake `AbortController`'s
+  own timing from the test side without also faking the very
+  mechanism being tested) -- kept in its own script, not folded into
+  `verify_saveerror.ts`'s faster failing-backend cases, so its ~30s
+  cost doesn't slow down the rest of that file's own iteration speed.

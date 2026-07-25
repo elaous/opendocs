@@ -17,6 +17,8 @@
 package editor
 
 import (
+	"time"
+
 	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
 )
@@ -27,6 +29,15 @@ const (
 	dictCacheStoreName = "packs"
 	dictCacheStoreKey  = "lang"
 )
+
+// langPackFetchTimeout bounds the wait on pack.File -- longer than
+// guard.go's own backendFetchTimeout since a dictionary file is a real
+// (if small) download, not just a JSON API round trip. Without it, a
+// hung fetch here never returns, so the deferred cleanup in
+// ensureLanguageLoaded's own goroutine (which clears
+// ed.spellLanguageLoading) never runs either -- the "Loading..." UI
+// state would be stuck forever, not just delayed.
+const langPackFetchTimeout = 30 * time.Second
 
 // dictCacheDB is opened lazily, once, the first time any language
 // pack other than English is ever selected -- not eagerly at startup,
@@ -116,7 +127,7 @@ func (ed *editor) ensureLanguageLoaded(lang string) {
 			return
 		}
 
-		resp, err := browser.Fetch(pack.File)
+		resp, err := browser.FetchTimeout(pack.File, langPackFetchTimeout)
 		if err != nil || !resp.OK {
 			ed.spellLanguageError = "couldn't download " + pack.Name
 			return

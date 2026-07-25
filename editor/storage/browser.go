@@ -10,6 +10,7 @@ package storage
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -47,7 +48,23 @@ func (a LocalStorageAdapter) docKey(id string) string {
 	return localStorageDocPrefix + id
 }
 
-func (a LocalStorageAdapter) Save(id string, data []byte) error {
+// Save can fail for real -- a full quota, or a browser that blocks
+// LocalStorage entirely in private-browsing mode, both make the
+// underlying setItem throw a JS exception, which syscall/js surfaces
+// to Go as a panic (Value.Call's own documented behavior for a thrown
+// exception), not a returned error. The recover below is what turns
+// that into an ordinary error return instead of crashing whichever
+// goroutine called Save -- flushSave's own local-fallback path
+// (main.gox, task #161) depends on this: it lands here as the very
+// last resort once a configured IndexedDB/Remote backend has already
+// failed, so this needs to report its own failure cleanly too, not
+// take the whole app down with it.
+func (a LocalStorageAdapter) Save(id string, data []byte) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("localStorage.setItem failed: %v", r)
+		}
+	}()
 	browser.LocalStorage.Set(a.docKey(id), string(data))
 	return nil
 }
@@ -186,6 +203,18 @@ func (a *IndexedDBAdapter) List() ([]Meta, error) {
 // Remote (gojiberry/docstore HTTP client)
 // ---------------------------------------------------------------
 
+// remoteFetchTimeout bounds every RemoteAdapter request -- without it,
+// a docstore that hangs rather than erroring would leave Save's own
+// caller (flushSave/handleSaveFailure, task #161) blocked forever
+// instead of ever reaching the local-storage fallback write that
+// error path exists for; the same "tryBeginAsync guard wedged
+// forever" risk docs/ROADMAP.md's own "Timeout/cancellation for
+// third-party backend fetches" entry describes generally, but
+// especially consequential here since triggering the *offline
+// fallback itself* depends on Save actually returning an error rather
+// than just never returning at all.
+const remoteFetchTimeout = 15 * time.Second
+
 // RemoteAdapter talks to a gojiberry/docstore server's HTTP API (see
 // docstore.Server) over plain fetch -- the client never needs to know
 // which concrete backend (Postgres/MongoDB/S3/LocalFS/Memory) the
@@ -220,6 +249,7 @@ func (a *RemoteAdapter) Save(id string, data []byte) error {
 		Method:  "PUT",
 		Body:    string(data),
 		Headers: a.authHeaders(),
+		Timeout: remoteFetchTimeout,
 	})
 	if err != nil {
 		return err
@@ -231,7 +261,7 @@ func (a *RemoteAdapter) Save(id string, data []byte) error {
 }
 
 func (a *RemoteAdapter) Load(id string) ([]byte, bool, error) {
-	resp, err := browser.FetchOpts(a.docURL(id), browser.FetchOptions{Headers: a.authHeaders()})
+	resp, err := browser.FetchOpts(a.docURL(id), browser.FetchOptions{Headers: a.authHeaders(), Timeout: remoteFetchTimeout})
 	if err != nil {
 		return nil, false, err
 	}
@@ -249,7 +279,7 @@ func (a *RemoteAdapter) Load(id string) ([]byte, bool, error) {
 }
 
 func (a *RemoteAdapter) Delete(id string) error {
-	resp, err := browser.FetchOpts(a.docURL(id), browser.FetchOptions{Method: "DELETE", Headers: a.authHeaders()})
+	resp, err := browser.FetchOpts(a.docURL(id), browser.FetchOptions{Method: "DELETE", Headers: a.authHeaders(), Timeout: remoteFetchTimeout})
 	if err != nil {
 		return err
 	}
@@ -268,7 +298,7 @@ type remoteMeta struct {
 }
 
 func (a *RemoteAdapter) List() ([]Meta, error) {
-	resp, err := browser.FetchOpts(strings.TrimSuffix(a.BaseURL, "/")+"/docs", browser.FetchOptions{Headers: a.authHeaders()})
+	resp, err := browser.FetchOpts(strings.TrimSuffix(a.BaseURL, "/")+"/docs", browser.FetchOptions{Headers: a.authHeaders(), Timeout: remoteFetchTimeout})
 	if err != nil {
 		return nil, err
 	}

@@ -136,7 +136,7 @@ func (ed *editor) renderFontSymbols(family string) {
 		var body struct {
 			Ranges []model.SymbolRange `json:"ranges"`
 		}
-		if resp, err := browser.Fetch(ed.fontsBase + "/local/symbols?family=" + url.QueryEscape(family)); err == nil && resp.OK {
+		if resp, err := browser.FetchTimeout(ed.fontsBase+"/local/symbols?family="+url.QueryEscape(family), backendFetchTimeout); err == nil && resp.OK {
 			_ = resp.JSON(&body) // a decode failure leaves body zero-valued -- showSymbolRanges' own empty-state message covers it
 		}
 		ed.symbolCache[family] = body.Ranges
