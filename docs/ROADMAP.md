@@ -1390,9 +1390,13 @@ depends on what:
   opt-in way `GrammarBackendURL` is: empty by default, an `Alert` nudge
   if a button is clicked before it's set, never a request against a
   backend that was never actually running.
-- **Later, explicitly lower priority:** full user-facing app
-  documentation with screenshots (distinct from this file's own
-  developer-oriented architecture notes), and a handful of real example
+- **Full user-facing app documentation with screenshots (task #103):
+  Done, v1** -- `docs/USERGUIDE.md`, distinct from this file's own
+  developer-oriented architecture notes; see CHANGELOG.md for the
+  full writeup, including a real icon-font bug (`upload_file` and
+  three dozen other icon names silently missing from task #173's own
+  vendored subset) it caught along the way.
+- **Later, explicitly lower priority:** a handful of real example
   plugins built on the scripting API to show it off in practice --
   including one just-for-fun idea, a Clippy-style helper offering
   unsolicited tips through the same `OnDesign.*` API any other plugin

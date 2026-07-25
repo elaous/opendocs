@@ -4000,3 +4000,62 @@ unedited from its original text.
   rather than assuming a first draft that merely "looked right" was
   correct; `TestInsertSnippetSplitsANonEmptyLine` now pins the fixed
   behavior down directly.
+
+- **Full app documentation with screenshots (task #103).** New
+  `docs/USERGUIDE.md`: a user-facing tour of the app (getting
+  started, writing & formatting, the File menu, structural content,
+  styles, page layout, collaboration, document management, finding
+  things, spelling & grammar, outline, accessibility, configuration),
+  distinct from `ARCHITECTURE.md`'s own developer-oriented file-by
+  -file walkthrough. Scoped as a v1 the same way several other large
+  -surface tasks here have been: one real screenshot per major
+  feature area (19 total) rather than one per every single toolbar
+  button across this app's now ~180-item feature list.
+
+  Screenshots are real, not mocked up: `editor/e2e/screenshots.ts`, a
+  new one-off capture script (not a test -- deliberately not
+  registered in `editorE2EScripts`, so `go test` never runs it) that
+  drives the actual running app through Playwright the same way every
+  `verify_*.ts` script does, just calling `page.screenshot()` instead
+  of asserting on `#doc-state`. Hides `#doc-state` itself via an
+  injected style tag before capturing (real page content, there for
+  e2e scripts to assert against, not meant for a reader's eyes) --
+  without touching the actual page every other script still relies on
+  it being visible in.
+
+  **Two real bugs found while writing this, neither by any existing
+  test**: (1) a first draft's screenshot of the document outline
+  applied a *named paragraph style* ("Heading 1" via `#toolbar-style`)
+  to a line and expected it to show up in the Outline panel -- it
+  didn't, because `model.Outline()` (`model/outline.go`) reads a
+  block's own `Kind` (`BlockHeading1`/`2`/`3`), not its `StyleName`;
+  `#toolbar-style`'s own `<select>` only ever sets the latter
+  (`main.gox`). Not a bug in the app, just a wrong assumption in the
+  capture script -- fixed by using the `"# "` Markdown shortcut
+  instead, the same way a real person would actually create a
+  heading. (2) A genuine app bug: the File menu's "Import Word
+  Document…" item rendered as literal text
+  ("upload_file") instead of its own icon glyph. Root cause: task
+  #173's self-hosted Material Symbols icon font is a hand-curated
+  subset (`assets/fonts/material-symbols-outlined.woff2`,
+  `index.html`'s own doc comment already flagged "add a new icon here
+  by re-running the same fetch-and-vendor step") that nothing
+  enforces staying in sync -- `upload_file` (task #171) and roughly
+  three dozen other icon names introduced across later features
+  (`content_paste` for this session's own task #102 Insert Snippet…,
+  several canvas-context-menu actions, the Read Aloud/Dictation
+  toggle icons, and more) were never added back into the vendored
+  subset after task #173 first generated it, so those specific menu
+  items/buttons silently fell back to rendering the literal ligature
+  text. Fixed by collecting every icon name actually passed to
+  `iconSpan`/`iconBtn`/`iconBtnNode`/`fileMenuItem` across every
+  `ui/*.gox` file, plus the two imperatively-built menus that bypass
+  those helpers (`canvascontextmenu.go`, `documentmanager.go`'s own
+  `menuIcon`) and any icon name toggled at runtime via
+  `SetTextContent` (`voiceover.go`/`dictation.go`'s own mic/stop
+  swap, `main.gox`'s own edit/visibility view-mode swap) -- 95 names
+  in total, up from the original ~54 -- then re-running task #173's
+  own fetch-and-vendor step against that full list. `index.html`'s
+  own doc comment updated to record both what happened and that this
+  list has to be kept current by hand going forward, since nothing
+  here currently tests rendered glyph shape.
