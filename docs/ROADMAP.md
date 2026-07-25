@@ -693,6 +693,122 @@ depends on what:
   pattern already proven out by `spell.go`'s own dictionary lookup, so
   adding it to these four features is additive scaffolding around
   existing logic, not a rearchitecture of any of them.
+- **UI internationalization (i18n) and localization (l10n): not
+  started at all.** A genuinely different gap from the adapter plan
+  above, which is about *document content* (hyphenation patterns,
+  grammar rules, template text) -- this one is about the *app's own
+  chrome*: every toolbar tooltip, menu item, panel label, dialog
+  message, and `Alert`/`Confirm` prompt across every `ui/*.gox` file
+  and every wasm-only `.go` file's own inline strings is a hardcoded
+  English literal, with zero message-catalog infrastructure to swap
+  them for another language at all -- a Spanish-speaking user gets a
+  Spanish-checked, Spanish-hyphenated document inside an entirely
+  English-labeled toolbar.
+
+  Library choice, evaluated against two purpose-built options plus one
+  that came up and doesn't hold up on inspection:
+  - **[nicksnyder/go-i18n](https://github.com/nicksnyder/go-i18n)
+    (v2)** -- the recommended pick. Message files in whichever of
+    JSON/TOML/YAML a translator finds easiest to edit (TOML reads
+    cleanest for short UI strings), full CLDR pluralization across
+    200+ locales, and -- the deciding factor given how many strings
+    already exist to migrate -- its own `goi18n` CLI extracts
+    `Message` literals straight out of Go source and manages
+    merging/syncing translation files across languages as new strings
+    get added, rather than requiring every one of the ~150 existing
+    hardcoded strings across ~30 `ui/*.gox` files to be found and
+    wrapped by hand.
+  - **[golang.org/x/text/language](https://pkg.go.dev/golang.org/x/text/language)**
+    -- not a competing choice, a complementary one: just the BCP-47
+    language-tag parsing/matching piece (`language.MatchStrings` and
+    friends), useful for matching a browser's own `navigator.language`
+    against whichever locales OnDesign actually ships translations
+    for. `golang.org/x/text/message` (the *rest* of that module, its
+    own full message-catalog system) would be the natural alternative
+    to go-i18n specifically, but go-i18n's own extraction tooling and
+    simpler `Localizer.Localize(...)` API make it the more practical
+    fit for retrofitting an existing, string-heavy codebase rather
+    than one built catalog-first from day one.
+  - **[qiuzhanghua/i10n](https://github.com/qiuzhanghua/i10n)** --
+    considered and set aside: its own README is a single descriptive
+    line ("like Java") with no documented API, no comparison to either
+    option above, and no visible sign of the maturity/adoption either
+    established alternative already has. Nothing about it justifies
+    picking it over a well-known, actively-maintained option for a
+    problem two solid libraries already solve.
+
+  Shape of the work once a library's picked: a small `T(key string,
+  args ...any) string`-style helper (or whatever go-i18n's own
+  `Localizer` wrapper ends up being called) threaded through every
+  `ui/*.gox` component in place of today's literal `gox.Text("...")`/
+  `gox.A("title", "...")` calls, a new `AppConfig.UILanguage` field
+  (Settings panel, the same shape `SpellCheckLanguage` already takes)
+  picking which bundle loads, and per-locale TOML files under a new
+  `editor/locales/` (or similar) directory that `goi18n extract` seeds
+  from the current English strings as its own first pass. A genuinely
+  large-surface-area change (every `ui/*.gox` file touched at least
+  once) but a mechanical one, not an architectural one -- unlike the
+  document-content adapters above, there's no existing per-language
+  lookup pattern to extend here, since nothing like it exists yet at
+  all. Not started.
+- **Timeout/cancellation for third-party backend fetches.** None of
+  `translateSelection`, `runGrammarLLMCheck`, `voice.Speak`/
+  `Transcribe`, or `storage.RemoteAdapter`'s own calls carry any
+  client-side timeout -- `gojiberry/domrt/browser`'s own `FetchOpts`
+  has no `AbortController`/deadline support at all, so a backend that
+  accepts a connection and then simply never responds (not a fast
+  error, a genuine hang) leaves the underlying `fetch()` Promise
+  pending indefinitely. Concretely, that means the `tryBeginAsync`/
+  `endAsync` guard (`guard.go`, task #164) covering that action never
+  clears either, since `endAsync` only runs from the completion
+  callback a hung request never reaches -- the toolbar button in
+  question (Translate, Read Aloud, Dictate) silently stops responding
+  to clicks at all until the page reloads, with nothing in the UI
+  explaining why. The fix belongs in `FetchOpts` itself: a
+  `Timeout time.Duration` field (or an explicit `AbortSignal`) that
+  aborts the underlying `fetch()` and returns a real timeout error
+  after some sane default (a plain HTTP call and a local-LLM
+  generation call warrant different defaults -- seconds vs. tens of
+  seconds), so every caller gets the fix for free rather than each
+  needing its own hand-rolled deadline. Not started.
+
+  Separately, and already true today with zero code needed: closing
+  the browser tab or window mid-request needs no explicit teardown at
+  all -- a browser automatically aborts every in-flight `fetch()` and
+  tears down the entire JS/WASM execution context the instant a tab
+  closes or navigates away, the same guarantee every other web app
+  already gets for free. The one piece of *deliberate* teardown this
+  app does need, and already has, is unrelated to third-party
+  backends specifically: `flushSave`'s own `beforeunload` handler
+  (`main.gox`) flushes whatever's still sitting in `save()`'s own
+  debounce so a tab closing mid-edit doesn't lose the last few
+  keystrokes -- see task #161's own CHANGELOG entry. The one *related*
+  gap worth naming: a request a closed tab aborted client-side may
+  still run to completion server-side with nothing to show for it
+  (`voiceserver`'s own exec'd Piper/whisper subprocess in particular,
+  which has no way to know its own client vanished) -- a real but
+  minor resource-accounting concern for a self-hosted single-user
+  backend, not attempted here.
+- **Copy as Markdown.** A canvas context-menu action (alongside Copy/
+  Cut/Paste, `clipboard.go`) that converts the current selection (or,
+  with nothing selected, the whole document) to Markdown text and
+  writes it to the real system clipboard via
+  `browser.WriteClipboardText` -- the same real Clipboard API
+  `clipboard.go`'s own plain-text Copy and `share.go`'s own link-copy
+  already use, task #133's own working precedent for real clipboard
+  access from wasm. Distinct from the existing whole-document Markdown
+  *file* export (task #72, `export/markdown.go`'s `Markdown.Export`):
+  that downloads a `.md` file; this copies inline Markdown text ready
+  to paste straight into a GitHub issue, a Slack message, or another
+  Markdown-aware editor, without a file round-trip in between.
+  `export/markdown.go`'s own `markdownInline`/`wrapMarkdownRun`/
+  `escapeMarkdownText` already operate at the `[]Segment` (formatted-
+  run) level, not the whole-`Snapshot` level, so a selection entirely
+  within one block could reuse them close to as-is; a selection
+  spanning multiple blocks would need `Export`'s own per-block-kind
+  formatting (headings, lists, quotes) pulled out into its own
+  reusable helper first, since today that logic only ever runs across
+  a whole document's own block list. Not started.
 - **Language Hub (side project -- a separate open-source repo, not
   part of OnDesign itself).** An aggregator of language data --
   dictionaries, hyphenation patterns, and, longer-term, grammar rules
