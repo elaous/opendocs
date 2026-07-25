@@ -569,15 +569,22 @@ depends on what:
   language detection, a local-LLM grammar backend, inline squiggle
   hover/Tab-to-fix, and a dedicated spelling/grammar panel (task
   #160) -- are both **Done** -- see CHANGELOG.md.
-- **Internationalization: rendering non-Latin scripts.** Today's canvas
-  text rendering (`main.gox`'s own per-character `Context2D.FillText`
-  loop, `layout.go`'s per-character `X`/width measurement) assumes
-  one Unicode codepoint is always one independently-positioned glyph --
+- **Internationalization: rendering non-Latin scripts (task #134).**
+  **Done, v1** -- see CHANGELOG.md for what shipped (CJK/Cyrillic/
+  Korean/Greek verified working under the existing per-character
+  model with no rendering change needed, plus grapheme-cluster-aware
+  Left/Right and Ctrl+Left/Right cursor movement for Thai/Devanagari/
+  other combining-mark scripts). Today's canvas text rendering
+  (`main.gox`'s own per-character `Context2D.FillText` loop,
+  `layout.go`'s per-character `X`/width measurement) still assumes one
+  Unicode codepoint is always one independently-positioned glyph --
   true enough for Latin, Cyrillic, Greek, and CJK (Chinese/Japanese/
   Korean are mostly monospaced ideographs or pre-composed syllable
   blocks with no contextual reshaping, so closer in difficulty to Latin
-  than to the scripts below), but breaks for any script whose correct
-  rendering depends on a whole *run* of characters, not each one alone:
+  than to the scripts below), but still breaks for any script whose
+  correct *rendering* (not just cursor placement, which v1 above now
+  handles) depends on a whole *run* of characters, not each one alone
+  -- still open:
   - **Arabic** (and Hebrew): right-to-left paragraph direction, plus
     each letter's own glyph shape changes by its position within a
     word (isolated/initial/medial/final) and optional ligatures -- a
@@ -590,16 +597,23 @@ depends on what:
   - **Thai**, Devanagari/other Indic scripts, and Vietnamese all stack
     combining vowel/tone marks above or below a base consonant --
     multiple codepoints rendering as one visual cluster, not one glyph
-    per codepoint.
+    per codepoint. v1 above makes the *cursor* treat a cluster as one
+    atomic unit; the glyphs themselves still draw left-to-right at
+    each codepoint's own measured `X`, which happens to look right for
+    a mark that stacks directly above/below its base (most Thai tone
+    marks) but not for one that needs visual *reordering* before its
+    base consonant (some Devanagari vowel signs) -- a real shaping
+    engine's job, not this file's own cursor-movement fix.
   - **African scripts** split into two very different difficulty
     tiers: languages already written in Latin plus combining marks
     (Yoruba, Swahili, Hausa's Boko orthography) are no harder than
-    Vietnamese; a distinct script (Ge'ez/Ethiopic for Amharic/
-    Tigrinya, N'Ko, Vai, Tifinagh for Tamazight/Berber, Adlam for
-    Fula -- itself RTL) each needs its own shaping rules and font
-    coverage most web-safe font stacks don't include at all.
+    Vietnamese, and get the same v1 cursor-movement treatment for
+    free; a distinct script (Ge'ez/Ethiopic for Amharic/Tigrinya,
+    N'Ko, Vai, Tifinagh for Tamazight/Berber, Adlam for Fula -- itself
+    RTL) each needs its own shaping rules and font coverage most
+    web-safe font stacks don't include at all.
 
-  The fix isn't "load a font with the right glyphs" (`fontFor`/
+  The remaining fix isn't "load a font with the right glyphs" (`fontFor`/
   `fontpicker.go` already support arbitrary font families) -- it's
   teaching `layoutDocument`/`redrawImpl` to detect script runs and
   shape+measure+draw each run as a unit, falling back to today's
@@ -607,7 +621,12 @@ depends on what:
   paragraph-level RTL mode (mirrored alignment/cursor movement/
   toolbar) for Arabic/Hebrew/Adlam. A rendering-engine change, not a
   data-sourcing one -- complementary to, not solved by, the download/
-  cache machinery task #105 already built for dictionaries.
+  cache machinery task #105 already built for dictionaries. Also still
+  open: preventing `layoutDocument`'s own word-wrap from splitting a
+  base+marks cluster across two rows (today's wrap can, in principle,
+  break exactly at a cluster boundary the same way it can break mid-
+  word without hyphenation's own lookahead -- v1's grapheme-boundary
+  functions, `model/graphemes.go`, aren't consulted there yet).
 - **Language Hub (side project -- a separate open-source repo, not
   part of OnDesign itself).** An aggregator of language data --
   dictionaries, hyphenation patterns, and, longer-term, grammar rules

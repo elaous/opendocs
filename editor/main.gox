@@ -1920,14 +1920,14 @@ func (ed *editor) wire() {
 			if e.CtrlKey || e.MetaKey {
 				ed.doc.MoveCursors(func(pos int) int { return model.WordBoundaryBackward(ed.doc, pos) }, e.ShiftKey)
 			} else {
-				ed.doc.MoveCursors(func(pos int) int { return pos - 1 }, e.ShiftKey)
+				ed.doc.MoveCursors(func(pos int) int { return model.PrevGraphemeBoundary(ed.doc, pos) }, e.ShiftKey)
 			}
 		case "ArrowRight":
 			e.PreventDefault()
 			if e.CtrlKey || e.MetaKey {
 				ed.doc.MoveCursors(func(pos int) int { return model.WordBoundaryForward(ed.doc, pos) }, e.ShiftKey)
 			} else {
-				ed.doc.MoveCursors(func(pos int) int { return pos + 1 }, e.ShiftKey)
+				ed.doc.MoveCursors(func(pos int) int { return model.NextGraphemeBoundary(ed.doc, pos) }, e.ShiftKey)
 			}
 		case "ArrowUp":
 			e.PreventDefault()

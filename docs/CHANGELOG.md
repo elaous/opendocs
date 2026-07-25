@@ -2899,3 +2899,50 @@ unedited from its original text.
   templates by name, and picking Meeting Notes starts a new document
   whose text and block-kind sequence (`heading1`, ..., `heading2`,
   `bullet`, ...) match that template exactly, cursor reset to the top.
+
+- **Internationalization v1: script-aware cursor movement (task
+  #134).** **Done, v1** -- see ROADMAP.md's own updated entry for the
+  larger rendering-engine work (real Arabic/Hebrew shaping, a
+  paragraph-level RTL mode, Thai/Devanagari glyph reordering, word-wrap
+  not splitting a cluster across rows) still open beyond this slice.
+
+  CJK, Korean, Cyrillic, and Greek needed no code change at all --
+  confirmed, not assumed, by new e2e coverage typing a mix of all four
+  and reading the exact text back through `#doc-state`: each of their
+  own codepoints is already an independently-positioned glyph the
+  existing per-character `layoutDocument`/`redrawImpl` model measures,
+  wraps, and draws correctly, and the canvas's own generic
+  `sans-serif` font family already triggers the browser's normal
+  per-script system-font fallback -- there was nothing here to fix,
+  only to verify.
+
+  The genuinely new piece is `model/graphemes.go` (no build tag):
+  `IsCombiningMark` classifies a rune as Unicode
+  Nonspacing_Mark/Spacing_Combining_Mark/Enclosing_Mark (Thai vowel/
+  tone signs, Devanagari vowel signs, Hebrew niqqud, Arabic harakat --
+  Go's own `unicode` package tables, no new dependency), and
+  `NextGraphemeBoundary`/`PrevGraphemeBoundary` step a whole base
+  character plus every combining mark stacked on it as one atomic
+  unit, mirroring `WordBoundaryForward`/`WordBoundaryBackward`'s own
+  shape exactly. `main.gox`'s plain (non-Ctrl) ArrowLeft/ArrowRight
+  case now calls these instead of a flat `pos ± 1`, so the cursor can
+  no longer land in the middle of a Thai consonant-plus-marks cluster
+  the way a naive per-codepoint step would -- this matters specifically
+  for Thai (which has no precomposed forms the way Vietnamese's
+  Latin-plus-diacritic letters usually do, so a base consonant and its
+  vowel/tone marks are always separate codepoints) and Devanagari/
+  Hebrew/Arabic diacritics. `isWordChar` (`linewise.go`) now also
+  counts a combining mark as part of its word, so Ctrl+Left/Right word
+  jumps get the same one-atomic-cluster treatment rather than stopping
+  mid-cluster. Backspace/Delete are deliberately left alone -- removing
+  one combining mark at a time (the existing per-codepoint behavior) is
+  itself a reasonable, common editor convention for correcting just a
+  diacritic without retyping the whole cluster, not a bug to fix here.
+
+  Verified by native tests (`model/graphemes_test.go`,
+  `model/linewise_test.go`) and new `verify_i18n.ts` e2e coverage: a
+  mixed CJK/Korean/Cyrillic/Greek string round-trips exactly; typing a
+  Thai cluster (ก + ี + ่) followed by a plain letter, ArrowLeft/
+  ArrowRight each land the cursor at the cluster's own edge in one
+  keypress (never between the base consonant and its marks), and
+  Ctrl+ArrowLeft jumps the whole cluster-plus-letter word in one step.
