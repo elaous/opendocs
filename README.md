@@ -151,6 +151,51 @@ Either binary/model pair left unset still starts the server -- that
 route just reports 503 until configured, the same posture
 `translateserver` takes with no DeepL key set.
 
+## Language support
+
+Most of the editor is script/language-agnostic by construction: typing,
+formatting, layout, export, comments, and so on don't inspect document
+text at all. A handful of features do read the text itself, and those
+are currently limited in scope:
+
+- **Spell check and autocomplete** (task #79/#105) ship dictionaries
+  for four languages: English, Spanish (Español), French (Français),
+  and German (Deutsch) -- see `model.AvailableLanguages`
+  (`editor/model/spell.go`). Automatic language detection (task #160,
+  `model.DetectLanguage`) only ever guesses among these same four; a
+  document in any other language is simply never offered a switch.
+- **Hyphenation** (task #97) is English-only, full stop: it embeds one
+  pattern file, US English TeX hyphenation patterns
+  (`editor/model/hyphenation.go`'s `dict/hyph-en-us.txt.gz`). Hyphenate
+  on a document in any other language and nothing useful happens --
+  there's no pattern data to hyphenate against.
+- **Grammar check's three offline pattern rules** (task #115,
+  `editor/model/grammar.go`) assume Latin-script `.`/`!`/`?` sentence-
+  ending punctuation and a letter-case distinction (missing-
+  capitalization detection has nothing to detect in a script with no
+  case at all -- Chinese, Japanese, Thai, Arabic, and so on -- so it
+  silently never fires there, not incorrectly, just uselessly). The
+  "repeated word"/"extra spaces" rules are more general but still lean
+  on ASCII whitespace as a word separator, which doesn't hold for
+  scripts like Chinese/Japanese that don't reliably space words at
+  all. The optional local-LLM grammar backend (task #160,
+  `editor/grammarllm`) has no such limitation -- its prompt never
+  mentions English, and a capable model responds in whatever language
+  the text itself is in.
+- **Read Aloud** (task #116) speaks through whichever single Piper
+  voice model `gojiberry/voiceserver` is configured with server-side
+  -- there's no per-document or per-language voice selection, so one
+  deployment effectively speaks one language (commonly English, since
+  that's the easiest Piper voice to find). Dictation (task #117)
+  is less restrictive: whisper.cpp's own standard multilingual models
+  transcribe many languages out of the box, so this one is only as
+  English-limited as whichever whisper model an operator chooses to
+  configure (an `*.en`-suffixed model is the English-only variant;
+  the plain multilingual ones aren't).
+
+See [docs/ROADMAP.md](docs/ROADMAP.md)'s own "Language support:
+closing the English-only gaps" entry for the plan to close these.
+
 ## Roadmap
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for known gaps, prioritized,

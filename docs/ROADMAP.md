@@ -627,6 +627,72 @@ depends on what:
   break exactly at a cluster boundary the same way it can break mid-
   word without hyphenation's own lookahead -- v1's grapheme-boundary
   functions, `model/graphemes.go`, aren't consulted there yet).
+- **Language support: closing the English-only gaps.** Most of the
+  editor doesn't inspect document text at all, so most of it is
+  already script/language-agnostic. A handful of features do, and
+  today they're either hardcoded to English or limited to a small,
+  fixed language set -- see README.md's own "Language support" section
+  for the full current-state list (spell check/autocomplete/language
+  detection: 4 languages; hyphenation: English only, one embedded
+  pattern file; grammar check's offline rules: tuned to Latin-script
+  `.`/`!`/`?` punctuation and letter casing, silently inert on caseless
+  scripts; Read Aloud: whatever single Piper voice the deployment
+  happens to have configured). The right fix for all four is the same
+  shape, not four different ones: each is already, internally, a
+  small function/rule set keyed implicitly to "English" -- turning that
+  implicit assumption into an explicit **per-language adapter**, looked
+  up by language code the same way `spell.go`'s own
+  `LanguagePackByCode`/`AvailableLanguages` already look up a
+  dictionary, closes the gap without a rewrite of the surrounding
+  feature:
+  - **Hyphenation** (`editor/model/hyphenation.go`): today one hardcoded
+    `//go:embed dict/hyph-en-us.txt.gz` plus a single package-level
+    `hyphenLang` cache. A `HyphenationAdapter` interface
+    (`Positions(word []rune) []int`, exactly `HyphenatePositions`'s own
+    current signature) plus a `map[string]HyphenationAdapter` keyed by
+    the same language codes `AvailableLanguages` already uses turns
+    "add a language" into "drop in that language's own TeX pattern
+    file and register it" -- no change to `layout.go`'s own hyphenation-
+    point decision logic at all. A language with no registered adapter
+    keeps today's behavior: hyphenation simply doesn't fire, not a
+    crash or a wrong answer.
+  - **Grammar check's offline rules** (`editor/model/grammar.go`): the
+    English-tuned constants (`.`/`!`/`?` as the only sentence
+    terminators, the "≤2 letters before a period is probably an
+    abbreviation" heuristic, `unicode.IsLower`/`ToUpper` for case) would
+    move into a small `GrammarRuleSet` struct (terminator runes, the
+    abbreviation-length cutoff, whether case-based rules apply at all)
+    keyed by language code the same way, with today's exact values
+    becoming the `"en"` entry and a caseless-script entry (Chinese,
+    Japanese, Thai, ...) simply skipping the capitalization rule
+    outright rather than silently never matching it. The optional
+    local-LLM backend (`editor/grammarllm`) needs no adapter at all --
+    its prompt is already language-neutral.
+  - **Read Aloud** (`editor/voiceover.go`/`gojiberry/voiceserver`):
+    today's single `PiperModel` config value would become a map from
+    language code to voice-model path (`GOJIBERRY_VOICESERVER_PIPER_MODEL_<CODE>`-
+    shaped env vars, or a small JSON manifest), with `toggleReadAloud`
+    picking the entry matching `ed.config.SpellCheckLanguage` (falling
+    back to whichever single default is configured today, so an
+    unconfigured deployment keeps working exactly as it does now).
+    Requires no protocol change on `voiceserver`'s own `/speak` route --
+    just a `voice` field in the request body it already ignores if
+    absent, and a server-side lookup instead of the one fixed model.
+  - **Document templates** (`editor/model/templates.go`): each
+    `Template`'s own `Name`/`Description`/block content would gain a
+    per-language variant map, the same shape a `GrammarRuleSet` or
+    `HyphenationAdapter` registry takes -- falling back to the existing
+    English copy for any language without its own translated set,
+    rather than requiring every template to be re-authored in every
+    supported language before any of them ship.
+
+  None of this is started -- each bullet above is a design sketch, not
+  a claim of work in progress -- but the shared "small adapter, looked
+  up by language code, falling back to today's single-language
+  behavior when nothing's registered" shape is deliberately the same
+  pattern already proven out by `spell.go`'s own dictionary lookup, so
+  adding it to these four features is additive scaffolding around
+  existing logic, not a rearchitecture of any of them.
 - **Language Hub (side project -- a separate open-source repo, not
   part of OnDesign itself).** An aggregator of language data --
   dictionaries, hyphenation patterns, and, longer-term, grammar rules
