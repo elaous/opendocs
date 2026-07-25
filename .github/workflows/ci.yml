@@ -32,6 +32,20 @@ jobs:
         with:
           repository: elaous/gojiberry
           path: gojiberry
+          ref: main
+          # elaous/gojiberry is a private repo -- the default
+          # `${{ github.token }}` a workflow run gets is scoped only to
+          # the repository it's running in (OnDesign), so it can't see
+          # a second, different private repo even in the same org.
+          # Falls back to `github.token` when the secret below isn't
+          # set so a fork/first run fails with a clear checkout error
+          # here rather than a confusing one later, but this job needs
+          # a real repository secret to actually pass: create a
+          # personal access token with at least read access to
+          # elaous/gojiberry (fine-grained: Contents: Read-only) and
+          # add it as this repo's own Settings -> Secrets and
+          # variables -> Actions -> GOJIBERRY_CHECKOUT_TOKEN.
+          token: ${{ secrets.GOJIBERRY_CHECKOUT_TOKEN || github.token }}
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -92,6 +106,20 @@ jobs:
         with:
           repository: elaous/gojiberry
           path: gojiberry
+          ref: main
+          # elaous/gojiberry is a private repo -- the default
+          # `${{ github.token }}` a workflow run gets is scoped only to
+          # the repository it's running in (OnDesign), so it can't see
+          # a second, different private repo even in the same org.
+          # Falls back to `github.token` when the secret below isn't
+          # set so a fork/first run fails with a clear checkout error
+          # here rather than a confusing one later, but this job needs
+          # a real repository secret to actually pass: create a
+          # personal access token with at least read access to
+          # elaous/gojiberry (fine-grained: Contents: Read-only) and
+          # add it as this repo's own Settings -> Secrets and
+          # variables -> Actions -> GOJIBERRY_CHECKOUT_TOKEN.
+          token: ${{ secrets.GOJIBERRY_CHECKOUT_TOKEN || github.token }}
 
       - name: Set up Go
         uses: actions/setup-go@v5

@@ -3715,6 +3715,30 @@ unedited from its original text.
   there"); worth reconsidering if that ever causes a flaky/surprising
   CI break unrelated to this repo's own change.
 
+  **Real bug found on the first actual CI run, not caught locally**:
+  both jobs' own "Checkout gojiberry" step failed --
+  `elaous/gojiberry` is a private repo, and the default
+  `${{ github.token }}` a workflow run gets is scoped only to the
+  repository it's running in (`OnDesign`), so it can't read a second,
+  different private repo even inside the same org -- surfaced as
+  `actions/checkout`'s own default-branch-lookup API call returning a
+  plain 404 (`Not Found`), not an obviously-permissions-shaped error,
+  since GitHub returns 404 rather than 403 for a repo the token can't
+  see at all. Nothing in this repo's own local sandbox exercises real
+  GitHub Actions auth, so this genuinely couldn't have been caught
+  before a live run. Fixed by adding `ref: main` (skips the failing
+  default-branch lookup entirely, since the ref is now already known)
+  and `token: ${{ secrets.GOJIBERRY_CHECKOUT_TOKEN || github.token }}`
+  to both jobs' own gojiberry checkout step -- falls back to the
+  default token so a misconfigured repo still fails with a clear
+  checkout error rather than a confusing one further downstream, but
+  actually passing needs a real repository secret: a personal access
+  token with read access to `elaous/gojiberry` (fine-grained:
+  Contents: Read-only is enough), added once by a repo admin under
+  Settings -> Secrets and variables -> Actions ->
+  `GOJIBERRY_CHECKOUT_TOKEN`. Not something this session can create
+  itself.
+
 - **Opt-in, command-only telemetry for debugging (task #178).** New
   `editor/telemetry` package, split the same way `grammarllm` already
   is: `telemetry.go` (pure, natively testable -- no js/wasm dependency
