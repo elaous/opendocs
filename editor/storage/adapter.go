@@ -20,6 +20,8 @@
 // interface unchanged instead of a redesign.
 package storage
 
+import "strconv"
+
 // Meta is one stored document's identity and bookkeeping (mirrors
 // gojiberry/docstore.Meta) without its payload, for cheap listing.
 type Meta struct {
@@ -47,6 +49,49 @@ type Adapter interface {
 	Delete(id string) error
 	// List returns metadata for every stored document.
 	List() ([]Meta, error)
+}
+
+// Quota is one backend's own "how much space is left" answer, in
+// bytes -- mirrors gojiberry/docstore.Quota (RemoteAdapter's own
+// QuotaReporter implementation talks to docstore's `GET /quota`
+// directly), kept as this package's own type rather than importing
+// docstore's so LocalStorageAdapter/IndexedDBAdapter (whose own
+// answer comes from the browser's Storage API, nothing to do with
+// docstore at all) aren't forced to depend on it either.
+type Quota struct {
+	Used  int64
+	Total int64
+}
+
+// QuotaReporter is Adapter's optional sibling, the same shape
+// gojiberry/docstore.QuotaReporter takes on the server side: an
+// adapter implements this if and only if it has a real, checkable
+// answer to "how much space is left." Not every backend does --
+// callers should type-assert (`a.(QuotaReporter)`) and treat a
+// missing implementation the same as this package's own docs/LIMITS.md
+// already does for a backend with no enforced ceiling: "not
+// available," not zero.
+type QuotaReporter interface {
+	Quota() (Quota, error)
+}
+
+// FormatByteSize64 renders n bytes as a short human-readable size
+// (B/KB/MB/...) for a Quota's own Used/Total -- int64, not
+// model.formatByteSize's own plain int, since a disk's own Quota.Total
+// can run well past what a 32-bit int holds on this app's wasm32
+// target, unlike the per-document byte counts that helper was written
+// for.
+func FormatByteSize64(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return strconv.FormatInt(n, 10) + " B"
+	}
+	div, exp := int64(unit), 0
+	for v := n / unit; v >= unit; v /= unit {
+		div *= unit
+		exp++
+	}
+	return strconv.FormatFloat(float64(n)/float64(div), 'f', 1, 64) + " " + string("KMGTPE"[exp]) + "B"
 }
 
 // DefaultDocID is the fixed document ID a single-document editor

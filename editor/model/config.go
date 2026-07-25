@@ -135,6 +135,37 @@ type AppConfig struct {
 	// against a backend that was never actually running" reasoning
 	// GrammarBackendURL's own doc comment gives.
 	VoiceBackendURL string `json:"voiceBackendURL"`
+
+	// TelemetryEnabled (task #178) is the person using the editor's own
+	// explicit consent -- deliberately a separate field from
+	// TelemetryBackendURL below, not "URL set == on" the way every
+	// other *BackendURL field here works. For a self-hosted, multi-user
+	// deployment, an operator configuring TelemetryBackendURL is not
+	// the same thing as the person sitting at the keyboard consenting
+	// to it, so both have to be true before editor/telemetry ever sends
+	// anything -- see telemetry_wiring.go's recordTelemetryCommand.
+	// Defaults to false: opt-in, not opt-out, the same footing
+	// StripImageMetadata's own doc comment describes for a new
+	// capability that isn't just fixing an accidental default-on leak.
+	TelemetryEnabled bool `json:"telemetryEnabled"`
+	// TelemetryBackendURL is a collector's own base URL -- empty (the
+	// default) means no collector is configured, so telemetry can never
+	// send even if TelemetryEnabled were somehow true. Same shape as
+	// TranslateBackendURL/GrammarBackendURL/VoiceBackendURL: no
+	// hardcoded vendor endpoint, a deployment that never configures
+	// this never sends anything, and one that does is pointed at
+	// whatever collector that deployer runs or trusts.
+	TelemetryBackendURL string `json:"telemetryBackendURL"`
+
+	// BrailleBackendURL is a gojiberry/brailleserver base URL (task
+	// #180) -- empty (the default) means File > Export > Braille
+	// (.brf) has no offline fallback to degrade to (unlike Translate's
+	// own Google Translate tab, or Voice's own graceful no-op): real
+	// Grade 1/Grade 2 transcription needs liblouis, which only runs
+	// server-side, so exportBRF shows an explanatory alert instead of
+	// attempting anything. Same shape as every other *BackendURL field
+	// here: no hardcoded vendor endpoint, opt-in via configuration.
+	BrailleBackendURL string `json:"brailleBackendURL"`
 }
 
 // defaultGrammarBackendModel is GrammarBackendModel's own fallback --

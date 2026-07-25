@@ -1,5 +1,22 @@
 # OnDesign
 
+[![CI](https://github.com/elaous/OnDesign/actions/workflows/ci.yml/badge.svg)](https://github.com/elaous/OnDesign/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/badge/coverage-81%25-yellowgreen)](docs/TESTING.md)
+
+<sub>Coverage is a static, hand-updated number (`go test -cover ./...`
+across the natively-testable packages: `model`, `storage`,
+`telemetry`, `grammarllm`, `export`, `docximport`, `cmd/import`,
+`cmd/genindex` — 81.4% combined, last checked 2026-07-25), not a live
+badge — this repo is private, and the usual live-coverage services
+(Codecov/Coveralls) need either a paid private-repo plan or a one-time
+account/token setup this session can't do on its own. It also excludes
+the `editor` package itself: nearly all of it is `//go:build js &&
+wasm` browser wiring with no native statements to instrument, and is
+instead exercised by the Playwright e2e suite (see
+[docs/TESTING.md](docs/TESTING.md)), which Go's coverage tooling
+doesn't fold into this number without extra `GOCOVERDIR`/`covdata`
+WASM-instrumentation plumbing not set up here.</sub>
+
 An "Open IDE for Publishing": a block-based editor (Notion/Google Docs
 -style writing) with a design/layout layer on top (the "InDesign"
 half), aimed at RPG rulebooks/adventures and technical documentation.
@@ -82,6 +99,19 @@ GOJIBERRY_SYNC_ADDR=:8081 go run ./cmd/syncserver   # from gojiberry's root, onc
 
 See [docs/TESTING.md](docs/TESTING.md) for what all of this actually
 verifies and how the e2e suite is structured.
+
+### Git hooks (lint before you push)
+
+CI runs `make lint` on every push and PR, but catching a lint failure
+locally saves the round trip. Opt in once per clone:
+
+```
+git config core.hooksPath .githooks
+```
+
+This points git at `.githooks/pre-push` (checked into this repo, since
+`.git/hooks/` itself never is), which runs `make lint` before any
+`git push` leaves your machine.
 
 ### Run with Docker
 

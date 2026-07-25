@@ -1,0 +1,211 @@
+# Free-tier CI: plain ubuntu-latest GitHub-hosted runners only -- no
+# macOS/Windows runners, no larger paid runners, no self-hosted fleet.
+# See docs/ROADMAP.md's own "GitHub Actions CI" entry (task #182) for
+# the fuller reasoning behind this file's shape, in particular why the
+# two repos are checked out as true siblings (matching go.mod's own
+# `replace github.com/elaous/gojiberry => ../gojiberry`) and why the
+# Playwright-driven e2e suite runs as a separate job gated to pull
+# requests and pushes to main, not on every branch push.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  fast-checks:
+    name: Build, vet, gofmt, lint (native + wasm)
+    runs-on: ubuntu-latest
+    steps:
+      # Both checkouts use an explicit `path`, so they land as true
+      # siblings under the shared parent directory `github.workspace`
+      # already points at -- the same layout local dev assumes
+      # (../gojiberry next to this repo), which go.mod's own `replace`
+      # directive requires.
+      - name: Checkout OnDesign
+        uses: actions/checkout@v4
+        with:
+          path: OnDesign
+
+      - name: Checkout gojiberry
+        uses: actions/checkout@v4
+        with:
+          repository: elaous/gojiberry
+          path: gojiberry
+          # Tracks the *same branch name* being tested in this repo,
+          # not always main -- github.head_ref is the PR's own source
+          # branch (pull_request events), falling back to
+          # github.ref_name (the pushed branch, push events). Real bug
+          # found on a live CI run, not caught locally: gojiberry and
+          # OnDesign are developed in lockstep on matching session
+          # branches (this repo's own git-workflow convention, see
+          # AGENTS.md-equivalent instructions), so gojiberry's own
+          # main lags behind whatever a given OnDesign branch actually
+          # needs -- hardcoding ref: main here checked out a gojiberry
+          # without FetchOptions.Timeout/EstimateStorage, both only on
+          # the matching branch, and the build failed with "unknown
+          # field"/"undefined" errors that had nothing to do with the
+          # actual change under test. This assumes a same-named branch
+          # exists in gojiberry too, true today by convention but not
+          # guaranteed forever -- if it's ever not, this step fails
+          # with a clear "couldn't find remote ref" error rather than
+          # silently building against a mismatched gojiberry, which is
+          # the honest failure mode to prefer over a false pass.
+          ref: ${{ github.head_ref || github.ref_name }}
+          # elaous/gojiberry is a private repo -- the default
+          # `${{ github.token }}` a workflow run gets is scoped only to
+          # the repository it's running in (OnDesign), so it can't see
+          # a second, different private repo even in the same org.
+          # A deploy key, not a personal access token, is the intended
+          # fix: it's inherently scoped to exactly this one repository
+          # (read-only), unlike a PAT tied to a whole user account, and
+          # actions/checkout has first-class support for it via
+          # ssh-key. One-time setup for a repo admin (not something
+          # this workflow, or an agent editing it, can do on its own):
+          #   1. ssh-keygen -t ed25519 -C "OnDesign CI -> gojiberry" -f gojiberry-ci-key -N ""
+          #   2. On elaous/gojiberry: Settings -> Deploy keys -> Add
+          #      deploy key -> paste gojiberry-ci-key.pub, leave "Allow
+          #      write access" unchecked.
+          #   3. On elaous/OnDesign (this repo): Settings -> Secrets
+          #      and variables -> Actions -> New repository secret ->
+          #      name GOJIBERRY_DEPLOY_KEY, value the *private* key
+          #      (gojiberry-ci-key's contents).
+          #   4. Delete the local keypair once both are saved.
+          ssh-key: ${{ secrets.GOJIBERRY_DEPLOY_KEY }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: OnDesign/go.mod
+          cache-dependency-path: |
+            OnDesign/go.sum
+            gojiberry/go.sum
+
+      - name: go build (native)
+        working-directory: OnDesign/editor
+        run: go build ./...
+
+      - name: go build (wasm)
+        working-directory: OnDesign/editor
+        run: GOOS=js GOARCH=wasm go build ./...
+
+      - name: go vet (native)
+        working-directory: OnDesign/editor
+        run: go vet ./...
+
+      - name: go vet (wasm)
+        working-directory: OnDesign/editor
+        run: GOOS=js GOARCH=wasm go vet ./...
+
+      - name: gofmt
+        working-directory: OnDesign/editor
+        run: |
+          fmt_out="$(gofmt -l .)"
+          if [ -n "$fmt_out" ]; then
+            echo "gofmt would reformat:"
+            echo "$fmt_out"
+            exit 1
+          fi
+
+      - name: make lint
+        working-directory: OnDesign/editor
+        run: make lint
+
+  e2e:
+    name: Playwright e2e suite
+    runs-on: ubuntu-latest
+    # The full suite takes ~7.5 minutes even with a pre-installed
+    # browser; a bare runner also pays for a browser-install step on
+    # top of that. Running it on every incremental branch push would
+    # burn through a private repo's free-minutes budget fast, so it's
+    # gated to the events that actually need it: reviewing a PR, and
+    # confirming main itself stays green.
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    steps:
+      - name: Checkout OnDesign
+        uses: actions/checkout@v4
+        with:
+          path: OnDesign
+
+      - name: Checkout gojiberry
+        uses: actions/checkout@v4
+        with:
+          repository: elaous/gojiberry
+          path: gojiberry
+          # Tracks the *same branch name* being tested in this repo,
+          # not always main -- github.head_ref is the PR's own source
+          # branch (pull_request events), falling back to
+          # github.ref_name (the pushed branch, push events). Real bug
+          # found on a live CI run, not caught locally: gojiberry and
+          # OnDesign are developed in lockstep on matching session
+          # branches (this repo's own git-workflow convention, see
+          # AGENTS.md-equivalent instructions), so gojiberry's own
+          # main lags behind whatever a given OnDesign branch actually
+          # needs -- hardcoding ref: main here checked out a gojiberry
+          # without FetchOptions.Timeout/EstimateStorage, both only on
+          # the matching branch, and the build failed with "unknown
+          # field"/"undefined" errors that had nothing to do with the
+          # actual change under test. This assumes a same-named branch
+          # exists in gojiberry too, true today by convention but not
+          # guaranteed forever -- if it's ever not, this step fails
+          # with a clear "couldn't find remote ref" error rather than
+          # silently building against a mismatched gojiberry, which is
+          # the honest failure mode to prefer over a false pass.
+          ref: ${{ github.head_ref || github.ref_name }}
+          # elaous/gojiberry is a private repo -- the default
+          # `${{ github.token }}` a workflow run gets is scoped only to
+          # the repository it's running in (OnDesign), so it can't see
+          # a second, different private repo even in the same org.
+          # A deploy key, not a personal access token, is the intended
+          # fix: it's inherently scoped to exactly this one repository
+          # (read-only), unlike a PAT tied to a whole user account, and
+          # actions/checkout has first-class support for it via
+          # ssh-key. One-time setup for a repo admin (not something
+          # this workflow, or an agent editing it, can do on its own):
+          #   1. ssh-keygen -t ed25519 -C "OnDesign CI -> gojiberry" -f gojiberry-ci-key -N ""
+          #   2. On elaous/gojiberry: Settings -> Deploy keys -> Add
+          #      deploy key -> paste gojiberry-ci-key.pub, leave "Allow
+          #      write access" unchecked.
+          #   3. On elaous/OnDesign (this repo): Settings -> Secrets
+          #      and variables -> Actions -> New repository secret ->
+          #      name GOJIBERRY_DEPLOY_KEY, value the *private* key
+          #      (gojiberry-ci-key's contents).
+          #   4. Delete the local keypair once both are saved.
+          ssh-key: ${{ secrets.GOJIBERRY_DEPLOY_KEY }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: OnDesign/go.mod
+          cache-dependency-path: |
+            OnDesign/go.sum
+            gojiberry/go.sum
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      # verify_export.ts's own PDF-export check shells out to pdftotext
+      # (poppler-utils) as a real, font-aware text extractor rather than
+      # re-parsing gopdf's own output by hand -- present by default in
+      # this sandbox's own dev image, which is why this only surfaced on
+      # a real GitHub Actions run: bare ubuntu-latest doesn't ship it.
+      - name: Install poppler-utils (pdftotext, for verify_export.ts)
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+
+      - name: Install e2e dependencies
+        working-directory: OnDesign/editor/e2e
+        run: |
+          bun install
+          bunx playwright install --with-deps chromium
+
+      - name: Resolve installed Chromium path
+        working-directory: OnDesign/editor/e2e
+        run: |
+          echo "PLAYWRIGHT_CHROMIUM=$(bun -e "import { chromium } from 'playwright'; console.log(chromium.executablePath())")" >> "$GITHUB_ENV"
+
+      # go test itself builds main.wasm, stages wasm_exec.js, and runs
+      # every e2e/*.ts script through bun + the Chromium resolved
+      # above (editor_test.go's own requirePlaywright/PLAYWRIGHT_CHROMIUM).
+      - name: go test ./...
+        working-directory: OnDesign/editor
+        run: go test ./...

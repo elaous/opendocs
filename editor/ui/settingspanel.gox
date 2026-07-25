@@ -45,6 +45,17 @@ func SettingsPanel() gox.Node {
 				gox.A("placeholder", "https://example.com"),
 			}),
 		),
+		// settings-storage-quota (task #177) reports the *currently
+		// saved* backend's own "how much space is left" answer, if it
+		// has one -- config.go's openSettingsPanel refreshes it (a
+		// real, potentially async check: storage.QuotaReporter,
+		// LocalStorage/IndexedDB via the browser's own Storage API,
+		// Remote via a GET /quota round trip) every time this panel
+		// opens, since switching the backend picker above doesn't
+		// retroactively update it -- it always describes the backend
+		// actually in effect right now, not whatever the picker
+		// happens to show unsaved.
+		gox.El("div", []gox.Attr{gox.A("id", "settings-storage-quota")}),
 		gox.El("label", nil,
 			gox.Text("Default bullet symbol "),
 			gox.El("input", []gox.Attr{
@@ -116,6 +127,33 @@ func SettingsPanel() gox.Node {
 					gox.A("placeholder", "http://localhost:8084"),
 				}),
 			),
+		gox.El("label", nil,
+			gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", "settings-telemetry-enabled")}),
+			gox.Text(" Send anonymous usage telemetry"),
+		),
+		// The exact payload shape, shown here rather than only in a
+		// hover tooltip (task #178's own roadmap entry calls for this
+		// explicitly) -- "opt-in" for a self-hosted, possibly
+		// multi-user deployment has to mean the person using the
+		// editor can actually see what they're agreeing to, not just
+		// an operator's own build-time flag.
+		gox.El("p", []gox.Attr{gox.A("class", "telemetry-payload-shape")},
+			gox.Text("When on, sends which built-in commands you used and how often (e.g. \"bold\", \"undo\", \"export-pdf\") in periodic batches to the URL below. Never sends keystrokes, document content, document names/tags, or your account identity."),
+		),
+		gox.El("label", nil,
+			gox.Text("Telemetry backend URL "),
+			gox.El("input", []gox.Attr{
+				gox.A("type", "text"), gox.A("id", "settings-telemetry-backend-url"),
+				gox.A("placeholder", "https://example.com"),
+			}),
+		),
+		gox.El("label", []gox.Attr{gox.A("title", "A gojiberry/brailleserver deployment's own base URL, fronting a local liblouis install (lou_translate) for File > Export > Braille (.brf) -- real Grade 1/Grade 2 transcription, since liblouis has no Go binding and can only run server-side")},
+			gox.Text("Braille backend URL "),
+			gox.El("input", []gox.Attr{
+				gox.A("type", "text"), gox.A("id", "settings-braille-backend-url"),
+				gox.A("placeholder", "http://localhost:8085"),
+			}),
+		),
 		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
 			btn("settings-save", "", "Save"),
 		),

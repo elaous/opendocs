@@ -59,6 +59,7 @@ func (ed *editor) commitTablePanel() {
 	}
 	pos := clampInt(ed.tablePanelCursor, 0, ed.doc.Len())
 	ed.doc.Cursor, ed.doc.Anchor = pos, pos
+	ed.recordTelemetryCommand("insertTable")
 	ed.doc.InsertTable(rows, cols)
 	ed.element("table-panel").ClassListAdd("hidden")
 	ed.hidden.Focus()

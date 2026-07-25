@@ -84,12 +84,15 @@ unedited from its original text.
 - **Structural content that doesn't fit today's block model.** Tables
   are **Done, v1** (task #78) -- see the dedicated entry below for
   what shipped and what's still deliberately out of scope (cell
-  word-wrap, merge, per-cell borders/shading). Formulas are still part
-  of the "tables, formulas, hr" gap flagged earlier in this section;
-  snippets (dictionary, bibliography, reference, and quote entries,
-  among others) are smaller, reusable pre-formatted block templates,
-  closer in spirit to the document-templates item below than to
-  tables/formulas.
+  word-wrap, merge, per-cell borders/shading). Formulas are now also
+  **Done, v1** (task #99, see the dedicated entry below). Snippets
+  (dictionary, bibliography, reference, and quote entries) are now
+  also **Done, v1** too (task #102, see the dedicated entry below) --
+  smaller, reusable pre-formatted block content, inserted at the
+  cursor of the document already open, closer in spirit to the
+  document-templates item below than to tables/formulas, which is
+  exactly why it needed its own insertion logic rather than reusing
+  either.
 
 - **Export**. **Done** -- all seven formats (task #72: PDF, MD, TXT,
   RTF, DOCX, HTML, EPUB), staged one at a time:
@@ -3446,3 +3449,808 @@ unedited from its original text.
   browser, so this stays a single synchronous call on both sides,
   matching what `importDocxFile` already does; that changes once a
   network-fetch-based import format (Google Docs/Drive) exists.
+- **A real, navigable accessible text surface for braille displays
+  (task #179).** Task #88's own "Done, v1" accessibility pass
+  (`#a11y-live`, an `aria-live="polite"` region announcing
+  `DescribeCursorContext`'s own short per-cursor-move summary) works
+  fine for *speech* but is a poor fit for a **braille display**
+  specifically, confirmed by reading the code directly rather than
+  assumed: those work best mirroring a stable buffer a user pans
+  across at their own pace via their screen reader's own browse-mode
+  cursor, not a value that changes out from under them on every
+  cursor move with nothing to pan back to once it's gone --
+  `#editor-hidden-input` (`role="textbox"`) can't fill that role
+  either, since its own `"input"` listener (`main.gox`) treats any
+  non-empty value as freshly-typed content and immediately clears it.
+
+  `#a11y-document-text` (`ui/shell.gox`) is a new, third element,
+  genuinely different from both -- not a bigger version of
+  `#a11y-live`: a visually-hidden `<div role="region"
+  aria-label="Document text (read-only)">` (the same `.hidden-input`
+  CSS technique -- absolute-positioned 1px, `opacity: 0`, never
+  `display: none`/`visibility: hidden`, both of which would also hide
+  it from assistive tech -- `#a11y-live`/`#editor-hidden-input`
+  already use), carrying **no** `aria-live` attribute at all, since
+  unlike `#a11y-live` this is meant to be *read* via browse mode, not
+  *announced*. `role="region"` plus a real `aria-label` makes it a
+  discoverable, named landmark (a screen reader's own "Regions" list),
+  not just incidentally present in the page.
+
+  `a11y.go`'s new `updateA11yDocumentText` keeps its `textContent` in
+  sync with `model.Document.String()` (the document's own full plain
+  text, block separators included) on every redraw, right after
+  `updateA11yLive` -- the same no-op-when-unchanged guard
+  (`ed.a11yDocTextLastRendered`, a sibling field to
+  `a11yLastAnnounced`) so an ordinary repaint that touched neither the
+  document's text nor its cursor doesn't rewrite the DOM or risk
+  disturbing wherever a screen reader's own browse-mode cursor
+  currently sits within it.
+
+  Verified end to end (`e2e/verify_a11y.ts`, extended rather than a
+  new script, since it already drives task #88's own accessibility
+  markup): the static `role`/`aria-label` markup and the *absence* of
+  `aria-live`; typing populates it with the *whole* document's text
+  (both lines typed, not just the current one the way `#a11y-live`
+  only ever holds) -- proving it's a real full-document mirror, not
+  another per-line announcement; and selecting text (no text actually
+  changed, just the cursor) leaves it untouched while `#a11y-live`
+  does change to a selection summary, proving the two elements are
+  genuinely decoupled rather than the same content duplicated twice.
+
+  **Still open, tracked in ROADMAP.md's own task #179 entry**: this
+  v1 is read-only in one direction only -- keeping the *canvas*
+  cursor in sync with wherever a user's own browse-mode cursor
+  navigates to *within* the mirror (jumping the real edit cursor
+  there) is real, unsolved follow-on design, deliberately not
+  attempted before proving the read-only surface is actually
+  navigable in a real screen reader first.
+- **Privacy-by-default: self-host fonts/icons instead of calling
+  Google directly (task #173).** `index.html` used to load Lora's web
+  font and the Material Symbols icon font from
+  `fonts.googleapis.com`/`fonts.gstatic.com` unconditionally on every
+  page load -- the one default-on third-party network call in an
+  otherwise fully opt-in app (docs/PRIVACY.md documents every other
+  real backend integration here as genuinely opt-in). Decided
+  approach: fetch once through a single controlled request and vendor
+  the result, not a live per-request runtime proxy every page load
+  would have to hit -- keeps the "fully offline-capable by default"
+  posture intact rather than trading one always-on Google call for an
+  always-on proxy call.
+
+  Both are now vendored under `editor/assets/fonts/` and referenced
+  via local `@font-face` rules in `index.html`'s own hand-maintained
+  `<style>` block. Lora's scope is deliberately restricted to Latin +
+  Latin Extended unicode ranges (4 `.woff2` files: normal 400/700 and
+  italic 400, each split latin/latin-ext) rather than all 7 ranges
+  Google's own default request serves (Cyrillic, Greek/Math symbols,
+  Vietnamese, ...) -- matching the western-European language support
+  this app already documents (README.md's own "Language support"
+  section), not a realistic need for a serif *body-text* font here.
+  Material Symbols Outlined is a single vendored file -- Google's own
+  `&icon_names=` subsetting had already reduced it to just the glyphs
+  `toolbar.gox`'s own `iconSpan` ligature list uses (under 10KB, down
+  from ~295KB unsubsetted), so vendoring it was fetching that exact
+  already-subsetted response once rather than re-subsetting anything
+  locally. `.material-symbols-outlined`'s own base CSS rules
+  (font-family, line-height, feature-settings, and so on -- previously
+  supplied by Google's own stylesheet) are now merged into this file's
+  existing toolbar-specific override rule, since there's no longer a
+  separate Google-served stylesheet to split them from.
+
+  Verified end to end with a new dedicated script
+  (`e2e/verify_selfhostedfonts.ts`, since it needs its own request
+  listener attached *before* navigation -- `testkit.ts`'s own shared
+  `launchEditor` navigates internally, too late to catch the very
+  requests that matter here): zero requests to either Google host ever
+  fire; every vendored font file is actually served with real content
+  (a deterministic check, not dependent on the CSS Font Loading API's
+  own lazy-load timing); and a real toolbar icon glyph renders with a
+  nonzero width. That last, seemingly-redundant check caught a real
+  bug during development: a CSS comment inside the new `@font-face`
+  block was accidentally closed with `-->` (HTML comment syntax)
+  instead of `*/` (CSS), silently swallowing the Material Symbols
+  `@font-face` rule itself into the unterminated comment -- the
+  toolbar still rendered *something* (literal fallback text like
+  "format_bold" instead of the bold icon), so a plain "did an element
+  exist" check would have missed it; only actually looking at
+  `document.fonts`/a real screenshot surfaced it. `testkit.ts`'s own
+  `report()` doc comment, which used to list "the Google Fonts link
+  unreachable in a sandboxed test environment" as expected,
+  filtered-out degradation, is updated too -- a failed font fetch is a
+  real bug now, not an artifact of a test environment with no outbound
+  internet access.
+
+  **Still open, tracked in ROADMAP.md's own task #173 entry**:
+  Material Symbols' vendored file needs re-fetching (the same
+  controlled, fetch-once process) whenever a new icon is added to
+  `iconSpan`'s own list -- not automated, a manual step for whoever
+  adds the next icon.
+- **Storage remaining/quota per backend (task #177).** Directly
+  motivated by [LIMITS.md](LIMITS.md)'s own finding that most storage
+  backends here have no enforced ceiling at all -- knowing *how much
+  is actually left* is a different, complementary question worth its
+  own answer.
+
+  `gojiberry/docstore` gained `QuotaReporter` (`Usage(ctx) (Quota,
+  error)`), an `Adapter`'s own optional sibling mirroring
+  `docstore.Adapter`'s existing "narrow, optional-feature interface"
+  shape -- an adapter implements it only if it has a real, checkable
+  answer, so `Postgres`/`MongoDB`/`S3`/`Memory` simply don't (none has
+  a generic, queryable notion of "quota" this package could answer for
+  them). `LocalFSAdapter` does, via the underlying disk's own free
+  space (`diskusage_linux.go`'s `syscall.Statfs`, Linux-only --
+  `diskusage_other.go`'s stub covers every other `GOOS` honestly rather
+  than pretending to support them). `Server` gained `GET /quota`
+  (`handleQuota`), type-asserting its own configured `Adapter` against
+  `QuotaReporter` and reporting `{"available":false}` -- always `200`,
+  never an error status, since "this backend can't answer that" is a
+  normal, expected response shape here -- rather than a wrong or
+  made-up number for one that doesn't implement it.
+  `gojiberry/domrt/browser` gained `EstimateStorage`
+  (`navigator.storage.estimate()`, erroring cleanly on an older
+  browser with no `StorageManager` API at all rather than panicking).
+
+  On the OnDesign side, `editor/storage` gained its own mirrored
+  `Quota`/`QuotaReporter` (a separate type from `docstore.Quota`,
+  deliberately -- `LocalStorageAdapter`/`IndexedDBAdapter`'s own answer
+  comes from the browser's Storage API, nothing to do with `docstore`
+  at all, so neither should have to import it just to satisfy this
+  interface), implemented by all three client adapters:
+  `LocalStorageAdapter`/`IndexedDBAdapter` both via
+  `browser.EstimateStorage` (reporting the same origin-wide
+  LocalStorage+IndexedDB+Cache-Storage estimate either way, since
+  neither backend has its own separate quota API), `RemoteAdapter` via
+  a `GET /quota` round trip to the configured `docstore` server,
+  surfacing `available:false` as an ordinary error so a caller's own
+  "not available" handling stays uniform whether an adapter doesn't
+  implement `QuotaReporter` at all or implements it and reports
+  exactly this. `storage.FormatByteSize64` mirrors
+  `model.formatByteSize`'s own KB/MB/GB formatting over `int64` instead
+  of `int` -- a disk's own `Quota.Total` can run well past what a
+  32-bit `int` holds on this app's wasm32 target, unlike the
+  per-document byte counts the `int` version was written for.
+
+  The Settings panel's new `#settings-storage-quota` line
+  (`ui/settingspanel.gox`, `config.go`'s `refreshStorageQuota`) reports
+  the *currently saved* backend's own answer -- `storageAdapterFor(ed.config)`,
+  not whatever the backend picker above happens to show unsaved --
+  refreshed in its own `tryBeginAsync`-guarded goroutine every time the
+  panel opens (`openAccountPanel`'s own established shape, task #141),
+  since both the browser's own Storage API check and especially a real
+  `GET /quota` network round trip can genuinely block.
+
+  New tests: `docstore/server_test.go`'s quota-route coverage (not
+  available when the adapter doesn't implement `QuotaReporter`, a real
+  answer via a small `fakeQuotaAdapter` when it does, 405 on the wrong
+  method); `docstore/localfs_test.go`'s
+  `TestLocalFSAdapterUsageReportsRealDiskSpace` (skipped outside
+  Linux); `editor/storage/adapter_test.go`'s `TestFormatByteSize64`;
+  and a new `e2e/verify_storagequota.ts`, confirming the Settings panel
+  actually resolves to a real "X used of Y" answer (not "not
+  available") for the default LocalStorage backend in a real browser.
+
+  **Still open**: only `LocalFSAdapter`/`RemoteAdapter`-talking-to-
+  `LocalFSAdapter` have a real answer today -- Postgres/MongoDB/S3
+  report "not available," honestly, not attempted here.
+
+- **GitHub Actions CI (free tier only), plus a local pre-push lint
+  hook (task #182).** Nothing ran this repo's own checks automatically
+  before this -- `make test`/`make lint` (and `go build`/`go vet`/
+  `gofmt -l .` for both native and `GOOS=js GOARCH=wasm`) only ever ran
+  when a contributor remembered to run them by hand.
+
+  `.github/workflows/ci.yml` adds two jobs, both plain `ubuntu-latest`
+  GitHub-hosted runners -- no macOS/Windows runners (both consume a
+  private repo's own monthly free-minutes budget at a multiplier even
+  though the job itself runs no faster), no larger paid runners, no
+  self-hosted fleet. The one real structural wrinkle: this repo's own
+  `go.mod` `replace`s `github.com/elaous/gojiberry` with `../gojiberry`,
+  so every job checks out `elaous/gojiberry` as a second, explicit
+  `actions/checkout` step (`path: gojiberry`) alongside the primary
+  repo (`path: OnDesign`) -- both paths resolve relative to the same
+  shared parent directory, landing as true siblings on the runner's own
+  filesystem, exactly what the `replace` directive (and local dev)
+  already assumes. `fast-checks` runs on every push and PR: build/vet
+  (native + wasm), `gofmt -l .`, and `make lint` (both golangci-lint
+  passes) -- each fast enough for Go's module/build caching
+  (`actions/setup-go`'s own) to keep cheap on every push. `e2e` is
+  split out and gated to `pull_request` events and pushes to `main`
+  only, not run on every branch push: the full Playwright suite takes
+  ~150-270s even with a warm Chromium, and a bare runner also pays for
+  its own browser-install step on top of that -- running it on every
+  incremental branch push (this repo's own commit history runs
+  frequent, small, incremental pushes) would burn through a private
+  repo's free-minutes budget in a way that isn't really "free tier"
+  shaped anymore. It sets up Bun (`oven-sh/setup-bun`), runs
+  `bun install`/`bunx playwright install --with-deps chromium` in
+  `editor/e2e`, resolves the installed Chromium's real path via a tiny
+  inline `bun -e` script (`chromium.executablePath()`, since Playwright
+  doesn't install to a fixed, predictable path) into `PLAYWRIGHT_CHROMIUM`,
+  then runs plain `go test ./...` -- `editor_test.go`'s own
+  `requirePlaywright`/`TestEditorEndToEnd` already builds `main.wasm`,
+  stages `wasm_exec.js`, and drives every `e2e/*.ts` script through
+  that resolved Chromium itself, so CI needed no separate e2e-runner
+  script of its own.
+
+  `.githooks/pre-push` is the local complement, not a replacement:
+  catching a lint failure before it ever reaches CI saves the round
+  trip and the minutes that CI run would have cost. Since `.git/hooks/`
+  itself is never version-controlled, it's a checked-in, executable
+  script that just `cd`s into `editor/` and runs `make lint`; a
+  contributor opts in once per clone with
+  `git config core.hooksPath .githooks` (documented in README.md's own
+  new "Git hooks" section) -- no copying/symlinking into `.git/hooks/`
+  needed. It runs on push, not on every commit: `make lint` itself
+  takes real time (two full golangci-lint passes), the same reasoning
+  behind gating CI's own `e2e` job above.
+
+  Wiring CI up surfaced one real, pre-existing gap: `make lint` had
+  never actually been run clean end to end, so getting it green as
+  part of this task fixed a mix of small issues along the way --
+  unchecked errors in `cmd/import/main.go`'s own new task #172 code
+  (`fmt.Fprintln`, `resp.Body.Close()`), a handful of similar unchecked-
+  error/ineffectual-assignment/if-else-chain findings elsewhere
+  (`model/hyphenation.go`, `model/spell.go`, `model/signing_test.go`,
+  `model/history_test.go`, `model/indexmarks_test.go`, `model/layout.go`,
+  `storage/versions_test.go`), and one genuine cross-build-tag false
+  positive: `grammarllm.generateResponse` is only referenced from
+  `fetch.go`, which carries a `//go:build js && wasm` tag invisible to
+  golangci-lint's native-only pass (see `../Makefile`'s own doc comment
+  on why `make lint` runs two passes for exactly this reason) --
+  golangci-lint's own wasm pass sees it used just fine, so this one got
+  a targeted, explained `//nolint:unused` rather than a deletion that
+  would've broken the wasm build.
+
+  New tests: `ci_test.go`'s `TestPrePushHookIsExecutableAndRunsLint`
+  (checks the hook's executable bit and that it actually invokes
+  `make lint`) and `TestCIWorkflowIsValidYAMLWithExpectedJobs` (parses
+  `ci.yml` and asserts both jobs exist, run on `ubuntu-latest`, and
+  that `fast-checks`/`e2e` actually run `make lint`/`go test`
+  respectively) -- config/infra coverage in place of a Playwright e2e
+  script, since there's no UI surface here to drive.
+
+  **Still open**: gojiberry likely wants its own equivalent CI workflow
+  too (no sibling-checkout complexity there, since it's the dependency,
+  not the dependent) -- a separate, simpler task in that repo, not
+  attempted here. The workflow doesn't pin gojiberry's checkout to a
+  specific ref, tracking its own `main` instead (matching what local
+  dev already assumes -- `../gojiberry` is just "whatever's checked out
+  there"); worth reconsidering if that ever causes a flaky/surprising
+  CI break unrelated to this repo's own change.
+
+  **Real bug found on the first actual CI run, not caught locally**:
+  both jobs' own "Checkout gojiberry" step failed --
+  `elaous/gojiberry` is a private repo, and the default
+  `${{ github.token }}` a workflow run gets is scoped only to the
+  repository it's running in (`OnDesign`), so it can't read a second,
+  different private repo even inside the same org -- surfaced as
+  `actions/checkout`'s own default-branch-lookup API call returning a
+  plain 404 (`Not Found`), not an obviously-permissions-shaped error,
+  since GitHub returns 404 rather than 403 for a repo the token can't
+  see at all. Nothing in this repo's own local sandbox exercises real
+  GitHub Actions auth, so this genuinely couldn't have been caught
+  before a live run. Fixed with `ref: main` (skips the failing
+  default-branch lookup entirely, since the ref is now already known)
+  plus a **deploy key**, not a personal access token: `ssh-key:
+  ${{ secrets.GOJIBERRY_DEPLOY_KEY }}` on both jobs' own gojiberry
+  checkout step, `actions/checkout`'s own first-class mechanism for
+  exactly this "let workflow A read repo B" case. A deploy key is
+  inherently scoped to exactly the one repository it's added to
+  (read-only here), unlike a PAT that's tied to a whole user account
+  even when fine-grained -- the initial fix used a PAT-shaped
+  `GOJIBERRY_CHECKOUT_TOKEN` secret; switched to a deploy key once a
+  narrower option was actually available. Passing CI still needs a
+  one-time setup only a repo admin can do (not something this session
+  can do itself): generate an SSH keypair, add the public half as an
+  `elaous/gojiberry` deploy key (Settings -> Deploy keys, write access
+  unchecked), and add the private half as this repo's own
+  `GOJIBERRY_DEPLOY_KEY` secret (Settings -> Secrets and variables ->
+  Actions) -- see `ci.yml`'s own doc comment for the exact steps.
+
+  **A second real bug, surfaced only once the checkout itself started
+  working**: with the deploy key in place, `go build` (native and
+  wasm both) then failed with `unknown field Timeout in struct
+  literal of type browser.FetchOptions` and `undefined:
+  browser.EstimateStorage` across half a dozen files. Not a code bug
+  -- `ref: main` was checking out a real, but *stale*, gojiberry:
+  `FetchOptions.Timeout` (task #169) and `EstimateStorage` (task
+  #177) both exist only on the matching `claude/session-3mtmow`
+  branch in gojiberry, never yet merged to its own `main`, since
+  gojiberry and OnDesign are developed in lockstep on same-named
+  session branches in this workflow, not merged to `main` after every
+  change. Fixed by tracking `${{ github.head_ref || github.ref_name
+  }}` instead of a hardcoded `main` -- the PR's own source branch for
+  `pull_request` events, the pushed branch for `push` events -- so CI
+  checks out whichever gojiberry state actually matches what's under
+  test. This assumes a same-named branch exists in gojiberry too
+  (true today by convention, not guaranteed forever); if it's ever
+  not, the checkout step fails with a clear "couldn't find remote
+  ref" error rather than silently building against a mismatched
+  gojiberry and passing for the wrong reason.
+
+  **A third real bug, surfaced only once the build itself started
+  passing**: the `e2e` job's own `go test ./...` step failed inside
+  `verify_export.ts`'s PDF-export check with `Executable not found in
+  $PATH: "pdftotext"`. Not a code or test bug -- `verify_export.ts`
+  deliberately shells out to `pdftotext` (from `poppler-utils`) to
+  check the exported PDF's own text content with a real, font-aware
+  extractor rather than hand-parsing `gopdf`'s own output byte layout.
+  `poppler-utils` happens to be preinstalled in this sandbox's own dev
+  image, which is exactly why this never showed up in any local run --
+  a bare `ubuntu-latest` GitHub Actions runner doesn't ship it. Fixed
+  by adding an explicit `sudo apt-get install -y poppler-utils` step to
+  the `e2e` job, right before the existing "Install e2e dependencies"
+  step.
+
+- **Opt-in, command-only telemetry for debugging (task #178).** New
+  `editor/telemetry` package, split the same way `grammarllm` already
+  is: `telemetry.go` (pure, natively testable -- no js/wasm dependency
+  at all) and `fetch.go` (`//go:build js && wasm`, the actual POST).
+  `Commands` is a fixed, hand-curated allowlist -- every
+  `model.CommandOrder` keybinding-dispatched command (bold, undo,
+  selectAll, ...) plus a handful of toolbar-only actions the roadmap's
+  own examples called out (`insertTable`, `export-txt`/`-html`/`-rtf`/
+  `-epub`/`-pdf`/`-docx`/`-md`) -- and `Recorder.Record` silently drops
+  anything not on it, a real structural constraint (verified by
+  `telemetry_test.go`'s own `TestRecordIgnoresAnythingNotOnTheAllowlist`),
+  not just caller discipline. `Recorder.Flush` returns the accumulated
+  `Payload` (`intervalStart`/`intervalEnd`/`commands` -- a map of
+  identifier to count, nothing else) and resets the window; `ok` is
+  false when nothing fired, so a caller can skip an empty POST.
+
+  `AppConfig` gained two new fields, deliberately kept separate rather
+  than the "URL set means on" shape every other `*BackendURL` field
+  here already takes: `TelemetryEnabled` (a person's own consent,
+  false by default) and `TelemetryBackendURL` (where to send it, empty
+  by default, no hardcoded vendor endpoint -- the same shape
+  `TranslateBackendURL`/`GrammarBackendURL`/`VoiceBackendURL` already
+  use). Both have to be true before anything sends: for a self-hosted,
+  possibly multi-user deployment, an operator configuring a collector
+  isn't the same thing as the person sitting at the keyboard
+  consenting to it. The Settings panel (`ui/settingspanel.gox`) shows
+  the exact payload shape in a visible `<p>` next to the checkbox, not
+  only in a hover tooltip -- the roadmap entry called for this
+  explicitly.
+
+  `editor`'s own `telemetry_wiring.go` ties it together:
+  `recordTelemetryCommand` (a no-op unless both config fields are set,
+  so nothing accumulates in memory at all for a user who never opted
+  in) is hooked at three dispatch points -- `keybindings.go`'s
+  `runCommand` (every keyboard-shortcut-driven command),
+  `export.go`'s `exportAs` (the format switch is already a hard
+  allowlist of its own), and `table.go`'s `commitTablePanel`.
+  `applyTelemetryConfig` starts or cancels a self-rescheduling
+  `SetTimeout` (`scheduleTelemetryFlush`, `telemetryFlushIntervalMs` =
+  20s, the same self-rescheduling shape `save()`'s own one-shot
+  debounce uses, just recurring) -- called once at startup and again
+  on every settings save, so toggling telemetry off actually cancels
+  the pending timer rather than letting it fire once more against a
+  now-unconfigured backend. `flushTelemetryNow` sends under a
+  `tryBeginAsync`/`endAsync` guard (task #164) in its own goroutine,
+  silently dropping a delivery failure -- telemetry is best-effort
+  background reporting with no user-facing error state of its own.
+
+  New tests: `telemetry_test.go`'s `Recorder`/allowlist coverage
+  (ignoring off-list identifiers, accumulating counts, `Flush`
+  resetting the window, `IsCommand`); `model/config_test.go` extended
+  for the two new fields; and `e2e/verify_telemetry.ts`, which mocks
+  the configured collector's own `/telemetry` endpoint via
+  `page.route` (fulfilling every request including the CORS preflight
+  a JSON POST triggers, the same shape
+  `verify_canvascontextmenu.ts`'s own translate-backend mock already
+  uses) and proves three things a UI-only test couldn't: configuring a
+  backend URL alone sends nothing until the checkbox is actually
+  checked; firing Ctrl+B twice and Ctrl+Z once produces exactly
+  `commands: {bold: 2, undo: 1}` once the flush interval elapses; and
+  the wire bytes never contain the document's own text or any field
+  beyond `commands`/`intervalStart`/`intervalEnd`.
+
+  **Still open**: the command allowlist is deliberately narrow --
+  most toolbar-only actions (insert image, insert link, most panel
+  opens) aren't instrumented, only the keybinding-dispatched set plus
+  the two explicitly-named exceptions the roadmap called out. Widening
+  it is a matter of adding more `recordTelemetryCommand` call sites and
+  allowlist entries, not a design change.
+
+- **Braille transcription/embossing export (task #180).** New
+  `gojiberry/brailleserver`: the same environment-configured, CORS-
+  open, single-binary shape as `voiceserver`, wrapping liblouis's own
+  `lou_translate` CLI (`POST /translate` pipes text into its stdin and
+  reads the ASCII-braille text it writes to stdout -- liblouis's own
+  default output encoding, and already BRF's own on-the-wire
+  representation, so no re-encoding is needed downstream).
+  `LouTranslateBinary` left unset reports `503` rather than refusing
+  to start; `Table` picks the default translation table
+  (`en-us-g2.ctb`, contracted Grade 2 US English out of the box),
+  overridable per request via the JSON body's own `table` field.
+  `Server.translate` is a swappable func field, the same shape
+  `voiceserver`'s own `speak`/`transcribe` fields establish, so tests
+  cover the full HTTP surface without a real liblouis install.
+  `cmd/brailleserver`/its own Dockerfile mirror `cmd/voiceserver`'s.
+
+  On the OnDesign side: `editor/braille` (js&&wasm) is a thin fetch
+  wrapper, the same shape `editor/translate`'s own `Fetch` takes for
+  `translateserver`. `AppConfig` gained `BrailleBackendURL`, same
+  footing as every other `*BackendURL` field -- empty by default, no
+  hardcoded vendor endpoint. `editor/export` gained a `BRF` type.
+
+  **Diverged from the original roadmap sketch in one honest way,
+  found while actually building it**: the sketch said BRF would be
+  "an Exporter implementation the same way DOCX/EPUB/etc. already plug
+  in," but every existing `Exporter` is a pure, synchronous
+  `Snapshot -> bytes` function -- real transcription needs a network
+  round trip (liblouis has no Go binding, so correct Grade 1/Grade 2
+  contraction can only run server-side), which doesn't fit that
+  contract at all. Resolved by leaning on `Exporter`'s own doc comment,
+  which already anticipated "a future format needing configuration...
+  would carry it as its own struct fields, set before Export is
+  called": `BRF{Braille string}.Export` just returns `Braille`'s own
+  bytes verbatim, and the real work (the actual `braille.Fetch` round
+  trip) happens one layer up, in a new `export_braille.go`. Braille
+  export is consequently wired as its own async, guarded action
+  (`exportBRF`, called directly from the File menu) rather than one
+  more case in `exportAs`'s existing synchronous switch -- the same
+  shape `toggleReadAloud`/`translateSelection` already take for a
+  backend-required feature with no offline fallback. With no
+  `BrailleBackendURL` configured, `exportBRF` shows an explanatory
+  `Alert` (`voiceover.go`'s own established precedent) instead of
+  attempting anything: unlike Translate's own Google Translate tab,
+  there's no reasonable client-side fallback for real transcription.
+
+  New tests: `gojiberry/brailleserver/server_test.go`'s HTTP-surface
+  coverage (503 unconfigured, 400 empty text, per-request table
+  override, 502 on a `lou_translate` failure, CORS headers, and
+  `ConfigFromEnv`'s own Grade-2 default); `editor/export/brf_test.go`
+  (`BRF.Export` returns its own `Braille` field verbatim regardless of
+  `Snapshot` content); `model/config_test.go` extended for the new
+  field; and `e2e/verify_braille.ts`, which confirms the "configure a
+  backend first" alert with nothing set, then mocks the configured
+  collector (fulfilling the CORS preflight a JSON POST triggers, the
+  same shape `verify_canvascontextmenu.ts`'s own translate mock
+  already uses) and confirms a real `document.brf` download comes back
+  with the mocked backend's own translated content, and that the
+  request sent to it carries the document's plain text, not
+  canvas-rendered formatting.
+
+  **Still open**: no client-side Grade 1/Grade 2 picker in the
+  Settings panel -- the server's own configured default table is
+  authoritative for now, matching this task's own v1 scope; "routed
+  straight to a connected embosser" (the sketch's other output path,
+  alongside downloadable `.brf`) wasn't attempted, since a `.brf`
+  download is already what real embosser software consumes directly.
+
+- **Snippets: dictionary/bibliography/reference/quote entries (task
+  #102).** New `model/snippets.go`: `Snippet{ID, Name, Category,
+  Description, Lines []SnippetLine}`, `BuiltinSnippets` (five entries
+  -- Dictionary Entry, Bibliography Entry in both APA and MLA style,
+  Reference/Footnote, Block Quote), `SnippetByID`, and
+  `InsertSnippet(d, s)`, which inserts `s`'s own `Lines` at the
+  document's current primary cursor. Same "ship a curated, fixed
+  built-in list, not a whole authoring subsystem" cut the earlier
+  document-templates entry above already took, for the same reason:
+  no user-authored/saved snippets in v1, just this list. The one real
+  design difference from `model/templates.go`'s own `ApplyTemplate`
+  (task #94) is *where* the content lands -- a template populates a
+  brand new, otherwise-empty document, while a snippet inserts into
+  whatever document is already open, at wherever the cursor already
+  is, which needed its own insertion logic rather than reusing
+  `ApplyTemplate`'s.
+
+  `InsertSnippet` mirrors `InsertTable`'s own two-branch shape
+  (`blocks.go`) exactly, including its newline accounting: if the
+  cursor sits in an empty paragraph, that line is reused in place
+  (`len(s.Lines)` newlines -- one trailing beyond a plain join, so the
+  empty line's own empty suffix becomes a fresh blank paragraph right
+  after the snippet, ready to keep typing in); otherwise the current
+  line is split, with one additional leading newline, so the
+  cursor's own before/after text on both sides survives as its own
+  unchanged block and the *original* suffix text -- not a separate
+  blank paragraph -- is what follows the snippet, exactly like
+  `InsertTable`'s own `TestInsertTableSplitsANonEmptyLine`. Multi-
+  cursor selections collapse to the primary cursor first, the same
+  "there's no sane multi-cursor reading of this" precedent
+  `InsertTable`/`InsertFormula` both already set.
+
+  On the browser side: `editor/snippets.go` (js&&wasm) mirrors
+  `templates.go`'s own `wireTemplatesPanel`/`renderTemplatesList`
+  shape -- `#snippets-panel` (`ui/snippetspanel.gox`, `SnippetsPanel`)
+  is a static, render-once list, reached from the File menu's new
+  "Insert Snippet…" item (`filemenu.go`/`ui/filemenu.gox`) the same
+  way "New from Template…" already is. `renderSnippetsList` groups
+  cards under a `.snippet-category` heading per `Snippet.Category`
+  (Dictionary/Bibliography/Reference/Quote) rather than
+  `renderTemplatesList`'s flat list, since grouping is what actually
+  helps someone scanning for "a citation" versus "a definition" among
+  five otherwise similarly-shaped cards. Each card reuses
+  `TemplatesPanel`'s own `.template-item`/`-label`/`-meta`/`-actions`
+  CSS, the same "same visual shape, don't duplicate the rules" call
+  `templates.go`'s own doc comment already made for `VersionPanel`.
+  Picking a card calls `insertSnippet`, which runs
+  `model.InsertSnippet` against the document already open, closes the
+  panel, and redraws/saves -- no cursor-position capture at open time
+  the way the (non-modal, toolbar-anchored) Insert Table dialog needs
+  (`table.go`'s own `tablePanelCursor`), since `#snippets-panel` is a
+  full-viewport modal like every other Settings-style panel here,
+  which already blocks the cursor from moving while it's open.
+
+  New tests: `model/snippets_test.go` -- `TestInsertSnippetConverts
+  AnEmptyParagraphInPlace`/`TestInsertSnippetSplitsANonEmptyLine`
+  (mirroring `tables_test.go`'s own two `InsertTable` tests almost
+  line for line, including re-checking `assertBlocksInvariant` after
+  each), `TestInsertSnippetEveryBuiltinSnippetRoundTrips` (every
+  built-in snippet, inserted mid-line, produces the expected block
+  count and keeps `len(d.Blocks)` in sync with `len(d.LogicalLines())`),
+  and `TestSnippetByIDUnknownReturnsFalse`. `e2e/verify_snippets.ts`
+  drives the real panel: card/category-heading counts and labels,
+  inserting Block Quote into the document's own single empty
+  paragraph (reuse branch), then inserting Dictionary Entry mid-line
+  into "hello world" (split branch) and confirming "hello" and
+  "world" both survive as their own separate, unmerged text on either
+  side of the inserted snippet.
+
+  **A real bug caught before ever running, not after**: the first
+  draft of `InsertSnippet`'s split branch didn't add the extra leading
+  newline `InsertTable`'s own formula does, which would have silently
+  merged any real text after the cursor into the snippet's own last
+  line's block instead of preserving it as its own block -- exactly
+  the kind of adjacent-content corruption a structural insert must
+  never cause. Caught by re-deriving `InsertTable`'s own exact
+  newline/segment-merging accounting from its source and its two
+  existing tests before writing this function's own equivalent logic,
+  rather than assuming a first draft that merely "looked right" was
+  correct; `TestInsertSnippetSplitsANonEmptyLine` now pins the fixed
+  behavior down directly.
+
+- **Full app documentation with screenshots (task #103).** New
+  `docs/USERGUIDE.md`: a user-facing tour of the app (getting
+  started, writing & formatting, the File menu, structural content,
+  styles, page layout, collaboration, document management, finding
+  things, spelling & grammar, outline, accessibility, configuration),
+  distinct from `ARCHITECTURE.md`'s own developer-oriented file-by
+  -file walkthrough. Scoped as a v1 the same way several other large
+  -surface tasks here have been: one real screenshot per major
+  feature area (19 total) rather than one per every single toolbar
+  button across this app's now ~180-item feature list.
+
+  Screenshots are real, not mocked up: `editor/e2e/screenshots.ts`, a
+  new one-off capture script (not a test -- deliberately not
+  registered in `editorE2EScripts`, so `go test` never runs it) that
+  drives the actual running app through Playwright the same way every
+  `verify_*.ts` script does, just calling `page.screenshot()` instead
+  of asserting on `#doc-state`. Hides `#doc-state` itself via an
+  injected style tag before capturing (real page content, there for
+  e2e scripts to assert against, not meant for a reader's eyes) --
+  without touching the actual page every other script still relies on
+  it being visible in.
+
+  **Two real bugs found while writing this, neither by any existing
+  test**: (1) a first draft's screenshot of the document outline
+  applied a *named paragraph style* ("Heading 1" via `#toolbar-style`)
+  to a line and expected it to show up in the Outline panel -- it
+  didn't, because `model.Outline()` (`model/outline.go`) reads a
+  block's own `Kind` (`BlockHeading1`/`2`/`3`), not its `StyleName`;
+  `#toolbar-style`'s own `<select>` only ever sets the latter
+  (`main.gox`). Not a bug in the app, just a wrong assumption in the
+  capture script -- fixed by using the `"# "` Markdown shortcut
+  instead, the same way a real person would actually create a
+  heading. (2) A genuine app bug: the File menu's "Import Word
+  Document…" item rendered as literal text
+  ("upload_file") instead of its own icon glyph. Root cause: task
+  #173's self-hosted Material Symbols icon font is a hand-curated
+  subset (`assets/fonts/material-symbols-outlined.woff2`,
+  `index.html`'s own doc comment already flagged "add a new icon here
+  by re-running the same fetch-and-vendor step") that nothing
+  enforces staying in sync -- `upload_file` (task #171) and roughly
+  three dozen other icon names introduced across later features
+  (`content_paste` for this session's own task #102 Insert Snippet…,
+  several canvas-context-menu actions, the Read Aloud/Dictation
+  toggle icons, and more) were never added back into the vendored
+  subset after task #173 first generated it, so those specific menu
+  items/buttons silently fell back to rendering the literal ligature
+  text. Fixed by collecting every icon name actually passed to
+  `iconSpan`/`iconBtn`/`iconBtnNode`/`fileMenuItem` across every
+  `ui/*.gox` file, plus the two imperatively-built menus that bypass
+  those helpers (`canvascontextmenu.go`, `documentmanager.go`'s own
+  `menuIcon`) and any icon name toggled at runtime via
+  `SetTextContent` (`voiceover.go`/`dictation.go`'s own mic/stop
+  swap, `main.gox`'s own edit/visibility view-mode swap) -- 95 names
+  in total, up from the original ~54 -- then re-running task #173's
+  own fetch-and-vendor step against that full list. `index.html`'s
+  own doc comment updated to record both what happened and that this
+  list has to be kept current by hand going forward, since nothing
+  here currently tests rendered glyph shape.
+
+- **Build-time feature config for constrained deployments (task
+  #181).** Two real Go build tags, each pairing a real implementation
+  file with a matching stub under the negated tag -- `Main()` (and
+  every caller generally) never branches on which build it's in, the
+  same "one file compiles in, a matching stub compiles out" shape
+  task #170's own `authgate.go` established for `-ldflags`, just via
+  `-tags` here since the point is excluding code from `main.wasm`
+  outright, not gating a linked-in runtime flag:
+
+  - `ondesign_no_docx` excludes both DOCX import and export together
+    (they share `github.com/gomutex/godocx`, and there's no real
+    deployment reason to want one without the other):
+    `model/exportsnapshot_docx.go`/`_stub.go` for
+    `Document.ExportDOCX` (`export.go`'s own "docx" `exportAs` case
+    needed no change at all -- it already treats an `ExportDOCX`
+    error the same silent-no-op way EPUB/PDF do), and
+    `docximport_wire.go`/`docximport_wire_stub.go` for the File
+    menu's own Import Word Document… wiring, whose stub keeps the
+    menu item clickable but explains why nothing happens via a plain
+    `window.alert`, the same posture `voiceover.go`/`dictation.go`
+    already take for a backend that isn't configured.
+  - `ondesign_no_hyphenation` excludes just the pattern-loading half
+    of task #97's hyphenation logic. `model/hyphenation.go` was split
+    into the always-present, dependency-free geometry functions
+    (`IsHyphenWordChar`, `HyphenationBreak`) and a new
+    `model/hyphenation_patterns.go`/`_stub.go` pair for
+    `HyphenatePositions` (`github.com/speedata/hyphenation` plus the
+    embedded `hyph-en-us` pattern file) -- the stub always returns no
+    candidates, which `HyphenationBreak`'s own existing "no candidate
+    fits, fall back to plain character-level wrap" path already
+    handles with zero further special-casing anywhere else.
+
+  `make wasm-minimal` builds with both tags at once; either can also
+  be passed alone via `-tags`. New `buildtags_test.go` compiles all
+  three combinations for `GOOS=js GOARCH=wasm` on every `go test ./...`
+  run -- a real regression guard against a future change to either
+  real implementation's own signature silently breaking its stub,
+  without the cost of a full browser-driven e2e pass for logic this
+  simple (a pure `return nil`/`return error`).
+
+  **Real, measured `main.wasm` size deltas** (`GOOS=js GOARCH=wasm go
+  build -o main.wasm ./cmd/ondesign`, with vs. without each tag --
+  written directly into each stub's own doc comment, not guessed):
+  `ondesign_no_docx` alone saves 1,473,387 bytes (~1.41MB, ~10.3% of
+  the 14,239,988-byte full build); `ondesign_no_hyphenation` alone
+  saves 35,299 bytes (~34.5KB, ~0.25%); both together save 1,509,285
+  bytes (~1.44MB, ~10.6%).
+
+  **Diverged from this task's own original roadmap sketch in two
+  honest ways, found while actually scoping it.** First, the sketch
+  had explicitly sequenced this whole task after ROADMAP.md's own
+  "Performance testing and memory-leak detection" entry landed with
+  real numbers, reasoning that a feature-flag file's own comments
+  claiming "this one's expensive" without a real measurement behind
+  them would be exactly the kind of unverified assertion this
+  project's own documentation culture (LIMITS.md, PRIVACY.md) avoids
+  elsewhere. That larger entry is *still* not started -- runtime heap
+  growth over a long session, `js.Func`/DOM-listener leak auditing,
+  and the rest of its own scope remain exactly as open as before.
+  What actually unblocked this task: realizing the specific
+  measurement *this* task needs -- each optional subsystem's own
+  static WASM binary-size contribution -- is a narrower, directly
+  answerable question via a differential `go build` (with vs. without
+  a candidate's own code), not something needing long-running
+  scripted heap-sampling infrastructure at all; the sketch had
+  conflated "needs real measurement, not a guess" (true, and honored
+  here) with "needs *that specific* measurement effort" (not true).
+  Second, the sketch's own list of likely-heavy candidates --
+  voice/dictation, signing, storage backends, scripting, spellcheck --
+  turned out mostly wrong once actually checked against this
+  codebase's real dependency graph: storage backends are a thin HTTP
+  client with no embedded database driver (the real Postgres/Mongo/S3
+  drivers live server-side, in gojiberry's own docstore, never
+  compiled into `main.wasm` at all), voice/dictation and signing lean
+  entirely on browser/`crypto/ecdsa` stdlib APIs with no heavy
+  third-party dependency, and scripting has no embedded JS engine
+  (`syscall/js` calls out to the browser's own). Of everything
+  checked, only two real third-party dependencies turned out to be
+  worth a flag at all -- `godocx` and `speedata/hyphenation`. PDF
+  export (`github.com/signintech/gopdf`, plus `golang.org/x/image` for
+  its own image handling) was considered as a third candidate but left
+  unflagged for v1: `print.go`'s own Print… (task #93) calls the exact
+  same `Document.ExportPDF()`, so an isolated PDF-only exclusion would
+  also silently break Print, an awkward coupling not worth taking on
+  for one format's own binary-size savings.
+
+- **Infra deploy options via go-cloud, first concrete slice: a
+  `BlobAdapter` for gojiberry's own docstore (task #174).** New
+  `gojiberry/docstore/blob.go`: `BlobAdapter` implements `Adapter`
+  (`Save`/`Load`/`List`/`Delete`) directly on top of
+  [go-cloud](https://gocloud.dev)'s `*blob.Bucket` -- a portable
+  client library, not an infra-provisioning tool, opened by URL
+  scheme (`blob.OpenBucket(ctx, "file:///...")` vs `"s3://..."` vs
+  `"gs://..."` vs `"mem://"`, the driver picked at runtime by which
+  `gocloud.dev/blob/*` package a given binary blank-imports, `fileblob`
+  and `memblob` blank-imported here). Registered as `"blob"` under the
+  same `RegisterAdapter` self-registration convention every other
+  backend uses, config `BlobConfig{URL, Prefix}` -- `Prefix` plays the
+  same role `S3Config.Prefix` already does. Deliberately additive, not
+  a replacement: `S3Adapter`/`LocalFSAdapter` both stay exactly as
+  they are, so no existing deployment's own `GOJIBERRY_DOCSTORE_BACKEND`
+  config needs to change.
+
+  This is the roadmap entry's own concretely-named deliverable ("fold
+  `S3Adapter`/`LocalFSAdapter` into a single go-cloud-backed
+  implementation") landed as a genuinely new, parallel option rather
+  than a swap -- the AWS-SDK-vs-`os`-package split between the two
+  existing adapters collapses into "which URL scheme was configured"
+  for anyone opting into `"blob"`, and GCS support (previously absent
+  entirely) comes along for free as a third scheme, no new adapter
+  code needed for it at all.
+
+  New `docstore/blob_test.go`, following the same
+  `testAdapterConformance` shared-behavioral-contract pattern every
+  other backend's own test file already uses (`s3_test.go`,
+  `localfs_test.go`), plus its own prefix-handling and
+  `BuildAdapter("blob", ...)` config-wiring tests -- all run against a
+  real `*blob.Bucket` opened with `"mem://"` (memblob, go-cloud's own
+  in-memory driver), not a hand-written fake, since go-cloud already
+  ships one that needs no live cloud credential.
+
+  **A real dependency-resolution snag, worth recording**: adding
+  `gocloud.dev` and running a plain `go mod tidy` failed with an
+  "ambiguous import" error for `cloud.google.com/go/compute/metadata`
+  -- `go mod tidy` pulls in a directly-imported package's own *test*
+  dependencies too (`gocloud.dev/blob`'s own tests exercise its GCS
+  driver, `cloud.google.com/go/storage`, which wants a newer, split-out
+  `cloud.google.com/go/compute/metadata` module), and gojiberry's
+  existing (unrelated, pre-existing) dependency on
+  `github.com/spf13/viper` pinned an old `cloud.google.com/go/compute
+  v1.6.1` that still bundled its own `metadata` package internally --
+  two different modules providing the same import path at once, which
+  Go's module resolution correctly refuses to guess between. Fixed by
+  explicitly bumping `cloud.google.com/go/compute` to a version past
+  where that split happened (`v1.65.0`) before re-running `go mod
+  tidy`, letting MVS's own "highest version wins" resolve the ambiguity
+  cleanly rather than picking a side by hand. `go tool golangci-lint`
+  and `go test ./...` both confirmed clean (the only lint findings are
+  three pre-existing, unrelated `errcheck` issues in `auth_test.go`)
+  after the fix. OnDesign's own `go.mod`/`go.sum` needed a matching
+  `go mod tidy` too, since its `replace github.com/elaous/gojiberry =>
+  ../gojiberry` directive picks up gojiberry's new transitive
+  dependency graph directly.
+
+  **Still open**, matching this entry's own roadmap pointer: the
+  `deployment`/`platform` two-enum config switch and the
+  `Deployer`/`ResourceProvisioner`-shaped Go interface this codebase
+  would own are both not started. `BlobAdapter` demonstrates go-cloud's
+  own value concretely but isn't yet wired into any config-driven
+  deployment switch -- a deployer wanting it today configures
+  `GOJIBERRY_DOCSTORE_BACKEND=blob` directly, the same way every other
+  backend already works, not through a higher-level `deployment=aws`/
+  `gcp` setting that doesn't exist yet.
+
+- **Example plugins, including a just-for-fun Clippy-style helper
+  (tasks #104/#109).** New `editor/examples/plugins/`: three real,
+  working plugins for the scripting system (task #71, `plugin.go`),
+  each a plain `.js` file with no build step -- paste into the
+  Plugins panel and click Load, same as any other plugin.
+
+  - `word-stats.js` exercises the read-only half of the `OnDesign.*`
+    API: `getText()` alone, reporting word/character counts and an
+    estimated reading time (200 words/minute).
+  - `straighten-quotes.js` exercises the write half:
+    `findReplace(oldText, newText)`, normalizing "smart"/curly quotes
+    and en/em dashes back to plain ASCII throughout the document --
+    useful before pasting into something that mishandles Unicode
+    punctuation. Deliberately goes curly-to-straight, not the reverse:
+    `findReplace` is a literal, whole-document substitution with no
+    positional "opening vs. closing quote" logic, which the straight
+    -to-curly direction would actually need and this doesn't.
+  - `clippy.js` (task #109) is the just-for-fun one: a Clippy-style
+    helper offering unsolicited (and entirely harmless -- it only
+    calls `OnDesign.log`, never edits the document) writing tips from
+    a fixed list, picked at random each time its own registered
+    command runs.
+
+  `editor/examples/plugins/README.md` documents how to load one and
+  the full `OnDesign.*` surface for writing a new one.
+
+  New `e2e/verify_pluginexamples.ts` drives all three through the
+  real Plugins panel end to end -- reading each file's own actual
+  shipped contents (not a copy pasted into the test script) via
+  `fs.readFileSync`, so what's tested is exactly what a user would
+  paste in themselves, running each plugin's own registered command,
+  and asserting on its real effect (the reported word count, the
+  document's own text after straightening, the tip appearing in the
+  log). One real timing issue caught while writing it: the Plugins
+  panel doesn't auto-close between loads, so a second `#toolbar-plugins`
+  click (to load the next plugin) timed out -- the still-open modal's
+  own overlay was intercepting the click meant for the toolbar button
+  sitting behind it. Fixed by explicitly closing the panel
+  (`#plugins-close`) at the end of each phase before starting the
+  next.

@@ -43,6 +43,20 @@ wasm-dev:
 	GOOS=js GOARCH=wasm go build -ldflags "-X github.com/elaous/OnDesign/editor.requireSignInBuildFlag=1 -X github.com/elaous/OnDesign/editor.devAuthBypassBuildFlag=1" -o main.wasm ./cmd/ondesign
 	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" .
 
+# wasm-minimal is task #181's own build-time feature config: a
+# constrained-deployment build with the heaviest optional subsystems
+# compiled out entirely (not just configured-off at runtime), via real
+# Go build tags rather than wasm-signin-required/wasm-dev's own
+# ldflags -- see model/exportsnapshot_docx_stub.go and
+# model/hyphenation_patterns_stub.go for what each flag excludes and
+# its own measured main.wasm size saving. Combine or drop tags freely
+# for a deployment that only wants one: `-tags ondesign_no_docx` alone,
+# say.
+.PHONY: wasm-minimal
+wasm-minimal:
+	GOOS=js GOARCH=wasm go build -tags "ondesign_no_docx ondesign_no_hyphenation" -o main.wasm ./cmd/ondesign
+	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" .
+
 .PHONY: serve
 serve:
 	@echo "open http://localhost:8080/"

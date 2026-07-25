@@ -46,6 +46,7 @@ import (
 
 	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/OnDesign/editor/storage"
+	"github.com/elaous/OnDesign/editor/telemetry"
 	"github.com/elaous/gojiberry/crdt"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
@@ -505,6 +506,26 @@ type editor struct {
 	// screen reader's own aria-live announcement for content it
 	// already read.
 	a11yLastAnnounced string
+
+	// a11yDocTextLastRendered is updateA11yDocumentText's own sibling
+	// cache (a11y.go, task #179) for #a11y-document-text -- the same
+	// "skip the DOM write when nothing actually changed" reasoning as
+	// a11yLastAnnounced above, just guarding a different element: the
+	// full-document read-only mirror, not the per-cursor-move
+	// announcement.
+	a11yDocTextLastRendered string
+
+	// telemetryRecorder accumulates command-fired counts between
+	// flushes (task #178, telemetry_wiring.go) -- nil until the first
+	// command actually fires while telemetry is enabled, the same lazy-
+	// init telemetryRecorder.Record's own caller (recordTelemetryCommand)
+	// relies on. telemetryTimerID/telemetryTimerActive are
+	// scheduleTelemetryFlush's own self-rescheduling SetTimeout state,
+	// the same shape saveTimerID/saveTimerActive give save()'s debounce
+	// above, just recurring instead of one-shot.
+	telemetryRecorder    *telemetry.Recorder
+	telemetryTimerID     int
+	telemetryTimerActive bool
 }
 
 func newEditor(doc *html.Document) *editor {
@@ -1151,6 +1172,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	ed.updateToolbarState()
 	ed.updateWordCount()
 	ed.updateA11yLive()
+	ed.updateA11yDocumentText()
 }
 
 // drawPeerCursors paints task #92's own live collaborator presence:
@@ -2190,6 +2212,7 @@ func (ed *editor) wire() {
 	ed.wireHistoryPanel()
 	ed.wireVersionPanel()
 	ed.wireTemplatesPanel()
+	ed.wireSnippetsPanel()
 	ed.wireVoiceOver()
 	ed.wireDictation()
 	ed.wireSigningPanel()
@@ -2410,6 +2433,7 @@ func Main() {
 	ed.wireStyleEditor()
 	ed.wireConfig()
 	ed.applyConfig()
+	ed.applyTelemetryConfig()
 	ed.wirePlugins()
 	ed.wireFindReplace()
 	ed.wireBulletListEditor()

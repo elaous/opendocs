@@ -254,6 +254,13 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
   just another font/case transform. (Tables and formulas, once also
   listed here, are both **Done** -- see the Tables and Insert formula
   entries in docs/CHANGELOG.md.)
+- **Snippets (task #102): dictionary/bibliography/reference/quote
+  entries. Done, v1** -- five built-in snippets (`model.BuiltinSnippets`)
+  inserted at the current cursor via `model.InsertSnippet`, a File
+  menu > "Insert Snippet…" panel modeled directly on the document
+  templates panel (task #94). See docs/CHANGELOG.md for the full
+  writeup, including the newline-accounting bug caught before it ever
+  ran.
 - **Page elements**: running headers/footers, page numbers, and
   footnotes — none of these are part of the document's own linear text
   flow (a footnote's *marker* sits inline, but its *content* renders
@@ -1383,13 +1390,19 @@ depends on what:
   opt-in way `GrammarBackendURL` is: empty by default, an `Alert` nudge
   if a button is clicked before it's set, never a request against a
   backend that was never actually running.
-- **Later, explicitly lower priority:** full user-facing app
-  documentation with screenshots (distinct from this file's own
-  developer-oriented architecture notes), and a handful of real example
-  plugins built on the scripting API to show it off in practice --
-  including one just-for-fun idea, a Clippy-style helper offering
-  unsolicited tips through the same `OnDesign.*` API any other plugin
-  uses.
+- **Full user-facing app documentation with screenshots (task #103):
+  Done, v1** -- `docs/USERGUIDE.md`, distinct from this file's own
+  developer-oriented architecture notes; see CHANGELOG.md for the
+  full writeup, including a real icon-font bug (`upload_file` and
+  three dozen other icon names silently missing from task #173's own
+  vendored subset) it caught along the way.
+- **Example plugins (task #104), including a just-for-fun Clippy-style
+  helper (task #109): Done, v1** -- `editor/examples/plugins/`, three
+  real, working plugins covering both halves of the `OnDesign.*` API
+  (`word-stats.js` read-only via `getText`, `straighten-quotes.js`
+  write via `findReplace`, `clippy.js` the fun one -- unsolicited
+  writing tips, `OnDesign.log` only, never touches the document). See
+  CHANGELOG.md for the full writeup.
 - **Go toolchain: bumped to 1.26.0 (both repos).** Both `go.mod`s (root
   OnDesign and gojiberry's own; `legacy/` intentionally left alone,
   it's frozen) now declare `go 1.26.0`, up from `1.25.0` -- decided
@@ -1548,7 +1561,13 @@ depends on what:
   bench`) measure a single `patch`/`patchChildren` call's own CPU cost
   in isolation -- nothing today measures what happens to a *long-lived*
   editing session, which is the shape actual memory leaks take in a
-  WASM SPA that's designed to stay open in one tab for hours. Concrete
+  WASM SPA that's designed to stay open in one tab for hours. (Task
+  #181's own build-time feature config did land, measuring each
+  optional subsystem's static WASM *binary-size* contribution -- a
+  much narrower, differential-`go-build`-answerable question than
+  this entry's own runtime heap-growth/leak-auditing scope, which
+  remains exactly as open as before; see that task's own CHANGELOG.md
+  entry for why the two turned out to be separable.) Concrete
   risk surfaces specific to this codebase, roughly in order of how
   likely each is to actually leak:
   - **`domrt`'s own `patch`/`patchChildren`.** Every diff/patch cycle
@@ -1712,53 +1731,18 @@ depends on what:
   synchronous call, which is the right scope for what it needs to do
   today.
 - **Privacy-by-default: proxy/vendor fonts+icons instead of calling
-  Google directly (task #173).** See [PRIVACY.md](PRIVACY.md) for the
-  full evaluation of where this project's own "safe, ad-free, private,
-  no tracking" framing does and doesn't hold up today -- short
-  version, everything except this one gap already does:
-  `editor/index.html` unconditionally loads Google Fonts' CSS for the
-  Lora family and Google's own Material Symbols icon font (the
-  toolbar/menu icon set the entire UI chrome depends on) from
-  `fonts.googleapis.com`/`fonts.gstatic.com` on every single page
-  load, with no opt-out and no configuration gating it the way every
-  real backend integration in this app (translate, grammar-LLM, voice,
-  remote storage, sign-in, the optional font *catalog* behind
-  `?fonts=`) already requires. Font choice itself isn't the open
-  question -- Lora's already a fine, already-integrated pick, no
-  reason to relitigate it -- how the bytes reach the browser is.
-
-  Decided approach: **fetch once through a single, shared, controlled
-  identity and vendor the result**, not a live per-request runtime
-  proxy every page load has to hit. `gojiberry/fontserver` already
-  proxies *part* of Google Fonts this exact way --
-  `handleGoogleFonts`/`fetchGoogleFonts` (`fontserver/server.go`)
-  fetches the Google Fonts Developer API's own catalog listing through
-  one server-side API key (never the browser's own identity) and
-  serves a TTL-cached result, with `fetchGoogleFonts` deliberately
-  swappable so tests never hit the real network -- exactly the
-  "one shared identity talks to Google, not each end user" shape
-  wanted here, just applied today to catalog *metadata* (family names/
-  variants for the font picker), not the actual CSS+font-file bytes
-  `index.html` loads unconditionally. Extending that same
-  shape -- a cached route serving real font bytes instead of just
-  metadata -- to fetch Lora's three cuts (regular/bold/italic, the
-  same ones `index.html`'s current `<link>` requests) and a
-  Material-Symbols subset limited to exactly the glyphs `toolbar.gox`'s
-  own `iconSpan` ligature list uses (subset via a tool like
-  `fonttools`' `pyftsubset`, not the full multi-MB variable font),
-  then checking the fetched `.woff2` files into this repo and
-  referencing them via local `@font-face` rules in `index.html`'s own
-  hand-maintained `<style>` block, removes the Google dependency from
-  runtime entirely -- no live proxy has to be running just to load the
-  editor, matching the existing "fully offline-capable by default"
-  posture (PRIVACY.md) rather than trading one always-on Google call
-  for an always-on proxy call. The one piece that does need periodic
-  re-running (not a live service, a `make`-style regenerate step) is
-  Material Symbols: new features add new icons to `iconSpan`'s own
-  list over time, so the vendored subset needs regenerating -- through
-  that same shared/controlled fetch path, never an individual
-  contributor's own machine hitting Google's CDN directly -- whenever
-  that list grows. Not started.
+  Google directly (task #173): Done** -- see CHANGELOG.md for the full
+  writeup. Lora and Material Symbols Outlined are both vendored under
+  `editor/assets/fonts/` and referenced via local `@font-face` rules
+  in `index.html`'s own hand-maintained `<style>` block -- fetched
+  once through a controlled request and checked in, not a live
+  runtime proxy. Lora's own scope is deliberately restricted to Latin
+  + Latin Extended (matching this app's own documented language
+  support) rather than every unicode-range Google's default request
+  serves. **Still open**: Material Symbols' vendored subset needs
+  re-fetching (same controlled, fetch-once process) whenever
+  `toolbar.gox`'s own `iconSpan` ligature list gains a new icon --
+  not automated, a manual step for whoever adds the next icon.
 - **Infrastructure deploy options: an Encore *port*, not a rewrite,
   plus a non-Encore-Cloud abstraction to sit behind it (task #174).**
   A deployment/platform split exposed as two enum-string settings --
@@ -1793,39 +1777,78 @@ depends on what:
   Encore Cloud dependency, but at that point the actual AWS-vs-GCP
   infra behind it is back to being the deployer's own problem again,
   which defeats the point of a `deployment=aws`/`gcp` switch in the
-  first place. Researched rather than assumed nothing exists: two real
-  candidates match "code-first infra abstraction, self-hostable, not
-  Terraform" reasonably well --
-  [**Nitric**](https://nitric.io) is the closer DX match to Encore
-  itself -- resources declared directly in application code
-  (`nitric.NewBucket`, `nitric.NewApi`, ...) in Go/TypeScript/Python,
-  open source, no forced hosted cloud, deploying the same code to
-  AWS/GCP/Azure -- worth evaluating first since it's the most direct
-  like-for-like swap for what Encore's own DX already trained this
-  codebase's prior direction to expect.
-  [**Crossplane**](https://www.crossplane.io) takes a different,
-  Kubernetes-native shape -- infra "Compositions" defined once,
-  consumed via simple claims, control-loop reconciliation instead of
-  HCL plan/apply -- more mature and more widely production-proven than
-  Nitric, at the cost of needing a Kubernetes cluster to run on rather
-  than being cloud-agnostic all the way down.
-  [**Pulumi**](https://www.pulumi.com) is the fallback if neither
-  fits -- still IaC-flavored (you write per-resource infra code, not
-  Encore/Nitric's higher-level "declare a bucket, get a bucket"
-  abstraction), but at least real Go rather than HCL, which was the
-  specific objection to Terraform.
+  first place.
 
-  Given real candidates exist, building a bespoke abstraction from
-  scratch isn't the first move -- evaluating Nitric (and Crossplane as
-  the fallback if Nitric's own maturity or Kubernetes-free story
-  doesn't hold up under real use) against this codebase's actual five
-  services is. Either way, the concrete deliverable worth having
-  regardless of which backend wins is a small Go interface this
-  codebase defines and owns (a `Deployer`/`ResourceProvisioner`-shaped
-  contract the `deployment` enum dispatches on) that Nitric, Crossplane,
-  or a hand-rolled implementation could each satisfy -- so picking a
-  concrete backend later doesn't mean re-deciding the shape of
-  `deployment`/`platform` again from scratch.
+  **Decided: [go-cloud](https://github.com/google/go-cloud)
+  (`gocloud.dev`)**, not Nitric/Crossplane/Pulumi (all three were
+  evaluated first; see below for why they don't fit as well). go-cloud
+  is a genuinely different kind of tool than any of those three, which
+  matters here: it's a *portable client library* -- `blob.Bucket`,
+  `pubsub.Topic`/`Subscription`, `docstore.Collection`, `secrets.Keeper`,
+  `runtimevar.Variable` -- opened by URL scheme
+  (`blob.OpenBucket(ctx, "s3://...")` vs `"gs://..."` vs
+  `"file:///..."`, the driver picked at runtime by which backend
+  package is blank-imported), not an infra-*provisioning* tool the way
+  Encore/Nitric/Crossplane/Pulumi all are -- it never creates the
+  bucket/topic/queue itself, only standardizes the Go code that talks
+  to one that already exists. That turns out to be the better fit for
+  what this codebase actually has a problem with: `docstore.Adapter`
+  (task #121) already **is** a hand-rolled version of exactly this
+  same "one interface, N backends" shape (`Postgres`/`MongoDB`/
+  `LocalFSAdapter`/`S3Adapter`/`MemoryAdapter`), so `S3Adapter` and
+  `LocalFSAdapter` in particular are strong candidates to fold into a
+  single implementation backed by `blob.Bucket` instead -- the AWS-SDK-
+  vs-`os`-package split between them today collapses into "which URL
+  scheme was configured," and GCS support (today entirely absent)
+  comes along for free as a third scheme rather than a fourth
+  hand-written adapter. (Naming collision worth flagging plainly:
+  go-cloud has its own, unrelated `docstore` package -- a portable
+  NoSQL-document API, not a document *editor* storage backend --
+  distinct from this codebase's own `github.com/elaous/gojiberry/docstore`;
+  any code actually importing both needs an alias.) Actual bucket/topic
+  *provisioning* -- the part Nitric's own DX would have handled inside
+  the same declaration -- becomes a separately-scoped, smaller concern
+  once go-cloud is the client layer: most likely just documented
+  Terraform per cloud (or manual console setup for a first pass), not
+  something this app's own code needs to orchestrate at runtime, since
+  provisioning a bucket is a one-time deploy-time step, not a request-
+  time one.
+
+  **Why not the other three, on reflection**: [Nitric](https://nitric.io)
+  is the closest DX match to Encore itself (resources declared directly
+  in application code, deploying the same code to AWS/GCP/Azure), but
+  that same "declare infra in app code" magic is exactly what made
+  Encore itself the wrong fit here -- it re-couples the app to a
+  specific tool's own opinionated provisioning model, the thing a
+  *client-library*-shaped abstraction like go-cloud avoids by staying
+  out of the provisioning question entirely.
+  [Crossplane](https://www.crossplane.io) is more mature and more
+  widely production-proven, but needs a Kubernetes cluster to run on,
+  a real infra dependency this project doesn't otherwise have (`docker
+  compose` is the whole story today, see README.md's own "Run with
+  Docker" section). [Pulumi](https://www.pulumi.com) remains the
+  fallback if a real provisioning tool becomes necessary later
+  (real Go, not HCL) -- but is IaC-flavored either way, a different
+  layer from what go-cloud itself solves, so not a substitute for it.
+
+  **Concrete deliverable, first slice: Done, v1** -- see CHANGELOG.md
+  for the full writeup. `gojiberry/docstore` gained a sixth `Adapter`
+  implementation, `BlobAdapter`, built directly on go-cloud's own
+  `*blob.Bucket` (registered as `"blob"`, alongside `"s3"`/`"minio"`,
+  not in place of them) -- exactly the concrete "fold `S3Adapter`/
+  `LocalFSAdapter` into a single go-cloud-backed implementation"
+  deliverable this entry's own sketch called out, minus actually
+  retiring the two existing adapters, which stayed as-is so no
+  existing deployment's own config needs to change. **Still open**:
+  the `deployment`/`platform` enum settings and the
+  `Deployer`/`ResourceProvisioner`-shaped Go interface this codebase
+  would define and own the client-library half of are both not
+  started -- `BlobAdapter` demonstrates go-cloud's own value directly
+  (one adapter, every URL-scheme-selected backend go-cloud supports)
+  but doesn't yet wire it into a `deployment` config switch anywhere;
+  the provisioning half (if it ends up needed at all beyond Terraform
+  docs) remains open for a Pulumi-backed implementation later without
+  re-deciding `deployment`/`platform`'s own shape.
 
   `platform` is the more separable half of the original two-enum
   idea: `mobile`/`desktop`/`web` is arguably not an infra-provisioning
@@ -1846,60 +1869,35 @@ depends on what:
   just defaulting `ForcePathStyle` to what MinIO actually needs) --
   `docker-compose.yml`'s own comment now documents it as a real
   alternative to `localfs`.
-- **Storage remaining/quota per backend (task #177).** Directly
-  motivated by [LIMITS.md](LIMITS.md)'s own finding that most storage
-  backends here have no enforced ceiling at all -- knowing *how much
-  is actually left* is a different, complementary question worth its
-  own answer regardless of whether a hard cap ever gets added. Shape
-  differs by backend, since "how much space is left" isn't a question
-  every backend can even answer the same way: `LocalStorageAdapter`/
-  `IndexedDBAdapter` (`editor/storage/browser.go`) can ask the browser
-  directly -- the Storage API's own `navigator.storage.estimate()`
-  reports `{usage, quota}` for the current origin, a real number
-  `gojiberry/domrt/browser` doesn't expose a binding for yet, the
-  first piece of new surface this needs. `RemoteAdapter` (talking to
-  `docstore`) is the harder case: Postgres/MongoDB/S3/LocalFS each
-  have their own notion of "space left" (a configured disk quota, a
-  database's own size limit, a bucket's billing-tier cap) that
-  `docstore.Adapter`'s own interface has no method for at all today --
-  a new optional `QuotaReporter` interface (`Usage(ctx) (used, quota
-  int64, err error)`, an adapter implementing it if it can answer the
-  question and simply not implementing it -- "quota: not available"
-  displayed exactly like today's other honestly-unknown states,
-  e.g. `dictFor`'s own "language not available" -- if it can't) is the
-  natural shape, mirroring `docstore.Adapter`'s own existing pattern
-  of narrow, optional-feature interfaces rather than forcing every
-  adapter to answer a question some of them structurally can't.
-  Surfaced somewhere in the Document Manager or Settings panel once
-  built. Not started.
-- **Opt-in, command-only telemetry for debugging (task #178).**
-  Deliberately scoped narrower than analytics: which commands/
-  keyboard shortcuts fire (a fixed, enumerable set of command
-  identifiers -- "bold", "insert-table", "export-pdf", and so on) and
-  coarse counts/timing, never raw keystrokes, never selection or
-  document content, never a document's own ID/filename/tags, and never
-  the authenticated identity task #141's sign-in system establishes --
-  a hard payload allowlist, not just a stated intention, the same way
-  `comment.go`'s own `CommentID`-per-character field is a real
-  structural constraint rather than a policy note. Deliberately
-  designed to preserve, not quietly erode, the "no tracking" framing
-  [PRIVACY.md](PRIVACY.md) documents: unlike task #173's fonts/icons
-  fix (removing an accidental default-on leak), this is a genuinely
-  new capability, so it needs to earn its place under the same opt-in
-  rules every real backend integration here already follows --
-  `AppConfig` gains a `TelemetryBackendURL` (Settings panel, empty/
-  off by default, no hardcoded vendor endpoint, the identical shape
-  `TranslateBackendURL`/`GrammarLLMBackendURL` already take) rather
-  than a bundled analytics SDK phoning home to a fixed address, so a
-  deployment that never configures it never sends anything, and a
-  deployment that does is pointed at whatever collector *that
-  deployer* runs or trusts, not a vendor this project picked for them.
-  The toggle itself needs to be a real, visible, off-by-default
-  Settings switch with the exact payload shape shown right next to it
-  -- for a self-hosted multi-user deployment specifically, "opt-in"
-  has to mean the person using the editor consents, not just the
-  operator flipping a build flag on for everyone silently. Not
-  started.
+- **Storage remaining/quota per backend (task #177): Done, v1** -- see
+  CHANGELOG.md for the full writeup. `gojiberry/docstore` gained an
+  optional `QuotaReporter` interface (`LocalFSAdapter` the only
+  implementation for now, via the underlying disk's own free space) and
+  a `GET /quota` route; `editor/storage` gained its own mirrored
+  `QuotaReporter`, implemented by all three client adapters
+  (`LocalStorageAdapter`/`IndexedDBAdapter` via the browser's own
+  `navigator.storage.estimate()`, `RemoteAdapter` via that new route);
+  the Settings panel shows the *currently saved* backend's own answer,
+  refreshed every time the panel opens. **Still open**: Postgres/
+  MongoDB/S3/Memory adapters don't implement `QuotaReporter` at all
+  (none has a generic, queryable notion of "quota" this package could
+  answer for them) -- they report "not available," honestly, not a
+  wrong or made-up number.
+- **Opt-in, command-only telemetry for debugging (task #178): Done** --
+  see CHANGELOG.md for the full writeup. `editor/telemetry` (a fixed,
+  hand-curated command-identifier allowlist, an in-memory
+  `Recorder`/`Payload`, and a `Send` POSTing to a configured
+  collector) is genuinely independent of `editor`'s own document/
+  model types -- a payload can structurally never carry document
+  content, a document's own ID/tags, or the authenticated identity.
+  `AppConfig` gained both `TelemetryEnabled` (the real opt-in -- a
+  person's own consent, off by default) and `TelemetryBackendURL`
+  (where to send it, empty by default, no hardcoded vendor endpoint),
+  deliberately two separate fields rather than "URL set means on":
+  for a self-hosted, multi-user deployment, an operator configuring a
+  collector isn't the same thing as an individual user consenting to
+  it. The Settings panel shows the exact payload shape in visible
+  text next to the toggle, not only in a hover tooltip.
 - **Electron desktop port (task #175).** Packaging the existing
   `main.wasm`/`index.html` bundle inside an Electron shell for a real
   installable desktop app -- the canvas-rendered editor itself needs
@@ -1921,3 +1919,78 @@ depends on what:
   started; a design sketch (packaging shape, which of the
   download/upload round trips above are worth upgrading to native
   dialogs first) rather than a build in progress.
+- **A real, navigable accessible text surface for braille displays
+  (task #179): Done, v1** -- see CHANGELOG.md for the full writeup.
+  `#a11y-document-text`, a new visually-hidden, read-only landmark
+  region kept in sync with the document's own full text, sitting
+  alongside (not replacing) task #88's own `#a11y-live` announcement
+  region. **Still open**: keeping the *canvas* cursor in sync with
+  wherever a braille/screen-reader user's own browse-mode cursor
+  navigates to *within* the mirror (the harder, bidirectional half) --
+  v1 is read-only, deliberately proving the surface is navigable at
+  all before taking that on.
+- **Braille transcription/embossing export (task #180): Done** -- see
+  CHANGELOG.md for the full writeup. `gojiberry/brailleserver` wraps
+  liblouis's own `lou_translate` CLI (the same exec'd-external-tool
+  shape `voiceserver` already establishes), reachable via
+  `editor/braille`'s `Fetch`; `editor/export` gained a `BRF` type, and
+  File > Export > Braille (.brf) is its own async, guarded action
+  (`export_braille.go`) rather than one more case in `exportAs`'s
+  synchronous switch, since real transcription needs that network
+  round trip. **Diverged from the sketch in one honest way**: the
+  `Exporter` interface's "Snapshot in, bytes out, no I/O" contract
+  doesn't fit a format that fundamentally needs a network call, so
+  `BRF.Export` wraps an *already-translated* Braille string (a struct
+  field set by the caller before `Export` runs) rather than doing the
+  translation itself.
+- **A build-time feature config to compile out whole subsystems for
+  constrained deployments (task #181): Done, v1** -- see CHANGELOG.md
+  for the full writeup. Two real Go build tags
+  (`ondesign_no_docx`/`ondesign_no_hyphenation`), each pairing a real
+  file with a matching stub under the negated tag, the same "one file
+  compiles in, a matching stub compiles out, the caller never
+  branches" shape task #170's own `authgate.go` already established
+  for ldflags -- just via build tags here since the goal is excluding
+  code from the binary outright. `make wasm-minimal` builds with both.
+  Real, measured `main.wasm` size savings (not guessed), written
+  directly into each flag's own stub file: `ondesign_no_docx`
+  (excludes both DOCX import and export, since they share
+  `github.com/gomutex/godocx`) saves ~1.41MB (~10.3%);
+  `ondesign_no_hyphenation` saves ~34.5KB (~0.25%).
+
+  **Diverged from this entry's own original sketch in two honest
+  ways.** First, this entry had explicitly sequenced the whole task
+  after ROADMAP.md's own "Performance testing and memory-leak
+  detection" entry landed with real numbers -- that entry is *still*
+  not started (heap growth over a long session, `js.Func`/DOM-listener
+  leak auditing, and the rest of its own three-item list remain
+  exactly as open as before); what actually unblocked this task was
+  realizing the *specific* measurement task #181 itself needs -- each
+  optional subsystem's own WASM binary-size contribution -- is a much
+  narrower, more tractable question than that entry's full scope, and
+  answerable directly and immediately via a differential `go build`
+  (with vs. without each tag), not through long-running scripted
+  heap-sampling infrastructure. Second, the sketch's own "which
+  features are heavy" guesswork (voice/dictation, signing, storage
+  backends, scripting, spellcheck as candidates) turned out mostly
+  wrong once actually measured: this app's storage backends are a
+  thin HTTP client with no embedded database driver, voice/dictation
+  and signing lean entirely on browser/stdlib APIs, and scripting has
+  no embedded JS engine -- of everything checked, only two real
+  third-party dependencies (`github.com/gomutex/godocx` for DOCX,
+  `github.com/speedata/hyphenation` plus its embedded pattern file for
+  hyphenation) turned out to be worth a flag at all; PDF export
+  (`github.com/signintech/gopdf`) was considered but left unflagged
+  since Print (task #93) depends on the same `ExportPDF` call,
+  making an isolated PDF-only flag an awkward, low-value exclusion for
+  v1.
+- **GitHub Actions CI (free tier only), plus a local pre-push lint
+  hook (task #182): Done** -- see CHANGELOG.md for the full writeup.
+  `.github/workflows/ci.yml` runs a `fast-checks` job (build/vet/gofmt
+  /lint, native + wasm) on every push and PR, and a separate `e2e` job
+  gated to PRs and pushes to `main`; `.githooks/pre-push` is the local
+  complement (`git config core.hooksPath .githooks` opts in). Scope
+  was OnDesign only, as sketched -- gojiberry's own equivalent
+  workflow (no sibling-checkout complexity there, since it's the
+  dependency, not the dependent) remains a separate, not-yet-tracked
+  task in that repo.

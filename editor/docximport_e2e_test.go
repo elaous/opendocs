@@ -39,7 +39,7 @@ func buildDocxFixture(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("os.Create(%s) error = %v", path, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if err := doc.Write(f); err != nil {
 		t.Fatalf("doc.Write() error = %v", err)
 	}

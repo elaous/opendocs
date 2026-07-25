@@ -42,7 +42,13 @@
 // (openTemplatesPanel, templates.go) the same way, for the same
 // reason again -- picking among several built-in starting points is a
 // browse-a-list action, not a single click, the same shape Open
-// Documents… already has with the document manager.
+// Documents… already has with the document manager. Insert Snippet…
+// (task #102) opens SnippetsPanel (openSnippetsPanel, snippets.go)
+// the same way again -- browsing a short built-in list of dictionary/
+// bibliography/reference/quote entries and inserting the picked one
+// at the cursor (model.InsertSnippet), the same list-then-pick shape
+// as New from Template… just acting on the document already open
+// instead of starting a fresh one.
 // This was task #127's own concretely-scoped first slice of "A File
 // menu": Import (parsing an external document back into Blocks) was
 // left out as a still-unbuilt feature in its own right, not yet
@@ -69,6 +75,10 @@ func (ed *editor) wireFileMenu() {
 	ed.on("file-menu-templates", "click", func() {
 		ed.closeFileMenu()
 		ed.openTemplatesPanel()
+	})
+	ed.on("file-menu-snippets", "click", func() {
+		ed.closeFileMenu()
+		ed.openSnippetsPanel()
 	})
 	ed.on("file-menu-open", "click", func() {
 		ed.closeFileMenu()
@@ -107,13 +117,21 @@ func (ed *editor) wireFileMenu() {
 			ed.exportAs(format)
 		})
 	}
+	// "brf" (task #180) isn't in fileMenuExportFormatIDs above: real
+	// Braille transcription needs a network round trip, so it's wired
+	// to its own exportBRF (export_braille.go) instead of exportAs's
+	// synchronous switch.
+	ed.on("file-menu-export-brf", "click", func() {
+		ed.closeFileMenu()
+		ed.exportBRF()
+	})
 }
 
 // fileMenuExportFormatIDs mirrors ui/filemenu.gox's own
-// fileMenuExportFormats value list -- kept as a plain Go slice here
-// (rather than reflecting over the rendered DOM) since wireFileMenu
-// needs each format string standalone to pass to exportAs, not just
-// the button id it's embedded in.
+// fileMenuExportFormats value list, minus "brf" -- kept as a plain Go
+// slice here (rather than reflecting over the rendered DOM) since
+// wireFileMenu needs each format string standalone to pass to
+// exportAs, not just the button id it's embedded in.
 var fileMenuExportFormatIDs = []string{"md", "txt", "html", "rtf", "epub", "pdf", "docx"}
 
 // toggleFileMenu shows or hides #file-menu and its own backdrop

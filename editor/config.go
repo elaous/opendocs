@@ -99,7 +99,43 @@ func (ed *editor) openSettingsPanel() {
 	ed.element("settings-grammar-backend-url").SetValue(ed.config.GrammarBackendURL)
 	ed.element("settings-grammar-backend-model").SetValue(model.EffectiveGrammarBackendModel(ed.config))
 	ed.element("settings-voice-backend-url").SetValue(ed.config.VoiceBackendURL)
+	ed.element("settings-telemetry-enabled").AsInput().SetChecked(ed.config.TelemetryEnabled)
+	ed.element("settings-telemetry-backend-url").SetValue(ed.config.TelemetryBackendURL)
+	ed.element("settings-braille-backend-url").SetValue(ed.config.BrailleBackendURL)
 	ed.element("settings-panel").ClassListRemove("hidden")
+	ed.refreshStorageQuota()
+}
+
+// refreshStorageQuota (task #177) fills #settings-storage-quota with
+// the *currently saved* backend's own storage.QuotaReporter answer, if
+// it has one -- storageAdapterFor(ed.config), not whatever the picker
+// above happens to show unsaved, since that's the backend actually in
+// effect right now. Runs the check itself in its own goroutine, the
+// same tryBeginAsync-guarded shape openAccountPanel's own refresh
+// already uses (identity.go): LocalStorage/IndexedDB's own check
+// (the browser's Storage API) and especially Remote's (a real network
+// round trip to the docstore server) can both genuinely block, so a
+// synchronous call here would freeze the panel opening on it.
+func (ed *editor) refreshStorageQuota() {
+	el := ed.element("settings-storage-quota")
+	el.SetTextContent("Storage: checking…")
+	if !ed.tryBeginAsync("storage-quota") {
+		return
+	}
+	go func() {
+		defer ed.endAsync("storage-quota")
+		reporter, ok := storageAdapterFor(ed.config).(storage.QuotaReporter)
+		if !ok {
+			el.SetTextContent("Storage: usage information isn't available for this backend")
+			return
+		}
+		q, err := reporter.Quota()
+		if err != nil {
+			el.SetTextContent("Storage: usage information isn't available for this backend")
+			return
+		}
+		el.SetTextContent("Storage: " + storage.FormatByteSize64(q.Used) + " used of " + storage.FormatByteSize64(q.Total))
+	}()
 }
 
 // saveSettingsPanel reads the form back into ed.config, persists it,
@@ -130,9 +166,13 @@ func (ed *editor) saveSettingsPanel() {
 	ed.config.GrammarBackendURL = ed.element("settings-grammar-backend-url").GetValue()
 	ed.config.GrammarBackendModel = ed.element("settings-grammar-backend-model").GetValue()
 	ed.config.VoiceBackendURL = ed.element("settings-voice-backend-url").GetValue()
+	ed.config.TelemetryEnabled = ed.element("settings-telemetry-enabled").AsInput().Checked()
+	ed.config.TelemetryBackendURL = ed.element("settings-telemetry-backend-url").GetValue()
+	ed.config.BrailleBackendURL = ed.element("settings-braille-backend-url").GetValue()
 
 	ed.saveConfig()
 	ed.applyConfig()
+	ed.applyTelemetryConfig()
 	// Rebuild the storage adapter so a backend switch takes effect on
 	// the very next autosave, not just after a reload -- storage.go's
 	// storageAdapterFor's own doc comment.

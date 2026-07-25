@@ -43,9 +43,13 @@ func (ed *editor) saveKeyBindings() {
 // it themselves. Silently a no-op for an unrecognized command name
 // (shouldn't happen given model.FindCommand only ever returns a name
 // CommandLabels recognizes, but a caller passing a raw string
-// shouldn't panic if that ever changes).
+// shouldn't panic if that ever changes). Also the single dispatch
+// point task #178's own telemetry hooks: recordTelemetryCommand is a
+// no-op whenever telemetry isn't active, so this costs nothing for the
+// common case of a user who never opted in.
 func (ed *editor) runCommand(command string) {
 	if fn, ok := ed.commandRegistry()[command]; ok {
+		ed.recordTelemetryCommand(command)
 		fn()
 	}
 }

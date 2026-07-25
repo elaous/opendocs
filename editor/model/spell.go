@@ -105,7 +105,7 @@ func parseWordList(gz []byte) map[string]struct{} {
 	if err != nil {
 		return set
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		w := strings.TrimSpace(scanner.Text())
@@ -129,7 +129,7 @@ func GunzipToString(gz []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 	var b bytes.Buffer
 	if _, err := b.ReadFrom(r); err != nil {
 		return "", err

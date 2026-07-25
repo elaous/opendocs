@@ -50,11 +50,17 @@ var editorE2EScripts = []string{
 	"e2e/verify_print.ts",
 	"e2e/verify_spellgrammarv2.ts",
 	"e2e/verify_templates.ts",
+	"e2e/verify_snippets.ts",
+	"e2e/verify_pluginexamples.ts",
 	"e2e/verify_i18n.ts",
 	"e2e/verify_voiceover.ts",
 	"e2e/verify_dictation.ts",
 	"e2e/verify_saveerror.ts",
 	"e2e/verify_fetchtimeout.ts",
+	"e2e/verify_selfhostedfonts.ts",
+	"e2e/verify_storagequota.ts",
+	"e2e/verify_telemetry.ts",
+	"e2e/verify_braille.ts",
 }
 
 // TestEditorEndToEnd builds the WASM client, serves this directory

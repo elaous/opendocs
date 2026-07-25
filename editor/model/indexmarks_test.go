@@ -57,12 +57,12 @@ func TestGenerateIndexSortsAlphabeticallyAndDedupesPages(t *testing.T) {
 		{Term: "Apple", Pos: 41}, // same page as the previous mark once through pageOf -- deduped
 	}
 	pageOf := func(pos int) int {
-		switch {
-		case pos == 10:
+		switch pos {
+		case 10:
 			return 4 // page 5
-		case pos == 1:
+		case 1:
 			return 0 // page 1
-		case pos == 40, pos == 41:
+		case 40, 41:
 			return 2 // page 3, twice
 		}
 		return 0

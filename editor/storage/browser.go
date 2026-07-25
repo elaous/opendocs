@@ -82,6 +82,23 @@ func (a LocalStorageAdapter) Delete(id string) error {
 	return nil
 }
 
+// Quota implements QuotaReporter via the browser's own Storage API
+// (navigator.storage.estimate(), browser.EstimateStorage) --
+// LocalStorage has no quota API of its own; Usage/Quota there instead
+// cover this origin's *combined* LocalStorage+IndexedDB+Cache Storage
+// footprint, the browser's own best estimate, not an exact
+// LocalStorage-only number. IndexedDBAdapter's own Quota below reports
+// the identical figures for the same reason -- picking either backend
+// answers the same underlying "how much of this origin's storage is
+// left" question.
+func (a LocalStorageAdapter) Quota() (Quota, error) {
+	est, err := browser.EstimateStorage()
+	if err != nil {
+		return Quota{}, err
+	}
+	return Quota{Used: est.Usage, Total: est.Quota}, nil
+}
+
 func (a LocalStorageAdapter) List() ([]Meta, error) {
 	var metas []Meta
 	for _, key := range browser.LocalStorage.Keys() {
@@ -174,6 +191,17 @@ func (a *IndexedDBAdapter) Delete(id string) error {
 	}
 	store := db.Transaction([]string{indexedDBStoreName}, "readwrite").ObjectStore(indexedDBStoreName)
 	return store.Delete(id)
+}
+
+// Quota implements QuotaReporter -- see LocalStorageAdapter.Quota's
+// own doc comment for why this reports the same origin-wide estimate,
+// not an IndexedDB-only number.
+func (a *IndexedDBAdapter) Quota() (Quota, error) {
+	est, err := browser.EstimateStorage()
+	if err != nil {
+		return Quota{}, err
+	}
+	return Quota{Used: est.Usage, Total: est.Quota}, nil
 }
 
 func (a *IndexedDBAdapter) List() ([]Meta, error) {
@@ -287,6 +315,42 @@ func (a *RemoteAdapter) Delete(id string) error {
 		return errors.New("docstore: delete failed, status " + strconv.Itoa(resp.Status))
 	}
 	return nil
+}
+
+// remoteQuota mirrors docstore.Server's own GET /quota response shape.
+type remoteQuota struct {
+	Available bool  `json:"available"`
+	Used      int64 `json:"used"`
+	Total     int64 `json:"total"`
+}
+
+// Quota implements QuotaReporter by asking the docstore server itself
+// (GET /quota, gojiberry/docstore's own handleQuota) -- the server is
+// the only side that knows whether its own configured Adapter
+// implements gojiberry/docstore.QuotaReporter at all, so unlike
+// LocalStorageAdapter/IndexedDBAdapter above, there's no local browser
+// API to ask instead. Available:false in the response (a backend with
+// no real quota answer, e.g. S3/Postgres/Mongo/Memory -- see that
+// package's own QuotaReporter doc comment) surfaces as an error here
+// too, so a caller's own "not available" handling stays the same
+// whether an adapter doesn't implement QuotaReporter at all or
+// implements it and reports exactly this.
+func (a *RemoteAdapter) Quota() (Quota, error) {
+	resp, err := browser.FetchOpts(strings.TrimSuffix(a.BaseURL, "/")+"/quota", browser.FetchOptions{Headers: a.authHeaders(), Timeout: remoteFetchTimeout})
+	if err != nil {
+		return Quota{}, err
+	}
+	if !resp.OK {
+		return Quota{}, errors.New("docstore: quota request failed, status " + strconv.Itoa(resp.Status))
+	}
+	var raw remoteQuota
+	if err := resp.JSON(&raw); err != nil {
+		return Quota{}, err
+	}
+	if !raw.Available {
+		return Quota{}, errors.New("docstore: quota not available from this backend")
+	}
+	return Quota{Used: raw.Used, Total: raw.Total}, nil
 }
 
 // remoteMeta mirrors docstore.Meta's JSON shape for List's response

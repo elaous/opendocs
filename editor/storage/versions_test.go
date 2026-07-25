@@ -12,7 +12,7 @@ func TestFormatVersionIDIsFixedWidthAndSortableChronologically(t *testing.T) {
 	if len(a) != len(b) {
 		t.Fatalf("formatVersionID results have different lengths: %q (%d) vs %q (%d)", a, len(a), b, len(b))
 	}
-	if !(a < b) {
+	if a >= b {
 		t.Fatalf("formatVersionID(earlier) = %q, formatVersionID(later) = %q; want earlier < later lexicographically", a, b)
 	}
 }

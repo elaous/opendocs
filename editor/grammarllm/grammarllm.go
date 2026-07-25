@@ -47,6 +47,11 @@ type generateRequest struct {
 	Stream bool   `json:"stream"`
 }
 
+// generateResponse is only referenced from fetch.go, which carries a
+// `//go:build js && wasm` tag invisible to golangci-lint's native-only
+// pass; make lint's own wasm pass (see ../Makefile) sees it used.
+//
+//nolint:unused
 type generateResponse struct {
 	Response string `json:"response"`
 }
