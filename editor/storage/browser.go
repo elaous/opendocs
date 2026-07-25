@@ -10,6 +10,7 @@ package storage
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -47,7 +48,23 @@ func (a LocalStorageAdapter) docKey(id string) string {
 	return localStorageDocPrefix + id
 }
 
-func (a LocalStorageAdapter) Save(id string, data []byte) error {
+// Save can fail for real -- a full quota, or a browser that blocks
+// LocalStorage entirely in private-browsing mode, both make the
+// underlying setItem throw a JS exception, which syscall/js surfaces
+// to Go as a panic (Value.Call's own documented behavior for a thrown
+// exception), not a returned error. The recover below is what turns
+// that into an ordinary error return instead of crashing whichever
+// goroutine called Save -- flushSave's own local-fallback path
+// (main.gox, task #161) depends on this: it lands here as the very
+// last resort once a configured IndexedDB/Remote backend has already
+// failed, so this needs to report its own failure cleanly too, not
+// take the whole app down with it.
+func (a LocalStorageAdapter) Save(id string, data []byte) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("localStorage.setItem failed: %v", r)
+		}
+	}()
 	browser.LocalStorage.Set(a.docKey(id), string(data))
 	return nil
 }

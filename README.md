@@ -13,8 +13,10 @@ Google Docs' own editor renders — not `contenteditable`, not a
 Further reading, split out of this file to keep it short:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (a file-by-file
 walkthrough of `editor/`), [docs/TESTING.md](docs/TESTING.md) (what's
-verified and how), and [docs/ROADMAP.md](docs/ROADMAP.md) (known
-gaps, not oversights).
+verified and how), [docs/MANUAL_TESTING.md](docs/MANUAL_TESTING.md)
+(a human-walkable checklist for the things easier to judge by eye than
+to assert on), and [docs/ROADMAP.md](docs/ROADMAP.md) (known gaps, not
+oversights).
 
 ## Where things stand
 

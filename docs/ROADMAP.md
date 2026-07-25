@@ -1425,66 +1425,16 @@ depends on what:
   against whatever address the deployer actually exposes -- not
   attempted in this v1, which stays local-only (no `/auth/*` wired up
   in `docker-compose.yml` at all).
-- **Real, multi-service integration tests.** Today's "integration"
-  coverage is narrower than it sounds: `sync_e2e_test.go`/
-  `fontpicker_e2e_test.go` do start a real `syncserver.Server`/
-  fontserver instance in-process (an `httptest`-style server inside
-  the same test binary, not a separate container) alongside the
-  editor's own file server, and drive real cross-service traffic
-  through a real headless browser -- genuine integration tests, just
-  narrow ones. Everything else that talks to a backend is mocked at
-  the browser layer instead: `verify_canvascontextmenu.ts`'s own
-  Translate-with-a-configured-backend test intercepts the `/translate`
-  request via `page.route` rather than running a real
-  `translateserver`; `storage.RemoteAdapter` (the docstore client) has
-  native Go tests against an `httptest.NewServer`, but nothing drives
-  it through the actual browser+WASM app end to end the way sync/
-  fontpicker get. And nothing today exercises task #143's own
-  `docker-compose.yml` stack as a whole -- real containers, real
-  networking between them, a document actually round-tripping through
-  `docstore`'s HTTP API from a real headless browser hitting the
-  `nginx`-served client, not just the one-off manual `docker compose
-  up --build` smoke test that entry's own writeup describes. A real
-  version of this would need its own test tier (likely a separate `go
-  test` target or CI job, since `docker compose up`/image builds are
-  far too slow to run on every local `go test ./...`): build every
-  image, bring the stack up, point a headless-browser e2e run at the
-  compose network's own published ports the same way `docker-
-  compose.yml`'s top comment already documents for a human deployer,
-  and tear it down after -- covering the exact cross-container paths
-  today's mocked/in-process tests can't: a save actually reaching
-  `docstore` over the compose network, `syncserver`/`fontserver`/
-  `translateserver` all running as their own real, separately-built
-  containers rather than linked into the test binary. Not started.
-- **Error fallback when a save actually fails -- a real, confirmed gap
-  today, not a hypothetical.** `flushSave` (`main.gox`)
-  calls `storage.Save(docID, []byte(s))` and discards the returned
-  error outright, then unconditionally calls
-  `setSaveStatus(saveStatusSaved)` -- so a `RemoteAdapter.Save` failure
-  (the network's down, `docstore` is unreachable, or it answers with a
-  non-2xx status -- `storage/browser.go`'s own `RemoteAdapter.Save`
-  already returns a real `error` for exactly these cases) shows
-  "Saved" in the toolbar's `#save-status` indicator while the edit
-  silently never left the browser. `LocalStorageAdapter`/
-  `IndexedDBAdapter` can fail too (quota exceeded, private-browsing
-  restrictions, a corrupted IndexedDB), same blind spot. The fix
-  belongs in `flushSave` itself: on a non-nil error from the
-  configured backend, fall back to writing the same already-marshaled
-  bytes to a local adapter (LocalStorage, always available, as the
-  backstop under IndexedDB/Remote the way it already effectively is
-  the default backend) instead of just dropping them, surface a
-  distinct status (e.g. "Not saved -- using local backup", not the
-  same "Saved" text success already uses) so the user actually knows
-  their edit didn't reach the real backend, and retry the real
-  backend's own save on the *next* successful `flushSave` (or a
-  shorter dedicated retry timer while the failure persists) rather
-  than requiring the user to notice and manually resave. Needs its own
-  design pass, not just an error check: how this interacts with the
-  opt-in CRDT sync path (`?sync=`, a genuinely different replication
-  mechanism from `storage.Save`) if both are active on the same
-  document; whether a local fallback write should be flagged
+- **Real, multi-service integration tests (task #161) and save-error
+  fallback (task #161) are both Done** -- see CHANGELOG.md for the
+  full writeup, including a real Dockerfile bug the integration test
+  itself caught before landing. Still open from the save-error
+  fallback's own original design sketch: how a local-fallback write
+  interacts with the opt-in CRDT sync path (`?sync=`, a genuinely
+  different replication mechanism from `storage.Save`) if both are
+  active on the same document, and flagging a local-fallback write
   (`AppConfig`- or per-document-level) so a later reconnect can tell
   "this local copy is newer than what's on the remote backend" apart
-  from an ordinary save; and how long a local-only document should be
-  allowed to drift before the UI escalates past a quiet status-text
-  change. Not started.
+  from an ordinary save -- v1 retries the same backend on a timer
+  until it succeeds, but doesn't yet reconcile a fallback write against
+  a remote that changed independently in the meantime.

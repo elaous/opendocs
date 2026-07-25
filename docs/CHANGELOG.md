@@ -3045,3 +3045,73 @@ unedited from its original text.
   response really lands at the cursor after Stop) -- not Piper's real
   audio quality or whisper.cpp's real recognition accuracy, which need
   an actual model and a human voice to judge at all.
+
+- **Save-error fallback to local cache, and real multi-service
+  integration tests (task #161).** **Done** -- see ROADMAP.md's own
+  former writeup of both gaps for the full original problem
+  statement.
+
+  `flushSave` (`main.gox`) used to call `storage.Save` and discard the
+  returned error outright, unconditionally showing "Saved" in
+  `#save-status` even when the write never actually reached the
+  configured backend. It now checks the error: on failure,
+  `handleSaveFailure` writes the same already-marshaled bytes to a
+  plain `storage.LocalStorageAdapter` instead (always available
+  regardless of which backend is actually configured -- the same
+  "local is the universal backstop" reasoning `storage.DefaultBackend`
+  already rests on), reports a distinct status ("Not saved -- using
+  local backup", or the more severe "Not saved -- edits may be lost"
+  if even that local write fails too), and arms `scheduleSaveRetry`, a
+  short timer (`saveRetryDelayMs`, separate from `save()`'s own per-
+  edit debounce) that keeps retrying the real backend every few
+  seconds for as long as the failure persists -- so a transient outage
+  (the network blipping, `docstore` restarting) recovers back to
+  "Saved" on its own, with no further typing required. Along the way,
+  `storage.LocalStorageAdapter.Save` itself gained a `recover()`: a
+  full quota or a browser blocking LocalStorage in private-browsing
+  mode makes the underlying `setItem` throw a JS exception, which
+  `syscall/js` surfaces to Go as a **panic**, not a returned error --
+  previously this would have crashed the goroutine outright (including
+  flushSave's own new fallback path, the very last resort once a
+  configured backend has already failed); now it reports cleanly as an
+  `error` instead. Deliberately still open, flagged as its own
+  follow-on design pass rather than attempted here: how a local-
+  fallback write interacts with the opt-in CRDT sync path (`?sync=`, a
+  different replication mechanism entirely) if both are active on the
+  same document, and flagging a fallback write so a later reconnect
+  can tell "this local copy is newer than the remote" apart from an
+  ordinary save. `gojiberry/domrt/browser`'s own IndexedDB wrapper has
+  the same "a thrown JS exception panics instead of erroring" exposure
+  `LocalStorageAdapter` had -- not fixed here, since it's a deeper,
+  separate audit of every `js.Value.Call` site in that package, not a
+  one-line `recover()`.
+
+  New `integration` package (`go test -tags=integration -timeout 10m
+  ./integration/...`, deliberately gated behind its own build tag and
+  excluded from `go test ./...` -- bringing up a multi-container
+  Compose stack, image builds included, is far too slow for that)
+  brings task #143's own `docker-compose.yml` stack up for real (every
+  image built fresh, real containers, real networking between them),
+  drives a real headless-Chromium session against the `nginx`-served
+  client, types a document, and confirms it actually round-trips
+  through the real `docstore` container's own HTTP API over the
+  compose network -- not the in-process `httptest.Server`s
+  `sync_e2e_test.go`/`fontpicker_e2e_test.go` already cover, and not
+  the `page.route`-mocked-at-the-browser-layer coverage every other
+  backend-touching e2e script here settles for. `compose_test.go`
+  skips (doesn't fail) when Docker/Compose/a reachable daemon, a
+  gojiberry sibling checkout, or the usual Playwright infra aren't
+  available. This test earned its keep immediately: it caught a real
+  bug in `gojiberry/cmd/voiceserver/Dockerfile` before it could ship
+  (task #116/#117's own new service) -- an `apk add --no-cache
+  ca-certificates` line copy-pasted from `translateserver`'s own
+  Dockerfile, where it's genuinely needed for DeepL's own outbound
+  HTTPS call, but voiceserver makes no outbound network call at all
+  (it only execs a local subprocess and serves plain HTTP), so the
+  package was both unnecessary and, in a network-restricted build
+  environment, an outright build failure for a dependency the image
+  never used in the first place -- removed, with the reasoning
+  documented on that Dockerfile directly. With that fix in place, the
+  full six-service stack was verified building, starting, and passing
+  its own real docstore round-trip end to end during development of
+  this change.
