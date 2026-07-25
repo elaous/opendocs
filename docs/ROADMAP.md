@@ -1703,65 +1703,217 @@ depends on what:
   Not started; today's docx import (task #171) stays a simple
   synchronous call, which is the right scope for what it needs to do
   today.
-- **Privacy-by-default: self-host fonts/icons (task #173).** See
-  [PRIVACY.md](PRIVACY.md) for the full evaluation of where this
-  project's own "safe, ad-free, private, no tracking" framing does and
-  doesn't hold up today -- short version, everything except this one
-  gap already does: `editor/index.html` unconditionally loads Google
-  Fonts' CSS for the Lora family and Google's own Material Symbols
-  icon font (the toolbar/menu icon set the entire UI chrome depends
-  on) from `fonts.googleapis.com`/`fonts.gstatic.com` on every single
-  page load, with no opt-out and no configuration gating it the way
-  every real backend integration in this app (translate, grammar-LLM,
-  voice, remote storage, sign-in, the optional font *catalog* behind
-  `?fonts=`) already requires. Fixing it is bundling both as static
-  assets served alongside `index.html`/`main.wasm` -- Lora's own font
-  files and the specific Material Symbols glyphs this app's own
-  `iconSpan` ligature list already enumerates (`toolbar.gox`), the
-  same self-hosting shape `gojiberry/fontserver` already proves out
-  for the *optional* local-font catalog, applied here to what's
-  currently the one mandatory exception. Not started.
-- **Infrastructure deploy options via Encore (task #174).** A
-  deployment/platform split exposed as two enum-string settings --
+- **Privacy-by-default: proxy/vendor fonts+icons instead of calling
+  Google directly (task #173).** See [PRIVACY.md](PRIVACY.md) for the
+  full evaluation of where this project's own "safe, ad-free, private,
+  no tracking" framing does and doesn't hold up today -- short
+  version, everything except this one gap already does:
+  `editor/index.html` unconditionally loads Google Fonts' CSS for the
+  Lora family and Google's own Material Symbols icon font (the
+  toolbar/menu icon set the entire UI chrome depends on) from
+  `fonts.googleapis.com`/`fonts.gstatic.com` on every single page
+  load, with no opt-out and no configuration gating it the way every
+  real backend integration in this app (translate, grammar-LLM, voice,
+  remote storage, sign-in, the optional font *catalog* behind
+  `?fonts=`) already requires. Font choice itself isn't the open
+  question -- Lora's already a fine, already-integrated pick, no
+  reason to relitigate it -- how the bytes reach the browser is.
+
+  Decided approach: **fetch once through a single, shared, controlled
+  identity and vendor the result**, not a live per-request runtime
+  proxy every page load has to hit. `gojiberry/fontserver` already
+  proxies *part* of Google Fonts this exact way --
+  `handleGoogleFonts`/`fetchGoogleFonts` (`fontserver/server.go`)
+  fetches the Google Fonts Developer API's own catalog listing through
+  one server-side API key (never the browser's own identity) and
+  serves a TTL-cached result, with `fetchGoogleFonts` deliberately
+  swappable so tests never hit the real network -- exactly the
+  "one shared identity talks to Google, not each end user" shape
+  wanted here, just applied today to catalog *metadata* (family names/
+  variants for the font picker), not the actual CSS+font-file bytes
+  `index.html` loads unconditionally. Extending that same
+  shape -- a cached route serving real font bytes instead of just
+  metadata -- to fetch Lora's three cuts (regular/bold/italic, the
+  same ones `index.html`'s current `<link>` requests) and a
+  Material-Symbols subset limited to exactly the glyphs `toolbar.gox`'s
+  own `iconSpan` ligature list uses (subset via a tool like
+  `fonttools`' `pyftsubset`, not the full multi-MB variable font),
+  then checking the fetched `.woff2` files into this repo and
+  referencing them via local `@font-face` rules in `index.html`'s own
+  hand-maintained `<style>` block, removes the Google dependency from
+  runtime entirely -- no live proxy has to be running just to load the
+  editor, matching the existing "fully offline-capable by default"
+  posture (PRIVACY.md) rather than trading one always-on Google call
+  for an always-on proxy call. The one piece that does need periodic
+  re-running (not a live service, a `make`-style regenerate step) is
+  Material Symbols: new features add new icons to `iconSpan`'s own
+  list over time, so the vendored subset needs regenerating -- through
+  that same shared/controlled fetch path, never an individual
+  contributor's own machine hitting Google's CDN directly -- whenever
+  that list grows. Not started.
+- **Infrastructure deploy options: an Encore *port*, not a rewrite,
+  plus a non-Encore-Cloud abstraction to sit behind it (task #174).**
+  A deployment/platform split exposed as two enum-string settings --
   `deployment` (`local`/`aws`/`gcp` for now) and `platform`
   (`mobile`/`desktop`/`web`) -- switching how and where the backend
   services (`docstore`/`fontserver`/`syncserver`/`translateserver`/
   `voiceserver`) and the client itself get deployed, without touching
-  application code to do it. Worth being upfront about the real cost
-  before committing to this shape: `legacy/` (this repo's own
-  original, sidelined direction, see README.md's own "Where things
-  stand") was already built on `encore.dev` -- real prior experience
-  with it in this exact codebase, not a cold pick -- but Encore's own
-  infra-as-code deploy story (declared SQL databases, Pub/Sub topics,
-  object storage buckets, cron jobs that its own CLI provisions
-  per-environment/per-cloud) only applies to services actually written
-  against Encore's own SDK. Every one of today's five gojiberry
-  backend services is a plain `net/http` server configured by hand
-  through environment variables (`docstore.ConfigFromEnv`'s own doc
-  comment, `docker-compose.yml`'s own environment blocks) -- none of
-  them are Encore apps, so `deployment=aws`/`deployment=gcp` genuinely
-  switching infrastructure under an unmodified `enum string` flag
-  would mean rewriting some or all five against Encore's own resource
-  declarations first, a real migration, not a config toggle layered on
-  top of what exists today. `deployment=local` needs none of that --
-  it's what `docker-compose.yml` (task #143) already is in every way
-  that matters, so the honest first slice here is naming today's
-  compose-based setup as the `local` case explicitly (a thin
-  `deployment/platform` config surface that only has one real backend
-  today) rather than promising `aws`/`gcp` before any service is
-  actually Encore-shaped.
+  application code to do it. `legacy/` (this repo's own original,
+  sidelined direction, see README.md's own "Where things stand") was
+  already built on `encore.dev` -- real prior experience with it in
+  this exact codebase, not a cold pick.
 
-  `platform` is the more separable half: `mobile`/`desktop`/`web`
-  is arguably not an Encore concern at all, since it's about the
-  *client*, not the backend -- gojiberry's own `gox` already renders
-  one component tree to SSR HTML, a WASM-mounted DOM, or a native Gio
-  window (README.md's own opening description), and Gio itself
-  targets mobile (Android/iOS) as well as desktop, which is a second,
-  independent route to `platform=mobile`/`platform=desktop` alongside
-  the Electron-specific desktop track below (task #175) -- worth
-  designing `platform` as its own orthogonal axis from `deployment`
-  rather than assuming Encore has anything to say about it. Not
-  started; a design sketch, not a build in progress.
+  **Port, explicitly not a rewrite**: today's five gojiberry backend
+  services are plain `net/http` servers configured by hand through
+  environment variables (`docstore.ConfigFromEnv`'s own doc comment,
+  `docker-compose.yml`'s own environment blocks); the internal
+  business logic in each (`docstore.Adapter`, `fontserver.Server`,
+  and so on) stays exactly as-is. "Port" means wrapping each existing
+  handler behind a thin Encore service entrypoint and declaring only
+  the infra resources Encore's own tooling needs to see (a `sqldb`
+  reference where Postgres is already the backend, a `storage.Bucket`
+  where S3/MinIO already is) -- an adapter layer around the existing
+  services, not a reimplementation of what any of them do internally,
+  the same "wrap, don't rewrite" spirit `S3Adapter`'s own MinIO-
+  compatibility (task #176, below) already takes with the AWS SDK.
+
+  **A non-Encore-Cloud abstraction**, since Encore's own infra-as-code
+  magic (one declaration, provisioned equivalently across AWS/GCP/
+  whichever cloud) is specifically tied to Encore Cloud's own hosted
+  build/provisioning pipeline -- `encore build docker` does produce a
+  plain, self-hostable Docker image from an Encore app with no
+  Encore Cloud dependency, but at that point the actual AWS-vs-GCP
+  infra behind it is back to being the deployer's own problem again,
+  which defeats the point of a `deployment=aws`/`gcp` switch in the
+  first place. Researched rather than assumed nothing exists: two real
+  candidates match "code-first infra abstraction, self-hostable, not
+  Terraform" reasonably well --
+  [**Nitric**](https://nitric.io) is the closer DX match to Encore
+  itself -- resources declared directly in application code
+  (`nitric.NewBucket`, `nitric.NewApi`, ...) in Go/TypeScript/Python,
+  open source, no forced hosted cloud, deploying the same code to
+  AWS/GCP/Azure -- worth evaluating first since it's the most direct
+  like-for-like swap for what Encore's own DX already trained this
+  codebase's prior direction to expect.
+  [**Crossplane**](https://www.crossplane.io) takes a different,
+  Kubernetes-native shape -- infra "Compositions" defined once,
+  consumed via simple claims, control-loop reconciliation instead of
+  HCL plan/apply -- more mature and more widely production-proven than
+  Nitric, at the cost of needing a Kubernetes cluster to run on rather
+  than being cloud-agnostic all the way down.
+  [**Pulumi**](https://www.pulumi.com) is the fallback if neither
+  fits -- still IaC-flavored (you write per-resource infra code, not
+  Encore/Nitric's higher-level "declare a bucket, get a bucket"
+  abstraction), but at least real Go rather than HCL, which was the
+  specific objection to Terraform.
+
+  Given real candidates exist, building a bespoke abstraction from
+  scratch isn't the first move -- evaluating Nitric (and Crossplane as
+  the fallback if Nitric's own maturity or Kubernetes-free story
+  doesn't hold up under real use) against this codebase's actual five
+  services is. Either way, the concrete deliverable worth having
+  regardless of which backend wins is a small Go interface this
+  codebase defines and owns (a `Deployer`/`ResourceProvisioner`-shaped
+  contract the `deployment` enum dispatches on) that Nitric, Crossplane,
+  or a hand-rolled implementation could each satisfy -- so picking a
+  concrete backend later doesn't mean re-deciding the shape of
+  `deployment`/`platform` again from scratch.
+
+  `platform` is the more separable half of the original two-enum
+  idea: `mobile`/`desktop`/`web` is arguably not an infra-provisioning
+  concern at all, since it's about the *client*, not the backend --
+  gojiberry's own `gox` already renders one component tree to SSR
+  HTML, a WASM-mounted DOM, or a native Gio window (README.md's own
+  opening description), and Gio itself targets mobile (Android/iOS)
+  as well as desktop, a second, independent route to
+  `platform=mobile`/`platform=desktop` alongside the Electron-specific
+  desktop track below (task #175) -- worth designing `platform` as
+  its own orthogonal axis from `deployment` rather than folding it
+  into the same infra-provisioning question. Not started; a design
+  sketch, not a build in progress.
+- **A MinIO-specific `docstore` adapter (task #176).** `docstore/s3.go`'s
+  own doc comment already calls its `S3Adapter` usable against
+  "S3 (or S3-compatible: MinIO, R2, etc.)" -- true of the adapter's
+  actual `PutObject`/`GetObject`/`DeleteObject`/`ListObjectsV2` calls,
+  which are plain AWS SDK v2 calls that work against any S3-compatible
+  server. What isn't true today: `S3Config` (`docstore.go`'s
+  `RegisterAdapter("s3", ...)`, driven by `GOJIBERRY_DOCSTORE_BACKEND=s3`
+  the same way `docker-compose.yml` already configures `localfs`) only
+  ever decodes a `bucket`/`prefix` and builds the AWS client via
+  `awsconfig.LoadDefaultConfig` -- no custom endpoint, no path-style-
+  addressing toggle, both of which MinIO (and most other S3-compatible
+  servers) need and real AWS doesn't. So the env-var-driven deployment
+  path this app's own Settings panel and `docker-compose.yml` actually
+  exercise genuinely can't point at MinIO today, even though the
+  adapter code underneath technically could if a caller hand-built the
+  `*s3.Client` in Go instead of going through `ConfigFromEnv`. The fix
+  is small and additive: an `Endpoint`/`ForcePathStyle` (and an
+  `Insecure` flag, for a local plain-HTTP MinIO instance the way
+  `docker-compose.yml`'s own `localfs` default is meant to be
+  runnable with zero extra setup) on `S3Config`, threaded into
+  `s3.NewFromConfig` via its own functional options
+  (`s3.Options.BaseEndpoint`/`UsePathStyle`) -- no change to
+  `S3Adapter` itself, which already doesn't care what's on the other
+  end of the AWS SDK calls it makes. Worth registering a literal
+  `"minio"` backend name too (`RegisterAdapter("minio", ...)`,
+  identical underneath, just defaulting `ForcePathStyle`/`Insecure` to
+  what a local MinIO instance actually needs) so `docker-compose.yml`
+  can offer it as a real alternative to `localfs` without a deployer
+  having to know AWS SDK option names to configure it. Not started.
+- **Storage remaining/quota per backend (task #177).** Directly
+  motivated by [LIMITS.md](LIMITS.md)'s own finding that most storage
+  backends here have no enforced ceiling at all -- knowing *how much
+  is actually left* is a different, complementary question worth its
+  own answer regardless of whether a hard cap ever gets added. Shape
+  differs by backend, since "how much space is left" isn't a question
+  every backend can even answer the same way: `LocalStorageAdapter`/
+  `IndexedDBAdapter` (`editor/storage/browser.go`) can ask the browser
+  directly -- the Storage API's own `navigator.storage.estimate()`
+  reports `{usage, quota}` for the current origin, a real number
+  `gojiberry/domrt/browser` doesn't expose a binding for yet, the
+  first piece of new surface this needs. `RemoteAdapter` (talking to
+  `docstore`) is the harder case: Postgres/MongoDB/S3/LocalFS each
+  have their own notion of "space left" (a configured disk quota, a
+  database's own size limit, a bucket's billing-tier cap) that
+  `docstore.Adapter`'s own interface has no method for at all today --
+  a new optional `QuotaReporter` interface (`Usage(ctx) (used, quota
+  int64, err error)`, an adapter implementing it if it can answer the
+  question and simply not implementing it -- "quota: not available"
+  displayed exactly like today's other honestly-unknown states,
+  e.g. `dictFor`'s own "language not available" -- if it can't) is the
+  natural shape, mirroring `docstore.Adapter`'s own existing pattern
+  of narrow, optional-feature interfaces rather than forcing every
+  adapter to answer a question some of them structurally can't.
+  Surfaced somewhere in the Document Manager or Settings panel once
+  built. Not started.
+- **Opt-in, command-only telemetry for debugging (task #178).**
+  Deliberately scoped narrower than analytics: which commands/
+  keyboard shortcuts fire (a fixed, enumerable set of command
+  identifiers -- "bold", "insert-table", "export-pdf", and so on) and
+  coarse counts/timing, never raw keystrokes, never selection or
+  document content, never a document's own ID/filename/tags, and never
+  the authenticated identity task #141's sign-in system establishes --
+  a hard payload allowlist, not just a stated intention, the same way
+  `comment.go`'s own `CommentID`-per-character field is a real
+  structural constraint rather than a policy note. Deliberately
+  designed to preserve, not quietly erode, the "no tracking" framing
+  [PRIVACY.md](PRIVACY.md) documents: unlike task #173's fonts/icons
+  fix (removing an accidental default-on leak), this is a genuinely
+  new capability, so it needs to earn its place under the same opt-in
+  rules every real backend integration here already follows --
+  `AppConfig` gains a `TelemetryBackendURL` (Settings panel, empty/
+  off by default, no hardcoded vendor endpoint, the identical shape
+  `TranslateBackendURL`/`GrammarLLMBackendURL` already take) rather
+  than a bundled analytics SDK phoning home to a fixed address, so a
+  deployment that never configures it never sends anything, and a
+  deployment that does is pointed at whatever collector *that
+  deployer* runs or trusts, not a vendor this project picked for them.
+  The toggle itself needs to be a real, visible, off-by-default
+  Settings switch with the exact payload shape shown right next to it
+  -- for a self-hosted multi-user deployment specifically, "opt-in"
+  has to mean the person using the editor consents, not just the
+  operator flipping a build flag on for everyone silently. Not
+  started.
 - **Electron desktop port (task #175).** Packaging the existing
   `main.wasm`/`index.html` bundle inside an Electron shell for a real
   installable desktop app -- the canvas-rendered editor itself needs
