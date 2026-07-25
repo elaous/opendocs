@@ -2213,6 +2213,7 @@ func Main() {
 	ed.wireFileMenu()
 	ed.wireTableOfContents()
 	ed.wireIndex()
+	ed.wirePrint()
 	ed.wireAccountPanel()
 	ed.wireSharePanel()
 	ed.wirePeopleSection()

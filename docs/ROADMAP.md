@@ -1261,11 +1261,10 @@ depends on what:
   prompting for a registry URL/config and adding it to a per-user list
   gojiberry's fontserver then queries alongside its built-in ones, is
   the planned shape once the backend side of pluggable registries
-  above is built; print/print-preview
-  styling (`@media print`/`window.print()`, distinct from PDF export --
-  a canvas doesn't print natively at the right resolution/pagination); a
+  above is built. Print/print-preview styling (task #93) is now
+  **Done** too, see the CHANGELOG's own entry. A
   native mobile backend eventually, alongside (not replacing) today's
-  browser/WASM one.
+  browser/WASM one, remains open.
 - **Later, explicitly lower priority:** full user-facing app
   documentation with screenshots (distinct from this file's own
   developer-oriented architecture notes), and a handful of real example

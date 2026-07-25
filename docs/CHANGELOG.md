@@ -2715,3 +2715,32 @@ unedited from its original text.
   and `#a11y-live` actually announcing a typed line, a selection's own
   length summary, and the collapse back to plain-line announcement,
   live.
+
+- **Print/print-preview styling (task #93).** **Done.** A new File
+  menu item, Print…, opens the current document as a real PDF in a
+  new tab -- reusing `export/pdf.go`'s own already-correct pipeline
+  (real page geometry and fonts, no browser rendering involved) rather
+  than the `@media print`/`window.print()` route this item's own
+  original ROADMAP framing considered: a `<canvas>` prints at whatever
+  resolution/pagination it happens to be rendered at on screen, not a
+  real page size, so aiming `window.print()` at this app's own canvas
+  would print however the current zoom/scroll happened to look, not
+  the document. The browser's own PDF viewer supplies both the print
+  button (Ctrl/Cmd+P against it goes straight to the OS print dialog,
+  already correctly paginated) and the preview itself, so neither
+  needed building separately.
+
+  `print.go`'s own `printDocument` deliberately doesn't revoke the
+  object URL the way `downloadFile`/`downloadBinaryFile` do
+  immediately after their own `<a download>` click: those have already
+  captured the bytes into a completed download by the time they
+  revoke, but a PDF viewer tab keeps reading from this URL for as long
+  as it stays open -- the browser reclaims it itself once that tab
+  closes or navigates away.
+
+  Verified by new `verify_print.ts` e2e coverage: `window.open` is
+  stubbed to capture the URL (the same technique
+  `verify_canvascontextmenu.ts`'s own Open Link case already uses,
+  rather than letting headless Chromium try to spawn a real popup
+  tab), confirming it's a `blob:` object URL whose own bytes really do
+  start with the `%PDF-` magic bytes.
