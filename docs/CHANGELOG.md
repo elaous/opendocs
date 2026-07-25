@@ -4213,3 +4213,44 @@ unedited from its original text.
   `GOJIBERRY_DOCSTORE_BACKEND=blob` directly, the same way every other
   backend already works, not through a higher-level `deployment=aws`/
   `gcp` setting that doesn't exist yet.
+
+- **Example plugins, including a just-for-fun Clippy-style helper
+  (tasks #104/#109).** New `editor/examples/plugins/`: three real,
+  working plugins for the scripting system (task #71, `plugin.go`),
+  each a plain `.js` file with no build step -- paste into the
+  Plugins panel and click Load, same as any other plugin.
+
+  - `word-stats.js` exercises the read-only half of the `OnDesign.*`
+    API: `getText()` alone, reporting word/character counts and an
+    estimated reading time (200 words/minute).
+  - `straighten-quotes.js` exercises the write half:
+    `findReplace(oldText, newText)`, normalizing "smart"/curly quotes
+    and en/em dashes back to plain ASCII throughout the document --
+    useful before pasting into something that mishandles Unicode
+    punctuation. Deliberately goes curly-to-straight, not the reverse:
+    `findReplace` is a literal, whole-document substitution with no
+    positional "opening vs. closing quote" logic, which the straight
+    -to-curly direction would actually need and this doesn't.
+  - `clippy.js` (task #109) is the just-for-fun one: a Clippy-style
+    helper offering unsolicited (and entirely harmless -- it only
+    calls `OnDesign.log`, never edits the document) writing tips from
+    a fixed list, picked at random each time its own registered
+    command runs.
+
+  `editor/examples/plugins/README.md` documents how to load one and
+  the full `OnDesign.*` surface for writing a new one.
+
+  New `e2e/verify_pluginexamples.ts` drives all three through the
+  real Plugins panel end to end -- reading each file's own actual
+  shipped contents (not a copy pasted into the test script) via
+  `fs.readFileSync`, so what's tested is exactly what a user would
+  paste in themselves, running each plugin's own registered command,
+  and asserting on its real effect (the reported word count, the
+  document's own text after straightening, the tip appearing in the
+  log). One real timing issue caught while writing it: the Plugins
+  panel doesn't auto-close between loads, so a second `#toolbar-plugins`
+  click (to load the next plugin) timed out -- the still-open modal's
+  own overlay was intercepting the click meant for the toolbar button
+  sitting behind it. Fixed by explicitly closing the panel
+  (`#plugins-close`) at the end of each phase before starting the
+  next.

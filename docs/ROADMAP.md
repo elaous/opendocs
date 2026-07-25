@@ -1396,11 +1396,13 @@ depends on what:
   full writeup, including a real icon-font bug (`upload_file` and
   three dozen other icon names silently missing from task #173's own
   vendored subset) it caught along the way.
-- **Later, explicitly lower priority:** a handful of real example
-  plugins built on the scripting API to show it off in practice --
-  including one just-for-fun idea, a Clippy-style helper offering
-  unsolicited tips through the same `OnDesign.*` API any other plugin
-  uses.
+- **Example plugins (task #104), including a just-for-fun Clippy-style
+  helper (task #109): Done, v1** -- `editor/examples/plugins/`, three
+  real, working plugins covering both halves of the `OnDesign.*` API
+  (`word-stats.js` read-only via `getText`, `straighten-quotes.js`
+  write via `findReplace`, `clippy.js` the fun one -- unsolicited
+  writing tips, `OnDesign.log` only, never touches the document). See
+  CHANGELOG.md for the full writeup.
 - **Go toolchain: bumped to 1.26.0 (both repos).** Both `go.mod`s (root
   OnDesign and gojiberry's own; `legacy/` intentionally left alone,
   it's frozen) now declare `go 1.26.0`, up from `1.25.0` -- decided
