@@ -1758,39 +1758,68 @@ depends on what:
   Encore Cloud dependency, but at that point the actual AWS-vs-GCP
   infra behind it is back to being the deployer's own problem again,
   which defeats the point of a `deployment=aws`/`gcp` switch in the
-  first place. Researched rather than assumed nothing exists: two real
-  candidates match "code-first infra abstraction, self-hostable, not
-  Terraform" reasonably well --
-  [**Nitric**](https://nitric.io) is the closer DX match to Encore
-  itself -- resources declared directly in application code
-  (`nitric.NewBucket`, `nitric.NewApi`, ...) in Go/TypeScript/Python,
-  open source, no forced hosted cloud, deploying the same code to
-  AWS/GCP/Azure -- worth evaluating first since it's the most direct
-  like-for-like swap for what Encore's own DX already trained this
-  codebase's prior direction to expect.
-  [**Crossplane**](https://www.crossplane.io) takes a different,
-  Kubernetes-native shape -- infra "Compositions" defined once,
-  consumed via simple claims, control-loop reconciliation instead of
-  HCL plan/apply -- more mature and more widely production-proven than
-  Nitric, at the cost of needing a Kubernetes cluster to run on rather
-  than being cloud-agnostic all the way down.
-  [**Pulumi**](https://www.pulumi.com) is the fallback if neither
-  fits -- still IaC-flavored (you write per-resource infra code, not
-  Encore/Nitric's higher-level "declare a bucket, get a bucket"
-  abstraction), but at least real Go rather than HCL, which was the
-  specific objection to Terraform.
+  first place.
 
-  Given real candidates exist, building a bespoke abstraction from
-  scratch isn't the first move -- evaluating Nitric (and Crossplane as
-  the fallback if Nitric's own maturity or Kubernetes-free story
-  doesn't hold up under real use) against this codebase's actual five
-  services is. Either way, the concrete deliverable worth having
-  regardless of which backend wins is a small Go interface this
-  codebase defines and owns (a `Deployer`/`ResourceProvisioner`-shaped
-  contract the `deployment` enum dispatches on) that Nitric, Crossplane,
-  or a hand-rolled implementation could each satisfy -- so picking a
-  concrete backend later doesn't mean re-deciding the shape of
-  `deployment`/`platform` again from scratch.
+  **Decided: [go-cloud](https://github.com/google/go-cloud)
+  (`gocloud.dev`)**, not Nitric/Crossplane/Pulumi (all three were
+  evaluated first; see below for why they don't fit as well). go-cloud
+  is a genuinely different kind of tool than any of those three, which
+  matters here: it's a *portable client library* -- `blob.Bucket`,
+  `pubsub.Topic`/`Subscription`, `docstore.Collection`, `secrets.Keeper`,
+  `runtimevar.Variable` -- opened by URL scheme
+  (`blob.OpenBucket(ctx, "s3://...")` vs `"gs://..."` vs
+  `"file:///..."`, the driver picked at runtime by which backend
+  package is blank-imported), not an infra-*provisioning* tool the way
+  Encore/Nitric/Crossplane/Pulumi all are -- it never creates the
+  bucket/topic/queue itself, only standardizes the Go code that talks
+  to one that already exists. That turns out to be the better fit for
+  what this codebase actually has a problem with: `docstore.Adapter`
+  (task #121) already **is** a hand-rolled version of exactly this
+  same "one interface, N backends" shape (`Postgres`/`MongoDB`/
+  `LocalFSAdapter`/`S3Adapter`/`MemoryAdapter`), so `S3Adapter` and
+  `LocalFSAdapter` in particular are strong candidates to fold into a
+  single implementation backed by `blob.Bucket` instead -- the AWS-SDK-
+  vs-`os`-package split between them today collapses into "which URL
+  scheme was configured," and GCS support (today entirely absent)
+  comes along for free as a third scheme rather than a fourth
+  hand-written adapter. (Naming collision worth flagging plainly:
+  go-cloud has its own, unrelated `docstore` package -- a portable
+  NoSQL-document API, not a document *editor* storage backend --
+  distinct from this codebase's own `github.com/elaous/gojiberry/docstore`;
+  any code actually importing both needs an alias.) Actual bucket/topic
+  *provisioning* -- the part Nitric's own DX would have handled inside
+  the same declaration -- becomes a separately-scoped, smaller concern
+  once go-cloud is the client layer: most likely just documented
+  Terraform per cloud (or manual console setup for a first pass), not
+  something this app's own code needs to orchestrate at runtime, since
+  provisioning a bucket is a one-time deploy-time step, not a request-
+  time one.
+
+  **Why not the other three, on reflection**: [Nitric](https://nitric.io)
+  is the closest DX match to Encore itself (resources declared directly
+  in application code, deploying the same code to AWS/GCP/Azure), but
+  that same "declare infra in app code" magic is exactly what made
+  Encore itself the wrong fit here -- it re-couples the app to a
+  specific tool's own opinionated provisioning model, the thing a
+  *client-library*-shaped abstraction like go-cloud avoids by staying
+  out of the provisioning question entirely.
+  [Crossplane](https://www.crossplane.io) is more mature and more
+  widely production-proven, but needs a Kubernetes cluster to run on,
+  a real infra dependency this project doesn't otherwise have (`docker
+  compose` is the whole story today, see README.md's own "Run with
+  Docker" section). [Pulumi](https://www.pulumi.com) remains the
+  fallback if a real provisioning tool becomes necessary later
+  (real Go, not HCL) -- but is IaC-flavored either way, a different
+  layer from what go-cloud itself solves, so not a substitute for it.
+
+  Concrete deliverable, unchanged in shape from the original sketch:
+  a small Go interface this codebase defines and owns (a
+  `Deployer`/`ResourceProvisioner`-shaped contract the `deployment`
+  enum dispatches on) -- go-cloud satisfies the client-library half of
+  that contract directly; the provisioning half (if it ends up needed
+  at all beyond Terraform docs) stays open for a Pulumi-backed
+  implementation later without re-deciding `deployment`/`platform`'s
+  own shape.
 
   `platform` is the more separable half of the original two-enum
   idea: `mobile`/`desktop`/`web` is arguably not an infra-provisioning
