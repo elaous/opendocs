@@ -1,5 +1,7 @@
 # OnDesign
 
+[![CI](https://github.com/elaous/OnDesign/actions/workflows/ci.yml/badge.svg)](https://github.com/elaous/OnDesign/actions/workflows/ci.yml)
+
 An "Open IDE for Publishing": a block-based editor (Notion/Google Docs
 -style writing) with a design/layout layer on top (the "InDesign"
 half), aimed at RPG rulebooks/adventures and technical documentation.
@@ -82,6 +84,19 @@ GOJIBERRY_SYNC_ADDR=:8081 go run ./cmd/syncserver   # from gojiberry's root, onc
 
 See [docs/TESTING.md](docs/TESTING.md) for what all of this actually
 verifies and how the e2e suite is structured.
+
+### Git hooks (lint before you push)
+
+CI runs `make lint` on every push and PR, but catching a lint failure
+locally saves the round trip. Opt in once per clone:
+
+```
+git config core.hooksPath .githooks
+```
+
+This points git at `.githooks/pre-push` (checked into this repo, since
+`.git/hooks/` itself never is), which runs `make lint` before any
+`git push` leaves your machine.
 
 ### Run with Docker
 

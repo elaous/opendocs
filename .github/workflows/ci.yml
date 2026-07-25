@@ -1,0 +1,123 @@
+# Free-tier CI: plain ubuntu-latest GitHub-hosted runners only -- no
+# macOS/Windows runners, no larger paid runners, no self-hosted fleet.
+# See docs/ROADMAP.md's own "GitHub Actions CI" entry (task #182) for
+# the fuller reasoning behind this file's shape, in particular why the
+# two repos are checked out as true siblings (matching go.mod's own
+# `replace github.com/elaous/gojiberry => ../gojiberry`) and why the
+# Playwright-driven e2e suite runs as a separate job gated to pull
+# requests and pushes to main, not on every branch push.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  fast-checks:
+    name: Build, vet, gofmt, lint (native + wasm)
+    runs-on: ubuntu-latest
+    steps:
+      # Both checkouts use an explicit `path`, so they land as true
+      # siblings under the shared parent directory `github.workspace`
+      # already points at -- the same layout local dev assumes
+      # (../gojiberry next to this repo), which go.mod's own `replace`
+      # directive requires.
+      - name: Checkout OnDesign
+        uses: actions/checkout@v4
+        with:
+          path: OnDesign
+
+      - name: Checkout gojiberry
+        uses: actions/checkout@v4
+        with:
+          repository: elaous/gojiberry
+          path: gojiberry
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: OnDesign/go.mod
+          cache-dependency-path: |
+            OnDesign/go.sum
+            gojiberry/go.sum
+
+      - name: go build (native)
+        working-directory: OnDesign/editor
+        run: go build ./...
+
+      - name: go build (wasm)
+        working-directory: OnDesign/editor
+        run: GOOS=js GOARCH=wasm go build ./...
+
+      - name: go vet (native)
+        working-directory: OnDesign/editor
+        run: go vet ./...
+
+      - name: go vet (wasm)
+        working-directory: OnDesign/editor
+        run: GOOS=js GOARCH=wasm go vet ./...
+
+      - name: gofmt
+        working-directory: OnDesign/editor
+        run: |
+          fmt_out="$(gofmt -l .)"
+          if [ -n "$fmt_out" ]; then
+            echo "gofmt would reformat:"
+            echo "$fmt_out"
+            exit 1
+          fi
+
+      - name: make lint
+        working-directory: OnDesign/editor
+        run: make lint
+
+  e2e:
+    name: Playwright e2e suite
+    runs-on: ubuntu-latest
+    # The full suite takes ~7.5 minutes even with a pre-installed
+    # browser; a bare runner also pays for a browser-install step on
+    # top of that. Running it on every incremental branch push would
+    # burn through a private repo's free-minutes budget fast, so it's
+    # gated to the events that actually need it: reviewing a PR, and
+    # confirming main itself stays green.
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    steps:
+      - name: Checkout OnDesign
+        uses: actions/checkout@v4
+        with:
+          path: OnDesign
+
+      - name: Checkout gojiberry
+        uses: actions/checkout@v4
+        with:
+          repository: elaous/gojiberry
+          path: gojiberry
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: OnDesign/go.mod
+          cache-dependency-path: |
+            OnDesign/go.sum
+            gojiberry/go.sum
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install e2e dependencies
+        working-directory: OnDesign/editor/e2e
+        run: |
+          bun install
+          bunx playwright install --with-deps chromium
+
+      - name: Resolve installed Chromium path
+        working-directory: OnDesign/editor/e2e
+        run: |
+          echo "PLAYWRIGHT_CHROMIUM=$(bun -e "import { chromium } from 'playwright'; console.log(chromium.executablePath())")" >> "$GITHUB_ENV"
+
+      # go test itself builds main.wasm, stages wasm_exec.js, and runs
+      # every e2e/*.ts script through bun + the Chromium resolved
+      # above (editor_test.go's own requirePlaywright/PLAYWRIGHT_CHROMIUM).
+      - name: go test ./...
+        working-directory: OnDesign/editor
+        run: go test ./...

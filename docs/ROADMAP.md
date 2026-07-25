@@ -1980,63 +1980,12 @@ depends on what:
   configurable everything else becomes. Not started; this entry itself
   is the sketch, gated on the perf-testing entry above landing first.
 - **GitHub Actions CI (free tier only), plus a local pre-push lint
-  hook (task #182).** Nothing runs any of this repo's own checks
-  automatically today -- `make test`/`make lint` (and `go build`/
-  `go vet`/`gofmt -l .` for both native and `GOOS=js GOARCH=wasm`) only
-  ever run when a contributor remembers to run them by hand.
-
-  **CI, scoped deliberately to what the free tier actually gives for
-  free**: standard `ubuntu-latest` GitHub-hosted runners only -- no
-  macOS/Windows runners (both consume a private repo's own monthly
-  free-minutes budget at a multiplier even though the job itself runs
-  no faster), no larger paid runners, no self-hosted fleet. The one
-  real structural wrinkle a workflow file has to solve that a purely
-  single-repo project wouldn't: this repo's own `go.mod` `replace`s
-  `github.com/elaous/gojiberry` with `../gojiberry`, so CI needs a
-  second `actions/checkout` step for `elaous/gojiberry` alongside the
-  primary one, laid out as an actual sibling directory on the runner's
-  own filesystem (`path: gojiberry` relative to the shared parent
-  workspace directory `actions/checkout` already uses for the primary
-  repo) -- not something `actions/checkout`'s defaults hand you for
-  free the way a single-repo project gets. Worth deciding deliberately
-  whether that second checkout tracks gojiberry's own `main` (matching
-  what local dev already assumes -- `../gojiberry` is just "whatever's
-  checked out there") or pins a specific ref for reproducibility; not
-  resolved here.
-
-  **Split fast checks from the full e2e suite, not run everything on
-  every push**: `go build`/`go vet`/`gofmt -l .`/`make lint` (both
-  native and wasm passes) are each fast enough to run on every push
-  with Go module/build caching (`actions/setup-go`'s own built-in
-  cache). `make test`'s own Playwright-driven e2e suite is a
-  materially different cost -- measured directly on this exact
-  codebase mid-session: ~449s (~7.5 minutes) for the full suite in
-  this environment, which already has a pre-installed Chromium; a bare
-  `ubuntu-latest` runner needs its own browser-install step first
-  (`bunx playwright install --with-deps chromium` or similar), adding
-  more on top. Running that on every single push to every branch --
-  this repo's own commit history runs frequent, small, incremental
-  pushes -- would burn through a private repo's free-minutes budget
-  fast; gating the full e2e job to `pull_request` events (and pushes
-  to `main`) rather than every branch push is the natural way to keep
-  this genuinely free-tier-shaped rather than technically-runs-on-the-
-  free-tier-but-exhausts-it-in-a-week.
-
-  **The pre-push lint hook** is the local complement, not a
-  replacement: catching a lint failure before it ever reaches CI saves
-  both the round trip and the minutes that CI run would have cost.
-  Since `.git/hooks/` itself is never version-controlled, the natural
-  mechanism is a checked-in hook script (e.g. `.githooks/pre-push`,
-  just calling `make lint`) plus `git config core.hooksPath .githooks`
-  as the one-time opt-in a contributor runs locally (documented in
-  README.md's own setup section) -- no copying/symlinking into
-  `.git/hooks/` needed, `core.hooksPath` points git at a real,
-  version-controlled directory directly. Worth noting `make lint`
-  itself already takes real time (two full `golangci-lint` passes,
-  native and wasm) -- a pre-*push* hook, not pre-*commit*, is the
-  right frequency for a check this size, the same reasoning behind
-  gating CI's own e2e job to less-than-every-push above. Not started
-  -- gojiberry likely wants its own equivalent CI workflow too (no
-  sibling-checkout complexity there, since it's the dependency, not
-  the dependent), a separate, simpler task in that repo, not attempted
-  here.
+  hook (task #182): Done** -- see CHANGELOG.md for the full writeup.
+  `.github/workflows/ci.yml` runs a `fast-checks` job (build/vet/gofmt
+  /lint, native + wasm) on every push and PR, and a separate `e2e` job
+  gated to PRs and pushes to `main`; `.githooks/pre-push` is the local
+  complement (`git config core.hooksPath .githooks` opts in). Scope
+  was OnDesign only, as sketched -- gojiberry's own equivalent
+  workflow (no sibling-checkout complexity there, since it's the
+  dependency, not the dependent) remains a separate, not-yet-tracked
+  task in that repo.

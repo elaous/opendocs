@@ -3629,3 +3629,88 @@ unedited from its original text.
   **Still open**: only `LocalFSAdapter`/`RemoteAdapter`-talking-to-
   `LocalFSAdapter` have a real answer today -- Postgres/MongoDB/S3
   report "not available," honestly, not attempted here.
+
+- **GitHub Actions CI (free tier only), plus a local pre-push lint
+  hook (task #182).** Nothing ran this repo's own checks automatically
+  before this -- `make test`/`make lint` (and `go build`/`go vet`/
+  `gofmt -l .` for both native and `GOOS=js GOARCH=wasm`) only ever ran
+  when a contributor remembered to run them by hand.
+
+  `.github/workflows/ci.yml` adds two jobs, both plain `ubuntu-latest`
+  GitHub-hosted runners -- no macOS/Windows runners (both consume a
+  private repo's own monthly free-minutes budget at a multiplier even
+  though the job itself runs no faster), no larger paid runners, no
+  self-hosted fleet. The one real structural wrinkle: this repo's own
+  `go.mod` `replace`s `github.com/elaous/gojiberry` with `../gojiberry`,
+  so every job checks out `elaous/gojiberry` as a second, explicit
+  `actions/checkout` step (`path: gojiberry`) alongside the primary
+  repo (`path: OnDesign`) -- both paths resolve relative to the same
+  shared parent directory, landing as true siblings on the runner's own
+  filesystem, exactly what the `replace` directive (and local dev)
+  already assumes. `fast-checks` runs on every push and PR: build/vet
+  (native + wasm), `gofmt -l .`, and `make lint` (both golangci-lint
+  passes) -- each fast enough for Go's module/build caching
+  (`actions/setup-go`'s own) to keep cheap on every push. `e2e` is
+  split out and gated to `pull_request` events and pushes to `main`
+  only, not run on every branch push: the full Playwright suite takes
+  ~150-270s even with a warm Chromium, and a bare runner also pays for
+  its own browser-install step on top of that -- running it on every
+  incremental branch push (this repo's own commit history runs
+  frequent, small, incremental pushes) would burn through a private
+  repo's free-minutes budget in a way that isn't really "free tier"
+  shaped anymore. It sets up Bun (`oven-sh/setup-bun`), runs
+  `bun install`/`bunx playwright install --with-deps chromium` in
+  `editor/e2e`, resolves the installed Chromium's real path via a tiny
+  inline `bun -e` script (`chromium.executablePath()`, since Playwright
+  doesn't install to a fixed, predictable path) into `PLAYWRIGHT_CHROMIUM`,
+  then runs plain `go test ./...` -- `editor_test.go`'s own
+  `requirePlaywright`/`TestEditorEndToEnd` already builds `main.wasm`,
+  stages `wasm_exec.js`, and drives every `e2e/*.ts` script through
+  that resolved Chromium itself, so CI needed no separate e2e-runner
+  script of its own.
+
+  `.githooks/pre-push` is the local complement, not a replacement:
+  catching a lint failure before it ever reaches CI saves the round
+  trip and the minutes that CI run would have cost. Since `.git/hooks/`
+  itself is never version-controlled, it's a checked-in, executable
+  script that just `cd`s into `editor/` and runs `make lint`; a
+  contributor opts in once per clone with
+  `git config core.hooksPath .githooks` (documented in README.md's own
+  new "Git hooks" section) -- no copying/symlinking into `.git/hooks/`
+  needed. It runs on push, not on every commit: `make lint` itself
+  takes real time (two full golangci-lint passes), the same reasoning
+  behind gating CI's own `e2e` job above.
+
+  Wiring CI up surfaced one real, pre-existing gap: `make lint` had
+  never actually been run clean end to end, so getting it green as
+  part of this task fixed a mix of small issues along the way --
+  unchecked errors in `cmd/import/main.go`'s own new task #172 code
+  (`fmt.Fprintln`, `resp.Body.Close()`), a handful of similar unchecked-
+  error/ineffectual-assignment/if-else-chain findings elsewhere
+  (`model/hyphenation.go`, `model/spell.go`, `model/signing_test.go`,
+  `model/history_test.go`, `model/indexmarks_test.go`, `model/layout.go`,
+  `storage/versions_test.go`), and one genuine cross-build-tag false
+  positive: `grammarllm.generateResponse` is only referenced from
+  `fetch.go`, which carries a `//go:build js && wasm` tag invisible to
+  golangci-lint's native-only pass (see `../Makefile`'s own doc comment
+  on why `make lint` runs two passes for exactly this reason) --
+  golangci-lint's own wasm pass sees it used just fine, so this one got
+  a targeted, explained `//nolint:unused` rather than a deletion that
+  would've broken the wasm build.
+
+  New tests: `ci_test.go`'s `TestPrePushHookIsExecutableAndRunsLint`
+  (checks the hook's executable bit and that it actually invokes
+  `make lint`) and `TestCIWorkflowIsValidYAMLWithExpectedJobs` (parses
+  `ci.yml` and asserts both jobs exist, run on `ubuntu-latest`, and
+  that `fast-checks`/`e2e` actually run `make lint`/`go test`
+  respectively) -- config/infra coverage in place of a Playwright e2e
+  script, since there's no UI surface here to drive.
+
+  **Still open**: gojiberry likely wants its own equivalent CI workflow
+  too (no sibling-checkout complexity there, since it's the dependency,
+  not the dependent) -- a separate, simpler task in that repo, not
+  attempted here. The workflow doesn't pin gojiberry's checkout to a
+  specific ref, tracking its own `main` instead (matching what local
+  dev already assumes -- `../gojiberry` is just "whatever's checked out
+  there"); worth reconsidering if that ever causes a flaky/surprising
+  CI break unrelated to this repo's own change.
