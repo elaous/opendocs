@@ -1572,3 +1572,58 @@ depends on what:
   from an ordinary save -- v1 retries the same backend on a timer
   until it succeeds, but doesn't yet reconcile a fallback write against
   a remote that changed independently in the meantime.
+- **Performance testing and memory-leak detection: not started.** The
+  rendering benchmarks task #128 added (`gojiberry/examples/domrt-
+  bench`) measure a single `patch`/`patchChildren` call's own CPU cost
+  in isolation -- nothing today measures what happens to a *long-lived*
+  editing session, which is the shape actual memory leaks take in a
+  WASM SPA that's designed to stay open in one tab for hours. Concrete
+  risk surfaces specific to this codebase, roughly in order of how
+  likely each is to actually leak:
+  - **`domrt`'s own `patch`/`patchChildren`.** Every diff/patch cycle
+    replaces some subtree of real DOM nodes; if any removed node is
+    still referenced from a Go-side closure or event listener (`js.Func`
+    values registered via `Call("addEventListener", ...)` are the classic
+    culprit -- a `js.Func` that's never `.Release()`d keeps both the JS
+    closure *and* the Go-side function alive forever, and keeps whatever
+    DOM node it's attached to unreachable by the browser's own GC even
+    after `patch` detaches it from the tree), that node and its whole
+    subtree becomes a detached-node leak invisible to `domrt`'s own
+    bookkeeping. Worth auditing every `jsFuncOf`/`Call("addEventListener"
+    ...)` site in `editor/` for a matching `.Release()` on
+    teardown/re-render, not just assuming Go's GC will eventually
+    collect a `js.Func` the JS side isn't done with.
+  - **Undo/redo and document-version history.** `Document` snapshots
+    accumulate on every push to the undo stack and again on every
+    `SaveVersion` (task #157) -- both are unbounded today (no LRU cap
+    seen in `undo.go`/`versions.go`), so a long editing session with
+    frequent saves keeps every past snapshot resident in the WASM heap
+    for the lifetime of the tab. Worth measuring what "long" actually
+    means in practice (heap size after N edits/versions) before deciding
+    whether a cap or an eviction policy is even needed.
+  - **Panel open/close cycles.** Settings, comments, templates, find &
+    replace, and the other dialog-style panels each wire their own
+    `jsFuncOf` event handlers when opened; if any panel's close path
+    doesn't release every handler it registered on open, repeatedly
+    opening/closing the same panel leaks a little more each time --
+    exactly the kind of slow, easy-to-miss leak a single manual QA pass
+    (`docs/MANUAL_TESTING.md`, task #122) wouldn't surface, but a
+    scripted "open/close 500 times, compare heap before and after" check
+    would.
+  - **Raw WASM heap growth over time**, independent of any specific
+    leak above -- `performance.memory` (Chrome-only, but Playwright's
+    own bundled Chromium qualifies) or `WebAssembly.Memory`'s own
+    `buffer.byteLength` sampled at intervals through a scripted long-
+    running session (type, format, undo, save, repeat for N minutes)
+    would give a first empirical signal of whether *any* of the above
+    is a real problem in practice before investing in fixing a
+    specific one.
+
+  No design taken further than this sketch yet. The natural next step
+  is a new Playwright-driven script (mirroring `domrt-bench`'s own
+  pattern of driving a WASM page and reading measurements back out, but
+  sampling heap size over a scripted sequence of realistic actions
+  rather than timing a single patch call) rather than a native Go
+  benchmark, since the thing being measured -- browser-side heap
+  behavior, detached DOM nodes, `js.Func` reference lifetimes -- only
+  exists once the WASM module is actually running in a real browser.
