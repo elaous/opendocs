@@ -32,7 +32,26 @@ jobs:
         with:
           repository: elaous/gojiberry
           path: gojiberry
-          ref: main
+          # Tracks the *same branch name* being tested in this repo,
+          # not always main -- github.head_ref is the PR's own source
+          # branch (pull_request events), falling back to
+          # github.ref_name (the pushed branch, push events). Real bug
+          # found on a live CI run, not caught locally: gojiberry and
+          # OnDesign are developed in lockstep on matching session
+          # branches (this repo's own git-workflow convention, see
+          # AGENTS.md-equivalent instructions), so gojiberry's own
+          # main lags behind whatever a given OnDesign branch actually
+          # needs -- hardcoding ref: main here checked out a gojiberry
+          # without FetchOptions.Timeout/EstimateStorage, both only on
+          # the matching branch, and the build failed with "unknown
+          # field"/"undefined" errors that had nothing to do with the
+          # actual change under test. This assumes a same-named branch
+          # exists in gojiberry too, true today by convention but not
+          # guaranteed forever -- if it's ever not, this step fails
+          # with a clear "couldn't find remote ref" error rather than
+          # silently building against a mismatched gojiberry, which is
+          # the honest failure mode to prefer over a false pass.
+          ref: ${{ github.head_ref || github.ref_name }}
           # elaous/gojiberry is a private repo -- the default
           # `${{ github.token }}` a workflow run gets is scoped only to
           # the repository it's running in (OnDesign), so it can't see
@@ -113,7 +132,26 @@ jobs:
         with:
           repository: elaous/gojiberry
           path: gojiberry
-          ref: main
+          # Tracks the *same branch name* being tested in this repo,
+          # not always main -- github.head_ref is the PR's own source
+          # branch (pull_request events), falling back to
+          # github.ref_name (the pushed branch, push events). Real bug
+          # found on a live CI run, not caught locally: gojiberry and
+          # OnDesign are developed in lockstep on matching session
+          # branches (this repo's own git-workflow convention, see
+          # AGENTS.md-equivalent instructions), so gojiberry's own
+          # main lags behind whatever a given OnDesign branch actually
+          # needs -- hardcoding ref: main here checked out a gojiberry
+          # without FetchOptions.Timeout/EstimateStorage, both only on
+          # the matching branch, and the build failed with "unknown
+          # field"/"undefined" errors that had nothing to do with the
+          # actual change under test. This assumes a same-named branch
+          # exists in gojiberry too, true today by convention but not
+          # guaranteed forever -- if it's ever not, this step fails
+          # with a clear "couldn't find remote ref" error rather than
+          # silently building against a mismatched gojiberry, which is
+          # the honest failure mode to prefer over a false pass.
+          ref: ${{ github.head_ref || github.ref_name }}
           # elaous/gojiberry is a private repo -- the default
           # `${{ github.token }}` a workflow run gets is scoped only to
           # the repository it's running in (OnDesign), so it can't see

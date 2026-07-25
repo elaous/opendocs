@@ -3744,6 +3744,27 @@ unedited from its original text.
   `GOJIBERRY_DEPLOY_KEY` secret (Settings -> Secrets and variables ->
   Actions) -- see `ci.yml`'s own doc comment for the exact steps.
 
+  **A second real bug, surfaced only once the checkout itself started
+  working**: with the deploy key in place, `go build` (native and
+  wasm both) then failed with `unknown field Timeout in struct
+  literal of type browser.FetchOptions` and `undefined:
+  browser.EstimateStorage` across half a dozen files. Not a code bug
+  -- `ref: main` was checking out a real, but *stale*, gojiberry:
+  `FetchOptions.Timeout` (task #169) and `EstimateStorage` (task
+  #177) both exist only on the matching `claude/session-3mtmow`
+  branch in gojiberry, never yet merged to its own `main`, since
+  gojiberry and OnDesign are developed in lockstep on same-named
+  session branches in this workflow, not merged to `main` after every
+  change. Fixed by tracking `${{ github.head_ref || github.ref_name
+  }}` instead of a hardcoded `main` -- the PR's own source branch for
+  `pull_request` events, the pushed branch for `push` events -- so CI
+  checks out whichever gojiberry state actually matches what's under
+  test. This assumes a same-named branch exists in gojiberry too
+  (true today by convention, not guaranteed forever); if it's ever
+  not, the checkout step fails with a clear "couldn't find remote
+  ref" error rather than silently building against a mismatched
+  gojiberry and passing for the wrong reason.
+
 - **Opt-in, command-only telemetry for debugging (task #178).** New
   `editor/telemetry` package, split the same way `grammarllm` already
   is: `telemetry.go` (pure, natively testable -- no js/wasm dependency
