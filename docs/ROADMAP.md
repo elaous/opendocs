@@ -1661,3 +1661,125 @@ depends on what:
   at would give integration tests (and local dev) a real,
   server-trusted session instead of a client-only stub. Not attempted
   here.
+- **Import CLI, then a real long-running import job (task #172).**
+  `editor/docximport` and `editor/model.ImportSnapshot` (task #171,
+  above) are already plain, no-build-tag native Go -- no browser or
+  WASM runtime needed to run them at all, the same footing
+  `editor/export` already stands on. A native CLI (`editor/cmd/import`
+  or similar, mirroring `editor/cmd/genindex`'s own thin-`main`-over-
+  a-real-package shape) that reads a `.docx` off disk and writes out
+  an OnDesign-native document (or feeds one straight into a configured
+  storage backend) is close to free given that -- no new parsing or
+  conversion logic, just a second entry point onto the same
+  `docximport.FromBytes`/`model.ImportSnapshot` pipeline
+  `docximport_wire.go`'s browser-side `importDocxFile` already drives.
+  Scoped today to whatever formats `editor/docximport` itself supports
+  (`.docx` only, task #171) -- built so a second import format (a real
+  Google Docs/Drive path, the still-not-started half of task #171's
+  own entry above; `.odt`; plain Markdown) is a new subcommand or flag
+  onto the same CLI, not a new tool.
+
+  The second half -- moving imports to a real long-running operation
+  -- matters more once that second format lands than it does for
+  today's `.docx`-only scope: `importDocxFile`
+  (`docximport_wire.go`) is a single `tryBeginAsync`-guarded call that
+  either finishes or doesn't (see `guard.go`, task #164) with no
+  progress reporting and no way to cancel a slow one mid-flight -- fine
+  for a local file that parses in well under a second, not fine for a
+  network-fetch-based import (an OAuth round trip plus a Drive API
+  download, potentially a large file over a slow connection) that
+  could run for many seconds to minutes. The natural shape is a real
+  job: a started/running/done-or-failed status with incremental
+  progress the caller can poll (or a JS Promise/callback the browser
+  side subscribes to), and a cancel path that actually aborts the
+  in-flight fetch (`browser.FetchOptions.Timeout`'s own
+  `AbortController`, task #169, is the mechanism already available to
+  wire a cancel button into) rather than just letting a stale request
+  run to completion with nothing listening for the result. Both the
+  CLI above and the browser's own File menu would drive the same job
+  type -- the CLI polling/blocking on it directly, the browser wiring
+  a progress bar/cancel button to it -- rather than the browser and
+  CLI each getting their own bespoke long-running-operation handling.
+  Not started; today's docx import (task #171) stays a simple
+  synchronous call, which is the right scope for what it needs to do
+  today.
+- **Privacy-by-default: self-host fonts/icons (task #173).** See
+  [PRIVACY.md](PRIVACY.md) for the full evaluation of where this
+  project's own "safe, ad-free, private, no tracking" framing does and
+  doesn't hold up today -- short version, everything except this one
+  gap already does: `editor/index.html` unconditionally loads Google
+  Fonts' CSS for the Lora family and Google's own Material Symbols
+  icon font (the toolbar/menu icon set the entire UI chrome depends
+  on) from `fonts.googleapis.com`/`fonts.gstatic.com` on every single
+  page load, with no opt-out and no configuration gating it the way
+  every real backend integration in this app (translate, grammar-LLM,
+  voice, remote storage, sign-in, the optional font *catalog* behind
+  `?fonts=`) already requires. Fixing it is bundling both as static
+  assets served alongside `index.html`/`main.wasm` -- Lora's own font
+  files and the specific Material Symbols glyphs this app's own
+  `iconSpan` ligature list already enumerates (`toolbar.gox`), the
+  same self-hosting shape `gojiberry/fontserver` already proves out
+  for the *optional* local-font catalog, applied here to what's
+  currently the one mandatory exception. Not started.
+- **Infrastructure deploy options via Encore (task #174).** A
+  deployment/platform split exposed as two enum-string settings --
+  `deployment` (`local`/`aws`/`gcp` for now) and `platform`
+  (`mobile`/`desktop`/`web`) -- switching how and where the backend
+  services (`docstore`/`fontserver`/`syncserver`/`translateserver`/
+  `voiceserver`) and the client itself get deployed, without touching
+  application code to do it. Worth being upfront about the real cost
+  before committing to this shape: `legacy/` (this repo's own
+  original, sidelined direction, see README.md's own "Where things
+  stand") was already built on `encore.dev` -- real prior experience
+  with it in this exact codebase, not a cold pick -- but Encore's own
+  infra-as-code deploy story (declared SQL databases, Pub/Sub topics,
+  object storage buckets, cron jobs that its own CLI provisions
+  per-environment/per-cloud) only applies to services actually written
+  against Encore's own SDK. Every one of today's five gojiberry
+  backend services is a plain `net/http` server configured by hand
+  through environment variables (`docstore.ConfigFromEnv`'s own doc
+  comment, `docker-compose.yml`'s own environment blocks) -- none of
+  them are Encore apps, so `deployment=aws`/`deployment=gcp` genuinely
+  switching infrastructure under an unmodified `enum string` flag
+  would mean rewriting some or all five against Encore's own resource
+  declarations first, a real migration, not a config toggle layered on
+  top of what exists today. `deployment=local` needs none of that --
+  it's what `docker-compose.yml` (task #143) already is in every way
+  that matters, so the honest first slice here is naming today's
+  compose-based setup as the `local` case explicitly (a thin
+  `deployment/platform` config surface that only has one real backend
+  today) rather than promising `aws`/`gcp` before any service is
+  actually Encore-shaped.
+
+  `platform` is the more separable half: `mobile`/`desktop`/`web`
+  is arguably not an Encore concern at all, since it's about the
+  *client*, not the backend -- gojiberry's own `gox` already renders
+  one component tree to SSR HTML, a WASM-mounted DOM, or a native Gio
+  window (README.md's own opening description), and Gio itself
+  targets mobile (Android/iOS) as well as desktop, which is a second,
+  independent route to `platform=mobile`/`platform=desktop` alongside
+  the Electron-specific desktop track below (task #175) -- worth
+  designing `platform` as its own orthogonal axis from `deployment`
+  rather than assuming Encore has anything to say about it. Not
+  started; a design sketch, not a build in progress.
+- **Electron desktop port (task #175).** Packaging the existing
+  `main.wasm`/`index.html` bundle inside an Electron shell for a real
+  installable desktop app -- the canvas-rendered editor itself needs
+  no change at all (Electron's own Chromium provides the identical
+  DOM/`Context2D` APIs this app already targets), so this is
+  packaging and a thin main-process integration layer on top of an
+  unmodified renderer, not a rewrite. What Electron's main process
+  buys over a plain browser tab, concretely: real OS Open/Save dialogs
+  in place of today's download/upload-file round trip (`images.go`'s
+  own `readImageSrc`/download-then-replace pattern, `docximport_wire.go`'s
+  file-input-based import, and every `exportAs` download all currently
+  go through the browser's own file-picker/download APIs, which
+  Electron's `dialog` module could make a real native save-in-place
+  instead of), and local machine font enumeration for the font picker
+  -- already flagged as blocked on exactly this in ROADMAP.md's own
+  Typography entry above ("local machine fonts once an Electron
+  desktop build exists"), since a browser tab has no filesystem access
+  to read installed fonts from and Electron's main process does. Not
+  started; a design sketch (packaging shape, which of the
+  download/upload round trips above are worth upgrading to native
+  dialogs first) rather than a build in progress.
