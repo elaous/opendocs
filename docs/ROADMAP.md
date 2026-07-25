@@ -1559,7 +1559,13 @@ depends on what:
   bench`) measure a single `patch`/`patchChildren` call's own CPU cost
   in isolation -- nothing today measures what happens to a *long-lived*
   editing session, which is the shape actual memory leaks take in a
-  WASM SPA that's designed to stay open in one tab for hours. Concrete
+  WASM SPA that's designed to stay open in one tab for hours. (Task
+  #181's own build-time feature config did land, measuring each
+  optional subsystem's static WASM *binary-size* contribution -- a
+  much narrower, differential-`go-build`-answerable question than
+  this entry's own runtime heap-growth/leak-auditing scope, which
+  remains exactly as open as before; see that task's own CHANGELOG.md
+  entry for why the two turned out to be separable.) Concrete
   risk surfaces specific to this codebase, roughly in order of how
   likely each is to actually leak:
   - **`domrt`'s own `patch`/`patchChildren`.** Every diff/patch cycle
@@ -1925,67 +1931,47 @@ depends on what:
   `BRF.Export` wraps an *already-translated* Braille string (a struct
   field set by the caller before `Export` runs) rather than doing the
   translation itself.
-- **A build-time feature config -- flags or a TOML manifest to compile
-  out whole subsystems for constrained deployments (task #181).**
-  Motivation: everything shippable today assumes a device with room to
-  spare -- a constrained deployment (older hardware, a kiosk, a low-
-  power embedded browser) may want a materially smaller, lighter
-  `main.wasm` with whole optional subsystems simply absent, not just
-  configured-off at runtime the way translate/grammar-LLM/voice/remote
-  storage/sign-in already are (all of those still ship their full code
-  in every build; "opt-in" there means "no network call without
-  configuration," not "not present in the binary at all").
+- **A build-time feature config to compile out whole subsystems for
+  constrained deployments (task #181): Done, v1** -- see CHANGELOG.md
+  for the full writeup. Two real Go build tags
+  (`ondesign_no_docx`/`ondesign_no_hyphenation`), each pairing a real
+  file with a matching stub under the negated tag, the same "one file
+  compiles in, a matching stub compiles out, the caller never
+  branches" shape task #170's own `authgate.go` already established
+  for ldflags -- just via build tags here since the goal is excluding
+  code from the binary outright. `make wasm-minimal` builds with both.
+  Real, measured `main.wasm` size savings (not guessed), written
+  directly into each flag's own stub file: `ondesign_no_docx`
+  (excludes both DOCX import and export, since they share
+  `github.com/gomutex/godocx`) saves ~1.41MB (~10.3%);
+  `ondesign_no_hyphenation` saves ~34.5KB (~0.25%).
 
-  **Explicitly sequenced after real perf/memory measurements exist --
-  not started until then.** ROADMAP.md's own "Performance testing and
-  memory-leak detection" entry above is itself still just a design
-  sketch, no actual numbers yet -- and numbers are the entire point
-  here: a feature-flag file's own comments claiming "this one's
-  expensive" without a real measurement behind it would be exactly the
-  kind of unverified assertion this project's own documentation
-  culture (LIMITS.md, PRIVACY.md -- checked against the code, not
-  assumed) explicitly avoids. The right order is measure first
-  (per-feature heap growth, `js.Func`/DOM listener counts, WASM binary
-  size contribution), *then* build the config with each flag's own
-  measured cost written directly into its comment -- not guess at
-  which features are "heavy" and let a stale guess sit in a config
-  file indefinitely.
-
-  Shape of the work, once that measurement exists: this codebase is
-  already close to shaped for this. Task #144 already split `main.gox`
-  into one dedicated wiring file per feature, each with its own
-  `wireX()` entry point `Main()` calls directly (`wireVoiceOver`/
-  `wireDictation`/`wireSigningPanel`/`wireSpecialCharPicker`/
-  `wireSharePanel`, and roughly two dozen more) -- the natural
-  granularity for a real build-tag-driven exclusion, not a new
-  decomposition this would have to invent. Each optional feature's own
-  file would gain a real Go build tag (e.g. `//go:build
-  ondesign_voice`), paired with a tiny always-present stub file under
-  the negated tag providing a no-op `wireVoiceOver`/etc., so `Main()`
-  itself never needs conditional logic sprinkled through it -- the
-  same "one file compiles in, a matching stub compiles out, the caller
-  never branches" shape task #170's own `authgate.go` already
-  established with ldflags-set build variables, just via build tags
-  instead of ldflags here since the goal is excluding code from the
-  binary outright, not just branching on a linked-in flag. A single
-  `editor/features.toml` would be the human-readable source of truth
-  -- one entry per optional feature, on by default (nothing here is
-  default-off today), each with its own doc comment carrying that
-  feature's measured resource cost once known -- with a small
-  generator (mirroring `goxc`/`genindex`'s own "generate from a
-  checked-in source of truth" pattern) turning a chosen subset into
-  the actual `-tags` string `make wasm` passes to `go build`, the same
-  way `wasm-signin-required`/`wasm-dev` already are separate Makefile
-  targets for separate build variants.
-
-  Worth deciding deliberately, once this is actually built, which
-  features *shouldn't* be flaggable at all -- accessibility (task #88)
-  is the clearest candidate: unlike Voice/Signatures/Comments, it's
-  not a discretionary feature a constrained deployment would
-  reasonably want to shed, and shipping it unconditionally (the same
-  footing it landed on originally) is worth keeping regardless of how
-  configurable everything else becomes. Not started; this entry itself
-  is the sketch, gated on the perf-testing entry above landing first.
+  **Diverged from this entry's own original sketch in two honest
+  ways.** First, this entry had explicitly sequenced the whole task
+  after ROADMAP.md's own "Performance testing and memory-leak
+  detection" entry landed with real numbers -- that entry is *still*
+  not started (heap growth over a long session, `js.Func`/DOM-listener
+  leak auditing, and the rest of its own three-item list remain
+  exactly as open as before); what actually unblocked this task was
+  realizing the *specific* measurement task #181 itself needs -- each
+  optional subsystem's own WASM binary-size contribution -- is a much
+  narrower, more tractable question than that entry's full scope, and
+  answerable directly and immediately via a differential `go build`
+  (with vs. without each tag), not through long-running scripted
+  heap-sampling infrastructure. Second, the sketch's own "which
+  features are heavy" guesswork (voice/dictation, signing, storage
+  backends, scripting, spellcheck as candidates) turned out mostly
+  wrong once actually measured: this app's storage backends are a
+  thin HTTP client with no embedded database driver, voice/dictation
+  and signing lean entirely on browser/stdlib APIs, and scripting has
+  no embedded JS engine -- of everything checked, only two real
+  third-party dependencies (`github.com/gomutex/godocx` for DOCX,
+  `github.com/speedata/hyphenation` plus its embedded pattern file for
+  hyphenation) turned out to be worth a flag at all; PDF export
+  (`github.com/signintech/gopdf`) was considered but left unflagged
+  since Print (task #93) depends on the same `ExportPDF` call,
+  making an isolated PDF-only flag an awkward, low-value exclusion for
+  v1.
 - **GitHub Actions CI (free tier only), plus a local pre-push lint
   hook (task #182): Done** -- see CHANGELOG.md for the full writeup.
   `.github/workflows/ci.yml` runs a `fast-checks` job (build/vet/gofmt

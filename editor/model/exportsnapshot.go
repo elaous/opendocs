@@ -257,7 +257,9 @@ func (d *Document) ExportPDF() ([]byte, error) {
 	return export.PDF{}.Export(d.exportSnapshot())
 }
 
-// ExportDOCX serializes d to a DOCX document.
-func (d *Document) ExportDOCX() ([]byte, error) {
-	return export.DOCX{}.Export(d.exportSnapshot())
-}
+// ExportDOCX is defined in exportsnapshot_docx.go (or, for a
+// constrained build excluding it, exportsnapshot_docx_stub.go) --
+// task #181's own build-time feature config, split out from the rest
+// of this file's own always-present formats since DOCX is the one
+// pulling in a real third-party dependency (github.com/gomutex/godocx)
+// worth being able to compile out entirely.

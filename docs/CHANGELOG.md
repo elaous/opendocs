@@ -4059,3 +4059,89 @@ unedited from its original text.
   own doc comment updated to record both what happened and that this
   list has to be kept current by hand going forward, since nothing
   here currently tests rendered glyph shape.
+
+- **Build-time feature config for constrained deployments (task
+  #181).** Two real Go build tags, each pairing a real implementation
+  file with a matching stub under the negated tag -- `Main()` (and
+  every caller generally) never branches on which build it's in, the
+  same "one file compiles in, a matching stub compiles out" shape
+  task #170's own `authgate.go` established for `-ldflags`, just via
+  `-tags` here since the point is excluding code from `main.wasm`
+  outright, not gating a linked-in runtime flag:
+
+  - `ondesign_no_docx` excludes both DOCX import and export together
+    (they share `github.com/gomutex/godocx`, and there's no real
+    deployment reason to want one without the other):
+    `model/exportsnapshot_docx.go`/`_stub.go` for
+    `Document.ExportDOCX` (`export.go`'s own "docx" `exportAs` case
+    needed no change at all -- it already treats an `ExportDOCX`
+    error the same silent-no-op way EPUB/PDF do), and
+    `docximport_wire.go`/`docximport_wire_stub.go` for the File
+    menu's own Import Word Document… wiring, whose stub keeps the
+    menu item clickable but explains why nothing happens via a plain
+    `window.alert`, the same posture `voiceover.go`/`dictation.go`
+    already take for a backend that isn't configured.
+  - `ondesign_no_hyphenation` excludes just the pattern-loading half
+    of task #97's hyphenation logic. `model/hyphenation.go` was split
+    into the always-present, dependency-free geometry functions
+    (`IsHyphenWordChar`, `HyphenationBreak`) and a new
+    `model/hyphenation_patterns.go`/`_stub.go` pair for
+    `HyphenatePositions` (`github.com/speedata/hyphenation` plus the
+    embedded `hyph-en-us` pattern file) -- the stub always returns no
+    candidates, which `HyphenationBreak`'s own existing "no candidate
+    fits, fall back to plain character-level wrap" path already
+    handles with zero further special-casing anywhere else.
+
+  `make wasm-minimal` builds with both tags at once; either can also
+  be passed alone via `-tags`. New `buildtags_test.go` compiles all
+  three combinations for `GOOS=js GOARCH=wasm` on every `go test ./...`
+  run -- a real regression guard against a future change to either
+  real implementation's own signature silently breaking its stub,
+  without the cost of a full browser-driven e2e pass for logic this
+  simple (a pure `return nil`/`return error`).
+
+  **Real, measured `main.wasm` size deltas** (`GOOS=js GOARCH=wasm go
+  build -o main.wasm ./cmd/ondesign`, with vs. without each tag --
+  written directly into each stub's own doc comment, not guessed):
+  `ondesign_no_docx` alone saves 1,473,387 bytes (~1.41MB, ~10.3% of
+  the 14,239,988-byte full build); `ondesign_no_hyphenation` alone
+  saves 35,299 bytes (~34.5KB, ~0.25%); both together save 1,509,285
+  bytes (~1.44MB, ~10.6%).
+
+  **Diverged from this task's own original roadmap sketch in two
+  honest ways, found while actually scoping it.** First, the sketch
+  had explicitly sequenced this whole task after ROADMAP.md's own
+  "Performance testing and memory-leak detection" entry landed with
+  real numbers, reasoning that a feature-flag file's own comments
+  claiming "this one's expensive" without a real measurement behind
+  them would be exactly the kind of unverified assertion this
+  project's own documentation culture (LIMITS.md, PRIVACY.md) avoids
+  elsewhere. That larger entry is *still* not started -- runtime heap
+  growth over a long session, `js.Func`/DOM-listener leak auditing,
+  and the rest of its own scope remain exactly as open as before.
+  What actually unblocked this task: realizing the specific
+  measurement *this* task needs -- each optional subsystem's own
+  static WASM binary-size contribution -- is a narrower, directly
+  answerable question via a differential `go build` (with vs. without
+  a candidate's own code), not something needing long-running
+  scripted heap-sampling infrastructure at all; the sketch had
+  conflated "needs real measurement, not a guess" (true, and honored
+  here) with "needs *that specific* measurement effort" (not true).
+  Second, the sketch's own list of likely-heavy candidates --
+  voice/dictation, signing, storage backends, scripting, spellcheck --
+  turned out mostly wrong once actually checked against this
+  codebase's real dependency graph: storage backends are a thin HTTP
+  client with no embedded database driver (the real Postgres/Mongo/S3
+  drivers live server-side, in gojiberry's own docstore, never
+  compiled into `main.wasm` at all), voice/dictation and signing lean
+  entirely on browser/`crypto/ecdsa` stdlib APIs with no heavy
+  third-party dependency, and scripting has no embedded JS engine
+  (`syscall/js` calls out to the browser's own). Of everything
+  checked, only two real third-party dependencies turned out to be
+  worth a flag at all -- `godocx` and `speedata/hyphenation`. PDF
+  export (`github.com/signintech/gopdf`, plus `golang.org/x/image` for
+  its own image handling) was considered as a third candidate but left
+  unflagged for v1: `print.go`'s own Print… (task #93) calls the exact
+  same `Document.ExportPDF()`, so an isolated PDF-only exclusion would
+  also silently break Print, an awkward coupling not worth taking on
+  for one format's own binary-size savings.

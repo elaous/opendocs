@@ -1,4 +1,4 @@
-//go:build js && wasm
+//go:build js && wasm && !ondesign_no_docx
 
 // docximport_wire.go is the browser-side half of task #171's document
 // import: Import Word Document… (File menu, filemenu.go's own doc
@@ -11,6 +11,14 @@
 // new document, the same "start a new document, then populate it"
 // shape newDocumentFromTemplate (templates.go) already uses for
 // model.ApplyTemplate.
+//
+// Excluded from an ondesign_no_docx build (task #181's own build-time
+// feature config) -- docximport_wire_stub.go is the matching stub,
+// wiring the same menu item to an explanatory alert instead of a real
+// import, so editor/docximport (which, like DOCX export, depends on
+// github.com/gomutex/godocx) becomes unreachable and the WASM linker
+// drops it. See model/exportsnapshot_docx_stub.go's own doc comment
+// for the measured combined size savings.
 package editor
 
 import (

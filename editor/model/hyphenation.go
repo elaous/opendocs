@@ -1,16 +1,17 @@
-// hyphenation.go holds task #97's pure logic -- pattern loading and
-// the geometry decision of *where* to hyphenate a word -- with no
-// js/wasm build tag, the same "pure logic gets a plain native unit
-// test" split spell.go/layout.go's own doc comments establish.
-// editor/layout.go (wasm-only) is the thin integration on top: it
-// spots a word (one CharFormat.Hyphenatable marked, see document.go's
-// own doc comment for that field -- set on-request, scoped to
-// whatever text the user selected when they asked for it, via the
-// canvas context menu's own "Hyphenate" action, not a single
-// always-on document-wide toggle) that won't fit its row as a whole,
-// calls HyphenatePositions/HyphenationBreak here to decide whether
-// (and where) to break it, and -- if so -- records a HyphenMark on the
-// resulting Layout for main.gox's redraw to actually paint.
+// hyphenation.go holds task #97's pure, dependency-free geometry
+// logic -- the always-present half, regardless of whether this build
+// includes the actual hyph-en-us pattern data (see
+// hyphenation_patterns.go/hyphenation_patterns_stub.go, task #181's
+// build-time feature config for that heavier half). editor/layout.go
+// (wasm-only) is the thin integration on top: it spots a word (one
+// CharFormat.Hyphenatable marked, see document.go's own doc comment
+// for that field -- set on-request, scoped to whatever text the user
+// selected when they asked for it, via the canvas context menu's own
+// "Hyphenate" action, not a single always-on document-wide toggle)
+// that won't fit its row as a whole, calls HyphenatePositions/
+// HyphenationBreak here to decide whether (and where) to break it,
+// and -- if so -- records a HyphenMark on the resulting Layout for
+// main.gox's redraw to actually paint.
 //
 // Unlike a real word processor's own permanent, typed hyphen, this is
 // a *soft* hyphen: nothing about *where* to break is ever inserted
@@ -22,51 +23,7 @@
 // hyphenation point along with it, with nothing to clean up.
 package model
 
-import (
-	"bufio"
-	"bytes"
-	"compress/gzip"
-	_ "embed"
-	"unicode"
-
-	"github.com/speedata/hyphenation"
-)
-
-//go:embed dict/hyph-en-us.txt.gz
-var hyphenPatternsGz []byte
-
-// hyphenLang caches the parsed pattern set across calls -- parsing
-// ~5,000 TeX-style patterns costs real time not worth paying at
-// package init for a document that never triggers a hyphenation
-// lookahead (nobody's ever run "Hyphenate" on any of it, or any native
-// test unrelated to it).
-var hyphenLang *hyphenation.Lang
-
-// loadHyphenationPatterns parses the embedded hyph-en-us pattern file
-// (see dict/README.md for its own provenance/license) on first call.
-// Leftmin/Rightmin (2 real letters kept whole on each side of any
-// break) match hyph-en-us.tex's own documented typesetting minimums --
-// without them, the raw Liang algorithm alone happily proposes ugly
-// one-letter fragments like "a-larm".
-func loadHyphenationPatterns() *hyphenation.Lang {
-	if hyphenLang != nil {
-		return hyphenLang
-	}
-	r, err := gzip.NewReader(bytes.NewReader(hyphenPatternsGz))
-	if err != nil {
-		hyphenLang = &hyphenation.Lang{}
-		return hyphenLang
-	}
-	defer func() { _ = r.Close() }()
-	l, err := hyphenation.New(bufio.NewReader(r))
-	if err != nil || l == nil {
-		hyphenLang = &hyphenation.Lang{}
-		return hyphenLang
-	}
-	l.Leftmin, l.Rightmin = 2, 2
-	hyphenLang = l
-	return hyphenLang
-}
+import "unicode"
 
 // IsHyphenWordChar reports whether r can be part of a word
 // layoutDocument's own lookahead should consider hyphenating --
@@ -79,18 +36,6 @@ func loadHyphenationPatterns() *hyphenation.Lang {
 // useful" outcome an ordinary short word gets.
 func IsHyphenWordChar(r rune) bool {
 	return unicode.IsLetter(r) || r == '\''
-}
-
-// HyphenatePositions returns every rune offset within word (English
-// hyph-en-us patterns; see loadHyphenationPatterns) where a
-// linguistically valid hyphen could go, ascending. An offset k means
-// "word[:k]" (plus an inserted hyphen) may stay on one row and
-// "word[k:]" may continue on the next -- exactly speedata/hyphenation's
-// own Hyphenate return convention. Every offset already respects
-// Leftmin/Rightmin (at least 2 real letters on each side), so a caller
-// never needs its own additional "too close to either end" check.
-func HyphenatePositions(word string) []int {
-	return loadHyphenationPatterns().Hyphenate(word)
 }
 
 // HyphenationBreak picks the latest candidate offset in positions
