@@ -55,8 +55,11 @@ services:
       # no separate database container the way postgres/mongo would --
       # the closest match to "just run the whole app" this compose
       # file is for. Swap GOJIBERRY_DOCSTORE_BACKEND/_BACKEND_CONFIG
-      # for postgres/mongo/s3 (docstore.ConfigFromEnv's own doc
-      # comment) for a real deployment.
+      # for postgres/mongo/s3/minio (docstore.ConfigFromEnv's own doc
+      # comment) for a real deployment -- "minio" is the same S3Adapter
+      # as "s3", just defaulted for a self-hosted MinIO endpoint
+      # instead of real AWS, e.g.
+      # '{"bucket":"docs","endpoint":"http://minio:9000"}'.
       GOJIBERRY_DOCSTORE_BACKEND: localfs
       GOJIBERRY_DOCSTORE_BACKEND_CONFIG: '{"dir":"/data"}'
     volumes:

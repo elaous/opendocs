@@ -3357,3 +3357,52 @@ unedited from its original text.
   the same "don't test a bug against its own broken output" reasoning
   the round-trip tests above already follow -- and gets its own
   dedicated httptest server rather than joining `editorE2EScripts`).
+- **A MinIO-specific `docstore` adapter (task #176).** `docstore/s3.go`'s
+  own doc comment already called its `S3Adapter` usable against
+  "S3 (or S3-compatible: MinIO, R2, etc.)" -- true of the adapter's
+  actual `PutObject`/`GetObject`/`DeleteObject`/`ListObjectsV2` calls,
+  plain AWS SDK v2 calls that work against any S3-compatible server.
+  What wasn't true: `S3Config` (`docstore.go`'s
+  `RegisterAdapter("s3", ...)`, driven by
+  `GOJIBERRY_DOCSTORE_BACKEND=s3` the same way `docker-compose.yml`
+  already configures `localfs`) only ever decoded a `bucket`/`prefix`
+  and built the AWS client via `awsconfig.LoadDefaultConfig` -- no
+  custom endpoint, no path-style-addressing toggle, both of which
+  MinIO (and most other S3-compatible servers) need and real AWS
+  doesn't -- so the env-var-driven deployment path this app's own
+  Settings panel and `docker-compose.yml` actually exercise genuinely
+  couldn't point at MinIO, even though the adapter code underneath
+  technically could if a caller hand-built the `*s3.Client` in Go
+  instead of going through `ConfigFromEnv`.
+
+  `S3Config` (`gojiberry/docstore/s3.go`) gained `Endpoint string` and
+  `ForcePathStyle *bool` -- a pointer, not a plain `bool`, specifically
+  so an explicit `"forcePathStyle": false` in `BackendConfig` can be
+  told apart from simply not setting it at all. Both thread into
+  `s3.NewFromConfig`'s own functional options
+  (`s3.Options.BaseEndpoint`/`UsePathStyle`) inside a new
+  `newS3AdapterFactory(backendPathStyleDefault bool)` -- no change to
+  `S3Adapter` itself, which already didn't care what's on the other
+  end of the AWS SDK calls it makes. `resolvePathStyle` (config's own
+  explicit choice wins; `backendPathStyleDefault` applies otherwise)
+  is pulled out as a small pure function specifically so this one real
+  decision has a plain native test, rather than needing a live
+  MinIO/AWS endpoint just to exercise a two-way branch.
+  `RegisterAdapter("minio", newS3AdapterFactory(true))` sits alongside
+  the existing `RegisterAdapter("s3", newS3AdapterFactory(false))` --
+  the identical adapter and config either way, `"minio"` only
+  differing in which way `ForcePathStyle` defaults, so a deployer
+  pointing at a self-hosted MinIO instance doesn't need to know the
+  AWS-vs-MinIO addressing distinction exists at all to configure it
+  correctly (`{"bucket":"docs","endpoint":"http://minio:9000"}` is
+  enough). `docker-compose.yml`'s own `docstore` service comment and
+  `gojiberry/README.md`'s own `docstore` section both now document
+  `"minio"` as a real, named alternative to `localfs`, not just an
+  implied side effect of `"s3"` happening to also work against it.
+
+  New tests: `docstore/s3_test.go`'s `TestResolvePathStyle*` (explicit
+  config wins over either backend's own default; each backend's own
+  default applies when unset) and `TestS3ConfigDecodesEndpointAndForcePathStyle`;
+  `docstore/build_test.go`'s `TestBuildAdapterMinioRequiresBucket`/
+  `TestBuildAdapterMinioBuildsAnS3Adapter` (mirroring the existing `"s3"`
+  coverage exactly).

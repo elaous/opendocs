@@ -1831,35 +1831,13 @@ depends on what:
   its own orthogonal axis from `deployment` rather than folding it
   into the same infra-provisioning question. Not started; a design
   sketch, not a build in progress.
-- **A MinIO-specific `docstore` adapter (task #176).** `docstore/s3.go`'s
-  own doc comment already calls its `S3Adapter` usable against
-  "S3 (or S3-compatible: MinIO, R2, etc.)" -- true of the adapter's
-  actual `PutObject`/`GetObject`/`DeleteObject`/`ListObjectsV2` calls,
-  which are plain AWS SDK v2 calls that work against any S3-compatible
-  server. What isn't true today: `S3Config` (`docstore.go`'s
-  `RegisterAdapter("s3", ...)`, driven by `GOJIBERRY_DOCSTORE_BACKEND=s3`
-  the same way `docker-compose.yml` already configures `localfs`) only
-  ever decodes a `bucket`/`prefix` and builds the AWS client via
-  `awsconfig.LoadDefaultConfig` -- no custom endpoint, no path-style-
-  addressing toggle, both of which MinIO (and most other S3-compatible
-  servers) need and real AWS doesn't. So the env-var-driven deployment
-  path this app's own Settings panel and `docker-compose.yml` actually
-  exercise genuinely can't point at MinIO today, even though the
-  adapter code underneath technically could if a caller hand-built the
-  `*s3.Client` in Go instead of going through `ConfigFromEnv`. The fix
-  is small and additive: an `Endpoint`/`ForcePathStyle` (and an
-  `Insecure` flag, for a local plain-HTTP MinIO instance the way
-  `docker-compose.yml`'s own `localfs` default is meant to be
-  runnable with zero extra setup) on `S3Config`, threaded into
-  `s3.NewFromConfig` via its own functional options
-  (`s3.Options.BaseEndpoint`/`UsePathStyle`) -- no change to
-  `S3Adapter` itself, which already doesn't care what's on the other
-  end of the AWS SDK calls it makes. Worth registering a literal
-  `"minio"` backend name too (`RegisterAdapter("minio", ...)`,
-  identical underneath, just defaulting `ForcePathStyle`/`Insecure` to
-  what a local MinIO instance actually needs) so `docker-compose.yml`
-  can offer it as a real alternative to `localfs` without a deployer
-  having to know AWS SDK option names to configure it. Not started.
+- **A MinIO-specific `docstore` adapter (task #176): Done** -- see
+  CHANGELOG.md for the full writeup. `S3Config` gained
+  `Endpoint`/`ForcePathStyle`, and a `"minio"` backend name is now
+  registered alongside `"s3"` (identical `S3Adapter` underneath,
+  just defaulting `ForcePathStyle` to what MinIO actually needs) --
+  `docker-compose.yml`'s own comment now documents it as a real
+  alternative to `localfs`.
 - **Storage remaining/quota per backend (task #177).** Directly
   motivated by [LIMITS.md](LIMITS.md)'s own finding that most storage
   backends here have no enforced ceiling at all -- knowing *how much
