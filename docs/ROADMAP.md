@@ -1419,20 +1419,38 @@ depends on what:
   including one just-for-fun idea, a Clippy-style helper offering
   unsolicited tips through the same `OnDesign.*` API any other plugin
   uses.
-- **Go toolchain/tooling debt.** Both `go.mod`s (root and `legacy/`,
-  and gojiberry's own) already declare `go 1.25.0`, and every build
-  this session has resolved cleanly -- but only because `GOTOOLCHAIN=
-  auto` (the default) transparently downloads and caches a matching
-  toolchain on demand; the actually-*installed* `go` binary in this
-  environment is 1.24.7. That's a real, if usually invisible,
-  network-at-build-time dependency for any environment that isn't
-  already carrying a cached 1.25.x toolchain -- worth deciding
-  deliberately (pin the `go` directive to a version the base image
-  actually ships, e.g. 1.24, so a cold environment never needs the
-  auto-download at all; or keep 1.25.0 and accept the dependency,
-  documenting it) rather than leaving it as an accident of whichever
-  toolchain happened to write the file. Separately, and regardless of
-  which `go` version is pinned: neither repo tracks its dev-tool
+- **Go toolchain: bumped to 1.26.0 (both repos).** Both `go.mod`s (root
+  OnDesign and gojiberry's own; `legacy/` intentionally left alone,
+  it's frozen) now declare `go 1.26.0`, up from `1.25.0` -- decided
+  deliberately, not just taken because a newer toolchain happened to be
+  cached. Checked Go 1.26's own release notes against this codebase's
+  actual risk surface before bumping: no `crypto/*` breakage (the one
+  caller, `model/signing.go`'s `ecdsa.GenerateKey`/`SignASN1`, already
+  passes `crypto/rand.Reader`, exactly what 1.26 now uses unconditionally
+  regardless of the passed reader, so the change is a no-op here); no
+  CGO anywhere in either repo to be affected by the cgo-call overhead/
+  heap-randomization changes; no reliance on `ServeMux`'s old 301
+  trailing-slash-redirect status anywhere in gojiberry's HTTP servers
+  (`docstore`, `syncserver`, etc.) to be broken by its move to 307; and
+  the WASM sign-extension/non-trapping-float-conversion instructions
+  Go now emits unconditionally have been baseline-supported by every
+  browser this app targets (and by Playwright's own bundled Chromium)
+  for years, so dropping `GOWASM=signext,satconv` support changes
+  nothing observable here. The one concrete upside taken: 1.26's
+  smaller-increment WASM heap management measurably reduces overhead
+  for heaps under ~16MiB, directly relevant to a WASM SPA's own memory
+  footprint (see the new "Performance testing and memory-leak
+  detection" entry below). Verified clean on both repos after the bump:
+  native `go build`/`go vet`/`gofmt -l`, `GOOS=js GOARCH=wasm` build/
+  vet, and the full `go test ./...` suite (editor's own e2e included).
+  The actually-*installed* `go` binary in this environment is still
+  1.24.7 (above 1.26's own minimum bootstrap requirement of 1.24.6, so
+  it qualifies to bootstrap the newer toolchain build) -- `GOTOOLCHAIN=auto`
+  (the default) transparently downloads and caches 1.26.0 on demand,
+  the same accepted network-at-build-time dependency this section
+  flagged before, just one version further on. Separately, and
+  regardless of which `go` version is pinned: neither repo tracks its
+  dev-tool
   dependencies (a linter, and whatever else gets added below) in
   `go.mod` at all today -- Go 1.24 added exactly this via the `tool`
   directive and `go get -tool` (a `require`-like entry for a binary
