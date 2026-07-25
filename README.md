@@ -1,6 +1,21 @@
 # OnDesign
 
 [![CI](https://github.com/elaous/OnDesign/actions/workflows/ci.yml/badge.svg)](https://github.com/elaous/OnDesign/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/badge/coverage-81%25-yellowgreen)](docs/TESTING.md)
+
+<sub>Coverage is a static, hand-updated number (`go test -cover ./...`
+across the natively-testable packages: `model`, `storage`,
+`telemetry`, `grammarllm`, `export`, `docximport`, `cmd/import`,
+`cmd/genindex` — 81.4% combined, last checked 2026-07-25), not a live
+badge — this repo is private, and the usual live-coverage services
+(Codecov/Coveralls) need either a paid private-repo plan or a one-time
+account/token setup this session can't do on its own. It also excludes
+the `editor` package itself: nearly all of it is `//go:build js &&
+wasm` browser wiring with no native statements to instrument, and is
+instead exercised by the Playwright e2e suite (see
+[docs/TESTING.md](docs/TESTING.md)), which Go's coverage tooling
+doesn't fold into this number without extra `GOCOVERDIR`/`covdata`
+WASM-instrumentation plumbing not set up here.</sub>
 
 An "Open IDE for Publishing": a block-based editor (Notion/Google Docs
 -style writing) with a design/layout layer on top (the "InDesign"
