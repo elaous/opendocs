@@ -1905,19 +1905,18 @@ depends on what:
   provides the identical DOM/`Context2D` APIs the browser build
   already targets, so this is packaging plus a thin main-process
   integration layer (`electron/main.js`), not a renderer rewrite.
-  **Still open**: real OS Open/Save dialogs in place of today's
-  download/upload-file round trip (`images.go`'s own
-  `readImageSrc`/download-then-replace pattern, `docximport_wire.go`'s
-  file-input-based import, and every `exportAs` download all currently
-  go through the browser's own file-picker/download APIs, which
-  Electron's `dialog` module could make a real native save-in-place
-  instead of), and local machine font enumeration for the font picker
-  -- already flagged as blocked on exactly this in ROADMAP.md's own
-  Typography entry above ("local machine fonts once an Electron
-  desktop build exists"), since a browser tab has no filesystem access
-  to read installed fonts from and Electron's main process does. Both
-  are real follow-on work, not required for v1's own installable-app
-  bar.
+  A real native OS Save dialog for every `exportAs` download landed as
+  a same-task follow-on -- see CHANGELOG.md. **Still open**: local
+  machine font enumeration for the font picker, already flagged as
+  blocked on exactly this in ROADMAP.md's own Typography entry above
+  ("local machine fonts once an Electron desktop build exists"), since
+  a browser tab has no filesystem access to read installed fonts from
+  and Electron's main process does. The image-insert and DOCX-import
+  upload round trips turned out not to need an upgrade at all:
+  `<input type="file">` already shows a real native OS file picker in
+  any Chromium-based app, browser tab included, so the "open" half of
+  "Open/Save dialogs" was never actually the gap the original sketch
+  assumed it was.
 - **A real, navigable accessible text surface for braille displays
   (task #179): Done, v1** -- see CHANGELOG.md for the full writeup.
   `#a11y-document-text`, a new visually-hidden, read-only landmark

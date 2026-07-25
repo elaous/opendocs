@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, dialog } = require('electron');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -57,6 +57,38 @@ function startServer() {
   });
 }
 
+// wireNativeSaveDialog upgrades every one of export.go's own
+// <a download> clicks (all seven File > Export formats -- text and
+// binary alike, since Blob-backed downloads all flow through the same
+// session-level 'will-download' event regardless of MIME type) from a
+// silent save-to-Downloads-folder into a real native OS "Save As"
+// dialog, with zero changes to the renderer: export.go's own doc
+// comment already frames this exact upgrade as what Electron's
+// `dialog` module buys over a plain browser tab (see ROADMAP.md's own
+// task #175 entry), and it turns out the whole thing lives here, in
+// the main process, needing no IPC bridge or feature-detection on the
+// WASM side at all -- Electron intercepts the download at the
+// session level no matter how the page triggered it.
+//
+// showSaveDialogSync (not the async form) is deliberate: 'will-download'
+// itself fires synchronously as part of navigation/download-start
+// handling, and the synchronous dialog call blocks that handler until
+// the user picks a path or cancels, which is exactly the "pause the
+// download until we know where it goes" behavior needed here -- the
+// async form would let the download proceed to its default path
+// before the dialog's promise resolves.
+function wireNativeSaveDialog(win) {
+  win.webContents.session.on('will-download', (_event, item) => {
+    const defaultPath = path.join(app.getPath('downloads'), item.getFilename());
+    const chosenPath = dialog.showSaveDialogSync(win, { defaultPath });
+    if (!chosenPath) {
+      item.cancel();
+      return;
+    }
+    item.setSavePath(chosenPath);
+  });
+}
+
 let mainWindow = null;
 let server = null;
 
@@ -73,6 +105,7 @@ async function createWindow() {
     },
   });
   mainWindow.setMenuBarVisibility(false);
+  wireNativeSaveDialog(mainWindow);
   await mainWindow.loadURL(`http://127.0.0.1:${port}/`);
   return mainWindow;
 }

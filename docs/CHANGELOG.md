@@ -4336,3 +4336,50 @@ unedited from its original text.
   line (if any) Electron itself actually needs first, the same way
   poppler-utils got added for `pdftotext` only after a real failure
   showed it was missing, not guessed at in advance.
+- **Electron: a real native Save dialog for File > Export (task
+  #175 follow-on).** `electron/main.js`'s new `wireNativeSaveDialog`
+  hooks `will-download` on the window's own session and calls
+  `dialog.showSaveDialogSync` before letting a download proceed,
+  upgrading every one of `export.go`'s seven formats -- text and
+  binary alike, since they all flow through the same session-level
+  event regardless of MIME type -- from a silent save into the
+  Downloads folder to a real OS "Save As" dialog. Needed zero changes
+  to the renderer or any IPC bridge: Electron intercepts the download
+  at the session level no matter how the page triggered it, so the
+  whole upgrade lives entirely in the main process.
+
+  `showSaveDialogSync`, not the async form, is deliberate:
+  `will-download` fires synchronously as part of navigation/download
+  handling, and the synchronous dialog call blocks that handler until
+  the user picks a path or cancels -- the async form would let the
+  download proceed to its default path before the dialog's own
+  promise resolved, defeating the point.
+
+  New `electron/e2e/verify_electron_export.ts` drives the real File >
+  Export menu (three real clicks, mirroring `editor/e2e/verify_export.ts`'s
+  own `exportViaFileMenu`) with `dialog.showSaveDialogSync` mocked via
+  Playwright's own `app.evaluate` -- monkey-patching the module
+  function inside the running main process for the test's own
+  lifetime, the officially documented way to test Electron native
+  dialogs, since nothing in a headless sandbox can click through a
+  real one. Asserts the exported file actually lands, with the right
+  content, at the path the mock "chose," and separately that
+  cancelling the dialog (`showSaveDialogSync` returning `undefined`,
+  its own real "canceled" value) writes nothing and doesn't wedge the
+  app for the next export. `electron_test.go`'s `TestElectronEndToEnd`
+  now runs both e2e scripts as parallel subtests
+  (`electronE2EScripts`), mirroring `editor_test.go`'s own
+  `editorE2EScripts` shape.
+
+  One assumption in the original task #175 ROADMAP sketch turned out
+  to be wrong once actually checked: the sketch framed *both* halves
+  of "Open/Save dialogs" (upload *and* download) as gaps Electron's
+  `dialog` module would need to close. The upload half never was one
+  -- `<input type="file">` (`images.go`'s own image-insert flow,
+  `docximport_wire.go`'s DOCX import) already shows a real native OS
+  file picker in any Chromium-based context, browser tab included,
+  since that's just how the element behaves. Only the download half
+  (no equivalent native "Save As" exists in a plain browser tab, just
+  a silent save-to-Downloads or a browser-chrome download prompt) was
+  a real gap, and it's the one this entry closes. Local machine font
+  enumeration for the font picker remains open.

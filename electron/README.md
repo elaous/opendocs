@@ -26,24 +26,44 @@ from a `file://` origin).
 ## What's in v1, and what isn't
 
 v1 is the packaging shape itself: an installable desktop shell around
-the unmodified renderer. It deliberately does **not** yet upgrade any
-of the editor's existing download/upload-file round trips (image
-insert, `exportAs`, DOCX import) to real native OS Open/Save dialogs,
-and does **not** yet wire up local machine font enumeration for the
-font picker -- both are real wins Electron's main process could
-provide over a plain browser tab (see `docs/ROADMAP.md`'s own entry
-for task #175), but are separate follow-on work, not required for a
-real installable app to exist.
+the unmodified renderer, plus one real native-dialog upgrade:
+`main.js`'s own `wireNativeSaveDialog` intercepts every File > Export
+download at the session level and shows a real OS "Save As" dialog
+instead of silently dropping the file in the Downloads folder --
+needs no renderer changes at all, since Electron intercepts the
+download regardless of how the page triggered it.
+
+Still **not** done: upgrading the image-insert and DOCX-import upload
+round trips (both already show a real native OS file picker today,
+since that's how `<input type="file">` behaves in any Chromium-based
+app, browser tab included -- the open half of "Open/Save dialogs"
+already had a native dialog before this app was ever packaged for
+Electron), and local machine font enumeration for the font picker.
+Font enumeration is real follow-on work, not required for a real
+installable app to exist.
 
 ## Tests
 
 `electron_test.go`'s own `TestElectronEndToEnd` drives the actual
-packaged app via Playwright's `_electron` support (`e2e/verify_electron.ts`)
-under Xvfb: launches the real app, types into the real canvas-rendered
-editor running inside it, and asserts the typed text lands in
-`#doc-state` -- the same round trip `editor/e2e`'s own scripts assert
-against a plain browser tab, just through Electron's own app shell
-instead.
+packaged app via Playwright's `_electron` support under Xvfb, as
+parallel subtests (`electronE2EScripts`, mirroring `editor_test.go`'s
+own `editorE2EScripts`):
+
+- `e2e/verify_electron.ts` launches the real app, types into the real
+  canvas-rendered editor running inside it, and asserts the typed
+  text lands in `#doc-state` -- the same round trip `editor/e2e`'s
+  own scripts assert against a plain browser tab, just through
+  Electron's own app shell instead.
+- `e2e/verify_electron_export.ts` drives the real File > Export menu
+  (three real clicks, same as `editor/e2e/verify_export.ts`) with
+  `dialog.showSaveDialogSync` mocked via Playwright's own
+  `app.evaluate` (monkey-patching the module function inside the
+  running main process for the test's own lifetime -- the officially
+  documented way to test Electron native dialogs, since nothing in a
+  headless sandbox can click through a real one), and asserts the
+  exported file actually lands, with the right content, at the path
+  the mock "chose" -- plus that cancelling the dialog writes nothing
+  and doesn't wedge the app for the next export.
 
 ```sh
 npm install          # electron/ -- installs the electron devDependency

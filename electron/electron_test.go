@@ -5,9 +5,9 @@
 // the same "drive the real thing, don't just check files exist" bar
 // every other e2e test in this repo holds itself to.
 //
-// Runs its own driver script (e2e/verify_electron.ts) under plain
-// node, not bun (every other e2e script in this repo's own
-// convention -- see editor_test.go): Playwright's `_electron` support
+// Runs its own driver scripts under plain node, not bun (every other
+// e2e script in this repo's own convention -- see editor_test.go):
+// Playwright's `_electron` support
 // attaches by reading the launched Electron process's own stderr line
 // by line (waiting for its own "Debugger listening on ws://..."/
 // "DevTools listening on ws://..." startup announcements), and that
@@ -27,17 +27,30 @@ import (
 	"testing"
 )
 
+// electronE2EScripts is every independent Electron e2e script, run as
+// parallel subtests of TestElectronEndToEnd the same way editor's own
+// editorE2EScripts is (see editor_test.go's own doc comment) -- each
+// launches its own Electron app instance against the one shared
+// main.wasm build this test ensures exists.
+var electronE2EScripts = []string{
+	"e2e/verify_electron.ts",
+	"e2e/verify_electron_export.ts",
+}
+
 // TestElectronEndToEnd builds the WASM client (if it isn't already
 // built -- editor's own `go test`/`make wasm` normally does this),
-// then drives e2e/verify_electron.ts under Xvfb (this repo's dev
-// sandbox has no real display) to launch the actual Electron app
-// (main.js), type into the real canvas-rendered editor running inside
-// it, and assert the typed text lands in #doc-state -- the same round
-// trip testkit.ts's own launchEditor-based scripts assert against a
-// plain browser tab, just through Electron's own app shell instead.
-// Skips (doesn't fail) when node, xvfb-run, or either node_modules
-// install this test depends on aren't available, mirroring every
-// other e2e test's own posture in this repo.
+// then drives each of electronE2EScripts under Xvfb (this repo's dev
+// sandbox has no real display) against the actual Electron app
+// (main.js): launching it, typing into the real canvas-rendered
+// editor running inside it, and asserting on real, observable effects
+// (typed text landing in #doc-state; File > Export's own download
+// actually landing at the path a mocked native Save dialog "chose")
+// -- the same "drive the real thing, don't just check files exist"
+// bar every other e2e test in this repo holds itself to, just through
+// Electron's own app shell instead of a plain browser tab. Skips
+// (doesn't fail) when node, xvfb-run, or either node_modules install
+// these scripts depend on aren't available, mirroring every other
+// e2e test's own posture in this repo.
 func TestElectronEndToEnd(t *testing.T) {
 	nodePath, xvfbRunPath := requireElectronInfra(t)
 
@@ -49,15 +62,21 @@ func TestElectronEndToEnd(t *testing.T) {
 		t.Fatalf("building main.wasm: %v", err)
 	}
 
-	cmd := exec.Command(xvfbRunPath, "-a", nodePath, "e2e/verify_electron.ts")
-	cmd.Env = os.Environ()
-	out, err := cmd.CombinedOutput()
-	t.Logf("verify_electron.ts output:\n%s", out)
-	if err != nil {
-		t.Fatalf("verify_electron.ts failed: %v", err)
-	}
-	if !strings.Contains(string(out), "ALL CHECKS PASSED") {
-		t.Fatalf("verify_electron.ts did not report success")
+	for _, script := range electronE2EScripts {
+		script := script
+		t.Run(script, func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.Command(xvfbRunPath, "-a", nodePath, script)
+			cmd.Env = os.Environ()
+			out, err := cmd.CombinedOutput()
+			t.Logf("%s output:\n%s", script, out)
+			if err != nil {
+				t.Fatalf("%s failed: %v", script, err)
+			}
+			if !strings.Contains(string(out), "ALL CHECKS PASSED") {
+				t.Fatalf("%s did not report success", script)
+			}
+		})
 	}
 }
 
