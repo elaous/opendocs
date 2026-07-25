@@ -1921,3 +1921,75 @@ depends on what:
   started; a design sketch (packaging shape, which of the
   download/upload round trips above are worth upgrading to native
   dialogs first) rather than a build in progress.
+- **A real, navigable accessible text surface -- what task #88's own
+  "Done, v1" doesn't cover, surfaced specifically by a braille-display
+  question (task #179).** Checked directly against the code rather
+  than assumed: task #88's entire screen-reader story is `#a11y-live`
+  (`a11y.go`/`model/a11y.go`), an `aria-live="polite"` region that
+  announces `DescribeCursorContext`'s own short "the current line" or
+  "N characters selected: `<text>`" summary, and only when the cursor
+  moves or the text changes. There is no stable, navigable text
+  surface anywhere -- `#editor-hidden-input` carries `role="textbox"`
+  for its own accessible name, but its own `"input"` listener
+  (`main.gox`) treats any non-empty value as freshly-typed content and
+  immediately clears it, so it can never hold the real document text
+  either. That shape is fine for *speech*: a screen reader speaking a
+  transient announcement each time the cursor moves reads naturally,
+  the same way it would narrate a live chat. It's a materially worse
+  fit for a **braille display** specifically -- those work best
+  mirroring a stable buffer a user pans across at their own pace using
+  their own virtual/browse-mode cursor, not a value that changes out
+  from under them on every visual-cursor move, with nothing to pan
+  back to once it's gone.
+
+  The fix is a second, genuinely different accessible surface from
+  `#a11y-live`, not a bigger version of the same thing: a visually-
+  hidden, read-only text mirror of the document's own current content
+  (`d.String()`, already the same plain-text projection `outline()`/
+  `documentPreview` already compute elsewhere) kept in sync on redraw
+  the same way `#a11y-live` is, but *not* wired to any `"input"`
+  listener at all -- so assistive tech's own browse-mode cursor (what
+  a braille display actually follows) can move through it
+  independently of the canvas's own cursor, without that navigation
+  ever being mistaken for typed input the way writing into
+  `#editor-hidden-input` would be. Keeping the *canvas* cursor and the
+  *mirror's* own browse-mode position in sync in the other direction
+  (jumping the real cursor to wherever a braille/screen-reader user
+  navigated to) is real, unsolved follow-on design -- worth having the
+  read-only mirror surface first and proving it's actually navigable
+  in a real screen reader before taking on that harder, bidirectional
+  half. Not started.
+- **Braille transcription/embossing export (task #180).** A
+  genuinely different, and genuinely bigger, ask from task #179 above
+  -- not about *reading* the app's own UI via a braille display, but
+  producing real contracted (Grade 1/Grade 2) braille output from a
+  document's own content, either as a downloadable `.brf` (Braille
+  Ready Format, the plain-text-with-braille-cell-mapping format real
+  embosser hardware and braille-display software both consume) or
+  routed straight to a connected embosser. Real transcription --
+  correctly applying Grade 2's own contraction rules -- is
+  language-dependent, standardized, non-trivial logic no one should
+  hand-roll here: [**liblouis**](https://liblouis.io) is the
+  standard, actively-maintained open-source braille translation
+  engine (LGPL, used by NVDA's own braille support among others) and
+  the only realistic foundation for this. liblouis is a C library
+  with no native Go binding in this stack today, but it ships its own
+  `lou_translate` CLI -- the exact shape `gojiberry/voiceserver`
+  already establishes for exec'd, optionally-configured external
+  tooling (`PiperBinary`/`WhisperBinary`, gated by an env-configured
+  path, `/speak`/`/transcribe` both answering a graceful "not
+  configured" without one -- `voiceserver/server.go`'s own
+  `exec.Command` calls), rather than a new client-side WASM-embedded
+  approach the way `editor/model/hyphenation.go`'s own embedded
+  pattern file is for its much smaller Latin-hyphenation problem.
+
+  Shape of the work, following that same precedent: a new
+  `gojiberry/brailleserver` (or a new route on `voiceserver`, if the
+  "optional external accessibility tooling, exec'd, gracefully absent
+  without it" grouping reads as one concern rather than two) wrapping
+  `lou_translate`, `editor/export`'s existing `Exporter` interface
+  gaining a `BRF` implementation the same way `DOCX`/`EPUB`/etc.
+  already plug in, and a File-menu Export item alongside the existing
+  format list (`fileMenuExportFormatIDs`, `filemenu.go`). Not started
+  -- a real, separately-scoped feature from task #179's own
+  accessibility gap, not a natural extension of it.
