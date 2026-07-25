@@ -1188,6 +1188,48 @@ depends on what:
   **Done** too, see the CHANGELOG's own entry. A
   native mobile backend eventually, alongside (not replacing) today's
   browser/WASM one, remains open.
+- **Voice over (task #116) and Dictation (task #117) are Done.** Both
+  need real speech synthesis/recognition, which the browser's own
+  built-in `SpeechSynthesis`/`SpeechRecognition` APIs could technically
+  provide with no backend at all -- deliberately not the path taken:
+  Chrome's own `SpeechRecognition` implementation phones home to
+  Google's servers to actually recognize anything, the exact "OnDesign
+  can't hold a secret, and shouldn't quietly depend on a third party
+  either" problem `TranslateBackendURL`'s own doc comment already
+  raises for translation. Genuinely local, offline alternatives exist
+  for both directions -- [Piper](https://github.com/OHF-Voice/piper1-gpl)
+  for text-to-speech, [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+  (or [go-whisper](https://github.com/mutablelogic/go-whisper), which
+  wraps it) for speech-to-text -- so this follows task #160's own local-
+  LLM precedent instead: real tools running on hardware the operator
+  controls, no API key, no cloud call. Neither speaks HTTP on its own
+  the way Ollama does, though (task #160's own `scripts/start-ollama.sh`
+  needed no server code at all, just a startup script, since Ollama
+  already exposes a local API) -- so a new `gojiberry/voiceserver`
+  package fills that gap: `POST /speak` execs Piper (text on stdin,
+  `--output_file` written back as the response body) and `POST
+  /transcribe` execs a whisper.cpp-compatible CLI (a temp WAV in,
+  `-otxt` output read back out), both swappable behind a func field for
+  testing the same way `fontserver`'s `fetchGoogleFonts`/
+  `translateserver`'s `translator` interface already are. On OnDesign's
+  own side, `editor/voice` is the thin `js && wasm` fetch client
+  (`Speak`/`Transcribe`, one flat file like `editor/translate`, no pure
+  half to split out since there's no real parsing to unit test
+  independent of the network call); `model.ResamplePCM`/
+  `model.EncodeWAV16` (pure, natively tested) turn Dictation's own
+  captured microphone audio -- read via a `ScriptProcessorNode`
+  (deliberately not the newer `AudioWorkletNode`, which would need its
+  own separate JS module file to load; a `ScriptProcessorNode`'s
+  `onaudioprocess` bridges into Go the same way every other DOM event
+  handler here already does, despite being the deprecated API) at
+  whatever sample rate the browser's own `AudioContext` picked -- into
+  the 16kHz mono WAV whisper.cpp expects. Both share one toolbar toggle
+  each (Read Aloud speaks the current selection, or the whole document
+  with nothing selected; Dictation inserts the recognized text at the
+  cursor) and one config field, `VoiceBackendURL`, gated the same
+  opt-in way `GrammarBackendURL` is: empty by default, an `Alert` nudge
+  if a button is clicked before it's set, never a request against a
+  backend that was never actually running.
 - **Later, explicitly lower priority:** full user-facing app
   documentation with screenshots (distinct from this file's own
   developer-oriented architecture notes), and a handful of real example

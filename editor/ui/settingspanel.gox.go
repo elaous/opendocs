@@ -6,8 +6,9 @@ import "github.com/elaous/gojiberry/gox"
 
 // SettingsPanel renders #settings-panel: theme, autosave interval,
 // default page size, storage backend, default bullet symbol, the real
-// translate backend's own URL/target language, and (task #160) the
-// local-LLM grammar backend's own URL/model (config.go/config.go).
+// translate backend's own URL/target language, (task #160) the
+// local-LLM grammar backend's own URL/model, and (task #116/#117) the
+// voice backend's own URL (config.go/config.go).
 // The spell checker's own enable toggle and language picker live in
 // their own LanguagePanel instead (the File menu's "Language…" item)
 // rather than as two more fields lost in this general form.
@@ -108,6 +109,13 @@ func SettingsPanel() gox.Node {
 			gox.El("input", []gox.Attr{
 				gox.A("type", "text"), gox.A("id", "settings-grammar-backend-model"),
 				gox.A("placeholder", "llama3.2"),
+			}),
+		),
+		gox.El("label", []gox.Attr{gox.A("title", "A gojiberry/voiceserver deployment's own base URL, fronting a local Piper install for Read Aloud (toolbar) and a local whisper.cpp-compatible install for Dictation (toolbar) -- both run fully locally, no API key or third-party network call involved")},
+			gox.Text("Voice backend URL "),
+			gox.El("input", []gox.Attr{
+				gox.A("type", "text"), gox.A("id", "settings-voice-backend-url"),
+				gox.A("placeholder", "http://localhost:8084"),
 			}),
 		),
 		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},

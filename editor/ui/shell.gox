@@ -79,6 +79,14 @@ func Body() gox.Node {
 			}),
 		),
 		gox.El("div", []gox.Attr{gox.A("id", "canvas-contextmenu")}),
+		// voiceover-audio (task #116) is Read Aloud's own playback
+		// element -- voiceover.go sets its src to a Blob URL built from
+		// voice.Speak's own WAV response and calls play()/pause() on it
+		// directly; hidden the same way editor-hidden-input/a11y-live are
+		// (visually, not functionally -- native browser audio controls
+		// would just be a second, redundant transport this app's own
+		// toolbar button already is).
+		gox.El("audio", []gox.Attr{gox.A("id", "voiceover-audio"), gox.A("class", "hidden-input")}),
 		gox.El("input", []gox.Attr{
 			gox.A("id", "editor-hidden-input"), gox.A("class", "hidden-input"),
 			gox.A("type", "text"), gox.A("autocomplete", "off"),

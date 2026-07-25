@@ -98,6 +98,7 @@ func (ed *editor) openSettingsPanel() {
 	ed.element("settings-grammar-check-enabled").AsInput().SetChecked(ed.config.GrammarCheckEnabled)
 	ed.element("settings-grammar-backend-url").SetValue(ed.config.GrammarBackendURL)
 	ed.element("settings-grammar-backend-model").SetValue(model.EffectiveGrammarBackendModel(ed.config))
+	ed.element("settings-voice-backend-url").SetValue(ed.config.VoiceBackendURL)
 	ed.element("settings-panel").ClassListRemove("hidden")
 }
 
@@ -128,6 +129,7 @@ func (ed *editor) saveSettingsPanel() {
 	ed.config.GrammarCheckEnabled = ed.element("settings-grammar-check-enabled").AsInput().Checked()
 	ed.config.GrammarBackendURL = ed.element("settings-grammar-backend-url").GetValue()
 	ed.config.GrammarBackendModel = ed.element("settings-grammar-backend-model").GetValue()
+	ed.config.VoiceBackendURL = ed.element("settings-voice-backend-url").GetValue()
 
 	ed.saveConfig()
 	ed.applyConfig()

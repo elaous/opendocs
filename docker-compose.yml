@@ -1,9 +1,9 @@
-# Runs the whole app: the four gojiberry backend services (docstore,
-# fontserver, syncserver, translateserver) plus the OnDesign client
-# itself, served as static files. See docs/ROADMAP.md's own "Docker
-# container (or compose stack)" entry for the fuller design writeup,
-# and each service's own Dockerfile (gojiberry/cmd/*/Dockerfile,
-# ./Dockerfile) for how its own image is built.
+# Runs the whole app: the five gojiberry backend services (docstore,
+# fontserver, syncserver, translateserver, voiceserver) plus the
+# OnDesign client itself, served as static files. See docs/ROADMAP.md's
+# own "Docker container (or compose stack)" entry for the fuller design
+# writeup, and each service's own Dockerfile (gojiberry/cmd/*/
+# Dockerfile, ./Dockerfile) for how its own image is built.
 #
 # Run from the *parent* directory of both this repo and gojiberry,
 # with both checked out as siblings (matching go.mod's own
@@ -28,6 +28,11 @@
 #     docs/README.md's font picker section)
 #   - Translation (translateserver, :8083): Settings panel ->
 #     TranslateBackendURL = http://localhost:8083
+#   - Voice (voiceserver, :8084): Settings panel -> Voice backend URL
+#     = http://localhost:8084 -- ships with neither Piper nor
+#     whisper.cpp configured (see this service's own environment
+#     block below), so Read Aloud/Dictation stay off until you mount a
+#     real install and set the two binary-path variables
 # None of these are wired to a compose-network-internal hostname
 # automatically: a browser running on the *host* (outside this
 # compose network entirely) can only ever reach a container via its
@@ -91,6 +96,23 @@ services:
       # until a real key is set (translateserver.NewServer's own doc
       # comment).
       GOJIBERRY_TRANSLATESERVER_DEEPL_KEY: ${DEEPL_API_KEY:-}
+    restart: unless-stopped
+
+  voiceserver:
+    build:
+      context: ../gojiberry
+      dockerfile: cmd/voiceserver/Dockerfile
+    ports:
+      - "8084:8084"
+    environment:
+      # Empty by default: still runs, /speak and /transcribe just
+      # report 503 until real binaries are reachable (voiceserver's own
+      # Dockerfile doesn't bundle Piper/whisper.cpp -- see its own doc
+      # comment). Point these at paths inside a volume you mount in.
+      GOJIBERRY_VOICESERVER_PIPER_BINARY: ${PIPER_BINARY:-}
+      GOJIBERRY_VOICESERVER_PIPER_MODEL: ${PIPER_MODEL:-}
+      GOJIBERRY_VOICESERVER_WHISPER_BINARY: ${WHISPER_BINARY:-}
+      GOJIBERRY_VOICESERVER_WHISPER_MODEL: ${WHISPER_MODEL:-}
     restart: unless-stopped
 
   editor:

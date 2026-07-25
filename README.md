@@ -79,12 +79,12 @@ verifies and how the e2e suite is structured.
 
 ### Run with Docker
 
-`docker-compose.yml` runs the whole app: the client plus all four
+`docker-compose.yml` runs the whole app: the client plus all five
 `gojiberry` backend services (docstore, fontserver, syncserver,
-translateserver), each in its own container. Run from the *parent*
-directory of both this repo and `gojiberry`, with both checked out as
-siblings (the same layout `go.mod`'s own `replace` directive already
-assumes):
+translateserver, voiceserver), each in its own container. Run from the
+*parent* directory of both this repo and `gojiberry`, with both checked
+out as siblings (the same layout `go.mod`'s own `replace` directive
+already assumes):
 
 ```
 docker compose -f OnDesign/docker-compose.yml up --build
@@ -93,6 +93,7 @@ docker compose -f OnDesign/docker-compose.yml up --build
 # fontserver:     http://localhost:8082
 # syncserver:     http://localhost:8080
 # translateserver: http://localhost:8083
+# voiceserver:    http://localhost:8084
 ```
 
 Open `http://localhost:8888`, then point it at whichever backends you
@@ -122,9 +123,33 @@ OLLAMA_MODEL=mistral ./scripts/start-ollama.sh   # non-interactive, via env var
 ./scripts/start-ollama.sh --help
 ```
 
-OnDesign's own client-side integration (an `AppConfig` field, the
-actual `/api/generate` call) is still open -- this script only stands
-the service itself up.
+### Voice (Read Aloud/Dictation), via Piper/whisper.cpp
+
+Read Aloud (task #116) and Dictation (task #117) both talk to a
+`gojiberry/voiceserver` deployment (`AppConfig.VoiceBackendURL`, the
+Settings panel's own "Voice backend URL" field) rather than the
+browser's own built-in `SpeechSynthesis`/`SpeechRecognition` APIs --
+see [docs/ROADMAP.md](docs/ROADMAP.md)'s own updated entry for why.
+`voiceserver` execs a local [Piper](https://github.com/OHF-Voice/piper1-gpl)
+install for `/speak` and a local
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp)-compatible CLI
+(plain `whisper.cpp`, or [go-whisper](https://github.com/mutablelogic/go-whisper),
+which wraps it) for `/transcribe` -- install each yourself (there's no
+setup script here the way `scripts/start-ollama.sh` gives Ollama,
+since neither tool has that project's own one-command installer), then
+point the server at both:
+
+```
+GOJIBERRY_VOICESERVER_PIPER_BINARY=/path/to/piper \
+GOJIBERRY_VOICESERVER_PIPER_MODEL=/path/to/voice.onnx \
+GOJIBERRY_VOICESERVER_WHISPER_BINARY=/path/to/whisper-cli \
+GOJIBERRY_VOICESERVER_WHISPER_MODEL=/path/to/ggml-model.bin \
+  go run ./cmd/voiceserver   # from gojiberry's own root
+```
+
+Either binary/model pair left unset still starts the server -- that
+route just reports 503 until configured, the same posture
+`translateserver` takes with no DeepL key set.
 
 ## Roadmap
 
