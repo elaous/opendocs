@@ -3160,3 +3160,48 @@ unedited from its original text.
   multi-block selection); `e2e/verify_canvascontextmenu.ts`'s own
   extended Copy/Cut/Paste coverage (real system clipboard, confirming
   Bold formatting survives as `**...**`).
+- **Timeout/cancellation for third-party backend fetches.**
+  `gojiberry/domrt/browser`'s `FetchOptions` gained a `Timeout
+  time.Duration` field: when set, `FetchOpts` (and the new
+  `FetchTimeout` convenience for a plain-GET call) wires a real
+  `window.AbortController` into the request and races a
+  `setTimeout` against it, so a backend that accepts a connection and
+  then simply never responds gets its request cancelled and returns a
+  real error instead of leaving the calling goroutine blocked in
+  `domrt.Await` forever. Zero (the field's own default) preserves the
+  original unbounded wait, so no caller written before `Timeout`
+  existed is affected -- this is purely additive.
+
+  Every third-party-backend fetch in OnDesign now sets one: 15s for
+  ordinary REST-ish calls (`editor/translate`, `storage.RemoteAdapter`'s
+  Save/Load/Delete/List, `collaborators.go`'s ACL fetch/put,
+  `identity.go`'s account refresh/sign-out, `fontpicker.go`'s two
+  fetches, `specialchar.go`'s symbol lookup, all sharing one
+  `guard.go`-defined `backendFetchTimeout` constant since they're
+  exactly the `tryBeginAsync`-guarded call sites this fix exists for),
+  30s for `langpack.go`'s dictionary download (a real, if small, file
+  transfer, not just a JSON round trip), and a more generous 90s for
+  `editor/grammarllm` and `editor/voice` (both do real local-model
+  inference/subprocess work whose own runtime scales with input size,
+  not a typical API call). `storage.RemoteAdapter`'s own case is the
+  most consequential: without a timeout, a hung `Save` would never
+  reach task #161's own save-error fallback at all, since that
+  fallback triggers off `Save` *returning* an error -- a request that
+  never returns, success or failure, never gives the fallback a chance
+  to run.
+
+  New `e2e/verify_fetchtimeout.ts`: configures a Remote backend whose
+  own PUT is mocked via `page.route` to never call
+  `fulfill()`/`continue()`/`abort()` at all (a genuine hang, not a
+  slow-but-eventually-answering response -- the one scenario that was
+  completely untestable before this fix existed, since it would have
+  hung the test itself forever), then confirms task #161's own
+  save-error fallback status still appears within
+  `storage/browser.go`'s 15s `remoteFetchTimeout` plus margin, proving
+  the abort actually fired rather than the request simply being
+  abandoned to run forever server-side while the client moved on.
+  Runs for real wall-clock time (no way to fake `AbortController`'s
+  own timing from the test side without also faking the very
+  mechanism being tested) -- kept in its own script, not folded into
+  `verify_saveerror.ts`'s faster failing-backend cases, so its ~30s
+  cost doesn't slow down the rest of that file's own iteration speed.

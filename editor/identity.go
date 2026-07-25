@@ -84,6 +84,7 @@ func (ed *editor) refreshCurrentUser() {
 	}
 	resp, err := browser.FetchOpts(model.AuthMeURL(base), browser.FetchOptions{
 		Headers: map[string]string{"Authorization": "Bearer " + token},
+		Timeout: backendFetchTimeout,
 	})
 	if err != nil {
 		return
@@ -113,7 +114,7 @@ func (ed *editor) fetchAuthProviders() {
 		ed.authProviders = nil
 		return
 	}
-	resp, err := browser.Fetch(model.AuthProvidersURL(base))
+	resp, err := browser.FetchTimeout(model.AuthProvidersURL(base), backendFetchTimeout)
 	if err != nil || !resp.OK {
 		ed.authProviders = nil
 		return
@@ -164,6 +165,7 @@ func (ed *editor) signOut() {
 			_, _ = browser.FetchOpts(model.AuthLogoutURL(base), browser.FetchOptions{
 				Method:  "POST",
 				Headers: map[string]string{"Authorization": "Bearer " + token},
+				Timeout: backendFetchTimeout,
 			})
 		}()
 	}

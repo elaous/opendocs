@@ -17,6 +17,21 @@
 // failure mode this closes off.
 package editor
 
+import "time"
+
+// backendFetchTimeout bounds an ordinary REST-ish third-party-backend
+// fetch launched under a tryBeginAsync guard in this package (fontpicker.go's
+// loadFonts, identity.go's account refresh/sign-out, specialchar.go's
+// symbol lookup) -- without it, a backend that hangs rather than
+// erroring leaves that key permanently in flight, silently no-op'ing
+// every future call the way an unpaired tryBeginAsync/endAsync would
+// (see this file's own doc comment), just via a different route.
+// translate/grammarllm/voice are separate subpackages with their own
+// matching constants (grammarllm/voice's own generous 90s, since those
+// do real local-model inference, not a typical API round trip); this
+// one's theirs to reuse for the shorter, ordinary-REST-call case.
+const backendFetchTimeout = 15 * time.Second
+
 // tryBeginAsync reports whether key is not already in flight, marking
 // it in-flight if so. Callers must pair a true result with a deferred
 // (or completion-callback) endAsync(key) once the async work

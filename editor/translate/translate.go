@@ -14,9 +14,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/elaous/gojiberry/domrt/browser"
 )
+
+// fetchTimeout bounds the wait on backend's own /translate endpoint --
+// see docs/ROADMAP.md's own "Timeout/cancellation for third-party
+// backend fetches" entry for why an unbounded wait here can wedge the
+// caller's own tryBeginAsync guard (task #164) forever against a
+// backend that hangs rather than erroring.
+const fetchTimeout = 15 * time.Second
 
 // requestBody/responseBody mirror gojiberry/translateserver's own
 // request/response JSON shape exactly -- see that package's server.go
@@ -44,6 +52,7 @@ func Fetch(backend, text, targetLang string) (string, error) {
 		Method:  "POST",
 		Body:    string(body),
 		Headers: map[string]string{"Content-Type": "application/json"},
+		Timeout: fetchTimeout,
 	})
 	if err != nil {
 		return "", err

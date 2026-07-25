@@ -125,11 +125,11 @@ func (ed *editor) loadFonts() {
 	go func() {
 		defer ed.endAsync("load-fonts")
 		var local localFontsResponse
-		if resp, err := browser.Fetch(ed.fontsBase + "/local/fonts"); err == nil && resp.OK {
+		if resp, err := browser.FetchTimeout(ed.fontsBase+"/local/fonts", backendFetchTimeout); err == nil && resp.OK {
 			_ = resp.JSON(&local) // a decode failure leaves local zero-valued -- same degrade as an unreachable fontserver
 		}
 		var g googleFontsResponse
-		if resp, err := browser.Fetch(ed.fontsBase + "/google/fonts"); err == nil && resp.OK {
+		if resp, err := browser.FetchTimeout(ed.fontsBase+"/google/fonts", backendFetchTimeout); err == nil && resp.OK {
 			_ = resp.JSON(&g) // same degrade as above
 		}
 

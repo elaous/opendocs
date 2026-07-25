@@ -18,9 +18,20 @@ import (
 	"fmt"
 	"strings"
 	"syscall/js"
+	"time"
 
 	"github.com/elaous/gojiberry/domrt/browser"
 )
+
+// fetchTimeout bounds the wait on the voiceserver backend -- generous,
+// like grammarllm's own, since Speak/Transcribe each exec a real local
+// subprocess (Piper/whisper.cpp) whose own runtime scales with the
+// text/audio length, not a typical API round trip. See docs/ROADMAP.md's
+// own "Timeout/cancellation for third-party backend fetches" entry for
+// why an unbounded wait here can wedge the caller's own
+// tryBeginAsync-guarded goroutine forever against a backend that hangs
+// rather than erroring.
+const fetchTimeout = 90 * time.Second
 
 type speakRequest struct {
 	Text string `json:"text"`
@@ -42,6 +53,7 @@ func Speak(backend, text string) ([]byte, error) {
 		Method:  "POST",
 		Body:    string(body),
 		Headers: map[string]string{"Content-Type": "application/json"},
+		Timeout: fetchTimeout,
 	})
 	if err != nil {
 		return nil, err
@@ -69,6 +81,7 @@ func Transcribe(backend string, wav []byte) (string, error) {
 	resp, err := browser.FetchOpts(strings.TrimSuffix(backend, "/")+"/transcribe", browser.FetchOptions{
 		Method:    "POST",
 		BodyValue: form.Value,
+		Timeout:   fetchTimeout,
 	})
 	if err != nil {
 		return "", err

@@ -751,28 +751,19 @@ depends on what:
   document-content adapters above, there's no existing per-language
   lookup pattern to extend here, since nothing like it exists yet at
   all. Not started.
-- **Timeout/cancellation for third-party backend fetches.** None of
-  `translateSelection`, `runGrammarLLMCheck`, `voice.Speak`/
-  `Transcribe`, or `storage.RemoteAdapter`'s own calls carry any
-  client-side timeout -- `gojiberry/domrt/browser`'s own `FetchOpts`
-  has no `AbortController`/deadline support at all, so a backend that
-  accepts a connection and then simply never responds (not a fast
-  error, a genuine hang) leaves the underlying `fetch()` Promise
-  pending indefinitely. Concretely, that means the `tryBeginAsync`/
-  `endAsync` guard (`guard.go`, task #164) covering that action never
-  clears either, since `endAsync` only runs from the completion
-  callback a hung request never reaches -- the toolbar button in
-  question (Translate, Read Aloud, Dictate) silently stops responding
-  to clicks at all until the page reloads, with nothing in the UI
-  explaining why. The fix belongs in `FetchOpts` itself: a
-  `Timeout time.Duration` field (or an explicit `AbortSignal`) that
-  aborts the underlying `fetch()` and returns a real timeout error
-  after some sane default (a plain HTTP call and a local-LLM
-  generation call warrant different defaults -- seconds vs. tens of
-  seconds), so every caller gets the fix for free rather than each
-  needing its own hand-rolled deadline. Not started.
+- **Timeout/cancellation for third-party backend fetches: Done** --
+  see CHANGELOG.md for the full writeup. `gojiberry/domrt/browser`'s
+  `FetchOptions.Timeout` now aborts a hung request via a real
+  `AbortController`, and every third-party-backend call site in this
+  repo (`translateSelection`, `runGrammarLLMCheck`, `voice.Speak`/
+  `Transcribe`, `storage.RemoteAdapter`, font/auth/ACL fetches, the
+  language-pack downloader) sets one, so a backend that accepts a
+  connection and then simply never responds no longer wedges the
+  `tryBeginAsync`/`endAsync` guard (`guard.go`, task #164) covering
+  it forever.
 
-  Separately, and already true today with zero code needed: closing
+  Already true today with zero code needed, and unaffected by the
+  above: closing
   the browser tab or window mid-request needs no explicit teardown at
   all -- a browser automatically aborts every in-flight `fetch()` and
   tears down the entire JS/WASM execution context the instant a tab
