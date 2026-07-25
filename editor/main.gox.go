@@ -428,6 +428,33 @@ type editor struct {
 	// here, so there's nothing to seed.
 	spellGrammarFilter string
 
+	// voicePlaying is Read Aloud's own toggle state (voiceover.go, task
+	// #116) -- true while #voiceover-audio is actively speaking the
+	// document/selection; toolbar-readaloud swaps its own icon/tooltip
+	// off this, the same way toolbar-viewmode's own icon does.
+	voicePlaying bool
+
+	// dictating/dictationSamples/dictationSampleRate back Dictation's
+	// own capture session (dictation.go, task #117): dictating is
+	// toolbar-dictate's own toggle state; dictationSamples accumulates
+	// every onaudioprocess callback's own chunk (at whatever sample
+	// rate the browser's own AudioContext picked -- dictationSampleRate)
+	// until Stop resamples the whole clip down to 16kHz
+	// (model.ResamplePCM) and encodes it as a WAV (model.EncodeWAV16)
+	// for voice.Transcribe. dictationStream/dictationAudioCtx/
+	// dictationProcessor/dictationOnAudioProcess are the live JS objects
+	// that session needs torn down again on Stop (stream tracks
+	// stopped, the AudioContext closed, the onaudioprocess js.Func
+	// released) -- js.Value's own zero value (an undefined JS value) is
+	// a safe "no session live" starting point.
+	dictating               bool
+	dictationSamples        []float32
+	dictationSampleRate     int
+	dictationStream         js.Value
+	dictationAudioCtx       js.Value
+	dictationProcessor      js.Value
+	dictationOnAudioProcess js.Func
+
 	// busyKeys backs tryBeginAsync/endAsync (guard.go, task #164): a
 	// keyed re-entrancy guard for every button/action that launches a
 	// goroutine hitting the network/IndexedDB, so a second click while
@@ -2048,6 +2075,8 @@ func (ed *editor) wire() {
 	ed.wireHistoryPanel()
 	ed.wireVersionPanel()
 	ed.wireTemplatesPanel()
+	ed.wireVoiceOver()
+	ed.wireDictation()
 	ed.wireSigningPanel()
 	ed.wireKeyBindingsPanel()
 

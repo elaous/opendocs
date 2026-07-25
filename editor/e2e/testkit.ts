@@ -156,7 +156,16 @@ export interface LaunchedEditor {
 // verify_*.ts script's own IIFE starts from. querySuffix must already
 // include its own leading "?" when non-empty.
 export async function launchEditor(port: string, chromiumPath: string, querySuffix: string): Promise<LaunchedEditor> {
-  const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
+  const browser = await chromium.launch({
+    executablePath: chromiumPath,
+    // --use-fake-device-for-media-stream/--use-fake-ui-for-media-stream
+    // (task #117) make navigator.mediaDevices.getUserMedia resolve
+    // instantly with a synthetic audio track instead of prompting for
+    // a real permission grant or real hardware -- neither exists in
+    // this headless sandbox. Harmless for every other script: nothing
+    // else here touches microphone/camera APIs at all.
+    args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  });
   // Wide/tall enough to give the toolbar (which has grown across many
   // roadmap phases -- style/font/paragraph/zoom/image controls) real
   // headroom: a narrower or shorter viewport wraps it across more

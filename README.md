@@ -79,12 +79,12 @@ verifies and how the e2e suite is structured.
 
 ### Run with Docker
 
-`docker-compose.yml` runs the whole app: the client plus all four
+`docker-compose.yml` runs the whole app: the client plus all five
 `gojiberry` backend services (docstore, fontserver, syncserver,
-translateserver), each in its own container. Run from the *parent*
-directory of both this repo and `gojiberry`, with both checked out as
-siblings (the same layout `go.mod`'s own `replace` directive already
-assumes):
+translateserver, voiceserver), each in its own container. Run from the
+*parent* directory of both this repo and `gojiberry`, with both checked
+out as siblings (the same layout `go.mod`'s own `replace` directive
+already assumes):
 
 ```
 docker compose -f OnDesign/docker-compose.yml up --build
@@ -93,6 +93,7 @@ docker compose -f OnDesign/docker-compose.yml up --build
 # fontserver:     http://localhost:8082
 # syncserver:     http://localhost:8080
 # translateserver: http://localhost:8083
+# voiceserver:    http://localhost:8084
 ```
 
 Open `http://localhost:8888`, then point it at whichever backends you
@@ -122,9 +123,78 @@ OLLAMA_MODEL=mistral ./scripts/start-ollama.sh   # non-interactive, via env var
 ./scripts/start-ollama.sh --help
 ```
 
-OnDesign's own client-side integration (an `AppConfig` field, the
-actual `/api/generate` call) is still open -- this script only stands
-the service itself up.
+### Voice (Read Aloud/Dictation), via Piper/whisper.cpp
+
+Read Aloud (task #116) and Dictation (task #117) both talk to a
+`gojiberry/voiceserver` deployment (`AppConfig.VoiceBackendURL`, the
+Settings panel's own "Voice backend URL" field) rather than the
+browser's own built-in `SpeechSynthesis`/`SpeechRecognition` APIs --
+see [docs/ROADMAP.md](docs/ROADMAP.md)'s own updated entry for why.
+`voiceserver` execs a local [Piper](https://github.com/OHF-Voice/piper1-gpl)
+install for `/speak` and a local
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp)-compatible CLI
+(plain `whisper.cpp`, or [go-whisper](https://github.com/mutablelogic/go-whisper),
+which wraps it) for `/transcribe` -- install each yourself (there's no
+setup script here the way `scripts/start-ollama.sh` gives Ollama,
+since neither tool has that project's own one-command installer), then
+point the server at both:
+
+```
+GOJIBERRY_VOICESERVER_PIPER_BINARY=/path/to/piper \
+GOJIBERRY_VOICESERVER_PIPER_MODEL=/path/to/voice.onnx \
+GOJIBERRY_VOICESERVER_WHISPER_BINARY=/path/to/whisper-cli \
+GOJIBERRY_VOICESERVER_WHISPER_MODEL=/path/to/ggml-model.bin \
+  go run ./cmd/voiceserver   # from gojiberry's own root
+```
+
+Either binary/model pair left unset still starts the server -- that
+route just reports 503 until configured, the same posture
+`translateserver` takes with no DeepL key set.
+
+## Language support
+
+Most of the editor is script/language-agnostic by construction: typing,
+formatting, layout, export, comments, and so on don't inspect document
+text at all. A handful of features do read the text itself, and those
+are currently limited in scope:
+
+- **Spell check and autocomplete** (task #79/#105) ship dictionaries
+  for four languages: English, Spanish (Español), French (Français),
+  and German (Deutsch) -- see `model.AvailableLanguages`
+  (`editor/model/spell.go`). Automatic language detection (task #160,
+  `model.DetectLanguage`) only ever guesses among these same four; a
+  document in any other language is simply never offered a switch.
+- **Hyphenation** (task #97) is English-only, full stop: it embeds one
+  pattern file, US English TeX hyphenation patterns
+  (`editor/model/hyphenation.go`'s `dict/hyph-en-us.txt.gz`). Hyphenate
+  on a document in any other language and nothing useful happens --
+  there's no pattern data to hyphenate against.
+- **Grammar check's three offline pattern rules** (task #115,
+  `editor/model/grammar.go`) assume Latin-script `.`/`!`/`?` sentence-
+  ending punctuation and a letter-case distinction (missing-
+  capitalization detection has nothing to detect in a script with no
+  case at all -- Chinese, Japanese, Thai, Arabic, and so on -- so it
+  silently never fires there, not incorrectly, just uselessly). The
+  "repeated word"/"extra spaces" rules are more general but still lean
+  on ASCII whitespace as a word separator, which doesn't hold for
+  scripts like Chinese/Japanese that don't reliably space words at
+  all. The optional local-LLM grammar backend (task #160,
+  `editor/grammarllm`) has no such limitation -- its prompt never
+  mentions English, and a capable model responds in whatever language
+  the text itself is in.
+- **Read Aloud** (task #116) speaks through whichever single Piper
+  voice model `gojiberry/voiceserver` is configured with server-side
+  -- there's no per-document or per-language voice selection, so one
+  deployment effectively speaks one language (commonly English, since
+  that's the easiest Piper voice to find). Dictation (task #117)
+  is less restrictive: whisper.cpp's own standard multilingual models
+  transcribe many languages out of the box, so this one is only as
+  English-limited as whichever whisper model an operator chooses to
+  configure (an `*.en`-suffixed model is the English-only variant;
+  the plain multilingual ones aren't).
+
+See [docs/ROADMAP.md](docs/ROADMAP.md)'s own "Language support:
+closing the English-only gaps" entry for the plan to close these.
 
 ## Roadmap
 

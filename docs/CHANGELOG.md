@@ -2946,3 +2946,102 @@ unedited from its original text.
   ArrowRight each land the cursor at the cluster's own edge in one
   keypress (never between the base consonant and its marks), and
   Ctrl+ArrowLeft jumps the whole cluster-plus-letter word in one step.
+
+- **Voice over (task #116) and Dictation (task #117).** **Done** --
+  see ROADMAP.md's own updated entry for the full reasoning behind
+  going with a local Piper/whisper.cpp backend instead of the
+  browser's own built-in `SpeechSynthesis`/`SpeechRecognition` APIs
+  (Chrome's own `SpeechRecognition` phones home to Google, the exact
+  problem `TranslateBackendURL` already exists to avoid).
+
+  `gojiberry/voiceserver` (new package, `cmd/voiceserver`) is the
+  small standalone HTTP shim neither tool needs Ollama's own precedent
+  needed -- Piper and whisper.cpp are both pure CLI tools with no
+  server mode of their own, unlike Ollama, which already speaks HTTP
+  and so needed nothing beyond a startup script
+  (`scripts/start-ollama.sh`, task #160). `POST /speak` execs Piper
+  (`--model voice.onnx --output_file <tmp>`, text piped to stdin,
+  reads the WAV back); `POST /transcribe` execs a whisper.cpp-
+  compatible CLI (`-m model.bin -f <tmp.wav> -otxt -of <tmp> -nt`,
+  reads the `.txt` back) against an uploaded multipart WAV file. Both
+  `execPiper`/`execWhisper` sit behind swappable `Server.speak`/
+  `Server.transcribe` func fields (the same shape `fontserver`'s own
+  `fetchGoogleFonts` field and `translateserver`'s own `translator`
+  interface already use), so `voiceserver/server_test.go` covers every
+  HTTP-layer behavior (503 with no binary configured, 400 on a missing
+  audio field/empty text, 502 propagating a subprocess failure, the
+  real request/response shapes) without needing a real Piper/whisper
+  install in CI. `cmd/voiceserver/Dockerfile` is deliberately not
+  `FROM scratch` the way `translateserver`'s is -- it execs a real
+  subprocess, so it needs a base image with a working shell/libc, and
+  (unlike bundling a DeepL API key) doesn't try to bundle Piper/
+  whisper.cpp's own binaries or model weights either, since which
+  voice/model an operator wants is very much their own choice; point
+  `GOJIBERRY_VOICESERVER_PIPER_BINARY`/`_WHISPER_BINARY` at paths
+  inside a mounted volume, or extend the image directly.
+
+  On OnDesign's own side, `editor/voice` (new `js && wasm` package) is
+  the thin fetch client -- `Speak`/`Transcribe`, one flat file the
+  same shape `editor/translate` already takes (no pure half to split
+  out, unlike `editor/grammarllm`, since there's no real parsing here
+  to unit test independent of the network call). A new
+  `AppConfig.VoiceBackendURL` field (Settings panel, "Voice backend
+  URL") gates both features the same opt-in way `GrammarBackendURL`
+  already does: empty by default, an `Alert` nudge (not a silent no-op)
+  if a toolbar button is clicked before it's configured.
+
+  `voiceover.go` wires the toolbar's own Read Aloud toggle
+  (`#toolbar-readaloud`): speaks the current selection, or the whole
+  document with nothing selected, playing the WAV `voice.Speak`
+  returns through a real `<audio>` element (`#voiceover-audio`,
+  `ui/shell.gox`) via the same Blob-then-object-URL shape `print.go`
+  already uses for a generated PDF -- native playback timing/buffering
+  for free, rather than anything hand-rolled. `HTMLMediaElement.play()`
+  returns a Promise that rejects (`AbortError`) if `pause()` runs
+  before it resolves, a real possibility when Stop is clicked
+  immediately after Play within the same event-loop turn; a no-op
+  `.catch` on that Promise keeps this expected, already-handled case
+  from surfacing as an unhandled-rejection console error -- caught by
+  the new e2e coverage itself, not assumed away.
+
+  `dictation.go` wires the toolbar's own Dictate toggle
+  (`#toolbar-dictate`): `navigator.mediaDevices.getUserMedia` grants
+  microphone access, then a `ScriptProcessorNode` (deliberately not the
+  newer `AudioWorkletNode`, which would need its own separate JS
+  module file loaded via `audioContext.audioWorklet.addModule` -- a
+  `ScriptProcessorNode`'s `onaudioprocess` bridges into Go the same way
+  every other DOM event handler in this app already does, despite
+  being the deprecated API) accumulates raw PCM chunks at whatever
+  sample rate the browser's own `AudioContext` picked, routed through a
+  muted (`gain.value = 0`) `GainNode` to the destination -- required
+  for `onaudioprocess` to fire at all (a browser rule: the processor
+  node must be part of a live graph reaching the destination), without
+  actually routing the raw microphone input back out to the speakers.
+  Stop tears the graph down (context closed, stream tracks stopped, the
+  `onaudioprocess` `js.Func` released) and, if anything was captured,
+  resamples/encodes it (`model.ResamplePCM`/`model.EncodeWAV16`, both
+  pure and natively tested -- linear-interpolation resampling to 16kHz,
+  a standard 44-byte-header 16-bit-PCM WAV, `model/audio_test.go`
+  covers header correctness, sample round-tripping through 16-bit
+  quantization, and clamping out-of-range input) and calls
+  `voice.Transcribe`, inserting the recognized text at the cursor
+  (`ed.doc.Insert`) on success.
+
+  Verified by native tests (`model/audio_test.go`,
+  `voiceserver/server_test.go`) and new `verify_voiceover.ts`/
+  `verify_dictation.ts` e2e coverage -- the real Piper/whisper.cpp
+  backend isn't reachable from the sandboxed test environment (and a
+  synthetic fake microphone track, from headless Chromium's own
+  `--use-fake-device-for-media-stream` flag, has no real speech in it
+  to recognize even if it were), so `/speak`/`/transcribe` are mocked
+  via `page.route` the same way `verify_canvascontextmenu.ts`'s own
+  configured-Translate-backend case already mocks `/translate`: this
+  exercises OnDesign's own request-shape/response-handling end to end
+  (no backend configured shows the nudge; Read Aloud sends the whole
+  document with nothing selected and just the selection otherwise, the
+  toolbar icon tracks play/pause state accurately, and a manual stop
+  mid-playback actually pauses the `<audio>` element; Dictation's own
+  toolbar icon tracks the recording state, and a mocked transcription
+  response really lands at the cursor after Stop) -- not Piper's real
+  audio quality or whisper.cpp's real recognition accuracy, which need
+  an actual model and a human voice to judge at all.

@@ -124,6 +124,17 @@ type AppConfig struct {
 	// that just never touched it) still names a real model rather than
 	// asking Ollama to run "".
 	GrammarBackendModel string `json:"grammarBackendModel"`
+
+	// VoiceBackendURL is a gojiberry/voiceserver base URL (e.g.
+	// "http://localhost:8084") -- empty (the default) means both Read
+	// Aloud (task #116) and Dictation (task #117) stay off. Same
+	// footing as GrammarBackendURL, not TranslateBackendURL: Piper/
+	// whisper.cpp both run fully locally behind voiceserver, no API key
+	// involved, so there's nothing here that needs protecting -- just
+	// an address to reach, opt-in for the same "don't eat a request
+	// against a backend that was never actually running" reasoning
+	// GrammarBackendURL's own doc comment gives.
+	VoiceBackendURL string `json:"voiceBackendURL"`
 }
 
 // defaultGrammarBackendModel is GrammarBackendModel's own fallback --
