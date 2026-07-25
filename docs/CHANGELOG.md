@@ -3726,18 +3726,23 @@ unedited from its original text.
   since GitHub returns 404 rather than 403 for a repo the token can't
   see at all. Nothing in this repo's own local sandbox exercises real
   GitHub Actions auth, so this genuinely couldn't have been caught
-  before a live run. Fixed by adding `ref: main` (skips the failing
+  before a live run. Fixed with `ref: main` (skips the failing
   default-branch lookup entirely, since the ref is now already known)
-  and `token: ${{ secrets.GOJIBERRY_CHECKOUT_TOKEN || github.token }}`
-  to both jobs' own gojiberry checkout step -- falls back to the
-  default token so a misconfigured repo still fails with a clear
-  checkout error rather than a confusing one further downstream, but
-  actually passing needs a real repository secret: a personal access
-  token with read access to `elaous/gojiberry` (fine-grained:
-  Contents: Read-only is enough), added once by a repo admin under
-  Settings -> Secrets and variables -> Actions ->
-  `GOJIBERRY_CHECKOUT_TOKEN`. Not something this session can create
-  itself.
+  plus a **deploy key**, not a personal access token: `ssh-key:
+  ${{ secrets.GOJIBERRY_DEPLOY_KEY }}` on both jobs' own gojiberry
+  checkout step, `actions/checkout`'s own first-class mechanism for
+  exactly this "let workflow A read repo B" case. A deploy key is
+  inherently scoped to exactly the one repository it's added to
+  (read-only here), unlike a PAT that's tied to a whole user account
+  even when fine-grained -- the initial fix used a PAT-shaped
+  `GOJIBERRY_CHECKOUT_TOKEN` secret; switched to a deploy key once a
+  narrower option was actually available. Passing CI still needs a
+  one-time setup only a repo admin can do (not something this session
+  can do itself): generate an SSH keypair, add the public half as an
+  `elaous/gojiberry` deploy key (Settings -> Deploy keys, write access
+  unchecked), and add the private half as this repo's own
+  `GOJIBERRY_DEPLOY_KEY` secret (Settings -> Secrets and variables ->
+  Actions) -- see `ci.yml`'s own doc comment for the exact steps.
 
 - **Opt-in, command-only telemetry for debugging (task #178).** New
   `editor/telemetry` package, split the same way `grammarllm` already

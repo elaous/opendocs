@@ -37,15 +37,22 @@ jobs:
           # `${{ github.token }}` a workflow run gets is scoped only to
           # the repository it's running in (OnDesign), so it can't see
           # a second, different private repo even in the same org.
-          # Falls back to `github.token` when the secret below isn't
-          # set so a fork/first run fails with a clear checkout error
-          # here rather than a confusing one later, but this job needs
-          # a real repository secret to actually pass: create a
-          # personal access token with at least read access to
-          # elaous/gojiberry (fine-grained: Contents: Read-only) and
-          # add it as this repo's own Settings -> Secrets and
-          # variables -> Actions -> GOJIBERRY_CHECKOUT_TOKEN.
-          token: ${{ secrets.GOJIBERRY_CHECKOUT_TOKEN || github.token }}
+          # A deploy key, not a personal access token, is the intended
+          # fix: it's inherently scoped to exactly this one repository
+          # (read-only), unlike a PAT tied to a whole user account, and
+          # actions/checkout has first-class support for it via
+          # ssh-key. One-time setup for a repo admin (not something
+          # this workflow, or an agent editing it, can do on its own):
+          #   1. ssh-keygen -t ed25519 -C "OnDesign CI -> gojiberry" -f gojiberry-ci-key -N ""
+          #   2. On elaous/gojiberry: Settings -> Deploy keys -> Add
+          #      deploy key -> paste gojiberry-ci-key.pub, leave "Allow
+          #      write access" unchecked.
+          #   3. On elaous/OnDesign (this repo): Settings -> Secrets
+          #      and variables -> Actions -> New repository secret ->
+          #      name GOJIBERRY_DEPLOY_KEY, value the *private* key
+          #      (gojiberry-ci-key's contents).
+          #   4. Delete the local keypair once both are saved.
+          ssh-key: ${{ secrets.GOJIBERRY_DEPLOY_KEY }}
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -111,15 +118,22 @@ jobs:
           # `${{ github.token }}` a workflow run gets is scoped only to
           # the repository it's running in (OnDesign), so it can't see
           # a second, different private repo even in the same org.
-          # Falls back to `github.token` when the secret below isn't
-          # set so a fork/first run fails with a clear checkout error
-          # here rather than a confusing one later, but this job needs
-          # a real repository secret to actually pass: create a
-          # personal access token with at least read access to
-          # elaous/gojiberry (fine-grained: Contents: Read-only) and
-          # add it as this repo's own Settings -> Secrets and
-          # variables -> Actions -> GOJIBERRY_CHECKOUT_TOKEN.
-          token: ${{ secrets.GOJIBERRY_CHECKOUT_TOKEN || github.token }}
+          # A deploy key, not a personal access token, is the intended
+          # fix: it's inherently scoped to exactly this one repository
+          # (read-only), unlike a PAT tied to a whole user account, and
+          # actions/checkout has first-class support for it via
+          # ssh-key. One-time setup for a repo admin (not something
+          # this workflow, or an agent editing it, can do on its own):
+          #   1. ssh-keygen -t ed25519 -C "OnDesign CI -> gojiberry" -f gojiberry-ci-key -N ""
+          #   2. On elaous/gojiberry: Settings -> Deploy keys -> Add
+          #      deploy key -> paste gojiberry-ci-key.pub, leave "Allow
+          #      write access" unchecked.
+          #   3. On elaous/OnDesign (this repo): Settings -> Secrets
+          #      and variables -> Actions -> New repository secret ->
+          #      name GOJIBERRY_DEPLOY_KEY, value the *private* key
+          #      (gojiberry-ci-key's contents).
+          #   4. Delete the local keypair once both are saved.
+          ssh-key: ${{ secrets.GOJIBERRY_DEPLOY_KEY }}
 
       - name: Set up Go
         uses: actions/setup-go@v5
