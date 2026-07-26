@@ -23,6 +23,29 @@ func TestResolveStyleFallsBackFromOverrideToBuiltinToNormal(t *testing.T) {
 	}
 }
 
+// TestBuiltinHeadingStylesHaveMatchingOutlineLevels guards the exact
+// mapping Document.Outline()/GenerateTableOfContents depend on:
+// "Heading N" always carries OutlineLevel N, and every non-heading
+// built-in stays at 0 (invisible to Outline/TOC), the same "never
+// touched this field" backward-compatible default every other newly
+// added Style field already gets.
+func TestBuiltinHeadingStylesHaveMatchingOutlineLevels(t *testing.T) {
+	headingLevels := map[string]int{
+		"Heading 1": 1, "Heading 2": 2, "Heading 3": 3,
+		"Heading 4": 4, "Heading 5": 5, "Heading 6": 6,
+	}
+	for name, want := range headingLevels {
+		if got := builtinStyles[name].OutlineLevel; got != want {
+			t.Fatalf("builtinStyles[%q].OutlineLevel = %d, want %d", name, got, want)
+		}
+	}
+	for _, name := range []string{"Normal", "Title", "Subtitle", "Link"} {
+		if got := builtinStyles[name].OutlineLevel; got != 0 {
+			t.Fatalf("builtinStyles[%q].OutlineLevel = %d, want 0 (not a heading)", name, got)
+		}
+	}
+}
+
 func TestDefaultStyleNameForKindMatchesHeadingsElseNormal(t *testing.T) {
 	cases := map[BlockKind]string{
 		BlockHeading1:     "Heading 1",

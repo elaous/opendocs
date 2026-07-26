@@ -842,6 +842,48 @@ func TestMarkdownShortcutBacktickConvertsToCodeBlock(t *testing.T) {
 	}
 }
 
+// TestMarkdownShortcutClearsAStaleExplicitStyleName covers a real bug
+// found while adding Style-driven Outline()/TOC detection: a line that
+// already carries an explicit StyleName (e.g. "Normal", written
+// literally by an earlier SetBlockStyle call rather than left "") kept
+// that StyleName even after a later Markdown shortcut converted its own
+// Kind -- so a freshly-typed "# " heading could still resolve to
+// whatever style was already sitting on that line, StyleForBlock's own
+// "explicit StyleName always wins over Kind's default" rule (styles.go)
+// silently overriding the shortcut's own visual/structural intent. Both
+// the space-triggered and backtick-triggered paths must clear it.
+func TestMarkdownShortcutClearsAStaleExplicitStyleName(t *testing.T) {
+	d := newDocument()
+	d.Insert("# hello")
+	d.Cursor, d.Anchor = 2, 2
+	d.Blocks[0].StyleName = "Normal" // simulates an earlier explicit style pick
+
+	if fired := d.TryMarkdownShortcut(' '); !fired {
+		t.Fatal("expected the \"# \" shortcut to fire")
+	}
+	if d.Blocks[0].Kind != BlockHeading1 {
+		t.Fatalf("Blocks[0].Kind = %v, want BlockHeading1", d.Blocks[0].Kind)
+	}
+	if d.Blocks[0].StyleName != "" {
+		t.Fatalf("Blocks[0].StyleName = %q, want \"\" (cleared, so StyleForBlock falls through to Heading 1)", d.Blocks[0].StyleName)
+	}
+	if got := d.StyleForBlock(0).OutlineLevel; got != 1 {
+		t.Fatalf("StyleForBlock(0).OutlineLevel = %d, want 1 (Heading 1's own default)", got)
+	}
+
+	d2 := newDocument()
+	d2.Insert("```")
+	d2.Cursor, d2.Anchor = 3, 3
+	d2.Blocks[0].StyleName = "Normal"
+
+	if fired := d2.TryMarkdownShortcut('`'); !fired {
+		t.Fatal("expected \"```\" to fire the code-block shortcut")
+	}
+	if d2.Blocks[0].StyleName != "" {
+		t.Fatalf("Blocks[0].StyleName = %q, want \"\" after the backtick shortcut too", d2.Blocks[0].StyleName)
+	}
+}
+
 func TestMarkdownShortcutBacktickDoesNotFireForJustOneBacktick(t *testing.T) {
 	d := newDocument()
 	d.Insert("`")

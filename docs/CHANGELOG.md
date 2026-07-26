@@ -2662,6 +2662,126 @@ unedited from its original text.
   Mark for Index → Insert Index cycle through the real context menu
   and its `Window.Prompt` dialog.
 
+- **Enhancement: style-driven outline/TOC levels, so adding or
+  removing a style rebuilds what the outline panel and Table of
+  Contents include (task #87/#110 follow-on).** **Done.** Both
+  `Document.Outline()` (the outline navigator's own data source, which
+  `GenerateTableOfContents` formats -- see the entry above) and the
+  outline navigator panel used to decide "is this block a heading"
+  purely from `BlockKind`: a hardcoded three-way switch on
+  `BlockHeading1/2/3`, with no way to add a fourth level or to have any
+  say over which styles counted at all, and completely blind to the
+  document's own style sheet -- `builtinStyles` already shipped
+  "Heading 4" through "Heading 6" (task #46), but a block styled that
+  way (`Kind` staying `BlockParagraph`, `StyleName` carrying the rest --
+  see `styles.go`'s own doc comment on why `Kind` and `Style` are
+  deliberately separate) was invisible to both features.
+
+  Fixed at the root: a new `Style.OutlineLevel int` field (0, the zero
+  value, means "not a heading, don't list it"; 1-6 means "list it at
+  this level") that `Document.Outline()` now reads via
+  `StyleForBlock(li).OutlineLevel` instead of switching on `Kind` at
+  all. `builtinStyles`' own "Heading 1" through "Heading 6" ship with
+  `OutlineLevel` 1 through 6 (everything else -- Normal, Title,
+  Subtitle, Link -- stays 0, so a document that's never touched a
+  style editor renders/outlines identically to before this field
+  existed); a document that already has `Kind: BlockHeading1/2/3`
+  blocks with no explicit `StyleName` keeps resolving through
+  `DefaultStyleNameForKind` to "Heading 1/2/3" exactly as before, so
+  every existing document's own outline/TOC is unchanged. Since
+  `builtinStyles` is compiled-in, not serialized per-document, this
+  needed no migration or backfill step for existing saved documents at
+  all -- the new field simply exists the next time `ResolveStyle` reads
+  through to the built-in table.
+
+  What's actually new: **any** style, built-in or wholly custom, can
+  now be assigned an Outline level via the Style Editor (a new
+  "Outline level" `<select>` field, None through Level 6, wired
+  alongside the existing Bold/Italic/Underline checkboxes in
+  `styleeditor.go`/`ui/styleeditorpanel.gox`) -- so a user can, say,
+  create a "Section Heading" style for a plain paragraph and have it
+  build the outline/TOC exactly like "Heading 2" would, or set an
+  existing style's own level back to None to stop it from being
+  listed. Because detection is entirely style-driven, this happens on
+  the *next* Outline()/TOC run automatically -- adding or removing a
+  style's own Outline level is the whole mechanism, not a separate
+  "which styles build the outline" list to keep in sync by hand. The
+  outline panel's own `outline-level-N` CSS class (already generic,
+  `itoa(e.Level)`) needed only two new stylesheet rules
+  (`.outline-level-4/5/6` in `index.html`) to extend its existing
+  bold/indent/font-size-by-level look through the newly-reachable
+  levels; `GenerateTableOfContents`'s own indentation
+  (`strings.Repeat("  ", e.Level-1)`) was already level-agnostic and
+  needed no change at all.
+
+  Verified: `model/outline_test.go` gained coverage for a Heading-5-
+  styled paragraph (Kind staying `BlockParagraph`) showing up correctly,
+  and for the literal add/remove scenario -- a custom style starts
+  invisible to `Outline()`, becomes visible once given an `OutlineLevel`,
+  and disappears again once it's cleared, all without touching the
+  block itself; `model/styles_test.go` gained a guard that every
+  built-in "Heading N" carries `OutlineLevel: N` and every non-heading
+  built-in stays at 0. New `e2e/verify_toc.ts` coverage drives the
+  real Style Editor end to end: create a custom style, assign it
+  Outline level 2, apply it to a paragraph, confirm both the outline
+  panel (right CSS class) and a freshly generated TOC (correct
+  indentation) include it, then clear the style's own level back to
+  None and confirm both the outline panel (back to its own empty
+  state) and a re-run TOC (a no-op, matching `insertTableOfContents`'s
+  own documented behavior for zero headings) stop including it.
+
+  Caught and fixed along the way, unrelated to this feature but found
+  while regenerating `editor/ui/*.gox.go`: an earlier session's own
+  `js.Func`-leak fix (`releaseJSFuncs` and the dozen-plus
+  `docManagerCardFuncs`-shaped tracking fields on `editor`) had been
+  hand-edited directly into the *generated* `main.gox.go` instead of
+  its real source, `main.gox` -- invisible until something else
+  triggered a regeneration (`go run ./cmd/goxc`, needed here for the
+  new Style Editor field), which silently wiped all of it back out
+  since goxc always fully regenerates its own output from source.
+  Ported the entire lost block over to `main.gox` verbatim; confirmed
+  the regenerated `main.gox.go` now matches the previously-committed
+  version byte-for-byte (`git diff` empty) and every other
+  already-regenerated `.gox.go` file was untouched by this pass
+  (`git diff --stat` showed only this change's own new
+  `style-editor-outlinelevel` field in `styleeditorpanel.gox.go`) --
+  a reminder that hand-editing must always target `.gox` sources, never
+  their own generated `.go` output.
+
+  A second, real bug caught by the full e2e suite (`verify_editing.ts`'s
+  own pre-existing "heading picker" check, unrelated to this feature's
+  own new tests) rather than in review: `TryMarkdownShortcut`
+  (`model/blocks.go`) converts a line's `Kind` (e.g. "# " → 
+  `BlockHeading1`) but never touched its `StyleName` -- harmless before
+  this change, since `Outline()` read `Kind` directly, but now a real
+  correctness bug: `StyleForBlock`'s own "an explicit `StyleName`
+  always wins over `Kind`'s default" rule (`styles.go`) means a line
+  that happened to already carry an explicit `StyleName` (even
+  `"Normal"`, written literally by an earlier `SetBlockStyle` call
+  rather than left `""`) silently kept resolving to that stale style
+  after a Markdown shortcut converted its `Kind` -- so a freshly-typed
+  "# " heading could still look and outline-detect as whatever style
+  was already sitting on that exact line, the shortcut's own visual and
+  structural intent silently defeated. Root-caused via a native
+  reproduction (`d.TryMarkdownShortcut` after manually setting
+  `StyleName`, confirming the resolved style stayed stale) once a
+  bisected, instrumented e2e repro (a `println`-based scratch build,
+  discarded once done) narrowed it down to exactly the
+  `TryMarkdownShortcut` call site. Fixed by clearing `StyleName` back
+  to `""` in both of `TryMarkdownShortcut`'s own branches (the
+  backtick-triggered code-block path and the prefix-map-triggered
+  heading/bullet/quote/etc. path) whenever it actually converts a
+  line's `Kind` -- so a shortcut-created block always resolves through
+  its own new `Kind`'s `DefaultStyleNameForKind`, the same as a freshly
+  created line already would. New
+  `TestMarkdownShortcutClearsAStaleExplicitStyleName`
+  (`model/document_test.go`) covers both branches directly. This is a
+  real, independently-valid fix regardless of the `OutlineLevel` work
+  above -- before it, a block converted this way could visually look
+  like whatever its stale style was (wrong font size/weight), a latent
+  bug this session's own style-driven Outline() change happened to
+  surface via a failing outline-count assertion, not one it introduced.
+
 - **Accessibility / screen reader support (task #88).** **Done, v1.**
   Closes this app's own longest-standing "no screen-reader story at
   all today" gap: a canvas-rendered document has no DOM text of its

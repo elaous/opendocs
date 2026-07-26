@@ -27,6 +27,17 @@ func numberField(id, label, step, min string) gox.Node {
 	)
 }
 
+// selectField renders "<label>Text <select id=...>opts</select></label>",
+// the style editor's own equivalent of numberField/checkboxField for a
+// fixed-choice property -- used for Outline level (opt/selectEl are
+// toolbar.gox's own, same package).
+func selectField(id, label string, opts ...gox.Node) gox.Node {
+	return gox.El("label", nil,
+		gox.Text(label+" "),
+		selectEl(id, "", opts...),
+	)
+}
+
 // StyleEditorPanel renders #style-editor: the named paragraph/
 // character style editor (styles.go/styleeditor.go) -- a two-column
 // layout (style list + edit form), unlike every other panel's shared
@@ -44,6 +55,15 @@ func StyleEditorPanel() gox.Node {
 		checkboxField("style-editor-bold", "Bold"),
 		checkboxField("style-editor-italic", "Italic"),
 		checkboxField("style-editor-underline", "Underline"),
+		selectField("style-editor-outlinelevel", "Outline level",
+			opt("0", "None"),
+			opt("1", "Level 1"),
+			opt("2", "Level 2"),
+			opt("3", "Level 3"),
+			opt("4", "Level 4"),
+			opt("5", "Level 5"),
+			opt("6", "Level 6"),
+		),
 		gox.El("label", nil,
 			gox.Text("Font: "),
 			gox.El("button", []gox.Attr{gox.A("id", "style-editor-font-btn"), gox.A("type", "button")}, gox.Text("Default")),

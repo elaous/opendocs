@@ -131,6 +131,7 @@ func (ed *editor) populateStyleEditorForm(s model.Style) {
 	ed.element("style-editor-bold").AsInput().SetChecked(s.Bold)
 	ed.element("style-editor-italic").AsInput().SetChecked(s.Italic)
 	ed.element("style-editor-underline").AsInput().SetChecked(s.Underline)
+	ed.element("style-editor-outlinelevel").SetValue(strconv.Itoa(s.OutlineLevel))
 	ed.element("style-editor-sizemult").SetValue(formatNumber(s.FontSizeMultiplier))
 	ed.element("style-editor-lineheight").SetValue(formatNumber(s.LineHeightMultiplier))
 	ed.element("style-editor-indent").SetValue(formatNumber(s.IndentExtra))
@@ -176,6 +177,9 @@ func (ed *editor) readStyleEditorForm() model.Style {
 	s.Bold = ed.element("style-editor-bold").AsInput().Checked()
 	s.Italic = ed.element("style-editor-italic").AsInput().Checked()
 	s.Underline = ed.element("style-editor-underline").AsInput().Checked()
+	if level, err := strconv.Atoi(ed.element("style-editor-outlinelevel").GetValue()); err == nil {
+		s.OutlineLevel = level
+	}
 	s.FontSizeMultiplier = parseStyleNumberOr("style-editor-sizemult", ed, s.FontSizeMultiplier)
 	s.LineHeightMultiplier = parseStyleNumberOr("style-editor-lineheight", ed, s.LineHeightMultiplier)
 	s.IndentExtra = parseStyleNumberOr("style-editor-indent", ed, s.IndentExtra)
