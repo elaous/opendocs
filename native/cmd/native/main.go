@@ -6,11 +6,15 @@
 //
 //	go run ./cmd/native
 //
-// This is still Phase 4 scope (see OnDesign/docs/ROADMAP.md, task
-// #107): one panel, no interactivity wired beyond what goxgio itself
-// provides for a generic button. It exists so the module has a real
-// entry point to grow from, not because this window is a usable app
-// yet.
+// Its close button (id "outline-close") is wired via
+// native.WireOutlinePanelClose to actually hide the panel -- Phase 7's
+// proof that a real editor/ui/*.gox control can do something on
+// native, via goxgio's own ID-based Renderer.On delegation, not a
+// synthetic prop OutlinePanel was changed to accept. Beyond that, this
+// is still narrow: one panel, no other controls wired, no way to bring
+// it back once closed. It exists so the module has a real entry point
+// to grow from, not because this window is a usable app yet (see
+// OnDesign/docs/ROADMAP.md, task #107).
 package main
 
 import (
@@ -40,6 +44,7 @@ func main() {
 func run(w *app.Window) error {
 	th := material.NewTheme()
 	renderer := goxgio.New()
+	visible := true
 
 	var ops op.Ops
 	for {
@@ -48,7 +53,10 @@ func run(w *app.Window) error {
 			return e.Err
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
-			renderer.Layout(gtx, th, native.OutlinePanelNode())
+			if visible {
+				native.WireOutlinePanelClose(renderer, func() { visible = false })
+				renderer.Layout(gtx, th, native.OutlinePanelNode())
+			}
 			e.Frame(gtx.Ops)
 		}
 	}

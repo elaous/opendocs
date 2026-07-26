@@ -39,6 +39,18 @@ exact nodes `ui.OutlinePanel()`/`ui.SpecialCharPanel()` themselves
 produce, unmodified; `RenderOutlinePanel`/`RenderSpecialCharPanel` just
 lay them out via a given `goxgio.Renderer`.
 
+## Real interactivity: `WireOutlinePanelClose`
+
+`OutlinePanel`'s close button (id `outline-close`) has no `onClick`
+prop -- like every real `editor/ui/*.gox` component, its interactivity
+is meant to be wired externally, by ID, the same way `main.gox`'s own
+`wire()` does for the real web app. `WireOutlinePanelClose(r, onClose)`
+registers `onClose` against that id via `goxgio.Renderer.On` (see
+gojiberry's own `goxgio/README.md`), so a real click on the button --
+still completely unmodified -- fires it. `cmd/native/main.go` uses this
+to actually hide the panel on close, the first control on `native` that
+does something.
+
 ## Verified
 
 `render_test.go` drives each panel node through Gio's own headless GPU
@@ -75,12 +87,10 @@ verified to build (`go build ./...`), not run -- the headless test in
 
 ## Not yet done
 
-This proves two panels render -- it's not a real native app yet.
-Neither panel's close button (nor `SpecialCharPanel`'s select/input)
-actually does anything (no state wiring beyond what `goxgio` already
-provides for a generic widget) -- see OnDesign's own `docs/ROADMAP.md`,
-task #107, for the still-open design fork on how real interactivity
-would get wired (`.gox` components attach event handlers by ID via
-external DOM delegation, not via props, so `goxgio` has no click
-handler to call yet even for these two). None of `editor/ui`'s other
-~29 panels or the actual document-editing canvas have been tried.
+This proves two panels render and one control (`OutlinePanel`'s close
+button) actually does something -- it's not a real native app yet.
+`SpecialCharPanel`'s select/input still don't do anything (no `On`
+wiring added for them), there's no way to bring `OutlinePanel` back
+once closed, and none of `editor/ui`'s other ~29 panels or the actual
+document-editing canvas have been tried. See OnDesign's own
+`docs/ROADMAP.md`, task #107, for the fuller picture.

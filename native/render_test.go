@@ -121,3 +121,55 @@ func TestSpecialCharPanelRendersThroughGoxgio(t *testing.T) {
 		t.Fatal("frame pixels identical to an empty div: SpecialCharPanel's own heading, select trigger, and input placeholder text never actually got painted")
 	}
 }
+
+// TestOutlineCloseButtonFiresThroughRealClick proves the interactivity
+// WireOutlinePanelClose adds actually works end to end against
+// OutlinePanelNode() -- OnDesign's real, still-unmodified outline
+// panel -- driven through goxgio's Renderer.On (ID-based delegation,
+// since OutlinePanel has no onClick prop of its own to wire directly),
+// using the same real-click mechanism (Renderer.Click, Gio's own
+// widget.Clickable.Click()) every other button-click test in this
+// thread already relies on. This is the first proof that a control on
+// a real editor/ui/*.gox component, mounted unmodified through
+// goxgio, can actually do something on native.
+func TestOutlineCloseButtonFiresThroughRealClick(t *testing.T) {
+	w, err := headless.NewWindow(300, 200)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	var closed bool
+	WireOutlinePanelClose(renderer, func() { closed = true })
+
+	frame := func() {
+		var ops op.Ops
+		var router input.Router
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Constraints: layout.Constraints{Max: image.Pt(300, 200)},
+		}
+		renderer.Layout(gtx, th, OutlinePanelNode())
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+
+	frame()
+	if closed {
+		t.Fatal("onClose fired before any click")
+	}
+
+	if !renderer.Click("outline-close") {
+		t.Fatal(`Click("outline-close"): no clickable registered for that id after the first Layout -- OutlinePanel's own close button should have id "outline-close"`)
+	}
+	frame()
+
+	if !closed {
+		t.Fatal("WireOutlinePanelClose's onClose never fired after a real click on OutlinePanel's own close button, via goxgio's ID-based Renderer.On delegation")
+	}
+}

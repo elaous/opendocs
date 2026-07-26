@@ -48,6 +48,29 @@ func RenderOutlinePanel(gtx layout.Context, th *material.Theme, r *goxgio.Render
 	return r.Layout(gtx, th, OutlinePanelNode())
 }
 
+// WireOutlinePanelClose registers onClose to fire when
+// OutlinePanelNode()'s own close button (id "outline-close", the id
+// common.gox's closeButton helper gives it) is clicked, via
+// goxgio.Renderer.On -- the ID-based delegation goxgio gained
+// specifically because ui.OutlinePanel(), like every real
+// editor/ui/*.gox component, has no onClick prop of its own: its real
+// interactivity is meant to be attached externally by ID, the same way
+// main.gox's own wire() attaches every handler in the real web app
+// (ed.on("outline-close", "click", ...)). This is the first control on
+// native that actually does something, closing the gap every earlier
+// phase's "not yet done" section flagged -- OutlinePanel itself is
+// still completely unmodified.
+//
+// Call this once per frame before laying out OutlinePanelNode via r
+// (registering the same id+event again just replaces the previous
+// handler, so calling it every frame with a fresh closure over current
+// state -- e.g. one that flips a "panel visible" flag the caller reads
+// on its next render -- is the intended, cheap use, the same shape
+// gio-counter-demo's own OnInc/OnDec closures already take).
+func WireOutlinePanelClose(r *goxgio.Renderer, onClose func()) {
+	r.On("outline-close", "click", func(gox.Event) { onClose() })
+}
+
 // SpecialCharPanelNode returns ui.SpecialCharPanel() unmodified -- the
 // special-character/symbol picker, chosen as the second real
 // editor/ui component tried on native because, unlike OutlinePanel

@@ -2662,6 +2662,45 @@ depends on what:
   build uses for that ID). Not decided yet -- a real design choice for
   whoever picks this up next, not a loose end from this pass.
 
+  **Phase 7 (done): resolved the fork -- option (a).** Confirmed the
+  fork empirically first: `grep -rn "gox.On(" ui/*.gox` returns zero
+  matches across all 30 panel files, so no real `editor/ui/*.gox`
+  component ever uses the `gox.On`/`Attr.Handler` path `goxgio` already
+  understood -- every one of them is wired purely externally, by ID, in
+  `main.gox`'s own `wire()` (`ed.on(id, event, fn)` ->
+  `element(id).AddEventListener(...)`, the same DOM-delegation pattern
+  `domrt` itself is built on). Option (a) -- extending `goxgio` itself
+  -- was therefore the right choice: it matches the actual mechanism
+  every real component's interactivity already uses, rather than a
+  native-only hack that would only ever cover `native`'s own tree.
+
+  Added `goxgio.Renderer.On(id, event, fn)` (gojiberry): registers a
+  handler by identity, checked as a fallback in
+  `layoutButton`/`layoutInput`/`layoutSelect` whenever a node has no
+  `Attr` handler of its own -- purely additive, so a node's own `Attr`
+  handler (what `gio-counter-demo`'s `Counter` uses) always wins and
+  that example's existing behavior is unaffected (confirmed via its own
+  test suite, unchanged). Verified with two new `goxgio` tests: one
+  proving `On` fires for a plain node with no `Attr` handler (the shape
+  every real component takes), one proving an `Attr` handler still
+  wins when both are registered for the same id.
+
+  In `native`, added `WireOutlinePanelClose(r, onClose)`: registers
+  `onClose` against `OutlinePanel`'s own close-button id
+  ("outline-close") via `Renderer.On`. `cmd/native/main.go` now uses it
+  to actually hide the panel on a real click -- the first control on
+  `native` that does something, and `OutlinePanel` itself is still
+  completely unmodified. Verified via a new headless-GPU test
+  (`TestOutlineCloseButtonFiresThroughRealClick`) using the same real
+  `Renderer.Click` mechanism every other button-click test in this
+  thread relies on.
+
+  Still not done: `SpecialCharPanel`'s select/input have no `On` wiring
+  yet, there's no way to bring `OutlinePanel` back once closed (no
+  state beyond the one boolean `cmd/native/main.go` itself holds), and
+  none of `editor/ui`'s other ~29 panels or the real document-editing
+  canvas have been tried.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work
