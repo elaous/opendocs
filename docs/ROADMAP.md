@@ -2417,16 +2417,68 @@ depends on what:
   1-2) still passes unchanged, confirming `Styles` being nil is a true
   no-op rather than a behavior change disguised as an opt-in.
 
-  **Not yet built, and the obvious next increment**: the *generator*
-  half -- parsing OnDesign's own real `index.html` `<style>` block (its
-  18 `--custom-properties` for tokens, its 42 real classes' `.class
-  { ... }`/`.class:hover`/`.class:disabled` rules, both confirmed simple
-  enough by hand -- no CSS grid, only two `:hover`-on-child-element
-  compound selectors, one incidental `transition`) into a real
-  `map[string]ClassStyle` at build time, flagging (not silently
-  dropping) anything it can't confidently translate. Nothing in
-  `ui/*.gox` needs to change for this -- the whole point of option 2 was
-  reusing the exact same `.gox` source both renderers already share.
+  **Phase 3b (done): `goxgio/cssgen` -- the generator half.** A
+  correction to this entry's own earlier count first: "18
+  `--custom-properties`" was double-counting -- there are 9 distinct
+  token *names* (`--bg`, `--text`, `--muted`, `--canvas-wrap-bg`,
+  `--panel-bg`, `--panel-border`, `--panel-divider`, `--hover-bg`,
+  `--active-bg`), each declared twice (once under `:root` for light,
+  once under `body.dark` for dark -- `body.dark` overrides a subset of
+  `:root`'s own, the real page's own dark-mode toggle mechanism).
+  Caught by actually re-reading the CSS before writing a parser against
+  it rather than trusting the earlier tally.
+
+  `cssgen.ParseTokens` extracts both blocks (`Dark` starts as a copy of
+  `Light`, then `body.dark`'s own redeclarations override it -- the
+  same cascade). `cssgen.Generate` parses `.class { ... }` rules for a
+  caller-given list of class names into a real
+  `map[string]goxgio.ClassStyle`, resolving `var(--x)` against a
+  `Tokens` map, recognizing `#hex` (3 or 6 digit), `rgb()`/`rgba()`
+  (real alpha, not just opaque colors), and `none`/`transparent` (a
+  real zero value, not a parse failure) for colors; 1-4 value `padding`
+  shorthand (1-2 exact, 3-4 approximated using the leading pair, since
+  `ClassStyle` has no independent per-side fields -- flagged, not
+  silent); and `border`/`border-color`/`border-width`/`border-radius`.
+  Every other real property a matched rule sets (`color`, `font-*`,
+  `position`, `cursor`, `box-shadow`, ...) is reported as a `Warning`,
+  not silently dropped -- there's simply no `ClassStyle` field for it.
+  A selector matching a wanted class that isn't a bare `.name` (a
+  `:hover`/`:disabled` variant, a compound `.a.b` selector) is also
+  reported as a `Warning` and skipped rather than merged into the base
+  style, since `ClassStyle` has no separate pseudo-state variant of its
+  own to hold it correctly.
+
+  Verified against real rules copied verbatim from `index.html` (the
+  full `:root`/`body.dark` block, plus `.font-picker`,
+  `.font-picker-item`(`:hover`), `.find-toggle`(`.active`,
+  `:disabled`), `.style-editor`, `.style-editor-inner`,
+  `.outline-level-1`, `.style-editor-closebtn`(`:hover`)), not
+  synthetic CSS -- the point was proving this handles real syntax, not
+  an idealized version of it. One real bug this test suite caught while
+  being written, not after: the first version matched a selector
+  against the wanted-class list using its *exact* text (so
+  `.find-toggle:disabled`'s "class name" was the literal string
+  `"find-toggle:disabled"`, which obviously never matched the wanted
+  name `"find-toggle"`) -- meaning every pseudo-class/compound variant
+  was silently ignored rather than reported as the `Warning` this
+  package's own doc comment promised. Fixed by extracting the
+  selector's own *leading* class name (stripping everything from the
+  first `:`/`.`/space/combinator onward) before the wanted-class
+  lookup, so `.find-toggle:disabled` is correctly recognized as "about"
+  `find-toggle`, matched, and only then rejected-and-warned for not
+  being a bare rule. Caught by asserting on the actual warnings a real
+  multi-variant class produces, not just on the base style's own
+  fields.
+
+  Nothing in `ui/*.gox` needs to change for any of this -- the whole
+  point of option 2 was reusing the exact same `.gox` source both
+  renderers already share. Not yet done: actually wiring `cssgen`'s
+  output into a real OnDesign-targeting Gio entry point that renders
+  `ui/*.gox` through `goxgio` -- `goxgio` itself still only renders the
+  `gio-counter-demo` example's own `Counter` component, not any of
+  OnDesign's real UI, so this remains proven-in-isolation
+  infrastructure rather than something visibly running the real app
+  yet.
 
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
