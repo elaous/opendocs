@@ -27,6 +27,8 @@ func (ed *editor) openOutlinePanel() {
 // the same "don't just show a blank panel" posture the font picker's
 // own "No matching fonts" empty state takes.
 func (ed *editor) renderOutline() {
+	releaseJSFuncs(ed.outlineFuncs)
+	ed.outlineFuncs = nil
 	list := ed.element("outline-list")
 	list.SetInnerHTML("")
 	entries := ed.doc.Outline()
@@ -43,13 +45,15 @@ func (ed *editor) renderOutline() {
 		item.ClassListAdd("outline-item")
 		item.ClassListAdd("outline-level-" + itoa(e.Level))
 		pos := e.Pos
-		item.AddEventListener("click", jsFuncOf(func() {
+		clickFn := jsFuncOf(func() {
 			ed.doc.Cursor = pos
 			ed.doc.Anchor = pos
 			ed.doc.ExtraCursors = nil
 			ed.element("outline-panel").ClassListAdd("hidden")
 			ed.redraw()
-		}))
+		})
+		item.AddEventListener("click", clickFn)
+		ed.outlineFuncs = append(ed.outlineFuncs, clickFn)
 		list.AppendChild(item)
 	}
 }

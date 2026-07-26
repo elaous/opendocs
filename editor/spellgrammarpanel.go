@@ -75,6 +75,8 @@ func (ed *editor) wireSpellGrammarPanel() {
 // changed since it was last open, the same reasoning openOutlinePanel/
 // openCommentsPanel's own doc comments give) and shows the panel.
 func (ed *editor) openSpellGrammarPanel() {
+	releaseJSFuncs(ed.spellGrammarListFuncs)
+	ed.spellGrammarListFuncs = nil
 	ed.renderSpellGrammarPanel()
 	ed.element("spellgrammar-panel").ClassListRemove("hidden")
 }
@@ -91,6 +93,8 @@ func (ed *editor) setSpellGrammarFilter(filter string) {
 			ed.element(id).ClassListRemove("active")
 		}
 	}
+	releaseJSFuncs(ed.spellGrammarListFuncs)
+	ed.spellGrammarListFuncs = nil
 	ed.renderSpellGrammarPanel()
 }
 
@@ -128,6 +132,13 @@ func (ed *editor) spellGrammarEntries() []spellGrammarEntry {
 
 // renderSpellGrammarPanel rebuilds #spellgrammar-list from scratch
 // against spellGrammarEntries, filtered by ed.spellGrammarFilter.
+//
+// Deliberately does not release spellGrammarListFuncs itself: fixBtn's
+// own handler below calls this synchronously from inside its own
+// still-executing click -- see documentmanager.go's
+// closeDocManagerMenu doc comment for the same hazard in more detail.
+// openSpellGrammarPanel/setSpellGrammarFilter release before their own
+// (safe, non-reentrant) calls here instead.
 func (ed *editor) renderSpellGrammarPanel() {
 	list := ed.element("spellgrammar-list")
 	list.SetInnerHTML("")
@@ -170,12 +181,14 @@ func (ed *editor) renderSpellGrammarPanel() {
 			label += " -- " + e.message
 		}
 		text.SetTextContent(label)
-		text.AddEventListener("click", jsFuncOf(func() {
+		textFn := jsFuncOf(func() {
 			ed.doc.Cursor, ed.doc.Anchor = e.lo, e.lo
 			ed.doc.ExtraCursors = nil
 			ed.element("spellgrammar-panel").ClassListAdd("hidden")
 			ed.redraw()
-		}))
+		})
+		text.AddEventListener("click", textFn)
+		ed.spellGrammarListFuncs = append(ed.spellGrammarListFuncs, textFn)
 		item.AppendChild(text)
 
 		if e.hasFix {
@@ -187,13 +200,15 @@ func (ed *editor) renderSpellGrammarPanel() {
 			} else {
 				fixBtn.SetTextContent("Fix: " + e.suggestion)
 			}
-			fixBtn.AddEventListener("click", jsFuncOf(func() {
+			fixFn := jsFuncOf(func() {
 				ed.doc.ReplaceRange(e.lo, e.hi, e.suggestion)
 				ed.grammarCacheText = "" // invalidate -- the text just changed
 				ed.redraw()
 				ed.save()
 				ed.renderSpellGrammarPanel()
-			}))
+			})
+			fixBtn.AddEventListener("click", fixFn)
+			ed.spellGrammarListFuncs = append(ed.spellGrammarListFuncs, fixFn)
 			actions.AppendChild(fixBtn)
 			item.AppendChild(actions)
 		}

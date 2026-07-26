@@ -49,6 +49,8 @@ func (ed *editor) toggleStyleEditor() {
 
 func (ed *editor) openStyleEditor() {
 	ed.element("style-editor").ClassListRemove("hidden")
+	releaseJSFuncs(ed.styleEditorListFuncs)
+	ed.styleEditorListFuncs = nil
 	ed.renderStyleEditorList()
 }
 
@@ -65,6 +67,15 @@ func (ed *editor) closeStyleEditor() {
 // renderStyleEditorList rebuilds #style-editor-list from
 // document.AllStyleNames(), highlighting whichever name is currently
 // loaded into the form (styleEditorName).
+//
+// Deliberately does not release styleEditorListFuncs itself -- unlike
+// documentmanager.go's own card-list render functions, this one is
+// reachable synchronously from inside one of its own tracked funcs
+// (loadStyleIntoEditor, called directly by a list item's own click
+// handler below, calls back into this function before returning) --
+// see loadStyleIntoEditor's own doc comment. openStyleEditor/
+// saveStyleEditorStyle/deleteStyleEditorStyle release before their own
+// (safe, non-reentrant) calls here instead.
 func (ed *editor) renderStyleEditorList() {
 	list := ed.element("style-editor-list")
 	list.SetInnerHTML("")
@@ -76,9 +87,11 @@ func (ed *editor) renderStyleEditorList() {
 		}
 		item.SetTextContent(name)
 		n := name
-		item.AddEventListener("click", jsFuncOf(func() {
+		clickFn := jsFuncOf(func() {
 			ed.loadStyleIntoEditor(n)
-		}))
+		})
+		item.AddEventListener("click", clickFn)
+		ed.styleEditorListFuncs = append(ed.styleEditorListFuncs, clickFn)
 		list.AppendChild(item)
 	}
 }
@@ -88,6 +101,13 @@ func (ed *editor) renderStyleEditorList() {
 // unsaved edit to whatever was loaded before is discarded, the same
 // "selecting something else abandons the in-progress edit" behavior a
 // real style/paragraph dialog has.
+//
+// Its own renderStyleEditorList call at the end deliberately doesn't
+// release styleEditorListFuncs first: this function runs synchronously
+// inside a list item's own click handler (renderStyleEditorList's own
+// clickFn above), itself one of the tracked funcs -- releasing here
+// would release that still-executing handler mid-call, the same hazard
+// documentmanager.go's closeDocManagerMenu doc comment covers.
 func (ed *editor) loadStyleIntoEditor(name string) {
 	ed.styleEditorName = name
 	ed.styleEditorForm = ed.doc.ResolveStyle(name)
@@ -207,6 +227,8 @@ func (ed *editor) saveStyleEditorStyle() {
 	ed.styleEditorForm = ed.readStyleEditorForm()
 	ed.doc.SetStyle(ed.styleEditorName, ed.styleEditorForm)
 	ed.refreshStyleOptions()
+	releaseJSFuncs(ed.styleEditorListFuncs)
+	ed.styleEditorListFuncs = nil
 	ed.renderStyleEditorList()
 	ed.redraw()
 	ed.save()
@@ -226,6 +248,8 @@ func (ed *editor) deleteStyleEditorStyle() {
 	ed.element("style-editor-form").ClassListAdd("hidden")
 	ed.element("style-editor-empty").ClassListRemove("hidden")
 	ed.refreshStyleOptions()
+	releaseJSFuncs(ed.styleEditorListFuncs)
+	ed.styleEditorListFuncs = nil
 	ed.renderStyleEditorList()
 	ed.redraw()
 	ed.save()

@@ -125,6 +125,8 @@ func (ed *editor) renderFontSymbols(family string) {
 		ed.showSymbolRanges(ranges)
 		return
 	}
+	releaseJSFuncs(ed.specialCharGridFuncs)
+	ed.specialCharGridFuncs = nil
 	grid := ed.element("specialchar-grid")
 	grid.SetInnerHTML("")
 	loading := ed.document.CreateElement("div")
@@ -167,6 +169,8 @@ func (ed *editor) showSymbolRanges(ranges []model.SymbolRange) {
 // matching fonts" empty state takes. Shared by both Common Symbols
 // and font-browse mode; only the empty-state wording differs.
 func (ed *editor) renderSpecialCharEntries(entries []model.SpecialChar, emptyText string) {
+	releaseJSFuncs(ed.specialCharGridFuncs)
+	ed.specialCharGridFuncs = nil
 	grid := ed.element("specialchar-grid")
 	grid.SetInnerHTML("")
 	if len(entries) == 0 {
@@ -182,11 +186,13 @@ func (ed *editor) renderSpecialCharEntries(entries []model.SpecialChar, emptyTex
 		item.SetTextContent(sc.Char)
 		item.SetAttribute("title", sc.Name)
 		item.ClassListAdd("specialchar-item")
-		item.AddEventListener("click", jsFuncOf(func() {
+		clickFn := jsFuncOf(func() {
 			ed.doc.Insert(sc.Char)
 			ed.redraw()
 			ed.save()
-		}))
+		})
+		item.AddEventListener("click", clickFn)
+		ed.specialCharGridFuncs = append(ed.specialCharGridFuncs, clickFn)
 		grid.AppendChild(item)
 	}
 }

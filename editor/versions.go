@@ -85,6 +85,8 @@ func (ed *editor) saveNamedVersion() {
 // then rebuilds #version-list from ed.versions.ListVersions's own
 // newest-first result once it resolves.
 func (ed *editor) renderVersionList() {
+	releaseJSFuncs(ed.versionListFuncs)
+	ed.versionListFuncs = nil
 	list := ed.element("version-list")
 	list.SetInnerHTML("")
 	loading := ed.document.CreateElement("div")
@@ -108,6 +110,8 @@ func (ed *editor) renderVersionList() {
 // plain message -- the same "don't just show a blank panel" posture
 // renderDocumentManagerMessage's own doc comment describes.
 func (ed *editor) renderVersionMessage(text string) {
+	releaseJSFuncs(ed.versionListFuncs)
+	ed.versionListFuncs = nil
 	list := ed.element("version-list")
 	list.SetInnerHTML("")
 	empty := ed.document.CreateElement("div")
@@ -138,6 +142,8 @@ func (ed *editor) renderVersionItems(metas []storage.VersionMeta) {
 		ed.renderVersionMessage("No versions saved yet")
 		return
 	}
+	releaseJSFuncs(ed.versionListFuncs)
+	ed.versionListFuncs = nil
 	list := ed.element("version-list")
 	list.SetInnerHTML("")
 	for _, meta := range metas {
@@ -164,12 +170,16 @@ func (ed *editor) renderVersionItems(metas []storage.VersionMeta) {
 
 		restoreBtn := ed.document.CreateElement("button")
 		restoreBtn.SetTextContent("Restore")
-		restoreBtn.AddEventListener("click", jsFuncOf(func() { ed.restoreVersion(id) }))
+		restoreFn := jsFuncOf(func() { ed.restoreVersion(id) })
+		restoreBtn.AddEventListener("click", restoreFn)
+		ed.versionListFuncs = append(ed.versionListFuncs, restoreFn)
 		actions.AppendChild(restoreBtn)
 
 		deleteBtn := ed.document.CreateElement("button")
 		deleteBtn.SetTextContent("Delete")
-		deleteBtn.AddEventListener("click", jsFuncOf(func() { ed.deleteVersion(id) }))
+		deleteFn := jsFuncOf(func() { ed.deleteVersion(id) })
+		deleteBtn.AddEventListener("click", deleteFn)
+		ed.versionListFuncs = append(ed.versionListFuncs, deleteFn)
 		actions.AppendChild(deleteBtn)
 
 		item.AppendChild(actions)

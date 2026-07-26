@@ -4791,3 +4791,115 @@ unedited from its original text.
   still passes with the fix in place, confirming the release-before-
   rebuild change didn't change any user-visible document manager
   behavior.
+
+- **The rest of the js.Func-leak audit: gojiberry's own
+  `SetTimeout`/`SetInterval`/`RequestAnimationFrame`, and every other
+  OnDesign panel file flagged by documentmanager.go's own fix above.**
+  **Done.**
+
+  **gojiberry** (`domrt/html/window.go`): none of these three ever
+  released their internal `js.FuncOf`, even after firing or being
+  cancelled -- the exact same bug, one level deeper in the framework
+  every `browser.Window().SetTimeout` call in both repos goes through.
+  Added a package-level `pendingTimers map[int]js.Func` registry (not a
+  `*Window` field: `GetWindow()` returns a fresh wrapper on every call,
+  so per-instance state would never see both the `Set` and `Clear` ends
+  of the same timer -- there's only one real global `window` object
+  underneath all of them). No mutex: `GOOS=js/GOARCH=wasm` without the
+  still-unstable threads build tag runs every goroutine cooperatively
+  on a single OS thread, so there's never genuine concurrent access to
+  race over. `SetTimeout`/`RequestAnimationFrame` now self-release
+  right after firing (a one-shot timer's own closure is never needed
+  again once it fires); `ClearTimeout`/`ClearInterval`/
+  `ClearAnimationFrame` release via the registry for a timer cancelled
+  before it fires. Browsers draw all three kinds of id from the same
+  counter (part of the spec, not an implementation detail), so one
+  shared map keyed by plain `int` is safe across all three with no
+  collision risk. Verified: native and `GOOS=js GOARCH=wasm`
+  build/vet/`gofmt -l` clean, full `go test ./...` (including
+  `examples/canvas-editor-app`, the one example that already exercises
+  `SetInterval`) passes.
+
+  **OnDesign**: went through every file the original audit's grep
+  flagged, one at a time, applying the same "track this render's own
+  `js.Func` values, release the previous render's before the next"
+  treatment documentmanager.go's own fix established -- but *not*
+  mechanically: each file's own call graph had to be traced by hand to
+  find where release is actually safe, since several turned out to
+  share documentmanager.go's own `closeDocManagerMenu` hazard (a
+  handler that's part of the tracked set calling back into the render
+  function *synchronously*, before returning -- releasing there would
+  release that handler's own still-executing `js.Func`). Two files
+  (`templates.go`, `snippets.go`) turned out to be false positives on
+  inspection: both render their own static, `model.BuiltinTemplates`/
+  `BuiltinSnippets`-backed list exactly once at startup and never
+  again, the same page-lifetime-listener shape `ed.on`'s own permanent
+  handlers already have -- nothing to leak, left untouched.
+
+  Fixed, safe to release unconditionally inside the render function
+  itself (nothing reaches it synchronously from one of its own tracked
+  funcs): `fontpicker.go` (`fontPickerFuncs`, `renderFontPickerList`),
+  `outline.go` (`outlineFuncs`, `renderOutline`), `plugin.go`
+  (`pluginCommandFuncs`, `renderPluginCommands`), `collaborators.go`
+  (`peopleListFuncs`, `renderPeopleList` -- safe because
+  `inviteCollaborator`/`removeCollaborator` only ever kick off
+  `saveACL`'s own goroutine and return, never re-render synchronously),
+  `versions.go` (`versionListFuncs`, all three of
+  `renderVersionList`/`renderVersionMessage`/`renderVersionItems` --
+  same goroutine-decoupled reasoning), and `specialchar.go`
+  (`specialCharGridFuncs`, both `renderFontSymbols` and
+  `renderSpecialCharEntries` -- picking a character just inserts it and
+  redraws, never re-triggering either render function).
+
+  Fixed with the asymmetric documentmanager.go-style split (release at
+  every *safe* caller, deliberately not inside the render function
+  itself, since at least one of its own tracked funcs calls back into
+  it synchronously): `canvascontextmenu.go` (`canvasContextMenuFuncs`
+  -- every menu item's own handler calls `closeCanvasContextMenu` as
+  its first statement before running its own action, but this file has
+  only one entry point into the render (`openCanvasContextMenu`, a
+  fresh right-click every time), so the release site is a single
+  unconditional call there rather than split across several callers
+  the way the rest of this group needs), `styleeditor.go`
+  (`styleEditorListFuncs` --
+  `loadStyleIntoEditor`, called directly by a list item's own click,
+  re-renders the same list; `openStyleEditor`/`saveStyleEditorStyle`/
+  `deleteStyleEditorStyle` release instead), `identity.go`
+  (`accountPanelFuncs` -- `signOut`'s own Sign-out-button handler
+  re-renders; `openAccountPanel` releases before both of its own calls,
+  including the one inside its own goroutine, which *is* safe since the
+  goroutine only resumes after an `Await` yields past any click's call
+  stack), `comment.go` (`commentsListFuncs` -- Resolve/Edit(via
+  `editComment`)/Delete all re-render from inside their own handler;
+  `openCommentsPanel`/`setCommentsFilter` release instead),
+  `background.go` (`backgroundListFuncs` -- Remove re-renders;
+  `openBackgroundPanel` and `addBackgroundImageFile`'s own goroutine
+  release instead), and `spellgrammarpanel.go`
+  (`spellGrammarListFuncs` -- the Fix button re-renders;
+  `openSpellGrammarPanel`/`setSpellGrammarFilter` release instead).
+  `signing.go` (`signingFuncs`) got this same treatment in the previous
+  entry above, before the rest of this audit even started -- included
+  here only for the full picture of which files ended up in which
+  bucket.
+
+  `identity.go`'s own `appendSignInProviderButtons` is shared with
+  `authgate.go`'s `renderSignInGateContent` (the sign-in-required
+  build's own full-page gate) -- changed to *return* the `js.Func`
+  values it attaches rather than discard them, so `identity.go` can
+  track them into `accountPanelFuncs` while `authgate.go` explicitly
+  (and correctly) discards its own copy: `showSignInGate` runs at most
+  once per page load (a provider click navigates the whole page away;
+  the OAuth redirect back lands on a fresh load that runs everything
+  from scratch), so there's no repeated-render leak on that path to
+  track against at all.
+
+  Verified: native and `GOOS=js GOARCH=wasm` build/vet/`gofmt -l` clean
+  after every file; the full `go test ./...` suite (editor + electron)
+  passes. One regression caught and fixed mid-pass, not at the end: the
+  first version of `specialchar.go`/`background.go`'s own field
+  additions landed in `main.gox.go` slightly out of order with a
+  checkpoint test run already in flight against the old field set,
+  producing a transient "undefined field" compile failure across
+  several build-tag-gated tests -- not a real bug, just files edited
+  out of sequence with a concurrently-running verification pass; fixed
+  by adding the missing field declarations and re-running clean.

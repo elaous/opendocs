@@ -415,6 +415,102 @@ type editor struct {
 	docManagerCardFuncs []js.Func
 	docManagerMenuFuncs []js.Func
 
+	// canvasContextMenuFuncs is the same bookkeeping for
+	// canvascontextmenu.go's own #canvas-contextmenu: its backdrop and
+	// every item() button, rebuilt from scratch on each right-click.
+	// Released only at the top of openCanvasContextMenu, not in
+	// closeCanvasContextMenu -- see that file's own doc comment at the
+	// release site for why (every item's own handler calls
+	// closeCanvasContextMenu as its first statement, still executing).
+	canvasContextMenuFuncs []js.Func
+
+	// fontPickerFuncs is the same bookkeeping for fontpicker.go's own
+	// #font-picker-list: released at the top of renderFontPickerList,
+	// before it rebuilds the list (search keystroke, initial open, or
+	// loadFonts/loadSystemFonts landing asynchronously).
+	fontPickerFuncs []js.Func
+
+	// outlineFuncs is the same bookkeeping for outline.go's own
+	// #outline-list, released at the top of renderOutline before it
+	// rebuilds the list.
+	outlineFuncs []js.Func
+
+	// signingFuncs is the same bookkeeping for signing.go's own
+	// #signing-list Remove buttons. Released before renderSigningList
+	// runs from openSigningPanel/signCurrentDocument, but deliberately
+	// NOT before the one from removeSignatureAt -- see that function's
+	// own doc comment for why (it runs synchronously inside one of
+	// these very funcs).
+	signingFuncs []js.Func
+
+	// styleEditorListFuncs is the same bookkeeping for styleeditor.go's
+	// own #style-editor-list. Released before renderStyleEditorList
+	// runs from openStyleEditor/saveStyleEditorStyle/
+	// deleteStyleEditorStyle, but deliberately NOT before the one from
+	// loadStyleIntoEditor -- see that function's own doc comment.
+	styleEditorListFuncs []js.Func
+
+	// pluginCommandFuncs is the same bookkeeping for plugin.go's own
+	// #plugins-commands buttons, released at the top of
+	// renderPluginCommands before it rebuilds the list.
+	pluginCommandFuncs []js.Func
+
+	// accountPanelFuncs is the same bookkeeping for identity.go's own
+	// #account-content (Sign out button, or one Sign-in-with-provider
+	// button per ed.authProviders entry). Released before both of
+	// openAccountPanel's own renderAccountPanel calls, but deliberately
+	// NOT before the one inside signOut -- see renderAccountPanel's own
+	// doc comment.
+	accountPanelFuncs []js.Func
+
+	// peopleListFuncs is the same bookkeeping for collaborators.go's
+	// own #people-list Remove buttons, released at the top of
+	// renderPeopleList -- safe to do unconditionally there, see that
+	// function's own doc comment for why (unlike accountPanelFuncs
+	// above, nothing reaches it synchronously from one of its own
+	// tracked funcs).
+	peopleListFuncs []js.Func
+
+	// versionListFuncs is the same bookkeeping for versions.go's own
+	// #version-list Restore/Delete buttons, released at the top of
+	// every function that rebuilds it (renderVersionList/
+	// renderVersionMessage/renderVersionItems) -- safe unconditionally,
+	// same reasoning as peopleListFuncs above: restoreVersion/
+	// deleteVersion only ever kick off a goroutine and return, they
+	// never rebuild the list synchronously from inside their own click.
+	versionListFuncs []js.Func
+
+	// commentsListFuncs is the same bookkeeping for comment.go's own
+	// #comments-list (jump-to-comment text click, Resolve/Reopen, Edit,
+	// Delete). Released before renderComments runs from
+	// openCommentsPanel/setCommentsFilter, but deliberately NOT before
+	// the ones inside the Resolve/Edit/Delete handlers themselves --
+	// see renderComments' own doc comment.
+	commentsListFuncs []js.Func
+
+	// specialCharGridFuncs is the same bookkeeping for specialchar.go's
+	// own #specialchar-grid, released at the top of renderFontSymbols
+	// and renderSpecialCharEntries -- safe unconditionally there, since
+	// picking a character just inserts it and redraws, never
+	// re-triggering either render function synchronously.
+	specialCharGridFuncs []js.Func
+
+	// backgroundListFuncs is the same bookkeeping for background.go's
+	// own #background-list Remove buttons. Released before
+	// renderBackgroundImages runs from openBackgroundPanel/
+	// addBackgroundImageFile, but deliberately NOT before the one
+	// inside the Remove button's own handler -- see
+	// renderBackgroundImages' own doc comment.
+	backgroundListFuncs []js.Func
+
+	// spellGrammarListFuncs is the same bookkeeping for
+	// spellgrammarpanel.go's own #spellgrammar-list (jump-to-issue text
+	// click, Fix button). Released before renderSpellGrammarPanel runs
+	// from openSpellGrammarPanel/setSpellGrammarFilter, but deliberately
+	// NOT before the one inside fixBtn's own handler -- see
+	// renderSpellGrammarPanel's own doc comment.
+	spellGrammarListFuncs []js.Func
+
 	// findMatches/findCurrent back the Find & Replace panel
 	// (findreplace.go): findMatches is recomputed on every query/option
 	// change, findCurrent indexes into it (-1 when there are no matches

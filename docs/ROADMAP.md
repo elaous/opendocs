@@ -1587,12 +1587,16 @@ depends on what:
   monotonic-growth-only memory model. Along the way, this also found
   and fixed a real, confirmed leak (`documentmanager.go`'s dynamically
   rebuilt cards/context menu never released their `js.Func` listeners
-  before discarding the elements they were attached to) and surfaced
-  the same still-unfixed pattern in roughly a dozen other panel files,
-  plus a framework-level gap in gojiberry's own `SetTimeout`/
-  `SetInterval`. **Still open**: the other files sharing
-  documentmanager.go's old bug, the gojiberry `SetTimeout`/`SetInterval`
-  fix, and a dedicated test for `storage/versions.go`'s own uncapped
+  before discarding the elements they were attached to), which led to
+  the same audit-and-fix pass across every other file sharing that
+  pattern (`canvascontextmenu.go`, `fontpicker.go`, `outline.go`,
+  `styleeditor.go`, `plugin.go`, `identity.go`, `collaborators.go`,
+  `versions.go`, `comment.go`, `specialchar.go`, `background.go`,
+  `spellgrammarpanel.go` -- `templates.go`/`snippets.go` turned out to
+  be false positives, see CHANGELOG.md), plus a framework-level fix in
+  gojiberry's own `SetTimeout`/`SetInterval`/`RequestAnimationFrame`
+  (`domrt/html/window.go`), which had the identical bug. **Still
+  open**: a dedicated test for `storage/versions.go`'s own uncapped
   `SaveVersion` growth (unbounded IndexedDB storage, not heap -- a
   different kind of "leak" than this entry's own heap-sampling script
   measures).
