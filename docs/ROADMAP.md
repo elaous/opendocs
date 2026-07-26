@@ -2867,6 +2867,74 @@ depends on what:
   real document-editing canvas still untried, and no control anywhere
   on `native` has real behavior behind it yet.
 
+  **Phase 13 (done): every remaining real id in `Toolbar`, wired and
+  exhaustively verified.** The user asked for both "wire more of
+  `Toolbar`'s buttons/selects" and "try more of the untried panels" at
+  once; enumerating `Toolbar`'s own real ids (`grep`-ing every
+  `btn`/`iconBtn`/`iconBtnNode`/`selectEl` call site in `toolbar.gox`)
+  turned up 71 more of them -- 59 plain click buttons and 12
+  change-based controls (10 real `<select>`s plus the two
+  `type="color"` `<input>`s) -- far too many for the one-named-
+  function-per-control shape every prior phase used to stay readable.
+  Added `native.WireToolbarButtons(r, onClick func(id string))` and
+  `native.WireToolbarValueChanges(r, onChange func(id, value string))`
+  instead: table-driven, registering `Renderer.On` for every id in a
+  `[]string`/`map` built directly from `toolbar.gox`'s own source, one
+  generic callback receiving which id fired rather than 71 near-
+  identical named functions. Confirmed via `main.gox`/`formatting.go`
+  that this is the right shape for *this* pass specifically: even the
+  real web app's own wiring for these controls is one bespoke closure
+  per id, but every single one calls into `ed.doc` (the real document
+  model) -- there is no real behavior to give any of them yet on
+  `native` (that's the "different kind of work" Phase 12 flagged), so
+  the only thing worth proving here is that every one of these 71 ids
+  actually resolves to something real and wireable, exhaustively, not
+  a hand-picked handful.
+
+  Wrote three tests to prove exactly that, each covering its whole
+  table rather than a sample: `TestToolbarButtonsAllFireThroughRealClicks`
+  clicks all 59 buttons and confirms each fires `onClick` exactly once;
+  `TestToolbarSelectsAllFireThroughRealPicks` opens and picks the real
+  first option of all 10 selects, confirming `onChange` fires with that
+  exact value; `TestToolbarColorInputsFireThroughRealTyping` focuses
+  and types into both color inputs. Writing these exhaustively (not
+  spot-checking a few ids) caught two real problems immediately:
+
+  1. **A real `goxgio` bug.** `toolbar-fontfamily-btn` -- a real button
+     nested inside `<span class="font-picker-wrap">` alongside a hidden
+     `<div>` -- had no registered clickable at all.
+     `goxgio.layoutButton` was never even running for it: the `span`/`p`
+     case in `Renderer.Layout` rendered via `textOf(n)`, which only
+     concatenates `KindText` children, silently dropping any element
+     child entirely -- so nothing inside a `<span>` wrapping real markup
+     (not just text) was ever laid out. Every other `<span>` in this
+     codebase happens to wrap only text (`iconSpan`'s own convention),
+     which is exactly why this had never surfaced before. Fixed in
+     gojiberry: `span`/`p` now falls back to the same child-layout path
+     `div` already uses whenever any child isn't text, verified with a
+     new dedicated test
+     (`TestSpanWithElementChildrenLaysOutThoseChildren`) proving a
+     button nested in a span now lays out and is clickable.
+  2. **A wrong test assumption, not a `goxgio` bug.** The color-input
+     test's first draft expected a typed `x` to produce exactly `"x"`;
+     both inputs carry a real seeded `value` from `toolbar.gox`
+     (`#111827`/`#fff59d`), and `widget.Editor.SetText` explicitly
+     resets the caret to position 0 after seeding ("move the caret to
+     the beginning", per its own doc comment) -- so a typed character
+     lands *before* the seed, not into an empty field the way every
+     other text-field test in this thread gets to assume. Fixed the
+     test's own expectation (`"x" + seed`), not the renderer.
+
+  Neither `WireToolbarButtons` nor `WireToolbarValueChanges` is hooked
+  into `cmd/native/main.go` yet, same reasoning as `WireToolbarUndoRedo`:
+  nothing to usefully do with a fired id/value without `editor/model`.
+  Every real interactive id across all four mounted components (81
+  total, across `OutlinePanel`/`SpecialCharPanel`/`LanguagePanel`/
+  `Toolbar`) now fires *something* on `native`; `editor/ui`'s other
+  ~28 panels and the real document-editing canvas remain untried, and
+  real application behavior behind any of it is still entirely
+  unstarted `editor/model` work.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work

@@ -206,3 +206,80 @@ func WireToolbarUndoRedo(r *goxgio.Renderer, onUndo func(), onRedo func()) {
 	r.On("toolbar-undo", "click", func(gox.Event) { onUndo() })
 	r.On("toolbar-redo", "click", func(gox.Event) { onRedo() })
 }
+
+// toolbarButtonIDs lists every plain click button ToolbarNode() renders,
+// other than "toolbar-undo"/"toolbar-redo"/"toolbar-outline" (already
+// covered by name above, since they're the three with an established
+// caller in cmd/native/main.go). Copied directly from toolbar.gox's own
+// btn/iconBtn/iconBtnNode call sites, in source order, deliberately not
+// including the two hidden <input type=file> elements (no click
+// semantics of their own in the real app either -- other buttons
+// trigger them programmatically) or the decorative icon-span ids
+// (toolbar-viewmode-icon etc., which live on a <span> inside the
+// button, not the button itself).
+var toolbarButtonIDs = []string{
+	"toolbar-styleeditor", "toolbar-fontfamily-btn",
+	"toolbar-bold", "toolbar-italic", "toolbar-underline", "toolbar-strikethrough",
+	"toolbar-superscript", "toolbar-subscript", "toolbar-clearformat", "toolbar-copyformat",
+	"toolbar-link", "toolbar-color-clear", "toolbar-highlight-clear",
+	"toolbar-titlecase", "toolbar-sentencecase", "toolbar-bullet", "toolbar-numbered",
+	"toolbar-indent-decrease", "toolbar-indent-increase",
+	"toolbar-indentright-decrease", "toolbar-indentright-increase",
+	"toolbar-align-left", "toolbar-align-center", "toolbar-align-right", "toolbar-align-justify",
+	"toolbar-columns-1", "toolbar-columns-2", "toolbar-columns-3", "toolbar-columns-4",
+	"toolbar-columns-2-1", "toolbar-columns-1-2",
+	"toolbar-design", "toolbar-explode", "toolbar-pageless", "toolbar-view-margins",
+	"toolbar-shortcuts", "toolbar-spellgrammar", "toolbar-history",
+	"toolbar-add-comment", "toolbar-comments", "toolbar-tag",
+	"toolbar-bullet-decrease", "toolbar-bullet-increase", "toolbar-bulletlist",
+	"toolbar-specialchar", "toolbar-insert-image", "toolbar-insert-table",
+	"toolbar-insert-formfield", "toolbar-insert-formula", "toolbar-form-fill-mode",
+	"toolbar-background", "toolbar-pageelements", "toolbar-margins",
+	"toolbar-viewmode", "toolbar-readaloud", "toolbar-dictate",
+	"toolbar-find", "toolbar-settings", "toolbar-plugins",
+}
+
+// WireToolbarButtons registers onClick to fire with a button's own id
+// whenever any button listed in toolbarButtonIDs is clicked, via
+// goxgio.Renderer.On -- one generic function rather than the
+// one-named-function-per-control shape every earlier phase in this
+// thread used (WireOutlinePanelClose, WireToolbarUndoRedo, ...),
+// because at this scale (59 buttons) that shape stops being readable,
+// and because -- unlike Undo/Redo/Outline -- none of these has real
+// behavior behind it yet on native (each one's real counterpart in
+// main.gox calls into ed.doc, the real document model, which nothing
+// here mounts): the only thing worth proving right now is that every
+// one of these ids actually resolves to a real clickable in the real,
+// unmodified Toolbar tree, which this does exhaustively (see
+// render_test.go's own TestToolbarButtonsAllFireThroughRealClicks).
+func WireToolbarButtons(r *goxgio.Renderer, onClick func(id string)) {
+	for _, id := range toolbarButtonIDs {
+		id := id
+		r.On(id, "click", func(gox.Event) { onClick(id) })
+	}
+}
+
+// toolbarValueIDs lists every ToolbarNode() control whose real event is
+// "change" carrying a string value: the ten real <select>s (four
+// distinct-per-select real options each, not SpecialCharPanel's
+// single-option font picker) plus the two type="color" <input>s
+// (toolbar-color/toolbar-highlight -- goxgio has no dedicated color-
+// picker widget, so these render and behave as a plain text field, the
+// same as any other non-checkbox <input>).
+var toolbarValueIDs = []string{
+	"toolbar-style", "toolbar-fontsize", "toolbar-lineheight", "toolbar-spacebefore",
+	"toolbar-firstlineindent", "toolbar-columngap", "toolbar-pagesize", "toolbar-zoom",
+	"toolbar-float", "toolbar-wrap",
+	"toolbar-color", "toolbar-highlight",
+}
+
+// WireToolbarValueChanges registers onChange to fire with an id and its
+// new value whenever any control listed in toolbarValueIDs changes, via
+// goxgio.Renderer.On -- see WireToolbarButtons' own doc comment for why
+// this is table-driven rather than one named function per control.
+func WireToolbarValueChanges(r *goxgio.Renderer, onChange func(id, value string)) {
+	for _, id := range toolbarValueIDs {
+		id := id
+		r.On(id, "change", func(e gox.Event) { onChange(id, gox.EventValue[string](e)) })
+	}
+}

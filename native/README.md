@@ -90,10 +90,50 @@ flagged. It also wires `WireToolbarUndoRedo` (ids `toolbar-undo`/
 lines -- `native` has no document/history model of its own yet (that
 lives in `editor/model`, not `editor/ui`), so this proves the buttons'
 own plumbing fires against the real toolbar, not real undo/redo
-behavior. `SpecialCharPanel`/`LanguagePanel`'s wirings aren't hooked
-into `main.go` yet, since neither panel has real application logic
+behavior.
+
+`WireToolbarButtons(r, onClick func(id string))` and
+`WireToolbarValueChanges(r, onChange func(id, value string))` cover
+every *other* real interactive id in `Toolbar` -- 59 plain click
+buttons and 12 change-based controls (10 `<select>`s plus the two
+`type="color"` inputs) -- via one table-driven pair of functions
+rather than one named function per control the way `WireOutlinePanelClose`/
+`WireToolbarUndoRedo` are: at this scale (71 more ids) that shape stops
+being readable, and none of them has real behavior behind it yet
+anyway (each one's real counterpart in `main.gox`/`formatting.go`/etc.
+calls into `ed.doc`, the real document model, which nothing here
+mounts). `render_test.go`'s own
+`TestToolbarButtonsAllFireThroughRealClicks`/
+`TestToolbarSelectsAllFireThroughRealPicks`/
+`TestToolbarColorInputsFireThroughRealTyping` verify every single one
+of those 71 ids exhaustively against the real, unmodified `Toolbar`
+tree -- not a hand-picked sample -- which caught two real bugs while
+writing them (see "Bugs found" below). Neither table's wiring is
+hooked into `cmd/native/main.go` yet, along with `SpecialCharPanel`'s/
+`LanguagePanel`'s, since none of them has real application logic
 behind its controls here either (no real font switch, no real symbol
 filtering, no real spellcheck-language download).
+
+### Bugs found while wiring this exhaustively
+
+- **`goxgio`: a `<span>`/`<p>` with element children (not just text)
+  silently dropped them.** `toolbar-fontfamily-btn` (a real button
+  nested inside a `<span class="font-picker-wrap">`, alongside a
+  hidden `<div>`) never registered a clickable at all --
+  `TestToolbarButtonsAllFireThroughRealClicks` caught it immediately
+  (`Click() found no registered clickable for 1/59 button ids`).
+  `goxgio`'s `span`/`p` handling only ever concatenated text children;
+  fixed there to fall back to the same child-layout path `div` uses
+  whenever any child isn't text (see gojiberry's own `goxgio/README.md`).
+- **Not a bug, a wrong test assumption:** the first draft of
+  `TestToolbarColorInputsFireThroughRealTyping` expected a typed
+  keystroke to produce just that keystroke's own text. Both color
+  inputs carry a real seeded `value` attribute from `toolbar.gox`
+  (`#111827`/`#fff59d`), and `widget.Editor.SetText` explicitly resets
+  the caret to position 0 after seeding, so a typed character lands
+  *before* the seed, not into an empty field the way every other
+  text-field test in this thread gets to assume. Fixed the test's own
+  expectation, not the renderer.
 
 ## Verified
 
@@ -131,13 +171,13 @@ verified to build (`go build ./...`), not run -- the headless tests in
 
 ## Not yet done
 
-This proves four components render and ten controls fire real
-handlers -- it's not a real native app yet. Nothing actually reacts to
-those handlers with real application behavior (the outline open/close
-pair is the only one with any observable effect on native; Undo/Redo
-just log, no real font switch, no real symbol filtering, no real
-spellcheck-language download, and none of `Toolbar`'s other several
-dozen buttons/selects are wired at all), and none of `editor/ui`'s
-other ~28 panels or the actual document-editing canvas have been
-tried. See OnDesign's own `docs/ROADMAP.md`, task #107, for the fuller
-picture.
+This proves four components render and every single one of their real
+interactive ids (81 total) fires a real handler -- it's not a real
+native app yet. Nothing actually reacts to any of them with real
+application behavior except the outline open/close pair (Undo/Redo and
+all 71 of the newly table-wired controls just log or record which id
+fired -- no real font switch, no real symbol filtering, no real
+spellcheck-language download, no real formatting/alignment/zoom/etc.),
+and none of `editor/ui`'s other ~28 panels or the actual
+document-editing canvas have been tried. See OnDesign's own
+`docs/ROADMAP.md`, task #107, for the fuller picture.

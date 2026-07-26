@@ -580,3 +580,198 @@ func TestToolbarUndoRedoFireThroughRealClicks(t *testing.T) {
 		t.Fatalf("after clicking Redo: undone=%d redone=%d, want 1 and 1", undone, redone)
 	}
 }
+
+// TestToolbarButtonsAllFireThroughRealClicks exhaustively proves
+// WireToolbarButtons's table against the real, unmodified Toolbar tree:
+// every single id in toolbarButtonIDs must resolve to a real clickable
+// (catching a typo against toolbar.gox's own source, not just a
+// hand-picked sample), and each must fire onClick exactly once from one
+// real click apiece.
+func TestToolbarButtonsAllFireThroughRealClicks(t *testing.T) {
+	w, err := headless.NewWindow(900, 400)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	clicks := map[string]int{}
+	WireToolbarButtons(renderer, func(id string) { clicks[id]++ })
+
+	frame := func() {
+		var ops op.Ops
+		var router input.Router
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Constraints: layout.Constraints{Max: image.Pt(900, 400)},
+		}
+		renderer.Layout(gtx, th, ToolbarNode())
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+
+	frame() // registers every button's own Clickable
+
+	var missing []string
+	for _, id := range toolbarButtonIDs {
+		if !renderer.Click(id) {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) > 0 {
+		t.Fatalf("Click() found no registered clickable for %d/%d button ids: %v", len(missing), len(toolbarButtonIDs), missing)
+	}
+
+	frame() // drains every pending click, firing onClick for each
+
+	var wrong []string
+	for _, id := range toolbarButtonIDs {
+		if clicks[id] != 1 {
+			wrong = append(wrong, id)
+		}
+	}
+	if len(wrong) > 0 {
+		t.Fatalf("onClick fired an unexpected number of times (want exactly 1 each) for: %v (counts: %v)", wrong, clicks)
+	}
+}
+
+// toolbarFirstOptionValues is each real <select> in Toolbar()'s own
+// first <option> value, copied directly from toolbar.gox -- used to
+// drive TestToolbarSelectsAllFireThroughRealPicks's own open-then-
+// pick-a-real-row sequence without needing every select's own full
+// option list here.
+var toolbarFirstOptionValues = map[string]string{
+	"toolbar-style":           "Normal",
+	"toolbar-fontsize":        "0",
+	"toolbar-lineheight":      "0",
+	"toolbar-spacebefore":     "0",
+	"toolbar-firstlineindent": "0",
+	"toolbar-columngap":       "24",
+	"toolbar-pagesize":        "letter",
+	"toolbar-zoom":            "fit-width",
+	"toolbar-float":           "none",
+	"toolbar-wrap":            "box",
+}
+
+// TestToolbarSelectsAllFireThroughRealPicks exhaustively proves
+// WireToolbarValueChanges against every real <select> in Toolbar
+// (10 of them, each with several genuinely distinct options, unlike
+// SpecialCharPanel's own single-option font picker): the same
+// open-trigger-then-click-a-row mechanism
+// TestSelectOpensAndFiresOnChangeOnRealClicks established in gojiberry
+// itself, driven here against every select id in one pass.
+func TestToolbarSelectsAllFireThroughRealPicks(t *testing.T) {
+	w, err := headless.NewWindow(900, 400)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	changes := map[string]string{}
+	WireToolbarValueChanges(renderer, func(id, value string) { changes[id] = value })
+
+	frame := func() {
+		var ops op.Ops
+		var router input.Router
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Constraints: layout.Constraints{Max: image.Pt(900, 400)},
+		}
+		renderer.Layout(gtx, th, ToolbarNode())
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+
+	frame()
+
+	for id, want := range toolbarFirstOptionValues {
+		if !renderer.Click(id) {
+			t.Fatalf(`Click(%q): no clickable registered for that id after the first Layout`, id)
+		}
+		frame()
+
+		rowKey := id + "\x00" + want
+		if !renderer.Click(rowKey) {
+			t.Fatalf(`Click(%q): no clickable registered for %s's own first option row -- the dropdown should be open after the previous click`, rowKey, id)
+		}
+		frame()
+
+		if changes[id] != want {
+			t.Fatalf("onChange for %q = %q, want %q", id, changes[id], want)
+		}
+	}
+}
+
+// TestToolbarColorInputsFireThroughRealTyping proves
+// WireToolbarValueChanges against Toolbar's own two type="color"
+// <input>s (toolbar-color/toolbar-highlight) -- goxgio has no
+// dedicated color-picker widget, so these behave as plain text fields,
+// driven the same Focus-then-type way
+// TestSpecialCharSearchFiresThroughRealTyping already established for
+// a text field buried inside a real multi-child panel.
+func TestToolbarColorInputsFireThroughRealTyping(t *testing.T) {
+	w, err := headless.NewWindow(900, 400)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	changes := map[string]string{}
+	WireToolbarValueChanges(renderer, func(id, value string) { changes[id] = value })
+
+	var router input.Router
+	var ops op.Ops
+	gtx := layout.Context{
+		Ops:         &ops,
+		Source:      router.Source(),
+		Constraints: layout.Constraints{Max: image.Pt(900, 400)},
+	}
+	frame := func() {
+		renderer.Layout(gtx, th, ToolbarNode())
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+
+	frame()
+
+	// Both inputs carry a real seeded "value" attribute from
+	// toolbar.gox (a starting hex color) -- widget.Editor.SetText
+	// explicitly resets the caret to position 0 after seeding
+	// ("Reset xoff and move the caret to the beginning", per its own
+	// doc comment), so a typed key.EditEvent lands *before* that seed,
+	// not into an empty field the way every other text-field test in
+	// this thread gets to assume.
+	seeds := map[string]string{
+		"toolbar-color":     "#111827",
+		"toolbar-highlight": "#fff59d",
+	}
+	for _, id := range []string{"toolbar-color", "toolbar-highlight"} {
+		if !renderer.Focus(id) {
+			t.Fatalf(`Focus(%q): no editor registered for that id after the first Layout`, id)
+		}
+		gtx.Reset()
+		frame()
+
+		router.Queue(key.EditEvent{Text: "x"})
+		gtx.Reset()
+		frame()
+
+		want := "x" + seeds[id]
+		if changes[id] != want {
+			t.Fatalf("onChange for %q = %q, want %q", id, changes[id], want)
+		}
+	}
+}
