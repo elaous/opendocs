@@ -96,15 +96,28 @@ func RenderSpecialCharPanel(gtx layout.Context, th *material.Theme, r *goxgio.Re
 // via the same logic populateSpecialCharFontOptions runs for the web
 // app (not reimplemented here), so this proves the plumbing fires end
 // to end, not a real font switch.
-//
-// specialchar.go's own "specialchar-search" input additionally wires
-// an "input" event (fired per keystroke) -- not covered here.
-// goxgio has no way to give a text field simulated focus at its real
-// on-screen position without knowing exactly where that position
-// falls inside a whole panel's layout, so it's left for whoever adds
-// that wiring next.
 func WireSpecialCharPanelFont(r *goxgio.Renderer, onFontChange func(value string)) {
 	r.On("specialchar-font", "change", func(e gox.Event) {
 		onFontChange(gox.EventValue[string](e))
+	})
+}
+
+// WireSpecialCharPanelSearch registers onSearch to fire with the
+// current text whenever SpecialCharPanelNode()'s own search input (id
+// "specialchar-search") changes, via goxgio.Renderer.On -- mirroring
+// specialchar.go's own ed.on("specialchar-search", "input", ...)
+// wiring for the real web build. goxgio doesn't distinguish "input"
+// (per keystroke) from "change" (on blur/commit) for a text field --
+// its own widget.Editor change detection already fires per keystroke,
+// closer to "input" than a blur-triggered "change" anyway -- so this
+// registers against "change", goxgio's one event name for a text
+// field. Callers still need to focus the input themselves via
+// goxgio.Renderer.Focus("specialchar-search") before typing, since
+// unlike a button/select (clickable by identity, no coordinates
+// needed) a text field only receives focus from a real pointer click
+// or a Focus call.
+func WireSpecialCharPanelSearch(r *goxgio.Renderer, onSearch func(query string)) {
+	r.On("specialchar-search", "change", func(e gox.Event) {
+		onSearch(gox.EventValue[string](e))
 	})
 }

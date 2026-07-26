@@ -2724,6 +2724,45 @@ depends on what:
   single-node test tree, wasn't attempted here. Left as real,
   not-yet-started work, not a design fork like Phase 7's.
 
+  **Phase 9 (done): solved it -- `Renderer.Focus`, not real pointer
+  coordinates.** Rather than computing a text field's exact on-screen
+  position inside a whole panel's own Flex layout (fragile, and
+  recomputed every time the layout above it changes), added
+  `goxgio.Renderer.Focus(id)`: a pending `id -> bool` map, checked at
+  the top of `layoutInput`'s text-field branch, that issues Gio's own
+  `key.FocusCmd{Tag: ed}` on the next `Layout` call -- the exact
+  mechanism `widget.Editor` already uses internally when a real pointer
+  click hits it (confirmed by reading `editor.go`'s own
+  `processPointer`), just triggered programmatically instead. This is
+  the programmatic-focus analogue of `Renderer.Click`, for the same
+  reason `Click` exists: a caller shouldn't need real pixel coordinates
+  to interact with something identified by a stable id.
+
+  Verified in `goxgio` first, in isolation
+  (`TestFocusFiresOnChangeWithoutAnyPointerClick`): a real typed
+  `key.EditEvent` fires `onChange` after `Focus` alone, with *zero*
+  `pointer.Event` dispatched at all. Then in `native`, added
+  `WireSpecialCharPanelSearch(r, onSearch)` (mirroring
+  `specialchar.go`'s own `ed.on("specialchar-search", "input", ...)` --
+  `goxgio` has no `"input"`-vs-`"change"` distinction for a text field,
+  so this registers under `"change"`, its own widget's per-keystroke
+  change detection already being closer to `"input"` than a
+  blur-triggered `"change"` anyway) and verified it end to end against
+  the real, unmodified `SpecialCharPanel` tree
+  (`TestSpecialCharSearchFiresThroughRealTyping`): `Focus` +
+  a real `key.EditEvent` fires `onSearch` with the typed text, buried
+  inside the panel's own multi-child layout, not a single isolated
+  input built just for the test.
+
+  `goxgio` now has an ID-based path to drive every interactive tag it
+  supports (click, select, checkbox, and now text-field focus) without
+  a caller ever needing real screen coordinates. What's still not done
+  is unchanged in kind, just smaller in scope: no application logic
+  behind any of `SpecialCharPanel`'s wiring (no real font switch, no
+  real symbol filtering), no way to reopen `OutlinePanel`, and
+  `editor/ui`'s other ~29 panels plus the real document-editing canvas
+  still untried.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work

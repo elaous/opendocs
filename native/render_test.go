@@ -7,6 +7,7 @@ import (
 
 	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/widget/material"
@@ -235,5 +236,70 @@ func TestSpecialCharFontChangeFiresThroughRealClick(t *testing.T) {
 	}
 	if lastValue != "" {
 		t.Fatalf(`onFontChange value = %q, want "" (the only option's own value)`, lastValue)
+	}
+}
+
+// TestSpecialCharSearchFiresThroughRealTyping proves
+// WireSpecialCharPanelSearch works end to end against
+// SpecialCharPanelNode() -- OnDesign's real, still-unmodified
+// special-character panel -- using goxgio's Renderer.Focus (since,
+// unlike the font select, a text field can't be driven by identity
+// alone: it needs real input focus before a typed key.EditEvent means
+// anything) followed by a real typed key.EditEvent, the same
+// dispatch gojiberry's own TestFocusFiresOnChangeWithoutAnyPointerClick
+// established. This is the first proof that Focus works against a
+// text field buried inside a real multi-child panel, not just a
+// single isolated input.
+func TestSpecialCharSearchFiresThroughRealTyping(t *testing.T) {
+	w, err := headless.NewWindow(300, 200)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	var fired bool
+	var lastQuery string
+	WireSpecialCharPanelSearch(renderer, func(query string) {
+		fired = true
+		lastQuery = query
+	})
+
+	var router input.Router
+	var ops op.Ops
+	gtx := layout.Context{
+		Ops:         &ops,
+		Source:      router.Source(),
+		Constraints: layout.Constraints{Max: image.Pt(300, 200)},
+	}
+	frame := func() {
+		renderer.Layout(gtx, th, SpecialCharPanelNode())
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+
+	frame()
+	if fired {
+		t.Fatal("onSearch fired before any input")
+	}
+
+	if !renderer.Focus("specialchar-search") {
+		t.Fatal(`Focus("specialchar-search"): no editor registered for that id after the first Layout`)
+	}
+	gtx.Reset()
+	frame()
+
+	router.Queue(key.EditEvent{Text: "arrow"})
+	gtx.Reset()
+	frame()
+
+	if !fired {
+		t.Fatal("WireSpecialCharPanelSearch's onSearch never fired from a real typed key.EditEvent after Focus, against the real SpecialCharPanel tree")
+	}
+	if lastQuery != "arrow" {
+		t.Fatalf("onSearch query = %q, want \"arrow\"", lastQuery)
 	}
 }
