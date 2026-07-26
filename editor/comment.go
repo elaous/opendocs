@@ -80,6 +80,8 @@ func (ed *editor) commitCommentPanel() {
 // document changed since it was last open, the same reasoning
 // openOutlinePanel's own doc comment gives) and shows the panel.
 func (ed *editor) openCommentsPanel() {
+	releaseJSFuncs(ed.commentsListFuncs)
+	ed.commentsListFuncs = nil
 	ed.renderComments()
 	ed.element("comments-panel").ClassListRemove("hidden")
 }
@@ -119,6 +121,8 @@ func (ed *editor) setCommentsFilter(filter string) {
 			ed.element(id).ClassListRemove("active")
 		}
 	}
+	releaseJSFuncs(ed.commentsListFuncs)
+	ed.commentsListFuncs = nil
 	ed.renderComments()
 }
 
@@ -159,6 +163,15 @@ func (ed *editor) commentAuthorEmail() string {
 // @mention highlighting, mention.go's commentSegments), a
 // Resolve/Reopen toggle, a Delete button, and jumps the cursor to the
 // comment's own anchor range (commentRange) when its text is clicked.
+//
+// Deliberately does not release commentsListFuncs itself: resolveBtn's
+// own handler below, and editBtn's (via editComment), both call this
+// function again synchronously from inside their own still-executing
+// click -- releasing here would release that handler's own underlying
+// js.Func mid-call, the same hazard documentmanager.go's
+// closeDocManagerMenu doc comment covers in more detail.
+// openCommentsPanel/setCommentsFilter release before their own (safe,
+// non-reentrant) calls here instead.
 func (ed *editor) renderComments() {
 	list := ed.element("comments-list")
 	list.SetInnerHTML("")
@@ -200,7 +213,7 @@ func (ed *editor) renderComments() {
 				text.AppendChild(ed.document.CreateTextNode(seg.Text))
 			}
 		}
-		text.AddEventListener("click", jsFuncOf(func() {
+		textFn := jsFuncOf(func() {
 			lo, _, ok := ed.doc.CommentRange(c.ID)
 			if !ok {
 				return
@@ -209,7 +222,9 @@ func (ed *editor) renderComments() {
 			ed.doc.ExtraCursors = nil
 			ed.element("comments-panel").ClassListAdd("hidden")
 			ed.redraw()
-		}))
+		})
+		text.AddEventListener("click", textFn)
+		ed.commentsListFuncs = append(ed.commentsListFuncs, textFn)
 		item.AppendChild(text)
 
 		actions := ed.document.CreateElement("div")
@@ -221,29 +236,35 @@ func (ed *editor) renderComments() {
 		} else {
 			resolveBtn.SetTextContent("Resolve")
 		}
-		resolveBtn.AddEventListener("click", jsFuncOf(func() {
+		resolveFn := jsFuncOf(func() {
 			ed.doc.SetCommentResolved(c.ID, !c.Resolved)
 			ed.renderComments()
 			ed.redraw()
 			ed.save()
-		}))
+		})
+		resolveBtn.AddEventListener("click", resolveFn)
+		ed.commentsListFuncs = append(ed.commentsListFuncs, resolveFn)
 		actions.AppendChild(resolveBtn)
 
 		editBtn := ed.document.CreateElement("button")
 		editBtn.SetTextContent("Edit")
-		editBtn.AddEventListener("click", jsFuncOf(func() {
+		editFn := jsFuncOf(func() {
 			ed.editComment(c.ID, c.Text)
-		}))
+		})
+		editBtn.AddEventListener("click", editFn)
+		ed.commentsListFuncs = append(ed.commentsListFuncs, editFn)
 		actions.AppendChild(editBtn)
 
 		deleteBtn := ed.document.CreateElement("button")
 		deleteBtn.SetTextContent("Delete")
-		deleteBtn.AddEventListener("click", jsFuncOf(func() {
+		deleteFn := jsFuncOf(func() {
 			ed.doc.DeleteComment(c.ID)
 			ed.renderComments()
 			ed.redraw()
 			ed.save()
-		}))
+		})
+		deleteBtn.AddEventListener("click", deleteFn)
+		ed.commentsListFuncs = append(ed.commentsListFuncs, deleteFn)
 		actions.AppendChild(deleteBtn)
 
 		item.AppendChild(actions)

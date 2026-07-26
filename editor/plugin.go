@@ -266,6 +266,8 @@ func (ed *editor) runPluginCommand(name string) {
 // the currently loaded plugin's own command list (empty -- and so
 // cleared -- with none loaded).
 func (ed *editor) renderPluginCommands() {
+	releaseJSFuncs(ed.pluginCommandFuncs)
+	ed.pluginCommandFuncs = nil
 	list := ed.element("plugins-commands")
 	list.SetInnerHTML("")
 	if ed.plugin == nil {
@@ -275,9 +277,11 @@ func (ed *editor) renderPluginCommands() {
 		name := cmd.Name
 		btn := ed.document.CreateElement("button")
 		btn.SetTextContent("Run: " + cmd.Label)
-		btn.AddEventListener("click", jsFuncOf(func() {
+		clickFn := jsFuncOf(func() {
 			ed.runPluginCommand(name)
-		}))
+		})
+		btn.AddEventListener("click", clickFn)
+		ed.pluginCommandFuncs = append(ed.pluginCommandFuncs, clickFn)
 		list.AppendChild(btn)
 	}
 }

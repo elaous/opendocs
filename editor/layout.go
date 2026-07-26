@@ -53,7 +53,7 @@ import (
 // non-alphabetic token, or simply a word nobody ever asked to be
 // hyphenated) falls through to that same unchanged per-character wrap,
 // exactly as if this whole feature didn't exist.
-func layoutDocument(ctx *html.Context2D, d *model.Document) *model.Layout {
+func layoutDocument(ctx html.Canvas2D, d *model.Document) *model.Layout {
 	n := d.Len()
 	lay := &model.Layout{Chars: make([]model.CharLayout, n+1)}
 	// nextForcedBreak is set by the word-lookahead below to a buffer

@@ -1587,12 +1587,16 @@ depends on what:
   monotonic-growth-only memory model. Along the way, this also found
   and fixed a real, confirmed leak (`documentmanager.go`'s dynamically
   rebuilt cards/context menu never released their `js.Func` listeners
-  before discarding the elements they were attached to) and surfaced
-  the same still-unfixed pattern in roughly a dozen other panel files,
-  plus a framework-level gap in gojiberry's own `SetTimeout`/
-  `SetInterval`. **Still open**: the other files sharing
-  documentmanager.go's old bug, the gojiberry `SetTimeout`/`SetInterval`
-  fix, and a dedicated test for `storage/versions.go`'s own uncapped
+  before discarding the elements they were attached to), which led to
+  the same audit-and-fix pass across every other file sharing that
+  pattern (`canvascontextmenu.go`, `fontpicker.go`, `outline.go`,
+  `styleeditor.go`, `plugin.go`, `identity.go`, `collaborators.go`,
+  `versions.go`, `comment.go`, `specialchar.go`, `background.go`,
+  `spellgrammarpanel.go` -- `templates.go`/`snippets.go` turned out to
+  be false positives, see CHANGELOG.md), plus a framework-level fix in
+  gojiberry's own `SetTimeout`/`SetInterval`/`RequestAnimationFrame`
+  (`domrt/html/window.go`), which had the identical bug. **Still
+  open**: a dedicated test for `storage/versions.go`'s own uncapped
   `SaveVersion` growth (unbounded IndexedDB storage, not heap -- a
   different kind of "leak" than this entry's own heap-sampling script
   measures).
@@ -2006,3 +2010,278 @@ depends on what:
   rethinking from scratch. Font enumeration would if anything get
   *simpler* under Wails (shell out to `fc-list`/equivalent directly
   from Go, no `font-list` npm dependency or IPC bridge needed).
+- **Research: a genuine native mobile backend (task #107), "one Go/gox
+  codebase, ship everywhere" -- not a WebView wrapper. Phase 0 spike
+  and Phase 1 (real `domrt` interface extraction) both done, real
+  findings below -- see this entry's own "Phase 1" and "iOS/Mac"
+  subsections further down for what's new since Phase 0.** The
+  ambition: compile the *same* domrt/gox-based application straight to
+  a native iOS/Android binary -- no bundled WASM VM, no embedded
+  WebView -- the way Flutter ships one Dart+Skia codebase to every
+  platform via its own renderer, not a wrapped web view. Concretely
+  scoped as three separable questions, investigated in this order
+  because each one gates whether the next is worth attempting at all:
+  (1) can `domrt`'s own API surface (`Context2D`, `Element`,
+  `Document`, `Window`, ...) be backed by something other than
+  `syscall/js` at all; (2) if so, what does OnDesign's own code need to
+  change to stop assuming a browser is underneath; (3) what's genuinely
+  new (native file pickers, push notifications, biometrics) with no
+  browser equivalent to abstract in the first place.
+
+  **Phase 0 (done): can `domrt.Context2D`'s own API shape be backed by
+  something other than `syscall/js`, concretely?** Spiked against
+  [Gio](https://gioui.org) (`gioui.org`, MIT-licensed, pure Go except
+  for small per-platform cgo shims) rather than hand-writing a
+  CoreGraphics/`android.graphics` cgo bridge from scratch: Gio already
+  is "one Go codebase, real native iOS/Android/desktop/wasm binaries"
+  (its own `app/os_android.go`/`app/os_ios.go` files are the same
+  package that built this spike's own Linux binary), so adopting it as
+  a `domrt` backend is a much smaller, bounded piece of work than
+  building and maintaining a from-scratch native-graphics bridge per
+  platform forever.
+
+  A throwaway spike program (not committed -- lived in a scratch
+  directory, discarded after this writeup) defined a small interface
+  mirroring four of the real `Context2D`'s own method shapes
+  (`SetFillStyle`, `FillRect`, `SetFont`, `FillText` -- representative
+  of what OnDesign's own page rendering leans on most), implemented it
+  against Gio's `op`/`paint`/`clip`/`text` primitives instead of
+  `js.Value`, and ran one drawing routine (a filled page-rectangle plus
+  a line of text -- the same rough shape a tiny slice of an OnDesign
+  page render takes) through it in a real `app.Window`, headless under
+  Xvfb, screenshotted for visual confirmation. **It worked**: a real,
+  antialiased blue rectangle with real shaped text on top of it,
+  rendered by a genuine native Linux binary with no browser and no WASM
+  runtime involved at all. (One rendering glitch noted, not chased
+  further at spike depth: the text's own trailing character rendered
+  faint/differently-weighted, likely a `material.Label`
+  color-material/clip interaction at the constraint boundary -- a real
+  fidelity detail Phase 2 below would need to actually resolve, not
+  evidence the core approach doesn't work.)
+
+  Building the spike surfaced its own real, useful friction, all
+  resolved but worth recording for whoever attempts Phase 1+ on a
+  fresh machine: Gio's desktop backend needs `libxkbcommon-dev`,
+  `libwayland-dev`, `libvulkan-dev`, `libegl1-mesa-dev`,
+  `libgles2-mesa-dev`, `libxkbcommon-x11-dev`, `libx11-xcb-dev`,
+  `libxcursor-dev`, and `libxfixes-dev` (none present by default in
+  this sandbox; a plain `apt-get install` of all of them, plus the
+  `nowayland` build tag since this sandbox's Wayland headers alone
+  weren't enough to satisfy Gio's Wayland *and* X11 cgo probes
+  simultaneously, got a clean build) -- genuinely a one-time
+  dev-environment cost, not a per-build one, and irrelevant to the
+  actual Android/iOS targets (which don't touch X11/Wayland/EGL-on-
+  Linux at all, gomobile's own toolchain handles those separately).
+
+  **The bigger, more important finding, unrelated to Gio specifically:
+  `domrt.Context2D` and `domrt.Element` are concrete structs wrapping
+  `js.Value` directly today (`Context struct { Context js.Value }`,
+  etc.) -- not interfaces.** There is no existing seam to swap an
+  implementation into at all. Before any backend-swapping is possible
+  for real (Gio or otherwise), `domrt` needs an actual architectural
+  change: extract real Go interfaces for the methods a caller
+  genuinely needs (not necessarily the full ~40-method surface of
+  either type at once -- a narrower, need-driven interface is easier to
+  satisfy with a second implementation and easier to keep both
+  implementations honest against), with the existing `js.Value`-backed
+  structs becoming the *first* implementation of it, not a special
+  case. This is real, load-bearing framework work in its own right --
+  the actual Phase 1 below -- not a detail Phase 0's spike needed to
+  solve to prove the concept.
+
+  **Directly answering "is this a gox rewrite, a port, or something
+  else": it's genuinely both, split cleanly along a line this spike
+  helped draw.** OnDesign's own rendering has two distinct surfaces
+  that need *different* treatment:
+  - **The document canvas** (pages/text/layout, drawn via `Context2D`
+    calls from `layout.go`/`main.gox`) is the **portable ~70%**: a
+    *port*, not a rewrite. It's already written against a narrow,
+    well-defined drawing API; once that API is a real interface (Phase
+    1), the existing Go code driving it barely changes -- this spike's
+    own `drawDemoPage(c Canvas2D)` function is written entirely against
+    the interface and would run unchanged against a real (`js`-backed)
+    `Context2D` or the Gio-backed one built for it.
+  - **The chrome** (toolbar, panels, menus, dialogs -- today real DOM
+    elements, generated once at build time by `goxc` from `ui/*.gox`
+    into static HTML, then mutated at runtime via `domrt.Element`'s own
+    `SetTextContent`/`ClassListAdd`/`SetAttribute`/etc. -- see the
+    i18n/l10n entry above for the fuller "`ui/*.gox` is build-time-only"
+    finding this reuses) is the **genuinely hard, rewrite part.** Gio
+    has no DOM tree, no CSS cascade, no `innerHTML`, no `class` list to
+    toggle -- it's immediate-mode widgets laid out fresh every frame via
+    `layout.Flex`/`layout.Stack`. `goxc`'s existing gox-source-to-HTML
+    code generator has no way to target that model; it would need a
+    genuinely new sibling code generator (gox AST → a Gio widget-tree
+    Go program) rather than a modified version of the existing one, and
+    every `domrt.Element` method a `.gox` file's *runtime* wiring calls
+    today (every `ed.element(id).SetTextContent(...)`-shaped call
+    across `editor/*.go`) needs a Gio-native equivalent that often has
+    no 1:1 mapping (there's no "the id'd span's own text content" to
+    set in an immediate-mode widget tree -- the *next frame's* widget
+    tree just gets built with different text baked in). Ironically,
+    the actually-hard-to-build InDesign-like canvas is the *more*
+    portable half; the "ordinary web app chrome" that was closest to
+    free on the web becomes the real rewrite.
+
+  A third, smaller bucket, neither a port nor a rewrite exactly:
+  anywhere OnDesign's own code reaches `syscall/js.Value` *directly*,
+  bypassing `domrt`'s typed wrappers entirely (confirmed present, e.g.
+  `documentmanager.go`'s own raw `js.FuncOf(func(this js.Value, args
+  []js.Value) any { ... args[0].Get("touches") ... })` for touch
+  events -- see the perf/memory-leak entry above for how that file got
+  audited for an unrelated reason and this was noticed along the way).
+  That's un-portable by construction, a real, mechanical *migration*
+  onto `domrt`'s own typed interfaces as a prerequisite -- bounded,
+  file-by-file work, not framework design.
+
+  Fourth bucket, not really about `domrt`/gox at all: `Fetch`/`File`/
+  IndexedDB-backed storage (the storage adapters, `fontserver` calls,
+  translation/grammar backend calls) have no browser to call into on
+  mobile -- but this is arguably *easier* natively than on web, not
+  harder: a real compiled binary can just use Go's own `net/http`
+  directly, no CORS, no `fetch`'s own limitations, no XHR polyfilling
+  needed at all. `editor/storage`'s adapter interfaces are already
+  storage-agnostic (`LocalStorage`/`IndexedDB` are two of six existing
+  `Adapter` implementations, per gojiberry's own README) -- a new
+  mobile-native adapter (SQLite via a cgo driver, or the filesystem
+  directly) is additive, not a rework of that abstraction.
+
+  **A structural constraint of this environment worth stating plainly
+  now, not discovering later:** this sandbox can build and test the
+  Android/Linux side of any of this (gomobile's Android toolchain runs
+  fine on Linux, and this spike's own desktop build already proves the
+  underlying Gio/cgo toolchain works here) but categorically **cannot**
+  build, run, or test anything for iOS -- Apple's own toolchain
+  (Xcode) only runs on macOS, a hard requirement with no
+  workaround, not a missing-package problem `apt-get` can fix.
+  Whichever phase below first needs a real iOS build will need to
+  happen on a Mac, by someone with one, not in this environment.
+
+  **Phased path, revised now that Phase 0 has real findings instead of
+  a plan sketch:**
+  1. **Extract real interfaces in `domrt`** for the subset of
+     `Context2D`/`Element` methods OnDesign's own rendering and chrome
+     code actually calls (audit `editor/`'s own call sites first --
+     narrower than porting all ~40+~60 methods of both types
+     speculatively), with the existing `js.Value`-backed structs as
+     the first, unchanged-behavior implementation. Native tests only
+     (no browser needed) verifying the existing wasm build still
+     passes unchanged against the new interface -- this phase should
+     be invisible to every existing test.
+  2. **A real Gio-backed `domrt` implementation**, built out from this
+     spike's four-method proof to the full interface Phase 1 defines,
+     including the text-rendering fidelity issue this spike's own
+     screenshot surfaced and, harder, validating `MeasureTextWidth`
+     parity against the real browser `Context2D` closely enough that
+     `layout.go`'s existing pixel-perfect line-breaking/pagination math
+     (built and tuned against real browser font metrics) doesn't
+     silently drift on the Gio backend -- its own dedicated
+     verification pass, not assumed free.
+  3. **Migrate every direct `syscall/js.Value` reach in `editor/*.go`**
+     onto the Phase 1 interfaces -- the bounded, mechanical prerequisite
+     bucket above, doable and independently valuable (and testable)
+     before Phase 4 even starts.
+  4. **A new gox → Gio-widget-tree code generator**, `goxc`'s sibling
+     for the chrome, and a decision -- likely per-component, via the
+     user's own original annotation idea -- about which panels are
+     worth this treatment first rather than attempting all ~30 `ui/*.gox`
+     files in one pass.
+  5. **Wire `gomobile`/Gio's own `app` package as the real iOS/Android
+     entrypoint**, replacing `wasm_exec.js`'s role; a `mobile/` package
+     for native-only concerns (file picker, push notifications,
+     biometrics) with no browser equivalent to abstract at all.
+  6. Android build/run validated in this environment once Phase 4+5
+     land; iOS build/validation deferred to whoever has the Mac to do
+     it, per the constraint above.
+
+  Nothing past Phase 0 is built. This is deliberately still a research
+  entry, not a queued implementation task -- the real scope Phase 0
+  revealed (a genuine `domrt` architecture change, a new code
+  generator, a font-metrics fidelity validation pass, and a hard
+  platform split on who can even test the iOS half) is framework-level
+  work spanning both repos, not a single ticket.
+
+  **Phase 1 (done): extract a real `Canvas2D` interface in `domrt`,
+  and prove it against OnDesign's own actual usage, not a guess.**
+  Audited `editor/*.go` directly (grep for every `Context2D`-shaped
+  method call) rather than porting the concrete type's full ~40-method
+  surface speculatively: exactly 29 distinct methods are ever called.
+  `domrt/html/canvas2d.go` gained `Canvas2D`, an interface listing
+  precisely those 29 (`SetFillStyle`, `FillRect`, `FillText`,
+  `MeasureTextWidth`, `Save`/`Restore`/`Translate`/`Transform`, ...),
+  with `*Context2D` satisfying it (`var _ Canvas2D = (*Context2D)(nil)`,
+  a compile-time check, zero behavior change). OnDesign's own `ed.ctx`
+  field (`main.gox`) and `layoutDocument`'s own `ctx` parameter
+  (`layout.go`) -- the *only* two places the concrete type was ever
+  named -- changed from `*html.Context2D` to `html.Canvas2D`; every one
+  of the 178+ real call sites across `editor/*.go` needed no change at
+  all, and both repos build/vet/test clean. This is the real proof the
+  interface is complete: if it were missing even one method OnDesign
+  actually calls, this wouldn't have compiled.
+
+  **Also done: a portable `Fetch` story, reusing `net/http` instead of
+  inventing a new abstraction.** `gojiberry/domrt/browser.Fetch`/
+  `FetchOpts`/`FetchTimeout` (the existing browser-only API, a bespoke
+  `*browser.Response` shape) stay as they are -- migrating their real
+  existing callers is its own separate, mechanical task, not attempted
+  here. New alongside them: `browser.FetchTransport`, an
+  `http.RoundTripper` that translates a real `*http.Request` into a
+  `fetch()` call and back into a real `*http.Response` (full request/
+  response bodies, a real multi-value `Headers` object built via
+  `.append()` rather than a plain object literal that would silently
+  drop repeated header values, and `req.Context()` cancellation wired
+  to a real `AbortController`, mirroring `doFetch`'s own timeout-driven
+  abort). The point: code written against a plain `*http.Client`/
+  `*http.Request` never has to know or care which platform it's
+  running on -- on native/mobile, `http.DefaultTransport` already does
+  real TCP/TLS via the OS with zero wrapper needed at all (confirming
+  the "easier natively than on web" call this entry made in its own
+  Phase 0 writeup); on web, wiring in `FetchTransport` is the one line
+  `&http.Client{Transport: browser.FetchTransport{}}`. Verified: native
+  and `GOOS=js GOARCH=wasm` build/vet/gofmt clean, plus the full
+  existing `go test ./...` (unaffected, since this is new code, not a
+  changed call site). **Not yet verified**: a real, driven-in-a-browser
+  round trip against a live server (the way every other piece of new
+  functionality in this whole engagement gets proven) -- an honest gap
+  disclosed rather than silently skipped, left for whoever next reaches
+  for `FetchTransport` for real to confirm end to end.
+
+  **A major correction to this entry's own Phase 4 sketch above,
+  found by accident while looking for a Fetch-testing precedent to
+  reuse:** gojiberry already has `examples/gio-counter-demo`, a
+  real, working, *tested* `gox.Node`-to-Gio renderer
+  (`goxgio/render.go`) -- not hypothetical future work, already
+  committed, already proven with pixel-diffed screenshots through
+  Gio's own headless GPU backend. It walks the exact same
+  renderer-agnostic `gox.Node` tree `domrt.Mount`/`gox.Render` (server-
+  side HTML) already consume, laying it out via Gio's `layout`/
+  `widget/material` packages instead: `div` → `layout.Flex` (reading
+  one layout hint, `data-axis`, since Gio has no CSS to carry a flex
+  direction), `span`/`p` → `material.Label`, `button` →
+  `material.Button` with real click-handling (a `map[string]
+  *widget.Clickable` keyed by `Node.Key` or the element's own `id`,
+  since a Gio `Clickable` must persist across frames but the `Node`
+  tree is rebuilt fresh every one). This directly undercuts this
+  entry's own earlier claim that the gox→native-widget-tree codegen is
+  "the genuinely hard, rewrite part" needing to be built from nothing --
+  it doesn't; a real foundation already exists, proven end to end with
+  the same rigor (headless-GPU pixel verification, not just "it
+  compiles") this whole engagement holds every other feature to. What's
+  still real, disclosed work: `goxgio`'s own tag vocabulary is
+  deliberately minimal (`div`/`span`/`p`/`button`/text only, no
+  `input`/`select`/`checkbox`/`textarea`/`canvas`, no CSS-class-driven
+  styling) -- OnDesign's own ~30 `ui/*.gox` files lean on all of those
+  and more, so extending `goxgio` to cover OnDesign's actual real
+  markup vocabulary is still the task, just a scoped *extension* of
+  working, tested code rather than a new renderer built from a blank
+  page.
+
+  **iOS/Mac: explicitly deferred, not attempted in this environment.**
+  Confirming this entry's own earlier "hard constraint" note: this
+  sandbox has no Xcode and never will, so no iOS build/test work
+  happens here at all. The plan going forward is to pick this back up
+  later via Claude Code's own CLI running directly on a real Mac, once
+  that's set up -- the Android/Linux/desktop side of this work (proven
+  buildable and, via `gio-counter-demo`'s own headless-GPU tests,
+  testable in this exact sandbox) keeps progressing here in the
+  meantime, since it isn't gated on that at all.

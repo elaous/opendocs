@@ -25,6 +25,8 @@
 package editor
 
 import (
+	"syscall/js"
+
 	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
@@ -219,6 +221,8 @@ func (ed *editor) wireAccountPanel() {
 // overlapping refresh whose response could land, and repaint, after a
 // later one's.
 func (ed *editor) openAccountPanel() {
+	releaseJSFuncs(ed.accountPanelFuncs)
+	ed.accountPanelFuncs = nil
 	ed.renderAccountPanel()
 	ed.element("account-panel").ClassListRemove("hidden")
 	if !ed.tryBeginAsync("account-refresh") {
@@ -228,6 +232,13 @@ func (ed *editor) openAccountPanel() {
 		defer ed.endAsync("account-refresh")
 		ed.refreshCurrentUser()
 		ed.fetchAuthProviders()
+		// Reached only from this goroutine, never nested inside one of
+		// accountPanelFuncs' own still-executing callbacks (the awaits
+		// above already yielded past any such call stack), so releasing
+		// here is safe -- unlike renderAccountPanel's own internal call
+		// from signOut below, see that function's own doc comment.
+		releaseJSFuncs(ed.accountPanelFuncs)
+		ed.accountPanelFuncs = nil
 		ed.renderAccountPanel()
 	}()
 }
@@ -239,6 +250,14 @@ func (ed *editor) openAccountPanel() {
 // (documentmanager.go) uses, since a
 // provider's own DisplayName or a user's own Name/Email is untrusted
 // server-supplied text that has no business being parsed as markup.
+//
+// Deliberately does not release accountPanelFuncs itself: signOut
+// below calls this synchronously from inside the very "Sign out"
+// button's own click handler, one of the funcs this would otherwise
+// release mid-call -- see documentmanager.go's closeDocManagerMenu doc
+// comment for the same hazard in more detail. openAccountPanel
+// releases before both of its own (safe, non-reentrant) calls here
+// instead.
 func (ed *editor) renderAccountPanel() {
 	container := ed.element("account-content")
 	container.SetInnerHTML("")
@@ -258,7 +277,9 @@ func (ed *editor) renderAccountPanel() {
 
 		signOutBtn := ed.document.CreateElement("button")
 		signOutBtn.SetTextContent("Sign out")
-		signOutBtn.AddEventListener("click", jsFuncOf(func() { ed.signOut() }))
+		signOutFn := jsFuncOf(func() { ed.signOut() })
+		signOutBtn.AddEventListener("click", signOutFn)
+		ed.accountPanelFuncs = append(ed.accountPanelFuncs, signOutFn)
 		container.AppendChild(signOutBtn)
 		return
 	}
@@ -270,7 +291,7 @@ func (ed *editor) renderAccountPanel() {
 		return
 	}
 
-	ed.appendSignInProviderButtons(container)
+	ed.accountPanelFuncs = append(ed.accountPanelFuncs, ed.appendSignInProviderButtons(container)...)
 }
 
 // appendSignInProviderButtons appends the "No sign-in providers..."
@@ -278,13 +299,17 @@ func (ed *editor) renderAccountPanel() {
 // to container -- the shared tail end of renderAccountPanel and
 // showSignInGate's own renderSignInGateContent (authgate.go), factored
 // out once the gate needed the exact same rendering a second time.
-func (ed *editor) appendSignInProviderButtons(container *html.Element) {
+// Returns every js.Func it attached so each caller can track them in
+// its own dedicated slice (accountPanelFuncs here; showSignInGate's
+// own doc comment explains why it doesn't bother).
+func (ed *editor) appendSignInProviderButtons(container *html.Element) []js.Func {
 	if len(ed.authProviders) == 0 {
 		msg := ed.document.CreateElement("p")
 		msg.SetTextContent("No sign-in providers are configured on this server.")
 		container.AppendChild(msg)
-		return
+		return nil
 	}
+	var funcs []js.Func
 	for _, p := range ed.authProviders {
 		name := p.Name
 		label := p.DisplayName
@@ -294,7 +319,10 @@ func (ed *editor) appendSignInProviderButtons(container *html.Element) {
 		btn := ed.document.CreateElement("button")
 		btn.ClassListAdd("account-provider-btn")
 		btn.SetTextContent("Sign in with " + label)
-		btn.AddEventListener("click", jsFuncOf(func() { ed.beginSignIn(name) }))
+		clickFn := jsFuncOf(func() { ed.beginSignIn(name) })
+		btn.AddEventListener("click", clickFn)
+		funcs = append(funcs, clickFn)
 		container.AppendChild(btn)
 	}
+	return funcs
 }

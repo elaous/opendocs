@@ -41,6 +41,8 @@ func (ed *editor) wireBackgroundPanel() {
 // shows it.
 func (ed *editor) openBackgroundPanel() {
 	ed.element("background-mode").SetValue(ed.doc.BackgroundMode)
+	releaseJSFuncs(ed.backgroundListFuncs)
+	ed.backgroundListFuncs = nil
 	ed.renderBackgroundImages()
 	ed.element("background-panel").ClassListRemove("hidden")
 }
@@ -52,6 +54,14 @@ func (ed *editor) openBackgroundPanel() {
 // pointed straight at the same data: URL the document itself stores,
 // no decode/caching layer needed for a static list like this one) and
 // its own Remove button.
+//
+// Deliberately does not release backgroundListFuncs itself: removeBtn's
+// own handler below calls this synchronously from inside its own
+// still-executing click -- see documentmanager.go's
+// closeDocManagerMenu doc comment for the same hazard in more detail.
+// openBackgroundPanel/addBackgroundImageFile release before their own
+// (safe, non-reentrant -- the latter from inside its own goroutine)
+// calls here instead.
 func (ed *editor) renderBackgroundImages() {
 	list := ed.element("background-list")
 	list.SetInnerHTML("")
@@ -75,12 +85,14 @@ func (ed *editor) renderBackgroundImages() {
 
 		removeBtn := ed.document.CreateElement("button")
 		removeBtn.SetTextContent("Remove")
-		removeBtn.AddEventListener("click", jsFuncOf(func() {
+		removeFn := jsFuncOf(func() {
 			ed.doc.RemoveBackgroundImage(i)
 			ed.renderBackgroundImages()
 			ed.redraw()
 			ed.save()
-		}))
+		})
+		removeBtn.AddEventListener("click", removeFn)
+		ed.backgroundListFuncs = append(ed.backgroundListFuncs, removeFn)
 		item.AppendChild(removeBtn)
 
 		list.AppendChild(item)
@@ -100,6 +112,13 @@ func (ed *editor) addBackgroundImageFile(file browser.File) {
 			return
 		}
 		ed.doc.AddBackgroundImage(src)
+		// Safe here (unlike the removeBtn handler renderBackgroundImages'
+		// own doc comment covers): this goroutine only resumes after
+		// ReadAsDataURL's own await yields past whatever click started
+		// it, so it's never nested inside one of backgroundListFuncs'
+		// own still-executing callbacks.
+		releaseJSFuncs(ed.backgroundListFuncs)
+		ed.backgroundListFuncs = nil
 		ed.renderBackgroundImages()
 		ed.redraw()
 		ed.save()

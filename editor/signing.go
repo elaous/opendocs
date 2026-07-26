@@ -72,6 +72,8 @@ func (ed *editor) wireSigningPanel() {
 // changed, invalidating an earlier signature, since it was last open)
 // and shows it.
 func (ed *editor) openSigningPanel() {
+	releaseJSFuncs(ed.signingFuncs)
+	ed.signingFuncs = nil
 	ed.renderSigningList()
 	ed.element("signing-panel").ClassListRemove("hidden")
 }
@@ -103,6 +105,8 @@ func (ed *editor) signCurrentDocument() {
 	if _, err := model.SignDocument(ed.doc, priv, name, time.Now().UTC().Format(time.RFC3339)); err != nil {
 		return
 	}
+	releaseJSFuncs(ed.signingFuncs)
+	ed.signingFuncs = nil
 	ed.renderSigningList()
 	// Mutated ed.doc.Signatures directly (unlike versions.go's own
 	// saveNamedVersion/deleteVersion, which act on a separate
@@ -117,6 +121,18 @@ func (ed *editor) signCurrentDocument() {
 // removeSignatureAt deletes the signature at index after a
 // confirmation prompt -- the same destructive-action posture
 // deleteDocument/deleteVersion already take.
+//
+// Deliberately does NOT release ed.signingFuncs before its own
+// renderSigningList call, unlike openSigningPanel/signCurrentDocument:
+// this runs synchronously inside the very "Remove" button's own click
+// handler (renderSigningList's own removeBtn below), which is itself
+// one of the funcs tracked in ed.signingFuncs -- releasing here would
+// release that handler's own underlying js.Func mid-call, the same
+// hazard documentmanager.go's closeDocManagerMenu doc comment covers
+// in more detail. Left for the next openSigningPanel/
+// signCurrentDocument to release instead, bounding rather than
+// eliminating the leak from repeated Remove clicks within one open
+// session.
 func (ed *editor) removeSignatureAt(index int) {
 	if !browser.Window().Confirm("Remove this signature? This can't be undone.") {
 		return
@@ -180,7 +196,9 @@ func (ed *editor) renderSigningList() {
 
 		removeBtn := ed.document.CreateElement("button")
 		removeBtn.SetTextContent("Remove")
-		removeBtn.AddEventListener("click", jsFuncOf(func() { ed.removeSignatureAt(index) }))
+		removeFn := jsFuncOf(func() { ed.removeSignatureAt(index) })
+		removeBtn.AddEventListener("click", removeFn)
+		ed.signingFuncs = append(ed.signingFuncs, removeFn)
 		item.AppendChild(removeBtn)
 
 		list.AppendChild(item)

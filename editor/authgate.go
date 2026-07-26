@@ -91,5 +91,12 @@ func (ed *editor) renderSignInGateContent() {
 		return
 	}
 
+	// Return value (the js.Func values this attached) deliberately
+	// discarded, unlike identity.go's own renderAccountPanel: this
+	// whole function runs at most once per page load (Main's own doc
+	// comment above -- a provider click navigates the entire page away,
+	// and the OAuth redirect back lands on a fresh load that runs this
+	// from scratch), not a rebuild loop within one session, so there's
+	// no repeated-render leak here to track against.
 	ed.appendSignInProviderButtons(container)
 }

@@ -77,6 +77,24 @@ type Style struct {
 	// normalizeAlignment/applyRowAlignment for how it actually shifts
 	// a row's own laid-out characters.
 	Alignment string
+	// OutlineLevel is this style's own document-structure role: 0 (the
+	// zero value, so a style that's never touched this stays invisible
+	// to Outline/TOC exactly as before this field existed) means "not a
+	// heading, don't list it," 1-6 means "list it at this level" --
+	// what Document.Outline() (and, downstream, both the outline
+	// navigator panel and Insert Table of Contents) actually reads to
+	// decide which blocks are headings, instead of the three hardcoded
+	// BlockKind values it used to switch on. Deliberately a property of
+	// the *style*, not the block: this is what makes "which styles
+	// build the outline/TOC" something a user edits via the Style
+	// Editor (assign a level to any style, built-in or custom, or set
+	// it back to 0 to stop including it) rather than something wired
+	// into three fixed Markdown-shortcut-only BlockKinds -- adding or
+	// removing a style's own OutlineLevel takes effect the next time
+	// Outline()/GenerateTableOfContents runs, the same "re-run to
+	// refresh" model the TOC's own snapshot already has (see
+	// GenerateTableOfContents's own doc comment).
+	OutlineLevel int
 }
 
 // builtinStyles seeds every document's style sheet: Normal (the
@@ -99,22 +117,22 @@ var builtinStyles = map[string]Style{
 		Name: "Subtitle", FontSizeMultiplier: 1.4, Italic: true, LineHeightMultiplier: 1.6,
 	},
 	"Heading 1": {
-		Name: "Heading 1", FontSizeMultiplier: 1.6, Bold: true, LineHeightMultiplier: 1.6,
+		Name: "Heading 1", FontSizeMultiplier: 1.6, Bold: true, LineHeightMultiplier: 1.6, OutlineLevel: 1,
 	},
 	"Heading 2": {
-		Name: "Heading 2", FontSizeMultiplier: 1.35, Bold: true, LineHeightMultiplier: 1.35,
+		Name: "Heading 2", FontSizeMultiplier: 1.35, Bold: true, LineHeightMultiplier: 1.35, OutlineLevel: 2,
 	},
 	"Heading 3": {
-		Name: "Heading 3", FontSizeMultiplier: 1.15, Bold: true, LineHeightMultiplier: 1.15,
+		Name: "Heading 3", FontSizeMultiplier: 1.15, Bold: true, LineHeightMultiplier: 1.15, OutlineLevel: 3,
 	},
 	"Heading 4": {
-		Name: "Heading 4", FontSizeMultiplier: 1.08, Bold: true, LineHeightMultiplier: 1.15,
+		Name: "Heading 4", FontSizeMultiplier: 1.08, Bold: true, LineHeightMultiplier: 1.15, OutlineLevel: 4,
 	},
 	"Heading 5": {
-		Name: "Heading 5", FontSizeMultiplier: 1.04, Bold: true, Italic: true, LineHeightMultiplier: 1.1,
+		Name: "Heading 5", FontSizeMultiplier: 1.04, Bold: true, Italic: true, LineHeightMultiplier: 1.1, OutlineLevel: 5,
 	},
 	"Heading 6": {
-		Name: "Heading 6", FontSizeMultiplier: 1, Bold: true, Italic: true, LineHeightMultiplier: 1.1,
+		Name: "Heading 6", FontSizeMultiplier: 1, Bold: true, Italic: true, LineHeightMultiplier: 1.1, OutlineLevel: 6,
 	},
 	"Link": {
 		Name: "Link", CharacterStyle: true, FontSizeMultiplier: 1, Underline: true, LineHeightMultiplier: 1,

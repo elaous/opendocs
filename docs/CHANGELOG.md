@@ -2662,6 +2662,126 @@ unedited from its original text.
   Mark for Index → Insert Index cycle through the real context menu
   and its `Window.Prompt` dialog.
 
+- **Enhancement: style-driven outline/TOC levels, so adding or
+  removing a style rebuilds what the outline panel and Table of
+  Contents include (task #87/#110 follow-on).** **Done.** Both
+  `Document.Outline()` (the outline navigator's own data source, which
+  `GenerateTableOfContents` formats -- see the entry above) and the
+  outline navigator panel used to decide "is this block a heading"
+  purely from `BlockKind`: a hardcoded three-way switch on
+  `BlockHeading1/2/3`, with no way to add a fourth level or to have any
+  say over which styles counted at all, and completely blind to the
+  document's own style sheet -- `builtinStyles` already shipped
+  "Heading 4" through "Heading 6" (task #46), but a block styled that
+  way (`Kind` staying `BlockParagraph`, `StyleName` carrying the rest --
+  see `styles.go`'s own doc comment on why `Kind` and `Style` are
+  deliberately separate) was invisible to both features.
+
+  Fixed at the root: a new `Style.OutlineLevel int` field (0, the zero
+  value, means "not a heading, don't list it"; 1-6 means "list it at
+  this level") that `Document.Outline()` now reads via
+  `StyleForBlock(li).OutlineLevel` instead of switching on `Kind` at
+  all. `builtinStyles`' own "Heading 1" through "Heading 6" ship with
+  `OutlineLevel` 1 through 6 (everything else -- Normal, Title,
+  Subtitle, Link -- stays 0, so a document that's never touched a
+  style editor renders/outlines identically to before this field
+  existed); a document that already has `Kind: BlockHeading1/2/3`
+  blocks with no explicit `StyleName` keeps resolving through
+  `DefaultStyleNameForKind` to "Heading 1/2/3" exactly as before, so
+  every existing document's own outline/TOC is unchanged. Since
+  `builtinStyles` is compiled-in, not serialized per-document, this
+  needed no migration or backfill step for existing saved documents at
+  all -- the new field simply exists the next time `ResolveStyle` reads
+  through to the built-in table.
+
+  What's actually new: **any** style, built-in or wholly custom, can
+  now be assigned an Outline level via the Style Editor (a new
+  "Outline level" `<select>` field, None through Level 6, wired
+  alongside the existing Bold/Italic/Underline checkboxes in
+  `styleeditor.go`/`ui/styleeditorpanel.gox`) -- so a user can, say,
+  create a "Section Heading" style for a plain paragraph and have it
+  build the outline/TOC exactly like "Heading 2" would, or set an
+  existing style's own level back to None to stop it from being
+  listed. Because detection is entirely style-driven, this happens on
+  the *next* Outline()/TOC run automatically -- adding or removing a
+  style's own Outline level is the whole mechanism, not a separate
+  "which styles build the outline" list to keep in sync by hand. The
+  outline panel's own `outline-level-N` CSS class (already generic,
+  `itoa(e.Level)`) needed only two new stylesheet rules
+  (`.outline-level-4/5/6` in `index.html`) to extend its existing
+  bold/indent/font-size-by-level look through the newly-reachable
+  levels; `GenerateTableOfContents`'s own indentation
+  (`strings.Repeat("  ", e.Level-1)`) was already level-agnostic and
+  needed no change at all.
+
+  Verified: `model/outline_test.go` gained coverage for a Heading-5-
+  styled paragraph (Kind staying `BlockParagraph`) showing up correctly,
+  and for the literal add/remove scenario -- a custom style starts
+  invisible to `Outline()`, becomes visible once given an `OutlineLevel`,
+  and disappears again once it's cleared, all without touching the
+  block itself; `model/styles_test.go` gained a guard that every
+  built-in "Heading N" carries `OutlineLevel: N` and every non-heading
+  built-in stays at 0. New `e2e/verify_toc.ts` coverage drives the
+  real Style Editor end to end: create a custom style, assign it
+  Outline level 2, apply it to a paragraph, confirm both the outline
+  panel (right CSS class) and a freshly generated TOC (correct
+  indentation) include it, then clear the style's own level back to
+  None and confirm both the outline panel (back to its own empty
+  state) and a re-run TOC (a no-op, matching `insertTableOfContents`'s
+  own documented behavior for zero headings) stop including it.
+
+  Caught and fixed along the way, unrelated to this feature but found
+  while regenerating `editor/ui/*.gox.go`: an earlier session's own
+  `js.Func`-leak fix (`releaseJSFuncs` and the dozen-plus
+  `docManagerCardFuncs`-shaped tracking fields on `editor`) had been
+  hand-edited directly into the *generated* `main.gox.go` instead of
+  its real source, `main.gox` -- invisible until something else
+  triggered a regeneration (`go run ./cmd/goxc`, needed here for the
+  new Style Editor field), which silently wiped all of it back out
+  since goxc always fully regenerates its own output from source.
+  Ported the entire lost block over to `main.gox` verbatim; confirmed
+  the regenerated `main.gox.go` now matches the previously-committed
+  version byte-for-byte (`git diff` empty) and every other
+  already-regenerated `.gox.go` file was untouched by this pass
+  (`git diff --stat` showed only this change's own new
+  `style-editor-outlinelevel` field in `styleeditorpanel.gox.go`) --
+  a reminder that hand-editing must always target `.gox` sources, never
+  their own generated `.go` output.
+
+  A second, real bug caught by the full e2e suite (`verify_editing.ts`'s
+  own pre-existing "heading picker" check, unrelated to this feature's
+  own new tests) rather than in review: `TryMarkdownShortcut`
+  (`model/blocks.go`) converts a line's `Kind` (e.g. "# " → 
+  `BlockHeading1`) but never touched its `StyleName` -- harmless before
+  this change, since `Outline()` read `Kind` directly, but now a real
+  correctness bug: `StyleForBlock`'s own "an explicit `StyleName`
+  always wins over `Kind`'s default" rule (`styles.go`) means a line
+  that happened to already carry an explicit `StyleName` (even
+  `"Normal"`, written literally by an earlier `SetBlockStyle` call
+  rather than left `""`) silently kept resolving to that stale style
+  after a Markdown shortcut converted its `Kind` -- so a freshly-typed
+  "# " heading could still look and outline-detect as whatever style
+  was already sitting on that exact line, the shortcut's own visual and
+  structural intent silently defeated. Root-caused via a native
+  reproduction (`d.TryMarkdownShortcut` after manually setting
+  `StyleName`, confirming the resolved style stayed stale) once a
+  bisected, instrumented e2e repro (a `println`-based scratch build,
+  discarded once done) narrowed it down to exactly the
+  `TryMarkdownShortcut` call site. Fixed by clearing `StyleName` back
+  to `""` in both of `TryMarkdownShortcut`'s own branches (the
+  backtick-triggered code-block path and the prefix-map-triggered
+  heading/bullet/quote/etc. path) whenever it actually converts a
+  line's `Kind` -- so a shortcut-created block always resolves through
+  its own new `Kind`'s `DefaultStyleNameForKind`, the same as a freshly
+  created line already would. New
+  `TestMarkdownShortcutClearsAStaleExplicitStyleName`
+  (`model/document_test.go`) covers both branches directly. This is a
+  real, independently-valid fix regardless of the `OutlineLevel` work
+  above -- before it, a block converted this way could visually look
+  like whatever its stale style was (wrong font size/weight), a latent
+  bug this session's own style-driven Outline() change happened to
+  surface via a failing outline-count assertion, not one it introduced.
+
 - **Accessibility / screen reader support (task #88).** **Done, v1.**
   Closes this app's own longest-standing "no screen-reader story at
   all today" gap: a canvas-rendered document has no DOM text of its
@@ -4791,3 +4911,115 @@ unedited from its original text.
   still passes with the fix in place, confirming the release-before-
   rebuild change didn't change any user-visible document manager
   behavior.
+
+- **The rest of the js.Func-leak audit: gojiberry's own
+  `SetTimeout`/`SetInterval`/`RequestAnimationFrame`, and every other
+  OnDesign panel file flagged by documentmanager.go's own fix above.**
+  **Done.**
+
+  **gojiberry** (`domrt/html/window.go`): none of these three ever
+  released their internal `js.FuncOf`, even after firing or being
+  cancelled -- the exact same bug, one level deeper in the framework
+  every `browser.Window().SetTimeout` call in both repos goes through.
+  Added a package-level `pendingTimers map[int]js.Func` registry (not a
+  `*Window` field: `GetWindow()` returns a fresh wrapper on every call,
+  so per-instance state would never see both the `Set` and `Clear` ends
+  of the same timer -- there's only one real global `window` object
+  underneath all of them). No mutex: `GOOS=js/GOARCH=wasm` without the
+  still-unstable threads build tag runs every goroutine cooperatively
+  on a single OS thread, so there's never genuine concurrent access to
+  race over. `SetTimeout`/`RequestAnimationFrame` now self-release
+  right after firing (a one-shot timer's own closure is never needed
+  again once it fires); `ClearTimeout`/`ClearInterval`/
+  `ClearAnimationFrame` release via the registry for a timer cancelled
+  before it fires. Browsers draw all three kinds of id from the same
+  counter (part of the spec, not an implementation detail), so one
+  shared map keyed by plain `int` is safe across all three with no
+  collision risk. Verified: native and `GOOS=js GOARCH=wasm`
+  build/vet/`gofmt -l` clean, full `go test ./...` (including
+  `examples/canvas-editor-app`, the one example that already exercises
+  `SetInterval`) passes.
+
+  **OnDesign**: went through every file the original audit's grep
+  flagged, one at a time, applying the same "track this render's own
+  `js.Func` values, release the previous render's before the next"
+  treatment documentmanager.go's own fix established -- but *not*
+  mechanically: each file's own call graph had to be traced by hand to
+  find where release is actually safe, since several turned out to
+  share documentmanager.go's own `closeDocManagerMenu` hazard (a
+  handler that's part of the tracked set calling back into the render
+  function *synchronously*, before returning -- releasing there would
+  release that handler's own still-executing `js.Func`). Two files
+  (`templates.go`, `snippets.go`) turned out to be false positives on
+  inspection: both render their own static, `model.BuiltinTemplates`/
+  `BuiltinSnippets`-backed list exactly once at startup and never
+  again, the same page-lifetime-listener shape `ed.on`'s own permanent
+  handlers already have -- nothing to leak, left untouched.
+
+  Fixed, safe to release unconditionally inside the render function
+  itself (nothing reaches it synchronously from one of its own tracked
+  funcs): `fontpicker.go` (`fontPickerFuncs`, `renderFontPickerList`),
+  `outline.go` (`outlineFuncs`, `renderOutline`), `plugin.go`
+  (`pluginCommandFuncs`, `renderPluginCommands`), `collaborators.go`
+  (`peopleListFuncs`, `renderPeopleList` -- safe because
+  `inviteCollaborator`/`removeCollaborator` only ever kick off
+  `saveACL`'s own goroutine and return, never re-render synchronously),
+  `versions.go` (`versionListFuncs`, all three of
+  `renderVersionList`/`renderVersionMessage`/`renderVersionItems` --
+  same goroutine-decoupled reasoning), and `specialchar.go`
+  (`specialCharGridFuncs`, both `renderFontSymbols` and
+  `renderSpecialCharEntries` -- picking a character just inserts it and
+  redraws, never re-triggering either render function).
+
+  Fixed with the asymmetric documentmanager.go-style split (release at
+  every *safe* caller, deliberately not inside the render function
+  itself, since at least one of its own tracked funcs calls back into
+  it synchronously): `canvascontextmenu.go` (`canvasContextMenuFuncs`
+  -- every menu item's own handler calls `closeCanvasContextMenu` as
+  its first statement before running its own action, but this file has
+  only one entry point into the render (`openCanvasContextMenu`, a
+  fresh right-click every time), so the release site is a single
+  unconditional call there rather than split across several callers
+  the way the rest of this group needs), `styleeditor.go`
+  (`styleEditorListFuncs` --
+  `loadStyleIntoEditor`, called directly by a list item's own click,
+  re-renders the same list; `openStyleEditor`/`saveStyleEditorStyle`/
+  `deleteStyleEditorStyle` release instead), `identity.go`
+  (`accountPanelFuncs` -- `signOut`'s own Sign-out-button handler
+  re-renders; `openAccountPanel` releases before both of its own calls,
+  including the one inside its own goroutine, which *is* safe since the
+  goroutine only resumes after an `Await` yields past any click's call
+  stack), `comment.go` (`commentsListFuncs` -- Resolve/Edit(via
+  `editComment`)/Delete all re-render from inside their own handler;
+  `openCommentsPanel`/`setCommentsFilter` release instead),
+  `background.go` (`backgroundListFuncs` -- Remove re-renders;
+  `openBackgroundPanel` and `addBackgroundImageFile`'s own goroutine
+  release instead), and `spellgrammarpanel.go`
+  (`spellGrammarListFuncs` -- the Fix button re-renders;
+  `openSpellGrammarPanel`/`setSpellGrammarFilter` release instead).
+  `signing.go` (`signingFuncs`) got this same treatment in the previous
+  entry above, before the rest of this audit even started -- included
+  here only for the full picture of which files ended up in which
+  bucket.
+
+  `identity.go`'s own `appendSignInProviderButtons` is shared with
+  `authgate.go`'s `renderSignInGateContent` (the sign-in-required
+  build's own full-page gate) -- changed to *return* the `js.Func`
+  values it attaches rather than discard them, so `identity.go` can
+  track them into `accountPanelFuncs` while `authgate.go` explicitly
+  (and correctly) discards its own copy: `showSignInGate` runs at most
+  once per page load (a provider click navigates the whole page away;
+  the OAuth redirect back lands on a fresh load that runs everything
+  from scratch), so there's no repeated-render leak on that path to
+  track against at all.
+
+  Verified: native and `GOOS=js GOARCH=wasm` build/vet/`gofmt -l` clean
+  after every file; the full `go test ./...` suite (editor + electron)
+  passes. One regression caught and fixed mid-pass, not at the end: the
+  first version of `specialchar.go`/`background.go`'s own field
+  additions landed in `main.gox.go` slightly out of order with a
+  checkpoint test run already in flight against the old field set,
+  producing a transient "undefined field" compile failure across
+  several build-tag-gated tests -- not a real bug, just files edited
+  out of sequence with a concurrently-running verification pass; fixed
+  by adding the missing field declarations and re-running clean.

@@ -67,12 +67,28 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 		ed.redraw()
 	}
 
+	// Released only here, at the top of a fresh open -- not in
+	// closeCanvasContextMenu, which every item's own handler below
+	// calls as its *first* statement while still executing as part of
+	// that item's own click dispatch. Releasing there would release
+	// the very func that's still running: harmless for that call, but
+	// a real double-click can still synchronously dispatch a second
+	// time on the same, by-then-detached-but-still-listening button
+	// before Go's event loop gets a turn, which would then be calling
+	// an already-Released func -- see documentmanager.go's own
+	// docManagerMenuFuncs doc comment for the concrete test
+	// (verify_guard.ts) that caught this exact shape of bug there.
+	releaseJSFuncs(ed.canvasContextMenuFuncs)
+	ed.canvasContextMenuFuncs = nil
+
 	root := ed.element("canvas-contextmenu")
 	root.SetInnerHTML("")
 
 	backdrop := ed.document.CreateElement("div")
 	backdrop.ClassListAdd("canvas-contextmenu-backdrop")
-	backdrop.AddEventListener("click", jsFuncOf(ed.closeCanvasContextMenu))
+	backdropFn := jsFuncOf(ed.closeCanvasContextMenu)
+	backdrop.AddEventListener("click", backdropFn)
+	ed.canvasContextMenuFuncs = append(ed.canvasContextMenuFuncs, backdropFn)
 	root.AppendChild(backdrop)
 
 	menu := ed.document.CreateElement("div")
@@ -94,10 +110,12 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 		icon.SetTextContent(iconName)
 		btn.AppendChild(icon)
 		btn.AppendChild(ed.document.CreateTextNode(label))
-		btn.AddEventListener("click", jsFuncOf(func() {
+		clickFn := jsFuncOf(func() {
 			ed.closeCanvasContextMenu()
 			action()
-		}))
+		})
+		btn.AddEventListener("click", clickFn)
+		ed.canvasContextMenuFuncs = append(ed.canvasContextMenuFuncs, clickFn)
 		menu.AppendChild(btn)
 	}
 

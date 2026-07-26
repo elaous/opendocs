@@ -467,6 +467,7 @@ func (d *Document) TryMarkdownShortcut(triggerRune rune) bool {
 			d.CollapseCursors()
 			d.removeRange(line.Start, d.Cursor)
 			d.Blocks[li].Kind = BlockCode
+			d.Blocks[li].StyleName = ""
 			return true
 		}
 		return false
@@ -480,6 +481,22 @@ func (d *Document) TryMarkdownShortcut(triggerRune rune) bool {
 	d.CollapseCursors()
 	d.removeRange(line.Start, d.Cursor)
 	d.Blocks[li].Kind = kind
+	// A shortcut converting this line's own Kind also clears any
+	// leftover explicit StyleName (back to "", meaning "use this new
+	// Kind's own DefaultStyleNameForKind") -- without this, a line that
+	// happens to already carry an explicit StyleName from an earlier,
+	// unrelated pick (even "Normal", which SetBlockStyle writes
+	// literally rather than clearing to "") would silently keep
+	// resolving to that stale style after the shortcut fires: it would
+	// look and behave like whatever that old style was, not the heading/
+	// bullet/quote/code block the user just asked for by typing the
+	// shortcut. StyleForBlock's own "explicit StyleName always wins over
+	// Kind's default" rule (styles.go) makes that silent, easy to miss
+	// visually, and -- since Document.Outline() switched from reading
+	// Kind directly to reading the resolved Style's own OutlineLevel --
+	// it would also silently exclude a real, freshly-typed "# " heading
+	// from the outline/TOC/link-heading-picker.
+	d.Blocks[li].StyleName = ""
 	return true
 }
 

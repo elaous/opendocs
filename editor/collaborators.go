@@ -102,6 +102,16 @@ func (ed *editor) showPeopleState(state string, acl model.AclData) {
 // identity.go's renderAccountPanel already documents: a collaborator's
 // own email is untrusted server-supplied text.
 func (ed *editor) renderPeopleList(acl model.AclData) {
+	// Safe to release unconditionally here, unlike some of this
+	// package's other dynamic lists (documentmanager.go's own
+	// docManagerMenuFuncs, say): every caller that reaches this
+	// (refreshPeopleSection, saveACL) does so from inside its own
+	// goroutine, never synchronously nested inside one of this list's
+	// own still-executing Remove-button funcs -- inviteCollaborator/
+	// removeCollaborator below only ever kick off saveACL's goroutine
+	// and return immediately, they never call this directly.
+	releaseJSFuncs(ed.peopleListFuncs)
+	ed.peopleListFuncs = nil
 	list := ed.element("people-list")
 	list.SetInnerHTML("")
 
@@ -127,7 +137,9 @@ func (ed *editor) renderPeopleList(acl model.AclData) {
 
 		removeBtn := ed.document.CreateElement("button")
 		removeBtn.SetTextContent("Remove")
-		removeBtn.AddEventListener("click", jsFuncOf(func() { ed.removeCollaborator(email) }))
+		removeFn := jsFuncOf(func() { ed.removeCollaborator(email) })
+		removeBtn.AddEventListener("click", removeFn)
+		ed.peopleListFuncs = append(ed.peopleListFuncs, removeFn)
 		item.AppendChild(removeBtn)
 
 		list.AppendChild(item)

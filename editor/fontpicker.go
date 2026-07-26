@@ -286,6 +286,8 @@ func (ed *editor) renderFontPickerList(query string) {
 	if list == nil {
 		return
 	}
+	releaseJSFuncs(ed.fontPickerFuncs)
+	ed.fontPickerFuncs = nil
 	list.SetInnerHTML("")
 	q := strings.ToLower(query)
 	shown := 0
@@ -319,12 +321,14 @@ func (ed *editor) appendFontPickerItem(list *html.Element, f fontEntry) {
 	if name == "Default" {
 		name = ""
 	}
-	item.AddEventListener("click", jsFuncOf(func() {
+	clickFn := jsFuncOf(func() {
 		ed.closeFontPicker()
 		if ed.onFontPicked != nil {
 			ed.onFontPicked(name)
 		}
-	}))
+	})
+	item.AddEventListener("click", clickFn)
+	ed.fontPickerFuncs = append(ed.fontPickerFuncs, clickFn)
 	list.AppendChild(item)
 }
 
