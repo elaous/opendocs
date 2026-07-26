@@ -303,3 +303,129 @@ func TestSpecialCharSearchFiresThroughRealTyping(t *testing.T) {
 		t.Fatalf("onSearch query = %q, want \"arrow\"", lastQuery)
 	}
 }
+
+// TestLanguagePanelRendersThroughGoxgio drives ui.LanguagePanel() --
+// the third real, unmodified OnDesign UI component tried on native.
+// Neither OutlinePanel nor SpecialCharPanel has a checkbox, a <label>
+// wrapping other elements, or a <select> with more than one real
+// option; LanguagePanel has all three.
+func TestLanguagePanelRendersThroughGoxgio(t *testing.T) {
+	w, err := headless.NewWindow(300, 250)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(n gox.Node) (*image.RGBA, layout.Dimensions) {
+		renderer := goxgio.New()
+		var ops op.Ops
+		var router input.Router
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Constraints: layout.Constraints{Max: image.Pt(300, 250)},
+		}
+		dims := renderer.Layout(gtx, th, n)
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 300, 250))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img, dims
+	}
+
+	blank, _ := frame(gox.El("div", nil))
+
+	got, dims := frame(LanguagePanelNode())
+
+	if dims.Size.X == 0 || dims.Size.Y == 0 {
+		t.Fatalf("Dimensions = %+v, want a non-zero layout: LanguagePanel's own checkbox/select/status/Save children should have laid out to some real size", dims)
+	}
+	if bytes.Equal(blank.Pix, got.Pix) {
+		t.Fatal("frame pixels identical to an empty div: LanguagePanel's own heading, checkbox label, and select trigger text never actually got painted")
+	}
+}
+
+// TestLanguagePanelControlsFireThroughRealInteraction proves
+// WireLanguagePanel works end to end against LanguagePanelNode() --
+// exercising all three of its wired controls with real interaction:
+// toggling the checkbox, picking a genuinely different <select>
+// option ("fr", not the one "started selected"), and clicking Save.
+// Unlike SpecialCharPanel's single-option font picker, this select
+// has four real options, so onLanguageChange's own value can be
+// checked against something meaningfully different from whatever was
+// selected before.
+func TestLanguagePanelControlsFireThroughRealInteraction(t *testing.T) {
+	w, err := headless.NewWindow(300, 250)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	var toggled, saved bool
+	var lastEnabled bool
+	var lastLanguage string
+	WireLanguagePanel(renderer,
+		func(enabled bool) { toggled = true; lastEnabled = enabled },
+		func(value string) { lastLanguage = value },
+		func() { saved = true },
+	)
+
+	frame := func() {
+		var ops op.Ops
+		var router input.Router
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Constraints: layout.Constraints{Max: image.Pt(300, 250)},
+		}
+		renderer.Layout(gtx, th, LanguagePanelNode())
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+
+	frame()
+	if toggled || lastLanguage != "" || saved {
+		t.Fatal("a handler fired before any interaction")
+	}
+
+	if !renderer.Toggle("settings-spellcheck-enabled") {
+		t.Fatal(`Toggle("settings-spellcheck-enabled"): no checkbox registered for that id after the first Layout`)
+	}
+	frame()
+	if !toggled {
+		t.Fatal("onSpellcheckToggle never fired after a real click on the checkbox")
+	}
+	if !lastEnabled {
+		t.Fatalf("onSpellcheckToggle enabled = %v, want true (checkbox starts unchecked, one real click should check it)", lastEnabled)
+	}
+
+	if !renderer.Click("settings-spellcheck-language") {
+		t.Fatal(`Click("settings-spellcheck-language"): no clickable registered for that id after the first Layout`)
+	}
+	frame()
+	if !renderer.Click("settings-spellcheck-language\x00fr") {
+		t.Fatal(`Click("settings-spellcheck-language\x00fr"): no clickable registered for the "French" option row -- the dropdown should be open after the previous click`)
+	}
+	frame()
+	if lastLanguage != "fr" {
+		t.Fatalf("onLanguageChange value = %q, want \"fr\"", lastLanguage)
+	}
+
+	if !renderer.Click("settings-spellcheck-save") {
+		t.Fatal(`Click("settings-spellcheck-save"): no clickable registered for that id after the first Layout`)
+	}
+	frame()
+	if !saved {
+		t.Fatal("onSave never fired after a real click on the Save button")
+	}
+}

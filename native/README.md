@@ -33,35 +33,44 @@ as light as it already is.
   (`goxgio`'s own custom dropdown widget, the one tag with no
   `widget/material` equivalent) and an `<input type="text">`
   (`goxgio`'s editor-backed text field).
+- **`ui.LanguagePanel()`** -- the spell checker's enable toggle and
+  language picker (46 lines), chosen third because it exercises what
+  neither earlier panel did: a real `<input type="checkbox">` inside a
+  `<label>` (an untested tag combination), and a `<select>` with four
+  genuinely distinct options (`SpecialCharPanel`'s own font picker only
+  ever ships one, so it can't prove picking a *different* option
+  actually changes anything).
 
-`render.go`'s `OutlinePanelNode()`/`SpecialCharPanelNode()` return the
-exact nodes `ui.OutlinePanel()`/`ui.SpecialCharPanel()` themselves
-produce, unmodified; `RenderOutlinePanel`/`RenderSpecialCharPanel` just
-lay them out via a given `goxgio.Renderer`.
+`render.go`'s `OutlinePanelNode()`/`SpecialCharPanelNode()`/
+`LanguagePanelNode()` return the exact nodes their `ui.*Panel()`
+counterparts themselves produce, unmodified;
+`RenderOutlinePanel`/`RenderSpecialCharPanel`/`RenderLanguagePanel`
+just lay them out via a given `goxgio.Renderer`.
 
 ## Real interactivity
 
-None of `OutlinePanel`'s close button (id `outline-close`),
-`SpecialCharPanel`'s font picker (id `specialchar-font`), or its search
-input (id `specialchar-search`) has an `onClick`/`onChange` prop --
-like every real `editor/ui/*.gox` component, their interactivity is
-meant to be wired externally, by ID, the same way `main.gox`'s own
-`wire()` and `specialchar.go`'s own `ed.on(...)` do for the real web
-app. `WireOutlinePanelClose(r, onClose)`, `WireSpecialCharPanelFont(r,
-onFontChange)`, and `WireSpecialCharPanelSearch(r, onSearch)` register
-those handlers against their real ids via `goxgio.Renderer.On` (see
-gojiberry's own `goxgio/README.md`), so a real interaction on the
-button/select/input -- still completely unmodified -- fires them. The
-search input additionally needs `goxgio.Renderer.Focus("specialchar-search")`
-called first (a text field, unlike a button or select, only receives
-input focus from a real pointer click or a `Focus` call -- see
-`render_test.go`'s own `TestSpecialCharSearchFiresThroughRealTyping`
-for the full sequence). `cmd/native/main.go` uses `WireOutlinePanelClose`
-to actually hide the panel on close, the first control on `native` that
-does something; the two `SpecialCharPanel` wirings aren't hooked into
-`main.go` yet, since the panel ships with only one font option and no
-actual symbol-filtering logic until something reimplements
-`populateSpecialCharFontOptions`/the real search-filter logic here.
+None of `OutlinePanel`'s close button, `SpecialCharPanel`'s font
+picker/search input, or `LanguagePanel`'s checkbox/select/Save button
+has an `onClick`/`onChange` prop -- like every real `editor/ui/*.gox`
+component, their interactivity is meant to be wired externally, by ID,
+the same way `main.gox`'s own `wire()` and `specialchar.go`'s own
+`ed.on(...)` do for the real web app. `WireOutlinePanelClose`,
+`WireSpecialCharPanelFont`/`WireSpecialCharPanelSearch`, and
+`WireLanguagePanel` register handlers against their real ids via
+`goxgio.Renderer.On` (see gojiberry's own `goxgio/README.md`), so a
+real interaction on the button/select/input/checkbox -- still
+completely unmodified -- fires them. `SpecialCharPanel`'s search input
+additionally needs `goxgio.Renderer.Focus("specialchar-search")` called
+first (a text field only receives input focus from a real pointer
+click or a `Focus` call), and `LanguagePanel`'s checkbox needs
+`goxgio.Renderer.Toggle("settings-spellcheck-enabled")` (a checkbox has
+no `Click`-equivalent shortcut of its own) -- see `render_test.go`'s
+own tests for the full sequence of each. `cmd/native/main.go` uses
+`WireOutlinePanelClose` to actually hide the panel on close, the first
+control on `native` that does something; the rest aren't hooked into
+`main.go` yet, since neither panel has real application logic behind
+its controls here (no real font switch, no real symbol filtering, no
+real spellcheck-language download).
 
 ## Verified
 
@@ -99,11 +108,9 @@ verified to build (`go build ./...`), not run -- the headless test in
 
 ## Not yet done
 
-This proves two panels render and three controls fire real handlers --
+This proves three panels render and six controls fire real handlers --
 it's not a real native app yet. Nothing actually reacts to those
-handlers beyond `WireOutlinePanelClose` (the special-char panel's own
-font/search plumbing fires but has no application logic behind it --
-no real font switch, no real symbol filtering), there's no way to bring
-`OutlinePanel` back once closed, and none of `editor/ui`'s other ~29
+handlers beyond `WireOutlinePanelClose`, there's no way to bring
+`OutlinePanel` back once closed, and none of `editor/ui`'s other ~28
 panels or the actual document-editing canvas have been tried. See
 OnDesign's own `docs/ROADMAP.md`, task #107, for the fuller picture.

@@ -121,3 +121,41 @@ func WireSpecialCharPanelSearch(r *goxgio.Renderer, onSearch func(query string))
 		onSearch(gox.EventValue[string](e))
 	})
 }
+
+// LanguagePanelNode returns ui.LanguagePanel() unmodified -- the spell
+// checker's enable toggle and language picker, chosen as the third
+// real editor/ui component tried on native because it exercises three
+// things nothing before it did: a real <input type="checkbox"> inside
+// a <label> (goxgio's default handling for <label> -- an unrecognized
+// tag -- just lays out its children, same as any other), a <select>
+// with four genuinely distinct real options (SpecialCharPanel's own
+// font picker only ever ships one), and a plain <p>/<span> pair for a
+// status line.
+func LanguagePanelNode() gox.Node {
+	return ui.LanguagePanel()
+}
+
+// RenderLanguagePanel lays out LanguagePanelNode() via r.
+func RenderLanguagePanel(gtx layout.Context, th *material.Theme, r *goxgio.Renderer) layout.Dimensions {
+	return r.Layout(gtx, th, LanguagePanelNode())
+}
+
+// WireLanguagePanel registers onSpellcheckToggle, onLanguageChange, and
+// onSave against LanguagePanelNode()'s own checkbox (id
+// "settings-spellcheck-enabled"), select (id
+// "settings-spellcheck-language"), and Save button (id
+// "settings-spellcheck-save"), via goxgio.Renderer.On -- mirroring
+// however the real web build's own settings-wiring code attaches
+// those same three ids. Unlike SpecialCharPanel's font picker, this
+// select ships four real, distinct options ("en"/"es"/"fr"/"de"), so a
+// real onLanguageChange can actually observe a different value being
+// picked, not just that the plumbing fires.
+func WireLanguagePanel(r *goxgio.Renderer, onSpellcheckToggle func(enabled bool), onLanguageChange func(value string), onSave func()) {
+	r.On("settings-spellcheck-enabled", "change", func(e gox.Event) {
+		onSpellcheckToggle(e.Checked)
+	})
+	r.On("settings-spellcheck-language", "change", func(e gox.Event) {
+		onLanguageChange(gox.EventValue[string](e))
+	})
+	r.On("settings-spellcheck-save", "click", func(gox.Event) { onSave() })
+}

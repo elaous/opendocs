@@ -2754,13 +2754,54 @@ depends on what:
   inside the panel's own multi-child layout, not a single isolated
   input built just for the test.
 
-  `goxgio` now has an ID-based path to drive every interactive tag it
-  supports (click, select, checkbox, and now text-field focus) without
-  a caller ever needing real screen coordinates. What's still not done
-  is unchanged in kind, just smaller in scope: no application logic
-  behind any of `SpecialCharPanel`'s wiring (no real font switch, no
-  real symbol filtering), no way to reopen `OutlinePanel`, and
-  `editor/ui`'s other ~29 panels plus the real document-editing canvas
+  `goxgio` now has an ID-based path to drive click/select/text-field-focus
+  without a caller ever needing real screen coordinates -- checkbox
+  interaction still didn't (see Phase 10). What's still not done is
+  unchanged in kind, just smaller in scope: no application logic behind
+  any of `SpecialCharPanel`'s wiring (no real font switch, no real
+  symbol filtering), no way to reopen `OutlinePanel`, and `editor/ui`'s
+  other ~29 panels plus the real document-editing canvas still untried.
+
+  **Phase 10 (done): a third panel, closing the last coordinate-free
+  interaction gap -- checkboxes.** Mounted `ui.LanguagePanel()` (46
+  lines: the spell checker's enable toggle and language picker) as the
+  third real panel on `native`, chosen because it has what neither
+  `OutlinePanel` nor `SpecialCharPanel` did: a real
+  `<input type="checkbox">` inside a `<label>` (an untested tag
+  combination -- `goxgio`'s default handling for an unrecognized tag
+  like `<label>` just lays out its children, so this needed no new
+  code, only confirming it), and a `<select>` with four genuinely
+  distinct real options (`en`/`es`/`fr`/`de` -- `SpecialCharPanel`'s own
+  font picker only ever ships one, so it could never prove picking a
+  *different* option actually changes anything).
+
+  Writing the interactivity test for the checkbox surfaced a real gap:
+  `Renderer.Click` only works for anything backed by a
+  `widget.Clickable` (buttons, a select's own trigger/rows), but
+  `widget.Bool` (a checkbox) exposes no public click-equivalent method
+  of its own -- its own click detection is internal, via an unexported
+  `widget.Clickable` it doesn't expose. So there was no coordinate-free
+  way to interact with a checkbox at all, unlike every other
+  interactive tag `goxgio` supports. Fixed in gojiberry with
+  `Renderer.Toggle(id)`: a pending `id -> bool` map (the same
+  deferred-then-consumed shape `Focus` already established) that flips
+  the checkbox's `Value` on the next `Layout` call and fires its
+  `onChange` the normal way. Verified in isolation first
+  (`TestToggleFiresOnChangeWithoutAnyPointerClick`, zero `pointer.Event`
+  dispatched), then via `native.WireLanguagePanel(r,
+  onSpellcheckToggle, onLanguageChange, onSave)` against the real,
+  unmodified `LanguagePanel` tree
+  (`TestLanguagePanelControlsFireThroughRealInteraction`): a real
+  `Toggle` flips the checkbox, a real `Click` sequence picks "fr" (a
+  genuinely different value, not just "the plumbing fired"), and a
+  real `Click` fires the Save button.
+
+  `goxgio` now has a coordinate-free interaction path for every
+  interactive tag it supports -- click, select, checkbox, and
+  text-field focus -- closing the pattern started with `On` in Phase 7.
+  Scope, not mechanism, is what's left: no application logic behind
+  any of the three panels' wiring, no way to reopen `OutlinePanel`, and
+  `editor/ui`'s other ~28 panels plus the real document-editing canvas
   still untried.
 
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
