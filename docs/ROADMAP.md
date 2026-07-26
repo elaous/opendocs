@@ -2472,13 +2472,67 @@ depends on what:
 
   Nothing in `ui/*.gox` needs to change for any of this -- the whole
   point of option 2 was reusing the exact same `.gox` source both
-  renderers already share. Not yet done: actually wiring `cssgen`'s
-  output into a real OnDesign-targeting Gio entry point that renders
-  `ui/*.gox` through `goxgio` -- `goxgio` itself still only renders the
-  `gio-counter-demo` example's own `Counter` component, not any of
-  OnDesign's real UI, so this remains proven-in-isolation
+  renderers already share.
+
+  **Phase 3c (done): `select`/`option` -- the one tag gap left over
+  from Phase 2.** `widget/material` has no native dropdown, so unlike
+  every other tag `goxgio` handles, this one couldn't be a thin wrapper
+  around an existing material widget. A closed `<select>` renders as a
+  `material.Button` showing the currently-selected `<option>`'s own
+  label; opening it (a real click on that button) stacks the same
+  button above one more button per option -- clicking a row fires
+  `onChange` with that option's own `value` and closes the dropdown
+  again. Two things persist across frames, both keyed by identity like
+  every other interactive tag: whether the dropdown is open
+  (`Renderer.selectOpen`, a plain `map[string]bool` -- purely `goxgio`'s
+  own transient UI state, not caller-controlled, since a real
+  `<select>` doesn't expose "is the dropdown open" as part of its own
+  value either) and each row's own click detection, which reuses
+  `Renderer`'s existing `clickables` map (keyed `"<select
+  id>\x00<option value>"`) rather than adding a second per-option map.
+  Which option is *selected* is deliberately **not** persisted by
+  `Renderer` at all -- read fresh every frame from whichever `<option>`
+  child carries a `selected` attribute, the same controlled-component
+  contract `domrt` already holds every caller to (matching OnDesign's
+  own `optSelected` convention for the web renderer).
+
+  Verified via a new headless-GPU test driving the *exact* mechanism
+  the original button test established (`Renderer.Click`, Gio's own
+  `widget.Clickable.Click()`, not a bypass): clicking the trigger
+  confirms the rendered `Dimensions` actually grew (three option rows
+  plus the toggle button, not just "some pixel changed") and that
+  opening alone doesn't fire `onChange`; clicking an option row
+  confirms `onChange` fires with that option's own value and the
+  dropdown's `Dimensions` collapse back to the original closed size.
+  One thing caught and fixed while writing this test, not a design
+  flaw but a real constraints mistake: the test's own `layout.Exact`
+  constraint forces a container to always be the full given size
+  regardless of content, which masked the height comparison entirely
+  (both "closed" and "open" measured the same 160px window height) --
+  switched to a loose `Max`-only constraint so `Dimensions` reflects
+  real content size, the way an actual embedding layout would let it.
+
+  `goxgio` now understands every tag `ui/*.gox` structurally needs
+  (`div`/`span`/`p`/`button`/`input`/`select`), plus class-driven
+  styling for the CSS box-model properties that matter. What's left for
+  this whole thread is no longer *tag coverage* -- it's actually wiring
+  `cssgen`'s output into a real OnDesign-targeting Gio entry point that
+  renders `ui/*.gox` through `goxgio`. `goxgio` itself still only
+  renders the `gio-counter-demo` example's own `Counter` component, not
+  any of OnDesign's real UI, so this remains proven-in-isolation
   infrastructure rather than something visibly running the real app
-  yet.
+  yet -- and doing that wiring for real raises its own open question
+  this entry hasn't addressed yet: `goxgio` currently lives inside
+  `examples/gio-counter-demo`'s own separate Go module (deliberately,
+  so depending on `gioui.org` doesn't bloat the root `gojiberry` module
+  for every consumer that doesn't need it), which OnDesign's own
+  `go.mod` has no path to import from today. Resolving that -- likely
+  promoting `goxgio` into its own independent module, the same
+  `replace github.com/elaous/gojiberry => ../..` shape
+  `gio-counter-demo` itself already uses, rather than folding it into
+  either the root module or leaving it nested -- is real, undecided
+  design work, not just another implementation task, and probably
+  deserves an explicit decision before code gets written against it.
 
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
