@@ -1,0 +1,73 @@
+package native
+
+import (
+	"bytes"
+	"image"
+	"testing"
+
+	"gioui.org/gpu/headless"
+	"gioui.org/io/input"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/widget/material"
+
+	"github.com/elaous/gojiberry/gox"
+	"github.com/elaous/gojiberry/goxgio"
+)
+
+// TestOutlinePanelRendersThroughGoxgio drives ui.OutlinePanel() --
+// a real, unmodified OnDesign UI component, not a synthetic node built
+// for this test -- through goxgio.Renderer via Gio's own headless GPU
+// backend, so it runs without a display server or compositor. This is
+// the first genuine proof that OnDesign's real UI renders through
+// goxgio at all, closing the gap the mobile-backend ROADMAP entry
+// flagged: every prior phase proved goxgio itself worked (against
+// synthetic nodes or the gio-counter-demo example's own Counter), but
+// none of them ever imported a real editor/ui/*.gox component.
+func TestOutlinePanelRendersThroughGoxgio(t *testing.T) {
+	w, err := headless.NewWindow(300, 200)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(n gox.Node) (*image.RGBA, layout.Dimensions) {
+		renderer := goxgio.New()
+		var ops op.Ops
+		var router input.Router
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Constraints: layout.Constraints{Max: image.Pt(300, 200)},
+		}
+		dims := renderer.Layout(gtx, th, n)
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 300, 200))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img, dims
+	}
+
+	// Baseline: an empty div, laid out through the exact same
+	// Renderer/window/theme -- establishes what a "nothing painted"
+	// frame actually looks like here (whatever the headless backend's
+	// own clear color is), so the real assertion below is "OutlinePanel
+	// painted something more than that," not a guess at a specific
+	// clear color.
+	blank, _ := frame(gox.El("div", nil))
+
+	got, dims := frame(OutlinePanelNode())
+
+	if dims.Size.X == 0 || dims.Size.Y == 0 {
+		t.Fatalf("Dimensions = %+v, want a non-zero layout: OutlinePanel's own heading/close-button/div children should have laid out to some real size", dims)
+	}
+	if bytes.Equal(blank.Pix, got.Pix) {
+		t.Fatal("frame pixels identical to an empty div: OutlinePanel's own heading (\"Outline\") and close button (\"×\") text never actually got painted")
+	}
+}

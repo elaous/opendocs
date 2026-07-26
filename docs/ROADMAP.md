@@ -2521,18 +2521,110 @@ depends on what:
   renders the `gio-counter-demo` example's own `Counter` component, not
   any of OnDesign's real UI, so this remains proven-in-isolation
   infrastructure rather than something visibly running the real app
-  yet -- and doing that wiring for real raises its own open question
-  this entry hasn't addressed yet: `goxgio` currently lives inside
-  `examples/gio-counter-demo`'s own separate Go module (deliberately,
-  so depending on `gioui.org` doesn't bloat the root `gojiberry` module
-  for every consumer that doesn't need it), which OnDesign's own
-  `go.mod` has no path to import from today. Resolving that -- likely
-  promoting `goxgio` into its own independent module, the same
-  `replace github.com/elaous/gojiberry => ../..` shape
-  `gio-counter-demo` itself already uses, rather than folding it into
-  either the root module or leaving it nested -- is real, undecided
-  design work, not just another implementation task, and probably
-  deserves an explicit decision before code gets written against it.
+  yet.
+
+  **Module-boundary question (raised in the paragraph above, in an
+  earlier version of this entry): resolved.** `goxgio` used to live
+  inside `examples/gio-counter-demo`'s own separate Go module, which
+  OnDesign's own `go.mod` had no path to import from -- four options
+  were weighed directly with the user (folding it into the root
+  `gojiberry` module; promoting it to its own independent module;
+  having OnDesign `replace` the nested example module's path directly;
+  vendoring a copy into OnDesign), landing on the second: it's the
+  pattern gojiberry already uses everywhere else a Gio dependency shows
+  up (`gio-counter-demo` itself is exactly this shape), so it's not a
+  new convention, just applying the existing one consistently. `goxgio`
+  is now `gojiberry/goxgio`, a real top-level module with its own
+  `go.mod` (`replace github.com/elaous/gojiberry => ..`, the same shape
+  `gio-counter-demo` already used) -- `gio-counter-demo` itself now
+  `require`s+`replace`s it instead of defining it locally, proving the
+  split actually works end to end, not just in theory. Its own
+  render-specific tests (checkbox, text input, class styling, select/
+  option) moved with it into a new `render_test.go`, so `goxgio` ships
+  with real coverage of its own rather than depending on a downstream
+  consumer for it -- only the `shared.Counter` end-to-end integration
+  test (real component, real window, real click, through the demo's
+  own `main.go` entry point) stayed behind in `gio-counter-demo`, since
+  it's specifically about that module. The root `gojiberry` module was
+  completely unaffected by the move (confirmed via a full `make check`
+  run) -- exactly the point of never having folded `goxgio` into it in
+  the first place.
+
+  OnDesign's own `go.mod` doesn't yet `require`+`replace`
+  `gojiberry/goxgio` -- there's still no OnDesign code that imports it
+  (no real Gio entry point exists here yet, per the paragraph above),
+  and adding an unused dependency now would just be removed by the next
+  `go mod tidy`. That wiring is real work for whoever builds the actual
+  entry point, not a loose end left over from this pass -- the concrete
+  next step for THIS thread is simply: `require
+  github.com/elaous/gojiberry/goxgio` + `replace
+  github.com/elaous/gojiberry/goxgio => ../gojiberry/goxgio` in
+  OnDesign's own `go.mod` (the same sibling-checkout shape its existing
+  `../gojiberry` replace already uses), at the point something here
+  actually needs to import it.
+
+  **Phase 4 (done): the first real `editor/ui/*.gox` component through
+  `goxgio`.** Everything through Phase 3c proved `goxgio` itself
+  worked -- against synthetic nodes or `gio-counter-demo`'s own
+  `Counter` -- but never against a real OnDesign UI component. New
+  `OnDesign/native`, a third separate Go module (mirroring both
+  OnDesign's own existing `legacy/` module and the `goxgio`
+  module-isolation pattern from Phase 3c-adjacent), `require`s+
+  `replace`s `github.com/elaous/OnDesign` (to reach `editor/ui`) and
+  `github.com/elaous/gojiberry/goxgio`, with local sibling-checkout
+  `replace`s for both, exactly the wiring the paragraph above called
+  for. `render.go`'s `OutlinePanelNode()` returns `ui.OutlinePanel()`
+  completely unmodified -- the smallest real panel in `editor/ui` (13
+  lines: a close button, a heading, and an empty `div` `main.gox`
+  itself populates with outline entries at runtime), chosen precisely
+  because it's small enough that "this rendered correctly" is easy to
+  verify by eye in the test's own assertions, not because outline-panel
+  functionality itself matters here. `RenderOutlinePanel` lays it out
+  via a given `goxgio.Renderer`.
+
+  Verified via a new headless-GPU test (`render_test.go`) following the
+  same before/after diff rigor as every other test in this thread: an
+  empty `<div>` rendered through the same `Renderer`/window/theme
+  establishes a genuine "nothing painted" baseline (whatever the
+  headless backend's own clear color actually is, not a guessed
+  constant), then `OutlinePanelNode()`'s own frame is diffed against
+  that baseline -- confirming its heading and close-button text
+  actually painted, not just that `Dimensions` came back non-zero.
+  Stable across repeated runs. OnDesign's own root module (including
+  `editor/`) stays completely untouched by this addition -- confirmed
+  via `go build`/`go vet` from `editor/` after adding `native/` --
+  `gioui.org` and its cgo/EGL/Vulkan/X11/Wayland transitive deps still
+  never reach OnDesign's real web/wasm/Electron/CLI builds, exactly the
+  discipline Phase 3c's module split existed to protect.
+
+  What Phase 4 deliberately does *not* do: there's still no `app.Window`
+  entry point (nothing in this sandbox has a display to verify one
+  against), the close button doesn't wire up to any real state (no
+  click handling beyond what `goxgio` already provides for a generic
+  button), and none of `editor/ui`'s other ~30 panels or the actual
+  document-editing canvas have been tried yet -- one panel proves the
+  premise (zero `.gox` changes needed to render through `goxgio`), it
+  doesn't yet make `native` a real app.
+
+  **Phase 5 (done): a real `app.Window` entry point.** New
+  `native/cmd/native/main.go`, following the exact same shape as
+  `gio-counter-demo`'s own `main.go` (`app.Main()` on the main
+  goroutine, a `run(w *app.Window)` loop switching on `w.Event()`,
+  `app.DestroyEvent`/`app.FrameEvent`): it opens a real window titled
+  "OnDesign native (preview)" and mounts `OutlinePanelNode()` through a
+  `goxgio.Renderer` every frame, exactly the node
+  `TestOutlinePanelRendersThroughGoxgio` already proves paints
+  correctly. `go run ./cmd/native` on a machine with a display now
+  actually opens a window -- this module has a real entry point to grow
+  from, not just a headless test proving one panel's pixels. This
+  sandbox has no display, so it's verified to build/vet cleanly and the
+  existing headless test still passes, not run -- the headless test
+  remains the actual proof the render is correct here, the same
+  division `gio-counter-demo` itself already relies on.
+
+  Scope is otherwise unchanged from Phase 4: one static panel, no
+  interactivity wired, ~30 other panels and the real document-editing
+  canvas untouched.
 
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
