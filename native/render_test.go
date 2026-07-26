@@ -71,3 +71,53 @@ func TestOutlinePanelRendersThroughGoxgio(t *testing.T) {
 		t.Fatal("frame pixels identical to an empty div: OutlinePanel's own heading (\"Outline\") and close button (\"×\") text never actually got painted")
 	}
 }
+
+// TestSpecialCharPanelRendersThroughGoxgio drives ui.SpecialCharPanel()
+// -- the second real, unmodified OnDesign UI component tried on
+// native. OutlinePanel only exercised div/button/h3; SpecialCharPanel
+// additionally has a real <select>+<option> (goxgio's own custom
+// dropdown widget, the one tag with no widget/material equivalent)
+// and an <input type="text"> (goxgio's editor-backed text field),
+// closing the remaining tag-coverage gap in what's actually been
+// proven against a real component rather than synthetic nodes.
+func TestSpecialCharPanelRendersThroughGoxgio(t *testing.T) {
+	w, err := headless.NewWindow(300, 200)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(n gox.Node) (*image.RGBA, layout.Dimensions) {
+		renderer := goxgio.New()
+		var ops op.Ops
+		var router input.Router
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Constraints: layout.Constraints{Max: image.Pt(300, 200)},
+		}
+		dims := renderer.Layout(gtx, th, n)
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 300, 200))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img, dims
+	}
+
+	blank, _ := frame(gox.El("div", nil))
+
+	got, dims := frame(SpecialCharPanelNode())
+
+	if dims.Size.X == 0 || dims.Size.Y == 0 {
+		t.Fatalf("Dimensions = %+v, want a non-zero layout: SpecialCharPanel's own select/input/grid children should have laid out to some real size", dims)
+	}
+	if bytes.Equal(blank.Pix, got.Pix) {
+		t.Fatal("frame pixels identical to an empty div: SpecialCharPanel's own heading, select trigger, and input placeholder text never actually got painted")
+	}
+}

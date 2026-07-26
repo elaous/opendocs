@@ -47,3 +47,19 @@ func OutlinePanelNode() gox.Node {
 func RenderOutlinePanel(gtx layout.Context, th *material.Theme, r *goxgio.Renderer) layout.Dimensions {
 	return r.Layout(gtx, th, OutlinePanelNode())
 }
+
+// SpecialCharPanelNode returns ui.SpecialCharPanel() unmodified -- the
+// special-character/symbol picker, chosen as the second real
+// editor/ui component tried on native because, unlike OutlinePanel
+// (div/button/h3 only), it exercises the two tags OutlinePanel never
+// touched: a real <select> with an <option> (goxgio's own custom
+// dropdown widget, the one tag with no widget/material equivalent)
+// and an <input type="text"> (goxgio's editor-backed text field).
+func SpecialCharPanelNode() gox.Node {
+	return ui.SpecialCharPanel()
+}
+
+// RenderSpecialCharPanel lays out SpecialCharPanelNode() via r.
+func RenderSpecialCharPanel(gtx layout.Context, th *material.Theme, r *goxgio.Renderer) layout.Dimensions {
+	return r.Layout(gtx, th, SpecialCharPanelNode())
+}

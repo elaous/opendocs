@@ -2626,6 +2626,42 @@ depends on what:
   interactivity wired, ~30 other panels and the real document-editing
   canvas untouched.
 
+  **Phase 6 (done): a second real panel, exercising the tags Phase 4/5
+  never touched.** `OutlinePanel` only has `div`/`button`/`h3` --
+  proving zero-change rendering for it says nothing about `goxgio`'s
+  other real widget types actually working against a real component.
+  New `SpecialCharPanelNode()`/`RenderSpecialCharPanel()` in
+  `native/render.go` mount `ui.SpecialCharPanel()` (21 lines --
+  OnDesign's special-character/symbol picker), unmodified, chosen
+  specifically because it has a real `<select>`+`<option>` (`goxgio`'s
+  custom dropdown, the one tag with no `widget/material` equivalent)
+  and an `<input type="text">` (`goxgio`'s editor-backed field)
+  alongside the `div`/`button`/`h3` already proven. Verified via a
+  second headless-GPU test (`TestSpecialCharPanelRendersThroughGoxgio`),
+  the same before/after diff rigor as every other test in this thread.
+
+  While wiring this, confirmed `goxgio.layoutSelect`'s `onChange`
+  handler is read via a nil-checked `changeHandler(n)` -- `.gox`
+  components (like `SpecialCharPanel`) that never set one render fine,
+  they just don't fire anything on a click, so no missing-handler
+  panic risk exists for any component tried so far.
+
+  This surfaces the same still-open fork Phase 5's writeup didn't
+  resolve: neither panel's controls do anything on native, because
+  `.gox` components wire real interactivity by attaching event
+  handlers to specific element IDs via external DOM delegation
+  (`main.gox`'s own `attachEventListeners`-style code), not via props
+  passed into the component function -- `goxgio` only understands
+  handlers carried as `gox.Attr` closures directly on a node. Making
+  any control on `native` actually do something needs one of: (a)
+  extending `gox`/`goxgio` with the same ID-based delegation `domrt`
+  already uses (changes a package both renderers share), or (b) a
+  `native`-only wrapper that injects `onClick`/`onChange` attrs onto
+  specific IDs before handing the tree to `goxgio.Renderer` (cheaper,
+  but native-specific, and bypasses the actual wiring OnDesign's web
+  build uses for that ID). Not decided yet -- a real design choice for
+  whoever picks this up next, not a loose end from this pass.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work

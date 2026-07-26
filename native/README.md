@@ -18,27 +18,36 @@ never lands in OnDesign's own root `go.mod` -- every other OnDesign
 build (the real web/wasm app, Electron, CLI tools, ...) stays exactly
 as light as it already is.
 
-## Why `ui.OutlinePanel()`
+## Panels tried so far
 
-The smallest real panel in `editor/ui` (13 lines): a close button, a
-heading, and an empty `div` `main.gox` itself populates with outline
-entries at runtime. Deliberately narrow -- the point isn't outline-panel
-functionality on native, it's proving zero changes to a real `.gox`
-component are needed for it to render through `goxgio`, the whole
-premise this cross-repo design rests on. `render.go`'s
-`OutlinePanelNode()` returns the exact node `ui.OutlinePanel()` itself
-produces, unmodified; `RenderOutlinePanel` just lays it out via a given
-`goxgio.Renderer`.
+- **`ui.OutlinePanel()`** -- the smallest real panel in `editor/ui` (13
+  lines): a close button, a heading, and an empty `div` `main.gox`
+  itself populates with outline entries at runtime. Deliberately
+  narrow -- the point isn't outline-panel functionality on native, it's
+  proving zero changes to a real `.gox` component are needed for it to
+  render through `goxgio`, the whole premise this cross-repo design
+  rests on. Only exercises `div`/`button`/`h3`.
+- **`ui.SpecialCharPanel()`** -- the special-character/symbol picker
+  (21 lines), chosen second specifically because it exercises the two
+  tags `OutlinePanel` never touched: a real `<select>`+`<option>`
+  (`goxgio`'s own custom dropdown widget, the one tag with no
+  `widget/material` equivalent) and an `<input type="text">`
+  (`goxgio`'s editor-backed text field).
+
+`render.go`'s `OutlinePanelNode()`/`SpecialCharPanelNode()` return the
+exact nodes `ui.OutlinePanel()`/`ui.SpecialCharPanel()` themselves
+produce, unmodified; `RenderOutlinePanel`/`RenderSpecialCharPanel` just
+lay them out via a given `goxgio.Renderer`.
 
 ## Verified
 
-`render_test.go` drives `OutlinePanelNode()` through Gio's own headless
-GPU backend (`gioui.org/gpu/headless`), so it runs without a display
-server or compositor: an empty `div` establishes what a real "nothing
-painted" frame looks like here (whatever the headless backend's own
-clear color is), then the real panel is rendered and diffed against
-that baseline -- not a guess at a specific expected color, and not just
-checking that `Dimensions` came back non-zero.
+`render_test.go` drives each panel node through Gio's own headless GPU
+backend (`gioui.org/gpu/headless`), so it runs without a display server
+or compositor: an empty `div` establishes what a real "nothing painted"
+frame looks like here (whatever the headless backend's own clear color
+is), then the real panel is rendered and diffed against that baseline
+-- not a guess at a specific expected color, and not just checking that
+`Dimensions` came back non-zero.
 
 ```
 go test ./...
@@ -66,10 +75,12 @@ verified to build (`go build ./...`), not run -- the headless test in
 
 ## Not yet done
 
-This proves one panel renders -- it's not a real native app yet.
-`ui.OutlinePanel()`'s own close button doesn't actually close anything
-(no state wiring beyond what `goxgio` already provides for a generic
-button), and none of `editor/ui`'s other ~30 panels or the actual
-document-editing canvas have been tried. See OnDesign's own
-`docs/ROADMAP.md`, task #107, for the fuller mobile-backend picture and
-what's still open.
+This proves two panels render -- it's not a real native app yet.
+Neither panel's close button (nor `SpecialCharPanel`'s select/input)
+actually does anything (no state wiring beyond what `goxgio` already
+provides for a generic widget) -- see OnDesign's own `docs/ROADMAP.md`,
+task #107, for the still-open design fork on how real interactivity
+would get wired (`.gox` components attach event handlers by ID via
+external DOM delegation, not via props, so `goxgio` has no click
+handler to call yet even for these two). None of `editor/ui`'s other
+~29 panels or the actual document-editing canvas have been tried.
