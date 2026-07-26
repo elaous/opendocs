@@ -2276,6 +2276,264 @@ depends on what:
   working, tested code rather than a new renderer built from a blank
   page.
 
+  **Phase 2 (done): extend `goxgio`'s tag vocabulary to `input`
+  type=text/type=checkbox.** The first real increment of the extension
+  work Phase 1's correction above scoped out. `Renderer` gained
+  `checkboxes map[string]*widget.Bool` and `editors
+  map[string]*widget.Editor` alongside its existing `clickables` map, the
+  same persist-across-frames-keyed-by-identity solution already
+  established for `widget.Clickable`. `layoutInput` reads `type` (text
+  default, or checkbox), seeds a newly created widget from the node's
+  `value`/`checked` attribute (a one-time seed, not a live binding --
+  unlike `domrt`, `goxgio` has no persistent DOM node to read a live
+  value back from), calls the widget's own `Update` first to detect a
+  change and fire the node's `onChange` handler, then defers to
+  `material.CheckBox`/`material.Editor`'s own `Layout` to paint --
+  mirroring `layoutButton`'s established `Clicked`-then-`Layout`
+  sequencing (the material wrapper's own internal `Update` call finds
+  nothing left to consume by then, a harmless no-op). `select`/`option`
+  stays an explicitly deferred, bigger gap: `widget/material` has no
+  native dropdown equivalent, so it needs real custom-widget work, not
+  another tag-switch case.
+
+  Verified via two new tests in `gio_test.go`, both driving *real*
+  interaction rather than a shortcut bypassing the renderer, matching
+  the existing button test's own rigor: `widget.Bool` (unlike
+  `widget.Clickable`) has no exported `Click()`, so
+  `TestCheckboxHandlesARealPointerClick` dispatches a real
+  `pointer.Event` press/release pair through a real `input.Router` at
+  the exact center of the `Dimensions` `Layout` itself returned for the
+  checkbox -- the same convention Gio's own `widget` package test suite
+  uses for `Bool` (`TestBool` in `gioui.org/widget`), not a
+  project-invented shortcut. `TestTextInputHandlesRealClickFocusAndTyping`
+  drives a real pointer click first (which focuses the `widget.Editor`
+  through its own click handling, exactly as a real user clicking into a
+  field would -- nothing forces the focus manually) and then a real
+  `key.EditEvent`, the same event Gio's own `widget` package tests
+  (`TestEditorDimensions` and others) use to simulate typed input --
+  never `Editor.SetText` directly, which would skip both the
+  click-to-focus path and the change-detection `onChange` fires through.
+  Both assert the handler actually fired with the right value AND that
+  the rendered pixels actually changed (the same before/after
+  `Screenshot` diff the button test established), not just that Go-level
+  state changed. All three tests (the original button test plus these
+  two) pass cleanly across repeated `-count=1` runs.
+
+  One incidental fix needed to get any of this building at all:
+  `examples/gio-counter-demo/go.mod`'s own `go 1.24.7` line predated
+  task #165's bump of the root `gojiberry` module to `go 1.26.0` and was
+  never updated to match -- since this example module `replace`s
+  `github.com/elaous/gojiberry` with the local checkout, its build now
+  hard-failed with "module ../.. requires go >= 1.26.0" until bumped to
+  match (`go mod tidy` then picked up matching newer indirect dependency
+  versions for `golang.org/x/net`/`x/sys`/`x/text`). `canvas-app`,
+  `collab-editor-app`, `echo-ssr-demo`, and `gin-ssr-demo`'s own go.mod
+  files have the same unaddressed drift (`1.25.0`/`1.24.7` vs root's
+  `1.26.0`) but weren't touched here, being out of scope for this task;
+  worth a follow-up sweep across all `examples/*/go.mod` files rather
+  than fixing them one at a time as each is incidentally touched.
+
+  **Infra: CI + Makefile build/bench/perf targets added to gojiberry**
+  (previously OnDesign-only). `.github/workflows/ci.yml` mirrors
+  OnDesign's own free-tier ubuntu-latest shape but single-repo
+  (gojiberry has no dependency on OnDesign); `.githooks/pre-push` runs
+  `make lint` before push, same opt-in convention. The root Makefile
+  gained `bench`/`perf`/`perf-clean` (every Go benchmark in the module,
+  with `perf` additionally capturing a CPU+memory profile per
+  benchmark-bearing package); `examples/gio-counter-demo`'s own
+  Makefile gained `build-web`/`build-linux`/`build-windows`/
+  `build-macos`/`build-android`/`build-ios` (plus `build-desktop`/
+  `build-mobile`/`build-all` umbrellas) via `gogio`
+  (`gioui.org/cmd/gogio`, a new tool dependency), packaging this demo
+  for a real target platform. Verified by hand: web, Linux, and Windows
+  all build cleanly with no extra SDK install. **Not verified, and not
+  expected to work without the real platform tooling**: `build-android`
+  (fails fast on a missing `$ANDROID_HOME`, a real gap left for
+  whoever's next environment has the Android SDK/NDK installed) and
+  `build-macos`/`build-ios` (both need a real macOS host with Xcode --
+  the exact same deferred-to-a-real-Mac piece as this entry's own
+  iOS/Mac note below). Per-architecture build matrix (arm64 vs amd64
+  vs...) left at `gogio`'s own defaults, tracked as separate follow-up
+  work per the user's own explicit instruction. Setting up CI also
+  surfaced (and fixed) two things unrelated to this entry's own scope
+  that would otherwise have made gojiberry's new CI red on day one: a
+  handful of pre-existing golangci-lint issues, and two `examples/*.gox`
+  files failing the `vscode-gox` grammar test suite's own tag-detection
+  heuristic (a `<input>`/`<li>` mention inside a plain `//` comment,
+  not real tag syntax) -- the first time that suite had ever actually
+  run in this sandbox, since `grammar-test-setup` had never been
+  invoked here before.
+
+  **Phase 3a (done): `goxgio.Renderer.Styles` -- the runtime half of
+  mapping OnDesign's own CSS onto Gio.** Answers a design question
+  raised directly by the user: since `goxgio`'s tag vocabulary has no
+  CSS/class-driven styling at all (Phase 1/2's own explicit gap), how
+  should OnDesign's real CSS -- 466 lines, ~18 `--custom-property`
+  design tokens for light/dark theming, and exactly 42 distinct class
+  names across all of `ui/*.gox` (counted by hand via `grep -ohE
+  'gox\.A\("class", "[^"]*"\)'` across every file) -- reach a native Gio
+  target at all? Four options were weighed with the user: (1) a general
+  CSS-to-Gio cascade/selector engine, ruled out as real overkill for
+  CSS this simple and bounded; (2) design tokens (the existing
+  `--custom-properties`, already regular enough to parse trivially) plus
+  a small, bounded, either hand-authored or *build-time-generated*
+  class-name-to-style table -- the recommended, chosen option; (3)
+  rewriting `ui/*.gox` to use semantic style-variant props instead of
+  CSS classes, rejected as a bigger, riskier first step for less
+  near-term benefit; (4) a webview shell reusing `domrt`/HTML wholesale
+  on mobile, named as the always-available fallback but rejected since
+  it directly contradicts this whole entry's own "native, not just
+  WASM" framing.
+
+  This phase builds option 2's *runtime* half only, deliberately split
+  from the *generator* half (parsing real `.class { ... }` CSS text into
+  that table) as separate, later work -- see the follow-up phase note
+  below. `goxgio.ClassStyle` (`examples/gio-counter-demo/goxgio/
+  render.go`) is the narrow slice of CSS that has a real Gio equivalent:
+  `Padding`, `Background`, `BorderColor`/`BorderWidth`, `CornerRadius`,
+  and cross-axis flex `Alignment` -- deliberately not a general CSS-in-
+  Go model, matching option 2's own "bounded, not automatic" framing.
+  `Renderer.Styles map[string]ClassStyle` is nil by default (a
+  guaranteed no-op, matching every node's pre-`Styles` behavior exactly
+  -- confirmed by the full existing test suite passing unchanged); when
+  set, `Renderer.Layout` reads a node's own `class` attribute (multi-
+  class, space-separated, merged in attribute order with "last one
+  wins" per field -- the same rule CSS itself uses for equal-specificity
+  single-class selectors), and `styled` paints the merged result
+  underneath the node's own content: content is recorded first via
+  `op.Record` so its real laid-out size is known before the background/
+  border is painted to fit it, then replayed on top -- the same
+  "background painted before content, in normal flow" ordering CSS
+  already gives an element for free.
+
+  Verified via a new headless-GPU test,
+  `TestClassStyleAppliesBackgroundAndPadding`: renders the identical
+  tree with `Styles` nil versus a class mapped to a background color and
+  padding, and checks not just that some pixel changed but that the
+  *exact* requested color is what actually got painted at a sample point
+  inside the div's own padding -- passed on the first real run, stable
+  across three repeated `-count=1` runs. The full existing `gio-counter-
+  demo` test suite (button clicks, checkbox, text input, all from Phases
+  1-2) still passes unchanged, confirming `Styles` being nil is a true
+  no-op rather than a behavior change disguised as an opt-in.
+
+  **Phase 3b (done): `goxgio/cssgen` -- the generator half.** A
+  correction to this entry's own earlier count first: "18
+  `--custom-properties`" was double-counting -- there are 9 distinct
+  token *names* (`--bg`, `--text`, `--muted`, `--canvas-wrap-bg`,
+  `--panel-bg`, `--panel-border`, `--panel-divider`, `--hover-bg`,
+  `--active-bg`), each declared twice (once under `:root` for light,
+  once under `body.dark` for dark -- `body.dark` overrides a subset of
+  `:root`'s own, the real page's own dark-mode toggle mechanism).
+  Caught by actually re-reading the CSS before writing a parser against
+  it rather than trusting the earlier tally.
+
+  `cssgen.ParseTokens` extracts both blocks (`Dark` starts as a copy of
+  `Light`, then `body.dark`'s own redeclarations override it -- the
+  same cascade). `cssgen.Generate` parses `.class { ... }` rules for a
+  caller-given list of class names into a real
+  `map[string]goxgio.ClassStyle`, resolving `var(--x)` against a
+  `Tokens` map, recognizing `#hex` (3 or 6 digit), `rgb()`/`rgba()`
+  (real alpha, not just opaque colors), and `none`/`transparent` (a
+  real zero value, not a parse failure) for colors; 1-4 value `padding`
+  shorthand (1-2 exact, 3-4 approximated using the leading pair, since
+  `ClassStyle` has no independent per-side fields -- flagged, not
+  silent); and `border`/`border-color`/`border-width`/`border-radius`.
+  Every other real property a matched rule sets (`color`, `font-*`,
+  `position`, `cursor`, `box-shadow`, ...) is reported as a `Warning`,
+  not silently dropped -- there's simply no `ClassStyle` field for it.
+  A selector matching a wanted class that isn't a bare `.name` (a
+  `:hover`/`:disabled` variant, a compound `.a.b` selector) is also
+  reported as a `Warning` and skipped rather than merged into the base
+  style, since `ClassStyle` has no separate pseudo-state variant of its
+  own to hold it correctly.
+
+  Verified against real rules copied verbatim from `index.html` (the
+  full `:root`/`body.dark` block, plus `.font-picker`,
+  `.font-picker-item`(`:hover`), `.find-toggle`(`.active`,
+  `:disabled`), `.style-editor`, `.style-editor-inner`,
+  `.outline-level-1`, `.style-editor-closebtn`(`:hover`)), not
+  synthetic CSS -- the point was proving this handles real syntax, not
+  an idealized version of it. One real bug this test suite caught while
+  being written, not after: the first version matched a selector
+  against the wanted-class list using its *exact* text (so
+  `.find-toggle:disabled`'s "class name" was the literal string
+  `"find-toggle:disabled"`, which obviously never matched the wanted
+  name `"find-toggle"`) -- meaning every pseudo-class/compound variant
+  was silently ignored rather than reported as the `Warning` this
+  package's own doc comment promised. Fixed by extracting the
+  selector's own *leading* class name (stripping everything from the
+  first `:`/`.`/space/combinator onward) before the wanted-class
+  lookup, so `.find-toggle:disabled` is correctly recognized as "about"
+  `find-toggle`, matched, and only then rejected-and-warned for not
+  being a bare rule. Caught by asserting on the actual warnings a real
+  multi-variant class produces, not just on the base style's own
+  fields.
+
+  Nothing in `ui/*.gox` needs to change for any of this -- the whole
+  point of option 2 was reusing the exact same `.gox` source both
+  renderers already share.
+
+  **Phase 3c (done): `select`/`option` -- the one tag gap left over
+  from Phase 2.** `widget/material` has no native dropdown, so unlike
+  every other tag `goxgio` handles, this one couldn't be a thin wrapper
+  around an existing material widget. A closed `<select>` renders as a
+  `material.Button` showing the currently-selected `<option>`'s own
+  label; opening it (a real click on that button) stacks the same
+  button above one more button per option -- clicking a row fires
+  `onChange` with that option's own `value` and closes the dropdown
+  again. Two things persist across frames, both keyed by identity like
+  every other interactive tag: whether the dropdown is open
+  (`Renderer.selectOpen`, a plain `map[string]bool` -- purely `goxgio`'s
+  own transient UI state, not caller-controlled, since a real
+  `<select>` doesn't expose "is the dropdown open" as part of its own
+  value either) and each row's own click detection, which reuses
+  `Renderer`'s existing `clickables` map (keyed `"<select
+  id>\x00<option value>"`) rather than adding a second per-option map.
+  Which option is *selected* is deliberately **not** persisted by
+  `Renderer` at all -- read fresh every frame from whichever `<option>`
+  child carries a `selected` attribute, the same controlled-component
+  contract `domrt` already holds every caller to (matching OnDesign's
+  own `optSelected` convention for the web renderer).
+
+  Verified via a new headless-GPU test driving the *exact* mechanism
+  the original button test established (`Renderer.Click`, Gio's own
+  `widget.Clickable.Click()`, not a bypass): clicking the trigger
+  confirms the rendered `Dimensions` actually grew (three option rows
+  plus the toggle button, not just "some pixel changed") and that
+  opening alone doesn't fire `onChange`; clicking an option row
+  confirms `onChange` fires with that option's own value and the
+  dropdown's `Dimensions` collapse back to the original closed size.
+  One thing caught and fixed while writing this test, not a design
+  flaw but a real constraints mistake: the test's own `layout.Exact`
+  constraint forces a container to always be the full given size
+  regardless of content, which masked the height comparison entirely
+  (both "closed" and "open" measured the same 160px window height) --
+  switched to a loose `Max`-only constraint so `Dimensions` reflects
+  real content size, the way an actual embedding layout would let it.
+
+  `goxgio` now understands every tag `ui/*.gox` structurally needs
+  (`div`/`span`/`p`/`button`/`input`/`select`), plus class-driven
+  styling for the CSS box-model properties that matter. What's left for
+  this whole thread is no longer *tag coverage* -- it's actually wiring
+  `cssgen`'s output into a real OnDesign-targeting Gio entry point that
+  renders `ui/*.gox` through `goxgio`. `goxgio` itself still only
+  renders the `gio-counter-demo` example's own `Counter` component, not
+  any of OnDesign's real UI, so this remains proven-in-isolation
+  infrastructure rather than something visibly running the real app
+  yet -- and doing that wiring for real raises its own open question
+  this entry hasn't addressed yet: `goxgio` currently lives inside
+  `examples/gio-counter-demo`'s own separate Go module (deliberately,
+  so depending on `gioui.org` doesn't bloat the root `gojiberry` module
+  for every consumer that doesn't need it), which OnDesign's own
+  `go.mod` has no path to import from today. Resolving that -- likely
+  promoting `goxgio` into its own independent module, the same
+  `replace github.com/elaous/gojiberry => ../..` shape
+  `gio-counter-demo` itself already uses, rather than folding it into
+  either the root module or leaving it nested -- is real, undecided
+  design work, not just another implementation task, and probably
+  deserves an explicit decision before code gets written against it.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work
