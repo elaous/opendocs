@@ -2845,6 +2845,28 @@ depends on what:
   `native`, and `editor/ui`'s other ~28 panels plus the real
   document-editing canvas remain untried.
 
+  **Phase 12 (done): Undo/Redo, and an explicit note on where "real
+  application logic" actually lives.** Added
+  `native.WireToolbarUndoRedo(r, onUndo, onRedo)`, mirroring
+  `main.gox`'s own `ed.on("toolbar-undo", "click", ed.undo)`/
+  `ed.on("toolbar-redo", "click", ed.redo)` wiring. Verified with a new
+  headless test proving real clicks on the two buttons fire
+  independently (`onUndo` doesn't also fire `onRedo` and vice versa).
+  `cmd/native/main.go` wires both to a log line rather than real
+  undo/redo -- worth being explicit about why: OnDesign's actual
+  undo/redo state lives in `editor/model` (the document/history types),
+  a package `native` doesn't import at all yet, not in `editor/ui`
+  alongside the button itself. Every phase through this one has been
+  provably real *rendering and event plumbing*; making Undo/Redo (or
+  any control) do something real is a different kind of work --
+  bringing in `editor/model` as a dependency and building actual state
+  around it -- not just another `WireX` function in `native/render.go`.
+
+  Scope is otherwise unchanged: `Toolbar`'s several dozen other
+  buttons/selects still unwired, `editor/ui`'s other ~28 panels and the
+  real document-editing canvas still untried, and no control anywhere
+  on `native` has real behavior behind it yet.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work

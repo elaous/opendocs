@@ -191,3 +191,18 @@ func RenderToolbar(gtx layout.Context, th *material.Theme, r *goxgio.Renderer) l
 func WireToolbarOutlineButton(r *goxgio.Renderer, onOpenOutline func()) {
 	r.On("toolbar-outline", "click", func(gox.Event) { onOpenOutline() })
 }
+
+// WireToolbarUndoRedo registers onUndo/onRedo to fire when
+// ToolbarNode()'s own Undo/Redo buttons (ids "toolbar-undo" and
+// "toolbar-redo") are clicked, via goxgio.Renderer.On -- mirroring
+// main.gox's own ed.on("toolbar-undo", "click", ed.undo) and
+// ed.on("toolbar-redo", "click", ed.redo) wiring for the real web
+// build. native has no undo/redo history model of its own yet (that
+// lives in editor/model, not editor/ui, and nothing here mounts a real
+// document), so this proves the buttons' own plumbing fires correctly
+// against the real, unmodified Toolbar tree -- not real undo/redo
+// behavior.
+func WireToolbarUndoRedo(r *goxgio.Renderer, onUndo func(), onRedo func()) {
+	r.On("toolbar-undo", "click", func(gox.Event) { onUndo() })
+	r.On("toolbar-redo", "click", func(gox.Event) { onRedo() })
+}

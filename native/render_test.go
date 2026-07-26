@@ -527,3 +527,56 @@ func TestToolbarOutlineButtonReopensOutlinePanel(t *testing.T) {
 		t.Fatal("WireToolbarOutlineButton's onOpenOutline never fired after a real click on the toolbar's own \"Document outline\" button")
 	}
 }
+
+// TestToolbarUndoRedoFireThroughRealClicks proves WireToolbarUndoRedo
+// works end to end against ToolbarNode(): real clicks on the toolbar's
+// own Undo and Redo buttons fire onUndo/onRedo independently (a click
+// on Undo doesn't also fire onRedo and vice versa).
+func TestToolbarUndoRedoFireThroughRealClicks(t *testing.T) {
+	w, err := headless.NewWindow(900, 200)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	var undone, redone int
+	WireToolbarUndoRedo(renderer, func() { undone++ }, func() { redone++ })
+
+	frame := func() {
+		var ops op.Ops
+		var router input.Router
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Constraints: layout.Constraints{Max: image.Pt(900, 200)},
+		}
+		renderer.Layout(gtx, th, ToolbarNode())
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+
+	frame()
+	if undone != 0 || redone != 0 {
+		t.Fatal("a handler fired before any click")
+	}
+
+	if !renderer.Click("toolbar-undo") {
+		t.Fatal(`Click("toolbar-undo"): no clickable registered for that id after the first Layout`)
+	}
+	frame()
+	if undone != 1 || redone != 0 {
+		t.Fatalf("after clicking Undo: undone=%d redone=%d, want 1 and 0", undone, redone)
+	}
+
+	if !renderer.Click("toolbar-redo") {
+		t.Fatal(`Click("toolbar-redo"): no clickable registered for that id after the first Layout`)
+	}
+	frame()
+	if undone != 1 || redone != 1 {
+		t.Fatalf("after clicking Redo: undone=%d redone=%d, want 1 and 1", undone, redone)
+	}
+}

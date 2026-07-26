@@ -18,11 +18,17 @@
 // build positions #outline-panel via CSS, which native has no
 // equivalent of).
 //
-// Beyond that, this is still narrow: two components, two wired
-// controls, no other panels, no document-editing canvas. It exists so
-// the module has a real entry point to grow from, not because this
-// window is a usable app yet (see OnDesign/docs/ROADMAP.md, task
-// #107).
+// Undo/Redo (native.WireToolbarUndoRedo) are wired to log lines rather
+// than real undo/redo -- native has no document/history model of its
+// own yet (that lives in editor/model, not editor/ui), so this is
+// still just proof the buttons' own plumbing fires against the real
+// toolbar, not real undo/redo behavior.
+//
+// Beyond that, this is still narrow: two mounted components, four
+// wired controls, no other panels, no document-editing canvas. It
+// exists so the module has a real entry point to grow from, not
+// because this window is a usable app yet (see OnDesign/docs/
+// ROADMAP.md, task #107).
 package main
 
 import (
@@ -64,6 +70,10 @@ func run(w *app.Window) error {
 			gtx := app.NewContext(&ops, e)
 			native.WireToolbarOutlineButton(renderer, func() { outlineVisible = true })
 			native.WireOutlinePanelClose(renderer, func() { outlineVisible = false })
+			native.WireToolbarUndoRedo(renderer,
+				func() { log.Print("toolbar-undo clicked (no history model on native yet)") },
+				func() { log.Print("toolbar-redo clicked (no history model on native yet)") },
+			)
 			layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return native.RenderToolbar(gtx, th, renderer)

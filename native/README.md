@@ -84,9 +84,15 @@ button (id `toolbar-outline`) brings the panel back, its own close
 button hides it again, using the toolbar's real trigger rather than a
 synthetic native-only button. This closes the "no way to reopen
 OutlinePanel" gap every earlier phase's own "not yet done" section
-flagged. `SpecialCharPanel`/`LanguagePanel`'s wirings aren't hooked
+flagged. It also wires `WireToolbarUndoRedo` (ids `toolbar-undo`/
+`toolbar-redo`, mirroring `main.gox`'s own `ed.on("toolbar-undo",
+"click", ed.undo)`/`ed.on("toolbar-redo", "click", ed.redo)`) to log
+lines -- `native` has no document/history model of its own yet (that
+lives in `editor/model`, not `editor/ui`), so this proves the buttons'
+own plumbing fires against the real toolbar, not real undo/redo
+behavior. `SpecialCharPanel`/`LanguagePanel`'s wirings aren't hooked
 into `main.go` yet, since neither panel has real application logic
-behind its controls here (no real font switch, no real symbol
+behind its controls here either (no real font switch, no real symbol
 filtering, no real spellcheck-language download).
 
 ## Verified
@@ -125,11 +131,13 @@ verified to build (`go build ./...`), not run -- the headless tests in
 
 ## Not yet done
 
-This proves four components render and eight controls fire real
+This proves four components render and ten controls fire real
 handlers -- it's not a real native app yet. Nothing actually reacts to
-those handlers beyond the outline open/close pair (no real font
-switch, no real symbol filtering, no real spellcheck-language
-download, and none of `Toolbar`'s other several dozen buttons/selects
-are wired at all), and none of `editor/ui`'s other ~28 panels or the
-actual document-editing canvas have been tried. See OnDesign's own
-`docs/ROADMAP.md`, task #107, for the fuller picture.
+those handlers with real application behavior (the outline open/close
+pair is the only one with any observable effect on native; Undo/Redo
+just log, no real font switch, no real symbol filtering, no real
+spellcheck-language download, and none of `Toolbar`'s other several
+dozen buttons/selects are wired at all), and none of `editor/ui`'s
+other ~28 panels or the actual document-editing canvas have been
+tried. See OnDesign's own `docs/ROADMAP.md`, task #107, for the fuller
+picture.
