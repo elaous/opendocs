@@ -2563,6 +2563,49 @@ depends on what:
   `../gojiberry` replace already uses), at the point something here
   actually needs to import it.
 
+  **Phase 4 (done): the first real `editor/ui/*.gox` component through
+  `goxgio`.** Everything through Phase 3c proved `goxgio` itself
+  worked -- against synthetic nodes or `gio-counter-demo`'s own
+  `Counter` -- but never against a real OnDesign UI component. New
+  `OnDesign/native`, a third separate Go module (mirroring both
+  OnDesign's own existing `legacy/` module and the `goxgio`
+  module-isolation pattern from Phase 3c-adjacent), `require`s+
+  `replace`s `github.com/elaous/OnDesign` (to reach `editor/ui`) and
+  `github.com/elaous/gojiberry/goxgio`, with local sibling-checkout
+  `replace`s for both, exactly the wiring the paragraph above called
+  for. `render.go`'s `OutlinePanelNode()` returns `ui.OutlinePanel()`
+  completely unmodified -- the smallest real panel in `editor/ui` (13
+  lines: a close button, a heading, and an empty `div` `main.gox`
+  itself populates with outline entries at runtime), chosen precisely
+  because it's small enough that "this rendered correctly" is easy to
+  verify by eye in the test's own assertions, not because outline-panel
+  functionality itself matters here. `RenderOutlinePanel` lays it out
+  via a given `goxgio.Renderer`.
+
+  Verified via a new headless-GPU test (`render_test.go`) following the
+  same before/after diff rigor as every other test in this thread: an
+  empty `<div>` rendered through the same `Renderer`/window/theme
+  establishes a genuine "nothing painted" baseline (whatever the
+  headless backend's own clear color actually is, not a guessed
+  constant), then `OutlinePanelNode()`'s own frame is diffed against
+  that baseline -- confirming its heading and close-button text
+  actually painted, not just that `Dimensions` came back non-zero.
+  Stable across repeated runs. OnDesign's own root module (including
+  `editor/`) stays completely untouched by this addition -- confirmed
+  via `go build`/`go vet` from `editor/` after adding `native/` --
+  `gioui.org` and its cgo/EGL/Vulkan/X11/Wayland transitive deps still
+  never reach OnDesign's real web/wasm/Electron/CLI builds, exactly the
+  discipline Phase 3c's module split existed to protect.
+
+  What Phase 4 deliberately does *not* do: there's still no `app.Window`
+  entry point (nothing in this sandbox has a display to verify one
+  against), the close button doesn't wire up to any real state (no
+  click handling beyond what `goxgio` already provides for a generic
+  button), and none of `editor/ui`'s other ~30 panels or the actual
+  document-editing canvas have been tried yet -- one panel proves the
+  premise (zero `.gox` changes needed to render through `goxgio`), it
+  doesn't yet make `native` a real app.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work
