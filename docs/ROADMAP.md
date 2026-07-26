@@ -2012,7 +2012,9 @@ depends on what:
   from Go, no `font-list` npm dependency or IPC bridge needed).
 - **Research: a genuine native mobile backend (task #107), "one Go/gox
   codebase, ship everywhere" -- not a WebView wrapper. Phase 0 spike
-  done, real findings below; no further build in progress.** The
+  and Phase 1 (real `domrt` interface extraction) both done, real
+  findings below -- see this entry's own "Phase 1" and "iOS/Mac"
+  subsections further down for what's new since Phase 0.** The
   ambition: compile the *same* domrt/gox-based application straight to
   a native iOS/Android binary -- no bundled WASM VM, no embedded
   WebView -- the way Flutter ships one Dart+Skia codebase to every
@@ -2198,3 +2200,88 @@ depends on what:
   generator, a font-metrics fidelity validation pass, and a hard
   platform split on who can even test the iOS half) is framework-level
   work spanning both repos, not a single ticket.
+
+  **Phase 1 (done): extract a real `Canvas2D` interface in `domrt`,
+  and prove it against OnDesign's own actual usage, not a guess.**
+  Audited `editor/*.go` directly (grep for every `Context2D`-shaped
+  method call) rather than porting the concrete type's full ~40-method
+  surface speculatively: exactly 29 distinct methods are ever called.
+  `domrt/html/canvas2d.go` gained `Canvas2D`, an interface listing
+  precisely those 29 (`SetFillStyle`, `FillRect`, `FillText`,
+  `MeasureTextWidth`, `Save`/`Restore`/`Translate`/`Transform`, ...),
+  with `*Context2D` satisfying it (`var _ Canvas2D = (*Context2D)(nil)`,
+  a compile-time check, zero behavior change). OnDesign's own `ed.ctx`
+  field (`main.gox`) and `layoutDocument`'s own `ctx` parameter
+  (`layout.go`) -- the *only* two places the concrete type was ever
+  named -- changed from `*html.Context2D` to `html.Canvas2D`; every one
+  of the 178+ real call sites across `editor/*.go` needed no change at
+  all, and both repos build/vet/test clean. This is the real proof the
+  interface is complete: if it were missing even one method OnDesign
+  actually calls, this wouldn't have compiled.
+
+  **Also done: a portable `Fetch` story, reusing `net/http` instead of
+  inventing a new abstraction.** `gojiberry/domrt/browser.Fetch`/
+  `FetchOpts`/`FetchTimeout` (the existing browser-only API, a bespoke
+  `*browser.Response` shape) stay as they are -- migrating their real
+  existing callers is its own separate, mechanical task, not attempted
+  here. New alongside them: `browser.FetchTransport`, an
+  `http.RoundTripper` that translates a real `*http.Request` into a
+  `fetch()` call and back into a real `*http.Response` (full request/
+  response bodies, a real multi-value `Headers` object built via
+  `.append()` rather than a plain object literal that would silently
+  drop repeated header values, and `req.Context()` cancellation wired
+  to a real `AbortController`, mirroring `doFetch`'s own timeout-driven
+  abort). The point: code written against a plain `*http.Client`/
+  `*http.Request` never has to know or care which platform it's
+  running on -- on native/mobile, `http.DefaultTransport` already does
+  real TCP/TLS via the OS with zero wrapper needed at all (confirming
+  the "easier natively than on web" call this entry made in its own
+  Phase 0 writeup); on web, wiring in `FetchTransport` is the one line
+  `&http.Client{Transport: browser.FetchTransport{}}`. Verified: native
+  and `GOOS=js GOARCH=wasm` build/vet/gofmt clean, plus the full
+  existing `go test ./...` (unaffected, since this is new code, not a
+  changed call site). **Not yet verified**: a real, driven-in-a-browser
+  round trip against a live server (the way every other piece of new
+  functionality in this whole engagement gets proven) -- an honest gap
+  disclosed rather than silently skipped, left for whoever next reaches
+  for `FetchTransport` for real to confirm end to end.
+
+  **A major correction to this entry's own Phase 4 sketch above,
+  found by accident while looking for a Fetch-testing precedent to
+  reuse:** gojiberry already has `examples/gio-counter-demo`, a
+  real, working, *tested* `gox.Node`-to-Gio renderer
+  (`goxgio/render.go`) -- not hypothetical future work, already
+  committed, already proven with pixel-diffed screenshots through
+  Gio's own headless GPU backend. It walks the exact same
+  renderer-agnostic `gox.Node` tree `domrt.Mount`/`gox.Render` (server-
+  side HTML) already consume, laying it out via Gio's `layout`/
+  `widget/material` packages instead: `div` → `layout.Flex` (reading
+  one layout hint, `data-axis`, since Gio has no CSS to carry a flex
+  direction), `span`/`p` → `material.Label`, `button` →
+  `material.Button` with real click-handling (a `map[string]
+  *widget.Clickable` keyed by `Node.Key` or the element's own `id`,
+  since a Gio `Clickable` must persist across frames but the `Node`
+  tree is rebuilt fresh every one). This directly undercuts this
+  entry's own earlier claim that the gox→native-widget-tree codegen is
+  "the genuinely hard, rewrite part" needing to be built from nothing --
+  it doesn't; a real foundation already exists, proven end to end with
+  the same rigor (headless-GPU pixel verification, not just "it
+  compiles") this whole engagement holds every other feature to. What's
+  still real, disclosed work: `goxgio`'s own tag vocabulary is
+  deliberately minimal (`div`/`span`/`p`/`button`/text only, no
+  `input`/`select`/`checkbox`/`textarea`/`canvas`, no CSS-class-driven
+  styling) -- OnDesign's own ~30 `ui/*.gox` files lean on all of those
+  and more, so extending `goxgio` to cover OnDesign's actual real
+  markup vocabulary is still the task, just a scoped *extension* of
+  working, tested code rather than a new renderer built from a blank
+  page.
+
+  **iOS/Mac: explicitly deferred, not attempted in this environment.**
+  Confirming this entry's own earlier "hard constraint" note: this
+  sandbox has no Xcode and never will, so no iOS build/test work
+  happens here at all. The plan going forward is to pick this back up
+  later via Claude Code's own CLI running directly on a real Mac, once
+  that's set up -- the Android/Linux/desktop side of this work (proven
+  buildable and, via `gio-counter-demo`'s own headless-GPU tests,
+  testable in this exact sandbox) keeps progressing here in the
+  meantime, since it isn't gated on that at all.

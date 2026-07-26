@@ -119,7 +119,7 @@ type editor struct {
 	document   *html.Document
 	canvas     *html.CanvasElement
 	canvasElem *html.Element
-	ctx        *html.Context2D
+	ctx        html.Canvas2D
 	hidden     *html.Element
 
 	// elementCache backs element's own by-id lookup cache -- see its
