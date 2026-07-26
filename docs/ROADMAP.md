@@ -2276,6 +2276,63 @@ depends on what:
   working, tested code rather than a new renderer built from a blank
   page.
 
+  **Phase 2 (done): extend `goxgio`'s tag vocabulary to `input`
+  type=text/type=checkbox.** The first real increment of the extension
+  work Phase 1's correction above scoped out. `Renderer` gained
+  `checkboxes map[string]*widget.Bool` and `editors
+  map[string]*widget.Editor` alongside its existing `clickables` map, the
+  same persist-across-frames-keyed-by-identity solution already
+  established for `widget.Clickable`. `layoutInput` reads `type` (text
+  default, or checkbox), seeds a newly created widget from the node's
+  `value`/`checked` attribute (a one-time seed, not a live binding --
+  unlike `domrt`, `goxgio` has no persistent DOM node to read a live
+  value back from), calls the widget's own `Update` first to detect a
+  change and fire the node's `onChange` handler, then defers to
+  `material.CheckBox`/`material.Editor`'s own `Layout` to paint --
+  mirroring `layoutButton`'s established `Clicked`-then-`Layout`
+  sequencing (the material wrapper's own internal `Update` call finds
+  nothing left to consume by then, a harmless no-op). `select`/`option`
+  stays an explicitly deferred, bigger gap: `widget/material` has no
+  native dropdown equivalent, so it needs real custom-widget work, not
+  another tag-switch case.
+
+  Verified via two new tests in `gio_test.go`, both driving *real*
+  interaction rather than a shortcut bypassing the renderer, matching
+  the existing button test's own rigor: `widget.Bool` (unlike
+  `widget.Clickable`) has no exported `Click()`, so
+  `TestCheckboxHandlesARealPointerClick` dispatches a real
+  `pointer.Event` press/release pair through a real `input.Router` at
+  the exact center of the `Dimensions` `Layout` itself returned for the
+  checkbox -- the same convention Gio's own `widget` package test suite
+  uses for `Bool` (`TestBool` in `gioui.org/widget`), not a
+  project-invented shortcut. `TestTextInputHandlesRealClickFocusAndTyping`
+  drives a real pointer click first (which focuses the `widget.Editor`
+  through its own click handling, exactly as a real user clicking into a
+  field would -- nothing forces the focus manually) and then a real
+  `key.EditEvent`, the same event Gio's own `widget` package tests
+  (`TestEditorDimensions` and others) use to simulate typed input --
+  never `Editor.SetText` directly, which would skip both the
+  click-to-focus path and the change-detection `onChange` fires through.
+  Both assert the handler actually fired with the right value AND that
+  the rendered pixels actually changed (the same before/after
+  `Screenshot` diff the button test established), not just that Go-level
+  state changed. All three tests (the original button test plus these
+  two) pass cleanly across repeated `-count=1` runs.
+
+  One incidental fix needed to get any of this building at all:
+  `examples/gio-counter-demo/go.mod`'s own `go 1.24.7` line predated
+  task #165's bump of the root `gojiberry` module to `go 1.26.0` and was
+  never updated to match -- since this example module `replace`s
+  `github.com/elaous/gojiberry` with the local checkout, its build now
+  hard-failed with "module ../.. requires go >= 1.26.0" until bumped to
+  match (`go mod tidy` then picked up matching newer indirect dependency
+  versions for `golang.org/x/net`/`x/sys`/`x/text`). `canvas-app`,
+  `collab-editor-app`, `echo-ssr-demo`, and `gin-ssr-demo`'s own go.mod
+  files have the same unaddressed drift (`1.25.0`/`1.24.7` vs root's
+  `1.26.0`) but weren't touched here, being out of scope for this task;
+  worth a follow-up sweep across all `examples/*/go.mod` files rather
+  than fixing them one at a time as each is incidentally touched.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work
