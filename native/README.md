@@ -58,6 +58,31 @@ as light as it already is.
 `RenderOutlinePanel`/`RenderSpecialCharPanel`/`RenderLanguagePanel`/
 `RenderToolbar` just lay them out via a given `goxgio.Renderer`.
 
+## Every other panel
+
+`panels.go` mounts the other 27 exported `editor/ui` panel constructors
+too -- `AccountPanel`, `BackgroundPanel`, `BulletListPanel`,
+`CommentPanel`/`CommentsPanel`/`CommentPreview`,
+`SpellGrammarPreview`, `DocManagerPanel`, `FileMenu`, `FindPanel`,
+`FormFieldPanel`, `HistoryPanel`, `LinkPanel`/`LinkPreview`,
+`MarginsPanel`, `PageElementsPanel`, `PluginsPanel`, `SettingsPanel`,
+`SharePanel`, `ShortcutsPanel`, `SignInGate`, `SigningPanel`,
+`SnippetsPanel`, `SpellGrammarPanel`, `StyleEditorPanel`,
+`TablePanel`, `TemplatesPanel`, `VersionPanel` -- every one still in
+`editor/ui` and not already individually featured above. Confirmed
+first that the tags these panels add beyond `table`/`select`/`option`
+(`table`/`tr`/`td`/`th`, `textarea`, `code`, `h1`/`h2`) all fall to
+`goxgio`'s safe unrecognized-tag default (still lays out children,
+just without the tag's own real semantics -- a `<table>` renders as a
+plain vertical stack, not a grid). Only `NodeFunc`s, no paired
+`RenderX`/wiring, and none of them are mounted in `cmd/native/main.go`
+-- see `panels.go`'s own doc comment for the fuller reasoning. `ui.Body()`
+(`shell.gox`, the master aggregate that composes literally everything,
+including the `<canvas>`/`<audio>`/bootstrap `<script>` this repo has
+no equivalent for) is deliberately not included -- see `panels.go`'s
+own doc comment for why mounting it wouldn't prove anything these 27
+functions don't already.
+
 ## Real interactivity
 
 None of the controls above has an `onClick`/`onChange` prop -- like
@@ -145,6 +170,17 @@ is), then the real panel is rendered and diffed against that baseline
 -- not a guess at a specific expected color, and not just checking that
 `Dimensions` came back non-zero.
 
+`TestAllRemainingPanelsRenderThroughGoxgio` covers all 27 `panels.go`
+components the same way, one `t.Run` subtest per panel (so a single
+panel's own failure is individually attributable) rather than 27
+near-identical top-level test functions. Three of them
+(`CommentPreview`/`SpellGrammarPreview`/`LinkPreview`) are genuinely,
+permanently empty `<div id="...">` placeholders in the real source --
+their content is injected as raw innerHTML by the web build's own
+hover-preview code, entirely outside this tree -- so the test expects
+*those specific three* to render identically to a blank frame, not
+treating that as a failure the way it would for every other panel.
+
 ```
 go test ./...
 ```
@@ -171,13 +207,16 @@ verified to build (`go build ./...`), not run -- the headless tests in
 
 ## Not yet done
 
-This proves four components render and every single one of their real
-interactive ids (81 total) fires a real handler -- it's not a real
-native app yet. Nothing actually reacts to any of them with real
-application behavior except the outline open/close pair (Undo/Redo and
-all 71 of the newly table-wired controls just log or record which id
-fired -- no real font switch, no real symbol filtering, no real
-spellcheck-language download, no real formatting/alignment/zoom/etc.),
-and none of `editor/ui`'s other ~28 panels or the actual
-document-editing canvas have been tried. See OnDesign's own
+Every exported `editor/ui` panel constructor now renders through
+`goxgio` (31 of them: the 4 individually featured above plus all 27 in
+`panels.go`), and every real interactive id across the four featured
+ones (81 total) fires a real handler -- but nothing actually reacts to
+any of them with real application behavior except the outline
+open/close pair (Undo/Redo and all 71 of the table-wired `Toolbar`
+controls just log or record which id fired -- no real font switch, no
+real symbol filtering, no real spellcheck-language download, no real
+formatting/alignment/zoom/etc.), the 27 `panels.go` panels have no
+interactivity wired at all yet, and the actual document-editing canvas
+(everything `main.gox` draws with `Context2D`, not one of these
+`editor/ui` panels) hasn't been tried. See OnDesign's own
 `docs/ROADMAP.md`, task #107, for the fuller picture.

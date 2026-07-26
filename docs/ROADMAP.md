@@ -2935,6 +2935,61 @@ depends on what:
   real application behavior behind any of it is still entirely
   unstarted `editor/model` work.
 
+  **Phase 14 (done): every remaining `editor/ui` panel mounted --
+  breadth, not depth.** The user's own instruction was to do both
+  "wire more of `Toolbar`'s buttons/selects" (Phase 13, just closed)
+  and "try more of the untried panels" at once. Added
+  `native/panels.go`: a `NodeFunc` for each of the 27 exported panel
+  constructors in `editor/ui` still untried (`AccountPanel`,
+  `BackgroundPanel`, `BulletListPanel`, `CommentPanel`/`CommentsPanel`/
+  `CommentPreview`, `SpellGrammarPreview`, `DocManagerPanel`,
+  `FileMenu`, `FindPanel`, `FormFieldPanel`, `HistoryPanel`,
+  `LinkPanel`/`LinkPreview`, `MarginsPanel`, `PageElementsPanel`,
+  `PluginsPanel`, `SettingsPanel`, `SharePanel`, `ShortcutsPanel`,
+  `SignInGate`, `SigningPanel`, `SnippetsPanel`, `SpellGrammarPanel`,
+  `StyleEditorPanel`, `TablePanel`, `TemplatesPanel`, `VersionPanel`).
+  Confirmed first, the same way Phase 11 did before mounting `Toolbar`,
+  that every tag this batch adds beyond what render.go's four featured
+  panels already exercise (`table`/`tr`/`td`/`th`, `textarea`, `code`,
+  `h1`/`h2`) falls to `goxgio`'s safe unrecognized-tag default -- no
+  crash risk, just no real semantics for a `<table>` (renders as a
+  plain vertical stack, not a grid) or `<textarea>`/`<code>` (no
+  dedicated widget, same as any other unrecognized tag).
+
+  Deliberately skipped the `RenderX`-wrapper-per-panel and
+  named-function-per-control shape every earlier phase used: at 27
+  panels, a paired `RenderX` wrapper adds nothing a caller couldn't get
+  from `r.Layout(gtx, th, XNode())` directly, so `panels.go` only
+  defines the `NodeFunc`s (plus an unexported `remainingPanels` table
+  pairing each with a name, for the test below to iterate) -- the same
+  "stop writing near-identical wrappers past a certain scale" call
+  Phase 13 already made for `Toolbar`'s own 71 remaining ids.
+
+  Verified with one table-driven test,
+  `TestAllRemainingPanelsRenderThroughGoxgio`, using a `t.Run` subtest
+  per panel so one panel's own failure is individually attributable
+  without 27 near-identical top-level test functions. Three panels
+  (`CommentPreview`/`SpellGrammarPreview`/`LinkPreview`) are genuinely,
+  permanently empty `<div id="...">` placeholders in the real
+  source -- their real content is injected as raw innerHTML by the web
+  build's own hover-preview code
+  (`showCommentPreview`/`showSpellGrammarPreview`/`showLinkPreview`),
+  entirely outside the tree these `NodeFunc`s return -- so the test
+  explicitly expects *those three* to render identically to a blank
+  frame, rather than treating that as a failure the way it correctly
+  would for any of the other 24.
+
+  Every exported `editor/ui` panel constructor (31 total: 4 featured in
+  `render.go`, 27 in `panels.go`) now renders through `goxgio`. None of
+  the 27 in `panels.go` has any interactivity wired, and none are
+  mounted in `cmd/native/main.go` -- this phase was explicitly about
+  proving breadth (does `goxgio`'s tag coverage hold across the *whole*
+  panel surface, not just a curated few), not depth. The real
+  document-editing canvas -- everything `main.gox` draws with
+  `Context2D`, not an `editor/ui` panel at all -- remains completely
+  untried, and real application behavior behind any control anywhere on
+  `native` is still entirely unstarted `editor/model` work.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work

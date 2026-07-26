@@ -775,3 +775,82 @@ func TestToolbarColorInputsFireThroughRealTyping(t *testing.T) {
 		}
 	}
 }
+
+// TestAllRemainingPanelsRenderThroughGoxgio drives every panels.go
+// NodeFunc -- the 27 real editor/ui panels not individually featured
+// elsewhere in this file -- through goxgio.Renderer, proving goxgio's
+// tag coverage holds against the full breadth of editor/ui, not just
+// the four hand-picked ones (OutlinePanel/SpecialCharPanel/
+// LanguagePanel/Toolbar) already covered above. One table-driven test
+// with a t.Run subtest per panel (so a single panel's own failure is
+// individually attributable) rather than 27 near-identical top-level
+// test functions -- see panels.go's own doc comment for the fuller
+// reasoning.
+func TestAllRemainingPanelsRenderThroughGoxgio(t *testing.T) {
+	w, err := headless.NewWindow(900, 900)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(n gox.Node) (*image.RGBA, layout.Dimensions) {
+		renderer := goxgio.New()
+		var ops op.Ops
+		var router input.Router
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Constraints: layout.Constraints{Max: image.Pt(900, 900)},
+		}
+		dims := renderer.Layout(gtx, th, n)
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 900))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img, dims
+	}
+
+	blank, _ := frame(gox.El("div", nil))
+
+	// These three are genuinely, permanently empty <div id="..."> nodes
+	// in the real .gox source (commentpanel.gox/linkpanel.gox) -- hover
+	// tooltips (comment/spell-grammar/link preview) whose real content
+	// is injected as raw innerHTML by showCommentPreview/
+	// showSpellGrammarPreview/showLinkPreview at hover time, entirely
+	// outside the component tree these NodeFuncs return. A zero-size,
+	// blank-identical render is the *correct* result for them, not a
+	// failure -- unlike every other panel here, which always has some
+	// static heading/label/button content of its own regardless of
+	// runtime state.
+	expectEmpty := map[string]bool{
+		"CommentPreview":      true,
+		"SpellGrammarPreview": true,
+		"LinkPreview":         true,
+	}
+
+	for _, p := range remainingPanels {
+		p := p
+		t.Run(p.Name, func(t *testing.T) {
+			got, dims := frame(p.Node())
+			identical := bytes.Equal(blank.Pix, got.Pix)
+			if expectEmpty[p.Name] {
+				if !identical || dims.Size != (image.Point{}) {
+					t.Fatalf("%s is expected to render as a permanently empty placeholder div (real content is injected by JS at hover time, outside this tree) -- got Dimensions = %+v, identical-to-blank = %v", p.Name, dims, identical)
+				}
+				return
+			}
+			if dims.Size.X == 0 || dims.Size.Y == 0 {
+				t.Fatalf("Dimensions = %+v, want non-zero", dims)
+			}
+			if identical {
+				t.Fatal("frame pixels identical to an empty div -- nothing actually got painted")
+			}
+		})
+	}
+}
