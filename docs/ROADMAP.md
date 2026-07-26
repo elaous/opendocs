@@ -2521,18 +2521,47 @@ depends on what:
   renders the `gio-counter-demo` example's own `Counter` component, not
   any of OnDesign's real UI, so this remains proven-in-isolation
   infrastructure rather than something visibly running the real app
-  yet -- and doing that wiring for real raises its own open question
-  this entry hasn't addressed yet: `goxgio` currently lives inside
-  `examples/gio-counter-demo`'s own separate Go module (deliberately,
-  so depending on `gioui.org` doesn't bloat the root `gojiberry` module
-  for every consumer that doesn't need it), which OnDesign's own
-  `go.mod` has no path to import from today. Resolving that -- likely
-  promoting `goxgio` into its own independent module, the same
-  `replace github.com/elaous/gojiberry => ../..` shape
-  `gio-counter-demo` itself already uses, rather than folding it into
-  either the root module or leaving it nested -- is real, undecided
-  design work, not just another implementation task, and probably
-  deserves an explicit decision before code gets written against it.
+  yet.
+
+  **Module-boundary question (raised in the paragraph above, in an
+  earlier version of this entry): resolved.** `goxgio` used to live
+  inside `examples/gio-counter-demo`'s own separate Go module, which
+  OnDesign's own `go.mod` had no path to import from -- four options
+  were weighed directly with the user (folding it into the root
+  `gojiberry` module; promoting it to its own independent module;
+  having OnDesign `replace` the nested example module's path directly;
+  vendoring a copy into OnDesign), landing on the second: it's the
+  pattern gojiberry already uses everywhere else a Gio dependency shows
+  up (`gio-counter-demo` itself is exactly this shape), so it's not a
+  new convention, just applying the existing one consistently. `goxgio`
+  is now `gojiberry/goxgio`, a real top-level module with its own
+  `go.mod` (`replace github.com/elaous/gojiberry => ..`, the same shape
+  `gio-counter-demo` already used) -- `gio-counter-demo` itself now
+  `require`s+`replace`s it instead of defining it locally, proving the
+  split actually works end to end, not just in theory. Its own
+  render-specific tests (checkbox, text input, class styling, select/
+  option) moved with it into a new `render_test.go`, so `goxgio` ships
+  with real coverage of its own rather than depending on a downstream
+  consumer for it -- only the `shared.Counter` end-to-end integration
+  test (real component, real window, real click, through the demo's
+  own `main.go` entry point) stayed behind in `gio-counter-demo`, since
+  it's specifically about that module. The root `gojiberry` module was
+  completely unaffected by the move (confirmed via a full `make check`
+  run) -- exactly the point of never having folded `goxgio` into it in
+  the first place.
+
+  OnDesign's own `go.mod` doesn't yet `require`+`replace`
+  `gojiberry/goxgio` -- there's still no OnDesign code that imports it
+  (no real Gio entry point exists here yet, per the paragraph above),
+  and adding an unused dependency now would just be removed by the next
+  `go mod tidy`. That wiring is real work for whoever builds the actual
+  entry point, not a loose end left over from this pass -- the concrete
+  next step for THIS thread is simply: `require
+  github.com/elaous/gojiberry/goxgio` + `replace
+  github.com/elaous/gojiberry/goxgio => ../gojiberry/goxgio` in
+  OnDesign's own `go.mod` (the same sibling-checkout shape its existing
+  `../gojiberry` replace already uses), at the point something here
+  actually needs to import it.
 
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
