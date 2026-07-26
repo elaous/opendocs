@@ -18,11 +18,16 @@
 // build positions #outline-panel via CSS, which native has no
 // equivalent of).
 //
-// Undo/Redo (native.WireToolbarUndoRedo) are wired to log lines rather
-// than real undo/redo -- native has no document/history model of its
-// own yet (that lives in editor/model, not editor/ui), so this is
-// still just proof the buttons' own plumbing fires against the real
-// toolbar, not real undo/redo behavior.
+// Undo/Redo (native.WireToolbarUndoRedo) are wired to native.DocState's
+// own real Undo/Redo methods -- a real *model.Document with a real
+// *model.UndoState behind it (doc.go), seeded with one real edit at
+// startup so there's something genuine to revert on the very first
+// click. This is native's first real application behavior, not just
+// proof a click's own plumbing fires -- see doc.go's own doc comment
+// for how closely it mirrors editor/undo.go's real browser-side glue.
+// A native-only status line (not part of any real .gox component)
+// renders the document's own live text below the two real panels, so
+// the effect of a real Undo/Redo is actually visible on screen.
 //
 // Beyond that, this is still narrow: two mounted components, four
 // wired controls, no other panels, no document-editing canvas. It
@@ -60,6 +65,7 @@ func run(w *app.Window) error {
 	th := material.NewTheme()
 	renderer := goxgio.New()
 	outlineVisible := true
+	doc := native.NewDocState("native")
 
 	var ops op.Ops
 	for {
@@ -71,8 +77,16 @@ func run(w *app.Window) error {
 			native.WireToolbarOutlineButton(renderer, func() { outlineVisible = true })
 			native.WireOutlinePanelClose(renderer, func() { outlineVisible = false })
 			native.WireToolbarUndoRedo(renderer,
-				func() { log.Print("toolbar-undo clicked (no history model on native yet)") },
-				func() { log.Print("toolbar-redo clicked (no history model on native yet)") },
+				func() {
+					if !doc.Undo() {
+						log.Print("toolbar-undo clicked (nothing to undo)")
+					}
+				},
+				func() {
+					if !doc.Redo() {
+						log.Print("toolbar-redo clicked (nothing to redo)")
+					}
+				},
 			)
 			layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -83,6 +97,9 @@ func run(w *app.Window) error {
 						return layout.Dimensions{}
 					}
 					return native.RenderOutlinePanel(gtx, th, renderer)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return doc.RenderStatusLine(gtx, th, renderer)
 				}),
 			)
 			e.Frame(gtx.Ops)

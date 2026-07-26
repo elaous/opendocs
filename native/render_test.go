@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"testing"
+	"time"
 
 	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
@@ -578,6 +579,79 @@ func TestToolbarUndoRedoFireThroughRealClicks(t *testing.T) {
 	frame()
 	if undone != 1 || redone != 1 {
 		t.Fatalf("after clicking Redo: undone=%d redone=%d, want 1 and 1", undone, redone)
+	}
+}
+
+// TestToolbarUndoRedoRevertsRealDocument goes one step further than
+// TestToolbarUndoRedoFireThroughRealClicks: it wires the real
+// toolbar-undo/toolbar-redo buttons to an actual DocState (doc.go, a
+// real model.Document/model.UndoState, the same pair
+// cmd/native/main.go itself wires up), not counting closures, and
+// confirms a real click through the real, unmodified Toolbar tree
+// genuinely reverts the document's own real content -- the same
+// end-to-end shape as every other "FiresThroughReal*" test in this
+// file, extended to prove real behavior sits behind the click, not
+// just that the click registers. Sleeps past model.UndoState's own
+// 700ms undoCoalesceWindow before the second edit -- see doc_test.go's
+// TestDocStateUndoRedoRevertsRealContent for why, the exact same real
+// coalescing property, not a workaround for a bug.
+func TestToolbarUndoRedoRevertsRealDocument(t *testing.T) {
+	w, err := headless.NewWindow(900, 200)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	doc := NewDocState("test-toolbar-undo")
+	seeded := doc.Doc.String()
+	time.Sleep(750 * time.Millisecond)
+
+	doc.Doc.ResetCursorTo(doc.Doc.Len())
+	doc.Doc.Insert(" More text.")
+	doc.recordUndoPoint()
+	edited := doc.Doc.String()
+	if edited == seeded {
+		t.Fatalf("second Insert had no effect: still %q", edited)
+	}
+
+	WireToolbarUndoRedo(renderer, func() { doc.Undo() }, func() { doc.Redo() })
+
+	frame := func() {
+		var ops op.Ops
+		var router input.Router
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Constraints: layout.Constraints{Max: image.Pt(900, 200)},
+		}
+		renderer.Layout(gtx, th, ToolbarNode())
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+
+	frame()
+	if got := doc.Doc.String(); got != edited {
+		t.Fatalf("before any click, Doc.String() = %q, want the edited text %q", got, edited)
+	}
+
+	if !renderer.Click("toolbar-undo") {
+		t.Fatal(`Click("toolbar-undo"): no clickable registered for that id after the first Layout`)
+	}
+	frame()
+	if got := doc.Doc.String(); got != seeded {
+		t.Fatalf("after clicking real Undo: Doc.String() = %q, want seed text %q", got, seeded)
+	}
+
+	if !renderer.Click("toolbar-redo") {
+		t.Fatal(`Click("toolbar-redo"): no clickable registered for that id after the first Layout`)
+	}
+	frame()
+	if got := doc.Doc.String(); got != edited {
+		t.Fatalf("after clicking real Redo: Doc.String() = %q, want the edited text %q", got, edited)
 	}
 }
 

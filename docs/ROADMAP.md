@@ -2990,6 +2990,104 @@ depends on what:
   untried, and real application behavior behind any control anywhere on
   `native` is still entirely unstarted `editor/model` work.
 
+  **Phase 15 (done): real Undo/Redo -- the first genuine application
+  behavior on `native`, not just proven plumbing.** Every phase through
+  14 proved breadth: real components render, real ids fire real
+  handlers, but nothing behind any of them was a real document model --
+  Undo/Redo (Phase 12) logged a line, the 71 table-wired `Toolbar`
+  controls (Phase 13) recorded which id fired and nothing else. This
+  phase closes that gap for exactly one control, deliberately narrow --
+  the point isn't a usable editor yet, it's proving `editor/model` (the
+  document/buffer/undo logic, not `editor/ui`) is genuinely importable
+  and wireable into `native` at all, the same kind of "does the premise
+  even hold" proof Phase 0's own spike was for Gio itself.
+
+  Confirmed first that `editor/model` carries zero `//go:build js` tags
+  across all 110 of its files (`grep -rl "go:build js" *.go | wc -l`
+  returns `0`), so it's plain, portable Go -- it does still pull in a
+  real dependency graph of its own via `exportsnapshot.go`'s own
+  `editor/export` import (`github.com/gomutex/godocx`,
+  `github.com/signintech/gopdf`, and their own transitive deps), which
+  `go mod tidy` picked up into `native/go.mod`/`go.sum` without
+  incident, not a wasm-only dependency among them.
+
+  `native/doc.go` adds `DocState`, mirroring `editor/undo.go`'s real
+  wasm-only glue (`initUndo`/`recordUndoPoint`/`undo`/`redo`/
+  `restoreSnapshot`) method for method rather than reinventing the
+  integration: `NewDocState(replica string)` seeds a fresh
+  `model.NewDocumentWithReplica(replica)`, seeds undo history against
+  its blank starting state, performs one real edit via
+  `Document.Insert` ("Hello from native!"), and records it, so there's
+  a genuine checkpoint for the very first Undo click to revert.
+  `cmd/native/main.go` now passes `doc.Undo`/`doc.Redo` straight into
+  `WireToolbarUndoRedo` instead of the two log-line closures Phase 12
+  wired -- a real click on the real, unmodified `toolbar-undo`/
+  `toolbar-redo` buttons now genuinely reverts/reapplies a real edit.
+
+  Made the effect observable without touching any real `.gox`
+  component: `DocState.StatusLineNode`/`RenderStatusLine` build a
+  small, deliberately native-only node directly with `gox.El`/
+  `gox.Text` (no real `.gox` source shows raw document text as a
+  standalone line the way this needs to), mounted below `OutlinePanel`
+  in `cmd/native/main.go`'s own layout stack -- kept clearly separate
+  from the real, unmodified component tree the same way this whole
+  module's own native-only chrome (window title, layout stacking) has
+  been from the start.
+
+  Two real properties of `model.UndoState` surfaced while writing this
+  phase's own tests, both correct behavior rather than bugs:
+  - **The 700ms `undoCoalesceWindow` is load-bearing in a fast-running
+    test, not just in a fast typist's browser session.** A first draft
+    of `doc_test.go`'s `TestDocStateUndoRedoRevertsRealContent`
+    performed `NewDocState`'s own seed edit and a second edit back to
+    back; both `Record` calls landed under 700ms apart, so
+    `UndoState.Record` coalesced them into one checkpoint the same way
+    it would for a real user typing quickly, and the first `Undo`
+    reverted straight past the seed text to the truly-blank starting
+    document. Fixed by sleeping 750ms between the two edits in both
+    `doc_test.go` and `render_test.go`'s own
+    `TestToolbarUndoRedoRevertsRealDocument` -- documented in both
+    tests' own comments as sidestepping real coalescing, not working
+    around a defect.
+  - **`initUndo` seeds a real, poppable checkpoint of its own.** Because
+    `initUndo` sets `history.Current` to the document's own truly-blank
+    starting state *before* the seed edit's own `recordUndoPoint` call
+    runs, that blank state becomes a real Stack entry the first time
+    anything is recorded on top of it -- so `Undo` genuinely has one
+    step further to go than "back to the seed text": a second real
+    `Undo` call lands on the truly-blank document, and only a third
+    returns `false`. Fixed the test's own expectation (originally
+    assumed one checkpoint, not two) to match, walking all three real
+    checkpoints (blank, seeded, edited) both directions via `Undo`/
+    `Redo`.
+
+  `doc_test.go` (new) covers `DocState` directly with no Gio/headless
+  dependency at all -- pure `model.Document`/`model.UndoState` logic.
+  `render_test.go`'s new `TestToolbarUndoRedoRevertsRealDocument` goes
+  further, driving a real `DocState` through the real, unmodified
+  `Toolbar` tree end to end via Gio's own headless GPU backend: a real
+  click on `toolbar-undo`/`toolbar-redo` is proven to revert/reapply
+  the document's own real content, not just fire a counted closure the
+  way Phase 12's own `TestToolbarUndoRedoFireThroughRealClicks` (kept
+  as-is, still the one exhaustively proving the click plumbing itself)
+  does. `go build`/`go vet`/`gofmt -l .`/`go test ./...` all clean in
+  `native`; confirmed the root `editor` package (which now shares
+  `editor/model` with `native`, importing the same package two
+  different modules deep) still builds/vets/gofmt-clean, and that
+  `gioui.org` still doesn't appear anywhere in OnDesign's own root
+  `go.mod` -- the wasm/Electron/CLI builds stay exactly as light as
+  they already were.
+
+  Undo/Redo is still the only `Toolbar` control wired to a real
+  document -- the other 69 table-wired ids (Phase 13) still just record
+  which id fired, `DocState`'s own document has no real text-input path
+  of its own beyond the one hardcoded seed edit, none of the 27
+  `panels.go` panels (Phase 14) have any interactivity wired, and the
+  real document-editing canvas (`main.gox`'s own `Context2D` drawing,
+  which `StatusLineNode`'s plain text line is only ever a stand-in for)
+  remains completely untried. See `native/README.md`'s own "Real
+  Undo/Redo" section for the fuller technical detail.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work

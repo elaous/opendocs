@@ -197,11 +197,9 @@ func WireToolbarOutlineButton(r *goxgio.Renderer, onOpenOutline func()) {
 // "toolbar-redo") are clicked, via goxgio.Renderer.On -- mirroring
 // main.gox's own ed.on("toolbar-undo", "click", ed.undo) and
 // ed.on("toolbar-redo", "click", ed.redo) wiring for the real web
-// build. native has no undo/redo history model of its own yet (that
-// lives in editor/model, not editor/ui, and nothing here mounts a real
-// document), so this proves the buttons' own plumbing fires correctly
-// against the real, unmodified Toolbar tree -- not real undo/redo
-// behavior.
+// build. cmd/native/main.go passes closures over a real DocState
+// (doc.go) here, so a real click now genuinely reverts/reapplies a
+// real edit -- see doc.go's own doc comment.
 func WireToolbarUndoRedo(r *goxgio.Renderer, onUndo func(), onRedo func()) {
 	r.On("toolbar-undo", "click", func(gox.Event) { onUndo() })
 	r.On("toolbar-redo", "click", func(gox.Event) { onRedo() })

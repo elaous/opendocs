@@ -111,11 +111,9 @@ synthetic native-only button. This closes the "no way to reopen
 OutlinePanel" gap every earlier phase's own "not yet done" section
 flagged. It also wires `WireToolbarUndoRedo` (ids `toolbar-undo`/
 `toolbar-redo`, mirroring `main.gox`'s own `ed.on("toolbar-undo",
-"click", ed.undo)`/`ed.on("toolbar-redo", "click", ed.redo)`) to log
-lines -- `native` has no document/history model of its own yet (that
-lives in `editor/model`, not `editor/ui`), so this proves the buttons'
-own plumbing fires against the real toolbar, not real undo/redo
-behavior.
+"click", ed.undo)`/`ed.on("toolbar-redo", "click", ed.redo)`) to a real
+`native.DocState`'s own `Undo`/`Redo` methods -- see "Real Undo/Redo"
+below.
 
 `WireToolbarButtons(r, onClick func(id string))` and
 `WireToolbarValueChanges(r, onChange func(id, value string))` cover
@@ -160,6 +158,62 @@ filtering, no real spellcheck-language download).
   text-field test in this thread gets to assume. Fixed the test's own
   expectation, not the renderer.
 
+## Real Undo/Redo
+
+`doc.go`'s `DocState` is native's first genuinely real application
+state -- not plumbing that only logs which id fired, but an actual
+`*model.Document` with a real `*model.UndoState` behind it, imported
+directly from `editor/model` (confirmed to carry zero `//go:build js`
+tags across all 110 of its files, so it's plain, portable Go --
+importable here exactly like `editor/ui` already is, without pulling
+any wasm-only dependency along; it does pull in `editor/model`'s own
+real dependency graph, `github.com/gomutex/godocx` and
+`github.com/signintech/gopdf` among them, via `exportsnapshot.go`'s own
+`editor/export` import -- `go mod tidy` picked those up, nothing to
+work around).
+
+`DocState.initUndo`/`recordUndoPoint`/`Undo`/`Redo`/`restoreSnapshot`
+mirror `editor/undo.go`'s real wasm-only glue method for method (same
+names, same shape), rather than reinventing the integration -- see
+that file's own doc comment for why each step is shaped the way it is
+(snapshot-based undo, reusing the current document's own replica
+identity on restore, etc). `NewDocState(replica string)` seeds a fresh
+`model.NewDocumentWithReplica(replica)`, calls `initUndo`, performs one
+real edit through `Document.Insert` ("Hello from native!"), and records
+it -- so the toolbar's real Undo button has something genuine to revert
+on the very first frame. `cmd/native/main.go` passes `doc.Undo`/
+`doc.Redo` straight into `WireToolbarUndoRedo`, so a real click on the
+real, unmodified `toolbar-undo`/`toolbar-redo` buttons now genuinely
+reverts/reapplies a real edit, not just fires a logged closure.
+
+A native-only status line (`DocState.StatusLineNode`/`RenderStatusLine`
+-- deliberately built with plain `gox.El`/`gox.Text`, not borrowed from
+any real `editor/ui/*.gox` component, since no `.gox` source shows raw
+document text as a standalone line the way native needs to here to
+make Undo/Redo's effect visible) renders `doc.String()` below
+`OutlinePanel` in `cmd/native/main.go`'s own layout stack, so a real
+Undo/Redo's effect is actually observable on screen.
+
+`model.UndoState`'s own 700ms `undoCoalesceWindow` is real, load-
+bearing behavior here too: two `Record` calls that land within 700ms
+of each other merge into one undo step (the same coarse per-burst
+granularity a fast typist benefits from in the real web app), which is
+exactly why `doc_test.go`'s `TestDocStateUndoRedoRevertsRealContent`
+and `render_test.go`'s `TestToolbarUndoRedoRevertsRealDocument` both
+sleep 750ms between `NewDocState`'s own seed edit and their own second
+edit -- without that, the two edits would coalesce into a single
+checkpoint in a fast-running test, same as they would for a fast typist
+in the real app.
+
+One more real property both of those tests walk through explicitly:
+`initUndo` seeds `history.Current` with the document's own truly-blank
+starting state *before* the seed edit's own `recordUndoPoint` call
+runs, so that blank starting state itself becomes a real, poppable
+checkpoint the first time anything is recorded on top of it -- Undo
+genuinely has one step further to go than "back to the seed text",
+exactly like it would for a freshly loaded real document with no edits
+yet.
+
 ## Verified
 
 `render_test.go` drives each panel node through Gio's own headless GPU
@@ -181,6 +235,18 @@ hover-preview code, entirely outside this tree -- so the test expects
 *those specific three* to render identically to a blank frame, not
 treating that as a failure the way it would for every other panel.
 
+`doc_test.go` covers `DocState` directly (no Gio/headless dependency --
+plain `model.Document`/`model.UndoState` logic): seeding, a real second
+edit, walking all three real checkpoints back and forth via `Undo`/
+`Redo`, and confirming the status line's own text tracks `Doc.String()`
+after an edit. `render_test.go`'s own
+`TestToolbarUndoRedoRevertsRealDocument` goes further, driving a real
+`DocState` through the real, unmodified `Toolbar` tree end to end: a
+real click on `toolbar-undo`/`toolbar-redo` is proven to revert/reapply
+the document's own real content, not just fire a counted closure the
+way `TestToolbarUndoRedoFireThroughRealClicks` (still kept, since it's
+the one exhaustively proving the click plumbing itself) does.
+
 ```
 go test ./...
 ```
@@ -193,9 +259,10 @@ machine with a real GPU or display.
 
 ## Running it
 
-`cmd/native/main.go` mounts `Toolbar` above `OutlinePanel` into a real
-Gio window, the way `gio-counter-demo`'s own `main.go` mounts
-`shared.Counter`. On a machine with a display:
+`cmd/native/main.go` mounts `Toolbar` above `OutlinePanel` above a real-
+document status line into a real Gio window, the way
+`gio-counter-demo`'s own `main.go` mounts `shared.Counter`. On a
+machine with a display:
 
 ```
 go run ./cmd/native
@@ -210,13 +277,18 @@ verified to build (`go build ./...`), not run -- the headless tests in
 Every exported `editor/ui` panel constructor now renders through
 `goxgio` (31 of them: the 4 individually featured above plus all 27 in
 `panels.go`), and every real interactive id across the four featured
-ones (81 total) fires a real handler -- but nothing actually reacts to
-any of them with real application behavior except the outline
-open/close pair (Undo/Redo and all 71 of the table-wired `Toolbar`
-controls just log or record which id fired -- no real font switch, no
-real symbol filtering, no real spellcheck-language download, no real
-formatting/alignment/zoom/etc.), the 27 `panels.go` panels have no
-interactivity wired at all yet, and the actual document-editing canvas
-(everything `main.gox` draws with `Context2D`, not one of these
-`editor/ui` panels) hasn't been tried. See OnDesign's own
-`docs/ROADMAP.md`, task #107, for the fuller picture.
+ones (81 total) fires a real handler -- but the outline open/close pair
+and Undo/Redo (`DocState`, see "Real Undo/Redo" above) are the only
+ones with real application behavior behind them so far. The other 69
+table-wired `Toolbar` controls still just record which id fired -- no
+real font switch, no real symbol filtering, no real spellcheck-language
+download, no real formatting/alignment/zoom/etc, and none of them touch
+`DocState`'s own real document yet (Undo/Redo is the only `Toolbar`
+control wired to it). The 27 `panels.go` panels have no interactivity
+wired at all yet, `DocState`'s own document has no real text-input path
+of its own (only the one hardcoded seed edit `NewDocState` performs),
+and the actual document-editing canvas (everything `main.gox` draws
+with `Context2D`, not one of these `editor/ui` panels, and not the
+plain status line `StatusLineNode` stands in for here) hasn't been
+tried. See OnDesign's own `docs/ROADMAP.md`, task #107, for the fuller
+picture.
