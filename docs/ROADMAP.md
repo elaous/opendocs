@@ -2333,6 +2333,101 @@ depends on what:
   worth a follow-up sweep across all `examples/*/go.mod` files rather
   than fixing them one at a time as each is incidentally touched.
 
+  **Infra: CI + Makefile build/bench/perf targets added to gojiberry**
+  (previously OnDesign-only). `.github/workflows/ci.yml` mirrors
+  OnDesign's own free-tier ubuntu-latest shape but single-repo
+  (gojiberry has no dependency on OnDesign); `.githooks/pre-push` runs
+  `make lint` before push, same opt-in convention. The root Makefile
+  gained `bench`/`perf`/`perf-clean` (every Go benchmark in the module,
+  with `perf` additionally capturing a CPU+memory profile per
+  benchmark-bearing package); `examples/gio-counter-demo`'s own
+  Makefile gained `build-web`/`build-linux`/`build-windows`/
+  `build-macos`/`build-android`/`build-ios` (plus `build-desktop`/
+  `build-mobile`/`build-all` umbrellas) via `gogio`
+  (`gioui.org/cmd/gogio`, a new tool dependency), packaging this demo
+  for a real target platform. Verified by hand: web, Linux, and Windows
+  all build cleanly with no extra SDK install. **Not verified, and not
+  expected to work without the real platform tooling**: `build-android`
+  (fails fast on a missing `$ANDROID_HOME`, a real gap left for
+  whoever's next environment has the Android SDK/NDK installed) and
+  `build-macos`/`build-ios` (both need a real macOS host with Xcode --
+  the exact same deferred-to-a-real-Mac piece as this entry's own
+  iOS/Mac note below). Per-architecture build matrix (arm64 vs amd64
+  vs...) left at `gogio`'s own defaults, tracked as separate follow-up
+  work per the user's own explicit instruction. Setting up CI also
+  surfaced (and fixed) two things unrelated to this entry's own scope
+  that would otherwise have made gojiberry's new CI red on day one: a
+  handful of pre-existing golangci-lint issues, and two `examples/*.gox`
+  files failing the `vscode-gox` grammar test suite's own tag-detection
+  heuristic (a `<input>`/`<li>` mention inside a plain `//` comment,
+  not real tag syntax) -- the first time that suite had ever actually
+  run in this sandbox, since `grammar-test-setup` had never been
+  invoked here before.
+
+  **Phase 3a (done): `goxgio.Renderer.Styles` -- the runtime half of
+  mapping OnDesign's own CSS onto Gio.** Answers a design question
+  raised directly by the user: since `goxgio`'s tag vocabulary has no
+  CSS/class-driven styling at all (Phase 1/2's own explicit gap), how
+  should OnDesign's real CSS -- 466 lines, ~18 `--custom-property`
+  design tokens for light/dark theming, and exactly 42 distinct class
+  names across all of `ui/*.gox` (counted by hand via `grep -ohE
+  'gox\.A\("class", "[^"]*"\)'` across every file) -- reach a native Gio
+  target at all? Four options were weighed with the user: (1) a general
+  CSS-to-Gio cascade/selector engine, ruled out as real overkill for
+  CSS this simple and bounded; (2) design tokens (the existing
+  `--custom-properties`, already regular enough to parse trivially) plus
+  a small, bounded, either hand-authored or *build-time-generated*
+  class-name-to-style table -- the recommended, chosen option; (3)
+  rewriting `ui/*.gox` to use semantic style-variant props instead of
+  CSS classes, rejected as a bigger, riskier first step for less
+  near-term benefit; (4) a webview shell reusing `domrt`/HTML wholesale
+  on mobile, named as the always-available fallback but rejected since
+  it directly contradicts this whole entry's own "native, not just
+  WASM" framing.
+
+  This phase builds option 2's *runtime* half only, deliberately split
+  from the *generator* half (parsing real `.class { ... }` CSS text into
+  that table) as separate, later work -- see the follow-up phase note
+  below. `goxgio.ClassStyle` (`examples/gio-counter-demo/goxgio/
+  render.go`) is the narrow slice of CSS that has a real Gio equivalent:
+  `Padding`, `Background`, `BorderColor`/`BorderWidth`, `CornerRadius`,
+  and cross-axis flex `Alignment` -- deliberately not a general CSS-in-
+  Go model, matching option 2's own "bounded, not automatic" framing.
+  `Renderer.Styles map[string]ClassStyle` is nil by default (a
+  guaranteed no-op, matching every node's pre-`Styles` behavior exactly
+  -- confirmed by the full existing test suite passing unchanged); when
+  set, `Renderer.Layout` reads a node's own `class` attribute (multi-
+  class, space-separated, merged in attribute order with "last one
+  wins" per field -- the same rule CSS itself uses for equal-specificity
+  single-class selectors), and `styled` paints the merged result
+  underneath the node's own content: content is recorded first via
+  `op.Record` so its real laid-out size is known before the background/
+  border is painted to fit it, then replayed on top -- the same
+  "background painted before content, in normal flow" ordering CSS
+  already gives an element for free.
+
+  Verified via a new headless-GPU test,
+  `TestClassStyleAppliesBackgroundAndPadding`: renders the identical
+  tree with `Styles` nil versus a class mapped to a background color and
+  padding, and checks not just that some pixel changed but that the
+  *exact* requested color is what actually got painted at a sample point
+  inside the div's own padding -- passed on the first real run, stable
+  across three repeated `-count=1` runs. The full existing `gio-counter-
+  demo` test suite (button clicks, checkbox, text input, all from Phases
+  1-2) still passes unchanged, confirming `Styles` being nil is a true
+  no-op rather than a behavior change disguised as an opt-in.
+
+  **Not yet built, and the obvious next increment**: the *generator*
+  half -- parsing OnDesign's own real `index.html` `<style>` block (its
+  18 `--custom-properties` for tokens, its 42 real classes' `.class
+  { ... }`/`.class:hover`/`.class:disabled` rules, both confirmed simple
+  enough by hand -- no CSS grid, only two `:hover`-on-child-element
+  compound selectors, one incidental `transition`) into a real
+  `map[string]ClassStyle` at build time, flagging (not silently
+  dropping) anything it can't confidently translate. Nothing in
+  `ui/*.gox` needs to change for this -- the whole point of option 2 was
+  reusing the exact same `.gox` source both renderers already share.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work
