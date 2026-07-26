@@ -2606,6 +2606,26 @@ depends on what:
   premise (zero `.gox` changes needed to render through `goxgio`), it
   doesn't yet make `native` a real app.
 
+  **Phase 5 (done): a real `app.Window` entry point.** New
+  `native/cmd/native/main.go`, following the exact same shape as
+  `gio-counter-demo`'s own `main.go` (`app.Main()` on the main
+  goroutine, a `run(w *app.Window)` loop switching on `w.Event()`,
+  `app.DestroyEvent`/`app.FrameEvent`): it opens a real window titled
+  "OnDesign native (preview)" and mounts `OutlinePanelNode()` through a
+  `goxgio.Renderer` every frame, exactly the node
+  `TestOutlinePanelRendersThroughGoxgio` already proves paints
+  correctly. `go run ./cmd/native` on a machine with a display now
+  actually opens a window -- this module has a real entry point to grow
+  from, not just a headless test proving one panel's pixels. This
+  sandbox has no display, so it's verified to build/vet cleanly and the
+  existing headless test still passes, not run -- the headless test
+  remains the actual proof the render is correct here, the same
+  division `gio-counter-demo` itself already relies on.
+
+  Scope is otherwise unchanged from Phase 4: one static panel, no
+  interactivity wired, ~30 other panels and the real document-editing
+  canvas untouched.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work

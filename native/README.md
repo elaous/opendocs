@@ -50,12 +50,26 @@ works via Mesa's software rasterizer -- set
 `NewWindow` fails with `eglInitialize failed`. This isn't needed on a
 machine with a real GPU or display.
 
+## Running it
+
+`cmd/native/main.go` mounts the same `OutlinePanelNode()` into a real
+Gio window, the way `gio-counter-demo`'s own `main.go` mounts
+`shared.Counter`. On a machine with a display:
+
+```
+go run ./cmd/native
+```
+
+There's no display in this development sandbox, so this has only been
+verified to build (`go build ./...`), not run -- the headless test in
+`render_test.go` is what actually proves the render is correct here.
+
 ## Not yet done
 
-This proves one panel renders -- it's not a real native app. No
-`app.Window` entry point exists here yet (nothing has a display to open
-a window on in this environment to verify one against), `ui.OutlinePanel()`'s
-own close button doesn't actually close anything (no state wiring), and
-none of `editor/ui`'s other ~30 panels or the actual document-editing
-canvas have been tried. See OnDesign's own `docs/ROADMAP.md`, task
-#107, for the fuller mobile-backend picture and what's still open.
+This proves one panel renders -- it's not a real native app yet.
+`ui.OutlinePanel()`'s own close button doesn't actually close anything
+(no state wiring beyond what `goxgio` already provides for a generic
+button), and none of `editor/ui`'s other ~30 panels or the actual
+document-editing canvas have been tried. See OnDesign's own
+`docs/ROADMAP.md`, task #107, for the fuller mobile-backend picture and
+what's still open.
