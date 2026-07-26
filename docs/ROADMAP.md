@@ -2804,6 +2804,47 @@ depends on what:
   `editor/ui`'s other ~28 panels plus the real document-editing canvas
   still untried.
 
+  **Phase 11 (done): the real `Toolbar()`, and closing the "no way to
+  reopen `OutlinePanel`" gap with its own real trigger.** Every panel
+  tried through Phase 10 was small and hand-picked; none tested whether
+  `goxgio`'s tag coverage holds up against something large and dense.
+  Before mounting it, grepped every `gox.El` call in `toolbar.gox`
+  (317 lines -- by far the biggest component tried) and confirmed all
+  of them (`button`/`div`/`input`/`label`/`option`/`select`/`span`)
+  were already supported, with no `<img>`/raw-HTML usage to worry
+  about. It rendered and wired correctly on the first real attempt --
+  no unsupported tags, no panics.
+
+  Icons render as their literal Material Symbols ligature name (e.g.
+  `"toc"`, `"undo"`) rather than a glyph, since there's no web font
+  loaded on native -- `iconSpan`'s own doc comment already designs for
+  exactly this fallback (`"...or if a given name doesn't actually exist
+  in the subset, the text itself renders instead of a blank box"`), so
+  this is expected degradation the component itself was already built
+  to tolerate, not a new native-specific bug.
+
+  Added `native.WireToolbarOutlineButton(r, onOpenOutline)`, mirroring
+  `outline.go`'s own `ed.on("toolbar-outline", "click",
+  ed.openOutlinePanel)` wiring. `cmd/native/main.go` now mounts
+  `Toolbar` above `OutlinePanel` and wires both
+  `WireToolbarOutlineButton` and `WireOutlinePanelClose` against one
+  `outlineVisible` flag -- the toolbar's own real "Document outline"
+  button brings the panel back, closing the gap flagged since Phase
+  4/5, using the actual real trigger rather than inventing a
+  native-only button with no `.gox` counterpart. Verified via two new
+  headless tests: one confirming the full toolbar paints (a real
+  render vs. an empty-`div` baseline, the same rigor every other
+  render test in this thread uses), one confirming a real click on
+  `"toolbar-outline"` fires `onOpenOutline`.
+
+  What's still not done is the same in kind as every phase before it,
+  just larger in surface area now: `Toolbar`'s several dozen other
+  buttons/selects (bold, italic, alignment, zoom, page size, column
+  count, every other panel-open button besides outline...) aren't
+  wired at all, no application logic behind any control anywhere on
+  `native`, and `editor/ui`'s other ~28 panels plus the real
+  document-editing canvas remain untried.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work

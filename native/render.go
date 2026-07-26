@@ -159,3 +159,35 @@ func WireLanguagePanel(r *goxgio.Renderer, onSpellcheckToggle func(enabled bool)
 	})
 	r.On("settings-spellcheck-save", "click", func(gox.Event) { onSave() })
 }
+
+// ToolbarNode returns ui.Toolbar() unmodified -- the app's real
+// primary toolbar (317 lines: formatting, alignment, zoom, page-size,
+// column-count, and panel-open buttons/selects, everything the four
+// prior panels' own tags already cover -- confirmed by grepping
+// toolbar.gox's own gox.El calls before mounting it, since a much
+// larger, denser tree is more likely to hit an unsupported tag than
+// any single small panel was). Its own icons (iconSpan) render as
+// their literal Material Symbols ligature name (e.g. "toc", "undo")
+// rather than a glyph, since there's no web font loaded on native --
+// iconSpan's own doc comment already designs for exactly this
+// fallback, so it's expected degradation, not a new bug.
+func ToolbarNode() gox.Node {
+	return ui.Toolbar()
+}
+
+// RenderToolbar lays out ToolbarNode() via r.
+func RenderToolbar(gtx layout.Context, th *material.Theme, r *goxgio.Renderer) layout.Dimensions {
+	return r.Layout(gtx, th, ToolbarNode())
+}
+
+// WireToolbarOutlineButton registers onOpenOutline to fire when
+// ToolbarNode()'s own "Document outline" button (id "toolbar-outline")
+// is clicked, via goxgio.Renderer.On -- mirroring outline.go's own
+// ed.on("toolbar-outline", "click", ed.openOutlinePanel) wiring for
+// the real web build. Combined with WireOutlinePanelClose, this closes
+// the "no way to reopen OutlinePanel" gap every earlier phase's own
+// "not yet done" section flagged, using the toolbar's real trigger
+// rather than a synthetic native-only button.
+func WireToolbarOutlineButton(r *goxgio.Renderer, onOpenOutline func()) {
+	r.On("toolbar-outline", "click", func(gox.Event) { onOpenOutline() })
+}

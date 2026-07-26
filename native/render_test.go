@@ -429,3 +429,101 @@ func TestLanguagePanelControlsFireThroughRealInteraction(t *testing.T) {
 		t.Fatal("onSave never fired after a real click on the Save button")
 	}
 }
+
+// TestToolbarRendersThroughGoxgio drives ui.Toolbar() -- the app's
+// real primary toolbar, by far the largest and densest real component
+// tried on native so far (317 lines, dozens of buttons/selects
+// against every panel-relevant one before it). It's the first proof
+// that goxgio's tag coverage holds up against a tree this size and
+// shape, not just the handful of small, hand-picked panels tried
+// before it.
+func TestToolbarRendersThroughGoxgio(t *testing.T) {
+	w, err := headless.NewWindow(900, 200)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(n gox.Node) (*image.RGBA, layout.Dimensions) {
+		renderer := goxgio.New()
+		var ops op.Ops
+		var router input.Router
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Constraints: layout.Constraints{Max: image.Pt(900, 200)},
+		}
+		dims := renderer.Layout(gtx, th, n)
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 200))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img, dims
+	}
+
+	blank, _ := frame(gox.El("div", nil))
+
+	got, dims := frame(ToolbarNode())
+
+	if dims.Size.X == 0 || dims.Size.Y == 0 {
+		t.Fatalf("Dimensions = %+v, want a non-zero layout: Toolbar's own many buttons/selects should have laid out to some real size", dims)
+	}
+	if bytes.Equal(blank.Pix, got.Pix) {
+		t.Fatal("frame pixels identical to an empty div: Toolbar's own buttons never actually got painted")
+	}
+}
+
+// TestToolbarOutlineButtonReopensOutlinePanel proves
+// WireToolbarOutlineButton works end to end against ToolbarNode() --
+// closing the "no way to reopen OutlinePanel" gap flagged since Phase
+// 4/5: a real click on the toolbar's own "Document outline" button
+// fires onOpenOutline, using its real id and the same real-click
+// mechanism (Renderer.Click) every other button-click test in this
+// thread relies on.
+func TestToolbarOutlineButtonReopensOutlinePanel(t *testing.T) {
+	w, err := headless.NewWindow(900, 200)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	var opened bool
+	WireToolbarOutlineButton(renderer, func() { opened = true })
+
+	frame := func() {
+		var ops op.Ops
+		var router input.Router
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Constraints: layout.Constraints{Max: image.Pt(900, 200)},
+		}
+		renderer.Layout(gtx, th, ToolbarNode())
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+
+	frame()
+	if opened {
+		t.Fatal("onOpenOutline fired before any click")
+	}
+
+	if !renderer.Click("toolbar-outline") {
+		t.Fatal(`Click("toolbar-outline"): no clickable registered for that id after the first Layout`)
+	}
+	frame()
+
+	if !opened {
+		t.Fatal("WireToolbarOutlineButton's onOpenOutline never fired after a real click on the toolbar's own \"Document outline\" button")
+	}
+}

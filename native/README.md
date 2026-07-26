@@ -40,23 +40,33 @@ as light as it already is.
   genuinely distinct options (`SpecialCharPanel`'s own font picker only
   ever ships one, so it can't prove picking a *different* option
   actually changes anything).
+- **`ui.Toolbar()`** -- the app's real primary toolbar (317 lines),
+  chosen fourth as the first proof that `goxgio`'s tag coverage holds
+  up against a tree this large and dense, not just a handful of small,
+  hand-picked panels -- confirmed by grepping every `gox.El` call in
+  `toolbar.gox` before mounting it (all within the already-supported
+  set: `button`/`div`/`input`/`label`/`option`/`select`/`span`). Its
+  own icons render as their literal Material Symbols ligature name
+  (e.g. `"toc"`, `"undo"`) rather than a glyph, since there's no web
+  font loaded on native -- `iconSpan`'s own doc comment already designs
+  for exactly this fallback, so it's expected degradation, not a new
+  bug.
 
 `render.go`'s `OutlinePanelNode()`/`SpecialCharPanelNode()`/
-`LanguagePanelNode()` return the exact nodes their `ui.*Panel()`
-counterparts themselves produce, unmodified;
-`RenderOutlinePanel`/`RenderSpecialCharPanel`/`RenderLanguagePanel`
-just lay them out via a given `goxgio.Renderer`.
+`LanguagePanelNode()`/`ToolbarNode()` return the exact nodes their
+`ui.*` counterparts themselves produce, unmodified;
+`RenderOutlinePanel`/`RenderSpecialCharPanel`/`RenderLanguagePanel`/
+`RenderToolbar` just lay them out via a given `goxgio.Renderer`.
 
 ## Real interactivity
 
-None of `OutlinePanel`'s close button, `SpecialCharPanel`'s font
-picker/search input, or `LanguagePanel`'s checkbox/select/Save button
-has an `onClick`/`onChange` prop -- like every real `editor/ui/*.gox`
-component, their interactivity is meant to be wired externally, by ID,
-the same way `main.gox`'s own `wire()` and `specialchar.go`'s own
-`ed.on(...)` do for the real web app. `WireOutlinePanelClose`,
-`WireSpecialCharPanelFont`/`WireSpecialCharPanelSearch`, and
-`WireLanguagePanel` register handlers against their real ids via
+None of the controls above has an `onClick`/`onChange` prop -- like
+every real `editor/ui/*.gox` component, their interactivity is meant to
+be wired externally, by ID, the same way `main.gox`'s own `wire()` and
+`specialchar.go`'s/`outline.go`'s own `ed.on(...)` do for the real web
+app. `WireOutlinePanelClose`, `WireSpecialCharPanelFont`/
+`WireSpecialCharPanelSearch`, `WireLanguagePanel`, and
+`WireToolbarOutlineButton` register handlers against their real ids via
 `goxgio.Renderer.On` (see gojiberry's own `goxgio/README.md`), so a
 real interaction on the button/select/input/checkbox -- still
 completely unmodified -- fires them. `SpecialCharPanel`'s search input
@@ -65,12 +75,19 @@ first (a text field only receives input focus from a real pointer
 click or a `Focus` call), and `LanguagePanel`'s checkbox needs
 `goxgio.Renderer.Toggle("settings-spellcheck-enabled")` (a checkbox has
 no `Click`-equivalent shortcut of its own) -- see `render_test.go`'s
-own tests for the full sequence of each. `cmd/native/main.go` uses
-`WireOutlinePanelClose` to actually hide the panel on close, the first
-control on `native` that does something; the rest aren't hooked into
-`main.go` yet, since neither panel has real application logic behind
-its controls here (no real font switch, no real symbol filtering, no
-real spellcheck-language download).
+own tests for the full sequence of each.
+
+`cmd/native/main.go` mounts `Toolbar` above `OutlinePanel` and wires
+both `WireToolbarOutlineButton` and `WireOutlinePanelClose` against a
+single `outlineVisible` flag -- the toolbar's own "Document outline"
+button (id `toolbar-outline`) brings the panel back, its own close
+button hides it again, using the toolbar's real trigger rather than a
+synthetic native-only button. This closes the "no way to reopen
+OutlinePanel" gap every earlier phase's own "not yet done" section
+flagged. `SpecialCharPanel`/`LanguagePanel`'s wirings aren't hooked
+into `main.go` yet, since neither panel has real application logic
+behind its controls here (no real font switch, no real symbol
+filtering, no real spellcheck-language download).
 
 ## Verified
 
@@ -94,7 +111,7 @@ machine with a real GPU or display.
 
 ## Running it
 
-`cmd/native/main.go` mounts the same `OutlinePanelNode()` into a real
+`cmd/native/main.go` mounts `Toolbar` above `OutlinePanel` into a real
 Gio window, the way `gio-counter-demo`'s own `main.go` mounts
 `shared.Counter`. On a machine with a display:
 
@@ -103,14 +120,16 @@ go run ./cmd/native
 ```
 
 There's no display in this development sandbox, so this has only been
-verified to build (`go build ./...`), not run -- the headless test in
-`render_test.go` is what actually proves the render is correct here.
+verified to build (`go build ./...`), not run -- the headless tests in
+`render_test.go` are what actually prove the render is correct here.
 
 ## Not yet done
 
-This proves three panels render and six controls fire real handlers --
-it's not a real native app yet. Nothing actually reacts to those
-handlers beyond `WireOutlinePanelClose`, there's no way to bring
-`OutlinePanel` back once closed, and none of `editor/ui`'s other ~28
-panels or the actual document-editing canvas have been tried. See
-OnDesign's own `docs/ROADMAP.md`, task #107, for the fuller picture.
+This proves four components render and eight controls fire real
+handlers -- it's not a real native app yet. Nothing actually reacts to
+those handlers beyond the outline open/close pair (no real font
+switch, no real symbol filtering, no real spellcheck-language
+download, and none of `Toolbar`'s other several dozen buttons/selects
+are wired at all), and none of `editor/ui`'s other ~28 panels or the
+actual document-editing canvas have been tried. See OnDesign's own
+`docs/ROADMAP.md`, task #107, for the fuller picture.
