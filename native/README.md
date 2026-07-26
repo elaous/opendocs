@@ -39,17 +39,24 @@ exact nodes `ui.OutlinePanel()`/`ui.SpecialCharPanel()` themselves
 produce, unmodified; `RenderOutlinePanel`/`RenderSpecialCharPanel` just
 lay them out via a given `goxgio.Renderer`.
 
-## Real interactivity: `WireOutlinePanelClose`
+## Real interactivity: `WireOutlinePanelClose` / `WireSpecialCharPanelFont`
 
-`OutlinePanel`'s close button (id `outline-close`) has no `onClick`
-prop -- like every real `editor/ui/*.gox` component, its interactivity
-is meant to be wired externally, by ID, the same way `main.gox`'s own
-`wire()` does for the real web app. `WireOutlinePanelClose(r, onClose)`
-registers `onClose` against that id via `goxgio.Renderer.On` (see
-gojiberry's own `goxgio/README.md`), so a real click on the button --
-still completely unmodified -- fires it. `cmd/native/main.go` uses this
-to actually hide the panel on close, the first control on `native` that
-does something.
+Neither `OutlinePanel`'s close button (id `outline-close`) nor
+`SpecialCharPanel`'s font picker (id `specialchar-font`) has an
+`onClick`/`onChange` prop -- like every real `editor/ui/*.gox`
+component, their interactivity is meant to be wired externally, by ID,
+the same way `main.gox`'s own `wire()` and `specialchar.go`'s own
+`ed.on(...)` do for the real web app. `WireOutlinePanelClose(r,
+onClose)` and `WireSpecialCharPanelFont(r, onFontChange)` register
+those handlers against their real ids via `goxgio.Renderer.On` (see
+gojiberry's own `goxgio/README.md`), so a real interaction on the
+button/select -- still completely unmodified -- fires them.
+`cmd/native/main.go` uses `WireOutlinePanelClose` to actually hide the
+panel on close, the first control on `native` that does something;
+`WireSpecialCharPanelFont` isn't wired into `main.go` yet (see
+`render_test.go`'s own test for it), since the font picker ships with
+only one option until something reimplements
+`populateSpecialCharFontOptions`'s own logic here.
 
 ## Verified
 
@@ -87,10 +94,14 @@ verified to build (`go build ./...`), not run -- the headless test in
 
 ## Not yet done
 
-This proves two panels render and one control (`OutlinePanel`'s close
-button) actually does something -- it's not a real native app yet.
-`SpecialCharPanel`'s select/input still don't do anything (no `On`
-wiring added for them), there's no way to bring `OutlinePanel` back
-once closed, and none of `editor/ui`'s other ~29 panels or the actual
-document-editing canvas have been tried. See OnDesign's own
-`docs/ROADMAP.md`, task #107, for the fuller picture.
+This proves two panels render and two controls fire real handlers --
+it's not a real native app yet. `SpecialCharPanel`'s own search input
+(id `specialchar-search`) still has no `On` wiring: unlike a button or
+select (clickable by id via `Renderer.Click`, no coordinates needed),
+firing a real change on a text field needs a real pointer click at its
+actual on-screen position to focus it first, and that position isn't
+easy to compute reliably inside a whole panel's layout -- left for
+whoever adds that wiring next. There's also no way to bring
+`OutlinePanel` back once closed, and none of `editor/ui`'s other ~29
+panels or the actual document-editing canvas have been tried. See
+OnDesign's own `docs/ROADMAP.md`, task #107, for the fuller picture.

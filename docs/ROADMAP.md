@@ -2701,6 +2701,29 @@ depends on what:
   none of `editor/ui`'s other ~29 panels or the real document-editing
   canvas have been tried.
 
+  **Phase 8 (done): wired `SpecialCharPanel`'s font picker.** Added
+  `native.WireSpecialCharPanelFont(r, onFontChange)`, mirroring
+  `specialchar.go`'s own `ed.on("specialchar-font", "change", ...)`
+  wiring for the real web build. Verified with a new headless test
+  driving the exact same open-then-select-a-row mechanism gojiberry's
+  own `TestSelectOpensAndFiresOnChangeOnRealClicks` established:
+  `Renderer.Click("specialchar-font")` to open the dropdown, then
+  `Renderer.Click("specialchar-font\x00")` to pick the single "Common
+  Symbols" (value `""`) option it ships with -- no real pointer
+  coordinates needed, since `goxgio`'s select/button widgets are
+  clickable directly by identity.
+
+  `specialchar-search` (the panel's other real control, a text input)
+  was deliberately left out of this phase: a button or select is
+  clickable by id regardless of where it actually lands on screen, but
+  firing a real change on a `widget.Editor`-backed field needs a real
+  pointer click at its exact on-screen position to focus it first (the
+  same technique `TestTextInputHandlesRealClickFocusAndTyping` in
+  `goxgio` uses for a single isolated input) -- computing that position
+  reliably inside a whole panel's own Flex layout, rather than a
+  single-node test tree, wasn't attempted here. Left as real,
+  not-yet-started work, not a design fork like Phase 7's.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work

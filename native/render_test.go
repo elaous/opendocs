@@ -173,3 +173,67 @@ func TestOutlineCloseButtonFiresThroughRealClick(t *testing.T) {
 		t.Fatal("WireOutlinePanelClose's onClose never fired after a real click on OutlinePanel's own close button, via goxgio's ID-based Renderer.On delegation")
 	}
 }
+
+// TestSpecialCharFontChangeFiresThroughRealClick proves
+// WireSpecialCharPanelFont works end to end against
+// SpecialCharPanelNode() -- OnDesign's real, still-unmodified
+// special-character panel. Its font picker ships with a single
+// "Common Symbols" option (value ""), so this drives the exact same
+// open-then-select-a-row mechanism gojiberry's own
+// TestSelectOpensAndFiresOnChangeOnRealClicks established for
+// <select>/<option> (Renderer.Click on the trigger id to open, then on
+// "<select id>\x00<option value>" to pick a row), rather than needing
+// real pointer coordinates.
+func TestSpecialCharFontChangeFiresThroughRealClick(t *testing.T) {
+	w, err := headless.NewWindow(300, 200)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	var fired bool
+	var lastValue string
+	WireSpecialCharPanelFont(renderer, func(value string) {
+		fired = true
+		lastValue = value
+	})
+
+	frame := func() {
+		var ops op.Ops
+		var router input.Router
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Constraints: layout.Constraints{Max: image.Pt(300, 200)},
+		}
+		renderer.Layout(gtx, th, SpecialCharPanelNode())
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+
+	frame()
+	if fired {
+		t.Fatal("onFontChange fired before any click")
+	}
+
+	if !renderer.Click("specialchar-font") {
+		t.Fatal(`Click("specialchar-font"): no clickable registered for that id after the first Layout`)
+	}
+	frame()
+
+	if !renderer.Click("specialchar-font\x00") {
+		t.Fatal(`Click("specialchar-font\x00"): no clickable registered for the "Common Symbols" (value "") option row -- the dropdown should be open after the previous click`)
+	}
+	frame()
+
+	if !fired {
+		t.Fatal("WireSpecialCharPanelFont's onFontChange never fired after a real click on the \"Common Symbols\" option row")
+	}
+	if lastValue != "" {
+		t.Fatalf(`onFontChange value = %q, want "" (the only option's own value)`, lastValue)
+	}
+}

@@ -86,3 +86,25 @@ func SpecialCharPanelNode() gox.Node {
 func RenderSpecialCharPanel(gtx layout.Context, th *material.Theme, r *goxgio.Renderer) layout.Dimensions {
 	return r.Layout(gtx, th, SpecialCharPanelNode())
 }
+
+// WireSpecialCharPanelFont registers onFontChange to fire with the
+// selected value whenever SpecialCharPanelNode()'s own font picker (id
+// "specialchar-font") changes, via goxgio.Renderer.On -- mirroring
+// specialchar.go's own ed.on("specialchar-font", "change", ...) wiring
+// for the real web build. SpecialCharPanelNode() ships with a single
+// "Common Symbols" option (value "") until something populates more
+// via the same logic populateSpecialCharFontOptions runs for the web
+// app (not reimplemented here), so this proves the plumbing fires end
+// to end, not a real font switch.
+//
+// specialchar.go's own "specialchar-search" input additionally wires
+// an "input" event (fired per keystroke) -- not covered here.
+// goxgio has no way to give a text field simulated focus at its real
+// on-screen position without knowing exactly where that position
+// falls inside a whole panel's layout, so it's left for whoever adds
+// that wiring next.
+func WireSpecialCharPanelFont(r *goxgio.Renderer, onFontChange func(value string)) {
+	r.On("specialchar-font", "change", func(e gox.Event) {
+		onFontChange(gox.EventValue[string](e))
+	})
+}
