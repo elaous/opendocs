@@ -103,6 +103,12 @@ GOJIBERRY_SYNC_ADDR=:8081 go run ./cmd/syncserver   # from gojiberry's root, onc
 # http://localhost:8080/?sync=http://localhost:8081  in two separate browser profiles
 ```
 
+For manual testing, `?debug=1` prints the same `#doc-state` summary
+every e2e script already reads (cursor/selection, formatting, column
+layout, block kinds, ...) to the browser console, one line per real
+state change rather than one per redraw — `http://localhost:8080/?debug=1`.
+Off by default; nothing extra runs or logs without the query param.
+
 See [docs/TESTING.md](docs/TESTING.md) for what all of this actually
 verifies and how the e2e suite is structured.
 

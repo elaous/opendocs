@@ -3301,3 +3301,41 @@ depends on what:
      the formula box stays on screen instead of being removed with it,
      and if you start typing afterward, the new text renders
      overlapping/behind the still-visible stale box.
+
+- **Task #219: debug-state console logging behind `?debug=1`. Done.**
+  Added specifically to help debug tasks #213-218 during manual
+  testing, since they're all state bugs (column layout, selection
+  formatting, block kinds) and `updateDebugState` (main.gox) already
+  computes a rich, machine-readable summary of exactly that state on
+  every redraw -- `#doc-state`'s own hidden DOM text, the hook every
+  `e2e/verify_*.ts` script already reads back (`text=`, `selFontSize=`,
+  `columns=`/`columnGap=`/`columnWidths=`, `cursorPage=`/`cursorCol=`,
+  `blocks=`, `marginTop=`, ...). It just had no way to reach a human
+  watching the app live, only Playwright's own DOM reads. `debugLoggingEnabled`
+  reads `?debug=1` off the URL (the exact same convention `?sync=`
+  already established), gating one new `fmt.Println("[doc-state]",
+  state)` call at the end of `updateDebugState` -- routed straight to
+  the browser console by Go's own wasm runtime, no new gojiberry API
+  needed. Change-gated against a cached `ed.lastDebugState` (not
+  logged every redraw): a manual-testing session's own console reads
+  as one line per real state transition -- a column count changing, a
+  selection's font size updating, a block's Kind reverting after its
+  own text is cleared -- not a continuous per-frame stream. Off by
+  default; a normal editing session (no query param) computes and logs
+  nothing extra beyond what `updateDebugState` was already doing.
+
+  Verified end to end against a real headless Chromium (not just that
+  it compiles): a new `e2e/verify_debuglog.ts` (added to
+  `editorE2EScripts`, so it's part of the same `go test` suite every
+  other feature's own e2e coverage runs through) confirms zero
+  `[doc-state]` console lines without the flag, real lines that
+  actually reflect typed content with it, and no new lines during idle
+  time with no state change (proving the change-gate, not just that
+  logging exists at all). `go build`/`go vet`/`gofmt -l .`/
+  `make lint` (both plain and `GOOS=js GOARCH=wasm`) all clean; the
+  full existing `go test ./...` suite passes unchanged.
+
+  This exists to help debug tasks #213-218 specifically -- it isn't
+  itself a fix for any of them, and task #217 (missing tooltips) is a
+  static-markup gap this can't help with at all, since there's no
+  runtime state transition to log for it.
