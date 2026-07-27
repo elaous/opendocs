@@ -3205,3 +3205,61 @@ depends on what:
   buildable and, via `gio-counter-demo`'s own headless-GPU tests,
   testable in this exact sandbox) keeps progressing here in the
   meantime, since it isn't gated on that at all.
+
+- **Research: rename the repo from `OnDesign` to `opendocs` (task
+  #212). Not started -- scoping only, no rename in progress.** Three
+  genuinely separable concerns hide inside "rename the repo," each
+  with its own cost, and they don't have to move together:
+
+  1. **The GitHub repo slug itself.** Trivial -- a Settings rename.
+     GitHub auto-redirects git clones/fetches and web URLs (existing
+     PRs stay reachable) for a good while afterward, though not
+     guaranteed forever. Doing only this leaves the repo's slug and its
+     Go module path disagreeing (`opendocs` on GitHub, still
+     `github.com/elaous/OnDesign` in `go.mod`) -- works today via the
+     redirect, but is a permanent, confusing asterisk if left there.
+
+  2. **The Go module import path**
+     (`github.com/elaous/OnDesign` -> `github.com/elaous/opendocs`).
+     The real mechanical weight. Confirmed by grepping the actual
+     surface rather than guessing: three separate `go.mod` files each
+     declare their own module path against the old name (root
+     `module github.com/elaous/OnDesign`, `native/go.mod`'s
+     `.../OnDesign/native`, `legacy/go.mod`'s `.../OnDesign/legacy`),
+     and 75 Go files carry 90 import-statement occurrences of the old
+     path across the tree. `docker-compose.yml`/`Dockerfile` both
+     additionally hardcode the sibling-checkout directory name
+     literally (`COPY OnDesign/ ./OnDesign/`, `WORKDIR
+     /repo/OnDesign/editor`), and `native/go.mod`'s own `replace`
+     directives depend on that same directory layout. Scriptable
+     (`go mod edit -module` x3 + a scoped find/replace of the import
+     string + a full rebuild/test pass, the same verification rhythm
+     every phase in this entry already uses) but has to land atomically
+     across all three modules and the Docker config together, or
+     nothing builds in between.
+
+  3. **The product name itself** (prose/brand, not code). By far the
+     largest surface: 130 files, 368 occurrences of the bare word
+     "OnDesign" -- `README.md`, `DISCLOSURE.md`, `MOBILE.md`, this file
+     (thousands of lines of phase writeups narrating what "OnDesign"
+     did), `native/README.md`, `editor/index.html`'s own `<title>`,
+     Electron's `package.json` (`"name": "ondesign-electron"`), and
+     directory names (`editor/cmd/ondesign`, `legacy/ondesign`). Even
+     the sibling `gojiberry` repo has 25 files mentioning "OnDesign" in
+     doc-comment prose explaining design rationale (no import
+     dependency that direction, so lower risk, but still a consistency
+     gap if left unrenamed). The genuine judgment call buried in this
+     tier, not just labor: whether to rewrite *historical* narration in
+     this file and `CHANGELOG.md` too (hundreds of past-tense
+     "OnDesign's own ..." sentences describing what already shipped
+     under that name), or only rename forward from here -- rewriting
+     shipped history to a name it didn't carry at the time reads a
+     little like editing old commit messages. Leaning toward leaving
+     past narration as-is and renaming only new material, pending an
+     actual decision when this is picked up.
+
+  Recommended shape if/when this is picked up: (1)+(2) together in one
+  pass (repo slug + module path, verified the same way every other
+  change in this codebase is), since leaving them split is the
+  confusing state; (3) as its own separate, later pass, since it's
+  real but doesn't block anything functional in the meantime.
