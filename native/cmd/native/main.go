@@ -29,11 +29,22 @@
 // renders the document's own live text below the two real panels, so
 // the effect of a real Undo/Redo is actually visible on screen.
 //
-// Beyond that, this is still narrow: two mounted components, four
-// wired controls, no other panels, no document-editing canvas. It
-// exists so the module has a real entry point to grow from, not
-// because this window is a usable app yet (see OnDesign/docs/
-// ROADMAP.md, task #107).
+// Below that, native.RenderDocumentWidget paints the same DocState's
+// document as a real page (gray backdrop, white page rect, every real
+// character's own real glyph) through native.GioCanvas -- a real
+// gioui.org/text.Shaper-backed canvas satisfying model.TextMeasurer,
+// driving the exact same model.LayoutDocument/model.FontFor math the
+// real web build's own redrawImpl uses (see canvas.go/
+// render_document.go's own doc comments for the fuller design and what
+// redrawImpl-only extras -- cursor, selection, spellcheck squiggles,
+// comments, images -- stay explicitly out of scope here).
+//
+// Beyond that, this is still narrow: two mounted real editor/ui
+// components, four wired controls, no other panels, no cursor/
+// selection/editing on the canvas itself (it only ever shows
+// DocState's own document, read-only). It exists so the module has a
+// real entry point to grow from, not because this window is a usable
+// app yet (see OnDesign/docs/ROADMAP.md, task #107).
 package main
 
 import (
@@ -66,6 +77,7 @@ func run(w *app.Window) error {
 	renderer := goxgio.New()
 	outlineVisible := true
 	doc := native.NewDocState("native")
+	canvas := native.NewGioCanvas(th.Shaper)
 
 	var ops op.Ops
 	for {
@@ -100,6 +112,15 @@ func run(w *app.Window) error {
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return doc.RenderStatusLine(gtx, th, renderer)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					// doc.Doc is read fresh every frame, not captured
+					// once outside this loop: DocState.Undo/Redo replace
+					// it wholesale with a new *model.Document (see
+					// doc.go's own restoreSnapshot), so a stale captured
+					// pointer would keep painting whatever document
+					// existed before the most recent Undo/Redo.
+					return native.RenderDocumentWidget(canvas, doc.Doc)(gtx)
 				}),
 			)
 			e.Frame(gtx.Ops)

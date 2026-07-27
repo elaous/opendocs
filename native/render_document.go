@@ -1,0 +1,122 @@
+// render_document.go draws a real *model.Document's real
+// model.LayoutDocument output through a real GioCanvas (canvas.go) --
+// native's own document-editing canvas, deliberately narrower than
+// main.gox's real redrawImpl (which this doesn't call or reuse:
+// redrawImpl lives in the wasm-gated editor package and is tightly
+// coupled to *editor's full browser-only state -- scroll, zoom mode,
+// spellcheck squiggles, comments, presence cursors, floating images).
+// This mirrors only the two layers every one of those extras is drawn
+// on top of: the gray backdrop + white page rects, and each real
+// character's own real glyph at its real layout position -- enough to
+// prove a real document genuinely paints on native through the same
+// model.LayoutDocument/model.FontFor math the real web build uses, not
+// a native-only reimplementation of layout.
+package native
+
+import (
+	"image"
+
+	"gioui.org/layout"
+
+	"github.com/elaous/OnDesign/editor/model"
+)
+
+// backdropColor/pageColor/textColor mirror main.gox's own redrawImpl
+// hardcoded fill styles (see that file's own ed.ctx.SetFillStyle
+// calls) -- not read from the document, since native has no theme/dark
+// -mode setting of its own yet.
+const (
+	backdropColor = "rgb(229, 231, 235)"
+	pageColor     = "rgb(255, 255, 255)"
+	textColor     = "rgb(17, 24, 39)"
+)
+
+// RenderDocument draws d onto canvas for one frame: a gray backdrop
+// across the whole (w, h) viewport, a white page rect per real page
+// model.LayoutDocument's own Pages count reports (positioned via
+// d.PageTop, the same absolute page-stacking math the real web build's
+// own scroll model uses), and every real character at its real
+// CharLayout position -- SoftLineBreak/ColumnBreak/'\n' characters
+// carry no glyph of their own (mirroring redrawImpl's own skip for
+// them) so only real visible runes paint.
+func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document) *model.Layout {
+	canvas.Begin(gtx)
+	w, h := d.PageDimensions()
+
+	lay := model.LayoutDocument(canvas, d)
+
+	// d.PageTop(lay.Pages-1)+h is the last page's own bottom edge in
+	// the same absolute, page-stacked coordinate space CharLayout.Y
+	// already uses -- reusing it here (rather than hardcoding the real
+	// pageGap constant, unexported in editor/model) keeps this in sync
+	// with whatever page-stacking math PageTop actually does.
+	viewportH := d.PageTop(lay.Pages-1) + h
+	canvas.SetFillStyle(backdropColor)
+	canvas.ClearRect(0, 0, w, viewportH)
+	canvas.FillRect(0, 0, w, viewportH)
+
+	for p := 0; p < lay.Pages; p++ {
+		canvas.SetFillStyle(pageColor)
+		canvas.FillRect(0, d.PageTop(p), w, h)
+	}
+
+	canvas.SetFillStyle(textColor)
+	n := d.Len()
+	for i := 0; i < n; i++ {
+		ch := d.RuneAt(i)
+		if ch == '\n' || ch == model.SoftLineBreak || ch == model.ColumnBreak {
+			continue
+		}
+		cl := lay.Chars[i]
+		li := lineOfChar(d, i)
+		canvas.SetFont(model.FontFor(d.Blocks[li].Kind, d.EffectiveStyle(li, i), d.FmtAt(i)))
+		// cl.Y is already absolute across the whole document's stacked-
+		// pages coordinate space (model.Document.defaultFrame's own Y
+		// starts from d.PageTop(page), not 0 per page), the same
+		// absolute space main.gox's own redrawImpl draws characters in
+		// (its own ed.ctx.FillText(..., cl.X, glyphY) call never adds a
+		// page offset either) -- so no d.PageTop(cl.Page) term belongs
+		// here.
+		canvas.FillText(string(ch), cl.X, cl.Y)
+	}
+
+	return lay
+}
+
+// RenderDocumentWidget is RenderDocument wrapped as an ordinary Gio
+// widget (a func(layout.Context) layout.Dimensions, the shape every
+// other Render* function in this package already returns), for use in
+// a layout.Flex/layout.Rigid the same way RenderToolbar/
+// RenderOutlinePanel already are -- Dimensions reports the real
+// content size (page width, full stacked-pages height) so surrounding
+// layout reserves the right amount of space; no scrolling of its own
+// yet (see this file's own package doc comment for the fuller list of
+// what's still out of scope).
+func RenderDocumentWidget(canvas *GioCanvas, d *model.Document) func(layout.Context) layout.Dimensions {
+	return func(gtx layout.Context) layout.Dimensions {
+		lay := RenderDocument(gtx, canvas, d)
+		w, h := d.PageDimensions()
+		size := image.Pt(int(w), int(d.PageTop(lay.Pages-1)+h))
+		return layout.Dimensions{Size: size}
+	}
+}
+
+// lineOfChar returns the logical block index rune i belongs to --
+// counting '\n's before i, the same way d.EffectiveStyle's own callers
+// throughout editor/*.go already resolve "which block is this
+// character's own." Not memoized/incremental (each call rescans from
+// 0): fine at this drawing pass's own scale (used once per visible
+// character per frame against documents this phase's own headless
+// tests exercise), same trade-off model.LayoutDocument's own loop
+// already makes by tracking logicalLine incrementally as it goes --
+// were this a hot path over large documents it would want the same
+// incremental tracking, not a fresh scan per character.
+func lineOfChar(d *model.Document, i int) int {
+	line := 0
+	for j := 0; j < i; j++ {
+		if d.RuneAt(j) == '\n' {
+			line++
+		}
+	}
+	return line
+}

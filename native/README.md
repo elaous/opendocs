@@ -18,6 +18,14 @@ never lands in OnDesign's own root `go.mod` -- every other OnDesign
 build (the real web/wasm app, Electron, CLI tools, ...) stays exactly
 as light as it already is.
 
+Two genuinely different real dependencies feed this module, not one:
+`editor/ui/*.gox` components render through `goxgio.Renderer` (above),
+while `editor/model` -- the portable document/layout/undo logic, no
+`.gox` involved -- is imported directly and driven through a real
+Gio-backed canvas (`canvas.go`/`render_document.go`, "Real
+document-editing canvas" below) and a real undo/redo history
+(`doc.go`, "Real Undo/Redo" below).
+
 ## Panels tried so far
 
 - **`ui.OutlinePanel()`** -- the smallest real panel in `editor/ui` (13
@@ -214,6 +222,69 @@ genuinely has one step further to go than "back to the seed text",
 exactly like it would for a freshly loaded real document with no edits
 yet.
 
+## Real document-editing canvas
+
+`canvas.go`/`render_document.go` paint `DocState`'s own real document
+as a real page -- gray backdrop, white page rect(s), every real
+character's own real glyph -- through `model.LayoutDocument`, the same
+measuring/flowing algorithm the real web build's own `layoutDocument`
+uses, not a native-only reimplementation of layout.
+
+Getting there required one real architectural fix, not just new native
+code: `layoutDocument` (`editor/layout.go`) had lived in the wasm-gated
+`editor` package since it was written, taking `html.Canvas2D` --
+gojiberry's own real Context2D interface, itself entirely wasm-gated
+(`domrt/html`'s whole package carries `//go:build js && wasm`, and its
+`DrawImage*` methods take a raw `js.Value` image parameter with no
+portable equivalent) -- as a parameter. But the function body itself
+never actually called anything on that parameter except
+`SetFont`/`MeasureTextWidth`; every other dependency was already
+`editor/model` types and functions. `editor/model/textlayout.go` (new)
+declares `TextMeasurer`, an interface with just those two methods, and
+hosts the real function, renamed `LayoutDocument` and moved verbatim
+(same logic, same local closures, only `ctx html.Canvas2D` narrowed to
+`ctx TextMeasurer`) -- zero build tag, so it's portable. `editor/layout.go`
+keeps its own unexported `layoutDocument` as a one-line wrapper
+delegating to `model.LayoutDocument`, so every existing real call site
+(`indexmarks.go`, `main.gox`, `toc.go`) needed no change at all --
+`*html.Context2D` already satisfies `TextMeasurer` structurally. Verified
+both directions: `go build`/`vet` clean under both plain `go build` and
+`GOOS=js GOARCH=wasm`, and the full existing `editor`/`editor/model`
+test suite (`go test ./...`, ~280s) still passes unchanged.
+
+`GioCanvas` (`canvas.go`) is what actually satisfies `TextMeasurer`
+here: a real `gioui.org/text.Shaper`-backed canvas, reusing the same
+shaper `material.Theme` already carries (so it shares the exact glyph
+metrics/font matching every other real Gio text widget in this module
+already uses) rather than constructing a second one. `SetFont` parses
+`model.FontFor`'s own CSS shorthand (`"[italic ][bold ]SIZEpx family"`)
+directly -- `gioui.org/font.Font.Typeface` accepts CSS generic family
+keywords (`serif`/`sans-serif`/`monospace`) natively, so `FontFor`'s
+non-custom-family output needs no name-mapping table at all.
+`MeasureTextWidth`/`FillText` both shape through `shaper.LayoutString`/
+`NextGlyph`, the same real glyph-shaping pipeline
+`gioui.org/widget.Label`'s own `paintGlyph` uses (see that function's
+own doc comment for the translate-then-`Shape`-then-paint sequence this
+mirrors for `FillText`). `GioCanvas` only implements the two
+`TextMeasurer` methods plus the handful `RenderDocument` itself calls
+directly (`SetFillStyle`/`ClearRect`/`FillRect`/`FillText`) -- not
+`html.Canvas2D`'s full ~29-method surface, since nothing here ever
+needs to satisfy that specific interface type (unlike `TextMeasurer`,
+which `model.LayoutDocument`'s own parameter type requires).
+
+`RenderDocument` is deliberately narrower than `main.gox`'s own real
+`redrawImpl`: that function stays wasm-only and tightly coupled to
+`*editor`'s full browser-only state (scroll position, zoom mode,
+spellcheck squiggles, comments, presence cursors, floating images) --
+reusing it wholesale isn't attempted here. `RenderDocument` mirrors
+only the two layers every one of those extras draws on top of: the
+backdrop/page-rect fill and the plain per-character glyph loop, using
+the same hardcoded fill styles (`rgb(229, 231, 235)`/`rgb(255, 255,
+255)`/`rgb(17, 24, 39)`) `redrawImpl` itself uses. No cursor, no
+selection, no editing -- the canvas only ever shows `DocState`'s own
+current document, read-only; a real click/keystroke reaching it is
+unstarted work (see "Not yet done" below).
+
 ## Verified
 
 `render_test.go` drives each panel node through Gio's own headless GPU
@@ -247,6 +318,20 @@ the document's own real content, not just fire a counted closure the
 way `TestToolbarUndoRedoFireThroughRealClicks` (still kept, since it's
 the one exhaustively proving the click plumbing itself) does.
 
+`textlayout_test.go` (in `editor/model`) covers `LayoutDocument` itself
+against a fake `fixedWidthMeasurer` -- no Gio/GPU dependency, proving
+the moved algorithm still runs correctly against a portable
+`TextMeasurer`: a fresh document's first character lands exactly on
+the page's own top-left content origin, and text wide enough to
+overflow the page's own content width genuinely wraps onto a second
+`Line`. `render_document_test.go` (in `native`) is the real GPU proof:
+`TestRenderDocumentPaintsARealPageAndRealGlyphs` diffs a real
+`RenderDocument` frame against a blank baseline the same way
+`TestOutlinePanelRendersThroughGoxgio` does, and
+`TestRenderDocumentPaintsMoreForLongerText` confirms a document with
+real inserted text paints differently than an empty one -- not just
+that *something* non-blank always paints regardless of content.
+
 ```
 go test ./...
 ```
@@ -260,7 +345,8 @@ machine with a real GPU or display.
 ## Running it
 
 `cmd/native/main.go` mounts `Toolbar` above `OutlinePanel` above a real-
-document status line into a real Gio window, the way
+document status line above the real document canvas
+(`RenderDocumentWidget`) into a real Gio window, the way
 `gio-counter-demo`'s own `main.go` mounts `shared.Counter`. On a
 machine with a display:
 
@@ -285,10 +371,13 @@ real font switch, no real symbol filtering, no real spellcheck-language
 download, no real formatting/alignment/zoom/etc, and none of them touch
 `DocState`'s own real document yet (Undo/Redo is the only `Toolbar`
 control wired to it). The 27 `panels.go` panels have no interactivity
-wired at all yet, `DocState`'s own document has no real text-input path
-of its own (only the one hardcoded seed edit `NewDocState` performs),
-and the actual document-editing canvas (everything `main.gox` draws
-with `Context2D`, not one of these `editor/ui` panels, and not the
-plain status line `StatusLineNode` stands in for here) hasn't been
-tried. See OnDesign's own `docs/ROADMAP.md`, task #107, for the fuller
+wired at all yet, and `DocState`'s own document has no real text-input
+path of its own (only the one hardcoded seed edit `NewDocState`
+performs). The real document canvas (`RenderDocument`) now genuinely
+paints `DocState`'s own document through the real
+`model.LayoutDocument` math -- but it's read-only: no cursor, no
+click-to-place-caret, no keyboard typing, no selection, and none of
+`redrawImpl`'s other real layers (spellcheck squiggles, comments,
+presence cursors, floating images, hyphen glyphs) paint here either.
+See OnDesign's own `docs/ROADMAP.md`, task #107, for the fuller
 picture.

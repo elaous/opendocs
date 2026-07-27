@@ -3088,6 +3088,114 @@ depends on what:
   remains completely untried. See `native/README.md`'s own "Real
   Undo/Redo" section for the fuller technical detail.
 
+  **Phase 16 (done): a real document-editing canvas -- the actual
+  page/text drawing `main.gox` does with `Context2D`, not one of
+  `editor/ui`'s panels at all.** Phase 15's own "not yet done" named
+  this specifically as the next qualitatively different increment.
+  Investigating it surfaced a genuine architectural blocker rather than
+  a straightforward port: the real measuring/flowing algorithm
+  (`layoutDocument`) lived in the wasm-gated `editor` package (not
+  `editor/model`, which Phase 15 already confirmed is fully portable)
+  because it took `html.Canvas2D` as a parameter -- gojiberry's own
+  real Context2D interface, and `domrt/html`'s *whole package* carries
+  `//go:build js && wasm`, with `DrawImage*`'s own `js.Value` image
+  parameter having no portable equivalent anyway. So even though
+  `layoutDocument`'s own function body (confirmed via `wc -l`: 713
+  lines, one function, every helper a local closure, zero same-package
+  dependency beyond `editor/model`) never touched anything wasm-only
+  except `ctx.SetFont`/`ctx.MeasureTextWidth`, its parameter's own
+  static type made it unreachable from `native` -- the exact "portable
+  logic trapped by an incidental wasm-gated dependency" shape task
+  #147's own `editor/model` extraction fixed for the rest of the
+  document model, just not yet for this one function.
+
+  The fix was narrower than degating gojiberry's own `Canvas2D`
+  entirely: `editor/model/textlayout.go` (new) declares `TextMeasurer`,
+  an interface with just the two methods `layoutDocument` actually
+  calls (`SetFont`/`MeasureTextWidth`), and hosts the real function
+  itself, moved verbatim and renamed `LayoutDocument` (same algorithm,
+  same local closures, only the parameter's static type narrowed from
+  `html.Canvas2D` to `TextMeasurer`) -- no build tag, so it's portable.
+  `editor/layout.go` keeps its own unexported `layoutDocument` as a
+  one-line wrapper delegating to `model.LayoutDocument`, so every real
+  existing call site (`indexmarks.go`, `main.gox`, `toc.go`) needed no
+  change at all -- `ed.ctx`'s own static type (`html.Canvas2D`) already
+  satisfies `TextMeasurer` structurally, Go's usual implicit
+  interface-to-interface conversion. Verified both directions: `go
+  build`/`go vet`/`gofmt -l .` clean under plain `go build` *and*
+  `GOOS=js GOARCH=wasm`, and the full existing `editor`/`editor/model`
+  test suite (`go test ./...`, ~280s, previously unable to exercise
+  `layoutDocument` at all in this wasm-less sandbox) passes unchanged --
+  the real, non-negotiable proof this refactor changed nothing
+  observable about the real web build's own behavior. Added two new
+  portable tests directly against `LayoutDocument`
+  (`editor/model/textlayout_test.go`, a fake `fixedWidthMeasurer`
+  standing in for a real canvas): a fresh document's first character
+  lands exactly on the page's own content origin, and text wide enough
+  to overflow the page wraps onto a second `Line`.
+
+  `native/canvas.go`'s `GioCanvas` is what actually satisfies
+  `TextMeasurer` on `native`: a real `gioui.org/text.Shaper`-backed
+  canvas (reusing the same shaper `material.Theme` already carries, the
+  same one every other real Gio text widget in this module already
+  uses) rather than a mock. `SetFont` parses `model.FontFor`'s own CSS
+  shorthand directly -- `gioui.org/font.Font.Typeface` accepts CSS
+  generic family keywords (`serif`/`sans-serif`/`monospace`) natively,
+  confirmed by reading `gioui.org/font`'s own doc comment, so no
+  name-mapping table was needed. `MeasureTextWidth`/`FillText` both
+  shape through `shaper.LayoutString`/`NextGlyph`, the same real
+  glyph-shaping pipeline `gioui.org/widget.Label`'s own `paintGlyph`
+  uses internally (read directly from Gio's own source to get the
+  translate-then-`Shape`-then-paint sequence right rather than
+  guessing at the API). `GioCanvas` only implements the two
+  `TextMeasurer` methods plus the handful `native/render_document.go`
+  itself calls directly (`SetFillStyle`/`ClearRect`/`FillRect`/
+  `FillText`) -- not `html.Canvas2D`'s full ~29-method surface, since
+  nothing on `native` ever needs to satisfy that specific (and still
+  wasm-gated) interface type.
+
+  `native/render_document.go`'s `RenderDocument` is deliberately
+  narrower than `main.gox`'s own real `redrawImpl`, which stays
+  wasm-only and tightly coupled to `*editor`'s full browser-only state
+  (scroll position, zoom mode, spellcheck squiggles, comments, presence
+  cursors, floating images) -- reusing it wholesale was never
+  attempted. `RenderDocument` mirrors only the two layers every one of
+  those extras draws on top of: a gray backdrop + white page rect(s)
+  (positioned via `Document.PageTop`, the real absolute page-stacking
+  math the real web build's own scroll model uses) and every real
+  character's own real glyph at its real `CharLayout` position, using
+  the same hardcoded fill colors `redrawImpl` itself uses. No cursor,
+  no selection, no click-to-place-caret, no keyboard typing, no
+  spellcheck squiggles, no images -- the canvas only ever shows
+  `DocState`'s own current document, read-only. `cmd/native/main.go`
+  now mounts it (`RenderDocumentWidget`) below the status line Phase 15
+  added, reading `doc.Doc` fresh every frame rather than capturing it
+  once (a real bug caught before it shipped: `DocState.Undo`/`Redo`
+  replace `ds.Doc` wholesale with a new `*model.Document`, so a
+  captured-once pointer would have kept painting whatever document
+  existed before the most recent Undo/Redo).
+
+  Verified with two new headless-GPU tests
+  (`native/render_document_test.go`, the same
+  `gioui.org/gpu/headless`-plus-pixel-diff rigor every earlier phase's
+  own render tests use):
+  `TestRenderDocumentPaintsARealPageAndRealGlyphs` diffs a real
+  `RenderDocument` frame against a blank baseline, and
+  `TestRenderDocumentPaintsMoreForLongerText` confirms a document with
+  real inserted text paints differently than an empty one -- not just
+  that *something* non-blank always paints regardless of content. Full
+  `go build`/`go vet`/`gofmt -l .`/`go test ./...` clean in both
+  `native` and the OnDesign root `editor` module (both directions,
+  `GOOS=js GOARCH=wasm` included); `gioui.org` still doesn't appear
+  anywhere in OnDesign's own root `go.mod`.
+
+  Still real, disclosed gaps: the canvas is read-only (no cursor,
+  selection, or text input reaches it), none of `redrawImpl`'s other
+  real drawing layers paint here, and the 69 still-unwired `Toolbar`
+  controls and 27 `panels.go` panels are unchanged from Phase
+  13/14/15's own state. See `native/README.md`'s own "Real
+  document-editing canvas" section for the fuller technical detail.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work
