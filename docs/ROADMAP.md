@@ -1972,6 +1972,20 @@ depends on what:
   workflow (no sibling-checkout complexity there, since it's the
   dependency, not the dependent) remains a separate, not-yet-tracked
   task in that repo.
+  **Update (2026-07-27):** the sibling `gojiberry` checkout's
+  same-branch-name convention (`ref: ${{ github.head_ref ||
+  github.ref_name }}`) hit its documented failure mode for real on PR
+  #68 -- gojiberry's own `claude/session-3mtmow` branch merged and was
+  auto-deleted first, while OnDesign's branch of the same name kept
+  going, so the checkout step failed with "couldn't find remote ref"
+  even though gojiberry's `main` already had everything the branch
+  needed. Both jobs now try the matching branch first
+  (`continue-on-error: true`) and fall back to `ref: main` only if that
+  checkout actually failed, rather than hard-failing on the merged
+  -and-deleted case -- see `ci.yml`'s own comments on the two-step
+  "Checkout gojiberry" pattern for the full reasoning. A genuinely
+  broken checkout (bad deploy key, network failure) still fails the
+  job, since the fallback attempt fails too for the same reason.
 - **Manual testing pass: reserved, owner's own.** Not queued for
   automated implementation -- a hands-on walkthrough of the live app
   (beyond `docs/TESTING.md`'s per-feature checklist and the automated
