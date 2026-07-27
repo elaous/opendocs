@@ -2626,6 +2626,576 @@ depends on what:
   interactivity wired, ~30 other panels and the real document-editing
   canvas untouched.
 
+  **Phase 6 (done): a second real panel, exercising the tags Phase 4/5
+  never touched.** `OutlinePanel` only has `div`/`button`/`h3` --
+  proving zero-change rendering for it says nothing about `goxgio`'s
+  other real widget types actually working against a real component.
+  New `SpecialCharPanelNode()`/`RenderSpecialCharPanel()` in
+  `native/render.go` mount `ui.SpecialCharPanel()` (21 lines --
+  OnDesign's special-character/symbol picker), unmodified, chosen
+  specifically because it has a real `<select>`+`<option>` (`goxgio`'s
+  custom dropdown, the one tag with no `widget/material` equivalent)
+  and an `<input type="text">` (`goxgio`'s editor-backed field)
+  alongside the `div`/`button`/`h3` already proven. Verified via a
+  second headless-GPU test (`TestSpecialCharPanelRendersThroughGoxgio`),
+  the same before/after diff rigor as every other test in this thread.
+
+  While wiring this, confirmed `goxgio.layoutSelect`'s `onChange`
+  handler is read via a nil-checked `changeHandler(n)` -- `.gox`
+  components (like `SpecialCharPanel`) that never set one render fine,
+  they just don't fire anything on a click, so no missing-handler
+  panic risk exists for any component tried so far.
+
+  This surfaces the same still-open fork Phase 5's writeup didn't
+  resolve: neither panel's controls do anything on native, because
+  `.gox` components wire real interactivity by attaching event
+  handlers to specific element IDs via external DOM delegation
+  (`main.gox`'s own `attachEventListeners`-style code), not via props
+  passed into the component function -- `goxgio` only understands
+  handlers carried as `gox.Attr` closures directly on a node. Making
+  any control on `native` actually do something needs one of: (a)
+  extending `gox`/`goxgio` with the same ID-based delegation `domrt`
+  already uses (changes a package both renderers share), or (b) a
+  `native`-only wrapper that injects `onClick`/`onChange` attrs onto
+  specific IDs before handing the tree to `goxgio.Renderer` (cheaper,
+  but native-specific, and bypasses the actual wiring OnDesign's web
+  build uses for that ID). Not decided yet -- a real design choice for
+  whoever picks this up next, not a loose end from this pass.
+
+  **Phase 7 (done): resolved the fork -- option (a).** Confirmed the
+  fork empirically first: `grep -rn "gox.On(" ui/*.gox` returns zero
+  matches across all 30 panel files, so no real `editor/ui/*.gox`
+  component ever uses the `gox.On`/`Attr.Handler` path `goxgio` already
+  understood -- every one of them is wired purely externally, by ID, in
+  `main.gox`'s own `wire()` (`ed.on(id, event, fn)` ->
+  `element(id).AddEventListener(...)`, the same DOM-delegation pattern
+  `domrt` itself is built on). Option (a) -- extending `goxgio` itself
+  -- was therefore the right choice: it matches the actual mechanism
+  every real component's interactivity already uses, rather than a
+  native-only hack that would only ever cover `native`'s own tree.
+
+  Added `goxgio.Renderer.On(id, event, fn)` (gojiberry): registers a
+  handler by identity, checked as a fallback in
+  `layoutButton`/`layoutInput`/`layoutSelect` whenever a node has no
+  `Attr` handler of its own -- purely additive, so a node's own `Attr`
+  handler (what `gio-counter-demo`'s `Counter` uses) always wins and
+  that example's existing behavior is unaffected (confirmed via its own
+  test suite, unchanged). Verified with two new `goxgio` tests: one
+  proving `On` fires for a plain node with no `Attr` handler (the shape
+  every real component takes), one proving an `Attr` handler still
+  wins when both are registered for the same id.
+
+  In `native`, added `WireOutlinePanelClose(r, onClose)`: registers
+  `onClose` against `OutlinePanel`'s own close-button id
+  ("outline-close") via `Renderer.On`. `cmd/native/main.go` now uses it
+  to actually hide the panel on a real click -- the first control on
+  `native` that does something, and `OutlinePanel` itself is still
+  completely unmodified. Verified via a new headless-GPU test
+  (`TestOutlineCloseButtonFiresThroughRealClick`) using the same real
+  `Renderer.Click` mechanism every other button-click test in this
+  thread relies on.
+
+  Still not done: `SpecialCharPanel`'s select/input have no `On` wiring
+  yet, there's no way to bring `OutlinePanel` back once closed (no
+  state beyond the one boolean `cmd/native/main.go` itself holds), and
+  none of `editor/ui`'s other ~29 panels or the real document-editing
+  canvas have been tried.
+
+  **Phase 8 (done): wired `SpecialCharPanel`'s font picker.** Added
+  `native.WireSpecialCharPanelFont(r, onFontChange)`, mirroring
+  `specialchar.go`'s own `ed.on("specialchar-font", "change", ...)`
+  wiring for the real web build. Verified with a new headless test
+  driving the exact same open-then-select-a-row mechanism gojiberry's
+  own `TestSelectOpensAndFiresOnChangeOnRealClicks` established:
+  `Renderer.Click("specialchar-font")` to open the dropdown, then
+  `Renderer.Click("specialchar-font\x00")` to pick the single "Common
+  Symbols" (value `""`) option it ships with -- no real pointer
+  coordinates needed, since `goxgio`'s select/button widgets are
+  clickable directly by identity.
+
+  `specialchar-search` (the panel's other real control, a text input)
+  was deliberately left out of this phase: a button or select is
+  clickable by id regardless of where it actually lands on screen, but
+  firing a real change on a `widget.Editor`-backed field needs a real
+  pointer click at its exact on-screen position to focus it first (the
+  same technique `TestTextInputHandlesRealClickFocusAndTyping` in
+  `goxgio` uses for a single isolated input) -- computing that position
+  reliably inside a whole panel's own Flex layout, rather than a
+  single-node test tree, wasn't attempted here. Left as real,
+  not-yet-started work, not a design fork like Phase 7's.
+
+  **Phase 9 (done): solved it -- `Renderer.Focus`, not real pointer
+  coordinates.** Rather than computing a text field's exact on-screen
+  position inside a whole panel's own Flex layout (fragile, and
+  recomputed every time the layout above it changes), added
+  `goxgio.Renderer.Focus(id)`: a pending `id -> bool` map, checked at
+  the top of `layoutInput`'s text-field branch, that issues Gio's own
+  `key.FocusCmd{Tag: ed}` on the next `Layout` call -- the exact
+  mechanism `widget.Editor` already uses internally when a real pointer
+  click hits it (confirmed by reading `editor.go`'s own
+  `processPointer`), just triggered programmatically instead. This is
+  the programmatic-focus analogue of `Renderer.Click`, for the same
+  reason `Click` exists: a caller shouldn't need real pixel coordinates
+  to interact with something identified by a stable id.
+
+  Verified in `goxgio` first, in isolation
+  (`TestFocusFiresOnChangeWithoutAnyPointerClick`): a real typed
+  `key.EditEvent` fires `onChange` after `Focus` alone, with *zero*
+  `pointer.Event` dispatched at all. Then in `native`, added
+  `WireSpecialCharPanelSearch(r, onSearch)` (mirroring
+  `specialchar.go`'s own `ed.on("specialchar-search", "input", ...)` --
+  `goxgio` has no `"input"`-vs-`"change"` distinction for a text field,
+  so this registers under `"change"`, its own widget's per-keystroke
+  change detection already being closer to `"input"` than a
+  blur-triggered `"change"` anyway) and verified it end to end against
+  the real, unmodified `SpecialCharPanel` tree
+  (`TestSpecialCharSearchFiresThroughRealTyping`): `Focus` +
+  a real `key.EditEvent` fires `onSearch` with the typed text, buried
+  inside the panel's own multi-child layout, not a single isolated
+  input built just for the test.
+
+  `goxgio` now has an ID-based path to drive click/select/text-field-focus
+  without a caller ever needing real screen coordinates -- checkbox
+  interaction still didn't (see Phase 10). What's still not done is
+  unchanged in kind, just smaller in scope: no application logic behind
+  any of `SpecialCharPanel`'s wiring (no real font switch, no real
+  symbol filtering), no way to reopen `OutlinePanel`, and `editor/ui`'s
+  other ~29 panels plus the real document-editing canvas still untried.
+
+  **Phase 10 (done): a third panel, closing the last coordinate-free
+  interaction gap -- checkboxes.** Mounted `ui.LanguagePanel()` (46
+  lines: the spell checker's enable toggle and language picker) as the
+  third real panel on `native`, chosen because it has what neither
+  `OutlinePanel` nor `SpecialCharPanel` did: a real
+  `<input type="checkbox">` inside a `<label>` (an untested tag
+  combination -- `goxgio`'s default handling for an unrecognized tag
+  like `<label>` just lays out its children, so this needed no new
+  code, only confirming it), and a `<select>` with four genuinely
+  distinct real options (`en`/`es`/`fr`/`de` -- `SpecialCharPanel`'s own
+  font picker only ever ships one, so it could never prove picking a
+  *different* option actually changes anything).
+
+  Writing the interactivity test for the checkbox surfaced a real gap:
+  `Renderer.Click` only works for anything backed by a
+  `widget.Clickable` (buttons, a select's own trigger/rows), but
+  `widget.Bool` (a checkbox) exposes no public click-equivalent method
+  of its own -- its own click detection is internal, via an unexported
+  `widget.Clickable` it doesn't expose. So there was no coordinate-free
+  way to interact with a checkbox at all, unlike every other
+  interactive tag `goxgio` supports. Fixed in gojiberry with
+  `Renderer.Toggle(id)`: a pending `id -> bool` map (the same
+  deferred-then-consumed shape `Focus` already established) that flips
+  the checkbox's `Value` on the next `Layout` call and fires its
+  `onChange` the normal way. Verified in isolation first
+  (`TestToggleFiresOnChangeWithoutAnyPointerClick`, zero `pointer.Event`
+  dispatched), then via `native.WireLanguagePanel(r,
+  onSpellcheckToggle, onLanguageChange, onSave)` against the real,
+  unmodified `LanguagePanel` tree
+  (`TestLanguagePanelControlsFireThroughRealInteraction`): a real
+  `Toggle` flips the checkbox, a real `Click` sequence picks "fr" (a
+  genuinely different value, not just "the plumbing fired"), and a
+  real `Click` fires the Save button.
+
+  `goxgio` now has a coordinate-free interaction path for every
+  interactive tag it supports -- click, select, checkbox, and
+  text-field focus -- closing the pattern started with `On` in Phase 7.
+  Scope, not mechanism, is what's left: no application logic behind
+  any of the three panels' wiring, no way to reopen `OutlinePanel`, and
+  `editor/ui`'s other ~28 panels plus the real document-editing canvas
+  still untried.
+
+  **Phase 11 (done): the real `Toolbar()`, and closing the "no way to
+  reopen `OutlinePanel`" gap with its own real trigger.** Every panel
+  tried through Phase 10 was small and hand-picked; none tested whether
+  `goxgio`'s tag coverage holds up against something large and dense.
+  Before mounting it, grepped every `gox.El` call in `toolbar.gox`
+  (317 lines -- by far the biggest component tried) and confirmed all
+  of them (`button`/`div`/`input`/`label`/`option`/`select`/`span`)
+  were already supported, with no `<img>`/raw-HTML usage to worry
+  about. It rendered and wired correctly on the first real attempt --
+  no unsupported tags, no panics.
+
+  Icons render as their literal Material Symbols ligature name (e.g.
+  `"toc"`, `"undo"`) rather than a glyph, since there's no web font
+  loaded on native -- `iconSpan`'s own doc comment already designs for
+  exactly this fallback (`"...or if a given name doesn't actually exist
+  in the subset, the text itself renders instead of a blank box"`), so
+  this is expected degradation the component itself was already built
+  to tolerate, not a new native-specific bug.
+
+  Added `native.WireToolbarOutlineButton(r, onOpenOutline)`, mirroring
+  `outline.go`'s own `ed.on("toolbar-outline", "click",
+  ed.openOutlinePanel)` wiring. `cmd/native/main.go` now mounts
+  `Toolbar` above `OutlinePanel` and wires both
+  `WireToolbarOutlineButton` and `WireOutlinePanelClose` against one
+  `outlineVisible` flag -- the toolbar's own real "Document outline"
+  button brings the panel back, closing the gap flagged since Phase
+  4/5, using the actual real trigger rather than inventing a
+  native-only button with no `.gox` counterpart. Verified via two new
+  headless tests: one confirming the full toolbar paints (a real
+  render vs. an empty-`div` baseline, the same rigor every other
+  render test in this thread uses), one confirming a real click on
+  `"toolbar-outline"` fires `onOpenOutline`.
+
+  What's still not done is the same in kind as every phase before it,
+  just larger in surface area now: `Toolbar`'s several dozen other
+  buttons/selects (bold, italic, alignment, zoom, page size, column
+  count, every other panel-open button besides outline...) aren't
+  wired at all, no application logic behind any control anywhere on
+  `native`, and `editor/ui`'s other ~28 panels plus the real
+  document-editing canvas remain untried.
+
+  **Phase 12 (done): Undo/Redo, and an explicit note on where "real
+  application logic" actually lives.** Added
+  `native.WireToolbarUndoRedo(r, onUndo, onRedo)`, mirroring
+  `main.gox`'s own `ed.on("toolbar-undo", "click", ed.undo)`/
+  `ed.on("toolbar-redo", "click", ed.redo)` wiring. Verified with a new
+  headless test proving real clicks on the two buttons fire
+  independently (`onUndo` doesn't also fire `onRedo` and vice versa).
+  `cmd/native/main.go` wires both to a log line rather than real
+  undo/redo -- worth being explicit about why: OnDesign's actual
+  undo/redo state lives in `editor/model` (the document/history types),
+  a package `native` doesn't import at all yet, not in `editor/ui`
+  alongside the button itself. Every phase through this one has been
+  provably real *rendering and event plumbing*; making Undo/Redo (or
+  any control) do something real is a different kind of work --
+  bringing in `editor/model` as a dependency and building actual state
+  around it -- not just another `WireX` function in `native/render.go`.
+
+  Scope is otherwise unchanged: `Toolbar`'s several dozen other
+  buttons/selects still unwired, `editor/ui`'s other ~28 panels and the
+  real document-editing canvas still untried, and no control anywhere
+  on `native` has real behavior behind it yet.
+
+  **Phase 13 (done): every remaining real id in `Toolbar`, wired and
+  exhaustively verified.** The user asked for both "wire more of
+  `Toolbar`'s buttons/selects" and "try more of the untried panels" at
+  once; enumerating `Toolbar`'s own real ids (`grep`-ing every
+  `btn`/`iconBtn`/`iconBtnNode`/`selectEl` call site in `toolbar.gox`)
+  turned up 71 more of them -- 59 plain click buttons and 12
+  change-based controls (10 real `<select>`s plus the two
+  `type="color"` `<input>`s) -- far too many for the one-named-
+  function-per-control shape every prior phase used to stay readable.
+  Added `native.WireToolbarButtons(r, onClick func(id string))` and
+  `native.WireToolbarValueChanges(r, onChange func(id, value string))`
+  instead: table-driven, registering `Renderer.On` for every id in a
+  `[]string`/`map` built directly from `toolbar.gox`'s own source, one
+  generic callback receiving which id fired rather than 71 near-
+  identical named functions. Confirmed via `main.gox`/`formatting.go`
+  that this is the right shape for *this* pass specifically: even the
+  real web app's own wiring for these controls is one bespoke closure
+  per id, but every single one calls into `ed.doc` (the real document
+  model) -- there is no real behavior to give any of them yet on
+  `native` (that's the "different kind of work" Phase 12 flagged), so
+  the only thing worth proving here is that every one of these 71 ids
+  actually resolves to something real and wireable, exhaustively, not
+  a hand-picked handful.
+
+  Wrote three tests to prove exactly that, each covering its whole
+  table rather than a sample: `TestToolbarButtonsAllFireThroughRealClicks`
+  clicks all 59 buttons and confirms each fires `onClick` exactly once;
+  `TestToolbarSelectsAllFireThroughRealPicks` opens and picks the real
+  first option of all 10 selects, confirming `onChange` fires with that
+  exact value; `TestToolbarColorInputsFireThroughRealTyping` focuses
+  and types into both color inputs. Writing these exhaustively (not
+  spot-checking a few ids) caught two real problems immediately:
+
+  1. **A real `goxgio` bug.** `toolbar-fontfamily-btn` -- a real button
+     nested inside `<span class="font-picker-wrap">` alongside a hidden
+     `<div>` -- had no registered clickable at all.
+     `goxgio.layoutButton` was never even running for it: the `span`/`p`
+     case in `Renderer.Layout` rendered via `textOf(n)`, which only
+     concatenates `KindText` children, silently dropping any element
+     child entirely -- so nothing inside a `<span>` wrapping real markup
+     (not just text) was ever laid out. Every other `<span>` in this
+     codebase happens to wrap only text (`iconSpan`'s own convention),
+     which is exactly why this had never surfaced before. Fixed in
+     gojiberry: `span`/`p` now falls back to the same child-layout path
+     `div` already uses whenever any child isn't text, verified with a
+     new dedicated test
+     (`TestSpanWithElementChildrenLaysOutThoseChildren`) proving a
+     button nested in a span now lays out and is clickable.
+  2. **A wrong test assumption, not a `goxgio` bug.** The color-input
+     test's first draft expected a typed `x` to produce exactly `"x"`;
+     both inputs carry a real seeded `value` from `toolbar.gox`
+     (`#111827`/`#fff59d`), and `widget.Editor.SetText` explicitly
+     resets the caret to position 0 after seeding ("move the caret to
+     the beginning", per its own doc comment) -- so a typed character
+     lands *before* the seed, not into an empty field the way every
+     other text-field test in this thread gets to assume. Fixed the
+     test's own expectation (`"x" + seed`), not the renderer.
+
+  Neither `WireToolbarButtons` nor `WireToolbarValueChanges` is hooked
+  into `cmd/native/main.go` yet, same reasoning as `WireToolbarUndoRedo`:
+  nothing to usefully do with a fired id/value without `editor/model`.
+  Every real interactive id across all four mounted components (81
+  total, across `OutlinePanel`/`SpecialCharPanel`/`LanguagePanel`/
+  `Toolbar`) now fires *something* on `native`; `editor/ui`'s other
+  ~28 panels and the real document-editing canvas remain untried, and
+  real application behavior behind any of it is still entirely
+  unstarted `editor/model` work.
+
+  **Phase 14 (done): every remaining `editor/ui` panel mounted --
+  breadth, not depth.** The user's own instruction was to do both
+  "wire more of `Toolbar`'s buttons/selects" (Phase 13, just closed)
+  and "try more of the untried panels" at once. Added
+  `native/panels.go`: a `NodeFunc` for each of the 27 exported panel
+  constructors in `editor/ui` still untried (`AccountPanel`,
+  `BackgroundPanel`, `BulletListPanel`, `CommentPanel`/`CommentsPanel`/
+  `CommentPreview`, `SpellGrammarPreview`, `DocManagerPanel`,
+  `FileMenu`, `FindPanel`, `FormFieldPanel`, `HistoryPanel`,
+  `LinkPanel`/`LinkPreview`, `MarginsPanel`, `PageElementsPanel`,
+  `PluginsPanel`, `SettingsPanel`, `SharePanel`, `ShortcutsPanel`,
+  `SignInGate`, `SigningPanel`, `SnippetsPanel`, `SpellGrammarPanel`,
+  `StyleEditorPanel`, `TablePanel`, `TemplatesPanel`, `VersionPanel`).
+  Confirmed first, the same way Phase 11 did before mounting `Toolbar`,
+  that every tag this batch adds beyond what render.go's four featured
+  panels already exercise (`table`/`tr`/`td`/`th`, `textarea`, `code`,
+  `h1`/`h2`) falls to `goxgio`'s safe unrecognized-tag default -- no
+  crash risk, just no real semantics for a `<table>` (renders as a
+  plain vertical stack, not a grid) or `<textarea>`/`<code>` (no
+  dedicated widget, same as any other unrecognized tag).
+
+  Deliberately skipped the `RenderX`-wrapper-per-panel and
+  named-function-per-control shape every earlier phase used: at 27
+  panels, a paired `RenderX` wrapper adds nothing a caller couldn't get
+  from `r.Layout(gtx, th, XNode())` directly, so `panels.go` only
+  defines the `NodeFunc`s (plus an unexported `remainingPanels` table
+  pairing each with a name, for the test below to iterate) -- the same
+  "stop writing near-identical wrappers past a certain scale" call
+  Phase 13 already made for `Toolbar`'s own 71 remaining ids.
+
+  Verified with one table-driven test,
+  `TestAllRemainingPanelsRenderThroughGoxgio`, using a `t.Run` subtest
+  per panel so one panel's own failure is individually attributable
+  without 27 near-identical top-level test functions. Three panels
+  (`CommentPreview`/`SpellGrammarPreview`/`LinkPreview`) are genuinely,
+  permanently empty `<div id="...">` placeholders in the real
+  source -- their real content is injected as raw innerHTML by the web
+  build's own hover-preview code
+  (`showCommentPreview`/`showSpellGrammarPreview`/`showLinkPreview`),
+  entirely outside the tree these `NodeFunc`s return -- so the test
+  explicitly expects *those three* to render identically to a blank
+  frame, rather than treating that as a failure the way it correctly
+  would for any of the other 24.
+
+  Every exported `editor/ui` panel constructor (31 total: 4 featured in
+  `render.go`, 27 in `panels.go`) now renders through `goxgio`. None of
+  the 27 in `panels.go` has any interactivity wired, and none are
+  mounted in `cmd/native/main.go` -- this phase was explicitly about
+  proving breadth (does `goxgio`'s tag coverage hold across the *whole*
+  panel surface, not just a curated few), not depth. The real
+  document-editing canvas -- everything `main.gox` draws with
+  `Context2D`, not an `editor/ui` panel at all -- remains completely
+  untried, and real application behavior behind any control anywhere on
+  `native` is still entirely unstarted `editor/model` work.
+
+  **Phase 15 (done): real Undo/Redo -- the first genuine application
+  behavior on `native`, not just proven plumbing.** Every phase through
+  14 proved breadth: real components render, real ids fire real
+  handlers, but nothing behind any of them was a real document model --
+  Undo/Redo (Phase 12) logged a line, the 71 table-wired `Toolbar`
+  controls (Phase 13) recorded which id fired and nothing else. This
+  phase closes that gap for exactly one control, deliberately narrow --
+  the point isn't a usable editor yet, it's proving `editor/model` (the
+  document/buffer/undo logic, not `editor/ui`) is genuinely importable
+  and wireable into `native` at all, the same kind of "does the premise
+  even hold" proof Phase 0's own spike was for Gio itself.
+
+  Confirmed first that `editor/model` carries zero `//go:build js` tags
+  across all 110 of its files (`grep -rl "go:build js" *.go | wc -l`
+  returns `0`), so it's plain, portable Go -- it does still pull in a
+  real dependency graph of its own via `exportsnapshot.go`'s own
+  `editor/export` import (`github.com/gomutex/godocx`,
+  `github.com/signintech/gopdf`, and their own transitive deps), which
+  `go mod tidy` picked up into `native/go.mod`/`go.sum` without
+  incident, not a wasm-only dependency among them.
+
+  `native/doc.go` adds `DocState`, mirroring `editor/undo.go`'s real
+  wasm-only glue (`initUndo`/`recordUndoPoint`/`undo`/`redo`/
+  `restoreSnapshot`) method for method rather than reinventing the
+  integration: `NewDocState(replica string)` seeds a fresh
+  `model.NewDocumentWithReplica(replica)`, seeds undo history against
+  its blank starting state, performs one real edit via
+  `Document.Insert` ("Hello from native!"), and records it, so there's
+  a genuine checkpoint for the very first Undo click to revert.
+  `cmd/native/main.go` now passes `doc.Undo`/`doc.Redo` straight into
+  `WireToolbarUndoRedo` instead of the two log-line closures Phase 12
+  wired -- a real click on the real, unmodified `toolbar-undo`/
+  `toolbar-redo` buttons now genuinely reverts/reapplies a real edit.
+
+  Made the effect observable without touching any real `.gox`
+  component: `DocState.StatusLineNode`/`RenderStatusLine` build a
+  small, deliberately native-only node directly with `gox.El`/
+  `gox.Text` (no real `.gox` source shows raw document text as a
+  standalone line the way this needs to), mounted below `OutlinePanel`
+  in `cmd/native/main.go`'s own layout stack -- kept clearly separate
+  from the real, unmodified component tree the same way this whole
+  module's own native-only chrome (window title, layout stacking) has
+  been from the start.
+
+  Two real properties of `model.UndoState` surfaced while writing this
+  phase's own tests, both correct behavior rather than bugs:
+  - **The 700ms `undoCoalesceWindow` is load-bearing in a fast-running
+    test, not just in a fast typist's browser session.** A first draft
+    of `doc_test.go`'s `TestDocStateUndoRedoRevertsRealContent`
+    performed `NewDocState`'s own seed edit and a second edit back to
+    back; both `Record` calls landed under 700ms apart, so
+    `UndoState.Record` coalesced them into one checkpoint the same way
+    it would for a real user typing quickly, and the first `Undo`
+    reverted straight past the seed text to the truly-blank starting
+    document. Fixed by sleeping 750ms between the two edits in both
+    `doc_test.go` and `render_test.go`'s own
+    `TestToolbarUndoRedoRevertsRealDocument` -- documented in both
+    tests' own comments as sidestepping real coalescing, not working
+    around a defect.
+  - **`initUndo` seeds a real, poppable checkpoint of its own.** Because
+    `initUndo` sets `history.Current` to the document's own truly-blank
+    starting state *before* the seed edit's own `recordUndoPoint` call
+    runs, that blank state becomes a real Stack entry the first time
+    anything is recorded on top of it -- so `Undo` genuinely has one
+    step further to go than "back to the seed text": a second real
+    `Undo` call lands on the truly-blank document, and only a third
+    returns `false`. Fixed the test's own expectation (originally
+    assumed one checkpoint, not two) to match, walking all three real
+    checkpoints (blank, seeded, edited) both directions via `Undo`/
+    `Redo`.
+
+  `doc_test.go` (new) covers `DocState` directly with no Gio/headless
+  dependency at all -- pure `model.Document`/`model.UndoState` logic.
+  `render_test.go`'s new `TestToolbarUndoRedoRevertsRealDocument` goes
+  further, driving a real `DocState` through the real, unmodified
+  `Toolbar` tree end to end via Gio's own headless GPU backend: a real
+  click on `toolbar-undo`/`toolbar-redo` is proven to revert/reapply
+  the document's own real content, not just fire a counted closure the
+  way Phase 12's own `TestToolbarUndoRedoFireThroughRealClicks` (kept
+  as-is, still the one exhaustively proving the click plumbing itself)
+  does. `go build`/`go vet`/`gofmt -l .`/`go test ./...` all clean in
+  `native`; confirmed the root `editor` package (which now shares
+  `editor/model` with `native`, importing the same package two
+  different modules deep) still builds/vets/gofmt-clean, and that
+  `gioui.org` still doesn't appear anywhere in OnDesign's own root
+  `go.mod` -- the wasm/Electron/CLI builds stay exactly as light as
+  they already were.
+
+  Undo/Redo is still the only `Toolbar` control wired to a real
+  document -- the other 69 table-wired ids (Phase 13) still just record
+  which id fired, `DocState`'s own document has no real text-input path
+  of its own beyond the one hardcoded seed edit, none of the 27
+  `panels.go` panels (Phase 14) have any interactivity wired, and the
+  real document-editing canvas (`main.gox`'s own `Context2D` drawing,
+  which `StatusLineNode`'s plain text line is only ever a stand-in for)
+  remains completely untried. See `native/README.md`'s own "Real
+  Undo/Redo" section for the fuller technical detail.
+
+  **Phase 16 (done): a real document-editing canvas -- the actual
+  page/text drawing `main.gox` does with `Context2D`, not one of
+  `editor/ui`'s panels at all.** Phase 15's own "not yet done" named
+  this specifically as the next qualitatively different increment.
+  Investigating it surfaced a genuine architectural blocker rather than
+  a straightforward port: the real measuring/flowing algorithm
+  (`layoutDocument`) lived in the wasm-gated `editor` package (not
+  `editor/model`, which Phase 15 already confirmed is fully portable)
+  because it took `html.Canvas2D` as a parameter -- gojiberry's own
+  real Context2D interface, and `domrt/html`'s *whole package* carries
+  `//go:build js && wasm`, with `DrawImage*`'s own `js.Value` image
+  parameter having no portable equivalent anyway. So even though
+  `layoutDocument`'s own function body (confirmed via `wc -l`: 713
+  lines, one function, every helper a local closure, zero same-package
+  dependency beyond `editor/model`) never touched anything wasm-only
+  except `ctx.SetFont`/`ctx.MeasureTextWidth`, its parameter's own
+  static type made it unreachable from `native` -- the exact "portable
+  logic trapped by an incidental wasm-gated dependency" shape task
+  #147's own `editor/model` extraction fixed for the rest of the
+  document model, just not yet for this one function.
+
+  The fix was narrower than degating gojiberry's own `Canvas2D`
+  entirely: `editor/model/textlayout.go` (new) declares `TextMeasurer`,
+  an interface with just the two methods `layoutDocument` actually
+  calls (`SetFont`/`MeasureTextWidth`), and hosts the real function
+  itself, moved verbatim and renamed `LayoutDocument` (same algorithm,
+  same local closures, only the parameter's static type narrowed from
+  `html.Canvas2D` to `TextMeasurer`) -- no build tag, so it's portable.
+  `editor/layout.go` keeps its own unexported `layoutDocument` as a
+  one-line wrapper delegating to `model.LayoutDocument`, so every real
+  existing call site (`indexmarks.go`, `main.gox`, `toc.go`) needed no
+  change at all -- `ed.ctx`'s own static type (`html.Canvas2D`) already
+  satisfies `TextMeasurer` structurally, Go's usual implicit
+  interface-to-interface conversion. Verified both directions: `go
+  build`/`go vet`/`gofmt -l .` clean under plain `go build` *and*
+  `GOOS=js GOARCH=wasm`, and the full existing `editor`/`editor/model`
+  test suite (`go test ./...`, ~280s, previously unable to exercise
+  `layoutDocument` at all in this wasm-less sandbox) passes unchanged --
+  the real, non-negotiable proof this refactor changed nothing
+  observable about the real web build's own behavior. Added two new
+  portable tests directly against `LayoutDocument`
+  (`editor/model/textlayout_test.go`, a fake `fixedWidthMeasurer`
+  standing in for a real canvas): a fresh document's first character
+  lands exactly on the page's own content origin, and text wide enough
+  to overflow the page wraps onto a second `Line`.
+
+  `native/canvas.go`'s `GioCanvas` is what actually satisfies
+  `TextMeasurer` on `native`: a real `gioui.org/text.Shaper`-backed
+  canvas (reusing the same shaper `material.Theme` already carries, the
+  same one every other real Gio text widget in this module already
+  uses) rather than a mock. `SetFont` parses `model.FontFor`'s own CSS
+  shorthand directly -- `gioui.org/font.Font.Typeface` accepts CSS
+  generic family keywords (`serif`/`sans-serif`/`monospace`) natively,
+  confirmed by reading `gioui.org/font`'s own doc comment, so no
+  name-mapping table was needed. `MeasureTextWidth`/`FillText` both
+  shape through `shaper.LayoutString`/`NextGlyph`, the same real
+  glyph-shaping pipeline `gioui.org/widget.Label`'s own `paintGlyph`
+  uses internally (read directly from Gio's own source to get the
+  translate-then-`Shape`-then-paint sequence right rather than
+  guessing at the API). `GioCanvas` only implements the two
+  `TextMeasurer` methods plus the handful `native/render_document.go`
+  itself calls directly (`SetFillStyle`/`ClearRect`/`FillRect`/
+  `FillText`) -- not `html.Canvas2D`'s full ~29-method surface, since
+  nothing on `native` ever needs to satisfy that specific (and still
+  wasm-gated) interface type.
+
+  `native/render_document.go`'s `RenderDocument` is deliberately
+  narrower than `main.gox`'s own real `redrawImpl`, which stays
+  wasm-only and tightly coupled to `*editor`'s full browser-only state
+  (scroll position, zoom mode, spellcheck squiggles, comments, presence
+  cursors, floating images) -- reusing it wholesale was never
+  attempted. `RenderDocument` mirrors only the two layers every one of
+  those extras draws on top of: a gray backdrop + white page rect(s)
+  (positioned via `Document.PageTop`, the real absolute page-stacking
+  math the real web build's own scroll model uses) and every real
+  character's own real glyph at its real `CharLayout` position, using
+  the same hardcoded fill colors `redrawImpl` itself uses. No cursor,
+  no selection, no click-to-place-caret, no keyboard typing, no
+  spellcheck squiggles, no images -- the canvas only ever shows
+  `DocState`'s own current document, read-only. `cmd/native/main.go`
+  now mounts it (`RenderDocumentWidget`) below the status line Phase 15
+  added, reading `doc.Doc` fresh every frame rather than capturing it
+  once (a real bug caught before it shipped: `DocState.Undo`/`Redo`
+  replace `ds.Doc` wholesale with a new `*model.Document`, so a
+  captured-once pointer would have kept painting whatever document
+  existed before the most recent Undo/Redo).
+
+  Verified with two new headless-GPU tests
+  (`native/render_document_test.go`, the same
+  `gioui.org/gpu/headless`-plus-pixel-diff rigor every earlier phase's
+  own render tests use):
+  `TestRenderDocumentPaintsARealPageAndRealGlyphs` diffs a real
+  `RenderDocument` frame against a blank baseline, and
+  `TestRenderDocumentPaintsMoreForLongerText` confirms a document with
+  real inserted text paints differently than an empty one -- not just
+  that *something* non-blank always paints regardless of content. Full
+  `go build`/`go vet`/`gofmt -l .`/`go test ./...` clean in both
+  `native` and the OnDesign root `editor` module (both directions,
+  `GOOS=js GOARCH=wasm` included); `gioui.org` still doesn't appear
+  anywhere in OnDesign's own root `go.mod`.
+
+  Still real, disclosed gaps: the canvas is read-only (no cursor,
+  selection, or text input reaches it), none of `redrawImpl`'s other
+  real drawing layers paint here, and the 69 still-unwired `Toolbar`
+  controls and 27 `panels.go` panels are unchanged from Phase
+  13/14/15's own state. See `native/README.md`'s own "Real
+  document-editing canvas" section for the fuller technical detail.
+
   **iOS/Mac: explicitly deferred, not attempted in this environment.**
   Confirming this entry's own earlier "hard constraint" note: this
   sandbox has no Xcode and never will, so no iOS build/test work
@@ -2635,3 +3205,61 @@ depends on what:
   buildable and, via `gio-counter-demo`'s own headless-GPU tests,
   testable in this exact sandbox) keeps progressing here in the
   meantime, since it isn't gated on that at all.
+
+- **Research: rename the repo from `OnDesign` to `opendocs` (task
+  #212). Not started -- scoping only, no rename in progress.** Three
+  genuinely separable concerns hide inside "rename the repo," each
+  with its own cost, and they don't have to move together:
+
+  1. **The GitHub repo slug itself.** Trivial -- a Settings rename.
+     GitHub auto-redirects git clones/fetches and web URLs (existing
+     PRs stay reachable) for a good while afterward, though not
+     guaranteed forever. Doing only this leaves the repo's slug and its
+     Go module path disagreeing (`opendocs` on GitHub, still
+     `github.com/elaous/OnDesign` in `go.mod`) -- works today via the
+     redirect, but is a permanent, confusing asterisk if left there.
+
+  2. **The Go module import path**
+     (`github.com/elaous/OnDesign` -> `github.com/elaous/opendocs`).
+     The real mechanical weight. Confirmed by grepping the actual
+     surface rather than guessing: three separate `go.mod` files each
+     declare their own module path against the old name (root
+     `module github.com/elaous/OnDesign`, `native/go.mod`'s
+     `.../OnDesign/native`, `legacy/go.mod`'s `.../OnDesign/legacy`),
+     and 75 Go files carry 90 import-statement occurrences of the old
+     path across the tree. `docker-compose.yml`/`Dockerfile` both
+     additionally hardcode the sibling-checkout directory name
+     literally (`COPY OnDesign/ ./OnDesign/`, `WORKDIR
+     /repo/OnDesign/editor`), and `native/go.mod`'s own `replace`
+     directives depend on that same directory layout. Scriptable
+     (`go mod edit -module` x3 + a scoped find/replace of the import
+     string + a full rebuild/test pass, the same verification rhythm
+     every phase in this entry already uses) but has to land atomically
+     across all three modules and the Docker config together, or
+     nothing builds in between.
+
+  3. **The product name itself** (prose/brand, not code). By far the
+     largest surface: 130 files, 368 occurrences of the bare word
+     "OnDesign" -- `README.md`, `DISCLOSURE.md`, `MOBILE.md`, this file
+     (thousands of lines of phase writeups narrating what "OnDesign"
+     did), `native/README.md`, `editor/index.html`'s own `<title>`,
+     Electron's `package.json` (`"name": "ondesign-electron"`), and
+     directory names (`editor/cmd/ondesign`, `legacy/ondesign`). Even
+     the sibling `gojiberry` repo has 25 files mentioning "OnDesign" in
+     doc-comment prose explaining design rationale (no import
+     dependency that direction, so lower risk, but still a consistency
+     gap if left unrenamed). The genuine judgment call buried in this
+     tier, not just labor: whether to rewrite *historical* narration in
+     this file and `CHANGELOG.md` too (hundreds of past-tense
+     "OnDesign's own ..." sentences describing what already shipped
+     under that name), or only rename forward from here -- rewriting
+     shipped history to a name it didn't carry at the time reads a
+     little like editing old commit messages. Leaning toward leaving
+     past narration as-is and renaming only new material, pending an
+     actual decision when this is picked up.
+
+  Recommended shape if/when this is picked up: (1)+(2) together in one
+  pass (repo slug + module path, verified the same way every other
+  change in this codebase is), since leaving them split is the
+  confusing state; (3) as its own separate, later pass, since it's
+  real but doesn't block anything functional in the meantime.

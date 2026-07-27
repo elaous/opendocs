@@ -1,0 +1,182 @@
+# Mobile backend (task #107)
+
+A genuine native mobile/desktop backend for OnDesign -- "one Go/gox
+codebase, ship everywhere" via [Gio](https://gioui.org), not a WebView
+wrapper around the WASM build. This file tracks what's actually done,
+what's left, and how it's tested. See `native/README.md` for
+implementation detail on everything below and `docs/ROADMAP.md`'s own
+task #107 entry for the full phase-by-phase history (Phase 0 through
+Phase 16 as of this writing).
+
+## Status: breadth proven, core editing loop not started
+
+Every real `editor/ui/*.gox` component renders through
+[`gojiberry/goxgio`](https://github.com/elaous/gojiberry/tree/main/goxgio)
+unmodified (31 panels), 81 real interactive ids across the four
+individually-wired ones fire real handlers, Undo/Redo is backed by a
+real `editor/model.Document`/`UndoState`, and a real document now
+paints as a real page through a real `gioui.org/text.Shaper`-backed
+canvas, driven by the same `editor/model.LayoutDocument` measuring/
+flowing algorithm the web build itself uses.
+
+None of that adds up to a usable editor yet: **the canvas is
+read-only**. No cursor, no click-to-place-caret, no keyboard typing, no
+selection. That's the next, and most important, piece of remaining
+work.
+
+## Remaining scope, by tier
+
+### Tier A -- the core editing loop (blocks everything else mattering)
+
+1. **Cursor + click-to-place-caret.** `model.HitTest(lay, page, x, y)`
+   is already portable (`editor/model/layout.go`, no build tag) -- the
+   model-side work is done. Needs: a real Gio `pointer.Event` handler
+   on the canvas widget mapping a click to `HitTest`, setting
+   `Document.Cursor`, and a blinking caret rect drawn at the resulting
+   `CharLayout` (native's `RenderDocument` currently draws page + glyphs
+   only, no cursor layer).
+2. **Keyboard input -> real edits.** Gio's `io/key` gives real
+   `key.EditEvent`/`key.Event`. Needs a dispatcher mirroring
+   `main.gox`'s own keydown handling: printable runes ->
+   `Document.Insert`, Backspace/Delete -> `Document.Backspace`/
+   `Delete`, arrows -> `Document.MoveCursor`/`MoveCursors`, Enter ->
+   `\n` insert. Every edit needs to call `DocState.recordUndoPoint()`
+   (exists since Phase 15) so Undo/Redo covers real typing, not just
+   the one seeded edit.
+3. **Selection.** Shift+arrow and mouse-drag selection
+   (`Document.Selection()`/`HasSelection()` already exist model-side)
+   -- needs drag-tracking in the pointer handler and a selection-
+   highlight layer in `RenderDocument` (none exists today).
+4. **Focus.** The canvas needs to actually grab keyboard focus on
+   click (`key.FocusEvent`) -- nothing owns focus at all right now.
+
+Roughly the size of Phase 16 again, possibly larger -- this is real
+interaction code, not a drawing pass.
+
+### Tier B -- application logic behind controls already wired
+
+5. **The 69 remaining `Toolbar` ids** (Phase 13's table-wiring --
+   bold/italic/alignment/lists/zoom/etc.) currently just record which
+   id fired. Each real one needs to call its real `editor/model`
+   counterpart (`ToggleSelectionFormatAllCursors`,
+   `TransformSelectionCaseAllCursors`, ...) against `DocState.Doc` and
+   trigger a repaint -- mechanical, but ~40+ genuinely distinct
+   behaviors.
+6. **The 27 `panels.go` panels** (Phase 14) have zero interactivity.
+   Most don't matter for a minimal viable editor (Signing, Templates,
+   Plugins, ...); `FindPanel`, `HistoryPanel`, `MarginsPanel`,
+   `SettingsPanel` are the ones plausibly worth wiring first.
+7. **Scrolling.** `RenderDocumentWidget` sizes to the full document
+   height with no viewport/scroll. Needs mouse-wheel
+   (`pointer.ScrollEvent`) or touch-drag driving a scroll offset,
+   subtracted from `CharLayout.Y` at paint time (mirrors `ed.scrollY`
+   in `redrawImpl`).
+
+### Tier C -- platform/packaging (the part actually named "mobile")
+
+8. **Real persistence.** `DocState` has none -- every launch starts
+   from the one hardcoded seed edit. Native has real disk access
+   (unlike the browser), so this is arguably simpler than web: a plain
+   JSON file via `model.MarshalDocument`/`os.WriteFile`, no new storage
+   adapter needed (the Postgres/Mongo/S3 adapters from task #121 live
+   server-side, not something native needs to reimplement).
+9. **Font matching parity.** Currently relies on Gio's system-font
+   fallback (fontscan) rather than the self-hosted fonts the web build
+   uses (task #173) -- visually close, not guaranteed identical.
+   Bundling/embedding the same font files closes this gap.
+10. **Actual Android build.** `gogio` (Gio's own packaging CLI) is
+    available in this environment's module cache -- worth a dedicated
+    phase to actually cross-compile a real `.apk` and report what
+    breaks, rather than assuming `go build`/`go vet` parity implies a
+    working package.
+11. **iOS/macOS.** Hard-blocked in this sandbox -- no Xcode, unchanged
+    since Phase 0's own note. Deferred to a real Mac.
+
+### Tier D -- depth/parity (not blocking, real gaps)
+
+12. Images: `GioCanvas.DrawImage*` doesn't exist yet -- no image
+    blocks, backgrounds, avatars.
+13. `redrawImpl`'s other paint layers: spellcheck squiggles, comments,
+    presence cursors, Design-mode frame borders, table grids,
+    footnotes/headers/page numbers.
+14. Clipboard (copy/paste) via Gio's system clipboard integration.
+15. Accessibility -- Gio has `io/semantic` but nothing here uses it;
+    the web build's screen-reader support (task #88) has no native
+    counterpart.
+16. Sync/live-collab, voice/dictation, LLM-backed spellcheck triggers
+    on native's own UI.
+
+## Testing: what exists, what's missing
+
+**What exists today** (all real, no shortcuts):
+
+- Pure-Go unit tests (`native/doc_test.go`,
+  `editor/model/textlayout_test.go`) -- no Gio/GPU dependency, fast.
+- Headless-GPU pixel-diff tests (`native/render_test.go`,
+  `native/render_document_test.go`) via `gioui.org/gpu/headless`: a
+  blank baseline frame vs. a real render, diffed byte-for-byte. This is
+  genuine proof something painted and differs by content, not a guess
+  at expected pixels.
+
+**What's still missing, and why it matters:**
+
+- **No cross-component integration flow.** Every native test today
+  exercises one component (a panel, the toolbar, the canvas) in
+  isolation. The web build's own `e2e/verify_editing.ts` and friends
+  drive a *continuous* real user flow (open panel -> type -> format ->
+  assert state) against a live browser. Native has no equivalent once
+  Tier A lands real typing -- worth a `native/e2e_test.go`-style
+  headless-GPU flow test chaining several real interactions once
+  there's a cursor to chain them around.
+- **No state-introspection surface.** The web e2e suite reads
+  `#doc-state` (`main.gox`'s `updateDebugState`) to assert on document
+  content/cursor/selection after each step. Native has nothing
+  analogous -- `DocState.Doc` is directly readable in-process today
+  (tests already do this, e.g. `doc.Doc.String()`), which is actually
+  *simpler* than the web build's DOM-scraping approach, not harder;
+  worth keeping that direct-struct-read pattern rather than inventing
+  a debug-string protocol to mirror the web build's own workaround for
+  not having one.
+- **No on-device/emulator testing.** Every test so far runs headless
+  on the same host that built the binary. Once Tier C's Android build
+  exists, real confidence needs at least one test run against a real
+  emulator (or a real device) -- Gio's own touch/gesture handling,
+  font rendering, and window-sizing behavior can differ from the
+  desktop headless path in ways a same-host pixel diff can't catch.
+- **No perf/benchmark coverage.** The web build has a dedicated perf/
+  memory-leak test (task #189, `e2e/perf_memory.ts`). Native has
+  nothing analogous yet. The concrete risk worth benchmarking once
+  Tier A lands: `RenderDocument` calls `model.LayoutDocument` (a full
+  document rescan, not incremental) on every frame, and
+  `render_document.go`'s own `lineOfChar` helper rescans from 0 per
+  visible character by its own documented design ("fine at this
+  drawing pass's own scale ... were this a hot path over large
+  documents it would want the same incremental tracking"). That's fine
+  for the current, deliberately-narrow read-only canvas; it stops being
+  fine the moment every keystroke triggers a full relayout of a large,
+  multi-page document. Worth a `go test -bench` in `native/` measuring
+  `RenderDocument` against a large synthetic document before Tier A's
+  keyboard-input work ships, so a regression there is caught by a
+  number, not a felt slowdown.
+
+**Bottom line: yes, new tests are needed for the mobile work, but not
+a wholesale new framework.** The existing headless-GPU pixel-diff
+approach (already proven across 16 phases) extends naturally to
+Tier A's interaction work -- real `pointer.Event`/`key.Event` dispatch
+through a real `input.Router`, same as `render_test.go`'s existing
+click/focus/typing tests already do for panels. What's missing is
+(1) a chained multi-step flow test once there's a cursor to chain
+around, (2) a benchmark once every keystroke triggers a real relayout,
+and (3) eventually, one real on-device/emulator run once there's an
+actual package to install.
+
+## Verified web-build parity
+
+Every phase through 16 has been checked, at each step, for regressions
+to the real web/WASM build -- not assumed clean because native's own
+build/vet passed. As of Phase 16: `GOOS=js GOARCH=wasm go build`/
+`go vet` clean, the full `editor`/`editor/model` test suite (`go test
+./...`, ~280s) passes unchanged, a fresh `main.wasm` builds and boots,
+and `e2e/verify_editing.ts` passes end to end against it in a real
+headless Chromium (typing, formatting, indent, bullet lists, special
+characters, links, font pickers, pagination). Tagged as `wasm-v0.0.1`.
