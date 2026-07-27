@@ -3263,3 +3263,41 @@ depends on what:
   change in this codebase is), since leaving them split is the
   confusing state; (3) as its own separate, later pass, since it's
   real but doesn't block anything functional in the meantime.
+
+- **Bugs found during manual testing, reported by the owner (tasks
+  #213-#218). Not started -- recorded as reported, not yet
+  investigated or reproduced against the code.** Each is its own task
+  so it can be picked up, root-caused, and closed independently rather
+  than as one bundled fix; none has a confirmed root cause yet, so
+  none names a specific file/function the way a diagnosed bug entry
+  elsewhere in this file does.
+
+  1. **Task #213: two-column layout ignores the top margin where text
+     starts in the second column.** Reported repro: create a two-column
+     block and type until content flows into the second column -- the
+     text starting that column doesn't respect the page's own top
+     margin the way the first column's own text does.
+  2. **Task #214: applying a column-count of 3 or 4 to a selection
+     doesn't affect it.** Reported repro: select some text, then pick
+     3 or 4 columns from the toolbar's column-count control -- the
+     current selection doesn't visibly change. (1 and 2 both touch
+     column layout and may share a root cause once investigated --
+     recorded separately since that's not confirmed.)
+  3. **Task #215: the font-size picker sometimes fails to apply to a
+     selection.** Reported as intermittent, not reliably reproducible
+     on demand -- no known trigger yet.
+  4. **Task #216: typed text can render invisible after deleting all
+     content via Backspace.** Reported once, not currently
+     reproducible by the owner -- recorded so a future reproduction
+     attempt (or an incidental repro while working on something else)
+     has somewhere to land instead of being lost.
+  5. **Task #217: some toolbar buttons have no tooltip.** Not yet
+     scoped to which specific buttons -- needs an audit of
+     `toolbar.gox`'s own button set against whatever tooltip mechanism
+     the ones that *do* have one use, to find the gap.
+  6. **Task #218: the Insert Formula box outlives the text it was
+     attached to.** Reported repro: select text, insert a formula (the
+     formula editor box appears), then delete the underlying text --
+     the formula box stays on screen instead of being removed with it,
+     and if you start typing afterward, the new text renders
+     overlapping/behind the still-visible stale box.
