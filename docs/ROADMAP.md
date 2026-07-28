@@ -1972,6 +1972,20 @@ depends on what:
   workflow (no sibling-checkout complexity there, since it's the
   dependency, not the dependent) remains a separate, not-yet-tracked
   task in that repo.
+  **Update (2026-07-27):** the sibling `gojiberry` checkout's
+  same-branch-name convention (`ref: ${{ github.head_ref ||
+  github.ref_name }}`) hit its documented failure mode for real on PR
+  #68 -- gojiberry's own `claude/session-3mtmow` branch merged and was
+  auto-deleted first, while OnDesign's branch of the same name kept
+  going, so the checkout step failed with "couldn't find remote ref"
+  even though gojiberry's `main` already had everything the branch
+  needed. Both jobs now try the matching branch first
+  (`continue-on-error: true`) and fall back to `ref: main` only if that
+  checkout actually failed, rather than hard-failing on the merged
+  -and-deleted case -- see `ci.yml`'s own comments on the two-step
+  "Checkout gojiberry" pattern for the full reasoning. A genuinely
+  broken checkout (bad deploy key, network failure) still fails the
+  job, since the fallback attempt fails too for the same reason.
 - **Manual testing pass: reserved, owner's own.** Not queued for
   automated implementation -- a hands-on walkthrough of the live app
   (beyond `docs/TESTING.md`'s per-feature checklist and the automated
@@ -3263,3 +3277,79 @@ depends on what:
   change in this codebase is), since leaving them split is the
   confusing state; (3) as its own separate, later pass, since it's
   real but doesn't block anything functional in the meantime.
+
+- **Bugs found during manual testing, reported by the owner (tasks
+  #213-#218). Not started -- recorded as reported, not yet
+  investigated or reproduced against the code.** Each is its own task
+  so it can be picked up, root-caused, and closed independently rather
+  than as one bundled fix; none has a confirmed root cause yet, so
+  none names a specific file/function the way a diagnosed bug entry
+  elsewhere in this file does.
+
+  1. **Task #213: two-column layout ignores the top margin where text
+     starts in the second column.** Reported repro: create a two-column
+     block and type until content flows into the second column -- the
+     text starting that column doesn't respect the page's own top
+     margin the way the first column's own text does.
+  2. **Task #214: applying a column-count of 3 or 4 to a selection
+     doesn't affect it.** Reported repro: select some text, then pick
+     3 or 4 columns from the toolbar's column-count control -- the
+     current selection doesn't visibly change. (1 and 2 both touch
+     column layout and may share a root cause once investigated --
+     recorded separately since that's not confirmed.)
+  3. **Task #215: the font-size picker sometimes fails to apply to a
+     selection.** Reported as intermittent, not reliably reproducible
+     on demand -- no known trigger yet.
+  4. **Task #216: typed text can render invisible after deleting all
+     content via Backspace.** Reported once, not currently
+     reproducible by the owner -- recorded so a future reproduction
+     attempt (or an incidental repro while working on something else)
+     has somewhere to land instead of being lost.
+  5. **Task #217: some toolbar buttons have no tooltip.** Not yet
+     scoped to which specific buttons -- needs an audit of
+     `toolbar.gox`'s own button set against whatever tooltip mechanism
+     the ones that *do* have one use, to find the gap.
+  6. **Task #218: the Insert Formula box outlives the text it was
+     attached to.** Reported repro: select text, insert a formula (the
+     formula editor box appears), then delete the underlying text --
+     the formula box stays on screen instead of being removed with it,
+     and if you start typing afterward, the new text renders
+     overlapping/behind the still-visible stale box.
+
+- **Task #219: debug-state console logging behind `?debug=1`. Done.**
+  Added specifically to help debug tasks #213-218 during manual
+  testing, since they're all state bugs (column layout, selection
+  formatting, block kinds) and `updateDebugState` (main.gox) already
+  computes a rich, machine-readable summary of exactly that state on
+  every redraw -- `#doc-state`'s own hidden DOM text, the hook every
+  `e2e/verify_*.ts` script already reads back (`text=`, `selFontSize=`,
+  `columns=`/`columnGap=`/`columnWidths=`, `cursorPage=`/`cursorCol=`,
+  `blocks=`, `marginTop=`, ...). It just had no way to reach a human
+  watching the app live, only Playwright's own DOM reads. `debugLoggingEnabled`
+  reads `?debug=1` off the URL (the exact same convention `?sync=`
+  already established), gating one new `fmt.Println("[doc-state]",
+  state)` call at the end of `updateDebugState` -- routed straight to
+  the browser console by Go's own wasm runtime, no new gojiberry API
+  needed. Change-gated against a cached `ed.lastDebugState` (not
+  logged every redraw): a manual-testing session's own console reads
+  as one line per real state transition -- a column count changing, a
+  selection's font size updating, a block's Kind reverting after its
+  own text is cleared -- not a continuous per-frame stream. Off by
+  default; a normal editing session (no query param) computes and logs
+  nothing extra beyond what `updateDebugState` was already doing.
+
+  Verified end to end against a real headless Chromium (not just that
+  it compiles): a new `e2e/verify_debuglog.ts` (added to
+  `editorE2EScripts`, so it's part of the same `go test` suite every
+  other feature's own e2e coverage runs through) confirms zero
+  `[doc-state]` console lines without the flag, real lines that
+  actually reflect typed content with it, and no new lines during idle
+  time with no state change (proving the change-gate, not just that
+  logging exists at all). `go build`/`go vet`/`gofmt -l .`/
+  `make lint` (both plain and `GOOS=js GOARCH=wasm`) all clean; the
+  full existing `go test ./...` suite passes unchanged.
+
+  This exists to help debug tasks #213-218 specifically -- it isn't
+  itself a fix for any of them, and task #217 (missing tooltips) is a
+  static-markup gap this can't help with at all, since there's no
+  runtime state transition to log for it.

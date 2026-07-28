@@ -27,8 +27,16 @@ jobs:
         with:
           path: OnDesign
 
-      - name: Checkout gojiberry
+      - name: Checkout gojiberry (matching branch)
+        id: checkout-gojiberry-branch
         uses: actions/checkout@v4
+        # Doesn't fail the job on its own -- the fallback step right
+        # below covers a missing branch. A genuinely broken checkout
+        # (bad deploy key, network failure, ...) still surfaces: the
+        # fallback step re-attempts the exact same checkout at `main`,
+        # so it fails too, for the same underlying reason, and *that*
+        # failure isn't swallowed.
+        continue-on-error: true
         with:
           repository: elaous/gojiberry
           path: gojiberry
@@ -46,11 +54,17 @@ jobs:
           # the matching branch, and the build failed with "unknown
           # field"/"undefined" errors that had nothing to do with the
           # actual change under test. This assumes a same-named branch
-          # exists in gojiberry too, true today by convention but not
-          # guaranteed forever -- if it's ever not, this step fails
-          # with a clear "couldn't find remote ref" error rather than
-          # silently building against a mismatched gojiberry, which is
-          # the honest failure mode to prefer over a false pass.
+          # exists in gojiberry too, true whenever both sides of a
+          # cross-repo change are still in flight together -- but a
+          # session branch routinely outlives its own gojiberry-side
+          # counterpart (that half merges into gojiberry's own main
+          # and gets deleted there first, while the OnDesign branch
+          # keeps going): a real CI run on this exact PR hit that,
+          # "couldn't find remote ref" failing the whole job even
+          # though gojiberry's own main already had everything this
+          # branch needed. The fallback step below is what makes that
+          # the recoverable case it actually is, rather than a hard
+          # stop.
           ref: ${{ github.head_ref || github.ref_name }}
           # elaous/gojiberry is a private repo -- the default
           # `${{ github.token }}` a workflow run gets is scoped only to
@@ -71,6 +85,19 @@ jobs:
           #      name GOJIBERRY_DEPLOY_KEY, value the *private* key
           #      (gojiberry-ci-key's contents).
           #   4. Delete the local keypair once both are saved.
+          ssh-key: ${{ secrets.GOJIBERRY_DEPLOY_KEY }}
+
+      - name: Checkout gojiberry (fallback to main)
+        # Only runs when the matching-branch attempt above actually
+        # failed (a missing ref, most commonly) -- on the common path
+        # this step is skipped entirely, so it costs nothing when both
+        # branches genuinely exist together.
+        if: steps.checkout-gojiberry-branch.outcome == 'failure'
+        uses: actions/checkout@v4
+        with:
+          repository: elaous/gojiberry
+          path: gojiberry
+          ref: main
           ssh-key: ${{ secrets.GOJIBERRY_DEPLOY_KEY }}
 
       - name: Set up Go
@@ -127,8 +154,16 @@ jobs:
         with:
           path: OnDesign
 
-      - name: Checkout gojiberry
+      - name: Checkout gojiberry (matching branch)
+        id: checkout-gojiberry-branch
         uses: actions/checkout@v4
+        # Doesn't fail the job on its own -- the fallback step right
+        # below covers a missing branch. A genuinely broken checkout
+        # (bad deploy key, network failure, ...) still surfaces: the
+        # fallback step re-attempts the exact same checkout at `main`,
+        # so it fails too, for the same underlying reason, and *that*
+        # failure isn't swallowed.
+        continue-on-error: true
         with:
           repository: elaous/gojiberry
           path: gojiberry
@@ -146,11 +181,17 @@ jobs:
           # the matching branch, and the build failed with "unknown
           # field"/"undefined" errors that had nothing to do with the
           # actual change under test. This assumes a same-named branch
-          # exists in gojiberry too, true today by convention but not
-          # guaranteed forever -- if it's ever not, this step fails
-          # with a clear "couldn't find remote ref" error rather than
-          # silently building against a mismatched gojiberry, which is
-          # the honest failure mode to prefer over a false pass.
+          # exists in gojiberry too, true whenever both sides of a
+          # cross-repo change are still in flight together -- but a
+          # session branch routinely outlives its own gojiberry-side
+          # counterpart (that half merges into gojiberry's own main
+          # and gets deleted there first, while the OnDesign branch
+          # keeps going): a real CI run on this exact PR hit that,
+          # "couldn't find remote ref" failing the whole job even
+          # though gojiberry's own main already had everything this
+          # branch needed. The fallback step below is what makes that
+          # the recoverable case it actually is, rather than a hard
+          # stop.
           ref: ${{ github.head_ref || github.ref_name }}
           # elaous/gojiberry is a private repo -- the default
           # `${{ github.token }}` a workflow run gets is scoped only to
@@ -171,6 +212,19 @@ jobs:
           #      name GOJIBERRY_DEPLOY_KEY, value the *private* key
           #      (gojiberry-ci-key's contents).
           #   4. Delete the local keypair once both are saved.
+          ssh-key: ${{ secrets.GOJIBERRY_DEPLOY_KEY }}
+
+      - name: Checkout gojiberry (fallback to main)
+        # Only runs when the matching-branch attempt above actually
+        # failed (a missing ref, most commonly) -- on the common path
+        # this step is skipped entirely, so it costs nothing when both
+        # branches genuinely exist together.
+        if: steps.checkout-gojiberry-branch.outcome == 'failure'
+        uses: actions/checkout@v4
+        with:
+          repository: elaous/gojiberry
+          path: gojiberry
+          ref: main
           ssh-key: ${{ secrets.GOJIBERRY_DEPLOY_KEY }}
 
       - name: Set up Go

@@ -36,6 +36,7 @@ package editor
 
 import (
 	"encoding/json"
+	"fmt"
 	"math/rand"
 	"net/url"
 	"strconv"
@@ -140,6 +141,24 @@ type editor struct {
 	docSync *model.DocSync
 	syncURL string
 	syncing bool
+
+	// debugLogging/lastDebugState back a lightweight, temporary
+	// debugging aid (not task #178's own opt-in telemetry, which
+	// deliberately carries no document content/state at all): when the
+	// page's own URL carries ?debug=1, updateDebugState additionally
+	// prints its own #doc-state string to the browser console via
+	// fmt.Println (Go's wasm runtime routes that straight to
+	// console.log, no new gojiberry API needed) -- but only when it
+	// actually changed since the last print, so a manual-testing
+	// session's own console fills with one line per meaningful state
+	// transition (a column count changing, a selection's font size
+	// updating, a block's Kind reverting after its text is cleared)
+	// rather than one line per redraw. Off by default, and the whole
+	// #doc-state string it prints was already being computed on every
+	// redraw regardless -- this only adds visibility, not new
+	// computation.
+	debugLogging   bool
+	lastDebugState string
 
 	// peers is every other replica's own last-known cursor position/
 	// display identity (task #92), refreshed by syncTick alongside the
@@ -705,6 +724,7 @@ func newEditor(doc *html.Document) *editor {
 		findCurrent:     -1,
 		commentsFilter:  model.DefaultCommentFilter,
 		keyBindings:     loadKeyBindings(),
+		debugLogging:    debugLoggingEnabled(),
 	}
 	if syncURL != "" {
 		ed.docSync = model.NewDocSync(replica)
@@ -734,6 +754,19 @@ func syncServerURL() string {
 		return ""
 	}
 	return u.Query().Get("sync")
+}
+
+// debugLoggingEnabled reads ?debug=1 off the page's own URL, the same
+// convention syncServerURL's own ?sync= reads -- opt-in per page load,
+// nothing persisted, so a normal editing session (no query param at
+// all) never pays for or emits anything extra.
+func debugLoggingEnabled() bool {
+	href := browser.Window().Location().Get("href").String()
+	u, err := url.Parse(href)
+	if err != nil {
+		return false
+	}
+	return u.Query().Get("debug") == "1"
 }
 
 // loadDocument restores autosaved content from storage (whichever
@@ -1422,7 +1455,7 @@ func (ed *editor) updateDebugState() {
 		}
 		grammarRangesStr += itoa(iss.Range[0]) + "-" + itoa(iss.Range[1])
 	}
-	ed.element("doc-state").SetTextContent(
+	state :=
 		"text=" + text +
 			" cursor=" + itoa(ed.doc.Cursor) +
 			" sel=" + itoa(lo) + "-" + itoa(hi) +
@@ -1578,7 +1611,19 @@ func (ed *editor) updateDebugState() {
 			// Deliberately last: unlike every field before it, a style
 			// name/family can itself contain a space, which this
 			// debug-state format has no escaping for.
-			" styleFontFamily=" + ed.doc.StyleForBlock(ed.doc.LineOf(ed.doc.Cursor)).FontFamily)
+			" styleFontFamily=" + ed.doc.StyleForBlock(ed.doc.LineOf(ed.doc.Cursor)).FontFamily
+	ed.element("doc-state").SetTextContent(state)
+	// ?debug=1 (debugLoggingEnabled) prints this same string to the
+	// browser console -- only when it actually changed since the last
+	// print, so a manual-testing session's own console history reads
+	// as one line per meaningful state transition, not one per redraw
+	// (this function already recomputes state on every redraw
+	// regardless -- see this file's own doc comment above -- so the
+	// change check costs one string comparison, no extra work).
+	if ed.debugLogging && state != ed.lastDebugState {
+		fmt.Println("[doc-state]", state)
+		ed.lastDebugState = state
+	}
 }
 
 // updateToolbarState mirrors document.currentFormat/currentBlockFormat
