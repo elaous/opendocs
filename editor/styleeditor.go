@@ -19,7 +19,6 @@ import (
 	"strings"
 
 	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/gojiberry/domrt/browser"
 )
 
 // wireStyleEditor hooks up the toolbar's Style Editor button, the
@@ -209,14 +208,15 @@ func parseStyleNumberOr(id string, ed *editor, fallback float64) float64 {
 // a paragraph style in a real word processor doesn't retroactively
 // reformat whatever you happened to be typing.
 func (ed *editor) newStyleEditorStyle() {
-	name := browser.Window().Prompt("New style name", "")
-	if name == "" {
-		return
-	}
-	ed.doc.SetStyle(name, model.Style{FontSizeMultiplier: 1, LineHeightMultiplier: 1})
-	ed.refreshStyleOptions()
-	ed.loadStyleIntoEditor(name)
-	ed.save()
+	ed.promptText("New style name", "", func(name string, ok bool) {
+		if !ok || name == "" {
+			return
+		}
+		ed.doc.SetStyle(name, model.Style{FontSizeMultiplier: 1, LineHeightMultiplier: 1})
+		ed.refreshStyleOptions()
+		ed.loadStyleIntoEditor(name)
+		ed.save()
+	})
 }
 
 // saveStyleEditorStyle writes the form's current values back to

@@ -14,7 +14,6 @@ import (
 	"strconv"
 
 	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/gojiberry/domrt/browser"
 )
 
 // dragFrameState is one Design-mode drag in progress: which frame
@@ -226,36 +225,37 @@ const explodeMaxBoxes = 8
 // chain becomes the column's template (every page) or just this one
 // page's override, the same choice move/resize/reshape make.
 func (ed *editor) explodeColumn(fi model.FrameInstance, scopeToPage bool) {
-	answer := browser.Window().Prompt("Split into how many boxes?", "2")
-	if answer == "" {
-		return // cancelled
-	}
-	n, err := strconv.Atoi(answer)
-	if err != nil || n < 1 {
-		return // not a usable count -- silently no-op rather than a
-		// confusing error dialog for a prototype-stage tool
-	}
-	if n > explodeMaxBoxes {
-		n = explodeMaxBoxes
-	}
-
-	top, bottom := fi.Frames[0].Y, fi.Frames[0].Y+fi.Frames[0].H
-	x, w := fi.Frames[0].X, fi.Frames[0].W
-	for _, f := range fi.Frames[1:] {
-		if f.Y < top {
-			top = f.Y
+	ed.promptText("Split into how many boxes?", "2", func(answer string, ok bool) {
+		if !ok || answer == "" {
+			return // cancelled
 		}
-		if f.Y+f.H > bottom {
-			bottom = f.Y + f.H
+		n, err := strconv.Atoi(answer)
+		if err != nil || n < 1 {
+			return // not a usable count -- silently no-op rather than a
+			// confusing error dialog for a prototype-stage tool
 		}
-	}
+		if n > explodeMaxBoxes {
+			n = explodeMaxBoxes
+		}
 
-	h := (bottom - top) / float64(n)
-	chain := make([]model.Frame, n)
-	for i := 0; i < n; i++ {
-		chain[i] = model.Frame{X: x, Y: top + float64(i)*h, W: w, H: h}
-	}
-	ed.doc.SetFramesForColumn(fi.Page, fi.Column, chain, scopeToPage)
+		top, bottom := fi.Frames[0].Y, fi.Frames[0].Y+fi.Frames[0].H
+		x, w := fi.Frames[0].X, fi.Frames[0].W
+		for _, f := range fi.Frames[1:] {
+			if f.Y < top {
+				top = f.Y
+			}
+			if f.Y+f.H > bottom {
+				bottom = f.Y + f.H
+			}
+		}
+
+		h := (bottom - top) / float64(n)
+		chain := make([]model.Frame, n)
+		for i := 0; i < n; i++ {
+			chain[i] = model.Frame{X: x, Y: top + float64(i)*h, W: w, H: h}
+		}
+		ed.doc.SetFramesForColumn(fi.Page, fi.Column, chain, scopeToPage)
+	})
 }
 
 // frameAtCursor returns the specific Frame -- within effectiveFrames'

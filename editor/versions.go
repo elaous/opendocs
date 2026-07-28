@@ -63,20 +63,21 @@ func (ed *editor) openVersionPanel() {
 // after it could still pick up stale content) -- reading the live
 // in-memory document sidesteps that race entirely.
 func (ed *editor) saveNamedVersion() {
-	label := browser.Window().Prompt("Label this version (optional)", "")
-	s, err := model.MarshalDocument(ed.doc)
-	if err != nil {
-		return
-	}
-	data := []byte(s)
-	versions := ed.versions
-	docID := ed.docID
-	go func() {
-		if _, err := versions.SaveVersion(docID, data, label); err != nil {
+	ed.promptText("Label this version (optional)", "", func(label string, ok bool) {
+		s, err := model.MarshalDocument(ed.doc)
+		if err != nil {
 			return
 		}
-		ed.renderVersionList()
-	}()
+		data := []byte(s)
+		versions := ed.versions
+		docID := ed.docID
+		go func() {
+			if _, err := versions.SaveVersion(docID, data, label); err != nil {
+				return
+			}
+			ed.renderVersionList()
+		}()
+	})
 }
 
 // renderVersionList shows a loading placeholder synchronously (the

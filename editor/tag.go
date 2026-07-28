@@ -11,7 +11,6 @@ package editor
 
 import (
 	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/gojiberry/domrt/browser"
 )
 
 // wireBlockTag wires the toolbar's Tag button.
@@ -33,12 +32,16 @@ func (ed *editor) wireBlockTag() {
 func (ed *editor) openBlockTagPrompt() {
 	first, _ := ed.doc.SpannedBlockRange()
 	current := ed.doc.BlockTagAt(first)
-	answer := browser.Window().Prompt("Tag this paragraph", current)
-	tag := model.NormalizeTag(answer)
-	if tag == "" {
-		return
-	}
-	ed.doc.SetBlockTag(tag)
-	ed.redraw()
-	ed.save()
+	ed.promptText("Tag this paragraph", current, func(answer string, ok bool) {
+		if !ok {
+			return
+		}
+		tag := model.NormalizeTag(answer)
+		if tag == "" {
+			return
+		}
+		ed.doc.SetBlockTag(tag)
+		ed.redraw()
+		ed.save()
+	})
 }

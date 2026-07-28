@@ -679,6 +679,12 @@ type editor struct {
 	telemetryRecorder    *telemetry.Recorder
 	telemetryTimerID     int
 	telemetryTimerActive bool
+
+	// promptOnSubmit is the in-flight callback for whichever feature
+	// last called promptText (prompt.go, task #237) -- at most one
+	// prompt modal is ever open at a time, so a single field (not a
+	// stack) is enough. nil whenever the modal is closed/idle.
+	promptOnSubmit func(value string, ok bool)
 }
 
 func newEditor(doc *html.Document) *editor {
@@ -1129,6 +1135,32 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			width := next.X - cl.X
 			if next.Line != cl.Line || width <= 0 {
 				width = 8
+				// An image block's own line is a single placeholder
+				// character with no next char on the same visual line,
+				// so the fallback above always fired for it, drawing an
+				// 8px sliver instead of a rect spanning the image (task
+				// #231: "image selection... not showing up as outline").
+				// Use the image's own actual displayed width instead,
+				// the same ImageDisplaySize call drawBlockDecorations
+				// itself draws the image at.
+				if lineOfChar < len(ed.doc.Blocks) && ed.doc.Blocks[lineOfChar].Kind == model.BlockImage {
+					cols := 1
+					if lineOfChar < len(lineColCounts) {
+						cols = lineColCounts[lineOfChar]
+					}
+					gap := model.DefaultColumnGap
+					if lineOfChar < len(lineColGaps) {
+						gap = lineColGaps[lineOfChar]
+					}
+					var widths []float64
+					if lineOfChar < len(lineColWidths) {
+						widths = lineColWidths[lineOfChar]
+					}
+					colWidth := ed.doc.ColumnWidthAt(cols, cl.Column, gap, widths)
+					if imgW, _ := model.ImageDisplaySize(ed.doc.Blocks[lineOfChar], colWidth); imgW > 0 {
+						width = imgW
+					}
+				}
 			}
 			rh := rowHeightOfLine(lineOfChar, cl.Column)
 			ed.ctx.FillRect(cl.X, model.RowBoxTop(cl.Y, rh)-ed.scrollY, width, rh)
@@ -1220,7 +1252,8 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			textColor = defaultTextColor
 		}
 		ed.ctx.SetFillStyle(textColor)
-		ed.ctx.SetFont(model.FontFor(ed.doc.Blocks[lineOfChar].Kind, ed.doc.EffectiveStyle(lineOfChar, i), charFmt))
+		effStyle := ed.doc.EffectiveStyle(lineOfChar, i)
+		ed.ctx.SetFont(model.FontFor(ed.doc.Blocks[lineOfChar].Kind, effStyle, charFmt))
 		// Superscript raises the glyph visually and Subscript lowers it
 		// (both already shrink the font in fontFor/layoutDocument so
 		// measurement and drawing agree) without moving its stored
@@ -1239,7 +1272,13 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		// rendering does by default -- at y+2 (just under the
 		// baseline) for Underline, y-fontSize*0.3 (roughly through a
 		// lowercase glyph's own middle) for Strikethrough.
-		if charFmt.Underline {
+		// effStyle.Underline, not the raw charFmt.Underline: a run whose
+		// Underline comes from a named style (e.g. "Link", StyleName-
+		// only -- InsertLink itself never sets CharFormat.Underline)
+		// resolves through EffectiveStyle, and checking the unresolved
+		// field here meant a linked run's own underline never actually
+		// drew (task #223).
+		if effStyle.Underline {
 			ed.ctx.SetStrokeStyle(textColor)
 			ed.ctx.SetLineWidth(1)
 			ed.ctx.BeginPath()
@@ -1309,7 +1348,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 				continue // has a selection -- the highlight above stands in for a caret
 			}
 			cl := lay.Chars[c.Pos]
-			rh := ed.doc.RowHeightAt(c.Pos)
+			rh := ed.doc.CaretHeightAt(c.Pos)
 			ed.ctx.BeginPath()
 			ed.ctx.MoveTo(cl.X, model.RowBoxTop(cl.Y, rh)-ed.scrollY)
 			ed.ctx.LineTo(cl.X, model.RowBoxTop(cl.Y, rh)-ed.scrollY+rh)
@@ -1691,6 +1730,8 @@ func (ed *editor) updateToolbarState() {
 	setActive("toolbar-align-center", bf.Alignment.OK && bf.Alignment.Value == model.AlignCenter)
 	setActive("toolbar-align-right", bf.Alignment.OK && bf.Alignment.Value == model.AlignRight)
 	setActive("toolbar-align-justify", bf.Alignment.OK && bf.Alignment.Value == model.AlignJustify)
+	setActive("toolbar-bullet", bf.Kind.OK && bf.Kind.Value == model.BlockBulletItem)
+	setActive("toolbar-numbered", bf.Kind.OK && bf.Kind.Value == model.BlockNumberedItem)
 	styleSelect := ed.element("toolbar-style")
 	if bf.StyleName.OK {
 		styleSelect.SetValue(bf.StyleName.Value)
@@ -1902,8 +1943,29 @@ func (ed *editor) scrollToCursor(viewportH float64) {
 func (ed *editor) clampScroll(lay *model.Layout, viewportH float64) {
 	_, pageH := ed.doc.PageDimensions()
 	contentHeight := ed.doc.PageTop(lay.Pages-1) + pageH
+	lastCharBottom := lay.Chars[len(lay.Chars)-1].Y + ed.doc.EffectiveMarginBottom()
+	// A configured header/footer/page-number (task #84) always paints
+	// at a fixed distance from its own page's top/bottom edge,
+	// regardless of how little actual text that page holds -- trimming
+	// to lastCharBottom below would then clamp scrolling short of ever
+	// reaching it on a page whose real content ends well above that.
+	hasPageFurniture := ed.doc.HeaderText != "" || ed.doc.FooterText != "" || ed.doc.PageNumberPosition != ""
 	if ed.doc.Pageless {
-		contentHeight = lay.Chars[len(lay.Chars)-1].Y + ed.doc.EffectiveMarginBottom()
+		contentHeight = lastCharBottom
+	} else if lastCharBottom < contentHeight && !hasPageFurniture {
+		// Every page before the last is a completed page, so its full
+		// fixed height is real scrollable content -- but the fixed
+		// height above assumes the *last* page is also completely
+		// full, which inflates maxScroll by a whole page of trailing
+		// whitespace for any document that doesn't happen to end
+		// exactly at a page boundary (task #239: a short, single-page
+		// document could still scroll a full page's worth). Capping at
+		// where the last character actually landed removes only that
+		// excess, since it can never fall below the completed pages'
+		// own height (lastCharBottom always includes every earlier
+		// page's full height, Y being absolute across the whole
+		// document).
+		contentHeight = lastCharBottom
 	}
 	maxScroll := contentHeight - viewportH
 	if maxScroll < 0 {
@@ -2609,6 +2671,7 @@ func Main() {
 
 	ed.initUndo()
 	ed.wire()
+	ed.wirePromptModal()
 	ed.wireStyleEditor()
 	ed.wireConfig()
 	ed.applyConfig()

@@ -25,7 +25,6 @@ package editor
 
 import (
 	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/gojiberry/domrt/browser"
 )
 
 // wireCommentUI wires the toolbar's Add Comment button, the Add
@@ -129,18 +128,19 @@ func (ed *editor) setCommentsFilter(filter string) {
 // editComment prompts for comment id's own new text, prefilled with
 // its current text (current, passed by the caller rather than looked
 // up again here, since renderComments' own loop already has it to
-// hand) -- the same lightweight Window.Prompt pattern tag.go's
+// hand) -- the same lightweight promptText pattern tag.go's
 // openBlockTagPrompt uses for a single text field rather than a whole
 // new panel. A cancelled or empty prompt is a no-op (setCommentText's
 // own guard), so Cancel can never wipe out a comment's own text.
 func (ed *editor) editComment(id, current string) {
-	answer := browser.Window().Prompt("Edit comment", current)
-	if answer == "" {
-		return
-	}
-	ed.doc.SetCommentText(id, answer)
-	ed.renderComments()
-	ed.save()
+	ed.promptText("Edit comment", current, func(answer string, ok bool) {
+		if !ok || answer == "" {
+			return
+		}
+		ed.doc.SetCommentText(id, answer)
+		ed.renderComments()
+		ed.save()
+	})
 }
 
 // commentAuthorEmail is the "me" task #137's own To Me filter checks

@@ -3489,3 +3489,134 @@ depends on what:
   itself a fix for any of them, and task #217 (missing tooltips) is a
   static-markup gap this can't help with at all, since there's no
   runtime state transition to log for it.
+
+- **Fixes for 12 of the manually-reported bugs above (tasks #218,
+  #221, #223, #224, #228, #230, #231, #233, #234, #236, #237, #239):
+  Done.** Root-caused and fixed in one pass; #216, #220, #222, #225,
+  #226, #227, #229, #232, #235, #238 remain open (see each task's own
+  entry above -- most need either a fuller repro or are properly
+  scoped, bigger features rather than bugs).
+
+  1. **Task #237 (New Style panic: `window.prompt()` not supported
+     under Electron).** `promptText` (new `prompt.go`) replaces every
+     `browser.Window().Prompt()` call site (13 of them, across 11
+     files), but tries the *real* `window.prompt()` first
+     (`tryNativePrompt`) -- it still works completely normally in every
+     real browser, Playwright included, so this changes nothing
+     observable there. Only when that call itself panics (Electron's
+     own "prompt() is not supported") does a deferred `recover()` catch
+     it and fall back to a new in-app modal (`#prompt-modal`,
+     `ui/promptpanel.gox`) instead, so the fatal, whole-program-killing
+     panic never reaches the top of the event-handler call stack.
+     Callers are unchanged in behavior either way (`onSubmit(value,
+     ok)`), just converted from a blocking return value to a callback,
+     which the async fallback path requires. Caught the hard way: the
+     first pass replaced every call site with the modal unconditionally
+     (no native attempt at all), which silently broke *eight* existing
+     e2e tests that answer these very prompts via Playwright's own
+     `page.on('dialog', ...)` interception (only fires for a real
+     `window.prompt()` call) -- restoring the native-first attempt
+     fixed all eight without touching a single test file.
+  2. **Task #230 (no gap between a bullet/numbered marker and its
+     text).** `GutterIndentFor` (model/layout.go) reserved the same
+     width for "space for the marker glyph" and "space before text
+     starts," so the marker (drawn flush at that reserved region's own
+     left edge, `drawBlockDecorations` in main.gox) left no gap at all.
+     Added a `markerTextGapPx` (6px) on top of the existing reservation
+     for both `BlockBulletItem` and `BlockNumberedItem`.
+  3. **Task #233 (bullet/numbered toolbar buttons don't show active
+     when the cursor is in one).** `blockFormatState` (model/blocks.go)
+     had no `Kind` field for `updateToolbarState` (main.gox) to check,
+     unlike `Alignment`/`StyleName` -- added `Kind Uniform[BlockKind]`,
+     populated the same `blockUniform` way, and added
+     `setActive("toolbar-bullet"/"toolbar-numbered", ...)` alongside
+     the existing alignment `setActive` calls.
+  4. **Task #228 (blinking caret's size doesn't match nearby/typed
+     text).** The caret drew at `RowHeightAt`, deliberately the
+     *whole paragraph's* tallest run (so a heading's row is
+     heading-tall throughout) -- correct for text layout, wrong for a
+     caret, which inflated to match an unrelated larger run anywhere
+     else in the same paragraph. Added `CaretHeightAt` (model/blocks.go):
+     same row-height formula, but driven by the resolved font size of
+     only the character immediately before the cursor (the same
+     "new text continues the preceding character's own formatting"
+     convention `CurrentFormat` already uses), falling back to the
+     block's own style size at a block's very start.
+  5. **Task #221 (color/highlight pickers don't apply).** `formatting.go`
+     bound only `"change"` on the native `<input type="color">`
+     controls, which some browsers only fire once the picker dialog
+     reaches a definite dismiss -- added `"input"` alongside `"change"`
+     (same handler), so it applies live and isn't dependent on exactly
+     how a given browser's own color-picker UI signals completion.
+  6. **Task #223 (link text doesn't get its default underline style).**
+     main.gox's manual underline stroke checked the *raw*
+     `charFmt.Underline` field, but `InsertLink` only ever sets
+     `StyleName: "Link"` (never `CharFormat.Underline` itself) -- the
+     resolved `EffectiveStyle(...).Underline` was already being
+     computed one line above (for `FontFor`) and simply never reused
+     for the underline-draw decision. Now it is.
+  7. **Task #224 (spellchecker strips links off a corrected word).**
+     `ReplaceRange` (model/document.go) sourced the replacement's own
+     `CharFormat` from position `lo-1` -- the character *before* the
+     range being replaced -- rather than the range's own original
+     format, discarding `Href`/`StyleName`/`Color` outright. Now
+     captures `FmtAt(lo)` before deleting the range.
+  8. **Task #234 (`2^3`/`H_2O` markdown shortcuts don't trigger).**
+     `TryScriptShortcut` only ever recognized *paired*-delimiter syntax
+     (`x^y^`/`x_y_`, firing on the second `^`/`_` typed as a closer) --
+     plain `2^3`/`H_2O` has only one delimiter each and never triggered
+     it at all. Added `TryScriptShortcutOnEnter` (model/blocks.go),
+     called from `NewlineSmart`: scans backward from the cursor for a
+     single un-closed `^`/`_` with a digit somewhere in the span being
+     converted (so ordinary snake_case identifiers ending a line don't
+     false-positive) and converts on Enter instead of needing a second
+     delimiter.
+  9. **Task #239 (page scrolls even when content is shorter than the
+     viewport).** `clampScroll` (main.gox) computed `maxScroll` from
+     the *fixed* page height × page count, not actual content --
+     capped it at the real last-character position instead (falling
+     back to the old fixed-page-height behavior whenever a header/
+     footer/page-number is configured, since those paint at a fixed
+     distance from a page's own edge independent of how little text
+     that page holds -- caught by verify_pageelements.ts, which
+     regressed on the first attempt at this fix and confirmed it once
+     corrected).
+  10. **Task #231 (image selection shows no outline/border).** The
+      selection-highlight loop (main.gox) fell back to an 8px sliver
+      whenever the next character was on a different visual line --
+      always true for an image block's own single placeholder
+      character -- instead of the image's own actual displayed width
+      (the same `ImageDisplaySize` call `drawBlockDecorations` itself
+      draws the image at).
+  11. **Task #236 (font picker doesn't close when another toolbar
+      button is clicked).** Nothing but the picker's own controls ever
+      called `closeFontPicker`. Added one delegated `mousedown`
+      listener on `#toolbar` (fontpicker.go) that closes it unless the
+      click landed inside the picker or its own toggle button
+      (`target.closest(...)`), rather than touching every one of the
+      toolbar's other button handlers individually.
+  12. **Task #218 (Insert Formula box outlives its own text).**
+      `InsertFormula` only ever marks an existing line's `Kind` in
+      place (the same shape `BlockCode`'s own shortcuts use) with
+      nothing reverting it once that line's text is deleted back to
+      empty -- its tinted background box (`drawBlockDecorations`) then
+      kept drawing indefinitely. Added `resetFormulaLineIfEmpty`
+      (model/document.go), called alongside the existing
+      `resetBlockIfEmptyDoc` from `Insert`/`Backspace`/`Delete`/the
+      plugin API's find-replace: reverts a `BlockFormula` line's own
+      `Kind` back to `Paragraph` once its own text (not the whole
+      document) goes empty. Deliberately scoped to `BlockFormula`
+      only, not every "visually special" kind (headings/quote/code):
+      an emptied heading staying a heading until changed some other
+      way is this editor's own established, expected behavior
+      elsewhere, with nothing to fix there.
+
+  Verification: `go build`/`go vet`/`gofmt -l .`/`make lint` all clean,
+  both plain and `GOOS=js GOARCH=wasm`; `go test ./...` (the full
+  suite, including every e2e script, ~180s) passes -- re-run twice
+  clean after finding and fixing the two regressions above (the prompt
+  fallback breaking Playwright's own dialog interception, and the
+  scroll-clamp fix breaking page-furniture scrolling), plus one
+  observed one-off flake in `verify_spellcheck.ts` (a language-pack
+  download timing check) that passed cleanly both standalone and on a
+  clean re-run of the full suite, unrelated to anything changed here.

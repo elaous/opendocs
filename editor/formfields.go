@@ -37,7 +37,6 @@ import (
 	"strings"
 
 	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/gojiberry/domrt/browser"
 )
 
 // formFieldPanelGroupIDs maps each FormFieldType's own String() value
@@ -163,26 +162,32 @@ func (ed *editor) fillFormField(li int) {
 	switch meta.FormFieldType {
 	case model.FormFieldCheckbox:
 		ed.doc.ToggleFormFieldChecked(li)
+		ed.redraw()
+		ed.save()
 	case model.FormFieldSelect:
 		ed.doc.CycleFormFieldOption(li)
+		ed.redraw()
+		ed.save()
 	default:
-		answer := browser.Window().Prompt(meta.FormFieldLabel+formFieldRangeHint(meta), meta.FormFieldValue)
-		// "" is ambiguous between Cancel and a deliberately blanked
-		// field (browser.Window.Prompt's own doc comment) -- treated as
-		// "no change" here, the same tradeoff tag.go's own
-		// openBlockTagPrompt takes for a field that already holds real
-		// data, rather than saveNamedVersion's "always save" posture
-		// (versions.go), since a filled-in form value is exactly the
-		// kind of data silently wiping would be destructive to.
-		if answer == "" {
-			return
-		}
-		if !ed.doc.SetFormFieldValue(li, answer) {
-			return
-		}
+		ed.promptText(meta.FormFieldLabel+formFieldRangeHint(meta), meta.FormFieldValue, func(answer string, ok bool) {
+			// "" (or Cancel) is ambiguous between Cancel and a
+			// deliberately blanked field (promptText's own doc
+			// comment) -- treated as "no change" here, the same
+			// tradeoff tag.go's own openBlockTagPrompt takes for a
+			// field that already holds real data, rather than
+			// saveNamedVersion's "always save" posture (versions.go),
+			// since a filled-in form value is exactly the kind of data
+			// silently wiping would be destructive to.
+			if !ok || answer == "" {
+				return
+			}
+			if !ed.doc.SetFormFieldValue(li, answer) {
+				return
+			}
+			ed.redraw()
+			ed.save()
+		})
 	}
-	ed.redraw()
-	ed.save()
 }
 
 // formFieldRangeHint appends a "(min-max)" hint to a number/number-

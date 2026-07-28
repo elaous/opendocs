@@ -55,22 +55,35 @@ func (ed *editor) wireFormattingToolbar() {
 		ed.save()
 	})
 	colorInput := ed.element("toolbar-color")
-	ed.on("toolbar-color", "change", func() {
+	applyColor := func() {
 		ed.doc.SetSelectionColorAllCursors(colorInput.GetValue())
 		ed.redraw()
 		ed.save()
-	})
+	}
+	// Both "input" (fires live as the native color picker's own value
+	// changes, before it's dismissed) and "change" (fires once, on
+	// dismissal) -- task #221's own reported "color... doesn't work":
+	// "change" alone depends on the picker dialog reaching a definite
+	// commit/dismiss, which doesn't fire reliably the same way across
+	// every browser/OS color-picker implementation. Binding both is
+	// harmless (applying the same already-idempotent color twice, at
+	// worst) and makes the fix land regardless of which event a given
+	// browser actually fires.
+	ed.on("toolbar-color", "input", applyColor)
+	ed.on("toolbar-color", "change", applyColor)
 	ed.on("toolbar-color-clear", "click", func() {
 		ed.doc.SetSelectionColorAllCursors("")
 		ed.redraw()
 		ed.save()
 	})
 	highlightInput := ed.element("toolbar-highlight")
-	ed.on("toolbar-highlight", "change", func() {
+	applyHighlight := func() {
 		ed.doc.SetSelectionHighlightAllCursors(highlightInput.GetValue())
 		ed.redraw()
 		ed.save()
-	})
+	}
+	ed.on("toolbar-highlight", "input", applyHighlight)
+	ed.on("toolbar-highlight", "change", applyHighlight)
 	ed.on("toolbar-highlight-clear", "click", func() {
 		ed.doc.SetSelectionHighlightAllCursors("")
 		ed.redraw()

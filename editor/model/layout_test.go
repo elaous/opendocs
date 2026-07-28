@@ -148,11 +148,15 @@ func TestFontForStyleFontFamilyCascade(t *testing.T) {
 }
 
 func TestGutterIndentForReservesGutterSpaceForListsQuoteCode(t *testing.T) {
+	// Bullet/numbered reserve markerTextGapPx (task #230's fix) on top
+	// of their own base 20 -- the marker glyph itself still draws at
+	// the un-padded position, so this padding is what actually leaves
+	// a visible gap before the text starts.
 	cases := map[BlockKind]float64{
 		BlockParagraph:    0,
 		BlockHeading1:     0,
-		BlockBulletItem:   20,
-		BlockNumberedItem: 20,
+		BlockBulletItem:   20 + markerTextGapPx,
+		BlockNumberedItem: 20 + markerTextGapPx,
 		BlockQuote:        16,
 		BlockCode:         8,
 	}
@@ -164,18 +168,18 @@ func TestGutterIndentForReservesGutterSpaceForListsQuoteCode(t *testing.T) {
 }
 
 func TestGutterIndentForBulletItemStepsWithLevel(t *testing.T) {
-	if got, want := GutterIndentFor(BlockBulletItem, 0), 20.0; got != want {
+	if got, want := GutterIndentFor(BlockBulletItem, 0), 20.0+markerTextGapPx; got != want {
 		t.Fatalf("gutterIndentFor(bullet, 0) = %v, want %v", got, want)
 	}
-	if got, want := GutterIndentFor(BlockBulletItem, 1), 40.0; got != want {
+	if got, want := GutterIndentFor(BlockBulletItem, 1), 40.0+markerTextGapPx; got != want {
 		t.Fatalf("gutterIndentFor(bullet, 1) = %v, want %v (one bulletLevelIndentPx step)", got, want)
 	}
-	if got, want := GutterIndentFor(BlockBulletItem, 2), 60.0; got != want {
+	if got, want := GutterIndentFor(BlockBulletItem, 2), 60.0+markerTextGapPx; got != want {
 		t.Fatalf("gutterIndentFor(bullet, 2) = %v, want %v (two steps)", got, want)
 	}
 	// A numbered item's own gutter doesn't step with level -- nesting
 	// is a bullet-list-only concept (this file's own doc comment).
-	if got, want := GutterIndentFor(BlockNumberedItem, 2), 20.0; got != want {
+	if got, want := GutterIndentFor(BlockNumberedItem, 2), 20.0+markerTextGapPx; got != want {
 		t.Fatalf("gutterIndentFor(numbered, 2) = %v, want %v (level ignored)", got, want)
 	}
 }
@@ -191,8 +195,8 @@ func TestIndentForAddsStyleIndentExtraOnTopOfGutter(t *testing.T) {
 	if got, want := IndentFor(BlockQuote, styled, 0), 16.0+30.0; got != want {
 		t.Fatalf("indentFor(quote, {IndentExtra: 30}, 0) = %v, want %v (quote's own 16 gutter + style's 30)", got, want)
 	}
-	if got, want := IndentFor(BlockBulletItem, styled, 1), 40.0+30.0; got != want {
-		t.Fatalf("indentFor(bullet, {IndentExtra: 30}, level 1) = %v, want %v (level-1 gutter 40 + style's 30)", got, want)
+	if got, want := IndentFor(BlockBulletItem, styled, 1), 40.0+markerTextGapPx+30.0; got != want {
+		t.Fatalf("indentFor(bullet, {IndentExtra: 30}, level 1) = %v, want %v (level-1 gutter 40 + gap + style's 30)", got, want)
 	}
 }
 
