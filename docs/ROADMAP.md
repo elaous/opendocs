@@ -3279,11 +3279,12 @@ depends on what:
   real but doesn't block anything functional in the meantime.
 
 - **Bugs found during manual testing, reported by the owner (tasks
-  #213-#218). Not started -- recorded as reported, not yet
-  investigated or reproduced against the code.** Each is its own task
-  so it can be picked up, root-caused, and closed independently rather
-  than as one bundled fix; none has a confirmed root cause yet, so
-  none names a specific file/function the way a diagnosed bug entry
+  #213-#218, #220-#239). Not started -- recorded as reported, not yet
+  investigated or reproduced against the code**, except where a stack
+  trace or `#doc-state` dump was supplied directly (noted per-task
+  below). Each is its own task so it can be picked up, root-caused,
+  and closed independently rather than as one bundled fix; most don't
+  yet name a specific file/function the way a diagnosed bug entry
   elsewhere in this file does.
 
   1. **Task #213: two-column layout ignores the top margin where text
@@ -3301,10 +3302,18 @@ depends on what:
      selection.** Reported as intermittent, not reliably reproducible
      on demand -- no known trigger yet.
   4. **Task #216: typed text can render invisible after deleting all
-     content via Backspace.** Reported once, not currently
-     reproducible by the owner -- recorded so a future reproduction
-     attempt (or an incidental repro while working on something else)
-     has somewhere to land instead of being lost.
+     content via Backspace, and reappears on Ctrl+Z.** Originally
+     reported once with no repro; a second report supplied a real
+     `#doc-state` dump at the point of failure: `text=aaa cursor=0
+     sel=0-3 ... blocks=paragraph ... blockStyleName=` (empty) where a
+     freshly-typed, fully-selected `"aaa"` shows an empty
+     `blockStyleName` -- worth checking whether an empty/unresolved
+     block style resolves to invisible text (e.g. a color matching the
+     page background) as its font/color source, separately from
+     whatever Backspace-to-empty does to the block's own style
+     reference. Still not independently reproduced against the code,
+     but this dump is a concrete starting point rather than a cold
+     trail.
   5. **Task #217: some toolbar buttons have no tooltip.** Not yet
      scoped to which specific buttons -- needs an audit of
      `toolbar.gox`'s own button set against whatever tooltip mechanism
@@ -3315,6 +3324,133 @@ depends on what:
      the formula box stays on screen instead of being removed with it,
      and if you start typing afterward, the new text renders
      overlapping/behind the still-visible stale box.
+  7. **Task #220: a text selection doesn't stay selected.** Reported as
+     "text doesn't stay selected" -- no repro steps yet beyond that;
+     needs a follow-up to pin down which action collapses the
+     selection unexpectedly.
+  8. **Task #221: text color and highlight color don't apply.**
+     Reported as "color and highlight doesn't work" -- unclear yet
+     whether this is the color picker itself, `charFormat.go`'s own
+     apply path, or rendering not picking the values back up.
+  9. **Task #222: comment popup UX -- shows on any click instead of
+     hover-preview + click-to-open, and blocks text selection.**
+     Reported desired behavior: hovering a commented word should show
+     a small tooltip preview, clicking the word should open the full
+     comment panel, and it should still be possible to select the
+     underlying text (drag a selection through/around the commented
+     span) -- today, per the report, a click anywhere brings up the
+     comment and that gets in the way of selecting text.
+  10. **Task #223: link text doesn't get the link's default style.**
+      Reported as "link default style should apply to text with a
+      link" -- presumably a named/default style meant for hyperlinks
+      (color, underline) isn't being applied when a link is inserted
+      or when text already carries an `Href`.
+  11. **Task #224: the spell checker strips links.** Reported as
+      "spellchecker remove links" -- suggests spell-check's
+      apply-correction path (or its range recompute) drops the
+      selection/character's `Href` rather than preserving it.
+  12. **Task #225: saving a version crashes the wasm runtime.**
+      Reported with a real browser error: `wasm_exec.js:557 Uncaught
+      Error: Go program has already exited` at `Object._resume`/
+      `wasm_exec.js:570` -- this is Go's own wasm runtime reporting
+      that a goroutine tried to call back into JS after the Go program
+      itself panicked and exited (the actual panic, which would name
+      the real failing line in `versions.go`, isn't in what was
+      captured here -- this message is always a *symptom* of an
+      earlier unreported panic, not the root cause itself). Needs a
+      repro with the browser console open from the start of the
+      Save Version action to catch the real panic line.
+  13. **Task #226: versions should save automatically, not only on
+      manual "Save Version".** A feature request more than a bug --
+      recorded here since it was reported alongside the bugs above;
+      needs a decision on trigger (interval? significant-edit-count?
+      before risky operations?) before it's actionable.
+  14. **Task #227: pipe-delimited Markdown table syntax doesn't convert
+      on Enter.** Reported repro: typing `| aaaa | a | a |` and
+      pressing Enter doesn't trigger the table auto-conversion the
+      way `[label](url)` links and other Markdown shortcuts do (see
+      task #162's own "`| a | b |` tables" auto-conversion --
+      apparently not firing for this exact input, or not at all).
+  15. **Task #228: the blinking text cursor's size doesn't match the
+      current/nearby text size.** Reported as "blinking cursor should
+      be the same size as the text currently near/typed" -- the caret
+      height is presumably fixed or derived from the wrong font size
+      rather than the cursor position's own resolved `FontSizeMultiplier`.
+  16. **Task #229: checkboxes don't work.** Reported as "checkbox are
+      not working" -- no detail yet on whether this means the checkbox
+      block/list type can't be inserted, can't be toggled, or something
+      else; needs a follow-up for exact repro steps.
+  17. **Task #230: no spacing between list/checkbox markers and their
+      text.** Reported as "need some spacing between the text and the
+      checkbox/bullet/ordinal" -- a rendering-only gap in whichever
+      code lays out the marker glyph immediately before the text run.
+  18. **Task #231: image selection doesn't show an outline/border.**
+      Reported as "image selection is not working or is not showing up
+      as outline/border" -- either selecting an image block doesn't
+      register at all, or it registers but the selected-state border
+      that other selectable elements get isn't drawn for images.
+  19. **Task #232: intermittent total unresponsiveness with the same
+      wasm crash as task #225.** Reported as "sometimes nothing works"
+      alongside the identical `wasm_exec.js:557 Uncaught Error: Go
+      program has already exited` error -- recorded as a separate task
+      from #225 since it's reported as happening generally, not only
+      during Save Version, but it may well share the same underlying
+      panic-and-exit root cause once one of them is actually diagnosed.
+  20. **Task #233: the toolbar's list-type button doesn't reflect the
+      cursor being inside a bullet/checkbox/ordinal line.** Reported as
+      the corresponding toolbar button not showing pressed/active state
+      when the cursor is positioned in such a line -- the toolbar's own
+      "reflects live selection/cursor state" sync (task #67) apparently
+      doesn't cover list-type buttons the way it covers bold/italic/etc.
+  21. **Task #234: the `2^3`/`H_2O` Markdown shortcuts for
+      superscript/subscript don't trigger on Enter.** Reported
+      alongside a `#doc-state` dump showing the literal, unconverted
+      text `1^2 H_2O` still present as plain text after Enter was
+      pressed, confirming the auto-conversion (task #163's own
+      `x^y` -> Superscript trigger, plus whatever the equivalent
+      subscript trigger is) isn't firing for these two forms.
+  22. **Task #235: left alignment doesn't align text to the end of the
+      page/frame.** Reported alongside a `#doc-state` dump, though the
+      dump itself shows `alignment=right` (captured mid-investigation,
+      not necessarily at the exact moment of the reported issue) with
+      `frameX=40 frameW=400` -- worth a fresh repro with the dump taken
+      right at the moment left-aligned text visibly fails to reach the
+      frame's right edge, since the supplied dump doesn't unambiguously
+      pin this down on its own.
+  23. **Task #236: the font-family picker doesn't close when another
+      toolbar button is clicked.** Reported as "font select should
+      close if another button is clicked" -- likely a missing
+      dismiss-on-outside-interaction hook specific to that one dropdown.
+  24. **Task #237: creating a new style panics via an unsupported
+      `window.prompt()` call.** Reported with a full stack trace:
+      `panic: JavaScript error: prompt() is not supported` in
+      `gojiberry/domrt/html.(*Window).Prompt`, called from
+      `editor/styleeditor.go:212`'s `newStyleEditorStyle`. This is the
+      one bug in this batch with a strong, code-supported hypothesis
+      rather than a guess: Electron's Chromium deliberately does not
+      implement `window.prompt()` (unlike `alert`/`confirm`, which it
+      does support), throwing exactly this message -- and the error's
+      captured stack trace is a native `darwin-arm64` Go binary path,
+      consistent with the Electron desktop build (task #175), not a
+      plain browser tab. If confirmed, this isn't isolated to style
+      creation: `grep -rn "Window().Prompt" editor/` turns up the same
+      call in nine other files (`comment.go`, `versions.go`,
+      `documentmanager.go`, `indexmarks.go`, `formfields.go`,
+      `design.go`, `images.go`, `viewport.go`, `tag.go`) -- every one of
+      those flows (new style name, the Explode tool, custom page size,
+      and whatever the other nine prompt for) would crash the same way
+      under Electron specifically. A real fix likely means replacing
+      `Window().Prompt` with an in-app modal/dialog component across
+      all ten call sites rather than patching this one, but that's a
+      design call for whoever picks this up, not decided here.
+  25. **Task #238: dark theme doesn't apply.** Reported as-is, no
+      further detail yet -- needs a follow-up on which surface (whole
+      app? just certain panels?) and how it's currently toggled.
+  26. **Task #239: the page scrolls even when its content is shorter
+      than the viewport.** Reported as "I should not be able to scroll
+      if the content is smaller than the screen height" -- likely a
+      missing content-height check on whatever sets the scrollable
+      area's bounds today.
 
 - **Task #219: debug-state console logging behind `?debug=1`. Done.**
   Added specifically to help debug tasks #213-218 during manual
