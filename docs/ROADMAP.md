@@ -3340,6 +3340,25 @@ depends on what:
      underlying text (drag a selection through/around the commented
      span) -- today, per the report, a click anywhere brings up the
      comment and that gets in the way of selecting text.
+     **Investigated:** reading `main.gox`'s `OnMouseDown`/`OnMouseMove`
+     handlers and `comment.go`, this already matches the reported
+     desired shape almost exactly -- hover (not dragging) shows
+     `showCommentPreview`'s own small tooltip; a click always runs
+     ordinary `ResetCursorTo` cursor placement *first*, `revealComment`
+     (opening the sidebar) firing alongside it, not instead of it
+     (task #139's own doc comment is explicit about this: "alongside
+     -- not instead of -- ordinary cursor placement"); `ed.dragging`
+     is then set exactly the way every other click is, so a
+     click-drag afterward extends the selection normally via
+     `MoveCursor`. Couldn't find a code path where a click *only*
+     shows a comment without also placing the cursor/allowing a drag
+     to follow. Left open rather than marked Done: this needs a live
+     repro from the owner to know whether their actual experience
+     differs from what the code does, or whether the real complaint is
+     that `revealComment` opening the *full sidebar panel* on every
+     click (rather than a lighter click-to-expand affordance nearer
+     the pointer) is what reads as "shows up on any click" even though
+     selection itself isn't actually blocked.
   10. **Task #223: link text doesn't get the link's default style.**
       Reported as "link default style should apply to text with a
       link" -- presumably a named/default style meant for hyperlinks
@@ -3357,9 +3376,17 @@ depends on what:
       itself panicked and exited (the actual panic, which would name
       the real failing line in `versions.go`, isn't in what was
       captured here -- this message is always a *symptom* of an
-      earlier unreported panic, not the root cause itself). Needs a
-      repro with the browser console open from the start of the
-      Save Version action to catch the real panic line.
+      earlier unreported panic, not the root cause itself).
+      **Update:** `versions.go`'s `saveNamedVersion` was itself one of
+      task #237's own 13 `browser.Window().Prompt()` call sites (its
+      "Label this version (optional)" prompt) -- given #237's own
+      confirmed mechanism (Electron's `window.prompt()` throwing,
+      taking down the whole program), this is very likely the same
+      root cause, now fixed by the same `tryNativePrompt`/recover fix.
+      Not independently reproduced/confirmed against a real Electron
+      build, so left open rather than marked Done outright, but the
+      exact match (same call site, same symptom) makes this the
+      leading candidate for why it should no longer happen.
   13. **Task #226: versions should save automatically, not only on
       manual "Save Version".** A feature request more than a bug --
       recorded here since it was reported alongside the bugs above;
@@ -3380,6 +3407,21 @@ depends on what:
       not working" -- no detail yet on whether this means the checkbox
       block/list type can't be inserted, can't be toggled, or something
       else; needs a follow-up for exact repro steps.
+      **Investigated:** there is no bullet/numbered-list-style checkbox
+      list item in this codebase at all -- `BlockKind` only has
+      `BlockBulletItem`/`BlockNumberedItem`, no checkbox variant. The
+      one checkbox that does exist is `FormFieldCheckbox` (task #95/
+      #96), and it's fully wired end to end (insert, toggle, render) --
+      but toggling one only does anything while `ed.formFillMode` is
+      on (`toolbar-form-fill-mode`); clicking a checkbox with fill mode
+      off falls straight through to ordinary cursor placement with no
+      feedback that a mode switch is needed. Left open rather than
+      guessing which of these two the report actually means: a missing
+      checkbox-*list* feature (parallel to bullet/numbered lists) is a
+      real gap but a new feature, not a fix; a silently-no-op
+      form-field checkbox outside fill mode is fixable (allow the
+      toggle regardless of fill mode, or show a cursor/tooltip hint) --
+      but picking the wrong one would waste the fix.
   17. **Task #230: no spacing between list/checkbox markers and their
       text.** Reported as "need some spacing between the text and the
       checkbox/bullet/ordinal" -- a rendering-only gap in whichever
@@ -3396,6 +3438,16 @@ depends on what:
       from #225 since it's reported as happening generally, not only
       during Save Version, but it may well share the same underlying
       panic-and-exit root cause once one of them is actually diagnosed.
+      **Update:** since *any* of task #237's own 13
+      `browser.Window().Prompt()` call sites (New Style, Explode tool,
+      Sign, Tag, Index term, Caption, form-field prompt, and the rest,
+      not just Save Version) would panic identically under Electron,
+      "sometimes nothing works" -- if it was really one of these,
+      triggered from whichever feature the owner happened to be using
+      at the time -- is now covered by the same fix as #225. Left open
+      for the same reason: not independently confirmed, and "sometimes
+      nothing works" is vague enough that a different, still-unfound
+      cause remains possible too.
   20. **Task #233: the toolbar's list-type button doesn't reflect the
       cursor being inside a bullet/checkbox/ordinal line.** Reported as
       the corresponding toolbar button not showing pressed/active state
@@ -3417,6 +3469,17 @@ depends on what:
       right at the moment left-aligned text visibly fails to reach the
       frame's right edge, since the supplied dump doesn't unambiguously
       pin this down on its own.
+      **Investigated:** the supplied dump's own numbers are internally
+      consistent with *correct* right-alignment behavior, not a bug --
+      `cursorX=440` exactly equals `frameX+frameW` (40+400), which is
+      exactly where an empty, right-aligned line's cursor belongs (the
+      `AlignRight` branch in `model/layout.go`'s `shiftRange` shifts an
+      empty row's own zero-width content all the way to the frame's
+      right edge). Read literally, this dump doesn't demonstrate a
+      bug at all. Left open rather than closed, since the report's own
+      title ("left alignment...") doesn't match what the dump shows
+      (`alignment=right`) -- there's a real mismatch between the words
+      and the evidence that only a fresh, matched repro can resolve.
   23. **Task #236: the font-family picker doesn't close when another
       toolbar button is clicked.** Reported as "font select should
       close if another button is clicked" -- likely a missing
@@ -3443,9 +3506,23 @@ depends on what:
       `Window().Prompt` with an in-app modal/dialog component across
       all ten call sites rather than patching this one, but that's a
       design call for whoever picks this up, not decided here.
-  25. **Task #238: dark theme doesn't apply.** Reported as-is, no
-      further detail yet -- needs a follow-up on which surface (whole
-      app? just certain panels?) and how it's currently toggled.
+  25. **Task #238: dark theme doesn't apply.** **Investigated:**
+      verified live against a real headless Chromium (Settings panel
+      -> check Dark theme -> Save) -- `document.body` does get its
+      `.dark` class, `--bg` resolves to `#1a1d24`, and the computed
+      body background actually changes; the mechanism works correctly.
+      Likely explanation for the report: `index.html`'s own top-of-file
+      comment states the design outright -- "only the app's own
+      *chrome* (toolbar, panels, backdrop, debug text) is themed -- the
+      canvas/page itself always stays white paper, the way Google
+      Docs/Word's own dark modes leave the document itself alone" --
+      so the canvas-rendered document staying white while everything
+      around it goes dark is deliberate, not a defect. If the owner's
+      own expectation was the whole app (document included) going
+      dark, this is a product/scope question (does this app want to
+      diverge from the Docs/Word convention it deliberately matched?),
+      not a bug to fix in code -- left open rather than marked Done or
+      re-scoped without that answer.
   26. **Task #239: the page scrolls even when its content is shorter
       than the viewport.** Reported as "I should not be able to scroll
       if the content is smaller than the screen height" -- likely a
