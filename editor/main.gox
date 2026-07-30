@@ -1866,6 +1866,49 @@ func (ed *editor) canvasLocal(x, y float64) (float64, float64) {
 	return (x - rect.Left) / ed.zoom, (y - rect.Top) / ed.zoom
 }
 
+// pointerNearChar reports whether document-space position (lx, docY)
+// is actually near character idx's own visual row -- not just "the
+// character HitTest resolved to." HitTest always snaps to whichever
+// character is *closest*, however far away that actually is (the
+// right behavior for cursor placement, which must always land
+// somewhere), but link/comment hover previews and comment-reveal-on-
+// click reused that same unbounded snap to decide whether to pop
+// something up, so a link/comment tooltip -- or the comments sidebar
+// reveal on click -- fired from anywhere on a mostly-empty canvas, not
+// just near the actual word/line it was about (task #222).
+//
+// Checks the whole row idx's own character sits on, not a tight
+// per-glyph box: close enough vertically (within that row's own
+// height) and horizontally within where that row's own text actually
+// spans (plus a little padding) -- generous enough that real, on-text
+// hovers/clicks never misfire (this only needs to reject "nowhere near
+// any text on this row at all"), while still refusing anything below/
+// beside a short row's own last line of real content, which is
+// exactly the "anywhere on the canvas" complaint.
+func (ed *editor) pointerNearChar(lay *model.Layout, idx int, lx, docY float64) bool {
+	if idx < 0 || idx >= len(lay.Chars) {
+		return false
+	}
+	cl := lay.Chars[idx]
+	if model.Abs(docY-cl.Y) > ed.doc.RowHeightAt(idx) {
+		return false
+	}
+	rowMinX, rowMaxX := cl.X, cl.X
+	for _, other := range lay.Chars {
+		if other.Line != cl.Line {
+			continue
+		}
+		if other.X < rowMinX {
+			rowMinX = other.X
+		}
+		if other.X > rowMaxX {
+			rowMaxX = other.X
+		}
+	}
+	const pad = 20.0
+	return lx >= rowMinX-pad && lx <= rowMaxX+pad
+}
+
 // resizeCanvas sizes the canvas's backing store to the current page's
 // own width times ed.zoom (see document.pageDimensions), and to fill
 // the browser window's remaining height below the toolbar (with a
@@ -2078,7 +2121,13 @@ func (ed *editor) wire() {
 		// comments sidebar (task #139), alongside -- not instead of --
 		// ordinary cursor placement above, the same way this codebase
 		// never lets one click-time effect silently override another.
-		if id, ok := ed.doc.CommentAt(idx); ok {
+		// Gated on pointerNearChar (task #222): without it, this fired
+		// from anywhere on the canvas, since CommentAt only cares what
+		// HitTest's own always-snaps-somewhere idx resolved to.
+		// CommentAt(idx) reports on the character at idx-1 (its own
+		// "immediately before pos" convention), so that's what the
+		// proximity check needs to be measured against too.
+		if id, ok := ed.doc.CommentAt(idx); ok && ed.pointerNearChar(ed.lastLayout, idx-1, lx, docY) {
 			ed.revealComment(id)
 		}
 		ed.dragging = true
@@ -2116,7 +2165,18 @@ func (ed *editor) wire() {
 		idx := model.HitTest(ed.lastLayout, p, lx, docY)
 
 		if !ed.dragging {
-			if href, ok := ed.doc.LinkAt(idx); ok {
+			// Each of these three "at" lookups only cares what
+			// HitTest's own always-snaps-somewhere idx resolved to,
+			// with no idea how far the pointer actually is from that
+			// position -- so every one of these tooltips used to pop
+			// up from anywhere on a mostly-empty canvas, not just near
+			// the actual word/character they're about (task #222).
+			// pointerNearChar gates each on real proximity instead.
+			// LinkAt/CommentAt both report on the character at idx-1
+			// (their own "immediately before pos" convention);
+			// spellGrammarPreviewAt checks idx itself directly against
+			// a [lo,hi] span, so its own proximity check uses idx.
+			if href, ok := ed.doc.LinkAt(idx); ok && ed.pointerNearChar(ed.lastLayout, idx-1, lx, docY) {
 				ed.showLinkPreview(href, evt.X, evt.Y)
 			} else {
 				ed.hideLinkPreview()
@@ -2127,7 +2187,7 @@ func (ed *editor) wire() {
 			// each positioned identically off the same pointer
 			// coordinates, the same way this codebase never makes one
 			// per-character field's own UI presence depend on another's.
-			if id, ok := ed.doc.CommentAt(idx); ok {
+			if id, ok := ed.doc.CommentAt(idx); ok && ed.pointerNearChar(ed.lastLayout, idx-1, lx, docY) {
 				if text, ok := ed.commentTextByID(id); ok {
 					ed.showCommentPreview(text, evt.X, evt.Y)
 				}
@@ -2137,7 +2197,7 @@ func (ed *editor) wire() {
 			// Task #160's own inline squiggle hover tooltip -- the same
 			// third-parallel-overlay shape Link/Comment already are just
 			// above, see spellgrammarinline.go's own doc comment.
-			if text, ok := ed.spellGrammarPreviewAt(idx); ok {
+			if text, ok := ed.spellGrammarPreviewAt(idx); ok && ed.pointerNearChar(ed.lastLayout, idx, lx, docY) {
 				ed.showSpellGrammarPreview(text, evt.X, evt.Y)
 			} else {
 				ed.hideSpellGrammarPreview()

@@ -3333,32 +3333,56 @@ depends on what:
      whether this is the color picker itself, `charFormat.go`'s own
      apply path, or rendering not picking the values back up.
   9. **Task #222: comment popup UX -- shows on any click instead of
-     hover-preview + click-to-open, and blocks text selection.**
+     hover-preview + click-to-open, and blocks text selection. Done.**
      Reported desired behavior: hovering a commented word should show
      a small tooltip preview, clicking the word should open the full
      comment panel, and it should still be possible to select the
      underlying text (drag a selection through/around the commented
      span) -- today, per the report, a click anywhere brings up the
      comment and that gets in the way of selecting text.
-     **Investigated:** reading `main.gox`'s `OnMouseDown`/`OnMouseMove`
-     handlers and `comment.go`, this already matches the reported
-     desired shape almost exactly -- hover (not dragging) shows
-     `showCommentPreview`'s own small tooltip; a click always runs
-     ordinary `ResetCursorTo` cursor placement *first*, `revealComment`
-     (opening the sidebar) firing alongside it, not instead of it
-     (task #139's own doc comment is explicit about this: "alongside
-     -- not instead of -- ordinary cursor placement"); `ed.dragging`
-     is then set exactly the way every other click is, so a
-     click-drag afterward extends the selection normally via
-     `MoveCursor`. Couldn't find a code path where a click *only*
-     shows a comment without also placing the cursor/allowing a drag
-     to follow. Left open rather than marked Done: this needs a live
-     repro from the owner to know whether their actual experience
-     differs from what the code does, or whether the real complaint is
-     that `revealComment` opening the *full sidebar panel* on every
-     click (rather than a lighter click-to-expand affordance nearer
-     the pointer) is what reads as "shows up on any click" even though
-     selection itself isn't actually blocked.
+     First investigated and (wrongly) left open, reading only
+     `OnMouseDown`/`OnMouseMove`'s own click/hover logic in isolation --
+     that reasoning missed the actual mechanism. The owner's own
+     follow-up ("the problem is hover/click is on the entire canvas,
+     not just the words/sentence with comment") pointed at the real
+     cause: `LinkAt`/`CommentAt`/`spellGrammarPreviewAt` were all
+     called with whatever index `model.HitTest` resolved to --  and
+     `HitTest` (`model/layout.go`) always snaps to the *closest*
+     character on the whole page, however far away that actually is
+     (the right behavior for cursor placement, which must always land
+     *somewhere*), so a hover preview or comment-reveal fired from
+     literally anywhere on the canvas as long as HitTest's own
+     unbounded nearest-match search happened to resolve near a
+     commented/linked/flagged character, not only when the pointer was
+     actually near it. Added `pointerNearChar` (main.gox): gates all
+     four call sites (the comment-reveal-on-click in `OnMouseDown`,
+     plus link/comment/spell-grammar hover previews in `OnMouseMove`)
+     on genuine proximity to the target row -- close enough vertically
+     (within that row's own height) and horizontally within where the
+     row's own text actually spans (plus a little padding), not a
+     tight per-glyph box, so on-text hovers/clicks never misfire while
+     empty canvas space (below/beside a short row's own last real
+     content) correctly no longer triggers anything.
+
+     Verified against a real headless Chromium, not just that it
+     compiles: `e2e/verify_comments.ts`'s own existing hover-tooltip/
+     click-to-reveal checks (task #139) caught two real regressions
+     from this fix directly, both now corrected: (1) that test's own
+     `box` (canvas position) was captured once at file load and never
+     refreshed, which never mattered before (proximity was never
+     checked) but does now, since the canvas's on-page position
+     genuinely drifts across many sequential comment-panel-opening
+     scenarios in one test file -- fixed by re-fetching `box` right
+     before the two now-proximity-sensitive checks; (2)
+     `verify_spellgrammarv2.ts`'s own hover check reused
+     `clickCanvas`'s generic (10,10) focus-the-canvas position to also
+     hover over "wrold" -- harmless before (proximity wasn't checked),
+     but that position sits inside the page's own top-left margin,
+     nowhere near where the word actually starts -- moved to
+     `box.x+100, box.y+100`, the same position other tests in this
+     codebase already use to hover real text. `go build`/`go vet`/
+     `gofmt -l .`/`make lint` clean (native + wasm); full
+     `go test ./...` (every e2e script) passes.
   10. **Task #223: link text doesn't get the link's default style.**
       Reported as "link default style should apply to text with a
       link" -- presumably a named/default style meant for hyperlinks
