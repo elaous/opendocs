@@ -85,6 +85,7 @@ func (ed *editor) renderBackgroundImages() {
 
 		removeBtn := ed.document.CreateElement("button")
 		removeBtn.SetTextContent("Remove")
+		removeBtn.SetAttribute("title", "Remove this background image")
 		removeFn := jsFuncOf(func() {
 			ed.doc.RemoveBackgroundImage(i)
 			ed.renderBackgroundImages()

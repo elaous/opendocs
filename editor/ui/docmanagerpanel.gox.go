@@ -19,7 +19,7 @@ import "github.com/elaous/gojiberry/gox"
 // renderDocumentManagerCards.
 func DocManagerPanel() gox.Node {
 	toolbar := gox.El("div", []gox.Attr{gox.A("class", "docmanager-toolbar")},
-		gox.El("button", []gox.Attr{gox.A("id", "docmanager-new")}, gox.Text("New Document")),
+		gox.El("button", []gox.Attr{gox.A("id", "docmanager-new"), gox.A("title", "Create a new, empty document")}, gox.Text("New Document")),
 		gox.El("input", []gox.Attr{
 			gox.A("id", "docmanager-search"),
 			gox.A("type", "text"),

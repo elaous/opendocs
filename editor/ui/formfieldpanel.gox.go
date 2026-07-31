@@ -69,7 +69,7 @@ func FormFieldPanel() gox.Node {
 				gox.El("input", []gox.Attr{gox.A("type", "text"), gox.A("id", "formfield-options")}),
 			),
 		),
-		btn("formfield-insert", "", "Insert"),
+		btn("formfield-insert", "Insert this form field", "Insert"),
 		btn("formfield-cancel", "Close", "×"),
 	)
 	return modalPanel("formfield-panel", "formfield-inner", children...)

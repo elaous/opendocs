@@ -3314,10 +3314,56 @@ depends on what:
      reference. Still not independently reproduced against the code,
      but this dump is a concrete starting point rather than a cold
      trail.
-  5. **Task #217: some toolbar buttons have no tooltip.** Not yet
-     scoped to which specific buttons -- needs an audit of
-     `toolbar.gox`'s own button set against whatever tooltip mechanism
-     the ones that *do* have one use, to find the gap.
+  5. **Task #217: some buttons have no tooltip. Done.** Reported as
+     "some buttons are missing tooltips" -- not scoped to specific
+     ones, so this took a full audit of every button in the app (this
+     codebase's own tooltip mechanism is the plain HTML `title`
+     attribute) across all three ways one gets created here: `ui/*.gox`
+     templates going through `toolbar.gox`'s own `btn`/`btnNode`/
+     `iconBtn`/`iconBtnNode`/`selectEl` helpers, `ui/*.gox` templates
+     that instead call `gox.El("button", ...)` directly (bypassing
+     those helpers, and so also bypassing the tooltip most of their
+     siblings carry), and dynamically-created
+     `ed.document.CreateElement("button")` calls in `.go` files for
+     per-row list actions (one per comment/version/signature/
+     background-image/snippet/template/collaborator row, plus
+     `canvascontextmenu.go`'s own `item()` helper for the right-click
+     menu).
+
+     Found and fixed missing titles in: `backgroundpanel.gox`,
+     `bulletlistpanel.gox`, `commentpanel.gox`, `findpanel.gox`,
+     `formfieldpanel.gox`, `languagepanel.gox`, `linkpanel.gox`,
+     `pluginspanel.gox`, `promptpanel.gox` (task #237's own panel --
+     a gap introduced by that same fix, this session), `settingspanel.gox`,
+     `sharepanel.gox`, `styleeditorpanel.gox`, and `tablepanel.gox`
+     (all missing a `title` arg on their own `btn`/`btnNode` calls);
+     `docmanagerpanel.gox`, `marginspanel.gox`, `pageelementspanel.gox`,
+     `signingpanel.gox`, and `versionpanel.gox` (all using the
+     helper-bypassing raw `gox.El("button", ...)` form, missing
+     `gox.A("title", ...)` entirely); `comment.go` (Resolve/Reopen,
+     Edit, Delete), `versions.go` (Restore, Delete), `signing.go`
+     (Remove), `background.go` (Remove), `snippets.go` (Insert),
+     `templates.go` (Use Template), `collaborators.go` (Remove),
+     `identity.go` (Sign out, each "Sign in with…" provider button),
+     `plugin.go` (each "Run: …" command button), and
+     `spellgrammarpanel.go` (each "Fix: …" button); and
+     `canvascontextmenu.go`'s own `item()` calls for Bold, Italic,
+     Underline, Clear Formatting, and the (non-"Occurrences") Select
+     All, which reused the toolbar's own existing tooltip wording
+     (`"Bold (Ctrl/Cmd+B)"` etc.) for the same actions rather than
+     inventing new text for them. Left alone (by this codebase's own
+     established convention, already documented in `toolbar.gox` for
+     the column-count buttons): filter-tab buttons and other
+     already-fully-self-explanatory single-word labels, plus
+     `specialchar.go`'s own per-glyph buttons, which already carry the
+     glyph's own name as its title.
+
+     `go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go vet`
+     (native + wasm)/`make lint` (native + wasm) all clean; full
+     `go test ./...` passes (`TestSyncEndToEnd` failed once inside the
+     full run under parallel load, but passes cleanly in isolation --
+     a pre-existing flake unrelated to this title-only change, not a
+     regression from it).
   6. **Task #218: the Insert Formula box outlives the text it was
      attached to.** Reported repro: select text, insert a formula (the
      formula editor box appears), then delete the underlying text --

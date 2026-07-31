@@ -12,7 +12,7 @@ import "github.com/elaous/gojiberry/gox"
 // editor/signing.go's own renderSigningList).
 func SigningPanel() gox.Node {
 	toolbar := gox.El("div", []gox.Attr{gox.A("class", "signing-toolbar")},
-		gox.El("button", []gox.Attr{gox.A("id", "signing-sign-now")}, gox.Text("Sign Document")),
+		gox.El("button", []gox.Attr{gox.A("id", "signing-sign-now"), gox.A("title", "Sign this document with your digital signature")}, gox.Text("Sign Document")),
 	)
 	children := append(panelHeading("signing-close", "Signatures"),
 		toolbar,

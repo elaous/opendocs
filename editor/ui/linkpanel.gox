@@ -23,7 +23,7 @@ func LinkPanel() gox.Node {
 		gox.El("select", []gox.Attr{gox.A("id", "link-heading")},
 			opt("", "Link to a heading in this document…"),
 		),
-		btn("link-insert", "", "Insert"),
+		btn("link-insert", "Insert this link", "Insert"),
 		btn("link-cancel", "Close", "×"),
 	)
 }

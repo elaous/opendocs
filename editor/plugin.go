@@ -277,6 +277,7 @@ func (ed *editor) renderPluginCommands() {
 		name := cmd.Name
 		btn := ed.document.CreateElement("button")
 		btn.SetTextContent("Run: " + cmd.Label)
+		btn.SetAttribute("title", "Run this plugin command")
 		clickFn := jsFuncOf(func() {
 			ed.runPluginCommand(name)
 		})

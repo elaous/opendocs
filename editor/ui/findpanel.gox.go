@@ -31,8 +31,8 @@ func FindPanel() gox.Node {
 		gox.El("input", []gox.Attr{
 			gox.A("type", "text"), gox.A("id", "find-replacement"), gox.A("placeholder", "Replace"),
 		}),
-		btn("find-replace-one", "", "Replace"),
-		btn("find-replace-all", "", "Replace All"),
+		btn("find-replace-one", "Replace the current match", "Replace"),
+		btn("find-replace-all", "Replace every match", "Replace All"),
 		btn("find-close", "Close (Esc)", "×"),
 	)
 }

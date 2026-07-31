@@ -197,6 +197,7 @@ func (ed *editor) renderSigningList() {
 
 		removeBtn := ed.document.CreateElement("button")
 		removeBtn.SetTextContent("Remove")
+		removeBtn.SetAttribute("title", "Remove this signature")
 		removeFn := jsFuncOf(func() { ed.removeSignatureAt(index) })
 		removeBtn.AddEventListener("click", removeFn)
 		ed.signingFuncs = append(ed.signingFuncs, removeFn)

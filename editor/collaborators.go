@@ -137,6 +137,7 @@ func (ed *editor) renderPeopleList(acl model.AclData) {
 
 		removeBtn := ed.document.CreateElement("button")
 		removeBtn.SetTextContent("Remove")
+		removeBtn.SetAttribute("title", "Revoke this collaborator's access")
 		removeFn := jsFuncOf(func() { ed.removeCollaborator(email) })
 		removeBtn.AddEventListener("click", removeFn)
 		ed.peopleListFuncs = append(ed.peopleListFuncs, removeFn)

@@ -21,8 +21,8 @@ func PromptPanel() gox.Node {
 		gox.A("type", "text"),
 	})
 	actions := gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-		btn("prompt-cancel", "", "Cancel"),
-		btn("prompt-ok", "", "OK"),
+		btn("prompt-cancel", "Cancel (Escape)", "Cancel"),
+		btn("prompt-ok", "Confirm (Enter)", "OK"),
 	)
 	children := append(heading, input, actions)
 	return modalPanel("prompt-modal", "prompt-inner", children...)

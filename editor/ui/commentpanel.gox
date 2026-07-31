@@ -15,7 +15,7 @@ func CommentPanel() gox.Node {
 				gox.A("id", "comment-text"), gox.A("rows", "3"), gox.A("placeholder", "Add a comment..."),
 			}),
 		),
-		btn("comment-insert", "", "Add"),
+		btn("comment-insert", "Add this comment", "Add"),
 		btn("comment-cancel", "Close", "×"),
 	)
 }

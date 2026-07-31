@@ -41,7 +41,7 @@ func LanguagePanel() gox.Node {
 				"downloads the first time it's selected, then stays cached in this browser."),
 		),
 		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-			btn("settings-spellcheck-save", "", "Save"),
+			btn("settings-spellcheck-save", "Save language settings", "Save"),
 		),
 	)
 	return modalPanel("language-panel", "", children...)

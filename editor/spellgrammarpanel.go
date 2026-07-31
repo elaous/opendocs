@@ -200,6 +200,7 @@ func (ed *editor) renderSpellGrammarPanel() {
 			} else {
 				fixBtn.SetTextContent("Fix: " + e.suggestion)
 			}
+			fixBtn.SetAttribute("title", "Apply this suggested fix")
 			fixFn := jsFuncOf(func() {
 				ed.doc.ReplaceRange(e.lo, e.hi, e.suggestion)
 				ed.grammarCacheText = "" // invalidate -- the text just changed

@@ -23,7 +23,7 @@ func MarginsPanel() gox.Node {
 		gox.El("label", nil, gox.Text("Right (in) "), numInput("margins-right")),
 		gox.El("label", nil, gox.Text("Bottom (in) "), numInput("margins-bottom")),
 		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-			gox.El("button", []gox.Attr{gox.A("id", "margins-save")}, gox.Text("Save")),
+			gox.El("button", []gox.Attr{gox.A("id", "margins-save"), gox.A("title", "Save these margins")}, gox.Text("Save")),
 		),
 	)
 	return modalPanel("margins-panel", "", children...)

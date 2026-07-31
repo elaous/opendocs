@@ -60,6 +60,7 @@ func (ed *editor) renderTemplatesList() {
 		actions.ClassListAdd("template-item-actions")
 		useBtn := ed.document.CreateElement("button")
 		useBtn.SetTextContent("Use Template")
+		useBtn.SetAttribute("title", "Create a new document from this template")
 		useBtn.AddEventListener("click", jsFuncOf(func() { ed.newDocumentFromTemplate(tmpl) }))
 		actions.AppendChild(useBtn)
 		item.AppendChild(actions)

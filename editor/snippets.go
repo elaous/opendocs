@@ -64,6 +64,7 @@ func (ed *editor) renderSnippetsList() {
 		actions.ClassListAdd("template-item-actions")
 		useBtn := ed.document.CreateElement("button")
 		useBtn.SetTextContent("Insert")
+		useBtn.SetAttribute("title", "Insert this snippet at the cursor")
 		useBtn.AddEventListener("click", jsFuncOf(func() { ed.insertSnippet(s) }))
 		actions.AppendChild(useBtn)
 		item.AppendChild(actions)

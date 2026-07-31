@@ -233,8 +233,10 @@ func (ed *editor) renderComments() {
 		resolveBtn := ed.document.CreateElement("button")
 		if c.Resolved {
 			resolveBtn.SetTextContent("Reopen")
+			resolveBtn.SetAttribute("title", "Reopen this comment")
 		} else {
 			resolveBtn.SetTextContent("Resolve")
+			resolveBtn.SetAttribute("title", "Mark this comment resolved")
 		}
 		resolveFn := jsFuncOf(func() {
 			ed.doc.SetCommentResolved(c.ID, !c.Resolved)
@@ -248,6 +250,7 @@ func (ed *editor) renderComments() {
 
 		editBtn := ed.document.CreateElement("button")
 		editBtn.SetTextContent("Edit")
+		editBtn.SetAttribute("title", "Edit this comment's own text")
 		editFn := jsFuncOf(func() {
 			ed.editComment(c.ID, c.Text)
 		})
@@ -257,6 +260,7 @@ func (ed *editor) renderComments() {
 
 		deleteBtn := ed.document.CreateElement("button")
 		deleteBtn.SetTextContent("Delete")
+		deleteBtn.SetAttribute("title", "Delete this comment")
 		deleteFn := jsFuncOf(func() {
 			ed.doc.DeleteComment(c.ID)
 			ed.renderComments()

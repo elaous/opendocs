@@ -297,10 +297,10 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			}
 		}
 		if !ed.viewMode {
-			item("format_bold", "Bold", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatBold); ed.redraw(); ed.save() })
-			item("format_italic", "Italic", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatItalic); ed.redraw(); ed.save() })
-			item("format_underlined", "Underline", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatUnderline); ed.redraw(); ed.save() })
-			item("format_clear", "Clear Formatting", "", func() { ed.doc.ClearSelectionFormatAllCursors(); ed.redraw(); ed.save() })
+			item("format_bold", "Bold", "Bold (Ctrl/Cmd+B)", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatBold); ed.redraw(); ed.save() })
+			item("format_italic", "Italic", "Italic (Ctrl/Cmd+I)", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatItalic); ed.redraw(); ed.save() })
+			item("format_underlined", "Underline", "Underline (Ctrl/Cmd+U)", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatUnderline); ed.redraw(); ed.save() })
+			item("format_clear", "Clear Formatting", "Clear Formatting (Ctrl/Cmd+\\)", func() { ed.doc.ClearSelectionFormatAllCursors(); ed.redraw(); ed.save() })
 			item("format_paint", "Copy Formatting", "Copy this selection's formatting, then drag-select new text to apply it", ed.armCopyFormat)
 			// Task #97's own redesign: on-request and scoped to whatever
 			// text is currently selected (CharFormat.Hyphenatable, see its
@@ -322,7 +322,7 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			item("content_paste", "Paste", "Paste from the clipboard", ed.pasteClipboard)
 			item("text_fields", "Paste as text", "Paste from the clipboard without formatting", ed.pasteAsText)
 		}
-		item("select_all", "Select All", "", func() { ed.doc.SelectAll(); ed.redraw(); ed.save() })
+		item("select_all", "Select All", "Select the entire document (Ctrl/Cmd+A)", func() { ed.doc.SelectAll(); ed.redraw(); ed.save() })
 		// Task #155's own item: only cursor/selection state changes, no
 		// document content, so (like Select All above) it's offered in
 		// both modes -- but only when there's a real selection to convert,

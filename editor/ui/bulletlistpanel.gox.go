@@ -27,7 +27,7 @@ func BulletListPanel() gox.Node {
 		bulletLevelField("bulletlist-level-2", "Level 3 symbol"),
 		bulletLevelField("bulletlist-level-3", "Level 4 symbol"),
 		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-			btn("bulletlist-save", "", "Save"),
+			btn("bulletlist-save", "Save these bullet level symbols", "Save"),
 		),
 	)
 	return modalPanel("bulletlist-panel", "bulletlist-inner", children...)
