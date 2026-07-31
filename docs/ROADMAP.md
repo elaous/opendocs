@@ -4164,3 +4164,147 @@ depends on what:
   exercises a `newButton`-built button (comments, versions, snippets,
   templates, background, collaborators, identity/account, spell/
   grammar, plugins, signing, special characters) passed clean.
+
+- **Task #244 (deployment-time feature gating via a TOML config, for
+  isolated manual testing). Done, v1.** Reported as wanting to disable
+  features "A, B, C" for isolated manual testing (and combinations of
+  features "that may be bugged together") from a config file rather
+  than per-page-load URL params, loaded and parsed by a real Go server
+  once at startup, before it ever serves "/" -- distinct from task
+  #181's own build-time feature config (Go build tags, excludes code
+  from the binary outright for size reasons): this is a runtime toggle
+  meant to be flipped and reloaded without a rebuild, closer to
+  `?debug=1`/`?sync=`'s own opt-in-per-load convention than to
+  `wasm-minimal`'s own two build tags.
+
+  Three new pieces, split the same "thin cmd/ shim over a real,
+  importable package" way `cmd/ondesign` already sits over
+  `editor.Main` and `cmd/genindex` over `editor/ui`:
+  1. **`editor/featureserver`** (new package, plain Go, no build tag):
+     `LoadConfig(path)` parses a `features.toml` (`[features]` table
+     of name -> `"hidden"`/`"disabled"`/`"none"`) via
+     `github.com/BurntSushi/toml` -- already vendored transitively
+     through `golangci-lint`'s own tool dependency, so this needed no
+     new external fetch, just promoting it to a direct `go.mod`
+     `require`. `NewHandler(dir, cfg)` serves `dir`'s own static files
+     (the same docroot the Dockerfile's nginx stage and `make serve`'s
+     plain `python3 -m http.server` already serve) unmodified, except
+     for `/`/`/index.html`: those get `cfg` injected as a JSON
+     `<script id="ondesign-features">` tag right before `</head>`,
+     computed once (whatever `LoadConfig` returned at process
+     startup) and reused for every request this handler ever answers,
+     never re-read per request.
+  2. **`editor/cmd/ondesignserver`** (new command): the thin flag-
+     parsing shim over `featureserver` (`-dir`, `-config`, `-addr`);
+     `make serve-config` (editor/Makefile) runs it with
+     `docs/features.example.toml` by default.
+  3. **`editor/featureconfig.go`** (new file, wasm-only): the client
+     side. `loadFeatureConfig` reads `#ondesign-features` back out
+     (absent -- `make serve`'s plain python server, the e2e harness's
+     own `http.FileServer`, any static host with no server-side step
+     at all -- means every feature stays fully enabled, the same
+     "missing means default" convention every other opt-in config
+     source in this file already follows). `applyFeatureConfig`, wired
+     into `Main()` right after `wire()`, hides (`ClassListAdd`
+     `"hidden"`) or disables (the native `disabled` attribute -- a
+     disabled control can't dispatch click at all, `mutatingToolbarIDs`'
+     own doc comment already leans on this same fact for view-mode
+     gating, so this is a real functional gate, not just a visual one,
+     with no second guard needed inside any feature's own handler) each
+     configured feature's own element(s), via a small
+     `featureElementIDs` map from feature name to toolbar/menu ID(s).
+
+  **Started as a seven-feature subset, then extended to fifteen** once
+  asked directly what else to cover: comments (`toolbar-comments`),
+  grammar (`toolbar-spellgrammar`), signing (`file-menu-signing`),
+  snippets (`file-menu-snippets`), voice/read-aloud
+  (`toolbar-readaloud`), dictation (`toolbar-dictate`), plugins
+  (`toolbar-plugins`), document manager (`file-menu-open`), printing
+  (`file-menu-print`), paper size (`toolbar-pagesize`), images
+  (`toolbar-insert-image`), tables (`toolbar-insert-table`), columns
+  (the whole column-count/gap picker plus Design mode/explode --
+  task #37's own Phase 2 tools only ever matter alongside a multi-
+  column layout in the first place), scrolling (`toolbar-pageless`,
+  task #51's own continuous-scroll toggle), and formatting (every
+  direct character/paragraph control -- font/style pickers, bold/
+  italic/underline/strikethrough/super/subscript, clear/copy
+  formatting, color/highlight, case transforms, lists/bullets/
+  indentation/alignment/line spacing -- around 30 elements gated by
+  one config key, deliberately excluding Insert Image/Table and the
+  column tools, which get their own entries above).
+
+  **Extended a second time to twenty-eight**, after being asked if any
+  more feature groups were missing: find & replace (`toolbar-find`),
+  outline/navigator (`toolbar-outline`), command history
+  (`toolbar-history`), special character picker
+  (`toolbar-specialchar`), insert link (`toolbar-link`), form fields
+  (`toolbar-insert-formfield`), zoom (`toolbar-zoom`), margins editor
+  (`toolbar-margins`), tag system (`toolbar-tag`), TOC/index
+  (`file-menu-toc` + `file-menu-index`, one key since they're presented
+  together as a single "reference" grouping in the File menu),
+  templates (`file-menu-templates`), share (`file-menu-share`), and
+  language packs (`file-menu-language`). **Deliberately left out:
+  account/sign-in-out** (`file-menu-account`) -- disabling it could
+  lock a tester out of the app entirely with no way back short of
+  editing the config file again, a much worse failure mode than any
+  other entry here; `docs/features.example.toml` documents the
+  exclusion rather than silently omitting it. Collaborator presence
+  (task #92) was considered and dropped too: it's a passive indicator
+  with no discrete toolbar/menu trigger of its own to gate, unlike
+  every feature above.
+
+  Extending coverage further (beyond these 28) means adding one more
+  `featureElementIDs` entry (or appending to an existing one's own
+  slice), not touching `applyFeatureConfig` itself -- confirmed generic
+  across every element type already in play (`<button>`, `<select>`,
+  `<input type=color>`), since `ClassListAdd`/the native `disabled`
+  attribute both apply uniformly regardless of tag. **Known v1 gap,
+  not chased here**: a keyboard shortcut bound to a disabled feature
+  (task #125's own configurable key bindings) isn't itself gated --
+  only the toolbar/menu trigger is -- so "disabled by config" isn't
+  airtight against every possible way to invoke a feature yet.
+
+  **Caught two real bugs during this session's own verification, not
+  just confirmed the happy path:**
+  1. `loadFeatureConfig` originally used `GetElementByID` to check
+     whether the server had injected the config script tag --
+     `GetElementByID`, unlike `QuerySelector`, never actually returns
+     nil even when nothing matches (it wraps whatever `getElementById`
+     itself returns, including a JS `null`), so the `== nil` check
+     never fired and `GetTextContent` panicked calling into a null
+     element -- on every single page load without the tag, i.e. every
+     existing e2e test in the whole suite. Went from a near-total
+     suite collapse (first suspected as sandbox resource contention,
+     matching this repo's own documented pattern for that -- ruled out
+     by reproducing the exact same failure with the new test excluded
+     entirely, and by the same specific test failing deterministically
+     alone, not just under load) to fully green once switched to
+     `QuerySelector`, which does its own null/undefined check.
+  2. Once formatting/images/tables/columns were added,
+     `applyFeatureConfig` (called right after `wire()`) had its own
+     "disabled" attribute silently undone: `refreshViewModeUI`'s own
+     `mutatingToolbarIDs` sweep -- called later in `Main()`, and
+     overlapping with several newly-gated ids like `toolbar-bold` and
+     `toolbar-insert-image` -- unconditionally clears `disabled` for
+     edit mode (the startup default). Fixed by moving
+     `applyFeatureConfig` to run after `refreshViewModeUI` instead,
+     the last thing in `Main()` to ever touch the `disabled` attribute
+     (`updateToolbarState`'s own per-redraw pass only touches it for
+     undo/redo/float/wrap, none of which are feature-gateable).
+
+  Verified: `featureserver`'s own unit tests (`LoadConfig` against a
+  real temp TOML file and a missing path; `NewHandler` against a real
+  `httptest.NewServer`, confirming injection, untouched static files,
+  and the nil-config/every-feature-enabled case). `TestFeatureConfigEndToEnd`
+  (`editor/featureconfig_e2e_test.go`) serves this directory through
+  `featureserver.NewHandler` (not the plain `http.FileServer` every
+  other e2e test uses) with comments/images "hidden", grammar/
+  formatting/toc "disabled", and findreplace "hidden" baked in, then
+  drives `e2e/verify_featureconfig.ts` against it through a real
+  headless Chromium: confirms the hidden class and disabled attribute
+  land on the right elements (including two of formatting's own ~30 and
+  both of toc's own two ids, as representative samples, not exhaustive
+  ones), and that two ungated features (plugins, tables) are untouched
+  by either. `go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/
+  `go vet`/`make lint` (native + wasm) all clean; the full
+  `go test ./...` suite passes.

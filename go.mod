@@ -3,6 +3,7 @@ module github.com/elaous/OnDesign
 go 1.26.0
 
 require (
+	github.com/BurntSushi/toml v1.5.0
 	github.com/elaous/gojiberry v0.0.0
 	github.com/gomutex/godocx v0.1.5
 	github.com/signintech/gopdf v0.37.0
@@ -24,7 +25,6 @@ require (
 	github.com/Antonboom/errname v1.1.1 // indirect
 	github.com/Antonboom/nilnil v1.1.1 // indirect
 	github.com/Antonboom/testifylint v1.6.4 // indirect
-	github.com/BurntSushi/toml v1.5.0 // indirect
 	github.com/Djarvur/go-err113 v0.1.1 // indirect
 	github.com/Masterminds/semver/v3 v3.3.1 // indirect
 	github.com/MirrexOne/unqueryvet v1.2.1 // indirect

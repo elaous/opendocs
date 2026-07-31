@@ -62,6 +62,20 @@ serve:
 	@echo "open http://localhost:8080/"
 	python3 -m http.server 8080
 
+# serve-config is task #244's own deployment-time feature gating for
+# isolated manual testing: like serve above, but through
+# cmd/ondesignserver instead of python's plain http.server, so a
+# features.toml (CONFIG=, default docs/features.example.toml) actually
+# takes effect -- see that file's own comments for the three per-
+# feature states ("none"/"hidden"/"disabled") and
+# editor/featureconfig.go's own doc comment for how the client reads
+# it back out.
+CONFIG ?= ../docs/features.example.toml
+.PHONY: serve-config
+serve-config:
+	@echo "open http://localhost:8080/ (feature config: $(CONFIG))"
+	go run ./cmd/ondesignserver -dir . -config $(CONFIG) -addr :8080
+
 # import-cli builds task #172's own native import CLI -- a plain
 # `go build`/`go install ./cmd/import` also works, this is just a
 # convenient parallel to wasm/wasm-dev above with a fixed output name.
