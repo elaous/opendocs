@@ -4007,7 +4007,7 @@ depends on what:
   confirmed a pre-existing flake unrelated to this change (passes
   cleanly in isolation, and again on a clean full-suite re-run).
 
-- **Task #241 (create a shared Button component and replace every
+- **Task #242 (create a shared Button component and replace every
   button with it; menu buttons use a flat variant). Done.** Reported
   as "can you create the component button and replace all buttons by
   it? menus use a flat button." Before this, every panel/menu/list-row
