@@ -33,10 +33,12 @@ import (
 )
 
 // featureElementIDs maps each gateable feature's own config key to the
-// toolbar/menu element(s) whose presence toggles it. Deliberately a
-// starting subset (task #244's own scope decision) chosen for each
-// having exactly one primary UI trigger -- extending coverage later
-// means adding one more map entry, not touching applyFeatureConfig.
+// toolbar/menu element(s) whose presence toggles it. Extending
+// coverage means adding one more map entry (or appending to an
+// existing one's own slice), not touching applyFeatureConfig itself --
+// works identically for a <select>/<input type=color> as for a
+// <button>, since ClassListAdd("hidden")/the native disabled attribute
+// both apply to any element type, not just buttons.
 var featureElementIDs = map[string][]string{
 	"comments":  {"toolbar-comments"},
 	"grammar":   {"toolbar-spellgrammar"},
@@ -45,6 +47,55 @@ var featureElementIDs = map[string][]string{
 	"voice":     {"toolbar-readaloud"},
 	"dictation": {"toolbar-dictate"},
 	"plugins":   {"toolbar-plugins"},
+	"docmanager": {
+		"file-menu-open",
+	},
+	"printing": {
+		"file-menu-print",
+	},
+	"papersize": {
+		"toolbar-pagesize",
+	},
+	"images": {
+		"toolbar-insert-image",
+	},
+	"tables": {
+		"toolbar-insert-table",
+	},
+	// columns also covers the Design-mode/explode tools (task #37's
+	// own Phase 2 stacked-but-linked frames), since both only ever
+	// make sense together with a multi-column layout in the first
+	// place.
+	"columns": {
+		"toolbar-columns-1", "toolbar-columns-2", "toolbar-columns-3", "toolbar-columns-4",
+		"toolbar-columns-2-1", "toolbar-columns-1-2", "toolbar-columngap",
+		"toolbar-design", "toolbar-explode",
+	},
+	// scrolling is task #51's own pageless (continuous-scroll) toggle
+	// -- the one control that changes how the canvas itself scrolls,
+	// as opposed to anything about a document's own content.
+	"scrolling": {
+		"toolbar-pageless",
+	},
+	// formatting is every direct character/paragraph formatting
+	// control -- font/style pickers, character formatting, color/
+	// highlight, case transforms, lists/indentation/alignment/line
+	// spacing -- but not Insert Image/Table (their own "images"/
+	// "tables" entries above) or the column-layout tools ("columns").
+	"formatting": {
+		"toolbar-style", "toolbar-fontsize", "toolbar-fontfamily-btn",
+		"toolbar-bold", "toolbar-italic", "toolbar-underline", "toolbar-strikethrough",
+		"toolbar-superscript", "toolbar-subscript",
+		"toolbar-clearformat", "toolbar-copyformat",
+		"toolbar-color", "toolbar-color-clear", "toolbar-highlight", "toolbar-highlight-clear",
+		"toolbar-titlecase", "toolbar-sentencecase",
+		"toolbar-bullet", "toolbar-numbered", "toolbar-bulletlist",
+		"toolbar-bullet-decrease", "toolbar-bullet-increase",
+		"toolbar-lineheight",
+		"toolbar-indent-decrease", "toolbar-indent-increase",
+		"toolbar-indentright-decrease", "toolbar-indentright-increase",
+		"toolbar-align-left", "toolbar-align-center", "toolbar-align-right", "toolbar-align-justify",
+	},
 }
 
 // loadFeatureConfig reads cmd/ondesignserver's own injected

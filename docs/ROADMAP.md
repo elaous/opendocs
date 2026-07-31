@@ -4214,34 +4214,78 @@ depends on what:
      configured feature's own element(s), via a small
      `featureElementIDs` map from feature name to toolbar/menu ID(s).
 
-  **Deliberately a starting subset** (this task's own scope decision,
-  the user having no preference on which): seven features, each with
-  exactly one primary UI trigger, so extending coverage later means
-  adding one more `featureElementIDs` entry, not touching
-  `applyFeatureConfig` itself -- comments (`toolbar-comments`), grammar
-  (`toolbar-spellgrammar`), signing (`file-menu-signing`), snippets
-  (`file-menu-snippets`), voice/read-aloud (`toolbar-readaloud`),
-  dictation (`toolbar-dictate`), plugins (`toolbar-plugins`).
-  Collaborator presence (task #92) was considered and dropped from
-  this starting set: it's a passive indicator with no discrete
-  toolbar/menu trigger of its own to gate, unlike every feature above.
-  **Known v1 gap, not chased here**: a keyboard shortcut bound to a
-  disabled feature (task #125's own configurable key bindings) isn't
-  itself gated -- only the toolbar/menu trigger is -- so "disabled by
-  config" isn't airtight against every possible way to invoke a
-  feature yet.
+  **Started as a seven-feature subset, then extended to fifteen** once
+  asked directly what else to cover: comments (`toolbar-comments`),
+  grammar (`toolbar-spellgrammar`), signing (`file-menu-signing`),
+  snippets (`file-menu-snippets`), voice/read-aloud
+  (`toolbar-readaloud`), dictation (`toolbar-dictate`), plugins
+  (`toolbar-plugins`), document manager (`file-menu-open`), printing
+  (`file-menu-print`), paper size (`toolbar-pagesize`), images
+  (`toolbar-insert-image`), tables (`toolbar-insert-table`), columns
+  (the whole column-count/gap picker plus Design mode/explode --
+  task #37's own Phase 2 tools only ever matter alongside a multi-
+  column layout in the first place), scrolling (`toolbar-pageless`,
+  task #51's own continuous-scroll toggle), and formatting (every
+  direct character/paragraph control -- font/style pickers, bold/
+  italic/underline/strikethrough/super/subscript, clear/copy
+  formatting, color/highlight, case transforms, lists/bullets/
+  indentation/alignment/line spacing -- around 30 elements gated by
+  one config key, deliberately excluding Insert Image/Table and the
+  column tools, which get their own entries above). Extending coverage
+  further means adding one more `featureElementIDs` entry (or
+  appending to an existing one's own slice), not touching
+  `applyFeatureConfig` itself -- confirmed generic across every
+  element type already in play (`<button>`, `<select>`,
+  `<input type=color>`), since `ClassListAdd`/the native `disabled`
+  attribute both apply uniformly regardless of tag. Collaborator
+  presence (task #92) was considered and dropped: it's a passive
+  indicator with no discrete toolbar/menu trigger of its own to gate,
+  unlike every feature above. **Known v1 gap, not chased here**: a
+  keyboard shortcut bound to a disabled feature (task #125's own
+  configurable key bindings) isn't itself gated -- only the toolbar/
+  menu trigger is -- so "disabled by config" isn't airtight against
+  every possible way to invoke a feature yet.
+
+  **Caught two real bugs during this session's own verification, not
+  just confirmed the happy path:**
+  1. `loadFeatureConfig` originally used `GetElementByID` to check
+     whether the server had injected the config script tag --
+     `GetElementByID`, unlike `QuerySelector`, never actually returns
+     nil even when nothing matches (it wraps whatever `getElementById`
+     itself returns, including a JS `null`), so the `== nil` check
+     never fired and `GetTextContent` panicked calling into a null
+     element -- on every single page load without the tag, i.e. every
+     existing e2e test in the whole suite. Went from a near-total
+     suite collapse (first suspected as sandbox resource contention,
+     matching this repo's own documented pattern for that -- ruled out
+     by reproducing the exact same failure with the new test excluded
+     entirely, and by the same specific test failing deterministically
+     alone, not just under load) to fully green once switched to
+     `QuerySelector`, which does its own null/undefined check.
+  2. Once formatting/images/tables/columns were added,
+     `applyFeatureConfig` (called right after `wire()`) had its own
+     "disabled" attribute silently undone: `refreshViewModeUI`'s own
+     `mutatingToolbarIDs` sweep -- called later in `Main()`, and
+     overlapping with several newly-gated ids like `toolbar-bold` and
+     `toolbar-insert-image` -- unconditionally clears `disabled` for
+     edit mode (the startup default). Fixed by moving
+     `applyFeatureConfig` to run after `refreshViewModeUI` instead,
+     the last thing in `Main()` to ever touch the `disabled` attribute
+     (`updateToolbarState`'s own per-redraw pass only touches it for
+     undo/redo/float/wrap, none of which are feature-gateable).
 
   Verified: `featureserver`'s own unit tests (`LoadConfig` against a
   real temp TOML file and a missing path; `NewHandler` against a real
   `httptest.NewServer`, confirming injection, untouched static files,
-  and the nil-config/every-feature-enabled case). A new
-  `TestFeatureConfigEndToEnd` (`editor/featureconfig_e2e_test.go`)
-  serves this directory through `featureserver.NewHandler` (not the
-  plain `http.FileServer` every other e2e test uses) with a real fixed
-  config baked in, then drives a new `e2e/verify_featureconfig.ts`
-  against it through a real headless Chromium: confirms
-  `#toolbar-comments` picks up the hidden class, `#toolbar-spellgrammar`
-  picks up the disabled attribute, and an ungated feature
-  (`#toolbar-plugins`) is untouched by either. `go build`/
+  and the nil-config/every-feature-enabled case). `TestFeatureConfigEndToEnd`
+  (`editor/featureconfig_e2e_test.go`) serves this directory through
+  `featureserver.NewHandler` (not the plain `http.FileServer` every
+  other e2e test uses) with comments/images "hidden" and grammar/
+  formatting "disabled" baked in, then drives
+  `e2e/verify_featureconfig.ts` against it through a real headless
+  Chromium: confirms the hidden class and disabled attribute land on
+  the right elements (including two of formatting's own ~30, as a
+  representative sample, not an exhaustive one), and that two ungated
+  features (plugins, tables) are untouched by either. `go build`/
   `GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go vet`/`make lint`
   (native + wasm) all clean; the full `go test ./...` suite passes.

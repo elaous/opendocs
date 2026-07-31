@@ -2861,7 +2861,6 @@ func Main() {
 
 	ed.initUndo()
 	ed.wire()
-	ed.applyFeatureConfig(ed.loadFeatureConfig())
 	ed.wirePromptModal()
 	ed.wireStyleEditor()
 	ed.wireConfig()
@@ -2884,6 +2883,18 @@ func Main() {
 	ed.loadFonts()
 	ed.refreshStyleOptions()
 	ed.refreshViewModeUI()
+	// applyFeatureConfig runs last among these: refreshViewModeUI's own
+	// mutatingToolbarIDs sweep unconditionally clears the disabled
+	// attribute on every id in its own list (edit mode is the default,
+	// task #133) -- several of those same ids are also feature-config
+	// gateable (toolbar-bold, toolbar-insert-image, and so on), so
+	// applying feature config any earlier would just get overwritten
+	// right back to enabled here. Nothing below this call ever touches
+	// the disabled attribute again (updateToolbarState's own per-
+	// redraw pass only sets it for toolbar-undo/toolbar-redo/toolbar-
+	// float/toolbar-wrap, none of which are feature-gateable), so this
+	// is the one place in Main() the config's own "last word" holds.
+	ed.applyFeatureConfig(ed.loadFeatureConfig())
 	ed.ensureLanguageLoaded(ed.config.SpellCheckLanguage)
 	ed.checkLanguageMismatch()
 	ed.resizeCanvas()
