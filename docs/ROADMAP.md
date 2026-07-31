@@ -4085,3 +4085,82 @@ depends on what:
   noted during the #220-239 batch; parallel Electron+Xvfb sandbox
   contention, noted during `TestEditorEndToEnd`'s own original work) --
   neither touches anything this task changed.
+
+- **Task #243 (pilot: render newButton through gojiberry's own
+  components.Button instead of hand-built DOM, without adopting its
+  live re-render model). Done.** A deliberately small first slice of a
+  bigger question -- whether OnDesign's UI should eventually be built
+  on gojiberry's own `components` package instead of duplicating a
+  parallel button/panel/modal vocabulary -- scoped down to just
+  `newButton` (button.go's plain-text factory, task #242) specifically
+  because the full question is much bigger than it looks: gojiberry's
+  `components.Button` is built for a live re-render model (a
+  component function re-invoked on every state change, reconciled into
+  the real DOM by `domrt`'s own patch/patchChildren), while this app's
+  ~30-40 panel/menu `.go` files (and the canvas-drawn editing surface
+  itself, entirely outside `gox`/`domrt`'s scope) all imperatively
+  create and mutate specific DOM nodes once, with no central re-render
+  loop to hang a "component" abstraction on. Converting all of that
+  would be a multi-week rewrite with real regression risk, not a
+  button swap.
+
+  What actually makes a smaller pilot possible: `domrt.Mount(container,
+  initial) *Root` (`gojiberry/domrt/domrt.go`) already creates real DOM
+  nodes from a `gox.Node` tree, wires every `gox.On` handler to a real
+  `addEventListener`, and returns a `*Root` -- but calling its own
+  `Update` afterward is entirely optional. Nothing needed inventing: a
+  caller that mounts once and never calls `Update` again already gets
+  exactly "gojiberry renders, OnDesign owns every update after that,"
+  the same imperative `ClassListAdd`/`SetAttribute`-on-a-looked-up-
+  element pattern this app already uses everywhere outside the canvas.
+
+  Two small, additive changes made that pattern actually usable from
+  OnDesign's own call-site shape (`newButton` returns a detached
+  `*html.Element` the caller `AppendChild`s wherever it wants, plus the
+  underlying `js.Func` for the caller's own existing release-on-
+  rebuild slices -- task #190/#191's own hard-won js.Func-leak fix,
+  which a domrt-mounted button would otherwise silently violate, since
+  never calling `Update` also means `patch`/`replace`'s own internal
+  listener cleanup never runs):
+  1. **gojiberry** (`components/button.gox`): `ButtonProps` gains
+     `Content []gox.Node` (overrides `Label` with arbitrary children --
+     the same override-content idiom `DialogProps`' own Body/Actions
+     already use) and `Title string` (a plain tooltip attribute, useful
+     to any consumer, not just this one).
+  2. **gojiberry** (`domrt/domrt.go`): `Root` gains `FirstNode() js.Value`
+     (the created node itself) and `Listener(event string) js.Func`
+     (the click trampoline `setListener` already created internally) --
+     closing a real gap in domrt's own public API for exactly this
+     "mount once, never Update" usage, not something OnDesign-specific.
+  3. **OnDesign** (`editor/button.go`): `newButton` now builds a
+     `components.Button(...)` node and mounts it via a new
+     `ed.mountOnce` helper (which Mounts into a throwaway, never-
+     attached `<div>` -- domrt.Mount always needs a live container to
+     append into -- then hands back `FirstNode()`/`Listener("click")`;
+     the scratch div is discarded the instant the real caller
+     `AppendChild`s the returned element into its own container, an
+     ordinary DOM reparent). `newFlatButton` (the context menus' own
+     icon+label shape, task #242) deliberately stays hand-rolled for
+     now -- it doesn't map onto `Content`'s override as cleanly as
+     plain text does, and converting it is its own separate, later
+     increment, matching the explicit "smaller scope, switch one
+     component at a time" plan this pilot itself follows.
+
+  No call site changed: `newButton`'s signature, and therefore all
+  ~13 files calling it (comment.go, versions.go, snippets.go,
+  templates.go, background.go, collaborators.go, identity.go,
+  spellgrammarpanel.go, plugin.go, signing.go, specialchar.go), is
+  identical to before. Verified: gojiberry's own `make check`-equivalent
+  (fmt-check/vet/wasm-vet/test/lint/wasm-lint) all clean; OnDesign's
+  `go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go vet`/
+  `make lint` (native + wasm) all clean; the full `go test ./...` suite
+  passes -- `verify_formfields.ts` (a file with no relationship to
+  buttons at all) flaked on five different, unrelated assertions
+  across repeated runs during this same verification pass (network-
+  fetch counts, dialog-set values, number clamping), each one clean on
+  its own very next isolated re-run, matching its own already-
+  documented dialog-timing sensitivity (task #242's own entry) rather
+  than anything this task touched. Every e2e script that actually
+  exercises a `newButton`-built button (comments, versions, snippets,
+  templates, background, collaborators, identity/account, spell/
+  grammar, plugins, signing, special characters) passed clean.

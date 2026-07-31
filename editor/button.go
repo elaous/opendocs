@@ -8,21 +8,48 @@
 // Restore/Delete/Remove) and newFlatButton (an icon+label menu-item
 // button, index.html's own .flat-btn class -- the canvas and document
 // manager context menus' own shared shape, flatBtn's exact dynamic
-// counterpart) -- replacing what used to be a `CreateElement("button")`
-// /SetTextContent/SetAttribute/AddEventListener sequence repeated by
-// hand in every file that builds a button this way. Both return the
-// underlying js.Func alongside the element so callers can track it in
-// whichever slice they already release on the next rebuild (e.g.
-// ed.versionListFuncs, ed.canvasContextMenuFuncs) -- this file has no
-// opinion on release timing, only on not repeating the construction
-// itself.
+// counterpart).
+//
+// newButton is built through gojiberry's own components.Button +
+// domrt.Mount instead of a hand-rolled CreateElement/SetTextContent/
+// SetAttribute/AddEventListener sequence -- a deliberately small first
+// slice of "use gojiberry as the rendering engine, not the state
+// manager" for this app: domrt.Mount still needs a live container to
+// append into (mountOnce below gives it a throwaway, never-attached
+// <div>), and nothing here ever calls the returned Root's own Update.
+// This file -- like every other OnDesign panel/menu file -- owns
+// every state change after creation itself; a pressed/disabled toggle
+// or label swap goes through the returned *html.Element directly, the
+// same ClassListAdd/SetAttribute callers already use on any other
+// element built by hand, never through gojiberry's own diff/patch
+// cycle. newFlatButton stays hand-rolled for now: its icon+label shape
+// doesn't map onto components.Button's own Content override as
+// cleanly as newButton's plain text does, and converting it is a
+// deliberately separate, later increment.
 package editor
 
 import (
 	"syscall/js"
 
+	"github.com/elaous/gojiberry/components"
+	"github.com/elaous/gojiberry/domrt"
 	"github.com/elaous/gojiberry/domrt/html"
+	"github.com/elaous/gojiberry/gox"
 )
+
+// mountOnce builds node's real DOM node via domrt.Mount into a
+// throwaway container that's never attached to the live document, and
+// hands back the created element (and the Root a caller needs to pull
+// its own click listener's js.Func back out of, e.g. via Listener).
+// The scratch container itself is discarded the instant the real
+// caller reparents the returned element elsewhere with AppendChild --
+// an ordinary DOM move, since the scratch container was never part of
+// the live tree to begin with.
+func (ed *editor) mountOnce(node gox.Node) (*html.Element, *domrt.Root) {
+	scratch := ed.document.CreateElement("div")
+	root := domrt.Mount(scratch.JSValue(), node)
+	return &html.Element{Element: root.FirstNode()}, root
+}
 
 // newButton creates a plain text button (no icon) wired to onClick,
 // the shape every per-row list action (a comment's own Resolve/Edit/
@@ -30,14 +57,12 @@ import (
 // takes. title may be "" to omit the attribute, the same convention
 // ui/toolbar.gox's own btn takes.
 func (ed *editor) newButton(text, title string, onClick func()) (*html.Element, js.Func) {
-	btn := ed.document.CreateElement("button")
-	btn.SetTextContent(text)
-	if title != "" {
-		btn.SetAttribute("title", title)
-	}
-	fn := jsFuncOf(onClick)
-	btn.AddEventListener("click", fn)
-	return btn, fn
+	el, root := ed.mountOnce(components.Button(components.ButtonProps{
+		Label:   text,
+		Title:   title,
+		OnClick: func(gox.Event) { onClick() },
+	}))
+	return el, root.Listener("click")
 }
 
 // newFlatButton creates a menu-item button (index.html's own
