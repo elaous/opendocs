@@ -2024,6 +2024,58 @@ depends on what:
   rethinking from scratch. Font enumeration would if anything get
   *simpler* under Wails (shell out to `fc-list`/equivalent directly
   from Go, no `font-list` npm dependency or IPC bridge needed).
+- **Research: task #241, a global "Button Manager" serializing every
+  toolbar/panel button click into one atomic action, so no two buttons
+  can fire at once or while another is still processing. Considered
+  and declined in this form -- see below for the narrower thing that's
+  worth doing instead.** Raised alongside a fair distinction: some
+  buttons (Save) are deliberately fire-and-forget -- clickable again
+  immediately, running in their own channel -- while others that kick
+  off real async work (translate, sign-in, open/duplicate/delete a
+  document, load fonts) shouldn't be double-fireable while the first
+  click is still in flight.
+
+  That second half is already solved, more precisely than a global
+  lock could: `guard.go`'s own `tryBeginAsync`/`endAsync` (task #164)
+  is a *keyed* re-entrancy guard, one key per async action
+  (`translateSelection`, a given document's own open/duplicate/delete,
+  account refresh/sign-out, `loadFonts`, …) -- a second click under the
+  *same* key while the first is still in flight is silently ignored;
+  clicking a *different* button is completely unaffected, exactly the
+  "fire and forget" carve-out Save already gets for free by simply
+  never being wrapped in a guard at all (its own debounce/
+  cancel-timer in `save()`/`flushSave` already coalesces repeated
+  clicks correctly on its own terms). A single global "nothing else
+  can fire while anything is processing" lock would be strictly worse
+  than what's there today: it would block clicking Bold while a
+  Translate request happens to be in flight, or block typing while
+  Save's own debounce timer is running -- unrelated actions with zero
+  actual risk of interfering with each other, serialized for no
+  reason. Task #164's own audit already covers every async call site
+  identified at the time; what would be worth doing periodically is
+  re-running that audit (grep for goroutine-launching button handlers
+  not wrapped in `tryBeginAsync`) as new async buttons get added, not
+  building a broader locking mechanism to replace it.
+
+  The other half of the request -- **a reusable Button component,
+  in place of the three different ways a button gets created in this
+  codebase today** (`ui/toolbar.gox`'s own `btn`/`btnNode`/`iconBtn`/
+  `iconBtnNode` helpers; several `ui/*.gox` files calling
+  `gox.El("button", ...)` directly instead, found and fixed missing
+  their own tooltip during task #217's audit; and
+  `ed.document.CreateElement("button")` for dynamically-rendered
+  per-row list actions in `.go` files, `canvascontextmenu.go`'s own
+  `item()` helper included) -- is worth doing on its own merits,
+  independent of the Button Manager question above: one place to
+  enforce a tooltip, one place that could optionally thread a
+  `tryBeginAsync` key through for a button that needs one (opt-in, not
+  every button forced through it), rather than each async call site
+  remembering to wrap itself by hand the way task #164's own fix had
+  to retrofit onto four pre-existing call sites one at a time. Not
+  started -- would touch most `ui/*.gox` files and several `.go` files
+  with dynamic buttons, a broad but mechanical refactor best scoped as
+  its own task rather than folded into whatever else is in flight when
+  it's picked up.
 - **Research: a genuine native mobile backend (task #107), "one Go/gox
   codebase, ship everywhere" -- not a WebView wrapper. Phase 0 spike
   and Phase 1 (real `domrt` interface extraction) both done, real
