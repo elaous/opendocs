@@ -92,3 +92,109 @@ func TestLayoutDocumentWrapsOntoANewRowWhenTextOverflowsTheColumn(t *testing.T) 
 		t.Fatalf("Lines = %d, want at least 2 (the inserted text should have wrapped onto a new row)", lay.Lines)
 	}
 }
+
+// TestLayoutDocumentSecondColumnRespectsPageTopMargin covers task
+// #213's own reported repro ("two-column layout ignores the top
+// margin where text starts in the second column"): a document that's
+// two columns from its very first block, with enough text to overflow
+// column 0 into column 1 across several pages. Investigated and not
+// reproducible as a code defect: framesFor's own regionStartPage clip
+// (frames.go's ClampFrameChainTop) only ever engages for a column-
+// count *transition* that starts partway down a page -- a document
+// that's two columns from block 0 never triggers one at all (colsAt(0)
+// already matches, so the '\n' branch's own newCols != cols check never
+// fires), so both columns' own defaultFrame.Y already bakes in
+// PageTop(page)+EffectiveMarginTop() identically, on every page. This
+// test pins that down as a real regression guard, not just a one-off
+// investigation note (see docs/ROADMAP.md's own task #213 entry for the
+// separate, same-page-transition scenario that looks superficially
+// similar but is correct InDesign-style behavior, not a bug).
+func TestLayoutDocumentSecondColumnRespectsPageTopMargin(t *testing.T) {
+	d := NewDocumentWithReplica("layout-column-margin-test")
+	d.Insert("x")
+	d.Cursor, d.Anchor = 0, 0
+	d.SetColumnCount(2)
+	d.Cursor, d.Anchor = 0, 0
+	text := ""
+	for i := 0; i < 20000; i++ {
+		text += "w"
+	}
+	d.Insert(text)
+
+	lay := LayoutDocument(&fixedWidthMeasurer{charWidth: 10}, d)
+	if lay.Pages < 2 {
+		t.Fatalf("Pages = %d, want at least 2 (need to check more than just page 0)", lay.Pages)
+	}
+
+	firstYByPageCol := map[[2]int]float64{}
+	for _, c := range lay.Chars {
+		key := [2]int{c.Page, c.Column}
+		if _, ok := firstYByPageCol[key]; !ok {
+			firstYByPageCol[key] = c.Y
+		}
+	}
+	for page := 0; page < lay.Pages; page++ {
+		want := d.PageTop(page) + d.EffectiveMarginTop()
+		for col := 0; col < 2; col++ {
+			y, ok := firstYByPageCol[[2]int{page, col}]
+			if !ok {
+				continue // this page's second column never got reached
+			}
+			if y != want {
+				t.Errorf("page %d column %d's first row Y = %v, want %v (the page's own top margin, same as column 0)", page, col, y, want)
+			}
+		}
+	}
+}
+
+// TestLayoutDocumentAppliesColumnCountToASelectionForEveryCount covers
+// task #214's own reported repro ("applying a column-count of 3 or 4
+// to a selection doesn't affect it"): document_test.go's own
+// TestSetColumnCountWithSelectionIsBounded already proves
+// SetColumnCount(3) writes the right BlockMeta.ColumnCount markers for
+// a bounded selection, but never drives the result through
+// LayoutDocument itself -- this does, for n = 2, 3, and 4 alike (2 is
+// the case every existing e2e/verify_columns.ts check already
+// exercises and is known to work; 3 and 4 are what the report singles
+// out as broken). Investigated and not reproducible as a code defect:
+// SetColumnCount, ColumnCountsByLine, and LayoutDocument's own column-
+// region-transition handling never special-case the column count
+// value itself, only whether it changed -- this test confirms text
+// selected into a bounded region actually reaches every one of
+// columns 0..n-1 for all three counts, with no differential treatment
+// found between the reportedly-working case (2) and the reportedly-
+// broken ones (3, 4). Left open in docs/ROADMAP.md's own task #214
+// entry pending a fresh, more specific repro (e.g. an actual
+// #doc-state dump confirming whether the BlockMeta marker itself gets
+// written, versus the change simply being hard to see against a short
+// selection with too little text to visibly wrap across 3-4 columns).
+func TestLayoutDocumentAppliesColumnCountToASelectionForEveryCount(t *testing.T) {
+	for _, n := range []int{2, 3, 4} {
+		d := NewDocumentWithReplica("column-count-selection-test")
+		d.Insert("intro\n")
+		introEnd := d.Len()
+		text := ""
+		for i := 0; i < 3000; i++ {
+			text += "w"
+		}
+		d.Insert(text)
+
+		d.Anchor, d.Cursor = introEnd, d.Len()
+		d.SetColumnCount(n)
+
+		if got := d.Blocks[1].ColumnCount; got != n {
+			t.Fatalf("n=%d: Blocks[1].ColumnCount = %d, want %d (the selected block)", n, got, n)
+		}
+
+		lay := LayoutDocument(&fixedWidthMeasurer{charWidth: 10}, d)
+		maxCol := 0
+		for _, c := range lay.Chars[introEnd:] {
+			if c.Column > maxCol {
+				maxCol = c.Column
+			}
+		}
+		if maxCol != n-1 {
+			t.Errorf("n=%d: text never reached column %d (max column seen was %d) -- the selected block's column count wasn't applied", n, n-1, maxCol)
+		}
+	}
+}

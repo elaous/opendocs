@@ -474,7 +474,12 @@ self.badKind = async function () {
     () => document.querySelector('#plugins-log')!.textContent!.includes('plugin loaded'),
     null, { timeout: 10000 }
   );
-  const commandLabels = await page.locator('#plugins-commands button').allTextContents();
+  // Task #245's own multi-plugin support: #plugins-commands now also
+  // holds one Unload button per loaded plugin group (plugin.go's
+  // renderPluginCommands), so this only counts the "Run: " buttons,
+  // not every button under that container.
+  const allLabels = await page.locator('#plugins-commands button').allTextContents();
+  const commandLabels = allLabels.filter(l => l.startsWith('Run: '));
   assert(
     JSON.stringify(commandLabels.sort()) === JSON.stringify(['Run: Check Sandbox', 'Run: Insert Greeting', 'Run: Replace hi with hey', 'Run: Try an invalid format kind'].sort()),
     'all four registered commands appeared as Run buttons, got: ' + JSON.stringify(commandLabels)
@@ -511,8 +516,9 @@ self.badKind = async function () {
   log = (await page.locator('#plugins-log').textContent())!;
   assert(log.includes('caught: toggleFormat: unknown kind'), 'an invalid kind argument came back as a rejected Promise (apiError), not a silent no-op or a host-side crash, got log: ' + log);
 
-  await page.click('#plugins-unload');
-  assert((await page.locator('#plugins-commands button').count()) === 0, 'Unload cleared every registered command from the panel');
+  // Unload is now per-plugin-group (task #245), not one global button.
+  await page.locator('.plugin-group').locator('button', { hasText: 'Unload' }).click();
+  assert((await page.locator('#plugins-commands button').count()) === 0, 'Unload cleared every registered command (and its own group) from the panel');
 
   await page.click('#plugins-close');
   assert(await page.locator('#plugins-panel').isHidden(), 'Close hid the Plugins panel');

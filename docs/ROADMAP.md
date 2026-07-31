@@ -301,10 +301,11 @@ breakdown, and [TESTING.md](TESTING.md) for how it's verified.
 - **The sandboxed scripting engine** from the original product brief is
   **Done** -- a real Worker-isolated plugin system (see
   `pluginapi.go`/`plugin.go` above), not just eval'd code in the main
-  thread. Still open: more than one plugin loaded at a time, and a
-  richer exposed API surface than the six methods it ships with today
-  (both straightforward extensions of the same design, not open
-  questions about the approach itself). That six-method surface
+  thread. **Loading more than one plugin at a time is now Done too
+  (task #245)** -- see this file's own task #245 entry further down.
+  Still open: a richer exposed API surface than the six methods it
+  ships with today (a straightforward extension of the same design, not
+  an open question about the approach itself). That six-method surface
   (`pluginAPIDispatch`'s `switch` in `plugin.go`, mirrored by hand in
   its own JS shim) is hand-maintained, not reflection/auto-generated --
   a brand new feature (Hyphenation, image captions, both landed since
@@ -3340,32 +3341,130 @@ depends on what:
   elsewhere in this file does.
 
   1. **Task #213: two-column layout ignores the top margin where text
-     starts in the second column.** Reported repro: create a two-column
-     block and type until content flows into the second column -- the
-     text starting that column doesn't respect the page's own top
-     margin the way the first column's own text does.
+     starts in the second column. Investigated, not reproducible as a
+     code defect.** Reported repro: create a two-column block and type
+     until content flows into the second column -- the text starting
+     that column doesn't respect the page's own top margin the way the
+     first column's own text does.
+
+     Tried two concrete scenarios against `LayoutDocument` directly:
+     (1) a document that's two columns from its very first block, with
+     enough text to overflow column 0 into column 1 across several
+     pages -- every page's column 1 lands at exactly
+     `PageTop(page)+EffectiveMarginTop()`, identical to column 0
+     (`TestLayoutDocumentSecondColumnRespectsPageTopMargin`, new,
+     `model/textlayout_test.go`, now a permanent regression guard); (2)
+     a single-column intro paragraph followed by a same-page transition
+     into a two-column region -- here both columns *do* start below the
+     intro's own ending Y rather than the page's top margin, but that's
+     `frames.go`'s own `ClampFrameChainTop`/`regionTop` mechanism working
+     as designed: a single-column paragraph occupies the *full* page
+     width, so a two-column region starting right below it genuinely has
+     no safe room above that Y in *either* column -- exactly how a real
+     page-layout tool (InDesign, Word) renders a two-column body under a
+     full-width heading, not a bug. Left open rather than closed outright
+     since the report doesn't say whether there was leading content
+     before the two-column block -- worth a fresh, more specific repro
+     (does the second column ever misbehave with *no* preceding
+     paragraph at all?) if the reporter disagrees with scenario (2)'s own
+     reasoning.
   2. **Task #214: applying a column-count of 3 or 4 to a selection
-     doesn't affect it.** Reported repro: select some text, then pick
-     3 or 4 columns from the toolbar's column-count control -- the
-     current selection doesn't visibly change. (1 and 2 both touch
-     column layout and may share a root cause once investigated --
-     recorded separately since that's not confirmed.)
+     doesn't affect it. Investigated, not reproducible as a code
+     defect -- does not share a root cause with #213.** Reported repro:
+     select some text, then pick 3 or 4 columns from the toolbar's
+     column-count control -- the current selection doesn't visibly
+     change.
+
+     Checked every layer between the toolbar click and the rendered
+     page: `formatting.go`'s own wiring loop (`for n := 1; n <= 4`)
+     treats every count identically, no special-casing; `SetColumnCount`
+     (blocks.go) clamps and writes its marker the same way regardless of
+     value; `redrawImpl` (main.gox) recomputes `LayoutDocument` fresh on
+     every call, so there's no stale-layout cache that could favor 2
+     over 3/4; and a new
+     `TestLayoutDocumentAppliesColumnCountToASelectionForEveryCount`
+     (`model/textlayout_test.go`) drives `SetColumnCount` with a bounded
+     selection through the *real* `LayoutDocument`, not just the data
+     model, for n = 2, 3, and 4 alike -- all three correctly reach every
+     column 0..n-1, with no differential behavior found between the
+     reportedly-working case and the reportedly-broken ones. The
+     column-divider rendering (`drawBlockDecorations`, main.gox) also
+     draws unconditionally for any `n > 1`, not gated on n's specific
+     value. Left open rather than closed: the leading remaining
+     hypothesis is that a short selection (the report's own "some text")
+     just doesn't have enough content to visibly wrap across 3-4 narrow
+     columns, reading as "nothing happened" even though the underlying
+     data changed correctly -- worth a fresh repro captured with
+     `?debug=1`'s `#doc-state` dump (`columns=`) to confirm whether the
+     marker itself gets written on the reporter's own machine before
+     chasing this further.
   3. **Task #215: the font-size picker sometimes fails to apply to a
-     selection.** Reported as intermittent, not reliably reproducible
-     on demand -- no known trigger yet.
+     selection. Investigated; one real latent defect found and fixed,
+     though not confirmed as the reported one.** Reported as
+     intermittent, not reliably reproducible on demand -- no known
+     trigger yet.
+
+     Traced the whole apply path (`formatting.go`'s `"change"` wiring ->
+     `SetSelectionFontSizeAllCursors` -> `SetSelectionFontSize`'s own
+     per-character loop) and found it unconditional and exact for every
+     value the picker's fixed option list can produce (0/12/14/18/24/32,
+     `toolbar.gox`) -- no race, no silent early return for the values
+     the toolbar itself can generate. `redrawImpl` also recomputes
+     layout fresh on every call, so there's no stale-cache path either.
+
+     Did find one genuine, fixable defect one level over, in how the
+     applied size gets *displayed* back: `updateToolbarState` (main.gox)
+     read the resolved size via a bare `int(f.FontSize.Value)` --
+     truncation, not rounding. A size with any fractional part (a docx
+     import's real font sizes are frequently half-point, e.g. 10.5pt)
+     could truncate to a value with no matching `<option>` in the
+     picker's fixed list, and a native `<select>` reacts to that by
+     clearing its own selection state entirely rather than showing the
+     nearest option -- reading exactly like "the picker failed," even
+     though `charFormat.FontSize` itself was never touched. Fixed by
+     switching to `math.Round`. This doesn't change today's toolbar-only
+     workflow (every value it can produce is already a whole int that
+     round-trips identically either way), but is a real, demonstrable
+     defect on any path that can set a non-integer size, docx import
+     being the most plausible one. Left open rather than closed: this
+     wasn't confirmed as *the* reported defect, since the report gives
+     no detail on whether imported/non-integer sizes were involved --
+     worth a `?debug=1` `#doc-state` dump (or just noting whether the
+     document was ever imported from docx) the next time it's seen.
+     `go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go vet`/
+     `make lint` (native + wasm) all clean.
   4. **Task #216: typed text can render invisible after deleting all
-     content via Backspace, and reappears on Ctrl+Z.** Originally
-     reported once with no repro; a second report supplied a real
-     `#doc-state` dump at the point of failure: `text=aaa cursor=0
+     content via Backspace, and reappears on Ctrl+Z. Investigated; the
+     dump's own leading hypothesis ruled out, still not reproduced.**
+     Originally reported once with no repro; a second report supplied a
+     real `#doc-state` dump at the point of failure: `text=aaa cursor=0
      sel=0-3 ... blocks=paragraph ... blockStyleName=` (empty) where a
      freshly-typed, fully-selected `"aaa"` shows an empty
      `blockStyleName` -- worth checking whether an empty/unresolved
      block style resolves to invisible text (e.g. a color matching the
      page background) as its font/color source, separately from
      whatever Backspace-to-empty does to the block's own style
-     reference. Still not independently reproduced against the code,
-     but this dump is a concrete starting point rather than a cold
-     trail.
+     reference.
+
+     Read both resolution paths this dump's own hypothesis depends on:
+     (1) `StyleForBlock` (model/styles.go) already degrades an empty
+     `BlockMeta.StyleName` to `DefaultStyleNameForKind` (Normal for a
+     plain paragraph) before ever calling `ResolveStyle` -- an empty
+     `blockStyleName` in the dump is expected, ordinary state right
+     after `resetBlockIfEmptyDoc` runs, not an unresolved/dangling
+     reference; (2) the actual glyph-fill color (main.gox's redraw loop)
+     falls back from an empty `charFmt.Color` to a hardcoded
+     `defaultTextColor` constant (`rgb(17, 24, 39)`, a near-black,
+     nowhere near the page's own white background) -- not
+     theme-dependent, so there's no dark-mode path where this constant
+     could coincidentally match the page. Both of the dump's own
+     concrete leads check out fine in the code as written, so this
+     specific mechanism doesn't explain the report. Left open,
+     genuinely unreproduced: this needs a live browser capture (the
+     actual computed fill color/style at the moment text disappears,
+     not just the `#doc-state` fields already gathered) rather than
+     further static reading, since the two most plausible hypotheses
+     from the existing dump are now ruled out.
   5. **Task #217: some buttons have no tooltip. Done.** Reported as
      "some buttons are missing tooltips" -- not scoped to specific
      ones, so this took a full audit of every button in the app (this
@@ -3442,6 +3541,36 @@ depends on what:
      a real repro (task #222's own history this session is the
      concrete lesson for why) -- still needs the follow-up repro the
      original report itself asks for.
+
+     **Re-investigated, two more areas, still not reproduced.** Checked
+     every periodic timer in the editor package
+     (`main.gox`'s `window.SetInterval` calls: the 500ms caret blink,
+     task #226's own version-autosave tick, and `wireSync`'s 1.2s CRDT
+     poll) for anything that could silently collapse a selection in the
+     background rather than only in response to a deliberate user
+     action -- the caret blink only flips `caretOn` and repaints
+     (`redrawPreservingScroll` never touches `Cursor`/`Anchor`, purely
+     visual), and version-autosave only reads the document to snapshot
+     it, never writes cursor state. The one genuinely cursor-touching
+     background path is `model/sync.go`'s own remote-merge cursor
+     rebase (`pullRemoteChanges`, only reachable with `?sync=`
+     collaboration active): its `resolve` closure does collapse a
+     selection to zero-width when the line both endpoints sat on was
+     deleted by a *remote* peer's edit while a local selection was
+     active on it -- but on inspection this is the correct, unavoidable
+     behavior (there's no line left to preserve a range within, the
+     same way Google Docs' own collaborative selection degrades when a
+     peer deletes the paragraph you were selecting inside), not a
+     defect -- the surviving-line branch right above it correctly
+     clamps and preserves a same-line selection's own width when the
+     line merely changed length rather than disappearing outright.
+     Still no reproducible defect found in either the plain single-user
+     path or the collaborative one; this remains blocked on a live
+     repro (ideally captured with `?debug=1`'s `#doc-state` dump
+     immediately before and after the selection visibly collapses)
+     rather than further static reading, which has now covered the
+     model layer, the editor package's own timers, and the sync/merge
+     path without finding a fourth place left to check.
   8. **Task #221: text color and highlight color don't apply.**
      Reported as "color and highlight doesn't work" -- unclear yet
      whether this is the color picker itself, `charFormat.go`'s own
@@ -3811,10 +3940,15 @@ depends on what:
 
 - **Fixes for 12 of the manually-reported bugs above (tasks #218,
   #221, #223, #224, #228, #230, #231, #233, #234, #236, #237, #239):
-  Done.** Root-caused and fixed in one pass; #216, #220, #222, #225,
-  #226, #227, #229, #232, #235, #238 remain open (see each task's own
-  entry above -- most need either a fuller repro or are properly
-  scoped, bigger features rather than bugs).
+  Done.** Root-caused and fixed in one pass. **This summary line was
+  stale** -- it originally also listed #222, #225, #226 as open, but
+  each was independently investigated and fixed in its own later
+  write-up above (comment popup UX, version-save wasm crash, periodic
+  version autosave) after this line was first written; updated here to
+  match. Genuinely still open: #213, #214, #215, #216, #220, #227,
+  #229 (partially -- see its own entry), #232, #235, #238 -- most need
+  either a fuller repro or are properly scoped, bigger features rather
+  than bugs.
 
   1. **Task #237 (New Style panic: `window.prompt()` not supported
      under Electron).** `promptText` (new `prompt.go`) replaces every
@@ -4308,3 +4442,67 @@ depends on what:
   by either. `go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/
   `go vet`/`make lint` (native + wasm) all clean; the full
   `go test ./...` suite passes.
+
+- **Task #245 (support loading more than one plugin at a time). Done.**
+  Closes the "still open" gap this file's own scripting-engine entry
+  (further up) had carried since the plugin system first shipped:
+  `plugin.go`'s `ed.plugin *editorPlugin` was a single slot by
+  construction, not just by convention -- `loadPlugin` always called
+  `unloadPlugin()` first, so loading a second plugin silently killed the
+  first one's still-running Worker.
+
+  Changed `ed.plugin *editorPlugin` to `ed.plugins []*editorPlugin` plus
+  `ed.nextPluginID int` (main.gox). Each `editorPlugin` now carries its
+  own stable `id`, handed out once at load time and never reused -- the
+  slice index alone isn't stable across an unload (removing plugin 0
+  would shift plugin 1 down to index 0, silently repointing any
+  button/closure still holding the old index at the wrong Worker), so
+  every closure this file wires (Worker `OnMessage`, a command's own Run
+  button, a group's own Unload button) closes over the plugin's `id`
+  instead and looks it back up via a new `pluginByID` helper at call
+  time. `loadPlugin` no longer unloads anything -- it just appends;
+  `unloadPlugin` now takes an `id` and removes only that one plugin,
+  leaving every other loaded plugin's Worker running untouched.
+
+  UI: `renderPluginCommands` now renders one `.plugin-group` div per
+  loaded plugin (`ui/pluginspanel.gox`'s CSS, `index.html`'s hand-
+  written `<style>` block -- the `<head>` isn't part of `genindex`'s own
+  generated region, see `cmd/genindex/main.go`'s doc comment), each with
+  its own header ("Plugin N" + a per-group Unload button) and its own
+  command buttons -- replacing the single flat command list and single
+  global "Unload" button the panel had before, since with more than one
+  plugin loaded there's no longer one unambiguous "the" plugin to
+  unload. The panel's own shared `#plugins-log` now accumulates across
+  every loaded plugin rather than being cleared on each load (clearing
+  it would erase an earlier plugin's own history the moment a second
+  one loads, which doesn't match "multiple plugins running at once" at
+  all).
+
+  Verified against a real headless Chromium, not just that it compiles:
+  extended `e2e/verify_pluginexamples.ts` (already loading all three
+  shipped example plugins -- word-stats.js, straighten-quotes.js,
+  clippy.js -- one after another) with a new block confirming all three
+  stay loaded simultaneously (three `.plugin-group` sections, not one),
+  that the *first*-loaded plugin's own command still runs correctly
+  after two more plugins have since loaded (proving it wasn't silently
+  replaced), and that unloading one plugin via its own group's Unload
+  button leaves the other two's own groups/commands intact. Caught two
+  real bugs this way, not just confirmed the happy path: (1) the test's
+  own new block originally ran while the Plugins panel was still open
+  from the previous step, and `clearDoc`'s canvas click was silently
+  swallowed by the still-open modal sitting on top of the canvas --
+  fixed by closing the panel before clearing/typing and reopening it
+  before clicking Run, the same open/close choreography the rest of the
+  file already uses around each `loadPlugin` call; (2) the full suite
+  run turned up an unrelated regression in the *existing*
+  `verify_toolbar_state.ts` -- its own Plugins section queried every
+  `#plugins-commands button` and asserted on an exact 4-button list,
+  which the new per-group Unload buttons broke (a 5th button now
+  matches), and separately clicked the now-removed global
+  `#plugins-unload` button -- fixed by filtering that query down to
+  `Run: `-prefixed labels and clicking the per-group Unload button
+  instead.
+
+  `go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go vet`/
+  `make lint` (native + wasm) all clean; the full `go test ./...` suite
+  passes clean end to end.

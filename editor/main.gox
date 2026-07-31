@@ -37,6 +37,7 @@ package editor
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand"
 	"net/url"
 	"strconv"
@@ -349,10 +350,16 @@ type editor struct {
 	// before this task existed.
 	commentsFilter string
 
-	// plugin is the currently-loaded scripting plugin (nil with none
-	// loaded) -- see plugin.go's own doc comment for the sandboxed
-	// Worker/exposed-API design.
-	plugin *editorPlugin
+	// plugins is every currently-loaded scripting plugin (task #245's
+	// own multi-plugin support: this used to be a single *editorPlugin
+	// slot, one plugin at a time by construction, not just by
+	// convention) -- see
+	// plugin.go's own doc comment for the sandboxed Worker/exposed-API
+	// design. nextPluginID hands out each newly loaded plugin's own
+	// stable identity (loadPlugin's own doc comment for why an
+	// incrementing counter, not the slice index).
+	plugins      []*editorPlugin
+	nextPluginID int
 
 	// history is undo/redo's own state -- see undo.go's own doc
 	// comment for why this is whole-document JSON snapshots rather
@@ -1787,9 +1794,19 @@ func (ed *editor) updateToolbarState() {
 	setActive("toolbar-subscript", f.Subscript.OK && f.Subscript.Value)
 	setActive("toolbar-link", f.StyleName.OK && f.StyleName.Value == "Link")
 
+	// Task #215's own investigation: math.Round, not a bare int()
+	// truncation -- int() rounds toward zero, so a resolved size with
+	// any fractional part (a docx import's own real font sizes, e.g.
+	// 10.5pt, or any future non-integer size) truncated down could
+	// silently land on a value with no matching <option> in this
+	// picker's fixed list (toolbar.gox: 0/12/14/18/24/32), which a
+	// native <select> reacts to by clearing its own selection state
+	// entirely rather than falling back to the nearest one -- looking
+	// exactly like "the picker failed," even though the underlying
+	// charFormat.FontSize itself was never touched.
 	sizeSelect := ed.element("toolbar-fontsize")
 	if f.FontSize.OK {
-		sizeSelect.SetValue(itoa(int(f.FontSize.Value)))
+		sizeSelect.SetValue(itoa(int(math.Round(f.FontSize.Value))))
 	} else {
 		sizeSelect.SetValue("")
 	}
