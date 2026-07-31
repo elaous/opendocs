@@ -34,17 +34,34 @@
 // character's own real glyph) through native.GioCanvas -- a real
 // gioui.org/text.Shaper-backed canvas satisfying model.TextMeasurer,
 // driving the exact same model.LayoutDocument/model.FontFor math the
-// real web build's own redrawImpl uses (see canvas.go/
-// render_document.go's own doc comments for the fuller design and what
-// redrawImpl-only extras -- cursor, selection, spellcheck squiggles,
-// comments, images -- stay explicitly out of scope here).
+// real web build's own redrawImpl uses. As of Phase 17/18
+// (native/interact.go), that same canvas is a real editing surface,
+// not read-only: a real click places a real cursor and grabs real
+// keyboard focus, typed text/Backspace/Delete/Enter mutate DocState's
+// own document, and dragging or Shift+Left/Right extend a real
+// selection, painted as a real highlight layer alongside the caret
+// (see canvas.go/interact.go/render_document.go's own doc comments for
+// the fuller design and what redrawImpl-only extras -- spellcheck
+// squiggles, comments, images -- stay explicitly out of scope here).
+//
+// native.WireToolbarFormatting (Phase 19) wires ~29 of Toolbar's own
+// formatting controls -- bold/italic/underline/strikethrough/
+// superscript/subscript/clearformat, title/sentence case, bullet/
+// numbered, both indent directions, alignment, column count, and the
+// font-size/line-height/space-before/first-line-indent/color/
+// highlight value controls -- to the identical real model.Document
+// methods editor/formatting.go's own real web wiring calls, against
+// the selection Phase 18 just made real. See that file's own doc
+// comment for exactly which ids still aren't covered (Format Painter,
+// named styles, mixed-ratio columns, zoom/pagesize/float/wrap).
 //
 // Beyond that, this is still narrow: two mounted real editor/ui
-// components, four wired controls, no other panels, no cursor/
-// selection/editing on the canvas itself (it only ever shows
-// DocState's own document, read-only). It exists so the module has a
-// real entry point to grow from, not because this window is a usable
-// app yet (see OnDesign/docs/ROADMAP.md, task #107).
+// components, no other panels, no Undo/Redo coverage yet for typing or
+// toolbar-driven edits (only the one seeded startup edit records an
+// undo point), no Home/End or word-boundary cursor movement, no
+// multi-cursor. It exists so the module has a real entry point to
+// grow from, not because this window is a usable app yet (see
+// OnDesign/docs/ROADMAP.md, task #107).
 package main
 
 import (
@@ -100,6 +117,7 @@ func run(w *app.Window) error {
 					}
 				},
 			)
+			native.WireToolbarFormatting(renderer, doc)
 			layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return native.RenderToolbar(gtx, th, renderer)

@@ -3451,6 +3451,85 @@ depends on what:
   natural next target, since formatting/deleting/replacing a selection
   needs exactly what this phase just added.
 
+  **Phase 19 (done): ~29 of Tier B's 69 `Toolbar` ids call real
+  `editor/model` mutations -- MOBILE.md's own item 5, first slice.**
+  New file `native/toolbar_formatting.go` adds `WireToolbarFormatting(r
+  *goxgio.Renderer, doc *DocState)`, built on top of the existing
+  `WireToolbarButtons`/`WireToolbarValueChanges` (their own exhaustive
+  per-id registration and existing tests stay exactly as they were --
+  this file only adds real dispatch logic inside their `onClick`/
+  `onChange` callbacks, one `switch` per id): bold/italic/underline/
+  strikethrough/superscript/subscript (`ToggleSelectionFormatAllCursors`),
+  clear formatting (`ClearSelectionFormatAllCursors`), title/sentence
+  case (`TransformSelectionCaseAllCursors`), bullet/numbered list
+  toggles (`ToggleListKind`), both indent directions
+  (`IncreaseBlockIndent`/`DecreaseBlockIndent`/
+  `IncreaseBlockIndentRight`/`DecreaseBlockIndentRight`), alignment
+  (`SetBlockAlignment`), column count 1-4 (`SetColumnCount`), and the
+  font-size/line-height/space-before/first-line-indent/color/highlight
+  value controls (`SetSelectionFontSizeAllCursors`,
+  `SetBlockLineHeightMultiplier`, `SetBlockSpaceBefore`,
+  `SetBlockFirstLineIndent`, `SetSelectionColorAllCursors`,
+  `SetSelectionHighlightAllCursors`) plus their two clear-color
+  buttons. Every one of these calls the identical real
+  `editor/model.Document` method `editor/formatting.go`'s own real web
+  wiring calls, against `doc.Doc` read fresh inside each callback (not
+  a `*model.Document` captured once at Wire-call time), matching the
+  posture `WireToolbarUndoRedo`'s own real wiring already takes since
+  Undo/Redo can replace `doc.Doc` wholesale between frames.
+  `cmd/native/main.go` now calls `native.WireToolbarFormatting(renderer,
+  doc)` alongside its other per-frame Wire calls, and its own
+  package doc comment was brought up to date (it had gone stale after
+  Phase 17/18, still describing the canvas as read-only and citing "four
+  wired controls").
+
+  No explicit repaint call is needed anywhere in this wiring: native's
+  own frame loop already reads `doc.Doc` fresh every frame (the same
+  reason `WireToolbarUndoRedo` needed none either), unlike the real web
+  build's own `ed.redraw()`/`ed.save()` pair after every formatting
+  action in `editor/formatting.go`.
+
+  Deliberately not covered (task #107's own remaining Tier B gap list,
+  not oversights): `toolbar-copyformat` (Format Painter needs its own
+  armed/drag-select state machine, not a single click-time mutation),
+  `toolbar-style` (named styles -- a much larger picker with its own
+  `StyleEditorPanel` dependency), `toolbar-columns-2-1`/`toolbar-
+  columns-1-2` (mixed-ratio column layouts tied to the Frame/
+  ColumnFrames model Phase 2 introduced -- no Design-mode frame
+  rendering exists on native to make that visible at all), and
+  everything view-only or image-only (zoom, page size, float/wrap --
+  no image blocks on native yet, Tier D's own gap list). Toggling
+  bullet/numbered genuinely flips the block's own `Kind`, but
+  `render_document.go` draws no list-marker glyph for either yet -- an
+  existing, already-disclosed rendering gap, not something this phase
+  adds. `DocState.recordUndoPoint()` also still isn't called after any
+  of these mutations, so Undo/Redo doesn't cover toolbar-driven edits
+  any more than it covers typing -- Phase 17's own already-disclosed
+  gap, unchanged by this phase.
+
+  Verified with three new headless-GPU tests
+  (`native/toolbar_formatting_test.go`), same "drive it through the
+  real, unmodified `Toolbar` tree via `goxgio.Renderer`, not a direct
+  method call" rigor as every earlier Toolbar test in `render_test.go`:
+  `TestToolbarFormattingTogglesRealCharacterFormat` selects a real
+  range and clicks the real "toolbar-bold" button twice, confirming
+  `FmtAt(0).Bold` flips true then false (a real toggle, not a one-way
+  set); `TestToolbarFormattingSetsRealBlockAlignmentAndColumnCount`
+  clicks "toolbar-align-center" and "toolbar-columns-3" and confirms
+  `Blocks[0].Alignment`/`Blocks[0].ColumnCount` land on the real
+  values; `TestToolbarFormattingAppliesRealFontSizeFromAPick` opens the
+  real "Font size" `<select>` and picks its real "12" option (the same
+  open-trigger-then-click-a-row mechanism
+  `TestToolbarSelectsAllFireThroughRealPicks` already established for
+  this control) and confirms `FmtAt(0).FontSize` updates. Full `go
+  build`/`go vet`/`gofmt -l .` clean in `native`, the full existing
+  `native` test suite (every earlier phase's own tests included) still
+  passes unchanged under the same `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a
+  go test ./...` invocation Phase 17 established; the OnDesign root
+  `editor` module is unaffected (no `editor/*` files touched this
+  phase) and its own `go build`/`go vet`/`gofmt -l .`/`make lint` (both
+  plain and `GOOS=js GOARCH=wasm`) were re-confirmed clean regardless.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

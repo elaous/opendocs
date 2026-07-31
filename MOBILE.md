@@ -6,9 +6,9 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 18 as of this writing).
+Phase 19 as of this writing).
 
-## Status: Tier A's core editing loop is done -- click, drag/Shift+arrow selection, focus, and basic typing are all real
+## Status: Tier A's core editing loop is done; Tier B's toolbar-formatting wiring has started
 
 Every real `editor/ui/*.gox` component renders through
 [`gojiberry/goxgio`](https://github.com/elaous/gojiberry/tree/main/goxgio)
@@ -24,7 +24,10 @@ a real cursor, the canvas grabs real keyboard focus, and real typed
 text/Backspace/Delete/Left/Right/Enter all mutate a real
 `editor/model.Document`. As of Phase 18, dragging and Shift+arrow both
 extend a real selection, painted as a real highlight layer -- all four
-Tier A items below are now done.
+Tier A items are now done. As of Phase 19, ~29 of Tier B's own 69
+`Toolbar` ids (bold/italic/alignment/lists/indent/columns/font-size/
+color/highlight and friends) call their real `editor/model` mutation
+against that same selection, rather than only recording which id fired.
 
 ## Remaining scope, by tier
 
@@ -88,12 +91,30 @@ selection needs exactly what Phase 18 just added.
 ### Tier B -- application logic behind controls already wired
 
 5. **The 69 remaining `Toolbar` ids** (Phase 13's table-wiring --
-   bold/italic/alignment/lists/zoom/etc.) currently just record which
-   id fired. Each real one needs to call its real `editor/model`
-   counterpart (`ToggleSelectionFormatAllCursors`,
-   `TransformSelectionCaseAllCursors`, ...) against `DocState.Doc` and
-   trigger a repaint -- mechanical, but ~40+ genuinely distinct
-   behaviors.
+   bold/italic/alignment/lists/zoom/etc.). **~29 of them are done
+   (Phase 19):** `native/toolbar_formatting.go`'s `WireToolbarFormatting`
+   calls the identical real `editor/model` counterpart
+   (`ToggleSelectionFormatAllCursors`, `TransformSelectionCaseAllCursors`,
+   `ToggleListKind`, `IncreaseBlockIndent`/`DecreaseBlockIndent`
+   (both directions), `SetBlockAlignment`, `SetColumnCount`,
+   `SetSelectionFontSizeAllCursors`, `SetBlockLineHeightMultiplier`,
+   `SetBlockSpaceBefore`, `SetBlockFirstLineIndent`,
+   `SetSelectionColorAllCursors`, `SetSelectionHighlightAllCursors`,
+   `ClearSelectionFormatAllCursors`) against `DocState.Doc` -- no
+   explicit repaint trigger needed, since `cmd/native/main.go`'s own
+   frame loop already reads `doc.Doc` fresh every frame (the same
+   reason `WireToolbarUndoRedo`'s own wiring needs none either). **Still
+   open:** `toolbar-copyformat` (Format Painter's own armed/drag-select
+   state machine), `toolbar-style` (named styles, a much larger
+   picker), `toolbar-columns-2-1`/`toolbar-columns-1-2` (mixed-ratio
+   column layouts tied to the Frame/ColumnFrames model -- no
+   Design-mode frame rendering exists on native to make that visible
+   at all), and everything view-only or image-only (zoom, page size,
+   float/wrap -- no image blocks on native yet). Also still open:
+   `DocState.recordUndoPoint()` isn't called after any of these new
+   real mutations, so Undo/Redo doesn't yet cover toolbar-driven edits
+   any more than it covers typing (Phase 17's own already-disclosed
+   gap, not a new one this phase introduces).
 6. **The 27 `panels.go` panels** (Phase 14) have zero interactivity.
    Most don't matter for a minimal viable editor (Signing, Templates,
    Plugins, ...); `FindPanel`, `HistoryPanel`, `MarginsPanel`,
@@ -191,6 +212,23 @@ selection needs exactly what Phase 18 just added.
   unnoticed in Phase 17 only because none of its own tests ever held
   Shift while pressing a named key. Fixed by adding `Optional:
   key.ModShift` to every named-key filter in `interact.go`.
+- **New in Phase 19**: `native/toolbar_formatting_test.go`, three
+  tests, same "drive it through the real, unmodified `Toolbar` tree via
+  `goxgio.Renderer`, not a direct method call" rigor as every earlier
+  Toolbar test in `render_test.go`.
+  `TestToolbarFormattingTogglesRealCharacterFormat` selects a real
+  range, clicks the real "toolbar-bold" button twice (via
+  `goxgio.Renderer.Click`), and confirms `FmtAt(0).Bold` flips true
+  then false -- proving a real toggle, not a one-way set.
+  `TestToolbarFormattingSetsRealBlockAlignmentAndColumnCount` clicks
+  "toolbar-align-center" and "toolbar-columns-3" and confirms
+  `Blocks[0].Alignment`/`Blocks[0].ColumnCount` land on the real values.
+  `TestToolbarFormattingAppliesRealFontSizeFromAPick` opens the real
+  "Font size" `<select>` and picks its real "12" option (the same
+  open-trigger-then-click-a-row mechanism
+  `TestToolbarSelectsAllFireThroughRealPicks` already established for
+  this same control) and confirms the selection's own `FontSize`
+  updates through `SetSelectionFontSizeAllCursors`.
 
 **What's still missing, and why it matters:**
 
