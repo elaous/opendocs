@@ -84,17 +84,28 @@ type pluginCommand struct {
 	Label string
 }
 
-// editorPlugin is the one currently-loaded plugin (this editor
-// supports a single plugin at a time -- a deliberate, documented scope
-// limit, not a technical ceiling; nothing here prevents multiple
-// Workers, there's just one slot's worth of UI for now).
+// editorPlugin is one currently-loaded plugin. Task #245's own multi-
+// plugin support: this used to be the one loaded plugin (a deliberate,
+// documented scope limit, not a technical ceiling -- nothing here ever
+// prevented multiple Workers, there was just one slot's worth of UI)
+// -- ed.plugins
+// is now a slice, and id is each plugin's own stable identity, handed
+// out once at load time (loadPlugin) and never reused: the slice index
+// alone isn't stable across an unload (removing plugin 0 would shift
+// plugin 1 down to index 0, silently repointing any button/closure
+// still holding the old index at the wrong Worker), so every callback
+// this file wires closes over id instead and looks the plugin back up
+// by it (pluginByID) at call time.
 type editorPlugin struct {
+	id       int
 	worker   *browser.Worker
 	commands []pluginCommand
 }
 
 // wirePlugins hooks up the toolbar's Plugins button and the panel's
-// own Load/Unload buttons.
+// own Load button; Unload is now per-plugin (renderPluginCommands),
+// not a single fixed button, since more than one plugin can be loaded
+// at once.
 func (ed *editor) wirePlugins() {
 	ed.on("toolbar-plugins", "click", func() {
 		ed.element("plugins-panel").ClassListRemove("hidden")
@@ -105,21 +116,35 @@ func (ed *editor) wirePlugins() {
 	ed.on("plugins-load", "click", func() {
 		ed.loadPlugin(ed.element("plugins-source").GetValue())
 	})
-	ed.on("plugins-unload", "click", ed.unloadPlugin)
 }
 
-// loadPlugin replaces any currently-loaded plugin with a fresh Worker
-// running pluginShimJS followed by source, wired to handlePluginMessage/
-// handlePluginError. The combined script becomes a Blob URL (not a
-// data: URL -- a Blob's URL is exempt from data:'s own same-origin
-// script restrictions in some browsers) that becomes the Worker's own
-// script; the URL is deliberately never revoked, a one-object-per-load
-// leak accepted for the same reason main.wasm's own long-lived globals
-// are: this is a page that lives for one editing session, not a
-// server process that needs to reclaim memory over time.
-func (ed *editor) loadPlugin(source string) {
-	ed.unloadPlugin()
+// pluginByID returns the loaded plugin with the given id, or nil if
+// it's since been unloaded -- every closure below that needs to reach
+// back into ed.plugins looks the plugin up this way rather than
+// capturing a *editorPlugin or slice index directly, so an unload
+// elsewhere never leaves a callback pointing at a stale or wrong entry.
+func (ed *editor) pluginByID(id int) *editorPlugin {
+	for _, p := range ed.plugins {
+		if p.id == id {
+			return p
+		}
+	}
+	return nil
+}
 
+// loadPlugin adds one more plugin to ed.plugins, running a fresh
+// Worker with pluginShimJS followed by source, wired to
+// handlePluginMessage/handlePluginError -- previously-loaded plugins
+// keep running untouched (task #241's own multi-plugin follow-up); use
+// unloadPlugin to remove one explicitly instead. The combined script
+// becomes a Blob URL (not a data: URL -- a Blob's URL is exempt from
+// data:'s own same-origin script restrictions in some browsers) that
+// becomes the Worker's own script; the URL is deliberately never
+// revoked, a one-object-per-load leak accepted for the same reason
+// main.wasm's own long-lived globals are: this is a page that lives
+// for one editing session, not a server process that needs to reclaim
+// memory over time.
+func (ed *editor) loadPlugin(source string) {
 	// pluginReadyJS runs after the user's own top-level code (which is
 	// what actually calls OnDesign.registerCommand), not before it, so
 	// its "ready" message is guaranteed to arrive after every
@@ -138,43 +163,51 @@ func (ed *editor) loadPlugin(source string) {
 	)
 	url := browser.CreateObjectURL(browser.WrapFile(blob))
 
+	id := ed.nextPluginID
+	ed.nextPluginID++
 	w := browser.NewWorker(url)
-	ed.plugin = &editorPlugin{worker: w}
-	w.OnMessage(func(data js.Value) { ed.handlePluginMessage(data) })
+	pl := &editorPlugin{id: id, worker: w}
+	ed.plugins = append(ed.plugins, pl)
+	w.OnMessage(func(data js.Value) { ed.handlePluginMessage(id, data) })
 	w.OnError(func(err *html.JSError) { ed.appendPluginLog("plugin error: " + err.Message) })
 
 	ed.renderPluginCommands()
-	ed.element("plugins-log").SetInnerHTML("")
 }
 
-// unloadPlugin terminates the current plugin's Worker (if any) and
-// clears the commands list -- a no-op with nothing loaded, so it's
-// safe to call unconditionally from loadPlugin.
-func (ed *editor) unloadPlugin() {
-	if ed.plugin == nil {
-		return
+// unloadPlugin terminates the plugin identified by id (if it's still
+// loaded -- a no-op otherwise, so a stale button click after some other
+// unload already removed it does nothing) and drops it from
+// ed.plugins, leaving every other loaded plugin untouched.
+func (ed *editor) unloadPlugin(id int) {
+	for i, p := range ed.plugins {
+		if p.id == id {
+			p.worker.Terminate()
+			ed.plugins = append(ed.plugins[:i:i], ed.plugins[i+1:]...)
+			ed.renderPluginCommands()
+			return
+		}
 	}
-	ed.plugin.worker.Terminate()
-	ed.plugin = nil
-	ed.renderPluginCommands()
 }
 
-// handlePluginMessage dispatches one message the plugin's Worker
-// posted: registerCommand adds a runnable command to the panel's own
-// list, log appends to the panel's output, and api is the one message
-// type that actually reaches the document -- routed through
+// handlePluginMessage dispatches one message the plugin (identified by
+// id) posted: registerCommand adds a runnable command to the panel's
+// own list, log appends to the panel's output, and api is the one
+// message type that actually reaches the document -- routed through
 // pluginAPIDispatch (the whitelist) and replied to with apiResult/
 // apiError so the plugin's own awaited OnDesign.* call resolves or
-// rejects.
-func (ed *editor) handlePluginMessage(data js.Value) {
-	if ed.plugin == nil {
+// rejects. pluginAPIDispatch itself is document-level, not
+// per-plugin -- every loaded plugin shares the same whitelist and
+// operates on the same document, the same way two toolbar buttons do.
+func (ed *editor) handlePluginMessage(id int, data js.Value) {
+	pl := ed.pluginByID(id)
+	if pl == nil {
 		return // a stray message from a Worker unloadPlugin already terminated
 	}
 	switch data.Get("type").String() {
 	case "registerCommand":
 		name := data.Get("name").String()
 		label := data.Get("label").String()
-		ed.registerPluginCommand(name, label)
+		ed.registerPluginCommand(id, name, label)
 	case "log":
 		ed.appendPluginLog(data.Get("message").String())
 	case "ready":
@@ -184,14 +217,14 @@ func (ed *editor) handlePluginMessage(data js.Value) {
 		// been processed by the time this fires.
 		ed.appendPluginLog("plugin loaded")
 	case "api":
-		id := data.Get("id").Int()
+		msgID := data.Get("id").Int()
 		method := data.Get("method").String()
 		result, err := ed.pluginAPIDispatch(method, data.Get("args"))
 		if err != nil {
-			ed.plugin.worker.PostMessage(map[string]any{"type": "apiError", "id": id, "error": err.Error()})
+			pl.worker.PostMessage(map[string]any{"type": "apiError", "id": msgID, "error": err.Error()})
 			return
 		}
-		ed.plugin.worker.PostMessage(map[string]any{"type": "apiResult", "id": id, "result": result})
+		pl.worker.PostMessage(map[string]any{"type": "apiResult", "id": msgID, "result": result})
 	}
 }
 
@@ -237,49 +270,74 @@ func (ed *editor) pluginAPIDispatch(method string, args js.Value) (any, error) {
 	return nil, nil
 }
 
-// registerPluginCommand adds name/label to the loaded plugin's own
-// command list (updating label in place if name was already
-// registered, so a plugin re-registering the same command on reload
-// doesn't grow duplicate entries) and re-renders the panel's list.
-func (ed *editor) registerPluginCommand(name, label string) {
-	for i, cmd := range ed.plugin.commands {
+// registerPluginCommand adds name/label to plugin id's own command
+// list (updating label in place if name was already registered, so a
+// plugin re-registering the same command on reload doesn't grow
+// duplicate entries) and re-renders the panel's list. A no-op if id
+// has since been unloaded (a message that was already in flight).
+func (ed *editor) registerPluginCommand(id int, name, label string) {
+	pl := ed.pluginByID(id)
+	if pl == nil {
+		return
+	}
+	for i, cmd := range pl.commands {
 		if cmd.Name == name {
-			ed.plugin.commands[i].Label = label
+			pl.commands[i].Label = label
 			ed.renderPluginCommands()
 			return
 		}
 	}
-	ed.plugin.commands = append(ed.plugin.commands, pluginCommand{Name: name, Label: label})
+	pl.commands = append(pl.commands, pluginCommand{Name: name, Label: label})
 	ed.renderPluginCommands()
 }
 
-// runPluginCommand posts a "run" message addressing one of the loaded
-// plugin's own registered commands by name -- a Run button's effect.
-func (ed *editor) runPluginCommand(name string) {
-	if ed.plugin == nil {
+// runPluginCommand posts a "run" message addressing one of plugin id's
+// own registered commands by name -- a Run button's effect. A no-op
+// if id has since been unloaded.
+func (ed *editor) runPluginCommand(id int, name string) {
+	pl := ed.pluginByID(id)
+	if pl == nil {
 		return
 	}
-	ed.plugin.worker.PostMessage(map[string]any{"type": "run", "command": name})
+	pl.worker.PostMessage(map[string]any{"type": "run", "command": name})
 }
 
 // renderPluginCommands rebuilds #plugins-commands from scratch against
-// the currently loaded plugin's own command list (empty -- and so
-// cleared -- with none loaded).
+// every currently loaded plugin's own command list (task #245's own
+// multi-plugin support: one labeled group per plugin, each with its
+// own Unload button, rather than a single flat list with one global
+// Unload -- otherwise there'd be no way to tell which command belongs
+// to which plugin, or to unload just one of several). Empty -- and so
+// cleared -- with none loaded.
 func (ed *editor) renderPluginCommands() {
 	releaseJSFuncs(ed.pluginCommandFuncs)
 	ed.pluginCommandFuncs = nil
 	list := ed.element("plugins-commands")
 	list.SetInnerHTML("")
-	if ed.plugin == nil {
-		return
-	}
-	for _, cmd := range ed.plugin.commands {
-		name := cmd.Name
-		btn, clickFn := ed.newButton("Run: "+cmd.Label, "Run this plugin command", func() {
-			ed.runPluginCommand(name)
+	for _, pl := range ed.plugins {
+		id := pl.id
+		group := ed.document.CreateElement("div")
+		group.ClassListAdd("plugin-group")
+
+		header := ed.document.CreateElement("div")
+		header.ClassListAdd("plugin-group-header")
+		header.SetTextContent("Plugin " + itoa(id))
+		unloadBtn, unloadFn := ed.newButton("Unload", "Unload this plugin", func() {
+			ed.unloadPlugin(id)
 		})
-		ed.pluginCommandFuncs = append(ed.pluginCommandFuncs, clickFn)
-		list.AppendChild(btn)
+		ed.pluginCommandFuncs = append(ed.pluginCommandFuncs, unloadFn)
+		header.AppendChild(unloadBtn)
+		group.AppendChild(header)
+
+		for _, cmd := range pl.commands {
+			name := cmd.Name
+			btn, clickFn := ed.newButton("Run: "+cmd.Label, "Run this plugin command", func() {
+				ed.runPluginCommand(id, name)
+			})
+			ed.pluginCommandFuncs = append(ed.pluginCommandFuncs, clickFn)
+			group.AppendChild(btn)
+		}
+		list.AppendChild(group)
 	}
 }
 

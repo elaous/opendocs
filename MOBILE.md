@@ -6,9 +6,9 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 16 as of this writing).
+Phase 17 as of this writing).
 
-## Status: breadth proven, core editing loop not started
+## Status: the core editing loop has started -- click, focus, and basic typing are real
 
 Every real `editor/ui/*.gox` component renders through
 [`gojiberry/goxgio`](https://github.com/elaous/gojiberry/tree/main/goxgio)
@@ -19,39 +19,51 @@ paints as a real page through a real `gioui.org/text.Shaper`-backed
 canvas, driven by the same `editor/model.LayoutDocument` measuring/
 flowing algorithm the web build itself uses.
 
-None of that adds up to a usable editor yet: **the canvas is
-read-only**. No cursor, no click-to-place-caret, no keyboard typing, no
-selection. That's the next, and most important, piece of remaining
-work.
+As of Phase 17, the canvas is no longer read-only: a real click places
+a real cursor, the canvas grabs real keyboard focus, and real typed
+text/Backspace/Delete/Left/Right/Enter all mutate a real
+`editor/model.Document` -- see item 1/2/4 below, now done. **Selection
+(item 3) is still not implemented** -- that's the next piece of
+remaining Tier A work.
 
 ## Remaining scope, by tier
 
 ### Tier A -- the core editing loop (blocks everything else mattering)
 
-1. **Cursor + click-to-place-caret.** `model.HitTest(lay, page, x, y)`
-   is already portable (`editor/model/layout.go`, no build tag) -- the
-   model-side work is done. Needs: a real Gio `pointer.Event` handler
-   on the canvas widget mapping a click to `HitTest`, setting
-   `Document.Cursor`, and a blinking caret rect drawn at the resulting
-   `CharLayout` (native's `RenderDocument` currently draws page + glyphs
-   only, no cursor layer).
-2. **Keyboard input -> real edits.** Gio's `io/key` gives real
-   `key.EditEvent`/`key.Event`. Needs a dispatcher mirroring
-   `main.gox`'s own keydown handling: printable runes ->
-   `Document.Insert`, Backspace/Delete -> `Document.Backspace`/
-   `Delete`, arrows -> `Document.MoveCursor`/`MoveCursors`, Enter ->
-   `\n` insert. Every edit needs to call `DocState.recordUndoPoint()`
-   (exists since Phase 15) so Undo/Redo covers real typing, not just
-   the one seeded edit.
+1. ~~**Cursor + click-to-place-caret.**~~ **Done (Phase 17).**
+   `native/interact.go`'s `HandleDocumentInput` registers a
+   `gesture.Click` on the canvas's own painted extent; a real press
+   resolves through `model.PageAt`/`model.HitTest` (the exact same
+   hit-testing math `main.gox`'s own `OnMouseDown` uses) and calls
+   `Document.ResetCursorTo`. `render_document.go`'s `RenderDocument`
+   now draws a filled-rect caret (not yet blinking -- no repaint timer
+   yet) at the resulting `CharLayout` whenever there's no selection.
+2. **Keyboard input -> real edits.** **Printable text, Backspace,
+   Delete, Left/Right arrows, and Enter are done (Phase 17)** --
+   `HandleDocumentInput` dispatches `key.EditEvent` to `Document.Insert`,
+   named `key.Event`s to `Document.Backspace`/`Delete`/`MoveCursors`
+   (grapheme-aware via `model.PrevGraphemeBoundary`/
+   `NextGraphemeBoundary`, matching `main.gox`'s own arrow-key
+   convention) and `\n` insert for Enter/Return. **Still open:**
+   Home/End, word-boundary jumps (Ctrl/Alt+arrow), and wiring
+   `DocState.recordUndoPoint()` so native's own Undo/Redo (real since
+   Phase 15) covers this new real typing, not just the one seeded edit.
 3. **Selection.** Shift+arrow and mouse-drag selection
    (`Document.Selection()`/`HasSelection()` already exist model-side)
    -- needs drag-tracking in the pointer handler and a selection-
-   highlight layer in `RenderDocument` (none exists today).
-4. **Focus.** The canvas needs to actually grab keyboard focus on
-   click (`key.FocusEvent`) -- nothing owns focus at all right now.
+   highlight layer in `RenderDocument` (none exists today; today a real
+   selection just shows no caret at all, per `RenderDocument`'s own
+   `d.Cursor == d.Anchor` guard). Still not started.
+4. ~~**Focus.**~~ **Done (Phase 17).** A real click calls
+   `gtx.Execute(key.FocusCmd{Tag: canvas})`, with `canvas` itself
+   registered as a valid focus/key-routing target via an explicit
+   `event.Op(gtx.Ops, canvas)` call (see `interact.go`'s own doc
+   comment on why `gesture.Click.Add`'s internal `event.Op` call alone
+   doesn't cover this -- it registers the `gesture.Click` value's own
+   tag, not `canvas`).
 
-Roughly the size of Phase 16 again, possibly larger -- this is real
-interaction code, not a drawing pass.
+Selection (item 3) is roughly the size of the rest of Phase 17 again --
+this is real interaction code, not a drawing pass.
 
 ### Tier B -- application logic behind controls already wired
 
@@ -117,6 +129,28 @@ interaction code, not a drawing pass.
   blank baseline frame vs. a real render, diffed byte-for-byte. This is
   genuine proof something painted and differs by content, not a guess
   at expected pixels.
+- **New in Phase 17**: `native/interact_test.go` drives real
+  `pointer.Event`/`key.Event` injection through a real
+  `gioui.org/io/input.Router` (not a direct call into
+  `HandleDocumentInput`) against a real headless-GPU window, proving
+  the actual Gio hit-testing/focus-routing path, not just the handler
+  function's own logic in isolation: a click at a specific character's
+  own layout position lands `Document.Cursor` exactly there
+  (`TestClickPlacesCursorAtTheRealHitTestPosition`), a click followed by
+  a `key.EditEvent` inserts real text at that position through real
+  focus (`TestTypingAfterClickInsertsRealTextAtTheCursor`), and a
+  click-then-arrow-then-Backspace sequence edits through real named
+  `key.Event`s (`TestBackspaceAndArrowKeysEditThroughRealKeyEvents`).
+  This environment (no `/dev/dri`, no `DISPLAY`) needs
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...` for any
+  headless-GPU test (old or new) to run at all -- confirmed this is an
+  environment/invocation detail, not a code defect, since even the
+  pre-existing Phase 16 pixel-diff tests fail the same way without it.
+  Also confirmed `.github/workflows/ci.yml` never runs `native/`'s own
+  `go test` at all (`fast-checks` only builds/vets/lints
+  `OnDesign/editor`; `e2e` only runs Playwright against
+  `OnDesign/editor`) -- this local run is currently the only check that
+  exists for any of `native/`'s own tests, old or new.
 
 **What's still missing, and why it matters:**
 
@@ -124,10 +158,13 @@ interaction code, not a drawing pass.
   exercises one component (a panel, the toolbar, the canvas) in
   isolation. The web build's own `e2e/verify_editing.ts` and friends
   drive a *continuous* real user flow (open panel -> type -> format ->
-  assert state) against a live browser. Native has no equivalent once
-  Tier A lands real typing -- worth a `native/e2e_test.go`-style
-  headless-GPU flow test chaining several real interactions once
-  there's a cursor to chain them around.
+  assert state) against a live browser. Native's Phase 17 tests cover
+  click/focus/type/arrow/Backspace as discrete steps within one test
+  each, but there's still no single long chained flow (format, undo,
+  multi-paragraph navigation, ...) the way the web e2e suite has --
+  worth a `native/e2e_test.go`-style headless-GPU flow test chaining
+  many real interactions, now that there's a cursor to chain them
+  around.
 - **No state-introspection surface.** The web e2e suite reads
   `#doc-state` (`main.gox`'s `updateDebugState`) to assert on document
   content/cursor/selection after each step. Native has nothing

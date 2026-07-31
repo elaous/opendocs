@@ -58,6 +58,12 @@ type GioCanvas struct {
 	fontFamily string
 	fontBold   bool
 	fontItalic bool
+
+	// input is interact.go's own persistent click/focus state -- see
+	// that file's own doc comment for why it lives here (one
+	// long-lived *GioCanvas already exists per process, so this needs
+	// no separate wrapper type of its own).
+	input canvasInput
 }
 
 // NewGioCanvas creates a canvas backed by shaper -- reuse a single

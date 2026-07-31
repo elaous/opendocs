@@ -4,7 +4,13 @@
 // a copy pasted into this script, so the shipped files are exactly
 // what gets exercised), running the command it registers, and
 // asserting on what that command actually did, the same way any other
-// plugin.go feature gets covered.
+// plugin.go feature gets covered. Task #245's own multi-plugin
+// support: loadPlugin no longer unloads whatever's already running, so
+// by the time all three examples below have been loaded in turn, all
+// three are simultaneously live -- the final block explicitly checks
+// that (three separate .plugin-group sections, an earlier plugin's own
+// command still runnable after a later one loads) and that unloading
+// one by its own per-group button leaves the others untouched.
 import { readFileSync } from 'fs';
 import { assert, clearDoc, docState, field, launchEditor, report } from './testkit';
 
@@ -76,6 +82,38 @@ import { assert, clearDoc, docState, field, launchEditor, report } from './testk
   });
   logText = await page.locator('#plugins-log').textContent();
   assert(!!logText && logText.includes('📎'), `expected a Clippy-style tip in the log, got ${JSON.stringify(logText)}`);
+
+  // --- Task #245: all three plugins loaded above should still be
+  // live at once, not just the most recently loaded one. ---
+  const groupCount = await page.locator('.plugin-group').count();
+  assert(groupCount === 3, `expected 3 loaded plugins (word-stats, straighten-quotes, clippy) still running at once, got ${groupCount}`);
+
+  // word-stats.js was loaded first; its own command should still be
+  // runnable after two more plugins loaded afterward. Close the panel
+  // first -- clearDoc/typing click the canvas underneath it, which the
+  // still-open modal would otherwise intercept -- then reopen it to
+  // click Run.
+  await page.click('#plugins-close');
+  await clearDoc(page, box);
+  await page.keyboard.type('one two three');
+  await page.waitForTimeout(150);
+  await page.click('#toolbar-plugins');
+  await runCommand('Word & Reading Time Stats');
+  await page.waitForFunction(() => {
+    const log = document.querySelector('#plugins-log');
+    return !!log && (log.textContent || '').includes('3 words');
+  });
+  logText = await page.locator('#plugins-log').textContent();
+  assert(!!logText && logText.includes('3 words'), `expected the first-loaded plugin's own command to still work, got ${JSON.stringify(logText)}`);
+
+  // Unloading one plugin (via its own group's Unload button) should
+  // leave the other two's own groups/commands intact.
+  const firstGroup = page.locator('.plugin-group').first();
+  await firstGroup.locator('button', { hasText: 'Unload' }).click();
+  const remainingCount = await page.locator('.plugin-group').count();
+  assert(remainingCount === 2, `expected 2 plugin groups left after unloading one, got ${remainingCount}`);
+  const clippyStillThere = await page.locator('#plugins-commands button', { hasText: 'Run: Ask Clippy for a Tip' }).count();
+  assert(clippyStillThere === 1, 'expected clippy.js\'s own command button to survive unloading a different plugin');
 
   report(errors);
   await browser.close();
