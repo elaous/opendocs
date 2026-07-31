@@ -3767,3 +3767,70 @@ depends on what:
   observed one-off flake in `verify_spellcheck.ts` (a language-pack
   download timing check) that passed cleanly both standalone and on a
   clean re-run of the full suite, unrelated to anything changed here.
+
+- **Task #240 (clicking an image doesn't visibly select it or enable
+  its own toolbar options). Done.** Reported: "when you click on an
+  image the image must be selected and image options are enabled."
+  `SetImageFloat`/`SetImageWrapContour`/`StepImageRotation`/
+  `SetImageClip` (model/blocks.go) were already all keyed off
+  `LineContaining(Cursor)` -- a plain click already placed the cursor
+  there (`ResetCursorTo`), so those actions were silently ready to act
+  -- but nothing showed it: the toolbar's own Float/Wrap pickers
+  (`ui/toolbar.gox`) stayed enabled and unsynced all the time,
+  regardless of where the cursor actually was, and the generic
+  per-cursor selection-highlight loop (`redrawImpl`, main.gox) drew
+  nothing at all for a plain click, since an image block's own logical
+  line is genuinely zero characters wide (`LogicalLines`' own
+  `[Start,End)` span for a `BlockImage` line always has `Start ==
+  End` -- confirmed empirically, not just by reading the code: a
+  scratch native test on `"hello world"` + `InsertImage` at position 5
+  printed `line 1: kind=image start=6 end=6`). A plain click leaves
+  `Anchor == Cursor`, so there's no non-empty `[lo,hi)` range for that
+  loop to ever draw from an image alone, regardless of where the click
+  landed.
+
+  Two fixes, both keyed off `LineContaining(ed.doc.Cursor)` directly
+  rather than any selection range (so they also cover the one position
+  with no character before it to build a range from at all: an image
+  as the very first block, `Start == End == 0`):
+  1. `updateToolbarState` (main.gox) now disables `toolbar-float`/
+     `toolbar-wrap` whenever the cursor isn't on an image line, and
+     syncs both to that image's own current `ImageFloat`/`WrapContour`
+     whenever it is -- composes with `refreshViewModeUI`'s own
+     `viewMode`-driven disable of the same two controls
+     (`mutatingToolbarIDs`) the same way `toolbar-undo`/`toolbar-redo`'s
+     history-driven disable already does.
+  2. `redrawImpl` (main.gox) now draws a dedicated highlight rectangle
+     directly over the image the cursor is on -- reusing the exact
+     geometry `drawBlockDecorations` already computes to draw the image
+     itself (`ImageDisplaySize`, the float-vs-flow top calculation) --
+     instead of trying to route through the generic per-cursor
+     selection loop at all.
+
+  An earlier attempt tried to make a plain click actually *select* the
+  image (`Anchor`/`Cursor` spanning its own line) so the existing
+  generic loop would draw it, reusing the same off-by-one trick that
+  loop's own task #231 fix already leans on (a selection that also
+  captures the *preceding* character's own trailing `'\n'` gets
+  attributed to the image, since `lineOfChar` increments before that
+  iteration draws) -- abandoned once the zero-width-line finding above
+  showed it can't produce a non-empty range on its own, and doesn't
+  work at all for an image with nothing before it to hijack a `'\n'`
+  from in the first place. The direct, cursor-position-keyed approach
+  in both fixes above has neither limitation.
+
+  Verified against a real headless Chromium (`e2e/verify_layout.ts`,
+  extended): inserting an image leaves the cursor on the trailing
+  paragraph (`toolbar-float`/`toolbar-wrap` both disabled); moving onto
+  the image with the keyboard (`ArrowLeft`, landing on buffer position
+  6, confirmed via `#doc-state`'s own `cursor=` field) enables both;
+  moving back off disables them again; clicking squarely within the
+  image's own row (found via the same keyboard-nav position's own
+  `cursorX`/`cursorY`, rather than a guessed pixel offset) lands the
+  cursor back on it and both pickers reflect its real `none`/`box`
+  values. `go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go
+  vet`/`make lint` (both plain and wasm) all clean; the full `go test
+  ./...` suite (every e2e script) passes -- one `TestSyncEndToEnd`
+  failure was observed under the full suite's own parallel load but
+  confirmed a pre-existing flake unrelated to this change (passes
+  cleanly in isolation, and again on a clean full-suite re-run).

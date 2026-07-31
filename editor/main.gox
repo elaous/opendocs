@@ -1165,6 +1165,51 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		}
 	}
 
+	// Highlight the image block the primary cursor is currently on --
+	// distinct from the per-cursor selection loop just above, because
+	// an image's own logical line is always genuinely zero characters
+	// wide (LogicalLines' own [Start,End) span for it: Start == End, no
+	// placeholder rune in the buffer at all, just an empty line the
+	// block metadata alone marks as BlockImage). A plain click leaves
+	// Anchor == Cursor with no selection whatsoever for that loop to
+	// draw, so without this a click landing on an image gave no visual
+	// sign it had "selected" it, even though SetImageFloat/
+	// SetImageWrapContour/StepImageRotation/SetImageClip (and this same
+	// redraw's own toolbar Float/Wrap sync, updateToolbarState) were
+	// already silently keyed off exactly this same LineContaining(Cursor)
+	// check. Keyed off the cursor position directly rather than a
+	// selection range, so it also works for the one line position with
+	// no character before it to build a range from at all: an image as
+	// the very first block in the document (Start == End == 0).
+	if li := model.LineContaining(ed.doc.LogicalLines(), ed.doc.Cursor); li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockImage {
+		meta := ed.doc.Blocks[li]
+		cl := lay.Chars[ed.doc.Cursor]
+		cols := 1
+		if li < len(lineColCounts) {
+			cols = lineColCounts[li]
+		}
+		gap := model.DefaultColumnGap
+		if li < len(lineColGaps) {
+			gap = lineColGaps[li]
+		}
+		var widths []float64
+		if li < len(lineColWidths) {
+			widths = lineColWidths[li]
+		}
+		colWidth := ed.doc.ColumnWidthAt(cols, cl.Column, gap, widths)
+		if w, h := model.ImageDisplaySize(meta, colWidth); w > 0 && h > 0 {
+			top := model.RowBoxTop(cl.Y, rowHeightOfLine(li, cl.Column))
+			if meta.ImageFloat != model.FloatNone {
+				// Matches drawBlockDecorations' own float-specific top --
+				// see that function's doc comment for why a float's own
+				// row is measured from its baseline, not rowBoxTop.
+				top = cl.Y - model.FontSize
+			}
+			ed.ctx.SetFillStyle("rgba(37, 99, 235, 0.25)")
+			ed.ctx.FillRect(cl.X, top-ed.scrollY, w, h)
+		}
+	}
+
 	// lineOfChar tracks the logical line index incrementally as this
 	// loop scans forward through every character once, instead of
 	// calling document.lineOf (an O(n) search over the whole buffer)
@@ -1757,6 +1802,25 @@ func (ed *editor) updateToolbarState() {
 
 	ed.element("toolbar-undo").AsButton().SetDisabled(ed.viewMode || ed.history == nil || len(ed.history.Stack) == 0)
 	ed.element("toolbar-redo").AsButton().SetDisabled(ed.viewMode || ed.history == nil || len(ed.history.RedoStack) == 0)
+
+	// Float/Wrap only ever act on the image block under the primary
+	// cursor (SetImageFloat/SetImageWrapContour, both no-ops off one) --
+	// mirror that here so the pickers themselves show it: disabled off
+	// an image line (mutatingToolbarIDs' own viewMode-driven disable,
+	// refreshViewModeUI, composes with this rather than replacing it,
+	// same as toolbar-undo/-redo above), and synced to the selected
+	// image's own current Float/WrapContour rather than whatever was
+	// last picked for a different image or left over from before.
+	li := model.LineContaining(ed.doc.LogicalLines(), ed.doc.Cursor)
+	onImage := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockImage
+	floatSelect := ed.element("toolbar-float")
+	wrapSelect := ed.element("toolbar-wrap")
+	floatSelect.Set("disabled", ed.viewMode || !onImage)
+	wrapSelect.Set("disabled", ed.viewMode || !onImage)
+	if onImage {
+		floatSelect.SetValue(ed.doc.Blocks[li].ImageFloat.String())
+		wrapSelect.SetValue(wrapModeName(ed.doc.Blocks[li].WrapContour))
+	}
 }
 
 // mutatingToolbarIDs lists every toolbar control (outside Undo/Redo,
