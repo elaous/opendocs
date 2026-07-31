@@ -2863,6 +2863,7 @@ func Main() {
 
 	ed.initUndo()
 	ed.wire()
+	ed.applyFeatureConfig(ed.loadFeatureConfig())
 	ed.wirePromptModal()
 	ed.wireStyleEditor()
 	ed.wireConfig()

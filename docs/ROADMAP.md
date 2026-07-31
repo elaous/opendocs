@@ -4164,3 +4164,84 @@ depends on what:
   exercises a `newButton`-built button (comments, versions, snippets,
   templates, background, collaborators, identity/account, spell/
   grammar, plugins, signing, special characters) passed clean.
+
+- **Task #244 (deployment-time feature gating via a TOML config, for
+  isolated manual testing). Done, v1.** Reported as wanting to disable
+  features "A, B, C" for isolated manual testing (and combinations of
+  features "that may be bugged together") from a config file rather
+  than per-page-load URL params, loaded and parsed by a real Go server
+  once at startup, before it ever serves "/" -- distinct from task
+  #181's own build-time feature config (Go build tags, excludes code
+  from the binary outright for size reasons): this is a runtime toggle
+  meant to be flipped and reloaded without a rebuild, closer to
+  `?debug=1`/`?sync=`'s own opt-in-per-load convention than to
+  `wasm-minimal`'s own two build tags.
+
+  Three new pieces, split the same "thin cmd/ shim over a real,
+  importable package" way `cmd/ondesign` already sits over
+  `editor.Main` and `cmd/genindex` over `editor/ui`:
+  1. **`editor/featureserver`** (new package, plain Go, no build tag):
+     `LoadConfig(path)` parses a `features.toml` (`[features]` table
+     of name -> `"hidden"`/`"disabled"`/`"none"`) via
+     `github.com/BurntSushi/toml` -- already vendored transitively
+     through `golangci-lint`'s own tool dependency, so this needed no
+     new external fetch, just promoting it to a direct `go.mod`
+     `require`. `NewHandler(dir, cfg)` serves `dir`'s own static files
+     (the same docroot the Dockerfile's nginx stage and `make serve`'s
+     plain `python3 -m http.server` already serve) unmodified, except
+     for `/`/`/index.html`: those get `cfg` injected as a JSON
+     `<script id="ondesign-features">` tag right before `</head>`,
+     computed once (whatever `LoadConfig` returned at process
+     startup) and reused for every request this handler ever answers,
+     never re-read per request.
+  2. **`editor/cmd/ondesignserver`** (new command): the thin flag-
+     parsing shim over `featureserver` (`-dir`, `-config`, `-addr`);
+     `make serve-config` (editor/Makefile) runs it with
+     `docs/features.example.toml` by default.
+  3. **`editor/featureconfig.go`** (new file, wasm-only): the client
+     side. `loadFeatureConfig` reads `#ondesign-features` back out
+     (absent -- `make serve`'s plain python server, the e2e harness's
+     own `http.FileServer`, any static host with no server-side step
+     at all -- means every feature stays fully enabled, the same
+     "missing means default" convention every other opt-in config
+     source in this file already follows). `applyFeatureConfig`, wired
+     into `Main()` right after `wire()`, hides (`ClassListAdd`
+     `"hidden"`) or disables (the native `disabled` attribute -- a
+     disabled control can't dispatch click at all, `mutatingToolbarIDs`'
+     own doc comment already leans on this same fact for view-mode
+     gating, so this is a real functional gate, not just a visual one,
+     with no second guard needed inside any feature's own handler) each
+     configured feature's own element(s), via a small
+     `featureElementIDs` map from feature name to toolbar/menu ID(s).
+
+  **Deliberately a starting subset** (this task's own scope decision,
+  the user having no preference on which): seven features, each with
+  exactly one primary UI trigger, so extending coverage later means
+  adding one more `featureElementIDs` entry, not touching
+  `applyFeatureConfig` itself -- comments (`toolbar-comments`), grammar
+  (`toolbar-spellgrammar`), signing (`file-menu-signing`), snippets
+  (`file-menu-snippets`), voice/read-aloud (`toolbar-readaloud`),
+  dictation (`toolbar-dictate`), plugins (`toolbar-plugins`).
+  Collaborator presence (task #92) was considered and dropped from
+  this starting set: it's a passive indicator with no discrete
+  toolbar/menu trigger of its own to gate, unlike every feature above.
+  **Known v1 gap, not chased here**: a keyboard shortcut bound to a
+  disabled feature (task #125's own configurable key bindings) isn't
+  itself gated -- only the toolbar/menu trigger is -- so "disabled by
+  config" isn't airtight against every possible way to invoke a
+  feature yet.
+
+  Verified: `featureserver`'s own unit tests (`LoadConfig` against a
+  real temp TOML file and a missing path; `NewHandler` against a real
+  `httptest.NewServer`, confirming injection, untouched static files,
+  and the nil-config/every-feature-enabled case). A new
+  `TestFeatureConfigEndToEnd` (`editor/featureconfig_e2e_test.go`)
+  serves this directory through `featureserver.NewHandler` (not the
+  plain `http.FileServer` every other e2e test uses) with a real fixed
+  config baked in, then drives a new `e2e/verify_featureconfig.ts`
+  against it through a real headless Chromium: confirms
+  `#toolbar-comments` picks up the hidden class, `#toolbar-spellgrammar`
+  picks up the disabled attribute, and an ungated feature
+  (`#toolbar-plugins`) is untouched by either. `go build`/
+  `GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go vet`/`make lint`
+  (native + wasm) all clean; the full `go test ./...` suite passes.
