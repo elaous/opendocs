@@ -275,10 +275,7 @@ func (ed *editor) renderAccountPanel() {
 		info.SetTextContent("Signed in as " + model.IdentityDisplayName(*ed.currentUser))
 		container.AppendChild(info)
 
-		signOutBtn := ed.document.CreateElement("button")
-		signOutBtn.SetTextContent("Sign out")
-		signOutFn := jsFuncOf(func() { ed.signOut() })
-		signOutBtn.AddEventListener("click", signOutFn)
+		signOutBtn, signOutFn := ed.newButton("Sign out", "Sign out of your account", func() { ed.signOut() })
 		ed.accountPanelFuncs = append(ed.accountPanelFuncs, signOutFn)
 		container.AppendChild(signOutBtn)
 		return
@@ -316,11 +313,8 @@ func (ed *editor) appendSignInProviderButtons(container *html.Element) []js.Func
 		if label == "" {
 			label = name
 		}
-		btn := ed.document.CreateElement("button")
+		btn, clickFn := ed.newButton("Sign in with "+label, "Sign in using "+label, func() { ed.beginSignIn(name) })
 		btn.ClassListAdd("account-provider-btn")
-		btn.SetTextContent("Sign in with " + label)
-		clickFn := jsFuncOf(func() { ed.beginSignIn(name) })
-		btn.AddEventListener("click", clickFn)
 		funcs = append(funcs, clickFn)
 		container.AppendChild(btn)
 	}

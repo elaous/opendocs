@@ -25,7 +25,6 @@ package editor
 
 import (
 	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/gojiberry/domrt/browser"
 )
 
 // wireCommentUI wires the toolbar's Add Comment button, the Add
@@ -129,18 +128,19 @@ func (ed *editor) setCommentsFilter(filter string) {
 // editComment prompts for comment id's own new text, prefilled with
 // its current text (current, passed by the caller rather than looked
 // up again here, since renderComments' own loop already has it to
-// hand) -- the same lightweight Window.Prompt pattern tag.go's
+// hand) -- the same lightweight promptText pattern tag.go's
 // openBlockTagPrompt uses for a single text field rather than a whole
 // new panel. A cancelled or empty prompt is a no-op (setCommentText's
 // own guard), so Cancel can never wipe out a comment's own text.
 func (ed *editor) editComment(id, current string) {
-	answer := browser.Window().Prompt("Edit comment", current)
-	if answer == "" {
-		return
-	}
-	ed.doc.SetCommentText(id, answer)
-	ed.renderComments()
-	ed.save()
+	ed.promptText("Edit comment", current, func(answer string, ok bool) {
+		if !ok || answer == "" {
+			return
+		}
+		ed.doc.SetCommentText(id, answer)
+		ed.renderComments()
+		ed.save()
+	})
 }
 
 // commentAuthorEmail is the "me" task #137's own To Me filter checks
@@ -230,40 +230,31 @@ func (ed *editor) renderComments() {
 		actions := ed.document.CreateElement("div")
 		actions.ClassListAdd("comment-actions")
 
-		resolveBtn := ed.document.CreateElement("button")
+		resolveLabel, resolveTitle := "Resolve", "Mark this comment resolved"
 		if c.Resolved {
-			resolveBtn.SetTextContent("Reopen")
-		} else {
-			resolveBtn.SetTextContent("Resolve")
+			resolveLabel, resolveTitle = "Reopen", "Reopen this comment"
 		}
-		resolveFn := jsFuncOf(func() {
+		resolveBtn, resolveFn := ed.newButton(resolveLabel, resolveTitle, func() {
 			ed.doc.SetCommentResolved(c.ID, !c.Resolved)
 			ed.renderComments()
 			ed.redraw()
 			ed.save()
 		})
-		resolveBtn.AddEventListener("click", resolveFn)
 		ed.commentsListFuncs = append(ed.commentsListFuncs, resolveFn)
 		actions.AppendChild(resolveBtn)
 
-		editBtn := ed.document.CreateElement("button")
-		editBtn.SetTextContent("Edit")
-		editFn := jsFuncOf(func() {
+		editBtn, editFn := ed.newButton("Edit", "Edit this comment's own text", func() {
 			ed.editComment(c.ID, c.Text)
 		})
-		editBtn.AddEventListener("click", editFn)
 		ed.commentsListFuncs = append(ed.commentsListFuncs, editFn)
 		actions.AppendChild(editBtn)
 
-		deleteBtn := ed.document.CreateElement("button")
-		deleteBtn.SetTextContent("Delete")
-		deleteFn := jsFuncOf(func() {
+		deleteBtn, deleteFn := ed.newButton("Delete", "Delete this comment", func() {
 			ed.doc.DeleteComment(c.ID)
 			ed.renderComments()
 			ed.redraw()
 			ed.save()
 		})
-		deleteBtn.AddEventListener("click", deleteFn)
 		ed.commentsListFuncs = append(ed.commentsListFuncs, deleteFn)
 		actions.AppendChild(deleteBtn)
 

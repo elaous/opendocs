@@ -226,6 +226,28 @@ func (ed *editor) loadSystemFonts() {
 func (ed *editor) wireFontPicker() {
 	ed.on("toolbar-fontfamily-btn", "click", ed.toggleFontPicker)
 
+	// Closes the picker on a mousedown anywhere else in the toolbar --
+	// task #236's own "font select should close if another button is
+	// clicked": previously nothing but the picker's own controls ever
+	// called closeFontPicker, so it stayed open (and visually on top
+	// of) whatever the next toolbar action did. A single delegated
+	// listener on #toolbar (rather than touching every one of its many
+	// button handlers individually) covers all of them at once;
+	// checked via the raw DOM's own closest(), since neither the
+	// picker's own toggle button nor a click inside the still-open
+	// picker itself (its search input, its own item list) should close
+	// it here.
+	ed.element("toolbar").OnMouseDown(func(evt html.MouseEvent) {
+		if ed.element("font-picker").ClassListContains("hidden") {
+			return
+		}
+		target := evt.Value.Get("target")
+		if !target.Call("closest", "#font-picker, #toolbar-fontfamily-btn").IsNull() {
+			return
+		}
+		ed.closeFontPicker()
+	})
+
 	search := ed.element("font-picker-search")
 	ed.on("font-picker-search", "input", func() {
 		ed.fontPickerQuery = search.GetValue()

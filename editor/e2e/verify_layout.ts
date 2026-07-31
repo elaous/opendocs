@@ -56,6 +56,37 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   state = await docState(page);
   assert(field(state, 'blocks') === 'paragraph,image,paragraph', 'inserting an image split the line around an image block, got blocks=' + field(state, 'blocks'));
 
+  // --- Clicking the image itself selects it and enables the Float/
+  // Wrap toolbar pickers (updateToolbarState) -- right after insert,
+  // the cursor sits on the trailing paragraph (buffer position 7 in
+  // "above\n\n"), not the image itself (position 6, its own genuinely
+  // zero-width logical line -- LogicalLines' own [Start,End) span for
+  // a BlockImage line always has Start == End, no placeholder rune in
+  // the buffer at all), so both pickers start disabled. ---
+  assert(await page.locator('#toolbar-float').isDisabled(), 'Float should start disabled -- the cursor is on the paragraph after the image, not the image itself');
+  assert(await page.locator('#toolbar-wrap').isDisabled(), 'Wrap should start disabled for the same reason');
+  // Find the image's own on-canvas position by moving onto it with the
+  // keyboard first (ArrowLeft from the trailing paragraph lands
+  // exactly on the image's own zero-width line), then reading
+  // cursorX/cursorY back off #doc-state -- more robust than guessing a
+  // pixel offset into the image's own row by hand.
+  await page.keyboard.press('ArrowLeft');
+  state = await docState(page);
+  assert(field(state, 'cursor') === '6', 'ArrowLeft from the trailing paragraph should land on the image\'s own line, got cursor=' + field(state, 'cursor'));
+  assert(!(await page.locator('#toolbar-float').isDisabled()), 'moving onto the image with the keyboard should enable the Float picker too, not just a click');
+  const imgX = Number(field(state, 'cursorX'));
+  const imgY = Number(field(state, 'cursorY'));
+  await clickCanvas(canvas, 10, 10); // back onto "above", off the image
+  assert(await page.locator('#toolbar-float').isDisabled(), 'moving off the image should disable Float again');
+  assert(await page.locator('#toolbar-wrap').isDisabled(), 'moving off the image should disable Wrap again');
+  await clickCanvas(canvas, imgX + 10, imgY); // click squarely within the image's own row
+  state = await docState(page);
+  assert(field(state, 'cursor') === '6', 'clicking within the image\'s own row should place the cursor on it, got cursor=' + field(state, 'cursor'));
+  assert(!(await page.locator('#toolbar-float').isDisabled()), 'clicking the image should enable the Float picker');
+  assert(!(await page.locator('#toolbar-wrap').isDisabled()), 'clicking the image should enable the Wrap picker');
+  assert((await page.locator('#toolbar-float').inputValue()) === 'none', 'Float should reflect the clicked image\'s own current value, got ' + await page.locator('#toolbar-float').inputValue());
+  assert((await page.locator('#toolbar-wrap').inputValue()) === 'box', 'Wrap should reflect the clicked image\'s own current value, got ' + await page.locator('#toolbar-wrap').inputValue());
+
   // The image row is 200px tall (natural size fits the 624px column),
   // so the paragraph after it sits at baseline 96 + 200 + 22 = 318 --
   // clicking there lands on that trailing paragraph, proving the row

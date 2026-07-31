@@ -151,5 +151,6 @@ func (d *Document) FindReplace(old, new string) int {
 	}
 	d.setCursors(cs)
 	d.resetBlockIfEmptyDoc()
+	d.resetFormulaLineIfEmpty()
 	return len(matches)
 }

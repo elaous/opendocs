@@ -27,7 +27,7 @@ async function openDocManager(page: Page): Promise<void> {
   const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM!;
   const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath, '');
 
-  const box = (await canvas.boundingBox())!;
+  let box = (await canvas.boundingBox())!;
 
   // --- Language detection: switching into a saved Spanish document
   // through the document manager offers to switch the spell-check
@@ -128,11 +128,28 @@ async function openDocManager(page: Page): Promise<void> {
 
   // --- Inline hover tooltip: hovering a misspelled word shows
   // #spellgrammar-preview; moving off it hides again. ---
+  // Re-fetch box: task #222's own fix made this hover tooltip require
+  // real proximity to the actual flagged word (not just whichever
+  // character HitTest's own always-snaps-somewhere search resolved
+  // to), so the mouse coordinates below need to be accurate -- and
+  // the canvas's own on-page position can genuinely shift between this
+  // test's initial, page-load-time box measurement and here, this many
+  // panel-opening/closing scenarios later (see verify_comments.ts's
+  // own identical comment on this).
+  box = (await canvas.boundingBox())!;
   await clickCanvas(canvas, 10, 10);
   await clearDoc(page, box);
   await page.keyboard.type('wrold');
   await page.waitForTimeout(150);
-  await page.mouse.move(box.x + 10, box.y + 10);
+  // (box.x+10, box.y+10) -- clickCanvas's own generic focus-the-
+  // canvas position two lines up -- sits well inside the page's own
+  // top/left margin, nowhere near where "wrold" itself actually
+  // starts (roughly the margin's own 96,96) -- harmless for a plain
+  // focus click, but task #222's own real-proximity requirement means
+  // it's not "on" the word for a hover check. box.x+100, box.y+100
+  // actually lands on the text, the same position verify_editing.ts's
+  // own link-hover check and others in this codebase already use.
+  await page.mouse.move(box.x + 100, box.y + 100);
   await page.waitForSelector('#spellgrammar-preview:not(.hidden)');
   assert((await page.locator('#spellgrammar-preview').textContent())!.includes('wold'),
     'the hover tooltip should suggest "wold" for "wrold"');

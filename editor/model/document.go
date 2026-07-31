@@ -461,6 +461,37 @@ func (d *Document) resetBlockIfEmptyDoc() {
 	}
 }
 
+// resetFormulaLineIfEmpty reverts the primary cursor's own line back
+// to Paragraph if it's a BlockFormula whose own text has become empty
+// (task #218: "the Insert Formula box outlives the text it was
+// attached to"). InsertFormula only ever marks an existing line's Kind
+// in place, the same way BlockCode's own "$$ "/"```" shortcuts do
+// (InsertFormula's own doc comment) -- so deleting a formula's typed
+// expression the ordinary way (select, Backspace/Delete) leaves Kind
+// permanently BlockFormula with nothing to distinguish it from any
+// other empty line except drawBlockDecorations' own tinted background
+// box, which then keeps drawing there (and visually behind/through
+// whatever text is typed next at that position) with no way to detect
+// this line no longer holds a real formula.
+//
+// Scoped to BlockFormula specifically, not every "text-bearing but
+// visually special" Kind (headings/quote/code): an emptied heading
+// staying a heading until changed some other way is this editor's own
+// established behavior elsewhere, with nothing broken to fix -- a
+// formula's own persistent colored box has no such precedent once its
+// content is gone.
+func (d *Document) resetFormulaLineIfEmpty() {
+	lines := d.LogicalLines()
+	li := LineContaining(lines, d.Cursor)
+	if li < 0 || li >= len(d.Blocks) || d.Blocks[li].Kind != BlockFormula {
+		return
+	}
+	if lines[li].Start == lines[li].End {
+		d.Blocks[li].Kind = BlockParagraph
+		d.Blocks[li].StyleName = ""
+	}
+}
+
 // Selection returns the primary cursor's Selection as an ordered
 // [lo, hi) range (possibly empty, when Anchor == Cursor).
 func (d *Document) Selection() (lo, hi int) {
@@ -710,6 +741,7 @@ func (d *Document) InsertText(text string, inherit bool) {
 		return newPos, newPos
 	})
 	d.resetBlockIfEmptyDoc()
+	d.resetFormulaLineIfEmpty()
 }
 
 // ReplaceRange replaces buf[lo:hi) with replacement's own runes,
@@ -724,11 +756,17 @@ func (d *Document) InsertText(text string, inherit bool) {
 // discard every other live cursor, the same posture insertLink
 // already takes for the same reason.
 func (d *Document) ReplaceRange(lo, hi int, replacement string) {
-	if hi > lo {
-		d.deleteRange(lo, hi)
-	}
 	format := CharFormat{}
-	if lo > 0 {
+	if hi > lo {
+		// The replaced range's own first character's format, captured
+		// before deleteRange -- not the character preceding lo (task
+		// #224's own "spellchecker removes links"): a corrected word's
+		// own Href/StyleName/Color would otherwise be discarded and the
+		// replacement would instead inherit whatever formatting
+		// precedes it, which is often plain text right before a link.
+		format = d.FmtAt(lo)
+		d.deleteRange(lo, hi)
+	} else if lo > 0 {
 		format = d.FmtAt(lo - 1)
 	}
 	runes := []rune(replacement)
@@ -780,6 +818,7 @@ func (d *Document) Backspace() {
 		return pos - 1, pos - 1
 	})
 	d.resetBlockIfEmptyDoc()
+	d.resetFormulaLineIfEmpty()
 }
 
 // Delete deletes, at every live cursor, that cursor's own selection --
@@ -815,6 +854,7 @@ func (d *Document) Delete() {
 		return pos, pos
 	})
 	d.resetBlockIfEmptyDoc()
+	d.resetFormulaLineIfEmpty()
 }
 
 // formatKind selects which field toggleSelectionFormat flips.

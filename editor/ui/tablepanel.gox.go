@@ -24,7 +24,7 @@ func TablePanel() gox.Node {
 				gox.A("min", "1"), gox.A("value", "3"), gox.A("size", "3"),
 			}),
 		),
-		btn("table-insert", "", "Insert"),
+		btn("table-insert", "Insert this table", "Insert"),
 		btn("table-cancel", "Close", "×"),
 	)
 }

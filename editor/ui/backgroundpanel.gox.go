@@ -20,7 +20,7 @@ func BackgroundPanel() gox.Node {
 				opt("random", "Random per page"),
 			),
 		),
-		btn("background-add", "", "Add Image"),
+		btn("background-add", "Add a background image to this document", "Add Image"),
 		gox.El("input", []gox.Attr{
 			gox.A("id", "background-file-input"),
 			gox.A("class", "hidden-input"),

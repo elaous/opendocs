@@ -2024,6 +2024,58 @@ depends on what:
   rethinking from scratch. Font enumeration would if anything get
   *simpler* under Wails (shell out to `fc-list`/equivalent directly
   from Go, no `font-list` npm dependency or IPC bridge needed).
+- **Research: task #241, a global "Button Manager" serializing every
+  toolbar/panel button click into one atomic action, so no two buttons
+  can fire at once or while another is still processing. Considered
+  and declined in this form -- see below for the narrower thing that's
+  worth doing instead.** Raised alongside a fair distinction: some
+  buttons (Save) are deliberately fire-and-forget -- clickable again
+  immediately, running in their own channel -- while others that kick
+  off real async work (translate, sign-in, open/duplicate/delete a
+  document, load fonts) shouldn't be double-fireable while the first
+  click is still in flight.
+
+  That second half is already solved, more precisely than a global
+  lock could: `guard.go`'s own `tryBeginAsync`/`endAsync` (task #164)
+  is a *keyed* re-entrancy guard, one key per async action
+  (`translateSelection`, a given document's own open/duplicate/delete,
+  account refresh/sign-out, `loadFonts`, …) -- a second click under the
+  *same* key while the first is still in flight is silently ignored;
+  clicking a *different* button is completely unaffected, exactly the
+  "fire and forget" carve-out Save already gets for free by simply
+  never being wrapped in a guard at all (its own debounce/
+  cancel-timer in `save()`/`flushSave` already coalesces repeated
+  clicks correctly on its own terms). A single global "nothing else
+  can fire while anything is processing" lock would be strictly worse
+  than what's there today: it would block clicking Bold while a
+  Translate request happens to be in flight, or block typing while
+  Save's own debounce timer is running -- unrelated actions with zero
+  actual risk of interfering with each other, serialized for no
+  reason. Task #164's own audit already covers every async call site
+  identified at the time; what would be worth doing periodically is
+  re-running that audit (grep for goroutine-launching button handlers
+  not wrapped in `tryBeginAsync`) as new async buttons get added, not
+  building a broader locking mechanism to replace it.
+
+  The other half of the request -- **a reusable Button component,
+  in place of the three different ways a button gets created in this
+  codebase today** (`ui/toolbar.gox`'s own `btn`/`btnNode`/`iconBtn`/
+  `iconBtnNode` helpers; several `ui/*.gox` files calling
+  `gox.El("button", ...)` directly instead, found and fixed missing
+  their own tooltip during task #217's audit; and
+  `ed.document.CreateElement("button")` for dynamically-rendered
+  per-row list actions in `.go` files, `canvascontextmenu.go`'s own
+  `item()` helper included) -- is worth doing on its own merits,
+  independent of the Button Manager question above: one place to
+  enforce a tooltip, one place that could optionally thread a
+  `tryBeginAsync` key through for a button that needs one (opt-in, not
+  every button forced through it), rather than each async call site
+  remembering to wrap itself by hand the way task #164's own fix had
+  to retrofit onto four pre-existing call sites one at a time. Not
+  started -- would touch most `ui/*.gox` files and several `.go` files
+  with dynamic buttons, a broad but mechanical refactor best scoped as
+  its own task rather than folded into whatever else is in flight when
+  it's picked up.
 - **Research: a genuine native mobile backend (task #107), "one Go/gox
   codebase, ship everywhere" -- not a WebView wrapper. Phase 0 spike
   and Phase 1 (real `domrt` interface extraction) both done, real
@@ -3279,11 +3331,12 @@ depends on what:
   real but doesn't block anything functional in the meantime.
 
 - **Bugs found during manual testing, reported by the owner (tasks
-  #213-#218). Not started -- recorded as reported, not yet
-  investigated or reproduced against the code.** Each is its own task
-  so it can be picked up, root-caused, and closed independently rather
-  than as one bundled fix; none has a confirmed root cause yet, so
-  none names a specific file/function the way a diagnosed bug entry
+  #213-#218, #220-#239). Not started -- recorded as reported, not yet
+  investigated or reproduced against the code**, except where a stack
+  trace or `#doc-state` dump was supplied directly (noted per-task
+  below). Each is its own task so it can be picked up, root-caused,
+  and closed independently rather than as one bundled fix; most don't
+  yet name a specific file/function the way a diagnosed bug entry
   elsewhere in this file does.
 
   1. **Task #213: two-column layout ignores the top margin where text
@@ -3301,20 +3354,422 @@ depends on what:
      selection.** Reported as intermittent, not reliably reproducible
      on demand -- no known trigger yet.
   4. **Task #216: typed text can render invisible after deleting all
-     content via Backspace.** Reported once, not currently
-     reproducible by the owner -- recorded so a future reproduction
-     attempt (or an incidental repro while working on something else)
-     has somewhere to land instead of being lost.
-  5. **Task #217: some toolbar buttons have no tooltip.** Not yet
-     scoped to which specific buttons -- needs an audit of
-     `toolbar.gox`'s own button set against whatever tooltip mechanism
-     the ones that *do* have one use, to find the gap.
+     content via Backspace, and reappears on Ctrl+Z.** Originally
+     reported once with no repro; a second report supplied a real
+     `#doc-state` dump at the point of failure: `text=aaa cursor=0
+     sel=0-3 ... blocks=paragraph ... blockStyleName=` (empty) where a
+     freshly-typed, fully-selected `"aaa"` shows an empty
+     `blockStyleName` -- worth checking whether an empty/unresolved
+     block style resolves to invisible text (e.g. a color matching the
+     page background) as its font/color source, separately from
+     whatever Backspace-to-empty does to the block's own style
+     reference. Still not independently reproduced against the code,
+     but this dump is a concrete starting point rather than a cold
+     trail.
+  5. **Task #217: some buttons have no tooltip. Done.** Reported as
+     "some buttons are missing tooltips" -- not scoped to specific
+     ones, so this took a full audit of every button in the app (this
+     codebase's own tooltip mechanism is the plain HTML `title`
+     attribute) across all three ways one gets created here: `ui/*.gox`
+     templates going through `toolbar.gox`'s own `btn`/`btnNode`/
+     `iconBtn`/`iconBtnNode`/`selectEl` helpers, `ui/*.gox` templates
+     that instead call `gox.El("button", ...)` directly (bypassing
+     those helpers, and so also bypassing the tooltip most of their
+     siblings carry), and dynamically-created
+     `ed.document.CreateElement("button")` calls in `.go` files for
+     per-row list actions (one per comment/version/signature/
+     background-image/snippet/template/collaborator row, plus
+     `canvascontextmenu.go`'s own `item()` helper for the right-click
+     menu).
+
+     Found and fixed missing titles in: `backgroundpanel.gox`,
+     `bulletlistpanel.gox`, `commentpanel.gox`, `findpanel.gox`,
+     `formfieldpanel.gox`, `languagepanel.gox`, `linkpanel.gox`,
+     `pluginspanel.gox`, `promptpanel.gox` (task #237's own panel --
+     a gap introduced by that same fix, this session), `settingspanel.gox`,
+     `sharepanel.gox`, `styleeditorpanel.gox`, and `tablepanel.gox`
+     (all missing a `title` arg on their own `btn`/`btnNode` calls);
+     `docmanagerpanel.gox`, `marginspanel.gox`, `pageelementspanel.gox`,
+     `signingpanel.gox`, and `versionpanel.gox` (all using the
+     helper-bypassing raw `gox.El("button", ...)` form, missing
+     `gox.A("title", ...)` entirely); `comment.go` (Resolve/Reopen,
+     Edit, Delete), `versions.go` (Restore, Delete), `signing.go`
+     (Remove), `background.go` (Remove), `snippets.go` (Insert),
+     `templates.go` (Use Template), `collaborators.go` (Remove),
+     `identity.go` (Sign out, each "Sign in with…" provider button),
+     `plugin.go` (each "Run: …" command button), and
+     `spellgrammarpanel.go` (each "Fix: …" button); and
+     `canvascontextmenu.go`'s own `item()` calls for Bold, Italic,
+     Underline, Clear Formatting, and the (non-"Occurrences") Select
+     All, which reused the toolbar's own existing tooltip wording
+     (`"Bold (Ctrl/Cmd+B)"` etc.) for the same actions rather than
+     inventing new text for them. Left alone (by this codebase's own
+     established convention, already documented in `toolbar.gox` for
+     the column-count buttons): filter-tab buttons and other
+     already-fully-self-explanatory single-word labels, plus
+     `specialchar.go`'s own per-glyph buttons, which already carry the
+     glyph's own name as its title.
+
+     `go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go vet`
+     (native + wasm)/`make lint` (native + wasm) all clean; full
+     `go test ./...` passes (`TestSyncEndToEnd` failed once inside the
+     full run under parallel load, but passes cleanly in isolation --
+     a pre-existing flake unrelated to this title-only change, not a
+     regression from it).
   6. **Task #218: the Insert Formula box outlives the text it was
      attached to.** Reported repro: select text, insert a formula (the
      formula editor box appears), then delete the underlying text --
      the formula box stays on screen instead of being removed with it,
      and if you start typing afterward, the new text renders
      overlapping/behind the still-visible stale box.
+  7. **Task #220: a text selection doesn't stay selected.** Reported as
+     "text doesn't stay selected" -- no repro steps yet beyond that;
+     needs a follow-up to pin down which action collapses the
+     selection unexpectedly.
+     **Investigated:** audited every `Anchor`/`Cursor`-touching call
+     site in `model/` (`CollapseCursors` -- confirmed it only ever
+     drops `ExtraCursors`, never the primary selection itself, despite
+     being called from ~30 single-line structural operations;
+     `ToggleSelectionFormatAllCursors`, the Bold/Italic/Underline
+     toolbar buttons' own effect -- confirmed it only flips
+     per-character format flags, touching neither field; every direct
+     `d.Anchor =`/`d.Cursor, d.Anchor =` assignment in `model/*.go`)
+     and found no automatic/background code path that collapses a
+     selection outside a deliberate user action (typing over a
+     selection, pressing Escape, clicking elsewhere -- all expected).
+     Left open rather than closed: an audit that finds no obviously
+     wrong code isn't the same as confirming correct behavior against
+     a real repro (task #222's own history this session is the
+     concrete lesson for why) -- still needs the follow-up repro the
+     original report itself asks for.
+  8. **Task #221: text color and highlight color don't apply.**
+     Reported as "color and highlight doesn't work" -- unclear yet
+     whether this is the color picker itself, `charFormat.go`'s own
+     apply path, or rendering not picking the values back up.
+  9. **Task #222: comment popup UX -- shows on any click instead of
+     hover-preview + click-to-open, and blocks text selection. Done.**
+     Reported desired behavior: hovering a commented word should show
+     a small tooltip preview, clicking the word should open the full
+     comment panel, and it should still be possible to select the
+     underlying text (drag a selection through/around the commented
+     span) -- today, per the report, a click anywhere brings up the
+     comment and that gets in the way of selecting text.
+     First investigated and (wrongly) left open, reading only
+     `OnMouseDown`/`OnMouseMove`'s own click/hover logic in isolation --
+     that reasoning missed the actual mechanism. The owner's own
+     follow-up ("the problem is hover/click is on the entire canvas,
+     not just the words/sentence with comment") pointed at the real
+     cause: `LinkAt`/`CommentAt`/`spellGrammarPreviewAt` were all
+     called with whatever index `model.HitTest` resolved to --  and
+     `HitTest` (`model/layout.go`) always snaps to the *closest*
+     character on the whole page, however far away that actually is
+     (the right behavior for cursor placement, which must always land
+     *somewhere*), so a hover preview or comment-reveal fired from
+     literally anywhere on the canvas as long as HitTest's own
+     unbounded nearest-match search happened to resolve near a
+     commented/linked/flagged character, not only when the pointer was
+     actually near it. Added `pointerNearChar` (main.gox): gates all
+     four call sites (the comment-reveal-on-click in `OnMouseDown`,
+     plus link/comment/spell-grammar hover previews in `OnMouseMove`)
+     on genuine proximity to the target row -- close enough vertically
+     (within that row's own height) and horizontally within where the
+     row's own text actually spans (plus a little padding), not a
+     tight per-glyph box, so on-text hovers/clicks never misfire while
+     empty canvas space (below/beside a short row's own last real
+     content) correctly no longer triggers anything.
+
+     Verified against a real headless Chromium, not just that it
+     compiles: `e2e/verify_comments.ts`'s own existing hover-tooltip/
+     click-to-reveal checks (task #139) caught two real regressions
+     from this fix directly, both now corrected: (1) that test's own
+     `box` (canvas position) was captured once at file load and never
+     refreshed, which never mattered before (proximity was never
+     checked) but does now, since the canvas's on-page position
+     genuinely drifts across many sequential comment-panel-opening
+     scenarios in one test file -- fixed by re-fetching `box` right
+     before the two now-proximity-sensitive checks; (2)
+     `verify_spellgrammarv2.ts`'s own hover check reused
+     `clickCanvas`'s generic (10,10) focus-the-canvas position to also
+     hover over "wrold" -- harmless before (proximity wasn't checked),
+     but that position sits inside the page's own top-left margin,
+     nowhere near where the word actually starts -- moved to
+     `box.x+100, box.y+100`, the same position other tests in this
+     codebase already use to hover real text. `go build`/`go vet`/
+     `gofmt -l .`/`make lint` clean (native + wasm); full
+     `go test ./...` (every e2e script) passes.
+  10. **Task #223: link text doesn't get the link's default style.**
+      Reported as "link default style should apply to text with a
+      link" -- presumably a named/default style meant for hyperlinks
+      (color, underline) isn't being applied when a link is inserted
+      or when text already carries an `Href`.
+  11. **Task #224: the spell checker strips links.** Reported as
+      "spellchecker remove links" -- suggests spell-check's
+      apply-correction path (or its range recompute) drops the
+      selection/character's `Href` rather than preserving it.
+  12. **Task #225: saving a version crashes the wasm runtime. Done.**
+      Reported with a real browser error: `wasm_exec.js:557 Uncaught
+      Error: Go program has already exited` at `Object._resume`/
+      `wasm_exec.js:570` -- this is Go's own wasm runtime reporting
+      that a goroutine tried to call back into JS after the Go program
+      itself panicked and exited (the actual panic, which would name
+      the real failing line in `versions.go`, isn't in what was
+      captured here -- this message is always a *symptom* of an
+      earlier unreported panic, not the root cause itself).
+      `versions.go`'s `saveNamedVersion` was itself one of task #237's
+      own 13 `browser.Window().Prompt()` call sites (its "Label this
+      version (optional)" prompt) -- given #237's own confirmed
+      mechanism (Electron's `window.prompt()` throwing, taking down
+      the whole program), this was the leading candidate for the same
+      root cause, fixed by the same `tryNativePrompt`/recover fix.
+      **Independently confirmed** this session (previously the leading
+      candidate, not yet verified): a new
+      `electron/e2e/verify_electron_prompt.ts` drives the exact "Save
+      Version Now" flow inside a *real* Electron app (not plain
+      Chromium, where `window.prompt()` works normally and the
+      fallback this bug depends on never engages) -- window.prompt()
+      was indeed unavailable there, `promptText`'s own in-app
+      `#prompt-modal` fallback handled it with no crash, and the
+      version saved with the label entered through it. Registered in
+      `electron_test.go`'s own `electronE2EScripts`.
+  13. **Task #226: versions should save automatically, not only on
+      manual "Save Version". Done.** A feature request more than a bug
+      -- recorded alongside the bugs above, needing a trigger decision
+      (interval? significant-edit-count? before risky operations?)
+      before it was actionable. Decided on a plain time interval:
+      `autoSaveVersionIfDirty` (`versions.go`), ticked from a new
+      `window.SetInterval` (`wire()`, main.gox) every
+      `versionAutosaveInterval` (10 minutes, matching Word's own
+      AutoRecover default -- deliberately a *separate*, much longer
+      interval than `save()`'s own content-autosave debounce, a
+      different concern entirely: that one protects the *current*
+      document from being lost, this one builds *restorable history*
+      of it over time). Saves a version labeled `"Autosaved"`, but only
+      when the document's own `MarshalDocument` text actually differs
+      from whichever version (manual or automatic) was saved most
+      recently -- `ed.lastVersionSnapshotText`, seeded from the
+      document's own starting content at load so the very first tick
+      doesn't treat an untouched document as "changed," and updated by
+      `saveNamedVersion` too so a manual save isn't immediately
+      duplicated by the next tick. Guarded by `tryBeginAsync`/`endAsync`
+      (task #164, guard.go): without it, a tick landing while the
+      previous one's own `SaveVersion` call was still in flight would
+      see the same stale `lastVersionSnapshotText` and save a
+      duplicate -- caught by this task's own e2e coverage, not just
+      reasoned about (see below).
+
+      Verified against a real headless Chromium, not just that it
+      compiles: `verify_versions.ts` extended with a dedicated launch
+      using a new `?versionAutosaveMs=` URL override
+      (`versionAutosaveIntervalMs`, main.gox -- the same opt-in-per-load
+      convention `?debug=1`/`?sync=` already establish) to drive the
+      real periodic code path on a short interval instead of waiting
+      out production's 10-minute default. Caught two real bugs this
+      way, not just confirmed the happy path: (1) the `tryBeginAsync`
+      race described above, found when a 500ms test interval reliably
+      produced a duplicate version; (2) the test's own initial 500ms
+      interval was short enough that Playwright's `keyboard.type()`
+      could still be mid-keystroke when a tick landed, correctly (not
+      a bug) saving a distinct in-progress-text snapshot in addition to
+      the final one -- an inherent property of *any* periodic snapshot
+      mechanism (including production's own 10-minute interval, just
+      astronomically less likely to land mid-keystroke there), not
+      something worth chasing out of the underlying feature; widened
+      the test's own interval to 4s (with proportionally wider settle
+      waits) instead, comfortably longer than the setup/typing steps
+      take. `go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/
+      `go vet`/`make lint` (native + wasm) all clean; the full
+      `go test ./...` suite passes, `verify_versions.ts` specifically
+      re-run 8/8 clean after the timing fix (was ~1-in-4 flaky before
+      it, for the reasons above, not a real defect in the feature).
+  14. **Task #227: pipe-delimited Markdown table syntax doesn't convert
+      on Enter. Investigated, not a bug.** Reported repro: typing
+      `| aaaa | a | a |` and pressing Enter doesn't trigger the table
+      auto-conversion the way `[label](url)` links and other Markdown
+      shortcuts do (see task #162's own "`| a | b |` tables"
+      auto-conversion -- apparently not firing for this exact input,
+      or not at all). `TryTableShortcut`'s own doc comment and its own
+      CHANGELOG.md writeup both confirm this was always by design, not
+      a regression: standard GFM table syntax needs a header row *and*
+      a separator row (`|---|---|`) immediately below it before it's
+      recognized as a table at all -- a single pipe-delimited line
+      alone, exactly what the report's own repro supplies, was never
+      meant to convert on its own, matching every real Markdown table
+      parser's own two-line requirement. The full two-row flow (type a
+      header row, Enter, type a matching separator row, Enter) already
+      has real, passing coverage at both layers: `model/tables_test.go`
+      (`TestTryTableShortcutConvertsHeaderAndSeparatorIntoATable` and
+      six sibling cases -- column-count mismatch, mid-document, an
+      ordinary second line, etc., all re-run clean this session) and
+      `e2e/verify_editing.ts`'s own real-keyboard-driven check through
+      a live headless Chromium. Left open rather than marked Done
+      outright, matching task #235's own posture for the same reason:
+      the report's own supplied repro doesn't demonstrate a defect
+      against this feature's actual (correct) design, so there's
+      nothing here to fix -- a fresh repro is only worth revisiting if
+      it turns out the reporter *did* type a matching separator row and
+      it still failed to convert, which this investigation didn't find
+      any reason to expect.
+  15. **Task #228: the blinking text cursor's size doesn't match the
+      current/nearby text size.** Reported as "blinking cursor should
+      be the same size as the text currently near/typed" -- the caret
+      height is presumably fixed or derived from the wrong font size
+      rather than the cursor position's own resolved `FontSizeMultiplier`.
+  16. **Task #229: checkboxes don't work. Partially Done.** Reported as
+      "checkbox are not working" -- no detail yet on whether this means
+      the checkbox block/list type can't be inserted, can't be
+      toggled, or something else; needs a follow-up for exact repro
+      steps. **Investigated:** there is no bullet/numbered-list-style
+      checkbox list item in this codebase at all -- `BlockKind` only
+      has `BlockBulletItem`/`BlockNumberedItem`, no checkbox variant.
+      The one checkbox that does exist is `FormFieldCheckbox` (task
+      #95/#96), and it's fully wired end to end (insert, toggle,
+      render) -- but toggling one only does anything while
+      `ed.formFillMode` is on (`toolbar-form-fill-mode`); clicking a
+      checkbox with fill mode off used to fall straight through to
+      ordinary cursor placement with no feedback that a mode switch
+      was needed.
+
+      Picked the fixable, non-guessed half rather than leaving both
+      untouched: `OnMouseMove` (main.gox) now shows a `not-allowed`
+      hover cursor (the same disabled-state signal `index.html`'s own
+      `.find-toggle:disabled` CSS already uses) whenever the pointer is
+      genuinely near a `BlockFormField` line -- `pointerNearChar`
+      gated, task #222's own proximity mechanism, so it never fires
+      from `HitTest`'s own unbounded nearest-match snap -- while fill
+      mode is off, so it's now visible *before* the click that a mode
+      switch is needed, instead of a silent no-op. The missing
+      checkbox-*list* feature (parallel to bullet/numbered lists) is
+      left for its own separate task if that turns out to be what the
+      report actually meant: a real gap, but a new feature, not a bug
+      fix, and picking it without a confirming repro would risk
+      building the wrong half twice.
+
+      Verified against a real headless Chromium:
+      `e2e/verify_formfields.ts` extended to hover the freshly-inserted
+      checkbox field with Fill Mode off (expects `not-allowed`), off
+      the field entirely (expects the cursor clears), and again once
+      Fill Mode is turned on (expects no `not-allowed`, since the field
+      is genuinely clickable then). `go build`/`GOOS=js GOARCH=wasm go
+      build`/`gofmt -l .`/`go vet`/`make lint` all clean; the full
+      `go test ./...` suite passes.
+  17. **Task #230: no spacing between list/checkbox markers and their
+      text.** Reported as "need some spacing between the text and the
+      checkbox/bullet/ordinal" -- a rendering-only gap in whichever
+      code lays out the marker glyph immediately before the text run.
+  18. **Task #231: image selection doesn't show an outline/border.**
+      Reported as "image selection is not working or is not showing up
+      as outline/border" -- either selecting an image block doesn't
+      register at all, or it registers but the selected-state border
+      that other selectable elements get isn't drawn for images.
+  19. **Task #232: intermittent total unresponsiveness with the same
+      wasm crash as task #225. Likely Done, left open on report
+      wording alone.** Reported as "sometimes nothing works" alongside
+      the identical `wasm_exec.js:557 Uncaught Error: Go program has
+      already exited` error -- recorded as a separate task from #225
+      since it's reported as happening generally, not only during Save
+      Version, but it may well share the same underlying panic-and-exit
+      root cause. Since *any* of task #237's own 13
+      `browser.Window().Prompt()` call sites (New Style, Explode tool,
+      Sign, Tag, Index term, Caption, form-field prompt, and the rest,
+      not just Save Version) would panic identically under Electron,
+      "sometimes nothing works" -- if it was really one of these,
+      triggered from whichever feature the owner happened to be using
+      at the time -- is covered by the same fix as #225, now
+      independently confirmed working under a real Electron app (see
+      #225's own entry, `verify_electron_prompt.ts`). Left open rather
+      than marked Done outright for the one reason that fix can't
+      resolve: "sometimes nothing works" is vague enough on its own
+      that a different, still-unfound cause remains possible too --
+      there's no way to rule that out without a more specific repro,
+      only to say the one concrete, code-supported hypothesis for it is
+      now confirmed fixed.
+  20. **Task #233: the toolbar's list-type button doesn't reflect the
+      cursor being inside a bullet/checkbox/ordinal line.** Reported as
+      the corresponding toolbar button not showing pressed/active state
+      when the cursor is positioned in such a line -- the toolbar's own
+      "reflects live selection/cursor state" sync (task #67) apparently
+      doesn't cover list-type buttons the way it covers bold/italic/etc.
+  21. **Task #234: the `2^3`/`H_2O` Markdown shortcuts for
+      superscript/subscript don't trigger on Enter.** Reported
+      alongside a `#doc-state` dump showing the literal, unconverted
+      text `1^2 H_2O` still present as plain text after Enter was
+      pressed, confirming the auto-conversion (task #163's own
+      `x^y` -> Superscript trigger, plus whatever the equivalent
+      subscript trigger is) isn't firing for these two forms.
+  22. **Task #235: left alignment doesn't align text to the end of the
+      page/frame.** Reported alongside a `#doc-state` dump, though the
+      dump itself shows `alignment=right` (captured mid-investigation,
+      not necessarily at the exact moment of the reported issue) with
+      `frameX=40 frameW=400` -- worth a fresh repro with the dump taken
+      right at the moment left-aligned text visibly fails to reach the
+      frame's right edge, since the supplied dump doesn't unambiguously
+      pin this down on its own.
+      **Investigated:** the supplied dump's own numbers are internally
+      consistent with *correct* right-alignment behavior, not a bug --
+      `cursorX=440` exactly equals `frameX+frameW` (40+400), which is
+      exactly where an empty, right-aligned line's cursor belongs (the
+      `AlignRight` branch in `model/layout.go`'s `shiftRange` shifts an
+      empty row's own zero-width content all the way to the frame's
+      right edge). Read literally, this dump doesn't demonstrate a
+      bug at all. Left open rather than closed, since the report's own
+      title ("left alignment...") doesn't match what the dump shows
+      (`alignment=right`) -- there's a real mismatch between the words
+      and the evidence that only a fresh, matched repro can resolve.
+      **Re-verified this session:** `model/layout.go`'s own alignment
+      loop confirms `AlignLeft` rows are explicitly skipped
+      (`if align == AlignLeft { continue }`) before any shift is ever
+      computed -- left-aligned text is never pushed toward a frame's
+      right edge by this code, by construction, independent of the
+      dump-based reasoning above. Nothing new to fix; conclusion
+      unchanged.
+  23. **Task #236: the font-family picker doesn't close when another
+      toolbar button is clicked.** Reported as "font select should
+      close if another button is clicked" -- likely a missing
+      dismiss-on-outside-interaction hook specific to that one dropdown.
+  24. **Task #237: creating a new style panics via an unsupported
+      `window.prompt()` call.** Reported with a full stack trace:
+      `panic: JavaScript error: prompt() is not supported` in
+      `gojiberry/domrt/html.(*Window).Prompt`, called from
+      `editor/styleeditor.go:212`'s `newStyleEditorStyle`. This is the
+      one bug in this batch with a strong, code-supported hypothesis
+      rather than a guess: Electron's Chromium deliberately does not
+      implement `window.prompt()` (unlike `alert`/`confirm`, which it
+      does support), throwing exactly this message -- and the error's
+      captured stack trace is a native `darwin-arm64` Go binary path,
+      consistent with the Electron desktop build (task #175), not a
+      plain browser tab. If confirmed, this isn't isolated to style
+      creation: `grep -rn "Window().Prompt" editor/` turns up the same
+      call in nine other files (`comment.go`, `versions.go`,
+      `documentmanager.go`, `indexmarks.go`, `formfields.go`,
+      `design.go`, `images.go`, `viewport.go`, `tag.go`) -- every one of
+      those flows (new style name, the Explode tool, custom page size,
+      and whatever the other nine prompt for) would crash the same way
+      under Electron specifically. A real fix likely means replacing
+      `Window().Prompt` with an in-app modal/dialog component across
+      all ten call sites rather than patching this one, but that's a
+      design call for whoever picks this up, not decided here.
+  25. **Task #238: dark theme doesn't apply.** **Investigated:**
+      verified live against a real headless Chromium (Settings panel
+      -> check Dark theme -> Save) -- `document.body` does get its
+      `.dark` class, `--bg` resolves to `#1a1d24`, and the computed
+      body background actually changes; the mechanism works correctly.
+      Likely explanation for the report: `index.html`'s own top-of-file
+      comment states the design outright -- "only the app's own
+      *chrome* (toolbar, panels, backdrop, debug text) is themed -- the
+      canvas/page itself always stays white paper, the way Google
+      Docs/Word's own dark modes leave the document itself alone" --
+      so the canvas-rendered document staying white while everything
+      around it goes dark is deliberate, not a defect. If the owner's
+      own expectation was the whole app (document included) going
+      dark, this is a product/scope question (does this app want to
+      diverge from the Docs/Word convention it deliberately matched?),
+      not a bug to fix in code -- left open rather than marked Done or
+      re-scoped without that answer.
+  26. **Task #239: the page scrolls even when its content is shorter
+      than the viewport.** Reported as "I should not be able to scroll
+      if the content is smaller than the screen height" -- likely a
+      missing content-height check on whatever sets the scrollable
+      area's bounds today.
 
 - **Task #219: debug-state console logging behind `?debug=1`. Done.**
   Added specifically to help debug tasks #213-218 during manual
@@ -3353,3 +3808,359 @@ depends on what:
   itself a fix for any of them, and task #217 (missing tooltips) is a
   static-markup gap this can't help with at all, since there's no
   runtime state transition to log for it.
+
+- **Fixes for 12 of the manually-reported bugs above (tasks #218,
+  #221, #223, #224, #228, #230, #231, #233, #234, #236, #237, #239):
+  Done.** Root-caused and fixed in one pass; #216, #220, #222, #225,
+  #226, #227, #229, #232, #235, #238 remain open (see each task's own
+  entry above -- most need either a fuller repro or are properly
+  scoped, bigger features rather than bugs).
+
+  1. **Task #237 (New Style panic: `window.prompt()` not supported
+     under Electron).** `promptText` (new `prompt.go`) replaces every
+     `browser.Window().Prompt()` call site (13 of them, across 11
+     files), but tries the *real* `window.prompt()` first
+     (`tryNativePrompt`) -- it still works completely normally in every
+     real browser, Playwright included, so this changes nothing
+     observable there. Only when that call itself panics (Electron's
+     own "prompt() is not supported") does a deferred `recover()` catch
+     it and fall back to a new in-app modal (`#prompt-modal`,
+     `ui/promptpanel.gox`) instead, so the fatal, whole-program-killing
+     panic never reaches the top of the event-handler call stack.
+     Callers are unchanged in behavior either way (`onSubmit(value,
+     ok)`), just converted from a blocking return value to a callback,
+     which the async fallback path requires. Caught the hard way: the
+     first pass replaced every call site with the modal unconditionally
+     (no native attempt at all), which silently broke *eight* existing
+     e2e tests that answer these very prompts via Playwright's own
+     `page.on('dialog', ...)` interception (only fires for a real
+     `window.prompt()` call) -- restoring the native-first attempt
+     fixed all eight without touching a single test file.
+  2. **Task #230 (no gap between a bullet/numbered marker and its
+     text).** `GutterIndentFor` (model/layout.go) reserved the same
+     width for "space for the marker glyph" and "space before text
+     starts," so the marker (drawn flush at that reserved region's own
+     left edge, `drawBlockDecorations` in main.gox) left no gap at all.
+     Added a `markerTextGapPx` (6px) on top of the existing reservation
+     for both `BlockBulletItem` and `BlockNumberedItem`.
+  3. **Task #233 (bullet/numbered toolbar buttons don't show active
+     when the cursor is in one).** `blockFormatState` (model/blocks.go)
+     had no `Kind` field for `updateToolbarState` (main.gox) to check,
+     unlike `Alignment`/`StyleName` -- added `Kind Uniform[BlockKind]`,
+     populated the same `blockUniform` way, and added
+     `setActive("toolbar-bullet"/"toolbar-numbered", ...)` alongside
+     the existing alignment `setActive` calls.
+  4. **Task #228 (blinking caret's size doesn't match nearby/typed
+     text).** The caret drew at `RowHeightAt`, deliberately the
+     *whole paragraph's* tallest run (so a heading's row is
+     heading-tall throughout) -- correct for text layout, wrong for a
+     caret, which inflated to match an unrelated larger run anywhere
+     else in the same paragraph. Added `CaretHeightAt` (model/blocks.go):
+     same row-height formula, but driven by the resolved font size of
+     only the character immediately before the cursor (the same
+     "new text continues the preceding character's own formatting"
+     convention `CurrentFormat` already uses), falling back to the
+     block's own style size at a block's very start.
+  5. **Task #221 (color/highlight pickers don't apply).** `formatting.go`
+     bound only `"change"` on the native `<input type="color">`
+     controls, which some browsers only fire once the picker dialog
+     reaches a definite dismiss -- added `"input"` alongside `"change"`
+     (same handler), so it applies live and isn't dependent on exactly
+     how a given browser's own color-picker UI signals completion.
+  6. **Task #223 (link text doesn't get its default underline style).**
+     main.gox's manual underline stroke checked the *raw*
+     `charFmt.Underline` field, but `InsertLink` only ever sets
+     `StyleName: "Link"` (never `CharFormat.Underline` itself) -- the
+     resolved `EffectiveStyle(...).Underline` was already being
+     computed one line above (for `FontFor`) and simply never reused
+     for the underline-draw decision. Now it is.
+  7. **Task #224 (spellchecker strips links off a corrected word).**
+     `ReplaceRange` (model/document.go) sourced the replacement's own
+     `CharFormat` from position `lo-1` -- the character *before* the
+     range being replaced -- rather than the range's own original
+     format, discarding `Href`/`StyleName`/`Color` outright. Now
+     captures `FmtAt(lo)` before deleting the range.
+  8. **Task #234 (`2^3`/`H_2O` markdown shortcuts don't trigger).**
+     `TryScriptShortcut` only ever recognized *paired*-delimiter syntax
+     (`x^y^`/`x_y_`, firing on the second `^`/`_` typed as a closer) --
+     plain `2^3`/`H_2O` has only one delimiter each and never triggered
+     it at all. Added `TryScriptShortcutOnEnter` (model/blocks.go),
+     called from `NewlineSmart`: scans backward from the cursor for a
+     single un-closed `^`/`_` with a digit somewhere in the span being
+     converted (so ordinary snake_case identifiers ending a line don't
+     false-positive) and converts on Enter instead of needing a second
+     delimiter.
+  9. **Task #239 (page scrolls even when content is shorter than the
+     viewport).** `clampScroll` (main.gox) computed `maxScroll` from
+     the *fixed* page height × page count, not actual content --
+     capped it at the real last-character position instead (falling
+     back to the old fixed-page-height behavior whenever a header/
+     footer/page-number is configured, since those paint at a fixed
+     distance from a page's own edge independent of how little text
+     that page holds -- caught by verify_pageelements.ts, which
+     regressed on the first attempt at this fix and confirmed it once
+     corrected).
+  10. **Task #231 (image selection shows no outline/border).** The
+      selection-highlight loop (main.gox) fell back to an 8px sliver
+      whenever the next character was on a different visual line --
+      always true for an image block's own single placeholder
+      character -- instead of the image's own actual displayed width
+      (the same `ImageDisplaySize` call `drawBlockDecorations` itself
+      draws the image at).
+  11. **Task #236 (font picker doesn't close when another toolbar
+      button is clicked).** Nothing but the picker's own controls ever
+      called `closeFontPicker`. Added one delegated `mousedown`
+      listener on `#toolbar` (fontpicker.go) that closes it unless the
+      click landed inside the picker or its own toggle button
+      (`target.closest(...)`), rather than touching every one of the
+      toolbar's other button handlers individually.
+  12. **Task #218 (Insert Formula box outlives its own text).**
+      `InsertFormula` only ever marks an existing line's `Kind` in
+      place (the same shape `BlockCode`'s own shortcuts use) with
+      nothing reverting it once that line's text is deleted back to
+      empty -- its tinted background box (`drawBlockDecorations`) then
+      kept drawing indefinitely. Added `resetFormulaLineIfEmpty`
+      (model/document.go), called alongside the existing
+      `resetBlockIfEmptyDoc` from `Insert`/`Backspace`/`Delete`/the
+      plugin API's find-replace: reverts a `BlockFormula` line's own
+      `Kind` back to `Paragraph` once its own text (not the whole
+      document) goes empty. Deliberately scoped to `BlockFormula`
+      only, not every "visually special" kind (headings/quote/code):
+      an emptied heading staying a heading until changed some other
+      way is this editor's own established, expected behavior
+      elsewhere, with nothing to fix there.
+
+  Verification: `go build`/`go vet`/`gofmt -l .`/`make lint` all clean,
+  both plain and `GOOS=js GOARCH=wasm`; `go test ./...` (the full
+  suite, including every e2e script, ~180s) passes -- re-run twice
+  clean after finding and fixing the two regressions above (the prompt
+  fallback breaking Playwright's own dialog interception, and the
+  scroll-clamp fix breaking page-furniture scrolling), plus one
+  observed one-off flake in `verify_spellcheck.ts` (a language-pack
+  download timing check) that passed cleanly both standalone and on a
+  clean re-run of the full suite, unrelated to anything changed here.
+
+- **Task #240 (clicking an image doesn't visibly select it or enable
+  its own toolbar options). Done.** Reported: "when you click on an
+  image the image must be selected and image options are enabled."
+  `SetImageFloat`/`SetImageWrapContour`/`StepImageRotation`/
+  `SetImageClip` (model/blocks.go) were already all keyed off
+  `LineContaining(Cursor)` -- a plain click already placed the cursor
+  there (`ResetCursorTo`), so those actions were silently ready to act
+  -- but nothing showed it: the toolbar's own Float/Wrap pickers
+  (`ui/toolbar.gox`) stayed enabled and unsynced all the time,
+  regardless of where the cursor actually was, and the generic
+  per-cursor selection-highlight loop (`redrawImpl`, main.gox) drew
+  nothing at all for a plain click, since an image block's own logical
+  line is genuinely zero characters wide (`LogicalLines`' own
+  `[Start,End)` span for a `BlockImage` line always has `Start ==
+  End` -- confirmed empirically, not just by reading the code: a
+  scratch native test on `"hello world"` + `InsertImage` at position 5
+  printed `line 1: kind=image start=6 end=6`). A plain click leaves
+  `Anchor == Cursor`, so there's no non-empty `[lo,hi)` range for that
+  loop to ever draw from an image alone, regardless of where the click
+  landed.
+
+  Two fixes, both keyed off `LineContaining(ed.doc.Cursor)` directly
+  rather than any selection range (so they also cover the one position
+  with no character before it to build a range from at all: an image
+  as the very first block, `Start == End == 0`):
+  1. `updateToolbarState` (main.gox) now disables `toolbar-float`/
+     `toolbar-wrap` whenever the cursor isn't on an image line, and
+     syncs both to that image's own current `ImageFloat`/`WrapContour`
+     whenever it is -- composes with `refreshViewModeUI`'s own
+     `viewMode`-driven disable of the same two controls
+     (`mutatingToolbarIDs`) the same way `toolbar-undo`/`toolbar-redo`'s
+     history-driven disable already does.
+  2. `redrawImpl` (main.gox) now draws a dedicated highlight rectangle
+     directly over the image the cursor is on -- reusing the exact
+     geometry `drawBlockDecorations` already computes to draw the image
+     itself (`ImageDisplaySize`, the float-vs-flow top calculation) --
+     instead of trying to route through the generic per-cursor
+     selection loop at all.
+
+  An earlier attempt tried to make a plain click actually *select* the
+  image (`Anchor`/`Cursor` spanning its own line) so the existing
+  generic loop would draw it, reusing the same off-by-one trick that
+  loop's own task #231 fix already leans on (a selection that also
+  captures the *preceding* character's own trailing `'\n'` gets
+  attributed to the image, since `lineOfChar` increments before that
+  iteration draws) -- abandoned once the zero-width-line finding above
+  showed it can't produce a non-empty range on its own, and doesn't
+  work at all for an image with nothing before it to hijack a `'\n'`
+  from in the first place. The direct, cursor-position-keyed approach
+  in both fixes above has neither limitation.
+
+  Verified against a real headless Chromium (`e2e/verify_layout.ts`,
+  extended): inserting an image leaves the cursor on the trailing
+  paragraph (`toolbar-float`/`toolbar-wrap` both disabled); moving onto
+  the image with the keyboard (`ArrowLeft`, landing on buffer position
+  6, confirmed via `#doc-state`'s own `cursor=` field) enables both;
+  moving back off disables them again; clicking squarely within the
+  image's own row (found via the same keyboard-nav position's own
+  `cursorX`/`cursorY`, rather than a guessed pixel offset) lands the
+  cursor back on it and both pickers reflect its real `none`/`box`
+  values. `go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go
+  vet`/`make lint` (both plain and wasm) all clean; the full `go test
+  ./...` suite (every e2e script) passes -- one `TestSyncEndToEnd`
+  failure was observed under the full suite's own parallel load but
+  confirmed a pre-existing flake unrelated to this change (passes
+  cleanly in isolation, and again on a clean full-suite re-run).
+
+- **Task #242 (create a shared Button component and replace every
+  button with it; menu buttons use a flat variant). Done.** Reported
+  as "can you create the component button and replace all buttons by
+  it? menus use a flat button." Before this, every panel/menu/list-row
+  button in the app was either its own hand-duplicated
+  `gox.El("button", ...)` call (static markup, `ui/*.gox`) or its own
+  `document.CreateElement("button")`/`SetTextContent`/`SetAttribute`/
+  `AddEventListener` sequence (dynamic per-row buttons, the various
+  `*.go` panel files) -- `ui/toolbar.gox` already had a `btn`/`btnNode`/
+  `iconBtn`/`iconBtnNode` family shared by the toolbar and most panels,
+  but the File menu, both context menus, and roughly a dozen
+  dynamically-built list-row buttons (comments, versions, snippets,
+  templates, signatures, background images, collaborators, plugin
+  commands, account sign-in/out, special characters) each duplicated
+  the construction by hand instead.
+
+  Two additions complete the existing family rather than replacing it:
+  1. `flatBtn(id, iconName, title, label string) gox.Node`
+     (`ui/toolbar.gox`) -- the static-side "flat" menu-item shape
+     (icon + label, no border/background except on hover) the File
+     menu and both context menus all share, per the report's own
+     explicit "menus use a flat button" instruction. Backs a single
+     consolidated `.flat-btn` CSS rule in `index.html` replacing three
+     separately hand-duplicated ones (`.file-menu-item`,
+     `.canvas-contextmenu button`, `.docmanager-contextmenu button` --
+     confirmed via an exhaustive grep across `editor/e2e/*.ts` that
+     these were descendant selectors keying off the container + bare
+     `button` tag, not a class, so adding `.flat-btn` to buttons inside
+     them doesn't break any existing test selector).
+  2. `newButton`/`newFlatButton` (new file `button.go`) -- the dynamic-
+     side counterpart, since `ui/*.gox`'s own functions only produce
+     markup rendered once into `index.html` by `cmd/genindex`, not
+     something a runtime per-row list (a document's own saved versions,
+     a comment thread) can call directly. Both return the created
+     `*html.Element` alongside its `js.Func` so callers keep tracking
+     it in whichever slice they already release on the next rebuild
+     (`ed.versionListFuncs`, `ed.commentsListFuncs`, and so on) --
+     release timing was untouched everywhere, only the construction
+     itself.
+
+  Migrated: the File menu (`ui/filemenu.gox`, all 14 items, via
+  `flatBtn`) and both context menus (`canvascontextmenu.go`,
+  `documentmanager.go`, via `newFlatButton`); every per-row dynamic
+  button across `comment.go`, `versions.go`, `snippets.go`,
+  `templates.go`, `background.go`, `collaborators.go`, `identity.go`
+  (Sign out + each "Sign in with …" provider button),
+  `spellgrammarpanel.go`, `plugin.go`, `signing.go`, and `specialchar.go`
+  (via `newButton`); and five of the six remaining panel Save/Sign/
+  action buttons still on raw `gox.El("button", ...)` instead of the
+  shared `btn` helper (`marginspanel.gox`, `pageelementspanel.gox`,
+  `signingpanel.gox`, `versionpanel.gox`, `docmanagerpanel.gox`).
+  `styleeditorpanel.gox`'s own font-picker button, the sixth, was
+  deliberately left
+  as raw markup: it's nested inside a `<label>` and carries an explicit
+  `type="button"` to keep that nesting from ever triggering an implicit
+  submit, a shape `btn` doesn't take and that no other call site needs,
+  so extending the shared helper's own signature for this one case
+  would have been scope creep rather than reuse. `ui/common.gox`'s
+  `closeButton` and `commentFilterTab`/`spellgrammarpanel.gox`'s tab
+  buttons were left alone too -- each is already its own small, single-
+  purpose reusable component (not a duplicated call site), the same
+  shape this task was building toward, not something it needed to
+  replace.
+
+  Verified: `make generate` (CSS block confirmed hand-maintained and
+  preserved across regeneration; `flat-btn` class confirmed present on
+  the regenerated File-menu/context-menu markup); `go build`/
+  `GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go vet`/`make lint`
+  (native + wasm) all clean; the full `go test ./...` suite (every
+  e2e/Electron script) passes -- `verify_formfields.ts` (a select-field
+  cycling assertion) and both `verify_electron.ts`/
+  `verify_electron_fonts.ts` failed once under the full suite's own
+  parallel load, but all three passed cleanly on isolated re-runs,
+  matching this repo's own already-documented pre-existing flake
+  patterns (`verify_formfields.ts`'s own dialog-timing sensitivity,
+  noted during the #220-239 batch; parallel Electron+Xvfb sandbox
+  contention, noted during `TestEditorEndToEnd`'s own original work) --
+  neither touches anything this task changed.
+
+- **Task #243 (pilot: render newButton through gojiberry's own
+  components.Button instead of hand-built DOM, without adopting its
+  live re-render model). Done.** A deliberately small first slice of a
+  bigger question -- whether OnDesign's UI should eventually be built
+  on gojiberry's own `components` package instead of duplicating a
+  parallel button/panel/modal vocabulary -- scoped down to just
+  `newButton` (button.go's plain-text factory, task #242) specifically
+  because the full question is much bigger than it looks: gojiberry's
+  `components.Button` is built for a live re-render model (a
+  component function re-invoked on every state change, reconciled into
+  the real DOM by `domrt`'s own patch/patchChildren), while this app's
+  ~30-40 panel/menu `.go` files (and the canvas-drawn editing surface
+  itself, entirely outside `gox`/`domrt`'s scope) all imperatively
+  create and mutate specific DOM nodes once, with no central re-render
+  loop to hang a "component" abstraction on. Converting all of that
+  would be a multi-week rewrite with real regression risk, not a
+  button swap.
+
+  What actually makes a smaller pilot possible: `domrt.Mount(container,
+  initial) *Root` (`gojiberry/domrt/domrt.go`) already creates real DOM
+  nodes from a `gox.Node` tree, wires every `gox.On` handler to a real
+  `addEventListener`, and returns a `*Root` -- but calling its own
+  `Update` afterward is entirely optional. Nothing needed inventing: a
+  caller that mounts once and never calls `Update` again already gets
+  exactly "gojiberry renders, OnDesign owns every update after that,"
+  the same imperative `ClassListAdd`/`SetAttribute`-on-a-looked-up-
+  element pattern this app already uses everywhere outside the canvas.
+
+  Two small, additive changes made that pattern actually usable from
+  OnDesign's own call-site shape (`newButton` returns a detached
+  `*html.Element` the caller `AppendChild`s wherever it wants, plus the
+  underlying `js.Func` for the caller's own existing release-on-
+  rebuild slices -- task #190/#191's own hard-won js.Func-leak fix,
+  which a domrt-mounted button would otherwise silently violate, since
+  never calling `Update` also means `patch`/`replace`'s own internal
+  listener cleanup never runs):
+  1. **gojiberry** (`components/button.gox`): `ButtonProps` gains
+     `Content []gox.Node` (overrides `Label` with arbitrary children --
+     the same override-content idiom `DialogProps`' own Body/Actions
+     already use) and `Title string` (a plain tooltip attribute, useful
+     to any consumer, not just this one).
+  2. **gojiberry** (`domrt/domrt.go`): `Root` gains `FirstNode() js.Value`
+     (the created node itself) and `Listener(event string) js.Func`
+     (the click trampoline `setListener` already created internally) --
+     closing a real gap in domrt's own public API for exactly this
+     "mount once, never Update" usage, not something OnDesign-specific.
+  3. **OnDesign** (`editor/button.go`): `newButton` now builds a
+     `components.Button(...)` node and mounts it via a new
+     `ed.mountOnce` helper (which Mounts into a throwaway, never-
+     attached `<div>` -- domrt.Mount always needs a live container to
+     append into -- then hands back `FirstNode()`/`Listener("click")`;
+     the scratch div is discarded the instant the real caller
+     `AppendChild`s the returned element into its own container, an
+     ordinary DOM reparent). `newFlatButton` (the context menus' own
+     icon+label shape, task #242) deliberately stays hand-rolled for
+     now -- it doesn't map onto `Content`'s override as cleanly as
+     plain text does, and converting it is its own separate, later
+     increment, matching the explicit "smaller scope, switch one
+     component at a time" plan this pilot itself follows.
+
+  No call site changed: `newButton`'s signature, and therefore all
+  ~13 files calling it (comment.go, versions.go, snippets.go,
+  templates.go, background.go, collaborators.go, identity.go,
+  spellgrammarpanel.go, plugin.go, signing.go, specialchar.go), is
+  identical to before. Verified: gojiberry's own `make check`-equivalent
+  (fmt-check/vet/wasm-vet/test/lint/wasm-lint) all clean; OnDesign's
+  `go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go vet`/
+  `make lint` (native + wasm) all clean; the full `go test ./...` suite
+  passes -- `verify_formfields.ts` (a file with no relationship to
+  buttons at all) flaked on five different, unrelated assertions
+  across repeated runs during this same verification pass (network-
+  fetch counts, dialog-set values, number clamping), each one clean on
+  its own very next isolated re-run, matching its own already-
+  documented dialog-timing sensitivity (task #242's own entry) rather
+  than anything this task touched. Every e2e script that actually
+  exercises a `newButton`-built button (comments, versions, snippets,
+  templates, background, collaborators, identity/account, spell/
+  grammar, plugins, signing, special characters) passed clean.

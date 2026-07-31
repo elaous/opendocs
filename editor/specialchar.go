@@ -182,16 +182,12 @@ func (ed *editor) renderSpecialCharEntries(entries []model.SpecialChar, emptyTex
 	}
 	for _, sc := range entries {
 		sc := sc
-		item := ed.document.CreateElement("button")
-		item.SetTextContent(sc.Char)
-		item.SetAttribute("title", sc.Name)
-		item.ClassListAdd("specialchar-item")
-		clickFn := jsFuncOf(func() {
+		item, clickFn := ed.newButton(sc.Char, sc.Name, func() {
 			ed.doc.Insert(sc.Char)
 			ed.redraw()
 			ed.save()
 		})
-		item.AddEventListener("click", clickFn)
+		item.ClassListAdd("specialchar-item")
 		ed.specialCharGridFuncs = append(ed.specialCharGridFuncs, clickFn)
 		grid.AppendChild(item)
 	}

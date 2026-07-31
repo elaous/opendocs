@@ -63,19 +63,86 @@ func (ed *editor) openVersionPanel() {
 // after it could still pick up stale content) -- reading the live
 // in-memory document sidesteps that race entirely.
 func (ed *editor) saveNamedVersion() {
-	label := browser.Window().Prompt("Label this version (optional)", "")
+	ed.promptText("Label this version (optional)", "", func(label string, ok bool) {
+		s, err := model.MarshalDocument(ed.doc)
+		if err != nil {
+			return
+		}
+		data := []byte(s)
+		versions := ed.versions
+		docID := ed.docID
+		go func() {
+			if _, err := versions.SaveVersion(docID, data, label); err != nil {
+				return
+			}
+			// Keeps autoSaveVersionIfDirty's own next tick from
+			// immediately duplicating a version the user just saved by
+			// hand -- see lastVersionSnapshotText's own doc comment
+			// (main.gox).
+			ed.lastVersionSnapshotText = s
+			ed.renderVersionList()
+		}()
+	})
+}
+
+// versionAutosaveInterval is how often autoSaveVersionIfDirty checks
+// for unsaved changes worth snapshotting (task #226: "versions should
+// save automatically, not only on manual Save Version") -- long enough
+// that it never competes with save()'s own much shorter content-
+// autosave debounce (a wholly different concern: that one keeps the
+// *current* document from being lost, this one builds *restorable
+// history* of it over time), short enough that a real editing session
+// accumulates more than one checkpoint. 10 minutes matches Word's own
+// AutoRecover default -- a reasonable, well-precedented starting point
+// absent a specific requirement for something else.
+const versionAutosaveInterval = 10 * 60 * 1000 // milliseconds, window.SetInterval's own unit
+
+// autoSaveVersionIfDirty is versionAutosaveInterval's own periodic
+// tick (wired once from wire(), main.gox): saves a new "Autosaved"
+// version of the live document, but only when its content actually
+// differs from whichever version (manual or automatic) was saved most
+// recently -- an unedited document between ticks would otherwise pile
+// up identical duplicates in the version list forever. Deliberately
+// runs regardless of ed.viewMode: like downloadCurrentImage's own
+// "Download Image" action, saving a version only ever *reads* the
+// document, so View mode's own mutation-blocking has nothing to do
+// with it.
+//
+// Guarded by tryBeginAsync (task #164, guard.go): without it, a tick
+// landing while the previous one's own SaveVersion call is still in
+// flight would see the same still-stale lastVersionSnapshotText (not
+// updated until that earlier call's own goroutine finishes) and save
+// a duplicate -- caught by this file's own e2e coverage
+// (verify_versions.ts) running a short ?versionAutosaveMs= interval,
+// where an IndexedDB round trip taking a real fraction of the tick
+// interval is far more likely to actually happen than at production's
+// 10-minute spacing, but the race exists at any interval.
+func (ed *editor) autoSaveVersionIfDirty() {
 	s, err := model.MarshalDocument(ed.doc)
-	if err != nil {
+	if err != nil || s == ed.lastVersionSnapshotText {
+		return
+	}
+	if !ed.tryBeginAsync("autoSaveVersion") {
 		return
 	}
 	data := []byte(s)
 	versions := ed.versions
 	docID := ed.docID
 	go func() {
-		if _, err := versions.SaveVersion(docID, data, label); err != nil {
+		defer ed.endAsync("autoSaveVersion")
+		if _, err := versions.SaveVersion(docID, data, "Autosaved"); err != nil {
 			return
 		}
-		ed.renderVersionList()
+		ed.lastVersionSnapshotText = s
+		// Only refresh the panel's own list if it's actually open --
+		// unlike saveNamedVersion (a direct response to the user's own
+		// click on that exact panel), this fires on a background timer
+		// that could land while the panel is closed or another one
+		// entirely is open, and re-rendering a hidden panel would just
+		// be wasted work.
+		if !ed.element("version-panel").ClassListContains("hidden") {
+			ed.renderVersionList()
+		}
 	}()
 }
 
@@ -168,17 +235,11 @@ func (ed *editor) renderVersionItems(metas []storage.VersionMeta) {
 		actions := ed.document.CreateElement("div")
 		actions.ClassListAdd("version-item-actions")
 
-		restoreBtn := ed.document.CreateElement("button")
-		restoreBtn.SetTextContent("Restore")
-		restoreFn := jsFuncOf(func() { ed.restoreVersion(id) })
-		restoreBtn.AddEventListener("click", restoreFn)
+		restoreBtn, restoreFn := ed.newButton("Restore", "Restore this version, replacing the current content", func() { ed.restoreVersion(id) })
 		ed.versionListFuncs = append(ed.versionListFuncs, restoreFn)
 		actions.AppendChild(restoreBtn)
 
-		deleteBtn := ed.document.CreateElement("button")
-		deleteBtn.SetTextContent("Delete")
-		deleteFn := jsFuncOf(func() { ed.deleteVersion(id) })
-		deleteBtn.AddEventListener("click", deleteFn)
+		deleteBtn, deleteFn := ed.newButton("Delete", "Delete this version", func() { ed.deleteVersion(id) })
 		ed.versionListFuncs = append(ed.versionListFuncs, deleteFn)
 		actions.AppendChild(deleteBtn)
 

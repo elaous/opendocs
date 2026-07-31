@@ -46,7 +46,7 @@ func selectField(id, label string, opts ...gox.Node) gox.Node {
 func StyleEditorPanel() gox.Node {
 	listCol := gox.El("div", []gox.Attr{gox.A("class", "style-editor-list-col")},
 		gox.El("div", []gox.Attr{gox.A("id", "style-editor-list")}),
-		btn("style-editor-new", "", "+ New Style"),
+		btn("style-editor-new", "Create a new named style", "+ New Style"),
 	)
 
 	form := gox.El("div", []gox.Attr{gox.A("id", "style-editor-form"), gox.A("class", "hidden")},
@@ -66,7 +66,7 @@ func StyleEditorPanel() gox.Node {
 		),
 		gox.El("label", nil,
 			gox.Text("Font: "),
-			gox.El("button", []gox.Attr{gox.A("id", "style-editor-font-btn"), gox.A("type", "button")}, gox.Text("Default")),
+			gox.El("button", []gox.Attr{gox.A("id", "style-editor-font-btn"), gox.A("type", "button"), gox.A("title", "Choose a font for this style")}, gox.Text("Default")),
 		),
 		numberField("style-editor-sizemult", "Size ×", "0.05", "0.1"),
 		numberField("style-editor-lineheight", "Line height ×", "0.05", "0.1"),
@@ -75,8 +75,8 @@ func StyleEditorPanel() gox.Node {
 		numberField("style-editor-spaceafter", "Space after (px)", "1", ""),
 		numberField("style-editor-firstlineindent", "First-line indent (px)", "1", ""),
 		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-			btn("style-editor-save", "", "Save"),
-			btn("style-editor-delete", "", "Delete"),
+			btn("style-editor-save", "Save changes to this style", "Save"),
+			btn("style-editor-delete", "Delete this style", "Delete"),
 		),
 	)
 

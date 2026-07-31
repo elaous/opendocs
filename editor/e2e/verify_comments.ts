@@ -13,7 +13,7 @@ import { assert, docState, field, clearDoc, clickCanvas, hasActiveClass, menuIte
   const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM!;
   const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath, '');
 
-  const box = (await canvas.boundingBox())!;
+  let box = (await canvas.boundingBox())!;
   const menu = page.locator('.canvas-contextmenu');
 
   await clickCanvas(canvas, 10, 10);
@@ -227,6 +227,15 @@ import { assert, docState, field, clearDoc, clickCanvas, hasActiveClass, menuIte
 
   // --- Hover tooltip + click-to-reveal (task #139). Fresh document,
   // fresh comment: "hover me" (indices 0-8) gets commented. ---
+  // Re-fetch box: task #222's own fix made hover/click-triggered
+  // popups require real proximity to the actual character they're
+  // about (not just whichever one HitTest's own always-snaps-
+  // somewhere search resolved to, however far away), so the mouse
+  // coordinates below need to be accurate -- and the canvas's own
+  // on-page position can genuinely shift between this test's initial,
+  // page-load-time box measurement and here, this many comment-panel-
+  // opening/closing scenarios later.
+  box = (await canvas.boundingBox())!;
   await page.mouse.click(box.x + 10, box.y + 10);
   await clearDoc(page, box);
   await page.keyboard.type('hover me please');
@@ -268,6 +277,7 @@ import { assert, docState, field, clearDoc, clickCanvas, hasActiveClass, menuIte
   await page.click('#comments-close');
   await refocus(page);
   assert(await page.locator('#comments-panel').isHidden(), 'the comments panel should start closed for this click-to-reveal check');
+  box = (await canvas.boundingBox())!; // see the fresh-box comment above
   await page.mouse.click(box.x + 130, box.y + 100); // inside "hover me" again
   await page.waitForSelector('#comments-panel:not(.hidden)');
   assert(await hasActiveClass(page, '#comments-filter-all'), 'revealing a comment should switch to the All filter so it\'s actually visible');

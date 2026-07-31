@@ -12,7 +12,6 @@ import (
 	"strconv"
 
 	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/gojiberry/domrt/browser"
 )
 
 // wireViewportControls wires page size, zoom, Pageless, View Margins,
@@ -78,19 +77,28 @@ func (ed *editor) wireViewportControls() {
 		// rather than a confusing error dialog for a prototype-stage
 		// picker. Restore the select to whatever size is actually in
 		// effect on cancel/bad input, so the picker never shows
-		// "Custom" while the document is still Letter/A4.
-		wIn := browser.Window().Prompt("Custom page width (inches)", "8.5")
-		hIn := browser.Window().Prompt("Custom page height (inches)", "11")
-		w, errW := strconv.ParseFloat(wIn, 64)
-		h, errH := strconv.ParseFloat(hIn, 64)
-		if errW != nil || errH != nil || w <= 0 || h <= 0 {
-			pageSizeSelect.SetValue(string(model.ParsePageSizeName(ed.doc.PageSize)))
-			return
-		}
-		ed.doc.SetCustomPageSize(w*96, h*96)
-		ed.resizeCanvas()
-		ed.redraw()
-		ed.save()
+		// "Custom" while the document is still Letter/A4. The two
+		// prompts chain (height only opens once width is answered)
+		// since promptText -- unlike the old blocking
+		// browser.Window().Prompt -- can only have one open at a time.
+		ed.promptText("Custom page width (inches)", "8.5", func(wIn string, wOK bool) {
+			w, errW := strconv.ParseFloat(wIn, 64)
+			if !wOK || errW != nil || w <= 0 {
+				pageSizeSelect.SetValue(string(model.ParsePageSizeName(ed.doc.PageSize)))
+				return
+			}
+			ed.promptText("Custom page height (inches)", "11", func(hIn string, hOK bool) {
+				h, errH := strconv.ParseFloat(hIn, 64)
+				if !hOK || errH != nil || h <= 0 {
+					pageSizeSelect.SetValue(string(model.ParsePageSizeName(ed.doc.PageSize)))
+					return
+				}
+				ed.doc.SetCustomPageSize(w*96, h*96)
+				ed.resizeCanvas()
+				ed.redraw()
+				ed.save()
+			})
+		})
 	})
 
 	zoomSelect := ed.element("toolbar-zoom")

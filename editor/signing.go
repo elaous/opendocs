@@ -94,28 +94,29 @@ func (ed *editor) openSigningPanel() {
 // fresh action, not an edit), a signature with no identified signer
 // would be actively misleading, not just unlabeled.
 func (ed *editor) signCurrentDocument() {
-	name := browser.Window().Prompt("Sign as", ed.commentAuthorName())
-	if name == "" {
-		return
-	}
-	priv, err := ed.ensureSigningKey()
-	if err != nil {
-		return
-	}
-	if _, err := model.SignDocument(ed.doc, priv, name, time.Now().UTC().Format(time.RFC3339)); err != nil {
-		return
-	}
-	releaseJSFuncs(ed.signingFuncs)
-	ed.signingFuncs = nil
-	ed.renderSigningList()
-	// Mutated ed.doc.Signatures directly (unlike versions.go's own
-	// saveNamedVersion/deleteVersion, which act on a separate
-	// VersionStore, never on ed.doc itself) -- redraw so #doc-state's
-	// own signatures= field (and anything else keyed off ed.doc)
-	// reflects it immediately, the same way fillFormField's own
-	// ed.doc mutation is followed by a redraw.
-	ed.redraw()
-	ed.save()
+	ed.promptText("Sign as", ed.commentAuthorName(), func(name string, ok bool) {
+		if !ok || name == "" {
+			return
+		}
+		priv, err := ed.ensureSigningKey()
+		if err != nil {
+			return
+		}
+		if _, err := model.SignDocument(ed.doc, priv, name, time.Now().UTC().Format(time.RFC3339)); err != nil {
+			return
+		}
+		releaseJSFuncs(ed.signingFuncs)
+		ed.signingFuncs = nil
+		ed.renderSigningList()
+		// Mutated ed.doc.Signatures directly (unlike versions.go's own
+		// saveNamedVersion/deleteVersion, which act on a separate
+		// VersionStore, never on ed.doc itself) -- redraw so #doc-state's
+		// own signatures= field (and anything else keyed off ed.doc)
+		// reflects it immediately, the same way fillFormField's own
+		// ed.doc mutation is followed by a redraw.
+		ed.redraw()
+		ed.save()
+	})
 }
 
 // removeSignatureAt deletes the signature at index after a
@@ -194,10 +195,7 @@ func (ed *editor) renderSigningList() {
 		info.AppendChild(status)
 		item.AppendChild(info)
 
-		removeBtn := ed.document.CreateElement("button")
-		removeBtn.SetTextContent("Remove")
-		removeFn := jsFuncOf(func() { ed.removeSignatureAt(index) })
-		removeBtn.AddEventListener("click", removeFn)
+		removeBtn, removeFn := ed.newButton("Remove", "Remove this signature", func() { ed.removeSignatureAt(index) })
 		ed.signingFuncs = append(ed.signingFuncs, removeFn)
 		item.AppendChild(removeBtn)
 

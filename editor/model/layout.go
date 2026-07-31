@@ -302,6 +302,15 @@ func cssFontFamily(name string) string {
 	return name
 }
 
+// markerTextGapPx is the whitespace a bullet/numbered marker glyph
+// (drawn flush at the start of its own reserved gutter width, see
+// (*editor).drawBlockDecorations in main.gox) leaves before the text
+// that follows it -- task #230's own reported bug ("need some spacing
+// between the text and the checkbox/bullet/ordinal") was this gap
+// being zero: the marker's reserved width doubled as the text's own
+// start offset with nothing left over as breathing room.
+const markerTextGapPx = 6
+
 // GutterIndentFor is the extra left margin a block kind reserves for its
 // own intrinsic gutter decoration (a bullet/number, a quote bar) -- see
 // (*editor).drawBlockDecorations in main.gox. Kind-intrinsic and
@@ -313,9 +322,9 @@ func cssFontFamily(name string) string {
 func GutterIndentFor(k BlockKind, level int) float64 {
 	switch k {
 	case BlockBulletItem:
-		return 20 + float64(level)*BulletLevelIndentPx
+		return 20 + float64(level)*BulletLevelIndentPx + markerTextGapPx
 	case BlockNumberedItem:
-		return 20
+		return 20 + markerTextGapPx
 	case BlockQuote:
 		return 16
 	case BlockCode:

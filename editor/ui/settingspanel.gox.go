@@ -164,7 +164,7 @@ func SettingsPanel() gox.Node {
 			}),
 		),
 		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-			btn("settings-save", "", "Save"),
+			btn("settings-save", "Save these settings", "Save"),
 		),
 	)
 	return modalPanel("settings-panel", "", children...)

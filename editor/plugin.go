@@ -275,12 +275,9 @@ func (ed *editor) renderPluginCommands() {
 	}
 	for _, cmd := range ed.plugin.commands {
 		name := cmd.Name
-		btn := ed.document.CreateElement("button")
-		btn.SetTextContent("Run: " + cmd.Label)
-		clickFn := jsFuncOf(func() {
+		btn, clickFn := ed.newButton("Run: "+cmd.Label, "Run this plugin command", func() {
 			ed.runPluginCommand(name)
 		})
-		btn.AddEventListener("click", clickFn)
 		ed.pluginCommandFuncs = append(ed.pluginCommandFuncs, clickFn)
 		list.AppendChild(btn)
 	}

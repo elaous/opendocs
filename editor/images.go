@@ -202,13 +202,14 @@ func (ed *editor) replaceImageFile(file browser.File, done func()) {
 // "clear" -- "Clear Caption" is its own separate context-menu item
 // (canvascontextmenu.go) for that.
 func (ed *editor) openImageCaptionPrompt(current string) {
-	answer := browser.Window().Prompt("Caption for this image", current)
-	if answer == "" {
-		return
-	}
-	ed.doc.SetImageCaption(answer)
-	ed.redraw()
-	ed.save()
+	ed.promptText("Caption for this image", current, func(answer string, ok bool) {
+		if !ok || answer == "" {
+			return
+		}
+		ed.doc.SetImageCaption(answer)
+		ed.redraw()
+		ed.save()
+	})
 }
 
 // downloadCurrentImage triggers a browser download of the image block

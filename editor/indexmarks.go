@@ -14,7 +14,6 @@ package editor
 
 import (
 	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/gojiberry/domrt/browser"
 )
 
 // wireIndex hooks up the File menu's own Insert Index item.
@@ -38,9 +37,13 @@ func (ed *editor) markSelectionForIndex() {
 		return
 	}
 	lo, _ := ed.doc.Selection()
-	term := browser.Window().Prompt("Index term", ed.selectedText())
-	ed.doc.MarkForIndex(lo, term)
-	ed.save()
+	ed.promptText("Index term", ed.selectedText(), func(term string, ok bool) {
+		// MarkForIndex itself no-ops on an empty term, so Cancel (which
+		// always pairs with term=="") and an explicitly-blanked confirm
+		// both fall out the same way without a separate check here.
+		ed.doc.MarkForIndex(lo, term)
+		ed.save()
+	})
 }
 
 // insertIndex generates a fresh alphabetized index from every

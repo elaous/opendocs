@@ -290,6 +290,15 @@ type editor struct {
 	saveTimerID     int
 	saveTimerActive bool
 
+	// lastVersionSnapshotText is the MarshalDocument text of whichever
+	// version (manual or periodic-automatic) was saved most recently --
+	// task #226's own periodic autoSaveVersionIfDirty (versions.go)
+	// compares against this each tick to skip saving an identical
+	// duplicate when nothing changed since the last one, manual saves
+	// included (saveNamedVersion updates it too, so the very next tick
+	// after a manual save doesn't immediately duplicate it).
+	lastVersionSnapshotText string
+
 	// saveFallbackActive/saveRetryTimerID/saveRetryTimerActive back
 	// flushSave's own local-cache fallback (task #161): once the
 	// configured backend's own Save call fails, flushSave writes the
@@ -677,6 +686,12 @@ type editor struct {
 	telemetryRecorder    *telemetry.Recorder
 	telemetryTimerID     int
 	telemetryTimerActive bool
+
+	// promptOnSubmit is the in-flight callback for whichever feature
+	// last called promptText (prompt.go, task #237) -- at most one
+	// prompt modal is ever open at a time, so a single field (not a
+	// stack) is enough. nil whenever the modal is closed/idle.
+	promptOnSubmit func(value string, ok bool)
 }
 
 func newEditor(doc *html.Document) *editor {
@@ -730,6 +745,18 @@ func newEditor(doc *html.Document) *editor {
 		ed.docSync = model.NewDocSync(replica)
 		ed.syncURL = syncURL
 	}
+	// Seeds autoSaveVersionIfDirty's own "changed since last snapshot"
+	// baseline to this document's actual starting content -- without
+	// this, lastVersionSnapshotText's zero value ("") would make the
+	// very first periodic tick look like a change happened even for a
+	// document nobody has touched yet since opening it. A parse
+	// failure (should never happen for a document that just loaded
+	// successfully) leaves it "", the same "compare against nothing"
+	// posture as before this seeding existed -- worst case, one extra
+	// autosaved version on the first tick, not a crash.
+	if s, err := model.MarshalDocument(ed.doc); err == nil {
+		ed.lastVersionSnapshotText = s
+	}
 	return ed
 }
 
@@ -767,6 +794,28 @@ func debugLoggingEnabled() bool {
 		return false
 	}
 	return u.Query().Get("debug") == "1"
+}
+
+// versionAutosaveIntervalMs reads ?versionAutosaveMs= off the page's
+// own URL, the same opt-in-per-load convention debugLoggingEnabled's
+// own ?debug= reads -- lets an e2e test (verify_versions.ts) drive
+// task #226's own periodic autoSaveVersionIfDirty on a short, real
+// interval instead of the production versionAutosaveInterval (10
+// minutes, far too long to actually wait out in a test). Absent,
+// unparseable, or non-positive falls back to versionAutosaveInterval
+// unchanged -- a normal editing session (no query param at all) always
+// gets the real default.
+func versionAutosaveIntervalMs() int {
+	href := browser.Window().Location().Get("href").String()
+	u, err := url.Parse(href)
+	if err != nil {
+		return versionAutosaveInterval
+	}
+	ms, err := strconv.Atoi(u.Query().Get("versionAutosaveMs"))
+	if err != nil || ms <= 0 {
+		return versionAutosaveInterval
+	}
+	return ms
 }
 
 // loadDocument restores autosaved content from storage (whichever
@@ -1127,9 +1176,80 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			width := next.X - cl.X
 			if next.Line != cl.Line || width <= 0 {
 				width = 8
+				// An image block's own line is a single placeholder
+				// character with no next char on the same visual line,
+				// so the fallback above always fired for it, drawing an
+				// 8px sliver instead of a rect spanning the image (task
+				// #231: "image selection... not showing up as outline").
+				// Use the image's own actual displayed width instead,
+				// the same ImageDisplaySize call drawBlockDecorations
+				// itself draws the image at.
+				if lineOfChar < len(ed.doc.Blocks) && ed.doc.Blocks[lineOfChar].Kind == model.BlockImage {
+					cols := 1
+					if lineOfChar < len(lineColCounts) {
+						cols = lineColCounts[lineOfChar]
+					}
+					gap := model.DefaultColumnGap
+					if lineOfChar < len(lineColGaps) {
+						gap = lineColGaps[lineOfChar]
+					}
+					var widths []float64
+					if lineOfChar < len(lineColWidths) {
+						widths = lineColWidths[lineOfChar]
+					}
+					colWidth := ed.doc.ColumnWidthAt(cols, cl.Column, gap, widths)
+					if imgW, _ := model.ImageDisplaySize(ed.doc.Blocks[lineOfChar], colWidth); imgW > 0 {
+						width = imgW
+					}
+				}
 			}
 			rh := rowHeightOfLine(lineOfChar, cl.Column)
 			ed.ctx.FillRect(cl.X, model.RowBoxTop(cl.Y, rh)-ed.scrollY, width, rh)
+		}
+	}
+
+	// Highlight the image block the primary cursor is currently on --
+	// distinct from the per-cursor selection loop just above, because
+	// an image's own logical line is always genuinely zero characters
+	// wide (LogicalLines' own [Start,End) span for it: Start == End, no
+	// placeholder rune in the buffer at all, just an empty line the
+	// block metadata alone marks as BlockImage). A plain click leaves
+	// Anchor == Cursor with no selection whatsoever for that loop to
+	// draw, so without this a click landing on an image gave no visual
+	// sign it had "selected" it, even though SetImageFloat/
+	// SetImageWrapContour/StepImageRotation/SetImageClip (and this same
+	// redraw's own toolbar Float/Wrap sync, updateToolbarState) were
+	// already silently keyed off exactly this same LineContaining(Cursor)
+	// check. Keyed off the cursor position directly rather than a
+	// selection range, so it also works for the one line position with
+	// no character before it to build a range from at all: an image as
+	// the very first block in the document (Start == End == 0).
+	if li := model.LineContaining(ed.doc.LogicalLines(), ed.doc.Cursor); li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockImage {
+		meta := ed.doc.Blocks[li]
+		cl := lay.Chars[ed.doc.Cursor]
+		cols := 1
+		if li < len(lineColCounts) {
+			cols = lineColCounts[li]
+		}
+		gap := model.DefaultColumnGap
+		if li < len(lineColGaps) {
+			gap = lineColGaps[li]
+		}
+		var widths []float64
+		if li < len(lineColWidths) {
+			widths = lineColWidths[li]
+		}
+		colWidth := ed.doc.ColumnWidthAt(cols, cl.Column, gap, widths)
+		if w, h := model.ImageDisplaySize(meta, colWidth); w > 0 && h > 0 {
+			top := model.RowBoxTop(cl.Y, rowHeightOfLine(li, cl.Column))
+			if meta.ImageFloat != model.FloatNone {
+				// Matches drawBlockDecorations' own float-specific top --
+				// see that function's doc comment for why a float's own
+				// row is measured from its baseline, not rowBoxTop.
+				top = cl.Y - model.FontSize
+			}
+			ed.ctx.SetFillStyle("rgba(37, 99, 235, 0.25)")
+			ed.ctx.FillRect(cl.X, top-ed.scrollY, w, h)
 		}
 	}
 
@@ -1218,7 +1338,8 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			textColor = defaultTextColor
 		}
 		ed.ctx.SetFillStyle(textColor)
-		ed.ctx.SetFont(model.FontFor(ed.doc.Blocks[lineOfChar].Kind, ed.doc.EffectiveStyle(lineOfChar, i), charFmt))
+		effStyle := ed.doc.EffectiveStyle(lineOfChar, i)
+		ed.ctx.SetFont(model.FontFor(ed.doc.Blocks[lineOfChar].Kind, effStyle, charFmt))
 		// Superscript raises the glyph visually and Subscript lowers it
 		// (both already shrink the font in fontFor/layoutDocument so
 		// measurement and drawing agree) without moving its stored
@@ -1237,7 +1358,13 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		// rendering does by default -- at y+2 (just under the
 		// baseline) for Underline, y-fontSize*0.3 (roughly through a
 		// lowercase glyph's own middle) for Strikethrough.
-		if charFmt.Underline {
+		// effStyle.Underline, not the raw charFmt.Underline: a run whose
+		// Underline comes from a named style (e.g. "Link", StyleName-
+		// only -- InsertLink itself never sets CharFormat.Underline)
+		// resolves through EffectiveStyle, and checking the unresolved
+		// field here meant a linked run's own underline never actually
+		// drew (task #223).
+		if effStyle.Underline {
 			ed.ctx.SetStrokeStyle(textColor)
 			ed.ctx.SetLineWidth(1)
 			ed.ctx.BeginPath()
@@ -1307,7 +1434,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 				continue // has a selection -- the highlight above stands in for a caret
 			}
 			cl := lay.Chars[c.Pos]
-			rh := ed.doc.RowHeightAt(c.Pos)
+			rh := ed.doc.CaretHeightAt(c.Pos)
 			ed.ctx.BeginPath()
 			ed.ctx.MoveTo(cl.X, model.RowBoxTop(cl.Y, rh)-ed.scrollY)
 			ed.ctx.LineTo(cl.X, model.RowBoxTop(cl.Y, rh)-ed.scrollY+rh)
@@ -1689,6 +1816,8 @@ func (ed *editor) updateToolbarState() {
 	setActive("toolbar-align-center", bf.Alignment.OK && bf.Alignment.Value == model.AlignCenter)
 	setActive("toolbar-align-right", bf.Alignment.OK && bf.Alignment.Value == model.AlignRight)
 	setActive("toolbar-align-justify", bf.Alignment.OK && bf.Alignment.Value == model.AlignJustify)
+	setActive("toolbar-bullet", bf.Kind.OK && bf.Kind.Value == model.BlockBulletItem)
+	setActive("toolbar-numbered", bf.Kind.OK && bf.Kind.Value == model.BlockNumberedItem)
 	styleSelect := ed.element("toolbar-style")
 	if bf.StyleName.OK {
 		styleSelect.SetValue(bf.StyleName.Value)
@@ -1716,6 +1845,25 @@ func (ed *editor) updateToolbarState() {
 
 	ed.element("toolbar-undo").AsButton().SetDisabled(ed.viewMode || ed.history == nil || len(ed.history.Stack) == 0)
 	ed.element("toolbar-redo").AsButton().SetDisabled(ed.viewMode || ed.history == nil || len(ed.history.RedoStack) == 0)
+
+	// Float/Wrap only ever act on the image block under the primary
+	// cursor (SetImageFloat/SetImageWrapContour, both no-ops off one) --
+	// mirror that here so the pickers themselves show it: disabled off
+	// an image line (mutatingToolbarIDs' own viewMode-driven disable,
+	// refreshViewModeUI, composes with this rather than replacing it,
+	// same as toolbar-undo/-redo above), and synced to the selected
+	// image's own current Float/WrapContour rather than whatever was
+	// last picked for a different image or left over from before.
+	li := model.LineContaining(ed.doc.LogicalLines(), ed.doc.Cursor)
+	onImage := li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockImage
+	floatSelect := ed.element("toolbar-float")
+	wrapSelect := ed.element("toolbar-wrap")
+	floatSelect.Set("disabled", ed.viewMode || !onImage)
+	wrapSelect.Set("disabled", ed.viewMode || !onImage)
+	if onImage {
+		floatSelect.SetValue(ed.doc.Blocks[li].ImageFloat.String())
+		wrapSelect.SetValue(wrapModeName(ed.doc.Blocks[li].WrapContour))
+	}
 }
 
 // mutatingToolbarIDs lists every toolbar control (outside Undo/Redo,
@@ -1825,6 +1973,49 @@ func (ed *editor) canvasLocal(x, y float64) (float64, float64) {
 	return (x - rect.Left) / ed.zoom, (y - rect.Top) / ed.zoom
 }
 
+// pointerNearChar reports whether document-space position (lx, docY)
+// is actually near character idx's own visual row -- not just "the
+// character HitTest resolved to." HitTest always snaps to whichever
+// character is *closest*, however far away that actually is (the
+// right behavior for cursor placement, which must always land
+// somewhere), but link/comment hover previews and comment-reveal-on-
+// click reused that same unbounded snap to decide whether to pop
+// something up, so a link/comment tooltip -- or the comments sidebar
+// reveal on click -- fired from anywhere on a mostly-empty canvas, not
+// just near the actual word/line it was about (task #222).
+//
+// Checks the whole row idx's own character sits on, not a tight
+// per-glyph box: close enough vertically (within that row's own
+// height) and horizontally within where that row's own text actually
+// spans (plus a little padding) -- generous enough that real, on-text
+// hovers/clicks never misfire (this only needs to reject "nowhere near
+// any text on this row at all"), while still refusing anything below/
+// beside a short row's own last line of real content, which is
+// exactly the "anywhere on the canvas" complaint.
+func (ed *editor) pointerNearChar(lay *model.Layout, idx int, lx, docY float64) bool {
+	if idx < 0 || idx >= len(lay.Chars) {
+		return false
+	}
+	cl := lay.Chars[idx]
+	if model.Abs(docY-cl.Y) > ed.doc.RowHeightAt(idx) {
+		return false
+	}
+	rowMinX, rowMaxX := cl.X, cl.X
+	for _, other := range lay.Chars {
+		if other.Line != cl.Line {
+			continue
+		}
+		if other.X < rowMinX {
+			rowMinX = other.X
+		}
+		if other.X > rowMaxX {
+			rowMaxX = other.X
+		}
+	}
+	const pad = 20.0
+	return lx >= rowMinX-pad && lx <= rowMaxX+pad
+}
+
 // resizeCanvas sizes the canvas's backing store to the current page's
 // own width times ed.zoom (see document.pageDimensions), and to fill
 // the browser window's remaining height below the toolbar (with a
@@ -1900,8 +2091,29 @@ func (ed *editor) scrollToCursor(viewportH float64) {
 func (ed *editor) clampScroll(lay *model.Layout, viewportH float64) {
 	_, pageH := ed.doc.PageDimensions()
 	contentHeight := ed.doc.PageTop(lay.Pages-1) + pageH
+	lastCharBottom := lay.Chars[len(lay.Chars)-1].Y + ed.doc.EffectiveMarginBottom()
+	// A configured header/footer/page-number (task #84) always paints
+	// at a fixed distance from its own page's top/bottom edge,
+	// regardless of how little actual text that page holds -- trimming
+	// to lastCharBottom below would then clamp scrolling short of ever
+	// reaching it on a page whose real content ends well above that.
+	hasPageFurniture := ed.doc.HeaderText != "" || ed.doc.FooterText != "" || ed.doc.PageNumberPosition != ""
 	if ed.doc.Pageless {
-		contentHeight = lay.Chars[len(lay.Chars)-1].Y + ed.doc.EffectiveMarginBottom()
+		contentHeight = lastCharBottom
+	} else if lastCharBottom < contentHeight && !hasPageFurniture {
+		// Every page before the last is a completed page, so its full
+		// fixed height is real scrollable content -- but the fixed
+		// height above assumes the *last* page is also completely
+		// full, which inflates maxScroll by a whole page of trailing
+		// whitespace for any document that doesn't happen to end
+		// exactly at a page boundary (task #239: a short, single-page
+		// document could still scroll a full page's worth). Capping at
+		// where the last character actually landed removes only that
+		// excess, since it can never fall below the completed pages'
+		// own height (lastCharBottom always includes every earlier
+		// page's full height, Y being absolute across the whole
+		// document).
+		contentHeight = lastCharBottom
 	}
 	maxScroll := contentHeight - viewportH
 	if maxScroll < 0 {
@@ -2016,7 +2228,13 @@ func (ed *editor) wire() {
 		// comments sidebar (task #139), alongside -- not instead of --
 		// ordinary cursor placement above, the same way this codebase
 		// never lets one click-time effect silently override another.
-		if id, ok := ed.doc.CommentAt(idx); ok {
+		// Gated on pointerNearChar (task #222): without it, this fired
+		// from anywhere on the canvas, since CommentAt only cares what
+		// HitTest's own always-snaps-somewhere idx resolved to.
+		// CommentAt(idx) reports on the character at idx-1 (its own
+		// "immediately before pos" convention), so that's what the
+		// proximity check needs to be measured against too.
+		if id, ok := ed.doc.CommentAt(idx); ok && ed.pointerNearChar(ed.lastLayout, idx-1, lx, docY) {
 			ed.revealComment(id)
 		}
 		ed.dragging = true
@@ -2054,7 +2272,18 @@ func (ed *editor) wire() {
 		idx := model.HitTest(ed.lastLayout, p, lx, docY)
 
 		if !ed.dragging {
-			if href, ok := ed.doc.LinkAt(idx); ok {
+			// Each of these three "at" lookups only cares what
+			// HitTest's own always-snaps-somewhere idx resolved to,
+			// with no idea how far the pointer actually is from that
+			// position -- so every one of these tooltips used to pop
+			// up from anywhere on a mostly-empty canvas, not just near
+			// the actual word/character they're about (task #222).
+			// pointerNearChar gates each on real proximity instead.
+			// LinkAt/CommentAt both report on the character at idx-1
+			// (their own "immediately before pos" convention);
+			// spellGrammarPreviewAt checks idx itself directly against
+			// a [lo,hi] span, so its own proximity check uses idx.
+			if href, ok := ed.doc.LinkAt(idx); ok && ed.pointerNearChar(ed.lastLayout, idx-1, lx, docY) {
 				ed.showLinkPreview(href, evt.X, evt.Y)
 			} else {
 				ed.hideLinkPreview()
@@ -2065,7 +2294,7 @@ func (ed *editor) wire() {
 			// each positioned identically off the same pointer
 			// coordinates, the same way this codebase never makes one
 			// per-character field's own UI presence depend on another's.
-			if id, ok := ed.doc.CommentAt(idx); ok {
+			if id, ok := ed.doc.CommentAt(idx); ok && ed.pointerNearChar(ed.lastLayout, idx-1, lx, docY) {
 				if text, ok := ed.commentTextByID(id); ok {
 					ed.showCommentPreview(text, evt.X, evt.Y)
 				}
@@ -2075,10 +2304,28 @@ func (ed *editor) wire() {
 			// Task #160's own inline squiggle hover tooltip -- the same
 			// third-parallel-overlay shape Link/Comment already are just
 			// above, see spellgrammarinline.go's own doc comment.
-			if text, ok := ed.spellGrammarPreviewAt(idx); ok {
+			if text, ok := ed.spellGrammarPreviewAt(idx); ok && ed.pointerNearChar(ed.lastLayout, idx, lx, docY) {
 				ed.showSpellGrammarPreview(text, evt.X, evt.Y)
 			} else {
 				ed.hideSpellGrammarPreview()
+			}
+			// Task #229's own fix: a form field (checkbox included) only
+			// responds to a click while ed.formFillMode is on --
+			// fillFormField's own doc comment (formfields.go) explains
+			// why that gate exists at all -- but clicking one with fill
+			// mode off used to silently fall through to plain cursor
+			// placement with no sign a mode switch was needed. A
+			// not-allowed hover cursor (the same disabled-state signal
+			// index.html's own `.find-toggle:disabled` CSS already uses)
+			// makes that state visible before the click, gated on
+			// pointerNearChar the same way every other hover effect here
+			// is, so it never fires from HitTest's own unbounded
+			// nearest-match snap.
+			li := model.LineContaining(ed.doc.LogicalLines(), idx)
+			if !ed.formFillMode && li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockFormField && ed.pointerNearChar(ed.lastLayout, idx, lx, docY) {
+				ed.canvasElem.Style().Set("cursor", "not-allowed")
+			} else {
+				ed.canvasElem.Style().Set("cursor", "")
 			}
 			return
 		}
@@ -2418,6 +2665,13 @@ func (ed *editor) wire() {
 		ed.caretOn = !ed.caretOn
 		ed.redrawPreservingScroll()
 	}, 500)
+	// Task #226's own periodic version snapshot -- see
+	// autoSaveVersionIfDirty's own doc comment (versions.go) for why
+	// this is a separate timer from save()'s own much shorter content-
+	// autosave debounce, not the same interval reused.
+	window.SetInterval(func() {
+		ed.autoSaveVersionIfDirty()
+	}, versionAutosaveIntervalMs())
 	// A tab closing mid-debounce would otherwise lose whatever's typed
 	// since the last flush -- flushSave is idempotent (a no-op re-write
 	// of the same content) when nothing's actually pending, so this
@@ -2607,6 +2861,7 @@ func Main() {
 
 	ed.initUndo()
 	ed.wire()
+	ed.wirePromptModal()
 	ed.wireStyleEditor()
 	ed.wireConfig()
 	ed.applyConfig()

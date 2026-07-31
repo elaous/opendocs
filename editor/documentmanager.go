@@ -409,52 +409,22 @@ func (ed *editor) openDocManagerMenu(id string, x, y float64) {
 	menu.ClassListAdd("docmanager-contextmenu")
 	menu.SetAttribute("style", fmt.Sprintf("left: %.0fpx; top: %.0fpx;", x, y))
 
-	// menuIcon builds one Material Symbols icon span (index.html's own
-	// font subset -- ui/toolbar.gox's iconSpan is the same pattern
-	// built declaratively instead) to prefix a menu button's label.
-	menuIcon := func(name string) *html.Element {
-		icon := ed.document.CreateElement("span")
-		icon.ClassListAdd("material-symbols-outlined")
-		icon.SetAttribute("aria-hidden", "true")
-		icon.SetTextContent(name)
-		return icon
+	// item builds one menu button (newFlatButton, button.go: a
+	// Material Symbols icon plus label, index.html's own .flat-btn
+	// class) that closes this menu before running action -- the same
+	// shape canvascontextmenu.go's own item closure uses.
+	item := func(iconName, label, title string, action func()) {
+		btn, fn := ed.newFlatButton(iconName, label, title, func() {
+			ed.closeDocManagerMenu()
+			action()
+		})
+		ed.docManagerMenuFuncs = append(ed.docManagerMenuFuncs, fn)
+		menu.AppendChild(btn)
 	}
 
-	dupBtn := ed.document.CreateElement("button")
-	dupBtn.SetAttribute("title", "Duplicate this document")
-	dupBtn.AppendChild(menuIcon("content_copy"))
-	dupBtn.AppendChild(ed.document.CreateTextNode("Duplicate"))
-	dupFn := jsFuncOf(func() {
-		ed.closeDocManagerMenu()
-		ed.duplicateDocument(id)
-	})
-	dupBtn.AddEventListener("click", dupFn)
-	ed.docManagerMenuFuncs = append(ed.docManagerMenuFuncs, dupFn)
-	menu.AppendChild(dupBtn)
-
-	tagBtn := ed.document.CreateElement("button")
-	tagBtn.SetAttribute("title", "Edit this document's own tags")
-	tagBtn.AppendChild(menuIcon("sell"))
-	tagBtn.AppendChild(ed.document.CreateTextNode("Edit Tags…"))
-	tagFn := jsFuncOf(func() {
-		ed.closeDocManagerMenu()
-		ed.editDocumentTags(id)
-	})
-	tagBtn.AddEventListener("click", tagFn)
-	ed.docManagerMenuFuncs = append(ed.docManagerMenuFuncs, tagFn)
-	menu.AppendChild(tagBtn)
-
-	delBtn := ed.document.CreateElement("button")
-	delBtn.SetAttribute("title", "Delete this document")
-	delBtn.AppendChild(menuIcon("delete"))
-	delBtn.AppendChild(ed.document.CreateTextNode("Delete"))
-	delFn := jsFuncOf(func() {
-		ed.closeDocManagerMenu()
-		ed.deleteDocument(id)
-	})
-	delBtn.AddEventListener("click", delFn)
-	ed.docManagerMenuFuncs = append(ed.docManagerMenuFuncs, delFn)
-	menu.AppendChild(delBtn)
+	item("content_copy", "Duplicate", "Duplicate this document", func() { ed.duplicateDocument(id) })
+	item("sell", "Edit Tags…", "Edit this document's own tags", func() { ed.editDocumentTags(id) })
+	item("delete", "Delete", "Delete this document", func() { ed.deleteDocument(id) })
 
 	root.AppendChild(menu)
 }
@@ -586,11 +556,11 @@ func (ed *editor) duplicateDocument(id string) {
 // editDocumentTags prompts for id's own tags -- a single comma-
 // separated text field, prefilled with its current tags joined by
 // ", " -- and applies the result via SetDocumentTags. A cancelled
-// prompt returns "" the same as an OK on a blank field (see
-// browser.Window.Prompt's own doc comment), so an empty result here
-// is treated as "no change" rather than wiping existing tags -- the
-// same tradeoff tag.go's own openBlockTagPrompt takes, for the same
-// reason. There's no separate "clear all tags" affordance beyond
+// prompt returns ok=false the same as an OK on a blank field returns
+// answer="" (see promptText's own doc comment), so an empty result
+// here is treated as "no change" rather than wiping existing tags --
+// the same tradeoff tag.go's own openBlockTagPrompt takes, for the
+// same reason. There's no separate "clear all tags" affordance beyond
 // this: submitting a genuinely non-empty-but-all-whitespace value
 // (e.g. " ") would still parse to zero tags via SetDocumentTags, so
 // that remains possible, just not indistinguishable-from-Cancel.
@@ -607,26 +577,28 @@ func (ed *editor) duplicateDocument(id string) {
 // that reads storage before it lands) would otherwise show stale
 // (pre-edit) tags on the card that was just edited.
 //
-// Only the other-document branch is guarded by tryBeginAsync/endAsync
-// (task #164, key "doc-tags") -- the live-doc branch is synchronous
-// (browser.Window.Prompt blocks the calling goroutine itself until
-// dismissed, so there's no way for a second click to land while one
-// is already showing).
+// The other-document branch is guarded by tryBeginAsync/endAsync
+// (task #164, key "doc-tags") for the Load/Save round trip itself;
+// promptText's own single-in-flight-prompt guard (prompt.go) now
+// covers the case the old blocking browser.Window.Prompt got for free
+// (a second click landing while the tag prompt is still open) for both
+// branches.
 func (ed *editor) editDocumentTags(id string) {
 	if id == ed.docID {
-		answer := browser.Window().Prompt("Tags (comma-separated)", strings.Join(ed.doc.Tags, ", "))
-		if answer == "" {
-			return
-		}
-		ed.doc.SetDocumentTags(answer)
-		ed.save()
-		for i := range ed.docManagerSummaries {
-			if ed.docManagerSummaries[i].ID == id {
-				ed.docManagerSummaries[i].Tags = ed.doc.Tags
-				break
+		ed.promptText("Tags (comma-separated)", strings.Join(ed.doc.Tags, ", "), func(answer string, ok bool) {
+			if !ok || answer == "" {
+				return
 			}
-		}
-		ed.applyDocumentManagerFilter()
+			ed.doc.SetDocumentTags(answer)
+			ed.save()
+			for i := range ed.docManagerSummaries {
+				if ed.docManagerSummaries[i].ID == id {
+					ed.docManagerSummaries[i].Tags = ed.doc.Tags
+					break
+				}
+			}
+			ed.applyDocumentManagerFilter()
+		})
 		return
 	}
 	if !ed.tryBeginAsync("doc-tags") {
@@ -634,28 +606,31 @@ func (ed *editor) editDocumentTags(id string) {
 	}
 	storage := ed.storage
 	go func() {
-		defer ed.endAsync("doc-tags")
 		data, ok, err := storage.Load(id)
 		if err != nil || !ok {
+			ed.endAsync("doc-tags")
 			return
 		}
 		d, err := model.UnmarshalDocument(string(data), "docmanager-tag-edit")
 		if err != nil {
+			ed.endAsync("doc-tags")
 			return
 		}
-		answer := browser.Window().Prompt("Tags (comma-separated)", strings.Join(d.Tags, ", "))
-		if answer == "" {
-			return
-		}
-		d.SetDocumentTags(answer)
-		out, err := model.MarshalDocument(d)
-		if err != nil {
-			return
-		}
-		if err := storage.Save(id, []byte(out)); err != nil {
-			return
-		}
-		ed.renderDocumentManagerList()
+		ed.promptText("Tags (comma-separated)", strings.Join(d.Tags, ", "), func(answer string, ok bool) {
+			defer ed.endAsync("doc-tags")
+			if !ok || answer == "" {
+				return
+			}
+			d.SetDocumentTags(answer)
+			out, err := model.MarshalDocument(d)
+			if err != nil {
+				return
+			}
+			if err := storage.Save(id, []byte(out)); err != nil {
+				return
+			}
+			ed.renderDocumentManagerList()
+		})
 	}()
 }
 

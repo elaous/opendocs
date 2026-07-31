@@ -8,7 +8,10 @@
 // maintains.
 package model
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 // BlockKind is the structural type of one logical line.
 type BlockKind int
@@ -583,6 +586,62 @@ func (d *Document) TryScriptShortcut(triggerRune rune) bool {
 	return true
 }
 
+// TryScriptShortcutOnEnter is TryScriptShortcut's natural-input
+// counterpart (task #234): "2^3" or "H_2O" typed plainly, with no
+// closing delimiter, converting on Enter rather than needing a second
+// "^"/"_" typed as a closer. Scans backward from the cursor over a run
+// of letters/digits for a single "^"/"_" immediately before it, itself
+// preceded by at least one more letter/digit (so a delimiter with
+// nothing on one side isn't treated as a script marker) -- and, since
+// this fires on every Enter rather than only when a matching second
+// delimiter was just typed, additionally requires a digit somewhere in
+// the run being converted, matching both reported examples (exponent
+// "3", subscript "2") and keeping this from firing on ordinary
+// snake_case identifiers ending a line, which normally have no digits
+// in their final segment. Only called from NewlineSmart, which has
+// already collapsed to the primary cursor.
+func (d *Document) TryScriptShortcutOnEnter() bool {
+	lines := d.LogicalLines()
+	li := LineContaining(lines, d.Cursor)
+	line := lines[li]
+
+	end := d.Cursor
+	hasDigit := false
+	i := end - 1
+	for i >= line.Start {
+		r := d.RuneAt(i)
+		if r == '^' || r == '_' {
+			break
+		}
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			return false
+		}
+		if unicode.IsDigit(r) {
+			hasDigit = true
+		}
+		i--
+	}
+	if i < line.Start || end-i < 2 || !hasDigit {
+		return false // no delimiter found, nothing after it, or no digit to convert
+	}
+	if i == line.Start || (!unicode.IsLetter(d.RuneAt(i-1)) && !unicode.IsDigit(d.RuneAt(i-1))) {
+		return false // delimiter has nothing before it to attach to
+	}
+
+	var kind formatKind
+	switch d.RuneAt(i) {
+	case '^':
+		kind = FormatSuperscript
+	case '_':
+		kind = FormatSubscript
+	}
+	d.removeRange(i, i+1)
+	spanLo, spanHi := i, end-1
+	d.toggleSelectionFormat(spanLo, spanHi, kind)
+	d.Cursor, d.Anchor = spanHi, spanHi
+	return true
+}
+
 // removeRange deletes buf[lo:hi) and collapses the primary cursor to
 // lo. Callers must already have collapsed ExtraCursors first (see
 // tryMarkdownShortcut), since this only ever touches the primary.
@@ -744,6 +803,18 @@ func (d *Document) TryTableShortcut() bool {
 // single-cursor mode) instead of a latent bug.
 func (d *Document) NewlineSmart() {
 	d.CollapseCursors()
+	// Task #234's own fix: a plain "2^3"/"H_2O" (no closing delimiter)
+	// converts here, on Enter, rather than needing TryScriptShortcut's
+	// own second "^"/"_" to be typed as a closer -- see
+	// TryScriptShortcutOnEnter's own doc comment. Called before
+	// computing lines/li/line/kind below (not after, the way
+	// TryTableShortcut's own early-return call is): it mutates the
+	// buffer in place (removing the delimiter) without changing block
+	// structure, so unlike TryTableShortcut this never returns early --
+	// the rest of NewlineSmart's own Enter handling still needs to run
+	// against post-mutation positions, which recomputing lines/line
+	// here (rather than after) guarantees.
+	d.TryScriptShortcutOnEnter()
 	lines := d.LogicalLines()
 	li := LineContaining(lines, d.Cursor)
 	line := lines[li]
@@ -1241,6 +1312,11 @@ type blockFormatState struct {
 	SpaceBefore          Uniform[float64]
 	FirstLineIndent      Uniform[float64]
 	Alignment            Uniform[string]
+	// Kind is the spanned blocks' own uniform BlockKind (task #233's
+	// own fix): lets the toolbar reflect a bullet/numbered list button
+	// as active when the cursor sits in one, the same way Alignment
+	// already lets it reflect Left/Center/Right/Justify.
+	Kind Uniform[BlockKind]
 }
 
 // CurrentBlockFormat computes blockFormatState for d's primary
@@ -1274,6 +1350,9 @@ func (d *Document) CurrentBlockFormat() blockFormatState {
 		}),
 		Alignment: blockUniform(d, first, last, func(li int) string {
 			return NormalizeAlignment(d.StyleForBlock(li).Alignment)
+		}),
+		Kind: blockUniform(d, first, last, func(li int) BlockKind {
+			return d.Blocks[li].Kind
 		}),
 	}
 }
@@ -1919,6 +1998,30 @@ func (d *Document) RowHeightAt(idx int) float64 {
 		return RowHeightForLine(d.StyleForBlock(li), maxSize)
 	}
 	return LineHeight
+}
+
+// CaretHeightAt returns the height the blinking caret should draw at
+// idx -- unlike RowHeightAt (deliberately the *whole logical line's*
+// tallest run, so a heading's own row is heading-tall throughout),
+// this uses only the font size of the single character immediately
+// before idx (the same "new text continues the preceding character's
+// own formatting" convention CurrentFormat already uses for a
+// collapsed cursor), so the caret itself matches the text actually
+// being typed/near the cursor rather than inflating to match an
+// unrelated larger run elsewhere in the same paragraph (task #228).
+// Falls back to the block's own style size at the very start of a
+// block, where there's no preceding character in the same block to
+// inherit from.
+func (d *Document) CaretHeightAt(idx int) float64 {
+	li := d.LineOf(idx)
+	style := d.StyleForBlock(li)
+	size := FontSize * style.FontSizeMultiplier
+	if pos := idx - 1; pos >= 0 && pos < d.Len() && d.LineOf(pos) == li {
+		if f := d.FmtAt(pos).FontSize; f > 0 {
+			size = f
+		}
+	}
+	return RowHeightForLine(style, size)
 }
 
 // NumberedItemIndex returns li's 1-based position within the run of

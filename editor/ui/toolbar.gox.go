@@ -79,6 +79,28 @@ func iconBtnNode(id, iconName, title string, content ...gox.Node) gox.Node {
 	return gox.El("button", attrs, nodes...)
 }
 
+// flatBtn renders a "flat" menu-item button (index.html's own
+// .flat-btn class, one shared declaration replacing what used to be
+// three separately hand-duplicated ones): icon + label, no border or
+// background except on hover. The File menu (filemenu.gox) and both
+// context menus (canvas/document manager, canvascontextmenu.go/
+// documentmanager.go) all use this same shape, since a dropdown list
+// is read top-to-bottom rather than scanned the way the icon-only
+// toolbar is -- see Toolbar's own doc comment for that distinction,
+// and why iconBtn's own buttons drop their label instead. label lives
+// in its own id'd child span, not a bare text-node sibling of
+// iconSpan, the same reason iconBtn's own doc comment gives: UI-
+// language switching (i18n.go's applyUILanguage) needs to replace just
+// the label text, and a real textContent setter on the button itself
+// would wipe the icon span out alongside it.
+func flatBtn(id, iconName, title, label string) gox.Node {
+	attrs := []gox.Attr{gox.A("id", id), gox.A("class", "flat-btn")}
+	if title != "" {
+		attrs = append(attrs, gox.A("title", title))
+	}
+	return gox.El("button", attrs, iconSpan(iconName), gox.El("span", []gox.Attr{gox.A("id", id+"-label")}, gox.Text(label)))
+}
+
 // mirroredIcon wraps iconSpan in .icon-mirror (index.html), flipping
 // it horizontally -- the right-indent pair (toolbar-indentright-*)
 // reuses the left-indent icons this way rather than a second,

@@ -95,27 +95,16 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 	menu.ClassListAdd("canvas-contextmenu")
 	menu.SetAttribute("style", fmt.Sprintf("left: %.0fpx; top: %.0fpx;", x, y))
 
-	// item builds one menu button carrying a Material Symbols icon
-	// (index.html's own font subset -- see ui/toolbar.gox's iconSpan
-	// for the same pattern built declaratively instead) and a tooltip,
-	// the same icon+tooltip treatment the toolbar and File menu carry.
+	// item builds one menu button (newFlatButton, button.go: a Material
+	// Symbols icon plus label, index.html's own .flat-btn class) that
+	// closes this menu before running action -- the same icon+tooltip
+	// treatment the toolbar and File menu carry.
 	item := func(iconName, label, title string, action func()) {
-		btn := ed.document.CreateElement("button")
-		if title != "" {
-			btn.SetAttribute("title", title)
-		}
-		icon := ed.document.CreateElement("span")
-		icon.ClassListAdd("material-symbols-outlined")
-		icon.SetAttribute("aria-hidden", "true")
-		icon.SetTextContent(iconName)
-		btn.AppendChild(icon)
-		btn.AppendChild(ed.document.CreateTextNode(label))
-		clickFn := jsFuncOf(func() {
+		btn, fn := ed.newFlatButton(iconName, label, title, func() {
 			ed.closeCanvasContextMenu()
 			action()
 		})
-		btn.AddEventListener("click", clickFn)
-		ed.canvasContextMenuFuncs = append(ed.canvasContextMenuFuncs, clickFn)
+		ed.canvasContextMenuFuncs = append(ed.canvasContextMenuFuncs, fn)
 		menu.AppendChild(btn)
 	}
 
@@ -297,10 +286,10 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			}
 		}
 		if !ed.viewMode {
-			item("format_bold", "Bold", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatBold); ed.redraw(); ed.save() })
-			item("format_italic", "Italic", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatItalic); ed.redraw(); ed.save() })
-			item("format_underlined", "Underline", "", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatUnderline); ed.redraw(); ed.save() })
-			item("format_clear", "Clear Formatting", "", func() { ed.doc.ClearSelectionFormatAllCursors(); ed.redraw(); ed.save() })
+			item("format_bold", "Bold", "Bold (Ctrl/Cmd+B)", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatBold); ed.redraw(); ed.save() })
+			item("format_italic", "Italic", "Italic (Ctrl/Cmd+I)", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatItalic); ed.redraw(); ed.save() })
+			item("format_underlined", "Underline", "Underline (Ctrl/Cmd+U)", func() { ed.doc.ToggleSelectionFormatAllCursors(model.FormatUnderline); ed.redraw(); ed.save() })
+			item("format_clear", "Clear Formatting", "Clear Formatting (Ctrl/Cmd+\\)", func() { ed.doc.ClearSelectionFormatAllCursors(); ed.redraw(); ed.save() })
 			item("format_paint", "Copy Formatting", "Copy this selection's formatting, then drag-select new text to apply it", ed.armCopyFormat)
 			// Task #97's own redesign: on-request and scoped to whatever
 			// text is currently selected (CharFormat.Hyphenatable, see its
@@ -322,7 +311,7 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			item("content_paste", "Paste", "Paste from the clipboard", ed.pasteClipboard)
 			item("text_fields", "Paste as text", "Paste from the clipboard without formatting", ed.pasteAsText)
 		}
-		item("select_all", "Select All", "", func() { ed.doc.SelectAll(); ed.redraw(); ed.save() })
+		item("select_all", "Select All", "Select the entire document (Ctrl/Cmd+A)", func() { ed.doc.SelectAll(); ed.redraw(); ed.save() })
 		// Task #155's own item: only cursor/selection state changes, no
 		// document content, so (like Select All above) it's offered in
 		// both modes -- but only when there's a real selection to convert,
