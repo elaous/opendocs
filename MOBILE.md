@@ -6,9 +6,9 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 17 as of this writing).
+Phase 18 as of this writing).
 
-## Status: the core editing loop has started -- click, focus, and basic typing are real
+## Status: Tier A's core editing loop is done -- click, drag/Shift+arrow selection, focus, and basic typing are all real
 
 Every real `editor/ui/*.gox` component renders through
 [`gojiberry/goxgio`](https://github.com/elaous/gojiberry/tree/main/goxgio)
@@ -22,9 +22,9 @@ flowing algorithm the web build itself uses.
 As of Phase 17, the canvas is no longer read-only: a real click places
 a real cursor, the canvas grabs real keyboard focus, and real typed
 text/Backspace/Delete/Left/Right/Enter all mutate a real
-`editor/model.Document` -- see item 1/2/4 below, now done. **Selection
-(item 3) is still not implemented** -- that's the next piece of
-remaining Tier A work.
+`editor/model.Document`. As of Phase 18, dragging and Shift+arrow both
+extend a real selection, painted as a real highlight layer -- all four
+Tier A items below are now done.
 
 ## Remaining scope, by tier
 
@@ -32,38 +32,58 @@ remaining Tier A work.
 
 1. ~~**Cursor + click-to-place-caret.**~~ **Done (Phase 17).**
    `native/interact.go`'s `HandleDocumentInput` registers a
-   `gesture.Click` on the canvas's own painted extent; a real press
-   resolves through `model.PageAt`/`model.HitTest` (the exact same
-   hit-testing math `main.gox`'s own `OnMouseDown` uses) and calls
-   `Document.ResetCursorTo`. `render_document.go`'s `RenderDocument`
-   now draws a filled-rect caret (not yet blinking -- no repaint timer
-   yet) at the resulting `CharLayout` whenever there's no selection.
+   `gesture.Drag` (Phase 18 switched this from `gesture.Click` -- see
+   item 3's own entry for why) on the canvas's own painted extent; a
+   real press resolves through `model.PageAt`/`model.HitTest` (the
+   exact same hit-testing math `main.gox`'s own `OnMouseDown` uses) and
+   calls `Document.ResetCursorTo`. `render_document.go`'s
+   `RenderDocument` now draws a filled-rect caret (not yet blinking --
+   no repaint timer yet) at the resulting `CharLayout` whenever there's
+   no selection.
 2. **Keyboard input -> real edits.** **Printable text, Backspace,
-   Delete, Left/Right arrows, and Enter are done (Phase 17)** --
-   `HandleDocumentInput` dispatches `key.EditEvent` to `Document.Insert`,
-   named `key.Event`s to `Document.Backspace`/`Delete`/`MoveCursors`
-   (grapheme-aware via `model.PrevGraphemeBoundary`/
-   `NextGraphemeBoundary`, matching `main.gox`'s own arrow-key
-   convention) and `\n` insert for Enter/Return. **Still open:**
-   Home/End, word-boundary jumps (Ctrl/Alt+arrow), and wiring
-   `DocState.recordUndoPoint()` so native's own Undo/Redo (real since
-   Phase 15) covers this new real typing, not just the one seeded edit.
-3. **Selection.** Shift+arrow and mouse-drag selection
-   (`Document.Selection()`/`HasSelection()` already exist model-side)
-   -- needs drag-tracking in the pointer handler and a selection-
-   highlight layer in `RenderDocument` (none exists today; today a real
-   selection just shows no caret at all, per `RenderDocument`'s own
-   `d.Cursor == d.Anchor` guard). Still not started.
+   Delete, Left/Right arrows (plain and Shift-extended), and Enter are
+   done (Phase 17/18)** -- `HandleDocumentInput` dispatches
+   `key.EditEvent` to `Document.Insert`, named `key.Event`s to
+   `Document.Backspace`/`Delete`/`MoveCursors` (grapheme-aware via
+   `model.PrevGraphemeBoundary`/`NextGraphemeBoundary`, matching
+   `main.gox`'s own arrow-key convention, extending instead of
+   collapsing when `key.ModShift` is held) and `\n` insert for
+   Enter/Return. **Still open:** Home/End, word-boundary jumps
+   (Ctrl/Alt+arrow), and wiring `DocState.recordUndoPoint()` so
+   native's own Undo/Redo (real since Phase 15) covers this new real
+   typing, not just the one seeded edit.
+3. ~~**Selection.**~~ **Done (Phase 18).** Mouse-drag: `interact.go`
+   switched its own persistent gesture from `gesture.Click` to
+   `gesture.Drag` -- `Click.Update` only ever reports
+   Press/Release/Enter/Leave/Cancel with no per-move position at all,
+   which was enough for Phase 17's "place a cursor" scope but can't
+   drive drag-selection, which needs a position on every intermediate
+   `pointer.Drag` event between Press and Release too; `Drag.Update`
+   reports that same Press/Release pair plus every Drag event between
+   them, covering both phases' own needs through one gesture. A real
+   Press calls `Document.ResetCursorTo` (unchanged from Phase 17); a
+   real Drag calls `Document.MoveCursor(idx, true)`, extending the
+   *primary* cursor's own selection (the single-primary-cursor rule
+   that method's own doc comment describes -- native has no
+   multi-cursor of its own yet, so this is the only cursor there is to
+   extend). Shift+Left/Right extend the same way via
+   `Document.MoveCursors(..., extend)` with `extend :=
+   e.Modifiers.Contain(key.ModShift)`. `render_document.go`'s
+   `RenderDocument` gained a selection-highlight paint layer mirroring
+   `main.gox`'s own redrawImpl per-character selection loop (narrowed
+   to the primary cursor -- no multi-cursor, and no image-block special
+   case, since native has neither yet).
 4. ~~**Focus.**~~ **Done (Phase 17).** A real click calls
    `gtx.Execute(key.FocusCmd{Tag: canvas})`, with `canvas` itself
    registered as a valid focus/key-routing target via an explicit
    `event.Op(gtx.Ops, canvas)` call (see `interact.go`'s own doc
-   comment on why `gesture.Click.Add`'s internal `event.Op` call alone
-   doesn't cover this -- it registers the `gesture.Click` value's own
+   comment on why `gesture.Drag.Add`'s internal `event.Op` call alone
+   doesn't cover this -- it registers the `gesture.Drag` value's own
    tag, not `canvas`).
 
-Selection (item 3) is roughly the size of the rest of Phase 17 again --
-this is real interaction code, not a drawing pass.
+Tier A is now fully done. Tier B (the 69 remaining `Toolbar` ids) is
+the next natural target, since formatting/deleting/replacing a
+selection needs exactly what Phase 18 just added.
 
 ### Tier B -- application logic behind controls already wired
 
@@ -151,6 +171,26 @@ this is real interaction code, not a drawing pass.
   `OnDesign/editor`; `e2e` only runs Playwright against
   `OnDesign/editor`) -- this local run is currently the only check that
   exists for any of `native/`'s own tests, old or new.
+- **New in Phase 18**: two more tests in the same file, same rigor.
+  `TestDragSelectsARealRange` queues a real synthetic Press followed by
+  a real synthetic `pointer.Move` (not `pointer.Drag` directly -- see
+  that test's own `dragTo` helper doc comment for why a raw
+  `pointer.Drag` event panics `input.Router.Queue` with "unsupported
+  pointer event type": real backends only ever report
+  Press/Move/Release/Scroll, and the router itself rewrites a `Move`
+  into a `Drag` internally whenever that pointer is already pressed,
+  which is what `gesture.Drag.Update` then actually observes) and
+  confirms `Anchor`/`Cursor`/`Selection()` land exactly where the press
+  and drag positions resolve. `TestShiftArrowExtendsSelection` confirms
+  two Shift+Right presses extend the selection while a plain Right
+  afterward collapses it -- and, in writing it, surfaced a real gap in
+  Phase 17's own key filters: none of them set `Optional: key.ModShift`,
+  so `gioui.org/io/input`'s own `keyFilterMatch` (`e.Modifiers&^(f.
+  Required|f.Optional) != 0` rejects the event) would have silently
+  dropped every Shift-held key event entirely, arrow keys included --
+  unnoticed in Phase 17 only because none of its own tests ever held
+  Shift while pressing a named key. Fixed by adding `Optional:
+  key.ModShift` to every named-key filter in `interact.go`.
 
 **What's still missing, and why it matters:**
 

@@ -37,6 +37,12 @@ const (
 	// thin caret line at this scale.
 	caretColor = "rgb(17, 24, 39)"
 	caretWidth = 2.0
+	// selectionColor mirrors main.gox's own redrawImpl selection-
+	// highlight fill exactly (rgba(37, 99, 235, 0.25), a translucent
+	// blue) -- GioCanvas.SetFillStyle/parseCSSColor already handle the
+	// rgba(...) form, so this is the identical string, not a
+	// reimplementation of the color.
+	selectionColor = "rgba(37, 99, 235, 0.25)"
 )
 
 // RenderDocument draws d onto canvas for one frame: a gray backdrop
@@ -88,15 +94,39 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document) *m
 		canvas.FillText(string(ch), cl.X, cl.Y)
 	}
 
+	// Selection highlight (task #107, Phase 18): mirrors main.gox's own
+	// redrawImpl per-character selection loop, narrowed to the primary
+	// cursor only (native has no multi-cursor of its own yet, unlike
+	// the web build's own per-cursor loop over d.Cursors()). Each
+	// character in [lo, hi) gets its own rect spanning to the *next*
+	// character's own X -- not one rect from lo's X to hi's X -- since
+	// a line wrap or column break between two selected characters means
+	// "next char's X" isn't simply "further right on the same row";
+	// falling back to a fixed 8px sliver whenever that's not true (line
+	// changed, or the gap is zero/negative) mirrors redrawImpl's own
+	// fallback for exactly the same reason, minus its own image-block
+	// special case (native has no image blocks yet, task #107's own
+	// Tier D gap list).
+	if lo, hi := d.Selection(); hi > lo {
+		canvas.SetFillStyle(selectionColor)
+		for i := lo; i < hi; i++ {
+			cl, next := lay.Chars[i], lay.Chars[i+1]
+			width := next.X - cl.X
+			if next.Line != cl.Line || width <= 0 {
+				width = 8
+			}
+			rh := d.CaretHeightAt(i)
+			canvas.FillRect(cl.X, model.RowBoxTop(cl.Y, rh), width, rh)
+		}
+	}
+
 	// Caret (task #107, Phase 17): only when the cursor has no
 	// selection, mirroring main.gox's own redrawImpl guard
 	// (`c.Pos != c.Anchor` skips the caret in favor of the selection
-	// highlight instead -- native has no selection highlight of its
-	// own yet, so a real selection currently just shows no caret at
-	// all, an accepted gap for this phase, not silently wrong). Drawn
-	// as a solid filled rect, not yet blinking (MOBILE.md's own
-	// phrasing) -- blinking needs a repaint timer independent of real
-	// user input, a real but separate follow-up.
+	// highlight drawn just above instead). Drawn as a solid filled
+	// rect, not yet blinking (MOBILE.md's own phrasing) -- blinking
+	// needs a repaint timer independent of real user input, a real but
+	// separate follow-up.
 	if d.Cursor == d.Anchor {
 		cl := lay.Chars[d.Cursor]
 		rh := d.CaretHeightAt(d.Cursor)

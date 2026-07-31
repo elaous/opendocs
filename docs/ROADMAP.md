@@ -3366,6 +3366,91 @@ depends on what:
   the 69 still-unwired `Toolbar` controls / 27 `panels.go` panels are
   unchanged from Phase 13/14/15's own state.
 
+  **Phase 18 (done): real drag and Shift+arrow selection -- MOBILE.md's
+  own Tier A item 3, the last piece of the core editing loop.** Phase
+  17 left selection as the one unfinished Tier A item; this phase
+  finishes it, so every item in Tier A (cursor, keyboard editing,
+  selection, focus) is now real.
+
+  Mouse-drag: `native/interact.go`'s own persistent gesture switched
+  from `gesture.Click` to `gesture.Drag`. `Click.Update` only ever
+  reports Press/Release/Enter/Leave/Cancel -- no per-move position at
+  all -- which was enough for Phase 17's "place a cursor" scope but
+  can't drive drag-selection, which needs a position on every
+  intermediate `pointer.Drag` event between Press and Release too.
+  `Drag.Update` reports that same Press/Release pair plus every Drag
+  event in between, covering both phases' own needs through one
+  gesture rather than registering two side by side. A real Press still
+  calls `Document.ResetCursorTo` (unchanged from Phase 17); a real Drag
+  now calls `Document.MoveCursor(idx, true)`, extending the *primary*
+  cursor's own selection -- the single-primary-cursor rule that
+  method's own doc comment describes, and the only cursor native has to
+  extend at all, since it has no multi-cursor of its own yet.
+
+  Keyboard: every named-key `key.Filter` in `interact.go` gained
+  `Optional: key.ModShift`, and Left/Right now compute `extend :=
+  e.Modifiers.Contain(key.ModShift)` and pass it through to
+  `Document.MoveCursors`, extending instead of collapsing whenever
+  Shift is held -- the same `extend` parameter Phase 17's own arrow
+  handling already threaded through, just always `false` until now.
+
+  Rendering: `render_document.go`'s `RenderDocument` gained a
+  selection-highlight paint layer, drawn before the caret and mirroring
+  `main.gox`'s own redrawImpl per-character selection loop -- each
+  character in the primary selection gets its own rect spanning to the
+  next character's own X (falling back to a fixed 8px sliver across a
+  line/column break, the same fallback redrawImpl itself uses), using
+  the identical `rgba(37, 99, 235, 0.25)` fill color. Narrowed from
+  redrawImpl's own version in two ways, both real, disclosed gaps, not
+  oversights: no multi-cursor loop (native has one cursor), and no
+  image-block special case (native has no image blocks yet, task #107's
+  own Tier D gap list already covers that).
+
+  One real bug was found and fixed while writing this phase's own
+  tests, not by inspection: none of Phase 17's own `key.Filter` values
+  set `Optional` (or `Required`) at all, and `gioui.org/io/input`'s own
+  `keyFilterMatch` rejects any event carrying a modifier outside
+  `Required|Optional` (`e.Modifiers&^(f.Required|f.Optional) != 0`) --
+  so every Shift-held key event, arrow keys included, would have been
+  silently dropped before ever reaching `HandleDocumentInput`'s own
+  switch at all. This went unnoticed in Phase 17 only because none of
+  its own tests ever held Shift while pressing a named key. Fixed by
+  adding `Optional: key.ModShift` to every named-key filter.
+
+  Verified with two new headless-GPU tests in the same
+  `native/interact_test.go`, same rigor as Phase 17's own (real
+  `pointer.Event`/`key.Event` injection through a real
+  `gioui.org/io/input.Router`, not a direct call into
+  `HandleDocumentInput`): `TestDragSelectsARealRange` queues a real
+  synthetic Press followed by a real synthetic `pointer.Move` (not
+  `pointer.Drag` directly -- a raw `pointer.Drag` event panics
+  `input.Router.Queue` with "unsupported pointer event type": real
+  backends only ever report Press/Move/Release/Scroll, and the router
+  itself rewrites a `Move` into a `Drag` internally whenever that
+  pointer is already pressed, which is what `gesture.Drag.Update` then
+  actually observes -- a second real bug this phase's own test-writing
+  surfaced, in the test code rather than the production code this
+  time) and confirms `Anchor`/`Cursor`/`Selection()` land exactly where
+  the press and drag positions resolve. `TestShiftArrowExtendsSelection`
+  confirms two Shift+Right presses extend the selection while a plain
+  Right afterward collapses it. Full `go build`/`go vet`/`gofmt -l .`
+  clean in `native`, the full existing `native` test suite (Phase
+  16/17's own tests included) still passes unchanged under the same
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...` invocation Phase
+  17 established; the OnDesign root `editor` module is unaffected (no
+  `editor/*` files touched this phase) and its own `go build`/`go vet`/
+  `gofmt -l .`/`make lint` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless.
+
+  Still real, disclosed gaps: no Home/End or word-boundary jumps, no
+  Undo/Redo coverage for real typing yet, no blinking caret, no
+  multi-cursor selection, and the 69 still-unwired `Toolbar` controls /
+  27 `panels.go` panels are unchanged -- see `MOBILE.md`'s own Tier A/B
+  sections for the fuller list. Tier A (the core editing loop) is now
+  fully done; Tier B (wiring the 69 remaining `Toolbar` ids) is the
+  natural next target, since formatting/deleting/replacing a selection
+  needs exactly what this phase just added.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

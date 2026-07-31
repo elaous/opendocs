@@ -1,19 +1,20 @@
 // interact.go is native's first real interaction code (task #107,
-// Phase 17, Tier A items 1/2/4 of MOBILE.md's own roadmap): click-to-
-// place-cursor, focus, and basic keyboard editing on the document
-// canvas render_document.go already paints. Selection (drag/Shift+
-// arrow) stays out of scope for this phase -- see this file's own
+// Phase 17/18, Tier A items 1/2/3/4 of MOBILE.md's own roadmap):
+// click-to-place-cursor, focus, basic keyboard editing, and selection
+// (mouse-drag and Shift+arrow) on the document canvas
+// render_document.go already paints -- see this file's own
 // HandleDocumentInput doc comment for exactly what's covered.
 //
 // Registration follows gioui.org/widget.Editor's own real pattern
-// (its processKey/command methods), not a hand-invented one: a
-// gesture.Click for pointer press/position, key.FocusFilter{Target}
-// to receive key.EditEvent once focused, and one key.Filter per named
-// key this phase actually handles. canvas itself (a stable, long-
-// lived *GioCanvas, one per process) is reused as the event.Tag/focus
-// target across every frame -- Gio's own focus/filter machinery
-// identifies a target by pointer identity, so this needs no separate
-// wrapper type of its own.
+// (its processKey/command methods), not a hand-invented one:
+// gesture.Drag for pointer press/drag/release/position (not
+// gesture.Click -- see canvasInput's own doc comment for why),
+// key.FocusFilter{Target} to receive key.EditEvent once focused, and
+// one key.Filter per named key this phase actually handles. canvas
+// itself (a stable, long-lived *GioCanvas, one per process) is reused
+// as the event.Tag/focus target across every frame -- Gio's own
+// focus/filter machinery identifies a target by pointer identity, so
+// this needs no separate wrapper type of its own.
 package native
 
 import (
@@ -22,22 +23,36 @@ import (
 	"gioui.org/gesture"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 
 	"github.com/elaous/OnDesign/editor/model"
 )
 
-// click is GioCanvas's own persistent gesture.Click state -- must
+// drag is GioCanvas's own persistent gesture.Drag state -- must
 // survive across frames (it tracks a pointer from Press through
 // Release), so it lives on the same long-lived *GioCanvas every
 // RenderDocumentWidget call already shares, not a value reconstructed
 // per call.
 //
+// gesture.Drag, not gesture.Click (Phase 17's own choice): Click.
+// Update only ever reports Press/Release/Enter/Leave/Cancel -- no
+// per-move position at all -- which was enough for Phase 17's "place
+// a cursor" scope but can't drive drag-selection, which needs a
+// position on every intermediate pointer.Drag event between Press and
+// Release too. Drag.Update reports exactly that same Press/Release
+// pair plus every Drag event in between, so switching to it (rather
+// than adding a second gesture alongside Click) covers both Phase 17's
+// click-to-place and Phase 18's drag-to-select through one gesture,
+// the same way main.gox's own OnMouseDown/OnMouseMove/OnMouseUp thread
+// a single ed.dragging bool through the whole click-then-drag
+// sequence.
+//
 // Declared here (not canvas.go) since it's this file's own concern --
 // canvas.go stays purely about drawing, this file about input.
 type canvasInput struct {
-	click gesture.Click
+	drag gesture.Drag
 }
 
 // HandleDocumentInput processes one frame's worth of real pointer and
@@ -52,60 +67,71 @@ type canvasInput struct {
 //
 // Covered: a left click places the cursor (collapsing any selection,
 // model.Document.ResetCursorTo -- the same effect a plain click has in
-// the real web build) and grabs keyboard focus; printable typed text
+// the real web build) and grabs keyboard focus; dragging afterward
+// extends the primary cursor's own selection (model.Document.
+// MoveCursor(idx, true), the same single-primary-cursor rule that
+// method's own doc comment describes -- mouse-drag selection only
+// ever follows one pointer path); Shift+Left/Right extends selection
+// one grapheme at a time the same way; printable typed text
 // (key.EditEvent) inserts through model.Document.Insert;
-// Backspace/Delete remove a character; Left/Right move the cursor one
-// grapheme at a time (model.PrevGraphemeBoundary/
-// NextGraphemeBoundary, not a bare pos±1 -- correct for multi-rune
-// graphemes the same way main.gox's own arrow-key handler already is);
-// Enter/Return inserts a paragraph break.
+// Backspace/Delete remove a character (or the selection, once one
+// exists); Enter/Return inserts a paragraph break.
 //
-// Deliberately not yet covered (MOBILE.md's own Tier A, items 3/4's
-// remaining half): Shift+arrow or mouse-drag selection, Home/End,
-// word-boundary jumps, Alt-click multi-cursor -- each is a real,
-// separate follow-up, not an oversight; this phase's own scope is
-// "place a cursor and type," the prerequisite every later Tier A/B
-// item depends on.
+// Deliberately not yet covered (MOBILE.md's own Tier A, item 2's
+// remaining half): Home/End, word-boundary jumps, Alt-click
+// multi-cursor -- each is a real, separate follow-up, not an
+// oversight.
 func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Document, lay *model.Layout, size image.Point) {
 	area := clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops)
-	canvas.input.click.Add(gtx.Ops)
-	// canvas itself (not canvas.input.click) is the tag every
+	canvas.input.drag.Add(gtx.Ops)
+	// canvas itself (not canvas.input.drag) is the tag every
 	// key.FocusCmd/key.FocusFilter/key.Filter call below addresses --
 	// gioui.org/widget.Editor's own real Layout does the exact same
 	// thing (event.Op(gtx.Ops, e), right alongside its own
 	// clicker/dragger.Add calls): a tag is only a valid key-routing
 	// target once it's registered as its own event.Op for this frame,
-	// which gesture.Click.Add's own internal event.Op(ops, c) call
-	// registers *itself* (the embedded gesture.Click), not canvas.
-	// Missing this call was a real bug caught the hard way: named-key
-	// events (Backspace, arrows) silently never arrived at all, even
-	// though the click itself (routed to the Click's own tag, not
-	// canvas) still worked.
+	// which gesture.Drag.Add's own internal event.Op(ops, d) call
+	// registers *itself* (the embedded gesture.Drag), not canvas.
+	// Missing this call was a real bug caught the hard way (Phase 17):
+	// named-key events (Backspace, arrows) silently never arrived at
+	// all, even though the click itself (routed to the Drag's own tag,
+	// not canvas) still worked.
 	event.Op(gtx.Ops, canvas)
 	area.Pop()
 
 	for {
-		ev, ok := canvas.input.click.Update(gtx.Source)
+		ev, ok := canvas.input.drag.Update(gtx.Metric, gtx.Source, gesture.Both)
 		if !ok {
 			break
 		}
-		if ev.Kind != gesture.KindPress {
-			continue
-		}
-		gtx.Execute(key.FocusCmd{Tag: canvas})
 		x, y := float64(ev.Position.X), float64(ev.Position.Y)
 		page := d.PageAt(y)
-		d.ResetCursorTo(model.HitTest(lay, page, x, y))
+		idx := model.HitTest(lay, page, x, y)
+		switch ev.Kind {
+		case pointer.Press:
+			gtx.Execute(key.FocusCmd{Tag: canvas})
+			d.ResetCursorTo(idx)
+		case pointer.Drag:
+			d.MoveCursor(idx, true)
+		}
 	}
 
+	// Optional: key.ModShift on every named-key filter below -- with
+	// neither Required nor Optional set, gioui.org/io/input's own
+	// keyFilterMatch rejects *any* modifier at all
+	// (`e.Modifiers&^(f.Required|f.Optional) != 0`), so Shift+Left/
+	// Right/Backspace/.../Enter would never have matched these filters
+	// in the first place without this -- a real gap Phase 18's own
+	// Shift+arrow selection work surfaced (Phase 17 never held Shift
+	// while pressing any of these keys, so it went unnoticed).
 	filters := []event.Filter{
 		key.FocusFilter{Target: canvas},
-		key.Filter{Focus: canvas, Name: key.NameDeleteBackward},
-		key.Filter{Focus: canvas, Name: key.NameDeleteForward},
-		key.Filter{Focus: canvas, Name: key.NameLeftArrow},
-		key.Filter{Focus: canvas, Name: key.NameRightArrow},
-		key.Filter{Focus: canvas, Name: key.NameReturn},
-		key.Filter{Focus: canvas, Name: key.NameEnter},
+		key.Filter{Focus: canvas, Name: key.NameDeleteBackward, Optional: key.ModShift},
+		key.Filter{Focus: canvas, Name: key.NameDeleteForward, Optional: key.ModShift},
+		key.Filter{Focus: canvas, Name: key.NameLeftArrow, Optional: key.ModShift},
+		key.Filter{Focus: canvas, Name: key.NameRightArrow, Optional: key.ModShift},
+		key.Filter{Focus: canvas, Name: key.NameReturn, Optional: key.ModShift},
+		key.Filter{Focus: canvas, Name: key.NameEnter, Optional: key.ModShift},
 	}
 	for {
 		e, ok := gtx.Event(filters...)
@@ -119,15 +145,16 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 			if e.State != key.Press {
 				continue
 			}
+			extend := e.Modifiers.Contain(key.ModShift)
 			switch e.Name {
 			case key.NameDeleteBackward:
 				d.Backspace()
 			case key.NameDeleteForward:
 				d.Delete()
 			case key.NameLeftArrow:
-				d.MoveCursors(func(pos int) int { return model.PrevGraphemeBoundary(d, pos) }, false)
+				d.MoveCursors(func(pos int) int { return model.PrevGraphemeBoundary(d, pos) }, extend)
 			case key.NameRightArrow:
-				d.MoveCursors(func(pos int) int { return model.NextGraphemeBoundary(d, pos) }, false)
+				d.MoveCursors(func(pos int) int { return model.NextGraphemeBoundary(d, pos) }, extend)
 			case key.NameReturn, key.NameEnter:
 				d.Insert("\n")
 			}

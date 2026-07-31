@@ -34,6 +34,27 @@ func pressAt(x, y float64) pointer.Event {
 	}
 }
 
+// dragTo builds a synthetic pointer.Move event at (x, y) --
+// input.Router's own real driver-facing contract (see
+// (*pointerQueue).processPointer's own pointer.Move case in
+// gioui.org/io/input/pointer.go) is that real backends only ever
+// report Press/Move/Release/Scroll; the router itself rewrites a Move
+// into a Drag internally whenever that pointer is already pressed
+// (`if p.pressed { e.Kind = pointer.Drag }`), which is what
+// gesture.Drag.Update then actually observes. Queuing a raw
+// pointer.Drag event directly (this test file's own first draft)
+// panics with "unsupported pointer event type" -- the router's own
+// injection path only recognizes Press/Move/Leave/Release, not every
+// Kind gesture.Drag.Update itself can report.
+func dragTo(x, y float64) pointer.Event {
+	return pointer.Event{
+		Kind:     pointer.Move,
+		Position: f32.Point{X: float32(x), Y: float32(y)},
+		Source:   pointer.Mouse,
+		Buttons:  pointer.ButtonPrimary,
+	}
+}
+
 // interactFrame drives one real frame of RenderDocument/
 // HandleDocumentInput (the same two calls RenderDocumentWidget makes,
 // inlined here so the test can also get back the exact *model.Layout
@@ -205,5 +226,95 @@ func TestBackspaceAndArrowKeysEditThroughRealKeyEvents(t *testing.T) {
 	}
 	if d.Cursor != 0 {
 		t.Fatalf("after Backspace, Cursor = %d, want 0", d.Cursor)
+	}
+}
+
+// TestDragSelectsARealRange proves Phase 18's own drag-selection path:
+// a real Press followed by a real Drag (both routed through the same
+// gesture.Drag input.Router hands HandleDocumentInput, not synthetic
+// direct calls) extends the primary cursor's own selection from the
+// press position to the drag position, leaving Anchor fixed at the
+// press and Cursor tracking the drag -- model.Document.MoveCursor's
+// own single-primary-cursor extend rule.
+func TestDragSelectsARealRange(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+	d := model.NewDocumentWithReplica("interact-drag-test")
+	d.Insert("Hello World")
+	pressTarget, dragTarget := 2, 8 // "He|llo Wo|rld"
+
+	var router input.Router
+	lay := interactFrame(t, w, &router, canvas, d)
+	pressChar, dragChar := lay.Chars[pressTarget], lay.Chars[dragTarget]
+
+	router.Queue(pressAt(pressChar.X, pressChar.Y))
+	interactFrame(t, w, &router, canvas, d)
+	if d.Cursor != pressTarget || d.Anchor != pressTarget {
+		t.Fatalf("after press, Cursor=%d Anchor=%d, want both %d", d.Cursor, d.Anchor, pressTarget)
+	}
+
+	router.Queue(dragTo(dragChar.X, dragChar.Y))
+	interactFrame(t, w, &router, canvas, d)
+	if d.Anchor != pressTarget || d.Cursor != dragTarget {
+		t.Fatalf("after drag, Anchor=%d Cursor=%d, want Anchor=%d Cursor=%d", d.Anchor, d.Cursor, pressTarget, dragTarget)
+	}
+	if lo, hi := d.Selection(); lo != pressTarget || hi != dragTarget {
+		t.Fatalf("after drag, Selection = [%d, %d), want [%d, %d)", lo, hi, pressTarget, dragTarget)
+	}
+}
+
+// TestShiftArrowExtendsSelection proves the keyboard half of Phase
+// 18's selection work: Shift+Right/Left extend the primary cursor's
+// own selection one grapheme at a time (Anchor stays put, matching
+// model.Document.MoveCursors' own extend=true contract), while a
+// plain (non-Shift) arrow afterward collapses it back down -- not
+// just that Shift+arrow moves the cursor, but that dropping Shift
+// again genuinely un-selects, the same as every other real editor.
+func TestShiftArrowExtendsSelection(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+	d := model.NewDocumentWithReplica("interact-shift-test")
+	d.Insert("Hello")
+
+	var router input.Router
+	lay := interactFrame(t, w, &router, canvas, d)
+	startChar := lay.Chars[1]
+
+	router.Queue(pressAt(startChar.X, startChar.Y))
+	interactFrame(t, w, &router, canvas, d)
+	if d.Cursor != 1 {
+		t.Fatalf("click at char 1's own position landed Cursor at %d, want 1", d.Cursor)
+	}
+
+	router.Queue(key.Event{Name: key.NameRightArrow, State: key.Press, Modifiers: key.ModShift})
+	interactFrame(t, w, &router, canvas, d)
+	router.Queue(key.Event{Name: key.NameRightArrow, State: key.Press, Modifiers: key.ModShift})
+	interactFrame(t, w, &router, canvas, d)
+	if d.Anchor != 1 || d.Cursor != 3 {
+		t.Fatalf("after two Shift+Right, Anchor=%d Cursor=%d, want Anchor=1 Cursor=3", d.Anchor, d.Cursor)
+	}
+	if !d.HasSelection() {
+		t.Fatalf("after Shift+Right, HasSelection() = false, want true")
+	}
+
+	router.Queue(key.Event{Name: key.NameRightArrow, State: key.Press})
+	interactFrame(t, w, &router, canvas, d)
+	if d.HasSelection() {
+		t.Fatalf("after a plain Right arrow, HasSelection() = true, want the selection collapsed")
+	}
+	if d.Cursor != 4 || d.Anchor != 4 {
+		t.Fatalf("after collapsing Right arrow, Cursor=%d Anchor=%d, want both 4", d.Cursor, d.Anchor)
 	}
 }
