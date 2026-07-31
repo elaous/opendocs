@@ -97,7 +97,65 @@ import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } 
     'the remaining version after delete should be the one that was not deleted');
 
   await browser.close();
-  report(errors);
+
+  // --- Task #226's own periodic autosave: a version gets saved
+  // automatically on a timer, not only via the manual "Save Version
+  // Now" button, but only when the document actually changed since
+  // the last snapshot (manual or automatic) -- see
+  // autoSaveVersionIfDirty's own doc comment (versions.go). A fresh
+  // editor instance with ?versionAutosaveMs= (versionAutosaveIntervalMs's
+  // own doc comment, main.gox) drives the real periodic code path on a
+  // short interval instead of production's 10-minute default, which
+  // would be far too long to actually wait out here. ---
+  // 3s (not something as short as 500ms): a typed edit needs to
+  // finish comfortably inside a single tick's own window, or the timer
+  // could legitimately catch it mid-edit and save a *different*,
+  // real, non-duplicate snapshot of the in-progress text -- correct,
+  // expected behavior for a periodic snapshot mechanism (any interval
+  // has this same property, including production's own 10-minute one,
+  // just far less likely to ever land mid-keystroke there), not
+  // something this test should be flaky against.
+  const periodicIntervalMs = 4000;
+  const periodic = await launchEditor(port, chromiumPath, `?versionAutosaveMs=${periodicIntervalMs}`);
+  await clearDoc(periodic.page, (await periodic.canvas.boundingBox())!);
+  await clickCanvas(periodic.canvas, 10, 10);
+  await periodic.page.keyboard.type('content worth snapshotting');
+
+  await periodic.page.click('#toolbar-file-btn');
+  await periodic.page.click('#file-menu-versions');
+  await periodic.page.waitForSelector('#version-panel:not(.hidden)');
+  await periodic.page.waitForSelector('.version-item', { timeout: periodicIntervalMs + 4000 });
+  let periodicItems = periodic.page.locator('.version-item');
+  assert(await periodicItems.count() === 1, `expected the periodic timer to save exactly 1 version once, got ${await periodicItems.count()}`);
+  assert((await periodicItems.first().locator('.version-item-label').textContent()) === 'Autosaved',
+    'the periodic version should be labeled "Autosaved", distinguishing it from a manually-saved one');
+
+  // No further edits happened -- waiting out several more ticks should
+  // not add a second, identical "Autosaved" version (autoSaveVersionIfDirty's
+  // own dedup against lastVersionSnapshotText).
+  await periodic.page.waitForTimeout(periodicIntervalMs * 3 + 1000);
+  periodicItems = periodic.page.locator('.version-item');
+  assert(await periodicItems.count() === 1, `expected no duplicate version from an unedited document, got ${await periodicItems.count()}`);
+
+  // Edit again, close the panel (so the next tick's own "only refresh
+  // an open panel" branch is exercised too, not just the always-open
+  // case above), then confirm a second periodic version lands once
+  // it's reopened.
+  await periodic.page.click('#version-close');
+  await clickCanvas(periodic.canvas, 10, 10);
+  await periodic.page.keyboard.press('End');
+  await periodic.page.keyboard.type(' -- edited again');
+  await periodic.page.waitForTimeout(periodicIntervalMs + 1000);
+  await periodic.page.click('#toolbar-file-btn');
+  await periodic.page.click('#file-menu-versions');
+  await periodic.page.waitForSelector('#version-panel:not(.hidden)');
+  await periodic.page.waitForFunction(() => document.querySelectorAll('.version-item').length === 2, null, { timeout: periodicIntervalMs + 4000 });
+  periodicItems = periodic.page.locator('.version-item');
+  assert(await periodicItems.count() === 2, `expected a second periodic version after a further edit, got ${await periodicItems.count()}`);
+
+  await periodic.browser.close();
+
+  report([...errors, ...periodic.errors]);
 })().catch(err => {
   console.error(err);
   process.exit(1);

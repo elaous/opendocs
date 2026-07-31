@@ -290,6 +290,15 @@ type editor struct {
 	saveTimerID     int
 	saveTimerActive bool
 
+	// lastVersionSnapshotText is the MarshalDocument text of whichever
+	// version (manual or periodic-automatic) was saved most recently --
+	// task #226's own periodic autoSaveVersionIfDirty (versions.go)
+	// compares against this each tick to skip saving an identical
+	// duplicate when nothing changed since the last one, manual saves
+	// included (saveNamedVersion updates it too, so the very next tick
+	// after a manual save doesn't immediately duplicate it).
+	lastVersionSnapshotText string
+
 	// saveFallbackActive/saveRetryTimerID/saveRetryTimerActive back
 	// flushSave's own local-cache fallback (task #161): once the
 	// configured backend's own Save call fails, flushSave writes the
@@ -736,6 +745,18 @@ func newEditor(doc *html.Document) *editor {
 		ed.docSync = model.NewDocSync(replica)
 		ed.syncURL = syncURL
 	}
+	// Seeds autoSaveVersionIfDirty's own "changed since last snapshot"
+	// baseline to this document's actual starting content -- without
+	// this, lastVersionSnapshotText's zero value ("") would make the
+	// very first periodic tick look like a change happened even for a
+	// document nobody has touched yet since opening it. A parse
+	// failure (should never happen for a document that just loaded
+	// successfully) leaves it "", the same "compare against nothing"
+	// posture as before this seeding existed -- worst case, one extra
+	// autosaved version on the first tick, not a crash.
+	if s, err := model.MarshalDocument(ed.doc); err == nil {
+		ed.lastVersionSnapshotText = s
+	}
 	return ed
 }
 
@@ -773,6 +794,28 @@ func debugLoggingEnabled() bool {
 		return false
 	}
 	return u.Query().Get("debug") == "1"
+}
+
+// versionAutosaveIntervalMs reads ?versionAutosaveMs= off the page's
+// own URL, the same opt-in-per-load convention debugLoggingEnabled's
+// own ?debug= reads -- lets an e2e test (verify_versions.ts) drive
+// task #226's own periodic autoSaveVersionIfDirty on a short, real
+// interval instead of the production versionAutosaveInterval (10
+// minutes, far too long to actually wait out in a test). Absent,
+// unparseable, or non-positive falls back to versionAutosaveInterval
+// unchanged -- a normal editing session (no query param at all) always
+// gets the real default.
+func versionAutosaveIntervalMs() int {
+	href := browser.Window().Location().Get("href").String()
+	u, err := url.Parse(href)
+	if err != nil {
+		return versionAutosaveInterval
+	}
+	ms, err := strconv.Atoi(u.Query().Get("versionAutosaveMs"))
+	if err != nil || ms <= 0 {
+		return versionAutosaveInterval
+	}
+	return ms
 }
 
 // loadDocument restores autosaved content from storage (whichever
@@ -2266,6 +2309,24 @@ func (ed *editor) wire() {
 			} else {
 				ed.hideSpellGrammarPreview()
 			}
+			// Task #229's own fix: a form field (checkbox included) only
+			// responds to a click while ed.formFillMode is on --
+			// fillFormField's own doc comment (formfields.go) explains
+			// why that gate exists at all -- but clicking one with fill
+			// mode off used to silently fall through to plain cursor
+			// placement with no sign a mode switch was needed. A
+			// not-allowed hover cursor (the same disabled-state signal
+			// index.html's own `.find-toggle:disabled` CSS already uses)
+			// makes that state visible before the click, gated on
+			// pointerNearChar the same way every other hover effect here
+			// is, so it never fires from HitTest's own unbounded
+			// nearest-match snap.
+			li := model.LineContaining(ed.doc.LogicalLines(), idx)
+			if !ed.formFillMode && li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockFormField && ed.pointerNearChar(ed.lastLayout, idx, lx, docY) {
+				ed.canvasElem.Style().Set("cursor", "not-allowed")
+			} else {
+				ed.canvasElem.Style().Set("cursor", "")
+			}
 			return
 		}
 		ed.doc.MoveCursor(idx, true)
@@ -2604,6 +2665,13 @@ func (ed *editor) wire() {
 		ed.caretOn = !ed.caretOn
 		ed.redrawPreservingScroll()
 	}, 500)
+	// Task #226's own periodic version snapshot -- see
+	// autoSaveVersionIfDirty's own doc comment (versions.go) for why
+	// this is a separate timer from save()'s own much shorter content-
+	// autosave debounce, not the same interval reused.
+	window.SetInterval(func() {
+		ed.autoSaveVersionIfDirty()
+	}, versionAutosaveIntervalMs())
 	// A tab closing mid-debounce would otherwise lose whatever's typed
 	// since the last flush -- flushSave is idempotent (a no-op re-write
 	// of the same content) when nothing's actually pending, so this

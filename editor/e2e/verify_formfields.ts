@@ -28,7 +28,7 @@ import { assert, docState, field, clearDoc, clickCanvas, hasActiveClass, report,
   const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM!;
   const { browser, page, canvas, errors } = await launchEditor(port, chromiumPath, '');
 
-  const box = (await canvas.boundingBox())!;
+  let box = (await canvas.boundingBox())!;
 
   async function openFormFieldPanel(): Promise<void> {
     await page.click('#toolbar-insert-formfield');
@@ -95,8 +95,34 @@ import { assert, docState, field, clearDoc, clickCanvas, hasActiveClass, report,
   assert(field(state, 'formFieldType') === 'checkbox', `expected formFieldType=checkbox, got ${field(state, 'formFieldType')}`);
   assert(field(state, 'formFieldChecked') === 'false', 'a freshly inserted checkbox should start unchecked');
 
+  // --- Task #229's own fix: with Fill Mode off, hovering a form field
+  // (checkbox included) shows a not-allowed cursor instead of silently
+  // doing nothing -- the only sign, before this fix, that a mode
+  // switch was needed. Hovering (as opposed to clicking) is gated on
+  // real spatial proximity the same way task #222's own hover previews
+  // are, so the hover position has to actually land on the field's own
+  // row -- found via cursorX/cursorY off #doc-state (the cursor is
+  // already sitting on the field from toCursorOntoField above), the
+  // same "don't guess a pixel offset by hand" approach task #240's own
+  // e2e coverage uses for an image's row. ---
+  const canvasCursor = () => page.evaluate(() => (document.getElementById('editor-canvas') as HTMLElement).style.cursor);
+  const fieldX = Number(field(state, 'cursorX'));
+  const fieldY = Number(field(state, 'cursorY'));
+  // Re-fetch box: the canvas's own on-page position can drift after the
+  // Insert Form Field dialog (and every other panel this test already
+  // opened/closed above) -- the same staleness task #222's own fix
+  // ran into, see verify_comments.ts's matching comment.
+  box = (await canvas.boundingBox())!;
+  await page.mouse.move(box.x + fieldX + 5, box.y + fieldY); // squarely on the checkbox field's own row
+  assert((await canvasCursor()) === 'not-allowed', 'hovering a form field with Fill Mode off should show a not-allowed cursor');
+  await page.mouse.move(box.x + 300, box.y + 300); // empty canvas space, well away from the field
+  assert((await canvasCursor()) !== 'not-allowed', 'moving off the field should clear the not-allowed cursor');
+
   await page.click('#toolbar-form-fill-mode');
   assert(await hasActiveClass(page, '#toolbar-form-fill-mode'), 'the Fill Mode button should show pressed once turned on');
+
+  await page.mouse.move(box.x + fieldX + 5, box.y + fieldY); // re-hover the same field now that Fill Mode is on
+  assert((await canvasCursor()) !== 'not-allowed', 'the not-allowed cursor should not show once Fill Mode is on -- the field is actually clickable now');
 
   await clickCanvas(canvas, 10, 10); // the checkbox field, row 0
   await toCursorOntoField();

@@ -3426,6 +3426,22 @@ depends on what:
      "text doesn't stay selected" -- no repro steps yet beyond that;
      needs a follow-up to pin down which action collapses the
      selection unexpectedly.
+     **Investigated:** audited every `Anchor`/`Cursor`-touching call
+     site in `model/` (`CollapseCursors` -- confirmed it only ever
+     drops `ExtraCursors`, never the primary selection itself, despite
+     being called from ~30 single-line structural operations;
+     `ToggleSelectionFormatAllCursors`, the Bold/Italic/Underline
+     toolbar buttons' own effect -- confirmed it only flips
+     per-character format flags, touching neither field; every direct
+     `d.Anchor =`/`d.Cursor, d.Anchor =` assignment in `model/*.go`)
+     and found no automatic/background code path that collapses a
+     selection outside a deliberate user action (typing over a
+     selection, pressing Escape, clicking elsewhere -- all expected).
+     Left open rather than closed: an audit that finds no obviously
+     wrong code isn't the same as confirming correct behavior against
+     a real repro (task #222's own history this session is the
+     concrete lesson for why) -- still needs the follow-up repro the
+     original report itself asks for.
   8. **Task #221: text color and highlight color don't apply.**
      Reported as "color and highlight doesn't work" -- unclear yet
      whether this is the color picker itself, `charFormat.go`'s own
@@ -3490,7 +3506,7 @@ depends on what:
       "spellchecker remove links" -- suggests spell-check's
       apply-correction path (or its range recompute) drops the
       selection/character's `Href` rather than preserving it.
-  12. **Task #225: saving a version crashes the wasm runtime.**
+  12. **Task #225: saving a version crashes the wasm runtime. Done.**
       Reported with a real browser error: `wasm_exec.js:557 Uncaught
       Error: Go program has already exited` at `Object._resume`/
       `wasm_exec.js:570` -- this is Go's own wasm runtime reporting
@@ -3499,51 +3515,143 @@ depends on what:
       the real failing line in `versions.go`, isn't in what was
       captured here -- this message is always a *symptom* of an
       earlier unreported panic, not the root cause itself).
-      **Update:** `versions.go`'s `saveNamedVersion` was itself one of
-      task #237's own 13 `browser.Window().Prompt()` call sites (its
-      "Label this version (optional)" prompt) -- given #237's own
-      confirmed mechanism (Electron's `window.prompt()` throwing,
-      taking down the whole program), this is very likely the same
-      root cause, now fixed by the same `tryNativePrompt`/recover fix.
-      Not independently reproduced/confirmed against a real Electron
-      build, so left open rather than marked Done outright, but the
-      exact match (same call site, same symptom) makes this the
-      leading candidate for why it should no longer happen.
+      `versions.go`'s `saveNamedVersion` was itself one of task #237's
+      own 13 `browser.Window().Prompt()` call sites (its "Label this
+      version (optional)" prompt) -- given #237's own confirmed
+      mechanism (Electron's `window.prompt()` throwing, taking down
+      the whole program), this was the leading candidate for the same
+      root cause, fixed by the same `tryNativePrompt`/recover fix.
+      **Independently confirmed** this session (previously the leading
+      candidate, not yet verified): a new
+      `electron/e2e/verify_electron_prompt.ts` drives the exact "Save
+      Version Now" flow inside a *real* Electron app (not plain
+      Chromium, where `window.prompt()` works normally and the
+      fallback this bug depends on never engages) -- window.prompt()
+      was indeed unavailable there, `promptText`'s own in-app
+      `#prompt-modal` fallback handled it with no crash, and the
+      version saved with the label entered through it. Registered in
+      `electron_test.go`'s own `electronE2EScripts`.
   13. **Task #226: versions should save automatically, not only on
-      manual "Save Version".** A feature request more than a bug --
-      recorded here since it was reported alongside the bugs above;
-      needs a decision on trigger (interval? significant-edit-count?
-      before risky operations?) before it's actionable.
+      manual "Save Version". Done.** A feature request more than a bug
+      -- recorded alongside the bugs above, needing a trigger decision
+      (interval? significant-edit-count? before risky operations?)
+      before it was actionable. Decided on a plain time interval:
+      `autoSaveVersionIfDirty` (`versions.go`), ticked from a new
+      `window.SetInterval` (`wire()`, main.gox) every
+      `versionAutosaveInterval` (10 minutes, matching Word's own
+      AutoRecover default -- deliberately a *separate*, much longer
+      interval than `save()`'s own content-autosave debounce, a
+      different concern entirely: that one protects the *current*
+      document from being lost, this one builds *restorable history*
+      of it over time). Saves a version labeled `"Autosaved"`, but only
+      when the document's own `MarshalDocument` text actually differs
+      from whichever version (manual or automatic) was saved most
+      recently -- `ed.lastVersionSnapshotText`, seeded from the
+      document's own starting content at load so the very first tick
+      doesn't treat an untouched document as "changed," and updated by
+      `saveNamedVersion` too so a manual save isn't immediately
+      duplicated by the next tick. Guarded by `tryBeginAsync`/`endAsync`
+      (task #164, guard.go): without it, a tick landing while the
+      previous one's own `SaveVersion` call was still in flight would
+      see the same stale `lastVersionSnapshotText` and save a
+      duplicate -- caught by this task's own e2e coverage, not just
+      reasoned about (see below).
+
+      Verified against a real headless Chromium, not just that it
+      compiles: `verify_versions.ts` extended with a dedicated launch
+      using a new `?versionAutosaveMs=` URL override
+      (`versionAutosaveIntervalMs`, main.gox -- the same opt-in-per-load
+      convention `?debug=1`/`?sync=` already establish) to drive the
+      real periodic code path on a short interval instead of waiting
+      out production's 10-minute default. Caught two real bugs this
+      way, not just confirmed the happy path: (1) the `tryBeginAsync`
+      race described above, found when a 500ms test interval reliably
+      produced a duplicate version; (2) the test's own initial 500ms
+      interval was short enough that Playwright's `keyboard.type()`
+      could still be mid-keystroke when a tick landed, correctly (not
+      a bug) saving a distinct in-progress-text snapshot in addition to
+      the final one -- an inherent property of *any* periodic snapshot
+      mechanism (including production's own 10-minute interval, just
+      astronomically less likely to land mid-keystroke there), not
+      something worth chasing out of the underlying feature; widened
+      the test's own interval to 4s (with proportionally wider settle
+      waits) instead, comfortably longer than the setup/typing steps
+      take. `go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/
+      `go vet`/`make lint` (native + wasm) all clean; the full
+      `go test ./...` suite passes, `verify_versions.ts` specifically
+      re-run 8/8 clean after the timing fix (was ~1-in-4 flaky before
+      it, for the reasons above, not a real defect in the feature).
   14. **Task #227: pipe-delimited Markdown table syntax doesn't convert
-      on Enter.** Reported repro: typing `| aaaa | a | a |` and
-      pressing Enter doesn't trigger the table auto-conversion the
-      way `[label](url)` links and other Markdown shortcuts do (see
-      task #162's own "`| a | b |` tables" auto-conversion --
-      apparently not firing for this exact input, or not at all).
+      on Enter. Investigated, not a bug.** Reported repro: typing
+      `| aaaa | a | a |` and pressing Enter doesn't trigger the table
+      auto-conversion the way `[label](url)` links and other Markdown
+      shortcuts do (see task #162's own "`| a | b |` tables"
+      auto-conversion -- apparently not firing for this exact input,
+      or not at all). `TryTableShortcut`'s own doc comment and its own
+      CHANGELOG.md writeup both confirm this was always by design, not
+      a regression: standard GFM table syntax needs a header row *and*
+      a separator row (`|---|---|`) immediately below it before it's
+      recognized as a table at all -- a single pipe-delimited line
+      alone, exactly what the report's own repro supplies, was never
+      meant to convert on its own, matching every real Markdown table
+      parser's own two-line requirement. The full two-row flow (type a
+      header row, Enter, type a matching separator row, Enter) already
+      has real, passing coverage at both layers: `model/tables_test.go`
+      (`TestTryTableShortcutConvertsHeaderAndSeparatorIntoATable` and
+      six sibling cases -- column-count mismatch, mid-document, an
+      ordinary second line, etc., all re-run clean this session) and
+      `e2e/verify_editing.ts`'s own real-keyboard-driven check through
+      a live headless Chromium. Left open rather than marked Done
+      outright, matching task #235's own posture for the same reason:
+      the report's own supplied repro doesn't demonstrate a defect
+      against this feature's actual (correct) design, so there's
+      nothing here to fix -- a fresh repro is only worth revisiting if
+      it turns out the reporter *did* type a matching separator row and
+      it still failed to convert, which this investigation didn't find
+      any reason to expect.
   15. **Task #228: the blinking text cursor's size doesn't match the
       current/nearby text size.** Reported as "blinking cursor should
       be the same size as the text currently near/typed" -- the caret
       height is presumably fixed or derived from the wrong font size
       rather than the cursor position's own resolved `FontSizeMultiplier`.
-  16. **Task #229: checkboxes don't work.** Reported as "checkbox are
-      not working" -- no detail yet on whether this means the checkbox
-      block/list type can't be inserted, can't be toggled, or something
-      else; needs a follow-up for exact repro steps.
-      **Investigated:** there is no bullet/numbered-list-style checkbox
-      list item in this codebase at all -- `BlockKind` only has
-      `BlockBulletItem`/`BlockNumberedItem`, no checkbox variant. The
-      one checkbox that does exist is `FormFieldCheckbox` (task #95/
-      #96), and it's fully wired end to end (insert, toggle, render) --
-      but toggling one only does anything while `ed.formFillMode` is
-      on (`toolbar-form-fill-mode`); clicking a checkbox with fill mode
-      off falls straight through to ordinary cursor placement with no
-      feedback that a mode switch is needed. Left open rather than
-      guessing which of these two the report actually means: a missing
-      checkbox-*list* feature (parallel to bullet/numbered lists) is a
-      real gap but a new feature, not a fix; a silently-no-op
-      form-field checkbox outside fill mode is fixable (allow the
-      toggle regardless of fill mode, or show a cursor/tooltip hint) --
-      but picking the wrong one would waste the fix.
+  16. **Task #229: checkboxes don't work. Partially Done.** Reported as
+      "checkbox are not working" -- no detail yet on whether this means
+      the checkbox block/list type can't be inserted, can't be
+      toggled, or something else; needs a follow-up for exact repro
+      steps. **Investigated:** there is no bullet/numbered-list-style
+      checkbox list item in this codebase at all -- `BlockKind` only
+      has `BlockBulletItem`/`BlockNumberedItem`, no checkbox variant.
+      The one checkbox that does exist is `FormFieldCheckbox` (task
+      #95/#96), and it's fully wired end to end (insert, toggle,
+      render) -- but toggling one only does anything while
+      `ed.formFillMode` is on (`toolbar-form-fill-mode`); clicking a
+      checkbox with fill mode off used to fall straight through to
+      ordinary cursor placement with no feedback that a mode switch
+      was needed.
+
+      Picked the fixable, non-guessed half rather than leaving both
+      untouched: `OnMouseMove` (main.gox) now shows a `not-allowed`
+      hover cursor (the same disabled-state signal `index.html`'s own
+      `.find-toggle:disabled` CSS already uses) whenever the pointer is
+      genuinely near a `BlockFormField` line -- `pointerNearChar`
+      gated, task #222's own proximity mechanism, so it never fires
+      from `HitTest`'s own unbounded nearest-match snap -- while fill
+      mode is off, so it's now visible *before* the click that a mode
+      switch is needed, instead of a silent no-op. The missing
+      checkbox-*list* feature (parallel to bullet/numbered lists) is
+      left for its own separate task if that turns out to be what the
+      report actually meant: a real gap, but a new feature, not a bug
+      fix, and picking it without a confirming repro would risk
+      building the wrong half twice.
+
+      Verified against a real headless Chromium:
+      `e2e/verify_formfields.ts` extended to hover the freshly-inserted
+      checkbox field with Fill Mode off (expects `not-allowed`), off
+      the field entirely (expects the cursor clears), and again once
+      Fill Mode is turned on (expects no `not-allowed`, since the field
+      is genuinely clickable then). `go build`/`GOOS=js GOARCH=wasm go
+      build`/`gofmt -l .`/`go vet`/`make lint` all clean; the full
+      `go test ./...` suite passes.
   17. **Task #230: no spacing between list/checkbox markers and their
       text.** Reported as "need some spacing between the text and the
       checkbox/bullet/ordinal" -- a rendering-only gap in whichever
@@ -3554,22 +3662,27 @@ depends on what:
       register at all, or it registers but the selected-state border
       that other selectable elements get isn't drawn for images.
   19. **Task #232: intermittent total unresponsiveness with the same
-      wasm crash as task #225.** Reported as "sometimes nothing works"
-      alongside the identical `wasm_exec.js:557 Uncaught Error: Go
-      program has already exited` error -- recorded as a separate task
-      from #225 since it's reported as happening generally, not only
-      during Save Version, but it may well share the same underlying
-      panic-and-exit root cause once one of them is actually diagnosed.
-      **Update:** since *any* of task #237's own 13
+      wasm crash as task #225. Likely Done, left open on report
+      wording alone.** Reported as "sometimes nothing works" alongside
+      the identical `wasm_exec.js:557 Uncaught Error: Go program has
+      already exited` error -- recorded as a separate task from #225
+      since it's reported as happening generally, not only during Save
+      Version, but it may well share the same underlying panic-and-exit
+      root cause. Since *any* of task #237's own 13
       `browser.Window().Prompt()` call sites (New Style, Explode tool,
       Sign, Tag, Index term, Caption, form-field prompt, and the rest,
       not just Save Version) would panic identically under Electron,
       "sometimes nothing works" -- if it was really one of these,
       triggered from whichever feature the owner happened to be using
-      at the time -- is now covered by the same fix as #225. Left open
-      for the same reason: not independently confirmed, and "sometimes
-      nothing works" is vague enough that a different, still-unfound
-      cause remains possible too.
+      at the time -- is covered by the same fix as #225, now
+      independently confirmed working under a real Electron app (see
+      #225's own entry, `verify_electron_prompt.ts`). Left open rather
+      than marked Done outright for the one reason that fix can't
+      resolve: "sometimes nothing works" is vague enough on its own
+      that a different, still-unfound cause remains possible too --
+      there's no way to rule that out without a more specific repro,
+      only to say the one concrete, code-supported hypothesis for it is
+      now confirmed fixed.
   20. **Task #233: the toolbar's list-type button doesn't reflect the
       cursor being inside a bullet/checkbox/ordinal line.** Reported as
       the corresponding toolbar button not showing pressed/active state
@@ -3602,6 +3715,13 @@ depends on what:
       title ("left alignment...") doesn't match what the dump shows
       (`alignment=right`) -- there's a real mismatch between the words
       and the evidence that only a fresh, matched repro can resolve.
+      **Re-verified this session:** `model/layout.go`'s own alignment
+      loop confirms `AlignLeft` rows are explicitly skipped
+      (`if align == AlignLeft { continue }`) before any shift is ever
+      computed -- left-aligned text is never pushed toward a frame's
+      right edge by this code, by construction, independent of the
+      dump-based reasoning above. Nothing new to fix; conclusion
+      unchanged.
   23. **Task #236: the font-family picker doesn't close when another
       toolbar button is clicked.** Reported as "font select should
       close if another button is clicked" -- likely a missing
