@@ -610,7 +610,7 @@ func TestToolbarUndoRedoRevertsRealDocument(t *testing.T) {
 
 	doc.Doc.ResetCursorTo(doc.Doc.Len())
 	doc.Doc.Insert(" More text.")
-	doc.recordUndoPoint()
+	doc.RecordUndoPoint()
 	edited := doc.Doc.String()
 	if edited == seeded {
 		t.Fatalf("second Insert had no effect: still %q", edited)

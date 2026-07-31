@@ -105,6 +105,16 @@ func WireToolbarFormatting(r *goxgio.Renderer, doc *DocState) {
 		case "toolbar-columns-4":
 			doc.Doc.SetColumnCount(4)
 		}
+		// Unconditional, matching editor/formatting.go's own posture
+		// (every one of its handlers calls ed.save() -> recordUndoPoint
+		// at its own end, regardless of whether anything actually
+		// changed) -- an id this switch has no case for yet still falls
+		// through to a real RecordUndoPoint() call, but
+		// model.UndoState.Record's own next==Current check already
+		// makes that a genuine no-op (interact.go's own doc comment on
+		// HandleDocumentInput's onEdit covers the identical reasoning
+		// for keyboard input, task #107 Phase 20).
+		doc.RecordUndoPoint()
 	})
 
 	WireToolbarValueChanges(r, func(id, value string) {
@@ -135,5 +145,6 @@ func WireToolbarFormatting(r *goxgio.Renderer, doc *DocState) {
 		case "toolbar-highlight":
 			doc.Doc.SetSelectionHighlightAllCursors(value)
 		}
+		doc.RecordUndoPoint()
 	})
 }

@@ -3502,10 +3502,10 @@ depends on what:
   bullet/numbered genuinely flips the block's own `Kind`, but
   `render_document.go` draws no list-marker glyph for either yet -- an
   existing, already-disclosed rendering gap, not something this phase
-  adds. `DocState.recordUndoPoint()` also still isn't called after any
-  of these mutations, so Undo/Redo doesn't cover toolbar-driven edits
-  any more than it covers typing -- Phase 17's own already-disclosed
-  gap, unchanged by this phase.
+  adds. (Phase 19 itself shipped with no `DocState.recordUndoPoint()`
+  call after these mutations -- Phase 20, immediately below, closes
+  that gap for both this phase's own toolbar edits and Phase 17's
+  typing.)
 
   Verified with three new headless-GPU tests
   (`native/toolbar_formatting_test.go`), same "drive it through the
@@ -3529,6 +3529,68 @@ depends on what:
   `editor` module is unaffected (no `editor/*` files touched this
   phase) and its own `go build`/`go vet`/`gofmt -l .`/`make lint` (both
   plain and `GOOS=js GOARCH=wasm`) were re-confirmed clean regardless.
+
+  **Phase 20 (done): real typing and real toolbar edits both record a
+  real undo point -- closing the gap Phase 17/19 each shipped with.**
+  `native/interact.go`'s `HandleDocumentInput` gains an `onEdit func()`
+  parameter, threaded through `render_document.go`'s
+  `RenderDocumentWidget` (also gaining the same parameter). It fires
+  once per real key event processed -- both `key.EditEvent` and
+  `key.Event` -- mirroring `main.gox`'s own "input"/"keydown" handlers,
+  each of which calls `ed.save()` unconditionally at the end regardless
+  of which branch fired, including a pure cursor move with no text
+  change (`model.UndoState.Record`'s own `next == Current` check
+  already makes that a no-op, so `onEdit` doesn't need to be selective
+  about which key actually changed the document). It deliberately does
+  *not* fire for pointer events: `main.gox`'s own `OnMouseDown` never
+  calls `ed.save()` either, since placing or extending a selection
+  isn't itself an edit.
+
+  `native/doc.go`'s `DocState.recordUndoPoint` is renamed to the
+  exported `RecordUndoPoint` -- required since `cmd/native/main.go`, a
+  separate package, is now the caller wiring it to real per-keystroke
+  edits (`native.RenderDocumentWidget(canvas, doc.Doc,
+  doc.RecordUndoPoint)`), not just `NewDocState`'s own one seeded
+  edit. `native/toolbar_formatting.go`'s `WireToolbarFormatting` gained
+  a `doc.RecordUndoPoint()` call at the end of both its `onClick` and
+  `onChange` callbacks -- unconditional, matching
+  `editor/formatting.go`'s own posture (every handler calls
+  `ed.save()` at its own end regardless of whether anything actually
+  changed); an id with no case yet still falls through to a real
+  `RecordUndoPoint()` call, but `Record`'s own no-op-on-unchanged-
+  snapshot check already makes that harmless rather than something
+  worth special-casing.
+
+  Verified with three new headless-GPU tests, same rigor as every
+  earlier interaction-test file in this thread:
+  `TestOnEditFiresForKeyEventsNotForPointerEvents`
+  (`interact_test.go`) confirms `onEdit` fires once per key event and
+  zero times for a bare click; `TestUndoRevertsARealKeystroke`
+  (`interact_test.go`) wires a real `DocState.RecordUndoPoint` as
+  `onEdit`, types a real character through the real `input.Router`
+  path, and confirms a real `DocState.Undo()` call reverts it back to
+  the pre-typing text; `TestToolbarFormattingRecordsARealUndoPoint`
+  (`toolbar_formatting_test.go`) does the same for a real
+  "toolbar-bold" click. All three sleep past `model.UndoState`'s own
+  700ms `undoCoalesceWindow` between the seeded startup edit and the
+  edit under test, the same real coalescing property
+  `doc_test.go`'s own `TestDocStateUndoRedoRevertsRealContent`
+  documents -- not a workaround for a bug. Full `go build`/`go vet`/
+  `gofmt -l .` clean in `native`, the full existing `native` test suite
+  (every earlier phase's own tests included, all their
+  `HandleDocumentInput`/`RenderDocumentWidget` call sites updated for
+  the new parameter) still passes unchanged under the same
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...` invocation Phase
+  17 established; the OnDesign root `editor` module is unaffected (no
+  `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .`/`make lint` (both plain and `GOOS=js GOARCH=wasm`)
+  were re-confirmed clean regardless.
+
+  Still real, disclosed gaps: Home/End and word-boundary jumps, no
+  blinking caret, no multi-cursor selection, Format Painter/named
+  styles/mixed-ratio columns/zoom/pagesize/float/wrap still unwired,
+  and the 27 `panels.go` panels are unchanged from Phase 14's own
+  state -- see `MOBILE.md`'s own Tier A/B sections for the fuller list.
 
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three

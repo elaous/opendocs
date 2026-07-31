@@ -3,6 +3,7 @@ package native
 import (
 	"image"
 	"testing"
+	"time"
 
 	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
@@ -160,5 +161,47 @@ func TestToolbarFormattingAppliesRealFontSizeFromAPick(t *testing.T) {
 
 	if got, want := doc.Doc.FmtAt(0).FontSize, 12.0; got != want {
 		t.Fatalf("after picking font size 12, the selection's own FontSize = %v, want %v", got, want)
+	}
+}
+
+// TestToolbarFormattingRecordsARealUndoPoint proves task #107 Phase
+// 20's own extension to WireToolbarFormatting: a real toolbar click
+// doesn't just mutate doc.Doc, it also calls doc.RecordUndoPoint (the
+// same real *model.UndoState WireToolbarUndoRedo's own Undo/Redo
+// buttons already read), so a real Undo click afterward genuinely
+// reverts a toolbar-driven edit -- not just typing (interact_test.go's
+// own TestUndoRevertsARealKeystroke).
+func TestToolbarFormattingRecordsARealUndoPoint(t *testing.T) {
+	w, err := headless.NewWindow(900, 400)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	doc := NewDocState("test-toolbar-undo-formatting")
+	doc.Doc.ResetCursorTo(0)
+	doc.Doc.MoveCursor(5, true)
+	time.Sleep(750 * time.Millisecond) // past undoCoalesceWindow, see doc_test.go
+
+	WireToolbarFormatting(renderer, doc)
+
+	var router input.Router
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+
+	if !renderer.Click("toolbar-bold") {
+		t.Fatal(`Click("toolbar-bold"): no clickable registered for that id after the first Layout`)
+	}
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+	if !doc.Doc.FmtAt(0).Bold {
+		t.Fatal("after clicking Bold, the selection's own first character isn't bold")
+	}
+
+	if !doc.Undo() {
+		t.Fatal("Undo() returned false -- expected the real Bold click to have recorded a real undo point")
+	}
+	if doc.Doc.FmtAt(0).Bold {
+		t.Fatal("after Undo, the selection is still bold -- want the toolbar click reverted")
 	}
 }

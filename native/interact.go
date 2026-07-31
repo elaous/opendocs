@@ -77,11 +77,24 @@ type canvasInput struct {
 // Backspace/Delete remove a character (or the selection, once one
 // exists); Enter/Return inserts a paragraph break.
 //
+// onEdit, if non-nil, fires once per real key event processed (both
+// key.EditEvent and key.Event, mirroring main.gox's own "input"/
+// "keydown" handlers, each of which calls ed.save() -> recordUndoPoint
+// unconditionally at the end, regardless of which branch fired --
+// including a pure cursor move with no text change, since
+// model.UndoState.Record's own next==Current check already makes that
+// a no-op rather than something this caller needs to filter out
+// itself) -- not per pointer event, since main.gox's own OnMouseDown
+// never calls ed.save() either (placing a cursor isn't itself an
+// edit). Wire it to a real *DocState's own recordUndoPoint (task
+// #107, Phase 20) so native's Undo/Redo -- already real since Phase 15
+// -- covers typing and not just the one seeded startup edit.
+//
 // Deliberately not yet covered (MOBILE.md's own Tier A, item 2's
 // remaining half): Home/End, word-boundary jumps, Alt-click
 // multi-cursor -- each is a real, separate follow-up, not an
 // oversight.
-func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Document, lay *model.Layout, size image.Point) {
+func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Document, lay *model.Layout, size image.Point, onEdit func()) {
 	area := clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops)
 	canvas.input.drag.Add(gtx.Ops)
 	// canvas itself (not canvas.input.drag) is the tag every
@@ -141,6 +154,9 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 		switch e := e.(type) {
 		case key.EditEvent:
 			d.Insert(e.Text)
+			if onEdit != nil {
+				onEdit()
+			}
 		case key.Event:
 			if e.State != key.Press {
 				continue
@@ -157,6 +173,9 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 				d.MoveCursors(func(pos int) int { return model.NextGraphemeBoundary(d, pos) }, extend)
 			case key.NameReturn, key.NameEnter:
 				d.Insert("\n")
+			}
+			if onEdit != nil {
+				onEdit()
 			}
 		}
 	}

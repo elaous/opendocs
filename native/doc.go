@@ -9,13 +9,13 @@
 // imports into this module exactly like editor/ui already does,
 // without pulling gioui.org's own wasm-only dependents along.
 //
-// DocState's own initUndo/recordUndoPoint/undo/redo/restoreSnapshot
+// DocState's own initUndo/RecordUndoPoint/undo/redo/restoreSnapshot
 // mirror editor/undo.go's real wasm-only glue method for method (same
 // names, same shape) rather than reinventing the integration -- see
 // that file's own doc comments for why each step is shaped the way it
 // is (snapshot-based undo, current document's own replica identity
 // reused on restore, etc). The one deliberate difference: native has
-// no save()/autosave call site to hang recordUndoPoint off yet, so
+// no save()/autosave call site to hang RecordUndoPoint off yet, so
 // NewDocState calls it directly around the one seed edit it performs.
 package native
 
@@ -49,13 +49,13 @@ func NewDocState(replica string) *DocState {
 	ds := &DocState{Doc: model.NewDocumentWithReplica(replica)}
 	ds.initUndo()
 	ds.Doc.Insert("Hello from native!")
-	ds.recordUndoPoint()
+	ds.RecordUndoPoint()
 	return ds
 }
 
 // initUndo mirrors editor's own (*editor).initUndo: seed history with
 // the document's own starting state as its checkpoint, so the first
-// real recordUndoPoint call has something to compare against instead
+// real RecordUndoPoint call has something to compare against instead
 // of treating a blank "" as a valid prior state.
 func (ds *DocState) initUndo() {
 	ds.history = &model.UndoState{}
@@ -64,8 +64,12 @@ func (ds *DocState) initUndo() {
 	}
 }
 
-// recordUndoPoint mirrors editor's own (*editor).recordUndoPoint.
-func (ds *DocState) recordUndoPoint() {
+// RecordUndoPoint mirrors editor's own (*editor).recordUndoPoint --
+// exported here (unlike that wasm-only method) since cmd/native/
+// main.go, a separate package, is now the caller that wires it to
+// real per-keystroke/per-toolbar-click edits (task #107, Phase 20),
+// not just NewDocState's own one seeded edit.
+func (ds *DocState) RecordUndoPoint() {
 	if ds.history == nil {
 		return
 	}

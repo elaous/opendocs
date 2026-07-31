@@ -138,7 +138,7 @@ func run(w *app.Window) error {
 					// doc.go's own restoreSnapshot), so a stale captured
 					// pointer would keep painting whatever document
 					// existed before the most recent Undo/Redo.
-					return native.RenderDocumentWidget(canvas, doc.Doc)(gtx)
+					return native.RenderDocumentWidget(canvas, doc.Doc, doc.RecordUndoPoint)(gtx)
 				}),
 			)
 			e.Frame(gtx.Ops)

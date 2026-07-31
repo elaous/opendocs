@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 19 as of this writing).
+Phase 20 as of this writing).
 
 ## Status: Tier A's core editing loop is done; Tier B's toolbar-formatting wiring has started
 
@@ -28,6 +28,9 @@ Tier A items are now done. As of Phase 19, ~29 of Tier B's own 69
 `Toolbar` ids (bold/italic/alignment/lists/indent/columns/font-size/
 color/highlight and friends) call their real `editor/model` mutation
 against that same selection, rather than only recording which id fired.
+As of Phase 20, both real typing and those real toolbar edits record a
+real undo point, so native's own Undo/Redo (real since Phase 15) now
+covers more than the one seeded startup edit.
 
 ## Remaining scope, by tier
 
@@ -51,10 +54,16 @@ against that same selection, rather than only recording which id fired.
    `model.PrevGraphemeBoundary`/`NextGraphemeBoundary`, matching
    `main.gox`'s own arrow-key convention, extending instead of
    collapsing when `key.ModShift` is held) and `\n` insert for
-   Enter/Return. **Still open:** Home/End, word-boundary jumps
-   (Ctrl/Alt+arrow), and wiring `DocState.recordUndoPoint()` so
-   native's own Undo/Redo (real since Phase 15) covers this new real
-   typing, not just the one seeded edit.
+   Enter/Return. As of Phase 20, `HandleDocumentInput` takes an
+   `onEdit func()` parameter fired once per real key event processed
+   (both `key.EditEvent` and `key.Event`, matching `main.gox`'s own
+   "input"/"keydown" handlers, each of which calls `ed.save()`
+   unconditionally at the end -- even for a pure cursor move, since
+   `model.UndoState.Record`'s own `next == Current` check already makes
+   that a no-op) -- wired to a real `DocState.RecordUndoPoint` in
+   `cmd/native/main.go`, so native's own Undo/Redo (real since Phase
+   15) now covers real typing, not just the one seeded startup edit.
+   **Still open:** Home/End, word-boundary jumps (Ctrl/Alt+arrow).
 3. ~~**Selection.**~~ **Done (Phase 18).** Mouse-drag: `interact.go`
    switched its own persistent gesture from `gesture.Click` to
    `gesture.Drag` -- `Click.Update` only ever reports
@@ -110,11 +119,9 @@ selection needs exactly what Phase 18 just added.
    column layouts tied to the Frame/ColumnFrames model -- no
    Design-mode frame rendering exists on native to make that visible
    at all), and everything view-only or image-only (zoom, page size,
-   float/wrap -- no image blocks on native yet). Also still open:
-   `DocState.recordUndoPoint()` isn't called after any of these new
-   real mutations, so Undo/Redo doesn't yet cover toolbar-driven edits
-   any more than it covers typing (Phase 17's own already-disclosed
-   gap, not a new one this phase introduces).
+   float/wrap -- no image blocks on native yet). As of Phase 20, every
+   wired case also calls `doc.RecordUndoPoint()`, so a real toolbar
+   click's own edit is now covered by Undo/Redo too, not just typing.
 6. **The 27 `panels.go` panels** (Phase 14) have zero interactivity.
    Most don't matter for a minimal viable editor (Signing, Templates,
    Plugins, ...); `FindPanel`, `HistoryPanel`, `MarginsPanel`,
@@ -229,6 +236,24 @@ selection needs exactly what Phase 18 just added.
   `TestToolbarSelectsAllFireThroughRealPicks` already established for
   this same control) and confirms the selection's own `FontSize`
   updates through `SetSelectionFontSizeAllCursors`.
+- **New in Phase 20**: three more tests proving Undo/Redo now actually
+  covers real edits, not just the wiring that produces them.
+  `TestOnEditFiresForKeyEventsNotForPointerEvents`
+  (`interact_test.go`) confirms `onEdit` fires once per key event
+  (typed character or named key) and not at all for a bare click --
+  matching `main.gox`'s own posture exactly (`OnMouseDown` never calls
+  `ed.save()`, every keydown/input handler always does).
+  `TestUndoRevertsARealKeystroke` wires a real `DocState.RecordUndoPoint`
+  as `onEdit`, types a real character through the real `input.Router`
+  path, and confirms a real `DocState.Undo()` call reverts it back to
+  the pre-typing text.
+  `TestToolbarFormattingRecordsARealUndoPoint`
+  (`toolbar_formatting_test.go`) does the same for a real
+  "toolbar-bold" click. All three sleep past `model.UndoState`'s own
+  700ms `undoCoalesceWindow` between the seeded startup edit and the
+  edit under test, the same real coalescing property
+  `doc_test.go`'s own `TestDocStateUndoRedoRevertsRealContent`
+  documents -- not a workaround for a bug.
 
 **What's still missing, and why it matters:**
 

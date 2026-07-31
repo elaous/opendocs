@@ -151,13 +151,16 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document) *m
 // this call genuinely mutated by real user input, not just painted
 // read-only the way Phase 16 left it. Scrolling is still out of scope
 // (see this file's own package doc comment for the fuller list of
-// what's still out of scope).
-func RenderDocumentWidget(canvas *GioCanvas, d *model.Document) func(layout.Context) layout.Dimensions {
+// what's still out of scope). onEdit is passed straight through to
+// HandleDocumentInput -- see that function's own doc comment for when
+// it fires; pass nil for a genuinely read-only mount (no caller in
+// this codebase does, but a future test harness might).
+func RenderDocumentWidget(canvas *GioCanvas, d *model.Document, onEdit func()) func(layout.Context) layout.Dimensions {
 	return func(gtx layout.Context) layout.Dimensions {
 		lay := RenderDocument(gtx, canvas, d)
 		w, h := d.PageDimensions()
 		size := image.Pt(int(w), int(d.PageTop(lay.Pages-1)+h))
-		HandleDocumentInput(gtx, canvas, d, lay, size)
+		HandleDocumentInput(gtx, canvas, d, lay, size, onEdit)
 		return layout.Dimensions{Size: size}
 	}
 }
