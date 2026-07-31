@@ -4231,20 +4231,38 @@ depends on what:
   formatting, color/highlight, case transforms, lists/bullets/
   indentation/alignment/line spacing -- around 30 elements gated by
   one config key, deliberately excluding Insert Image/Table and the
-  column tools, which get their own entries above). Extending coverage
-  further means adding one more `featureElementIDs` entry (or
-  appending to an existing one's own slice), not touching
-  `applyFeatureConfig` itself -- confirmed generic across every
-  element type already in play (`<button>`, `<select>`,
+  column tools, which get their own entries above).
+
+  **Extended a second time to twenty-eight**, after being asked if any
+  more feature groups were missing: find & replace (`toolbar-find`),
+  outline/navigator (`toolbar-outline`), command history
+  (`toolbar-history`), special character picker
+  (`toolbar-specialchar`), insert link (`toolbar-link`), form fields
+  (`toolbar-insert-formfield`), zoom (`toolbar-zoom`), margins editor
+  (`toolbar-margins`), tag system (`toolbar-tag`), TOC/index
+  (`file-menu-toc` + `file-menu-index`, one key since they're presented
+  together as a single "reference" grouping in the File menu),
+  templates (`file-menu-templates`), share (`file-menu-share`), and
+  language packs (`file-menu-language`). **Deliberately left out:
+  account/sign-in-out** (`file-menu-account`) -- disabling it could
+  lock a tester out of the app entirely with no way back short of
+  editing the config file again, a much worse failure mode than any
+  other entry here; `docs/features.example.toml` documents the
+  exclusion rather than silently omitting it. Collaborator presence
+  (task #92) was considered and dropped too: it's a passive indicator
+  with no discrete toolbar/menu trigger of its own to gate, unlike
+  every feature above.
+
+  Extending coverage further (beyond these 28) means adding one more
+  `featureElementIDs` entry (or appending to an existing one's own
+  slice), not touching `applyFeatureConfig` itself -- confirmed generic
+  across every element type already in play (`<button>`, `<select>`,
   `<input type=color>`), since `ClassListAdd`/the native `disabled`
-  attribute both apply uniformly regardless of tag. Collaborator
-  presence (task #92) was considered and dropped: it's a passive
-  indicator with no discrete toolbar/menu trigger of its own to gate,
-  unlike every feature above. **Known v1 gap, not chased here**: a
-  keyboard shortcut bound to a disabled feature (task #125's own
-  configurable key bindings) isn't itself gated -- only the toolbar/
-  menu trigger is -- so "disabled by config" isn't airtight against
-  every possible way to invoke a feature yet.
+  attribute both apply uniformly regardless of tag. **Known v1 gap,
+  not chased here**: a keyboard shortcut bound to a disabled feature
+  (task #125's own configurable key bindings) isn't itself gated --
+  only the toolbar/menu trigger is -- so "disabled by config" isn't
+  airtight against every possible way to invoke a feature yet.
 
   **Caught two real bugs during this session's own verification, not
   just confirmed the happy path:**
@@ -4280,12 +4298,13 @@ depends on what:
   and the nil-config/every-feature-enabled case). `TestFeatureConfigEndToEnd`
   (`editor/featureconfig_e2e_test.go`) serves this directory through
   `featureserver.NewHandler` (not the plain `http.FileServer` every
-  other e2e test uses) with comments/images "hidden" and grammar/
-  formatting "disabled" baked in, then drives
-  `e2e/verify_featureconfig.ts` against it through a real headless
-  Chromium: confirms the hidden class and disabled attribute land on
-  the right elements (including two of formatting's own ~30, as a
-  representative sample, not an exhaustive one), and that two ungated
-  features (plugins, tables) are untouched by either. `go build`/
-  `GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go vet`/`make lint`
-  (native + wasm) all clean; the full `go test ./...` suite passes.
+  other e2e test uses) with comments/images "hidden", grammar/
+  formatting/toc "disabled", and findreplace "hidden" baked in, then
+  drives `e2e/verify_featureconfig.ts` against it through a real
+  headless Chromium: confirms the hidden class and disabled attribute
+  land on the right elements (including two of formatting's own ~30 and
+  both of toc's own two ids, as representative samples, not exhaustive
+  ones), and that two ungated features (plugins, tables) are untouched
+  by either. `go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/
+  `go vet`/`make lint` (native + wasm) all clean; the full
+  `go test ./...` suite passes.

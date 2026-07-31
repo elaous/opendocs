@@ -77,6 +77,49 @@ var featureElementIDs = map[string][]string{
 	"scrolling": {
 		"toolbar-pageless",
 	},
+	"findreplace": {
+		"toolbar-find",
+	},
+	"outline": {
+		"toolbar-outline",
+	},
+	"history": {
+		"toolbar-history",
+	},
+	"specialchar": {
+		"toolbar-specialchar",
+	},
+	"link": {
+		"toolbar-link",
+	},
+	"formfields": {
+		"toolbar-insert-formfield",
+	},
+	"zoom": {
+		"toolbar-zoom",
+	},
+	"margins": {
+		"toolbar-margins",
+	},
+	"tag": {
+		"toolbar-tag",
+	},
+	// toc covers both the Table of Contents and Index insert commands,
+	// since they're presented together as one "reference" grouping in
+	// the File menu and neither makes much sense gated without the
+	// other.
+	"toc": {
+		"file-menu-toc", "file-menu-index",
+	},
+	"templates": {
+		"file-menu-templates",
+	},
+	"share": {
+		"file-menu-share",
+	},
+	"language": {
+		"file-menu-language",
+	},
 	// formatting is every direct character/paragraph formatting
 	// control -- font/style pickers, character formatting, color/
 	// highlight, case transforms, lists/indentation/alignment/line

@@ -4,12 +4,14 @@
 // featureserver.NewHandler (not the plain http.FileServer every other
 // verify_*.ts script's own TestEditorEndToEnd uses) with a fixed
 // feature config baked in -- comments "hidden", grammar "disabled",
-// images "hidden", formatting "disabled" -- so this script only needs
-// one page load to check gated features from both single-element
-// entries and a multi-element one (formatting, which gates ~30
-// controls at once -- toolbar-bold checked as a representative
-// sample, not every one of them) plus one ungated feature (plugins),
-// confirming an absent config key leaves its own element untouched.
+// images "hidden", formatting "disabled", findreplace "hidden", toc
+// "disabled" -- so this script only needs one page load to check
+// gated features from both single-element entries and multi-element
+// ones (formatting, which gates ~30 controls at once -- toolbar-bold
+// checked as a representative sample, not every one of them; toc,
+// which gates both file-menu-toc and file-menu-index together) plus
+// one ungated feature (plugins), confirming an absent config key
+// leaves its own element untouched.
 import { assert, launchEditor, report } from './testkit';
 
 (async () => {
@@ -38,6 +40,12 @@ import { assert, launchEditor, report } from './testkit';
     'plugins has no config entry, so #toolbar-plugins should not be disabled');
   assert(!(await isDisabled('toolbar-insert-table')),
     'tables has no config entry, so #toolbar-insert-table should not be disabled');
+  assert(await isHidden('toolbar-find'),
+    'findreplace configured "hidden" should add the hidden class to #toolbar-find');
+  assert(await isDisabled('file-menu-toc'),
+    'toc configured "disabled" should set disabled on #file-menu-toc');
+  assert(await isDisabled('file-menu-index'),
+    'toc configured "disabled" should also set disabled on #file-menu-index (both gated together)');
 
   await browser.close();
   report(errors);

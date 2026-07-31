@@ -29,10 +29,12 @@ func TestFeatureConfigEndToEnd(t *testing.T) {
 	}
 
 	cfg := map[string]string{
-		"comments":   "hidden",
-		"grammar":    "disabled",
-		"images":     "hidden",
-		"formatting": "disabled",
+		"comments":    "hidden",
+		"grammar":     "disabled",
+		"images":      "hidden",
+		"formatting":  "disabled",
+		"findreplace": "hidden",
+		"toc":         "disabled",
 	}
 	srv := httptest.NewServer(featureserver.NewHandler(".", cfg))
 	t.Cleanup(func() { srv.Close() })

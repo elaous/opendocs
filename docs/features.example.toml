@@ -34,4 +34,22 @@ images     = "none"
 tables     = "none"
 columns    = "none"
 scrolling  = "none"
+findreplace = "none"
+outline    = "none"
+history    = "none"
+specialchar = "none"
+link       = "none"
+formfields = "none"
+zoom       = "none"
+margins    = "none"
+tag        = "none"
+toc        = "none"
+templates  = "none"
+share      = "none"
+language   = "none"
 formatting = "none"
+
+# Deliberately not covered: "account" (file-menu-account, sign-in/out).
+# Disabling it could lock a tester out of the app entirely with no way
+# back in short of editing the config file again, which is a much
+# worse failure mode than any other entry here.
