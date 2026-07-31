@@ -195,11 +195,7 @@ func (ed *editor) renderSigningList() {
 		info.AppendChild(status)
 		item.AppendChild(info)
 
-		removeBtn := ed.document.CreateElement("button")
-		removeBtn.SetTextContent("Remove")
-		removeBtn.SetAttribute("title", "Remove this signature")
-		removeFn := jsFuncOf(func() { ed.removeSignatureAt(index) })
-		removeBtn.AddEventListener("click", removeFn)
+		removeBtn, removeFn := ed.newButton("Remove", "Remove this signature", func() { ed.removeSignatureAt(index) })
 		ed.signingFuncs = append(ed.signingFuncs, removeFn)
 		item.AppendChild(removeBtn)
 

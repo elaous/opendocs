@@ -32,33 +32,18 @@ var fileMenuExportFormats = []struct{ Value, Label, Icon string }{
 	{"brf", "Braille (.brf)", "description"},
 }
 
-func fileMenuItem(id, iconName, title, label string) gox.Node {
-	attrs := []gox.Attr{gox.A("id", id), gox.A("class", "file-menu-item")}
-	if title != "" {
-		attrs = append(attrs, gox.A("title", title))
-	}
-	// label lives in its own id'd child span, not as a bare text-node
-	// sibling of iconSpan -- UI-language switching (editor/i18n.go's
-	// applyUILanguage) needs to replace just the label text at
-	// runtime, and setting textContent on the *button* itself would
-	// wipe out the icon span alongside it (a real DOM textContent
-	// setter always replaces every child, not just text nodes). The
-	// button's own aggregate textContent (icon ligature name + label)
-	// is unchanged by this wrapping, so nothing reading it whole
-	// notices any difference.
-	return gox.El("button", attrs, iconSpan(iconName), gox.El("span", []gox.Attr{gox.A("id", id+"-label")}, gox.Text(label)))
-}
-
 // FileMenu renders the toolbar's own File menu (task #127): a button
 // that opens an anchored dropdown (#file-menu, hidden by default --
 // the same #font-picker-style precedent fontpicker.go's own doc
 // comment already establishes, rather than the heavier full-viewport
 // modalPanel every Settings-style panel in this file uses) with New
 // Document/Open Documents…/Duplicate/Language… and a nested Export
-// submenu. Language… is the one item here that isn't a document-
-// lifecycle action (task #127's own classification for everything
-// else in this menu) -- it opens LanguagePanel instead of acting
-// directly, the same "menu item opens a dedicated panel" shape
+// submenu, every item rendered via flatBtn (toolbar.gox), the same
+// menu-item component both context menus (canvascontextmenu.go/
+// documentmanager.go) share. Language… is the one item here that isn't
+// a document-lifecycle action (task #127's own classification for
+// everything else in this menu) -- it opens LanguagePanel instead of
+// acting directly, the same "menu item opens a dedicated panel" shape
 // Open Documents… already has with the document manager. Account…
 // (task #141) is the same kind of exception, opening AccountPanel.
 // New from Template… (task #94) follows the same shape too, opening
@@ -78,30 +63,30 @@ func fileMenuItem(id, iconName, title, label string) gox.Node {
 func FileMenu() gox.Node {
 	exportItems := make([]gox.Node, 0, len(fileMenuExportFormats))
 	for _, f := range fileMenuExportFormats {
-		exportItems = append(exportItems, fileMenuItem("file-menu-export-"+f.Value, f.Icon, "Export as "+f.Label, f.Label))
+		exportItems = append(exportItems, flatBtn("file-menu-export-"+f.Value, f.Icon, "Export as "+f.Label, f.Label))
 	}
 	return gox.El("span", []gox.Attr{gox.A("class", "file-menu-wrap")},
 		iconBtn("toolbar-file-btn", "description", "File menu", ""),
 		gox.El("div", []gox.Attr{gox.A("id", "file-menu-backdrop"), gox.A("class", "file-menu-backdrop hidden")}),
 		gox.El("div", []gox.Attr{gox.A("id", "file-menu"), gox.A("class", "file-menu hidden")},
-			fileMenuItem("file-menu-new", "note_add", "Start a new blank document", "New Document"),
-			fileMenuItem("file-menu-templates", "dashboard_customize", "Start a new document from a built-in template", "New from Template…"),
-			fileMenuItem("file-menu-snippets", "content_paste", "Insert a built-in snippet (dictionary, bibliography, reference, or quote entry) at the cursor", "Insert Snippet…"),
-			fileMenuItem("file-menu-import-docx", "upload_file", "Start a new document from a .docx file (Word 365, or a Google Doc downloaded as Word)", "Import Word Document…"),
-			fileMenuItem("file-menu-open", "folder_open", "Browse, open, or duplicate saved documents", "Open Documents…"),
-			fileMenuItem("file-menu-versions", "restore", "Save and restore versions of this document", "Version History…"),
-			fileMenuItem("file-menu-signing", "draw", "Sign this document, or check existing signatures", "Signatures…"),
-			fileMenuItem("file-menu-toc", "toc", "Insert a table of contents generated from this document's own headings", "Insert Table of Contents"),
-			fileMenuItem("file-menu-index", "bookmark_add", "Insert a back-of-book index from every term marked so far (canvas context menu's own Mark for Index…)", "Insert Index"),
-			fileMenuItem("file-menu-print", "print", "Open this document as a PDF in a new tab, ready to print", "Print…"),
-			fileMenuItem("file-menu-duplicate", "content_copy", "Duplicate the current document", "Duplicate"),
-			fileMenuItem("file-menu-share", "link", "Share this document by link", "Share…"),
-			fileMenuItem("file-menu-language", "language", "Spell check language and downloadable dictionaries", "Language…"),
-			fileMenuItem("file-menu-account", "account_circle", "Sign in, or manage your signed-in account", "Account…"),
+			flatBtn("file-menu-new", "note_add", "Start a new blank document", "New Document"),
+			flatBtn("file-menu-templates", "dashboard_customize", "Start a new document from a built-in template", "New from Template…"),
+			flatBtn("file-menu-snippets", "content_paste", "Insert a built-in snippet (dictionary, bibliography, reference, or quote entry) at the cursor", "Insert Snippet…"),
+			flatBtn("file-menu-import-docx", "upload_file", "Start a new document from a .docx file (Word 365, or a Google Doc downloaded as Word)", "Import Word Document…"),
+			flatBtn("file-menu-open", "folder_open", "Browse, open, or duplicate saved documents", "Open Documents…"),
+			flatBtn("file-menu-versions", "restore", "Save and restore versions of this document", "Version History…"),
+			flatBtn("file-menu-signing", "draw", "Sign this document, or check existing signatures", "Signatures…"),
+			flatBtn("file-menu-toc", "toc", "Insert a table of contents generated from this document's own headings", "Insert Table of Contents"),
+			flatBtn("file-menu-index", "bookmark_add", "Insert a back-of-book index from every term marked so far (canvas context menu's own Mark for Index…)", "Insert Index"),
+			flatBtn("file-menu-print", "print", "Open this document as a PDF in a new tab, ready to print", "Print…"),
+			flatBtn("file-menu-duplicate", "content_copy", "Duplicate the current document", "Duplicate"),
+			flatBtn("file-menu-share", "link", "Share this document by link", "Share…"),
+			flatBtn("file-menu-language", "language", "Spell check language and downloadable dictionaries", "Language…"),
+			flatBtn("file-menu-account", "account_circle", "Sign in, or manage your signed-in account", "Account…"),
 			gox.El("div", []gox.Attr{gox.A("class", "file-menu-submenu-wrap")},
 				gox.El("button", []gox.Attr{
 					gox.A("id", "file-menu-export-btn"),
-					gox.A("class", "file-menu-item file-menu-has-submenu"),
+					gox.A("class", "flat-btn file-menu-has-submenu"),
 					gox.A("title", "Export the current document"),
 				}, iconSpan("ios_share"), gox.El("span", []gox.Attr{gox.A("id", "file-menu-export-btn-label")}, gox.Text("Export ▸"))),
 				gox.El("div", []gox.Attr{gox.A("id", "file-menu-export-submenu"), gox.A("class", "file-menu-submenu hidden")},

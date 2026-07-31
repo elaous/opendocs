@@ -194,21 +194,17 @@ func (ed *editor) renderSpellGrammarPanel() {
 		if e.hasFix {
 			actions := ed.document.CreateElement("div")
 			actions.ClassListAdd("comment-actions")
-			fixBtn := ed.document.CreateElement("button")
+			fixLabel := "Fix: " + e.suggestion
 			if e.suggestion == "" {
-				fixBtn.SetTextContent("Fix: remove")
-			} else {
-				fixBtn.SetTextContent("Fix: " + e.suggestion)
+				fixLabel = "Fix: remove"
 			}
-			fixBtn.SetAttribute("title", "Apply this suggested fix")
-			fixFn := jsFuncOf(func() {
+			fixBtn, fixFn := ed.newButton(fixLabel, "Apply this suggested fix", func() {
 				ed.doc.ReplaceRange(e.lo, e.hi, e.suggestion)
 				ed.grammarCacheText = "" // invalidate -- the text just changed
 				ed.redraw()
 				ed.save()
 				ed.renderSpellGrammarPanel()
 			})
-			fixBtn.AddEventListener("click", fixFn)
 			ed.spellGrammarListFuncs = append(ed.spellGrammarListFuncs, fixFn)
 			actions.AppendChild(fixBtn)
 			item.AppendChild(actions)

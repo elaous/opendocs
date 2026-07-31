@@ -46,7 +46,7 @@ func PageElementsPanel() gox.Node {
 			gox.Text("Header/footer text can include {page} and {pages} to show the current page number and total page count."),
 		),
 		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-			gox.El("button", []gox.Attr{gox.A("id", "pageelements-save"), gox.A("title", "Save page numbers, header, and footer")}, gox.Text("Save")),
+			btn("pageelements-save", "Save page numbers, header, and footer", "Save"),
 		),
 	)
 	return modalPanel("pageelements-panel", "", children...)

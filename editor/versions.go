@@ -235,19 +235,11 @@ func (ed *editor) renderVersionItems(metas []storage.VersionMeta) {
 		actions := ed.document.CreateElement("div")
 		actions.ClassListAdd("version-item-actions")
 
-		restoreBtn := ed.document.CreateElement("button")
-		restoreBtn.SetTextContent("Restore")
-		restoreBtn.SetAttribute("title", "Restore this version, replacing the current content")
-		restoreFn := jsFuncOf(func() { ed.restoreVersion(id) })
-		restoreBtn.AddEventListener("click", restoreFn)
+		restoreBtn, restoreFn := ed.newButton("Restore", "Restore this version, replacing the current content", func() { ed.restoreVersion(id) })
 		ed.versionListFuncs = append(ed.versionListFuncs, restoreFn)
 		actions.AppendChild(restoreBtn)
 
-		deleteBtn := ed.document.CreateElement("button")
-		deleteBtn.SetTextContent("Delete")
-		deleteBtn.SetAttribute("title", "Delete this version")
-		deleteFn := jsFuncOf(func() { ed.deleteVersion(id) })
-		deleteBtn.AddEventListener("click", deleteFn)
+		deleteBtn, deleteFn := ed.newButton("Delete", "Delete this version", func() { ed.deleteVersion(id) })
 		ed.versionListFuncs = append(ed.versionListFuncs, deleteFn)
 		actions.AppendChild(deleteBtn)
 

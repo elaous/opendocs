@@ -4006,3 +4006,82 @@ depends on what:
   failure was observed under the full suite's own parallel load but
   confirmed a pre-existing flake unrelated to this change (passes
   cleanly in isolation, and again on a clean full-suite re-run).
+
+- **Task #241 (create a shared Button component and replace every
+  button with it; menu buttons use a flat variant). Done.** Reported
+  as "can you create the component button and replace all buttons by
+  it? menus use a flat button." Before this, every panel/menu/list-row
+  button in the app was either its own hand-duplicated
+  `gox.El("button", ...)` call (static markup, `ui/*.gox`) or its own
+  `document.CreateElement("button")`/`SetTextContent`/`SetAttribute`/
+  `AddEventListener` sequence (dynamic per-row buttons, the various
+  `*.go` panel files) -- `ui/toolbar.gox` already had a `btn`/`btnNode`/
+  `iconBtn`/`iconBtnNode` family shared by the toolbar and most panels,
+  but the File menu, both context menus, and roughly a dozen
+  dynamically-built list-row buttons (comments, versions, snippets,
+  templates, signatures, background images, collaborators, plugin
+  commands, account sign-in/out, special characters) each duplicated
+  the construction by hand instead.
+
+  Two additions complete the existing family rather than replacing it:
+  1. `flatBtn(id, iconName, title, label string) gox.Node`
+     (`ui/toolbar.gox`) -- the static-side "flat" menu-item shape
+     (icon + label, no border/background except on hover) the File
+     menu and both context menus all share, per the report's own
+     explicit "menus use a flat button" instruction. Backs a single
+     consolidated `.flat-btn` CSS rule in `index.html` replacing three
+     separately hand-duplicated ones (`.file-menu-item`,
+     `.canvas-contextmenu button`, `.docmanager-contextmenu button` --
+     confirmed via an exhaustive grep across `editor/e2e/*.ts` that
+     these were descendant selectors keying off the container + bare
+     `button` tag, not a class, so adding `.flat-btn` to buttons inside
+     them doesn't break any existing test selector).
+  2. `newButton`/`newFlatButton` (new file `button.go`) -- the dynamic-
+     side counterpart, since `ui/*.gox`'s own functions only produce
+     markup rendered once into `index.html` by `cmd/genindex`, not
+     something a runtime per-row list (a document's own saved versions,
+     a comment thread) can call directly. Both return the created
+     `*html.Element` alongside its `js.Func` so callers keep tracking
+     it in whichever slice they already release on the next rebuild
+     (`ed.versionListFuncs`, `ed.commentsListFuncs`, and so on) --
+     release timing was untouched everywhere, only the construction
+     itself.
+
+  Migrated: the File menu (`ui/filemenu.gox`, all 14 items, via
+  `flatBtn`) and both context menus (`canvascontextmenu.go`,
+  `documentmanager.go`, via `newFlatButton`); every per-row dynamic
+  button across `comment.go`, `versions.go`, `snippets.go`,
+  `templates.go`, `background.go`, `collaborators.go`, `identity.go`
+  (Sign out + each "Sign in with …" provider button),
+  `spellgrammarpanel.go`, `plugin.go`, `signing.go`, and `specialchar.go`
+  (via `newButton`); and five of the six remaining panel Save/Sign/
+  action buttons still on raw `gox.El("button", ...)` instead of the
+  shared `btn` helper (`marginspanel.gox`, `pageelementspanel.gox`,
+  `signingpanel.gox`, `versionpanel.gox`, `docmanagerpanel.gox`).
+  `styleeditorpanel.gox`'s own font-picker button, the sixth, was
+  deliberately left
+  as raw markup: it's nested inside a `<label>` and carries an explicit
+  `type="button"` to keep that nesting from ever triggering an implicit
+  submit, a shape `btn` doesn't take and that no other call site needs,
+  so extending the shared helper's own signature for this one case
+  would have been scope creep rather than reuse. `ui/common.gox`'s
+  `closeButton` and `commentFilterTab`/`spellgrammarpanel.gox`'s tab
+  buttons were left alone too -- each is already its own small, single-
+  purpose reusable component (not a duplicated call site), the same
+  shape this task was building toward, not something it needed to
+  replace.
+
+  Verified: `make generate` (CSS block confirmed hand-maintained and
+  preserved across regeneration; `flat-btn` class confirmed present on
+  the regenerated File-menu/context-menu markup); `go build`/
+  `GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go vet`/`make lint`
+  (native + wasm) all clean; the full `go test ./...` suite (every
+  e2e/Electron script) passes -- `verify_formfields.ts` (a select-field
+  cycling assertion) and both `verify_electron.ts`/
+  `verify_electron_fonts.ts` failed once under the full suite's own
+  parallel load, but all three passed cleanly on isolated re-runs,
+  matching this repo's own already-documented pre-existing flake
+  patterns (`verify_formfields.ts`'s own dialog-timing sensitivity,
+  noted during the #220-239 batch; parallel Electron+Xvfb sandbox
+  contention, noted during `TestEditorEndToEnd`'s own original work) --
+  neither touches anything this task changed.

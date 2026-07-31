@@ -95,27 +95,16 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 	menu.ClassListAdd("canvas-contextmenu")
 	menu.SetAttribute("style", fmt.Sprintf("left: %.0fpx; top: %.0fpx;", x, y))
 
-	// item builds one menu button carrying a Material Symbols icon
-	// (index.html's own font subset -- see ui/toolbar.gox's iconSpan
-	// for the same pattern built declaratively instead) and a tooltip,
-	// the same icon+tooltip treatment the toolbar and File menu carry.
+	// item builds one menu button (newFlatButton, button.go: a Material
+	// Symbols icon plus label, index.html's own .flat-btn class) that
+	// closes this menu before running action -- the same icon+tooltip
+	// treatment the toolbar and File menu carry.
 	item := func(iconName, label, title string, action func()) {
-		btn := ed.document.CreateElement("button")
-		if title != "" {
-			btn.SetAttribute("title", title)
-		}
-		icon := ed.document.CreateElement("span")
-		icon.ClassListAdd("material-symbols-outlined")
-		icon.SetAttribute("aria-hidden", "true")
-		icon.SetTextContent(iconName)
-		btn.AppendChild(icon)
-		btn.AppendChild(ed.document.CreateTextNode(label))
-		clickFn := jsFuncOf(func() {
+		btn, fn := ed.newFlatButton(iconName, label, title, func() {
 			ed.closeCanvasContextMenu()
 			action()
 		})
-		btn.AddEventListener("click", clickFn)
-		ed.canvasContextMenuFuncs = append(ed.canvasContextMenuFuncs, clickFn)
+		ed.canvasContextMenuFuncs = append(ed.canvasContextMenuFuncs, fn)
 		menu.AppendChild(btn)
 	}
 

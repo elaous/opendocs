@@ -409,52 +409,22 @@ func (ed *editor) openDocManagerMenu(id string, x, y float64) {
 	menu.ClassListAdd("docmanager-contextmenu")
 	menu.SetAttribute("style", fmt.Sprintf("left: %.0fpx; top: %.0fpx;", x, y))
 
-	// menuIcon builds one Material Symbols icon span (index.html's own
-	// font subset -- ui/toolbar.gox's iconSpan is the same pattern
-	// built declaratively instead) to prefix a menu button's label.
-	menuIcon := func(name string) *html.Element {
-		icon := ed.document.CreateElement("span")
-		icon.ClassListAdd("material-symbols-outlined")
-		icon.SetAttribute("aria-hidden", "true")
-		icon.SetTextContent(name)
-		return icon
+	// item builds one menu button (newFlatButton, button.go: a
+	// Material Symbols icon plus label, index.html's own .flat-btn
+	// class) that closes this menu before running action -- the same
+	// shape canvascontextmenu.go's own item closure uses.
+	item := func(iconName, label, title string, action func()) {
+		btn, fn := ed.newFlatButton(iconName, label, title, func() {
+			ed.closeDocManagerMenu()
+			action()
+		})
+		ed.docManagerMenuFuncs = append(ed.docManagerMenuFuncs, fn)
+		menu.AppendChild(btn)
 	}
 
-	dupBtn := ed.document.CreateElement("button")
-	dupBtn.SetAttribute("title", "Duplicate this document")
-	dupBtn.AppendChild(menuIcon("content_copy"))
-	dupBtn.AppendChild(ed.document.CreateTextNode("Duplicate"))
-	dupFn := jsFuncOf(func() {
-		ed.closeDocManagerMenu()
-		ed.duplicateDocument(id)
-	})
-	dupBtn.AddEventListener("click", dupFn)
-	ed.docManagerMenuFuncs = append(ed.docManagerMenuFuncs, dupFn)
-	menu.AppendChild(dupBtn)
-
-	tagBtn := ed.document.CreateElement("button")
-	tagBtn.SetAttribute("title", "Edit this document's own tags")
-	tagBtn.AppendChild(menuIcon("sell"))
-	tagBtn.AppendChild(ed.document.CreateTextNode("Edit Tags…"))
-	tagFn := jsFuncOf(func() {
-		ed.closeDocManagerMenu()
-		ed.editDocumentTags(id)
-	})
-	tagBtn.AddEventListener("click", tagFn)
-	ed.docManagerMenuFuncs = append(ed.docManagerMenuFuncs, tagFn)
-	menu.AppendChild(tagBtn)
-
-	delBtn := ed.document.CreateElement("button")
-	delBtn.SetAttribute("title", "Delete this document")
-	delBtn.AppendChild(menuIcon("delete"))
-	delBtn.AppendChild(ed.document.CreateTextNode("Delete"))
-	delFn := jsFuncOf(func() {
-		ed.closeDocManagerMenu()
-		ed.deleteDocument(id)
-	})
-	delBtn.AddEventListener("click", delFn)
-	ed.docManagerMenuFuncs = append(ed.docManagerMenuFuncs, delFn)
-	menu.AppendChild(delBtn)
+	item("content_copy", "Duplicate", "Duplicate this document", func() { ed.duplicateDocument(id) })
+	item("sell", "Edit Tags…", "Edit this document's own tags", func() { ed.editDocumentTags(id) })
+	item("delete", "Delete", "Delete this document", func() { ed.deleteDocument(id) })
 
 	root.AppendChild(menu)
 }

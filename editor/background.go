@@ -83,16 +83,12 @@ func (ed *editor) renderBackgroundImages() {
 		thumbEl.ClassListAdd("background-thumb")
 		item.AppendChild(thumbEl)
 
-		removeBtn := ed.document.CreateElement("button")
-		removeBtn.SetTextContent("Remove")
-		removeBtn.SetAttribute("title", "Remove this background image")
-		removeFn := jsFuncOf(func() {
+		removeBtn, removeFn := ed.newButton("Remove", "Remove this background image", func() {
 			ed.doc.RemoveBackgroundImage(i)
 			ed.renderBackgroundImages()
 			ed.redraw()
 			ed.save()
 		})
-		removeBtn.AddEventListener("click", removeFn)
 		ed.backgroundListFuncs = append(ed.backgroundListFuncs, removeFn)
 		item.AppendChild(removeBtn)
 

@@ -230,44 +230,31 @@ func (ed *editor) renderComments() {
 		actions := ed.document.CreateElement("div")
 		actions.ClassListAdd("comment-actions")
 
-		resolveBtn := ed.document.CreateElement("button")
+		resolveLabel, resolveTitle := "Resolve", "Mark this comment resolved"
 		if c.Resolved {
-			resolveBtn.SetTextContent("Reopen")
-			resolveBtn.SetAttribute("title", "Reopen this comment")
-		} else {
-			resolveBtn.SetTextContent("Resolve")
-			resolveBtn.SetAttribute("title", "Mark this comment resolved")
+			resolveLabel, resolveTitle = "Reopen", "Reopen this comment"
 		}
-		resolveFn := jsFuncOf(func() {
+		resolveBtn, resolveFn := ed.newButton(resolveLabel, resolveTitle, func() {
 			ed.doc.SetCommentResolved(c.ID, !c.Resolved)
 			ed.renderComments()
 			ed.redraw()
 			ed.save()
 		})
-		resolveBtn.AddEventListener("click", resolveFn)
 		ed.commentsListFuncs = append(ed.commentsListFuncs, resolveFn)
 		actions.AppendChild(resolveBtn)
 
-		editBtn := ed.document.CreateElement("button")
-		editBtn.SetTextContent("Edit")
-		editBtn.SetAttribute("title", "Edit this comment's own text")
-		editFn := jsFuncOf(func() {
+		editBtn, editFn := ed.newButton("Edit", "Edit this comment's own text", func() {
 			ed.editComment(c.ID, c.Text)
 		})
-		editBtn.AddEventListener("click", editFn)
 		ed.commentsListFuncs = append(ed.commentsListFuncs, editFn)
 		actions.AppendChild(editBtn)
 
-		deleteBtn := ed.document.CreateElement("button")
-		deleteBtn.SetTextContent("Delete")
-		deleteBtn.SetAttribute("title", "Delete this comment")
-		deleteFn := jsFuncOf(func() {
+		deleteBtn, deleteFn := ed.newButton("Delete", "Delete this comment", func() {
 			ed.doc.DeleteComment(c.ID)
 			ed.renderComments()
 			ed.redraw()
 			ed.save()
 		})
-		deleteBtn.AddEventListener("click", deleteFn)
 		ed.commentsListFuncs = append(ed.commentsListFuncs, deleteFn)
 		actions.AppendChild(deleteBtn)
 

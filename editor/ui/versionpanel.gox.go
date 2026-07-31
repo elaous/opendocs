@@ -14,7 +14,7 @@ import "github.com/elaous/gojiberry/gox"
 // someone asked for one.
 func VersionPanel() gox.Node {
 	toolbar := gox.El("div", []gox.Attr{gox.A("class", "version-toolbar")},
-		gox.El("button", []gox.Attr{gox.A("id", "version-save-now"), gox.A("title", "Save the current state as a new named version")}, gox.Text("Save Version Now")),
+		btn("version-save-now", "Save the current state as a new named version", "Save Version Now"),
 	)
 	children := append(panelHeading("version-close", "Version History"),
 		toolbar,
