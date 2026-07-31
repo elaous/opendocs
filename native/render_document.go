@@ -29,6 +29,14 @@ const (
 	backdropColor = "rgb(229, 231, 235)"
 	pageColor     = "rgb(255, 255, 255)"
 	textColor     = "rgb(17, 24, 39)"
+	// caretColor mirrors main.gox's own caret SetStrokeStyle; native
+	// draws it as a thin filled rect (FillRect) rather than a stroked
+	// line, since GioCanvas doesn't implement line-stroking (canvas.go
+	// only ever needed Fill*/Clear*/FillText for Phase 16's own
+	// read-only paint) -- a 2px-wide filled rect reads the same as a
+	// thin caret line at this scale.
+	caretColor = "rgb(17, 24, 39)"
+	caretWidth = 2.0
 )
 
 // RenderDocument draws d onto canvas for one frame: a gray backdrop
@@ -80,6 +88,23 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document) *m
 		canvas.FillText(string(ch), cl.X, cl.Y)
 	}
 
+	// Caret (task #107, Phase 17): only when the cursor has no
+	// selection, mirroring main.gox's own redrawImpl guard
+	// (`c.Pos != c.Anchor` skips the caret in favor of the selection
+	// highlight instead -- native has no selection highlight of its
+	// own yet, so a real selection currently just shows no caret at
+	// all, an accepted gap for this phase, not silently wrong). Drawn
+	// as a solid filled rect, not yet blinking (MOBILE.md's own
+	// phrasing) -- blinking needs a repaint timer independent of real
+	// user input, a real but separate follow-up.
+	if d.Cursor == d.Anchor {
+		cl := lay.Chars[d.Cursor]
+		rh := d.CaretHeightAt(d.Cursor)
+		top := model.RowBoxTop(cl.Y, rh)
+		canvas.SetFillStyle(caretColor)
+		canvas.FillRect(cl.X, top, caretWidth, rh)
+	}
+
 	return lay
 }
 
@@ -89,14 +114,20 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document) *m
 // a layout.Flex/layout.Rigid the same way RenderToolbar/
 // RenderOutlinePanel already are -- Dimensions reports the real
 // content size (page width, full stacked-pages height) so surrounding
-// layout reserves the right amount of space; no scrolling of its own
-// yet (see this file's own package doc comment for the fuller list of
+// layout reserves the right amount of space. Also drives
+// interact.go's own HandleDocumentInput over the same (gtx, lay, size)
+// this frame just computed -- click-to-cursor, focus, and basic
+// keyboard editing (task #107, Phase 17) -- so d can come back out of
+// this call genuinely mutated by real user input, not just painted
+// read-only the way Phase 16 left it. Scrolling is still out of scope
+// (see this file's own package doc comment for the fuller list of
 // what's still out of scope).
 func RenderDocumentWidget(canvas *GioCanvas, d *model.Document) func(layout.Context) layout.Dimensions {
 	return func(gtx layout.Context) layout.Dimensions {
 		lay := RenderDocument(gtx, canvas, d)
 		w, h := d.PageDimensions()
 		size := image.Pt(int(w), int(d.PageTop(lay.Pages-1)+h))
+		HandleDocumentInput(gtx, canvas, d, lay, size)
 		return layout.Dimensions{Size: size}
 	}
 }

@@ -3273,6 +3273,99 @@ depends on what:
   testable in this exact sandbox) keeps progressing here in the
   meantime, since it isn't gated on that at all.
 
+  **Phase 17 (done): real click-to-cursor, focus, and basic keyboard
+  editing -- MOBILE.md's own Tier A items 1, 2 (partial), and 4.**
+  Phase 16 left the canvas read-only; this phase makes it a real
+  editing surface for the first time. New file `native/interact.go`
+  adds `HandleDocumentInput(gtx, canvas, d, lay, size)`, called from
+  `render_document.go`'s `RenderDocumentWidget` right after each
+  frame's `RenderDocument`/`model.LayoutDocument` call, so it always
+  resolves against that exact frame's own layout:
+
+  - **Click-to-cursor (item 1):** a `gioui.org/gesture.Click` registered
+    over the canvas's own painted extent; a real press resolves through
+    `model.PageAt`/`model.HitTest` -- the identical hit-testing math
+    `main.gox`'s own `OnMouseDown` handler already uses, not a
+    native-only reimplementation -- and calls `Document.ResetCursorTo`.
+    `render_document.go`'s `RenderDocument` now also draws a caret: a
+    filled 2px rect (not yet blinking -- needs an independent repaint
+    timer, a real separate follow-up) at `CaretHeightAt`/`RowBoxTop`,
+    shown only when `Cursor == Anchor` (mirrors `redrawImpl`'s own
+    caret-vs-selection-highlight guard; a real selection currently just
+    shows no caret at all, an accepted gap since Phase 17 doesn't touch
+    selection).
+  - **Keyboard input (item 2, partial):** printable `key.EditEvent`
+    text inserts via `Document.Insert`; named `key.Event`s handle
+    Backspace/Delete (`Document.Backspace`/`Delete`), Left/Right
+    (`Document.MoveCursors` with `model.PrevGraphemeBoundary`/
+    `NextGraphemeBoundary` -- grapheme-aware, matching `main.gox`'s own
+    arrow-key convention, not a bare `pos±1`), and Enter/Return
+    (`\n` insert). Not yet done: Home/End, word-boundary jumps, and
+    wiring `DocState.recordUndoPoint()` so this real typing is covered
+    by Undo/Redo -- left for a follow-up, not an oversight.
+  - **Focus (item 4):** a real click calls
+    `gtx.Execute(key.FocusCmd{Tag: canvas})`. Selection (item 3) is
+    explicitly out of scope for this phase.
+
+  Three real bugs were found and fixed while getting this working,
+  each caught by a genuine end-to-end test failure, not by inspection:
+  1. A synthetic `pointer.Event{Kind: pointer.Press}` literal with no
+     explicit `Source`/`Buttons` was silently discarded by
+     `gesture.Click.Update`'s own guard (`e.Source == pointer.Mouse &&
+     e.Buttons != pointer.ButtonPrimary` -- both fields default to the
+     exact values that guard rejects). Fixed by always setting
+     `Source: pointer.Mouse, Buttons: pointer.ButtonPrimary` on every
+     synthetic press the tests queue.
+  2. Named-key events (Backspace, arrows) never arrived at all, even
+     though clicking still worked. Root cause: `canvas` itself was
+     never registered as its own `event.Op` -- `gesture.Click.Add`'s
+     internal `event.Op(ops, c)` call registers only the embedded
+     `gesture.Click` value's own tag, not the owning `canvas`. Fixed by
+     reading `gioui.org/widget.Editor`'s own real `Layout` method (which
+     calls `event.Op(gtx.Ops, e)` explicitly, right alongside its own
+     clicker/dragger `Add` calls) and adding the same explicit
+     `event.Op(gtx.Ops, canvas)` call.
+  3. `GioCanvas`'s own text shaper measures a space character with
+     **zero advance width** -- two adjacent `CharLayout.X` values (the
+     space and the character right after it) can be bit-for-bit
+     identical. `model.HitTest`'s own tie-break (strict `<`, first
+     match wins) resolves this deterministically and correctly, but it
+     made an early test's own "click exactly at char 6's position
+     resolves to 6" assumption false, since char 6 sat right after a
+     space. Not a code defect -- the test's own target index was moved
+     to a character not adjacent to a space, with a comment recording
+     the quirk for future readers.
+
+  Verified with three new headless-GPU tests (`native/interact_test.go`)
+  driving real `pointer.Event`/`key.Event` injection through a real
+  `gioui.org/io/input.Router` against a real `gioui.org/gpu/headless`
+  window -- proving the real Gio hit-testing/focus-routing path, not a
+  direct call into `HandleDocumentInput`:
+  `TestClickPlacesCursorAtTheRealHitTestPosition`,
+  `TestTypingAfterClickInsertsRealTextAtTheCursor`, and
+  `TestBackspaceAndArrowKeysEditThroughRealKeyEvents`. This sandbox has
+  no `/dev/dri` and no `DISPLAY`, so every headless-GPU test (old and
+  new) needs `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...` to run
+  at all -- confirmed this is an environment/invocation detail, not a
+  regression, since Phase 16's own pre-existing render tests fail
+  identically without it and pass identically with it. Also confirmed
+  `.github/workflows/ci.yml` never runs `native/`'s own `go test` suite
+  at all (`fast-checks` only builds/vets/lints `OnDesign/editor`; `e2e`
+  only runs Playwright against `OnDesign/editor`) -- this local
+  `xvfb-run` invocation is currently the only check that exists for any
+  of `native/`'s own tests, old or new. Full `go build`/`go vet`/
+  `gofmt -l .` clean in `native`; the OnDesign root `editor` module is
+  unaffected (no `editor/*` files touched this phase) and its own
+  `go build`/`go vet`/`gofmt -l .`/`make lint`/`go test ./...` (both
+  plain and `GOOS=js GOARCH=wasm`) were re-confirmed clean regardless.
+
+  Still real, disclosed gaps (see `MOBILE.md`'s own Tier A section for
+  the fuller list): no selection (drag or Shift+arrow), no Home/End or
+  word-boundary jumps, no Undo/Redo coverage for this new typing yet,
+  no blinking caret (timer-driven repaint is a separate follow-up), and
+  the 69 still-unwired `Toolbar` controls / 27 `panels.go` panels are
+  unchanged from Phase 13/14/15's own state.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

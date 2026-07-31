@@ -1,0 +1,209 @@
+package native
+
+import (
+	"image"
+	"testing"
+
+	"gioui.org/f32"
+	"gioui.org/gpu/headless"
+	"gioui.org/io/input"
+	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/widget/material"
+
+	"github.com/elaous/OnDesign/editor/model"
+)
+
+// pressAt builds a synthetic left-mouse-button press pointer.Event at
+// (x, y) -- gesture.Click.Update itself ignores a Mouse-sourced Press
+// whose Buttons don't include ButtonPrimary (its own "e.Source ==
+// pointer.Mouse && e.Buttons != pointer.ButtonPrimary" guard), and
+// both Source and Buttons default to their zero values (Mouse and no
+// buttons) on a bare pointer.Event{} literal, so omitting Buttons here
+// would silently produce a press gesture.Click always discards -- a
+// real bug this test file's own first draft hit before adding this
+// helper.
+func pressAt(x, y float64) pointer.Event {
+	return pointer.Event{
+		Kind:     pointer.Press,
+		Position: f32.Point{X: float32(x), Y: float32(y)},
+		Source:   pointer.Mouse,
+		Buttons:  pointer.ButtonPrimary,
+	}
+}
+
+// interactFrame drives one real frame of RenderDocument/
+// HandleDocumentInput (the same two calls RenderDocumentWidget makes,
+// inlined here so the test can also get back the exact *model.Layout
+// this frame computed -- RenderDocumentWidget's own closure only
+// returns layout.Dimensions) through a real input.Router (so real
+// pointer.Event/key.Event injection via router.Queue reaches
+// HandleDocumentInput's own registered click/key filters exactly the
+// way a real click/keystroke would) and a real headless GPU window
+// (gioui.org/gpu/headless, the same backend render_document_test.go's
+// own paint-only tests already use) -- not a synthetic call directly
+// into HandleDocumentInput, so this proves the real Gio event-routing/
+// hit-testing path, not just the handler function's own logic in
+// isolation. Returning lay lets a test target a click at a character's
+// own *this-frame* position (see this file's own doc comment on why
+// that matters more than it sounds like it should).
+func interactFrame(t *testing.T, w *headless.Window, router *input.Router, canvas *GioCanvas, d *model.Document) *model.Layout {
+	t.Helper()
+	var ops op.Ops
+	gtx := layout.Context{
+		Ops:         &ops,
+		Source:      router.Source(),
+		Constraints: layout.Constraints{Max: image.Pt(900, 700)},
+	}
+	lay := RenderDocument(gtx, canvas, d)
+	w2, h2 := d.PageDimensions()
+	size := image.Pt(int(w2), int(d.PageTop(lay.Pages-1)+h2))
+	HandleDocumentInput(gtx, canvas, d, lay, size)
+	router.Frame(gtx.Ops)
+	if err := w.Frame(&ops); err != nil {
+		t.Fatalf("Frame: %v", err)
+	}
+	return lay
+}
+
+// TestClickPlacesCursorAtTheRealHitTestPosition proves a real
+// pointer.Event{Kind: pointer.Press} routed through Gio's own real
+// hit-testing (input.Router, not a direct HandleDocumentInput call)
+// against RenderDocumentWidget's own registered gesture.Click area
+// moves d.Cursor to the exact index model.HitTest itself would resolve
+// for that same position -- clicking near a *later* character (not
+// just index 0, which every bug in this area could satisfy by
+// accident) to prove the click's own real position genuinely drives
+// the result, not just "some click landed somewhere."
+func TestClickPlacesCursorAtTheRealHitTestPosition(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+	d := model.NewDocumentWithReplica("interact-click-test")
+	d.Insert("Hello World")
+	target := 8 // "Hello Wo|rld" -- well past the document's own start,
+	// and deliberately not adjacent to the space at index 5: this
+	// canvas's own text shaper measures a space with zero advance
+	// width, so lay.Chars[5] and lay.Chars[6] land at the exact same
+	// X -- a genuine, pre-existing ambiguity in GioCanvas's own text
+	// measurement (unrelated to this phase's interaction code), which
+	// model.HitTest resolves deterministically (first match wins a
+	// tie) but would make *this* test's own "click exactly at char N's
+	// position resolves to N" assumption false for N=6 specifically.
+
+	var router input.Router
+	// Read the click target's own position from this exact frame's
+	// returned layout, not a separately precomputed one, so this uses
+	// the literal same layout HandleDocumentInput will resolve the
+	// queued click against next frame.
+	lay := interactFrame(t, w, &router, canvas, d) // registers the click area
+	targetChar := lay.Chars[target]
+
+	router.Queue(pressAt(targetChar.X, targetChar.Y))
+	interactFrame(t, w, &router, canvas, d)
+
+	if d.Cursor != target || d.Anchor != target {
+		t.Fatalf("after a real click at char %d's own position, Cursor=%d Anchor=%d, want both %d", target, d.Cursor, d.Anchor, target)
+	}
+}
+
+// TestTypingAfterClickInsertsRealTextAtTheCursor proves the full
+// click-then-type flow end to end: a real click both places the
+// cursor and grabs real keyboard focus (key.FocusCmd), so a real
+// key.EditEvent queued immediately afterward inserts through the real
+// model.Document.Insert path at exactly that position -- not just
+// that focus and typing each work in isolation.
+func TestTypingAfterClickInsertsRealTextAtTheCursor(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+	d := model.NewDocumentWithReplica("interact-type-test")
+	d.Insert("HelloWorld")
+	target := 5 // "Hello|World" -- the exact splice point
+
+	var router input.Router
+	lay := interactFrame(t, w, &router, canvas, d)
+	targetChar := lay.Chars[target]
+
+	router.Queue(pressAt(targetChar.X, targetChar.Y))
+	interactFrame(t, w, &router, canvas, d)
+
+	router.Queue(key.EditEvent{Text: ", "})
+	interactFrame(t, w, &router, canvas, d)
+
+	if got, want := d.String(), "Hello, World"; got != want {
+		t.Fatalf("after click-then-type, document text = %q, want %q", got, want)
+	}
+}
+
+// TestBackspaceAndArrowKeysEditThroughRealKeyEvents proves the named-
+// key half of HandleDocumentInput (Backspace, Left/Right arrows) --
+// not just printable key.EditEvent text -- by driving a real focus-
+// then-key-press sequence and checking the real model.Document state
+// after each step.
+func TestBackspaceAndArrowKeysEditThroughRealKeyEvents(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+	d := model.NewDocumentWithReplica("interact-keys-test")
+	d.Insert("Hello")
+	// Insert leaves Cursor at the end (5); click at char 0 to start
+	// from a known, deliberately different position instead of relying
+	// on Insert's own trailing-cursor placement.
+	var router input.Router
+	lay := interactFrame(t, w, &router, canvas, d)
+	startChar := lay.Chars[0]
+
+	router.Queue(pressAt(startChar.X, startChar.Y))
+	interactFrame(t, w, &router, canvas, d)
+	if d.Cursor != 0 {
+		t.Fatalf("click at char 0's own position landed Cursor at %d, want 0", d.Cursor)
+	}
+
+	router.Queue(key.Event{Name: key.NameRightArrow, State: key.Press})
+	interactFrame(t, w, &router, canvas, d)
+	if d.Cursor != 1 {
+		t.Fatalf("after Right arrow, Cursor = %d, want 1", d.Cursor)
+	}
+
+	router.Queue(key.Event{Name: key.NameRightArrow, State: key.Press})
+	interactFrame(t, w, &router, canvas, d)
+	if d.Cursor != 2 {
+		t.Fatalf("after a second Right arrow, Cursor = %d, want 2", d.Cursor)
+	}
+
+	router.Queue(key.Event{Name: key.NameLeftArrow, State: key.Press})
+	interactFrame(t, w, &router, canvas, d)
+	if d.Cursor != 1 {
+		t.Fatalf("after Left arrow, Cursor = %d, want 1", d.Cursor)
+	}
+
+	router.Queue(key.Event{Name: key.NameDeleteBackward, State: key.Press})
+	interactFrame(t, w, &router, canvas, d)
+	// Backspace removes the character *before* the cursor (index 0,
+	// 'H'), not the one at/after it -- matching every real editor's
+	// own convention, model.Document.Backspace included.
+	if got, want := d.String(), "ello"; got != want {
+		t.Fatalf("after Backspace at Cursor=1, document text = %q, want %q", got, want)
+	}
+	if d.Cursor != 0 {
+		t.Fatalf("after Backspace, Cursor = %d, want 0", d.Cursor)
+	}
+}
