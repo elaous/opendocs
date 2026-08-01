@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 42 as of this writing).
+Phase 43 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -457,8 +457,16 @@ selection needs exactly what Phase 18 just added.
     embedded, so this needed no new backend of its own. Grammar-check
     squiggles (task #115/#160's own local-LLM-backed checker) remain
     explicitly out of scope -- a materially bigger undertaking than
-    porting an already-portable pure function, unlike spellcheck.
-    Still open: presence cursors, Design-mode frame borders.
+    porting an already-portable pure function, unlike spellcheck. As of
+    Phase 43, presence cursors render too -- `GioCanvas.SetPeers` pushes
+    a real `[]model.PresencePeer` in (mirroring `SetSpellCheck`'s own
+    shape), and `drawPeerCursors` paints each one's real caret/name
+    label, resolved fresh every redraw via `model.ResolvePeerCursor`.
+    `cmd/native/main.go` never calls `SetPeers` yet -- native has no
+    live-sync wiring of its own at all (Tier D item 16), so this is
+    rendering-readiness, not a working collab feature end to end. Still
+    open: Design-mode frame borders (Tier D item 13's own last
+    remaining sub-gap) and the sync wiring itself (item 16).
 14. ~~**Clipboard (copy/paste) via Gio's system clipboard
     integration.**~~ **Done (Phase 29).** Ctrl/Cmd+C/X/V on
     `native/interact.go`'s own document canvas drive real
@@ -983,6 +991,19 @@ selection needs exactly what Phase 18 just added.
   `gofmt -l .`/`go build ./...`/`go vet ./...` clean; the full `native`
   suite (every earlier phase's own tests plus these 5) passes in
   25.4s.
+- **New in Phase 43**: 1 test in `native/render_document_test.go`,
+  `TestRenderDocumentPaintsPeerCursor` -- a real `model.PresencePeer`
+  built via `model.LocalPresence` resolves through
+  `model.ResolvePeerCursor` and paints real ink in the peer's own
+  color, absent from a no-peers baseline. Its own first draft built the
+  peer against a document with a different `Replica` string than the
+  one actually rendered, so `Document.nextBlockID`'s own per-replica
+  block IDs never matched and every peer silently resolved `ok=false`
+  -- caught by the test's own frame-diff assertion failing on first
+  run, fixed by sharing one replica string between both documents.
+  `gofmt -l .`/`go build ./...`/`go vet ./...` clean; the full `native`
+  suite (every earlier phase's own tests plus this one) passes in
+  21.0s.
 
 **What's still missing, and why it matters:**
 

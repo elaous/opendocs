@@ -1396,3 +1396,99 @@ func TestRenderDocumentPaintsSpellcheckSquiggle(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderDocumentPaintsPeerCursor proves canvas.SetPeers/
+// drawPeerCursors (task #107, Phase 43) genuinely reach the canvas: a
+// real model.PresencePeer (built via model.LocalPresence, the same
+// real constructor a live sync tick would use, not a hand-built
+// struct literal) resolves through model.ResolvePeerCursor and paints
+// a real caret in the peer's own color plus a name-label background,
+// neither present in a baseline frame with no peers set.
+func TestRenderDocumentPaintsPeerCursor(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	// docReplica is deliberately shared between the peer's own source
+	// document below and every frame() call's own freshly built one:
+	// Document.nextBlockID derives a block's own ID from d.Replica plus
+	// a per-instance counter starting at 0 (document.go's own
+	// nextBlockID), so two separate *model.Document instances built
+	// from the identical replica string and identical Insert calls
+	// deterministically land on the identical first BlockID -- the real
+	// property ResolvePeerCursor's own BlockID lookup depends on. Using
+	// two different replica strings here (this test's own first draft)
+	// silently made every peer unresolvable (ok=false), the exact "peer
+	// simply skipped this redraw" no-op case drawPeerCursors' own doc
+	// comment describes for a genuinely stale peer -- caught by the
+	// very frame-diff assertion below, not a passing-for-the-wrong-
+	// reason test.
+	const docReplica = "render-document-peer-test"
+
+	frame := func(peers []model.PresencePeer) *image.RGBA {
+		canvas := NewGioCanvas(th.Shaper)
+		if peers != nil {
+			canvas.SetPeers(peers)
+		}
+		d := model.NewDocumentWithReplica(docReplica)
+		d.Insert("Hello peer")
+		d.Cursor, d.Anchor = 0, 0
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img
+	}
+
+	// Build the real peer against a separate *model.Document sharing
+	// docReplica (own cursor left at index 5, "Hello|peer") so its own
+	// BlockID resolves against every frame() document's own identical
+	// first block.
+	peerDoc := model.NewDocumentWithReplica(docReplica)
+	peerDoc.Insert("Hello peer")
+	peerDoc.Cursor, peerDoc.Anchor = 5, 5
+	peer := model.LocalPresence(peerDoc, "peer-replica", "Ada", "#e11d48")
+
+	withoutPeers := frame(nil)
+	withPeers := frame([]model.PresencePeer{peer})
+	if bytes.Equal(withoutPeers.Pix, withPeers.Pix) {
+		t.Fatal("frame with a real peer set painted identically to one with no peers -- drawPeerCursors isn't reaching the canvas")
+	}
+
+	d := model.NewDocumentWithReplica(docReplica)
+	d.Insert("Hello peer")
+	canvas := NewGioCanvas(th.Shaper)
+	lay := model.LayoutDocument(canvas, d)
+	pos, ok := model.ResolvePeerCursor(d, peer)
+	if !ok {
+		t.Fatal("ResolvePeerCursor returned ok=false for a freshly built peer against an identical document")
+	}
+	cl := lay.Chars[pos]
+
+	region := image.Rect(int(cl.X)-2, int(cl.Y)-20, int(cl.X)+60, int(cl.Y)+20)
+	roseish := func(r, g, b uint32) bool { return r > 180 && r < 255 && g < 80 && b < 80 }
+	found := false
+	for y := region.Min.Y; y < region.Max.Y && !found; y++ {
+		for x := region.Min.X; x < region.Max.X; x++ {
+			r, g, b, _ := withPeers.At(x, y).RGBA()
+			if roseish(r>>8, g>>8, b>>8) {
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		t.Error("no rose-colored (#e11d48) pixel found near the peer's own resolved cursor position -- caret/label aren't painting where expected")
+	}
+}

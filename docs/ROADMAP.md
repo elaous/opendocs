@@ -5780,6 +5780,76 @@ depends on what:
   cursors and Design-mode frame borders, Tier D item 13's other two
   remaining sub-gaps, remain open too.
 
+  **Phase 43 (done): live-collaborator presence cursors on native.**
+  Closes another of Tier D item 13's own three remaining sub-gaps.
+  `editor/model/presence.go`'s own `PresencePeer`/`LocalPresence`/
+  `ResolvePeerCursor`/`PeerColorFor` are already fully portable pure
+  logic (task #92's own doc comment: "Pure logic, no js/wasm
+  dependency") -- a peer's own position is a stable block ID plus an
+  offset within it, resolved fresh against the document's *current*
+  buffer every redraw, so the actual rendering half needed no new data
+  model at all, the same "logic already exists and is portable, only a
+  new caller" posture this phase's own two immediate predecessors
+  (footnotes, spellcheck) already established.
+
+  Unlike spellcheck's own dictionary, native genuinely has zero
+  infrastructure to *populate* a live `[]model.PresencePeer` from --
+  MOBILE.md's own Tier D item 16 already discloses "Sync/live-collab
+  ... on native's own UI" as a separate, materially larger, still-open
+  item (native runs no `DocSync`/`syncserver` POST loop of its own at
+  all). This phase deliberately scoped itself to the rendering half
+  only, the same split Phase 38 (comment highlight wash) drew against
+  Phase 39 (the actual Comments UI) -- paint a real peer correctly
+  *if* one is ever supplied, without building the sync wiring that
+  would supply one. New `GioCanvas.SetPeers(peers []model.PresencePeer)`
+  (`canvas.go`) stores the slice on the canvas itself, the identical
+  "caller pushes state in from outside" shape `SetSpellCheck` already
+  established one phase ago -- `cmd/native/main.go` never calls it at
+  all yet (there's genuinely nothing to push), so `canvas.peers` stays
+  its own nil zero value in the real running app today, the honest
+  reflection of "rendering is ready, nothing produces peers yet."
+
+  New `drawPeerCursors` (`render_document.go`) mirrors
+  `editor/main.gox.go`'s own `drawPeerCursors` exactly: a thin colored
+  caret plus a small name-label background/text per resolved peer,
+  called once at the very end of `RenderDocument` (after the caret,
+  mirroring `redrawImpl`'s own call position). Needed no shape
+  approximation at all, unlike Phase 42's own squiggle -- a peer's own
+  caret is a single straight vertical segment, exactly representable as
+  a filled rect with no diagonal geometry involved, so `GioCanvas`'s
+  still-missing path-stroking primitive was never in the way here.
+
+  Verified with 1 new test,
+  `TestRenderDocumentPaintsPeerCursor` (`render_document_test.go`): a
+  real `model.PresencePeer` built via `model.LocalPresence` (the same
+  real constructor a live sync tick would call, not a hand-built struct
+  literal) resolves through `model.ResolvePeerCursor` and paints real
+  ink in the peer's own color, absent from a no-peers baseline frame.
+  Its own first draft built the peer against a *separate* document
+  instance with a different `Replica` string than the one `RenderDocument`
+  actually painted -- `Document.nextBlockID` derives a block's own ID
+  from `d.Replica` plus a per-instance counter, so the two documents'
+  first blocks landed on different IDs, `ResolvePeerCursor` silently
+  returned `ok=false` for every peer, and the test failed on its own
+  first real run with "frame ... painted identically ... drawPeerCursors
+  isn't reaching the canvas" -- caught by the very frame-diff assertion
+  the test itself makes, not a false pass; fixed by sharing one
+  `docReplica` constant between the peer's own source document and
+  every document `RenderDocument` actually painted (two separate
+  `*model.Document` instances built from the identical replica string
+  and identical `Insert` calls deterministically land on the identical
+  first `BlockID`, since `blockSeq` starts at 0 per instance).
+
+  `gofmt -l .`/`go build ./...`/`go vet ./...` clean; the full `native`
+  suite (every earlier phase's own tests plus this one) passes under
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1` (21.0s).
+
+  Remaining, explicitly still open: the actual live-sync wiring that
+  would ever populate `canvas.peers` with real remote peers (Tier D
+  item 16 -- `DocSync`/`syncserver` POST loop, none of it ported to
+  native yet); Design-mode frame borders, Tier D item 13's last
+  remaining sub-gap, closing out that item entirely once done.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

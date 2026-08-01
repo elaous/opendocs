@@ -103,6 +103,17 @@ type GioCanvas struct {
 	// the same reason canvasInput's own scrollY is pushed in from
 	// outside rather than owned here.
 	spell canvasSpellCheck
+
+	// peers is RenderDocument's own live-collaborator-presence pass
+	// source (task #107, Phase 43) -- set via SetPeers, the identical
+	// "caller pushes state in from outside" shape SetSpellCheck's own
+	// doc comment establishes: GioCanvas has no sync/broadcast loop of
+	// its own to populate this from (native has no live-collab wiring
+	// at all yet, MOBILE.md's own Tier D item 16), so a caller that
+	// never calls SetPeers -- every native test in this package except
+	// this phase's own -- gets a nil slice, drawPeerCursors' own no-op
+	// case, the exact pre-Phase-43 behavior back.
+	peers []model.PresencePeer
 }
 
 // canvasSpellCheck holds the dictionary/custom-word-set RenderDocument's
@@ -130,6 +141,16 @@ type canvasSpellCheck struct {
 func (c *GioCanvas) SetSpellCheck(dict, custom map[string]struct{}) {
 	c.spell.dict = dict
 	c.spell.custom = custom
+}
+
+// SetPeers points RenderDocument's own peer-cursor pass at peers for
+// every frame until the next call -- mirrors SetSpellCheck's own
+// "caller pushes state in, GioCanvas doesn't reach out for it" shape
+// exactly. Pass nil (or don't call this at all) to draw no peer
+// cursors -- the same "no-op with an empty ed.peers" contract
+// editor/main.gox.go's own drawPeerCursors doc comment describes.
+func (c *GioCanvas) SetPeers(peers []model.PresencePeer) {
+	c.peers = peers
 }
 
 // NewGioCanvas creates a canvas backed by shaper -- reuse a single

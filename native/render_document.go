@@ -85,6 +85,16 @@ const (
 	// spellSquiggleColor (task #107, Phase 42) mirrors redrawImpl's own
 	// hardcoded spellcheck squiggle SetStrokeStyle exactly (task #79).
 	spellSquiggleColor = "rgb(220, 38, 38)"
+	// peerCaretWidth/peerLabelFont/peerLabelTextColor (task #107,
+	// Phase 43) mirror redrawImpl's own drawPeerCursors hardcoded
+	// styling exactly (task #92): SetLineWidth(2) for the caret itself
+	// (drawn here as a filled rect, not a stroked line -- see
+	// drawPeerCursors' own doc comment), "11px sans-serif" for the name
+	// label, and white label text against the peer's own color as its
+	// background fill.
+	peerCaretWidth     = 2.0
+	peerLabelFont      = "11px sans-serif"
+	peerLabelTextColor = "#ffffff"
 )
 
 // RenderDocument draws d onto canvas for one frame, against lay (this
@@ -372,6 +382,52 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 		top := model.RowBoxTop(cl.Y, rh)
 		canvas.SetFillStyle(caretColor)
 		canvas.FillRect(cl.X, top-scrollY, caretWidth, rh)
+	}
+
+	drawPeerCursors(canvas, d, lay, scrollY, canvas.peers)
+}
+
+// drawPeerCursors paints task #92's own live collaborator presence
+// (task #107, Phase 43): mirrors editor/main.gox.go's own
+// drawPeerCursors exactly -- each peer resolved against d's *current*
+// buffer this redraw (model.ResolvePeerCursor, not trusted at face
+// value: a peer's own last-broadcast block may since have been edited,
+// clamped automatically, or deleted entirely, ok false, in which case
+// that peer is simply skipped rather than drawn at a stale position),
+// a thin colored vertical caret plus a small name label above it. The
+// caret is a filled rect, not a real stroked line, the same
+// "GioCanvas has no path-stroking primitive" reasoning every other
+// line-like decoration in this file already accepts -- unlike the
+// squiggle above, this needed no shape approximation at all: a single
+// straight vertical segment is already exactly representable as a
+// filled rect, no diagonal geometry involved. No-op with a nil/empty
+// peers (solo editing -- the only case any test in this package
+// exercises before this phase, and the real default for every caller
+// that hasn't wired live sync, since native has none of its own yet).
+func drawPeerCursors(canvas *GioCanvas, d *model.Document, lay *model.Layout, scrollY float64, peers []model.PresencePeer) {
+	for _, p := range peers {
+		pos, ok := model.ResolvePeerCursor(d, p)
+		if !ok || pos >= len(lay.Chars) {
+			continue
+		}
+		cl := lay.Chars[pos]
+		rh := d.RowHeightAt(pos)
+		top := model.RowBoxTop(cl.Y, rh) - scrollY
+
+		canvas.SetFillStyle(p.Color)
+		canvas.FillRect(cl.X, top, peerCaretWidth, rh)
+
+		name := p.Name
+		if name == "" {
+			name = "Anonymous"
+		}
+		canvas.SetFont(peerLabelFont)
+		labelW := canvas.MeasureTextWidth(name)
+		labelY := top - 2
+		canvas.SetFillStyle(p.Color)
+		canvas.FillRect(cl.X, labelY-11, labelW+6, 13)
+		canvas.SetFillStyle(peerLabelTextColor)
+		canvas.FillText(name, cl.X+3, labelY-1)
 	}
 }
 
