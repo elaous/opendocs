@@ -143,8 +143,13 @@ editor plumbing with `SingleLine` forced off; any div with a real click
 handler now gets the same persisted `widget.Clickable` treatment button
 already had). Edit comment (no modal-prompt mechanism on native yet)
 and the hover tooltip (needs pointer-move tracking) remain open.
-Spellcheck squiggles, presence cursors, Design-mode frame borders, and
-footnotes remain open too.
+Spellcheck squiggles, presence cursors, and Design-mode frame borders
+remain open too. Footnotes are now a real feature on the web build
+(`editor/model/footnote.go`, real `LayoutDocument` page-height
+reservation, `editor/footnote.go`'s toolbar wiring -- see
+`docs/ROADMAP.md`'s own task #84 entry) -- still open on native
+specifically, but no longer "nothing exists anywhere to port" the way
+every earlier phase's own writeup here described it.
 
 ## Remaining scope, by tier
 

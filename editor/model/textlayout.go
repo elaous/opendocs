@@ -1,5 +1,7 @@
 package model
 
+import "strconv"
+
 // TextMeasurer is LayoutDocument's only real dependency on a real
 // canvas: setting a font and measuring how wide a string renders in
 // it, in canvas/device-independent pixels. This file's own doc
@@ -78,6 +80,29 @@ func LayoutDocument(ctx TextMeasurer, d *Document) *Layout {
 	// itself and landing on a linguistically valid point instead of
 	// wherever pixels alone would have cut the word).
 	nextForcedBreak := -1
+
+	// footnoteNumbers/footnoteReserved back task #84's own footnote
+	// layout (footnote.go): footnoteNumbers is computed once up front
+	// (not per-character -- see FootnoteNumbers' own doc comment) so the
+	// FootnoteMark branch below can measure/draw each mark's own ordinal
+	// without rescanning the document; footnoteReserved accumulates, per
+	// page, how much room the footnotes discovered on it so far need at
+	// the bottom -- consulted by advanceRow's own overflow check so
+	// later rows on that same page stop earlier to leave room. This is a
+	// same-pass, forward-only reservation: a footnote's own note area is
+	// measured (WrapPlainText) the moment its FootnoteMark character is
+	// laid down, using whatever page it lands on at that point, and only
+	// ever affects rows *after* it on that page -- never retroactively
+	// reflows rows already placed earlier on the same page. Scoped to
+	// single-column pages in practice: a multi-column page's earlier
+	// columns don't get shrunk by a footnote discovered while laying out
+	// a later one (see pageelements.go's own doc comment on why a full
+	// two-pass engine is out of scope for v1), and Design mode's
+	// explicit frame overrides (frames.go) aren't shrunk at all --
+	// EffectiveFrames' own chain is user-authored geometry, not
+	// something a computed reservation can silently mutate.
+	footnoteNumbers := FootnoteNumbers(d)
+	footnoteReserved := make(map[int]float64)
 
 	logicalLine := 0
 	kindOf := func(li int) BlockKind {
@@ -392,7 +417,16 @@ func LayoutDocument(ctx TextMeasurer, d *Document) *Layout {
 		for {
 			nextY := y + rowHeight + gap
 			gap = 0
-			if nextY > frames[frameIdx].Y+frames[frameIdx].H {
+			// footnoteReserved shrinks the *current page's* own bottom
+			// bound for every frame on it alike (not just the frame/column
+			// a footnote happened to be discovered in) -- a real footnote
+			// area conventionally spans the page's full width below every
+			// column, so once any footnote's own room has been reserved
+			// anywhere on this page, every column's remaining rows on it
+			// should stop earlier to leave room for it, not just the one
+			// column that triggered the reservation.
+			limit := frames[frameIdx].Y + frames[frameIdx].H - footnoteReserved[pageOf(slot)]
+			if nextY > limit {
 				if frameIdx+1 < len(frames) {
 					frameIdx++
 				} else {
@@ -695,7 +729,36 @@ func LayoutDocument(ctx TextMeasurer, d *Document) *Layout {
 			}
 		}
 		ctx.SetFont(FontFor(kindOf(logicalLine), d.EffectiveStyle(logicalLine, i), d.FmtAt(i)))
-		w := ctx.MeasureTextWidth(string(ch))
+		// A FootnoteMark measures/draws as its own ordinal number, not
+		// the (otherwise typically tofu-glyph) private-use rune itself
+		// -- see footnote.go's own package doc comment. The character's
+		// own CharFormat.Superscript (set once by AddFootnote) already
+		// gets FontFor's existing 0.65x shrink for free, so this needs
+		// no font logic of its own beyond substituting what string gets
+		// measured.
+		measureText := string(ch)
+		if ch == FootnoteMark {
+			if num, ok := footnoteNumbers[d.FmtAt(i).FootnoteID]; ok {
+				measureText = strconv.Itoa(num)
+			}
+		}
+		w := ctx.MeasureTextWidth(measureText)
+		if ch == FootnoteMark {
+			// Reserve this footnote's own wrapped note-text height against
+			// whichever page it just landed on -- exactly once (this
+			// character occurs exactly once per footnote), measured
+			// against the current frame's own width (the page's full
+			// content width in the common single-column case this
+			// reservation mechanism is scoped to -- see footnoteReserved's
+			// own doc comment above). Leaves ctx's own font in
+			// FootnoteBodyFont's state, harmless: every subsequent
+			// character sets its own font fresh before measuring.
+			if text, ok := d.FootnoteText(d.FmtAt(i).FootnoteID); ok {
+				ctx.SetFont(FootnoteBodyFont())
+				lines := WrapPlainText(ctx, text, frames[frameIdx].W)
+				footnoteReserved[pageOf(slot)] += float64(len(lines)) * FootnoteLineHeight
+			}
+		}
 		if x+w > intervals[iv][1] && x > intervals[iv][0] {
 			// Overflowing the current span: move to the row's next span
 			// (the other side of a float, say) before giving up on the

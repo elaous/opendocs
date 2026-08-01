@@ -1341,6 +1341,136 @@ depends on what:
   system and Background images entries above for what else shipped
   there (both were also once described in this same bullet, back when
   neither existed yet).
+
+  **Footnotes are now Done too, on the web build (task #84's own
+  last remaining item, picked back up as part of "comments UI, then
+  footnotes both web and mobile, then accessibility").** The real
+  layout-engine surgery flagged above as the reason this was deferred
+  was tackled directly rather than avoided: `LayoutDocument`
+  (`textlayout.go`) now knows about footnote heights mid-flow and
+  shrinks a page's own available content height to make room, scoped
+  to a same-pass, forward-only reservation (disclosed gaps below) --
+  not the full two-pass engine a fully general version would need.
+
+  New `editor/model/footnote.go`, a close structural mirror of
+  `comment.go`: `Footnote{ID, Text}` (no `Author`/`Resolved`/
+  `CreatedAt` the way `Comment` has -- a footnote is document content,
+  not a review annotation), `AddFootnote`/`FootnoteIndex`/
+  `SetFootnoteText`/`DeleteFootnote`/`FootnotePos`/`FootnoteAt`/
+  `FootnoteText`. The one real design departure from `Comment`'s own
+  shape: a footnote's own reference mark isn't applied to a *range* of
+  text already there (the way `AddComment` anchors to a selection) --
+  it's new inline content, so `AddFootnote` inserts one fresh
+  character, `FootnoteMark` (`U+E000`, the first Unicode Private Use
+  Area code point, so it can never collide with real typed/pasted
+  text), at the cursor, carrying the new `CharFormat.FootnoteID` field
+  (`document.go`, threaded through `visualFormat`/
+  `applySelectionFormat`/`Run`/`serializedDocument`/`MarshalDocument`/
+  `UnmarshalDocument` the same way `CommentID` already is). `FootnoteMark`
+  is never drawn literally: both `main.gox`'s `redrawImpl` and
+  `rendering.go`'s new `drawFootnotes` draw each mark's own current
+  *ordinal* instead, computed fresh every redraw by `FootnoteNumbers`
+  (one linear pass building a `map[FootnoteID]int` from document
+  order) rather than stored -- the identical "never stale" property
+  `NumberedItemIndex` (`blocks.go`) already gives numbered-list
+  markers: deleting or reordering an earlier footnote renumbers every
+  later one automatically, with no per-footnote position-rebasing
+  logic anywhere. `AddFootnote` also sets the mark's own
+  `CharFormat.Superscript` true -- not a cosmetic afterthought but the
+  actual mechanism that keeps `LayoutDocument`'s width measurement and
+  the eventual drawn glyph in agreement on both size and baseline
+  offset for free, since `FontFor` already shrinks a Superscript
+  character 0.65x and `redrawImpl`/`render_document.go` already raise
+  its drawn glyphY -- real superscript typography for a footnote
+  reference number, and zero new font-sizing/baseline code.
+
+  The layout mechanism itself (`textlayout.go`): `footnoteNumbers` and
+  a `footnoteReserved map[page]float64` accumulator are both computed
+  once at the top of `LayoutDocument`, not per character. When the
+  main per-character loop lays down a `FootnoteMark`, it (1) measures
+  its own drawn ordinal's width (substituting the ordinal string for
+  `ctx.MeasureTextWidth`, not the private-use rune itself, which most
+  fonts would render as a tofu/`.notdef` glyph of unpredictable width)
+  and (2) word-wraps that footnote's own note text (new
+  `model.WrapPlainText`, a small greedy word-wrapper deliberately
+  simpler than the main document flow -- no hyphenation, alignment, or
+  multi-column awareness, since a footnote area is always a plain,
+  left-aligned strip) against the current frame's own width at
+  `FootnoteBodyFont` (a fixed, reduced 0.8x size, matching real word
+  processors' own smaller footnote-area text), adding
+  `len(lines)*FootnoteLineHeight` to that page's own reservation.
+  `advanceRow`'s own overflow check (`nextY > frames[frameIdx].Y+frames[frameIdx].H`)
+  now subtracts `footnoteReserved[pageOf(slot)]` from that bound --
+  deliberately applied uniformly across every column on the page, not
+  just whichever column the footnote was discovered in, since a real
+  footnote area conventionally spans the full page width below every
+  column, not just one.
+
+  Disclosed, deliberately out-of-scope-for-v1 gaps in the reservation
+  mechanism itself (documented in `textlayout.go`'s own doc comment,
+  not silently accepted): it's same-pass and forward-only, so a
+  footnote discovered while laying out column 2 of a multi-column page
+  can't retroactively shrink column 1's own already-finalized rows --
+  full correctness there needs a real two-pass engine (lay out
+  tentatively, measure footnotes, relay out), a materially bigger
+  restructure judged out of scope for this pass; and Design mode's
+  explicit frame overrides (`frames.go`) are never shrunk at all --
+  `EffectiveFrames`' own chain is user-authored geometry a computed
+  reservation has no business silently mutating. Both match this
+  codebase's own established "accepted, disclosed v1 scope cut" pattern
+  (`ApplyRowAlignment`/`TableCellOverflowSlack`'s own doc comments take
+  the identical posture elsewhere).
+
+  New `editor/footnote.go` (wasm): `wireFootnoteUI` wires a new
+  toolbar button (`toolbar-insert-footnote`, `ui/toolbar.gox`,
+  regenerated via `goxc`) to the identical lightweight `ed.promptText`
+  flow `editComment`/`openBlockTagPrompt` already use for a single text
+  field, rather than a whole new `.gox` panel -- a footnote's own note
+  text is exactly that, one field. New `rendering.go` functions
+  `footnotesByPage` (groups every footnote by the page its own mark
+  landed on, `ed.lastLayout.Chars[i].Page` -- the identical page
+  `footnoteReserved` accumulated room for -- computed once per redraw)
+  and `drawFootnotes` (a thin divider rule, then each footnote's own
+  "N. wrapped note text" block stacked top-to-bottom, using the
+  identical `FootnoteBodyFont`/`WrapPlainText` pair the layout
+  reservation measurement used, so the line count drawn always matches
+  the height actually reserved).
+
+  Verified with 13 new tests: `editor/model/footnote_test.go` (9 --
+  insertion/lookup/edit/delete, `FootnoteAt`/`FootnotePos` round-trips,
+  and `FootnoteNumbers` both reflecting real document order rather
+  than insertion order and correctly renumbering after an earlier
+  footnote's own deletion), `editor/model/footnote_test.go`'s own
+  `WrapPlainText`/`FootnoteBodyFont` cases (4, using the existing
+  `fixedWidthMeasurer` test double from `textlayout_test.go` -- word-
+  boundary wrapping, never splitting a too-wide single word, an empty
+  string returning nil), and one real layout-integration regression
+  guard in `textlayout_test.go`,
+  `TestLayoutDocumentReservesRoomForAFootnoteAndPushesLaterRowsOnward`:
+  builds two otherwise-identical long documents differing only in
+  whether a footnote with a deliberately huge note (~1000 words, well
+  over a full page's own content height once wrapped) was added near
+  the start, and confirms the footnoted version needs strictly more
+  pages -- the real proof `footnoteReserved` actually shrinks
+  `advanceRow`'s own bound rather than just existing as dead
+  bookkeeping. `go build`/`go vet`/`gofmt -l .` clean for `editor`
+  both plain and `GOOS=js GOARCH=wasm`; the full `editor/model` test
+  suite (every earlier test plus these 13) passes.
+
+  Remaining, explicitly open: the native port (`native/`, this same
+  "comments UI, then footnotes both web and mobile, then
+  accessibility" instruction's own next clause -- not started yet);
+  e2e/Playwright coverage exercising the toolbar button and a real
+  rendered page break through a live browser (only portable
+  `editor/model` unit tests exist so far); the two disclosed layout
+  gaps above (multi-column retroactive reflow, Design-mode frame
+  shrinkage); Edit-footnote-text and delete-footnote UI (the portable
+  `SetFootnoteText`/`DeleteFootnote` methods exist and are tested, but
+  nothing in the toolbar/panels calls them yet -- the same "logic
+  exists, UI doesn't yet" gap `comment.go`'s own Edit action had before
+  the Comments UI phase); and a real footnote-reference hover
+  tooltip/click-to-jump (comments got this, task #139 -- footnotes
+  don't yet).
 - **Platform and polish.** Accessibility (task #88) is now **Done**
   too (see the CHANGELOG's own entry); an in-app
   keyboard shortcut reference panel is **Done** (see the "Keyboard

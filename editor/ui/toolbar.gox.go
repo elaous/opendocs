@@ -254,6 +254,7 @@ func Toolbar() gox.Node {
 		iconBtn("toolbar-history", "history", "Command history -- what changed and when", ""),
 		iconBtn("toolbar-add-comment", "add_comment", "Add a comment on the selected text", ""),
 		iconBtn("toolbar-comments", "comment", "Comments -- view, resolve, or delete", ""),
+		iconBtn("toolbar-insert-footnote", "superscript", "Insert a footnote at the cursor", ""),
 		iconBtn("toolbar-tag", "sell", "Tag this paragraph", ""),
 		iconBtnNode("toolbar-bullet-decrease", "", "Decrease bullet nesting level (Shift+Tab)", mirroredIcon("keyboard_tab")),
 		iconBtn("toolbar-bullet-increase", "keyboard_tab", "Increase bullet nesting level (Tab)", ""),

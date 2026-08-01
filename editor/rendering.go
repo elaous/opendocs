@@ -32,6 +32,7 @@ func (ed *editor) drawPages(viewportH float64) {
 		ed.ctx.FillRect(0, 0, w, viewportH)
 		return
 	}
+	footnotesByPage := ed.footnotesByPage()
 	first, last := ed.doc.PagesSpanning(ed.scrollY, viewportH)
 	for p := first; p <= last; p++ {
 		y := ed.doc.PageTop(p) - ed.scrollY
@@ -48,7 +49,117 @@ func (ed *editor) drawPages(viewportH float64) {
 			ed.ctx.StrokeRect(ml, y+mt, w-ml-mr, h-mt-mb)
 		}
 		ed.drawPageElements(p, 0, y, w, h)
+		ed.drawFootnotes(0, y, w, h, footnotesByPage[p])
 	}
+}
+
+// numberedFootnote pairs a footnote's own current ordinal (task #84's
+// own "never stale" property, FootnoteNumbers -- see footnote.go's own
+// package doc comment) with its Text, footnotesByPage/drawFootnotes'
+// own draw-ready shape.
+type numberedFootnote struct {
+	Number int
+	Text   string
+}
+
+// footnotesByPage groups every footnote in the document by the page
+// its own FootnoteMark character landed on (ed.lastLayout.Chars[i].Page
+// -- the exact same page LayoutDocument's own footnoteReserved
+// accumulated room for), in document order -- computed once per redraw
+// (an O(document length) pass over the buffer, not once per page), the
+// same "once per redraw" cost commentResolved/footnoteNumbers already
+// establish in main.gox's own redrawImpl.
+func (ed *editor) footnotesByPage() map[int][]numberedFootnote {
+	out := make(map[int][]numberedFootnote)
+	numbers := model.FootnoteNumbers(ed.doc)
+	n := ed.doc.Len()
+	for i := 0; i < n; i++ {
+		if ed.doc.RuneAt(i) != model.FootnoteMark {
+			continue
+		}
+		id := ed.doc.FmtAt(i).FootnoteID
+		num, ok := numbers[id]
+		if !ok {
+			continue
+		}
+		text, ok := ed.doc.FootnoteText(id)
+		if !ok {
+			continue
+		}
+		page := ed.lastLayout.Chars[i].Page
+		out[page] = append(out[page], numberedFootnote{Number: num, Text: text})
+	}
+	return out
+}
+
+// footnoteAreaInset/footnoteRuleGap are drawFootnotes' own fixed
+// styling -- footnoteAreaInset matches drawPageElements' own
+// pageElementInset (footer text and the footnote area both sit inside
+// the same bottom-margin band), footnoteRuleGap is the small gap
+// between the area's own top divider rule and its first line of text.
+const (
+	footnoteAreaInset = pageElementInset
+	footnoteRuleGap   = 6.0
+)
+
+// drawFootnotes paints page's own footnote area at its bottom -- a
+// thin divider rule followed by each footnote's own "N. wrapped note
+// text" block, stacked top-to-bottom in document order, inside the
+// exact room LayoutDocument's own footnoteReserved already reserved
+// for it (textlayout.go). A no-op for a page with none. Uses the
+// identical model.FootnoteBodyFont/model.WrapPlainText pair
+// LayoutDocument's own reservation measurement used, so the wrapped
+// line count drawn here always matches the height that was actually
+// reserved -- a font/wrap mismatch between the two would either leave
+// unused blank space or silently overflow past the reserved area.
+// Deliberately spans the page's own full content width regardless of
+// how many columns the page's body text is flowing through (a real
+// footnote area conventionally runs under every column, not just the
+// one its own reference mark happened to be discovered in) -- see
+// footnoteReserved's own doc comment in textlayout.go for the
+// resulting, disclosed v1 approximation this shares: the reservation
+// itself is measured against whichever column's own (usually
+// page-width, in the single-column case this mechanism is scoped to)
+// frame the mark landed in, not always this exact full-width figure.
+func (ed *editor) drawFootnotes(x, y, w, h float64, footnotes []numberedFootnote) {
+	if len(footnotes) == 0 {
+		return
+	}
+	ml, mr, mb := ed.doc.EffectiveMarginLeft(), ed.doc.EffectiveMarginRight(), ed.doc.EffectiveMarginBottom()
+	contentWidth := w - ml - mr
+
+	ed.ctx.Save()
+	ed.ctx.SetFont(model.FootnoteBodyFont())
+	ed.ctx.SetTextAlign("left")
+	ed.ctx.SetTextBaseline("alphabetic")
+
+	lineSets := make([][]string, len(footnotes))
+	totalLines := 0
+	for i, f := range footnotes {
+		lines := model.WrapPlainText(ed.ctx, strconv.Itoa(f.Number)+". "+f.Text, contentWidth)
+		lineSets[i] = lines
+		totalLines += len(lines)
+	}
+
+	areaBottom := y + h - mb + footnoteAreaInset
+	areaTop := areaBottom - float64(totalLines)*model.FootnoteLineHeight
+	ed.ctx.SetStrokeStyle("rgb(209, 213, 219)")
+	ed.ctx.SetLineWidth(1)
+	ed.ctx.BeginPath()
+	ed.ctx.MoveTo(x+ml, areaTop-footnoteRuleGap)
+	ed.ctx.LineTo(x+ml+contentWidth, areaTop-footnoteRuleGap)
+	ed.ctx.Stroke()
+
+	ed.ctx.SetFillStyle("rgb(75, 85, 99)")
+	lineY := areaTop
+	for _, lines := range lineSets {
+		for _, line := range lines {
+			ed.ctx.FillText(line, x+ml, lineY+model.FootnoteBodyFontSize)
+			lineY += model.FootnoteLineHeight
+		}
+	}
+
+	ed.ctx.Restore()
 }
 
 // drawPageBackground paints page's own background image (task #82),

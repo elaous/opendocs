@@ -265,3 +265,51 @@ func TestLineStartLineEndFindTheWrappedLineBoundary(t *testing.T) {
 		t.Fatalf("LineEnd(lay, %d) (already at the line's own end) = %d, want %d", wantEnd, got, wantEnd)
 	}
 }
+
+// TestLayoutDocumentReservesRoomForAFootnoteAndPushesLaterRowsOnward
+// is task #84's own footnote-layout regression guard: the real
+// layout-engine surgery pageelements.go's own doc comment flagged as
+// the reason footnotes were deferred in the first place. Builds two
+// otherwise-identical documents -- one long single paragraph, wrapped
+// across several pages under a fixed-width measurer -- differing only
+// in whether a footnote with a long note (guaranteed several wrapped
+// lines) was added near the very start. If footnoteReserved's own
+// per-page shrink (textlayout.go's advanceRow) actually works, the
+// footnoted document needs strictly more pages: some row that fit on
+// an early page in the baseline no longer fits once that page's own
+// bottom bound shrank to leave room for the footnote's own note text.
+func TestLayoutDocumentReservesRoomForAFootnoteAndPushesLaterRowsOnward(t *testing.T) {
+	longParagraph := func() string {
+		text := ""
+		for i := 0; i < 4000; i++ {
+			text += "word "
+		}
+		return text
+	}
+
+	baseline := NewDocumentWithReplica("footnote-layout-baseline")
+	baseline.Insert(longParagraph())
+	baseLay := LayoutDocument(&fixedWidthMeasurer{charWidth: 10}, baseline)
+	if baseLay.Pages < 2 {
+		t.Fatalf("baseline Pages = %d, want at least 2 (need real page breaks to observe a shift)", baseLay.Pages)
+	}
+
+	withFootnote := NewDocumentWithReplica("footnote-layout-with-footnote")
+	withFootnote.Insert(longParagraph())
+	withFootnote.ResetCursorTo(0)
+	// Deliberately huge (~1000 words, well over 100 wrapped lines) --
+	// large enough that the reserved height on page 0 alone exceeds a
+	// full page's own content height, so the resulting page-count
+	// increase can't be absorbed by whatever slack the baseline
+	// document's own last page happens to have.
+	longNote := ""
+	for i := 0; i < 1000; i++ {
+		longNote += "note "
+	}
+	withFootnote.AddFootnote(longNote)
+	footLay := LayoutDocument(&fixedWidthMeasurer{charWidth: 10}, withFootnote)
+
+	if footLay.Pages <= baseLay.Pages {
+		t.Fatalf("Pages with a footnote = %d, want strictly more than the baseline's %d (the footnote's own reserved height should have pushed at least one row onto a later page)", footLay.Pages, baseLay.Pages)
+	}
+}

@@ -1291,6 +1291,12 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	for _, c := range ed.doc.Comments {
 		commentResolved[c.ID] = c.Resolved
 	}
+	// footnoteNumbers: task #84's own per-footnote ordinal lookup
+	// (footnote.go), the same once-per-redraw-computed shape
+	// commentResolved just above already establishes -- see
+	// FootnoteNumbers' own doc comment for why this is O(document
+	// length) once, not O(document length) per footnote mark drawn.
+	footnoteNumbers := model.FootnoteNumbers(ed.doc)
 	for i := 0; i < n; i++ {
 		ch := ed.doc.RuneAt(i)
 		if ch == '\n' {
@@ -1358,7 +1364,17 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		} else if charFmt.Subscript {
 			glyphY += model.FontSize * 0.15
 		}
-		ed.ctx.FillText(string(ch), cl.X, glyphY)
+		// A FootnoteMark draws as its own current ordinal number, not the
+		// (otherwise tofu-glyph) private-use rune itself -- recomputed
+		// fresh from footnoteNumbers every redraw rather than stored, see
+		// footnote.go's own package doc comment for why.
+		glyphText := string(ch)
+		if ch == model.FootnoteMark {
+			if num, ok := footnoteNumbers[charFmt.FootnoteID]; ok {
+				glyphText = strconv.Itoa(num)
+			}
+		}
+		ed.ctx.FillText(glyphText, cl.X, glyphY)
 		// Underline/Strikethrough are drawn manually (canvas text has
 		// no native text-decoration) as a short stroke in the run's own
 		// text color, matching what every real text-decoration
@@ -2644,6 +2660,7 @@ func (ed *editor) wire() {
 	ed.wireFormFieldPanel()
 	ed.wireFormulaButton()
 	ed.wireCommentUI()
+	ed.wireFootnoteUI()
 	ed.wireBlockTag()
 	ed.wireBackgroundPanel()
 	ed.wirePageElementsPanel()
