@@ -94,12 +94,25 @@
 // goxgio.Renderer.SetValue (gojiberry) this phase added to make it
 // possible.
 //
-// Beyond that, this is still narrow: five mounted real editor/ui
+// A sixth real panel, SettingsPanel (Phase 25, settingspanel.go), is
+// wired the same way (native.WireToolbarSettingsButton/
+// WireSettingsPanel) against a real, in-memory model.AppConfig -- no
+// LocalStorage on native yet, so it starts from model.DefaultConfig()
+// each run rather than persisting, the same footing DocState's own
+// lack of persistence already stands on. Its own four <select>s needed
+// no SetValue-equivalent capability at all: unlike a text input,
+// goxgio's own <select> is a controlled component whose selected option
+// is read fresh from the tree every frame, so SettingsPanelNode just
+// rebuilds ui.SettingsPanel() with the right option marked each time;
+// its checkboxes did need one, though, so this phase also added
+// goxgio.Renderer.SetChecked, SetValue's own checkbox counterpart.
+//
+// Beyond that, this is still narrow: six mounted real editor/ui
 // components (Toolbar, OutlinePanel, HistoryPanel, FindPanel,
-// MarginsPanel), no other panels mounted, no multi-cursor, no blinking
-// caret. It exists so the module has a real entry point to grow from,
-// not because this window is a usable app yet (see
-// OnDesign/docs/ROADMAP.md, task #107).
+// MarginsPanel, SettingsPanel), no other panels mounted, no
+// multi-cursor, no blinking caret. It exists so the module has a real
+// entry point to grow from, not because this window is a usable app
+// yet (see OnDesign/docs/ROADMAP.md, task #107).
 package main
 
 import (
@@ -111,6 +124,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/widget/material"
 
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/OnDesign/native"
 	"github.com/elaous/gojiberry/goxgio"
 )
@@ -134,9 +148,12 @@ func run(w *app.Window) error {
 	historyVisible := false
 	findVisible := false
 	marginsVisible := false
+	settingsVisible := false
 	doc := native.NewDocState("native")
 	fs := &native.FindState{}
 	ms := &native.MarginsState{}
+	cfg := model.DefaultConfig()
+	sf := &native.SettingsForm{}
 	canvas := native.NewGioCanvas(th.Shaper)
 
 	var ops op.Ops
@@ -154,6 +171,8 @@ func run(w *app.Window) error {
 			native.WireFindPanel(renderer, doc, fs, func() { findVisible = false })
 			native.WireToolbarMarginsButton(renderer, doc, ms, func() { marginsVisible = true })
 			native.WireMarginsPanel(renderer, doc, ms, func() { marginsVisible = false })
+			native.WireToolbarSettingsButton(renderer, &cfg, sf, func() { settingsVisible = true })
+			native.WireSettingsPanel(renderer, &cfg, sf, func() { settingsVisible = false })
 			native.WireToolbarUndoRedo(renderer,
 				func() {
 					if !doc.Undo() {
@@ -194,6 +213,12 @@ func run(w *app.Window) error {
 						return layout.Dimensions{}
 					}
 					return native.RenderMarginsPanel(gtx, th, renderer)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !settingsVisible {
+						return layout.Dimensions{}
+					}
+					return native.RenderSettingsPanel(gtx, th, renderer, sf)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return doc.RenderStatusLine(gtx, th, renderer)

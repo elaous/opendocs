@@ -207,8 +207,9 @@ func WireToolbarUndoRedo(r *goxgio.Renderer, onUndo func(), onRedo func()) {
 
 // toolbarButtonIDs lists every plain click button ToolbarNode()
 // renders, other than "toolbar-undo"/"toolbar-redo"/"toolbar-outline"/
-// "toolbar-history"/"toolbar-find"/"toolbar-margins" (already covered
-// by name above/in historypanel.go/findpanel.go/marginspanel.go, since
+// "toolbar-history"/"toolbar-find"/"toolbar-margins"/"toolbar-settings"
+// (already covered by name above/in
+// historypanel.go/findpanel.go/marginspanel.go/settingspanel.go, since
 // each has its own established caller in cmd/native/main.go). Copied
 // directly from toolbar.gox's own
 // btn/iconBtn/iconBtnNode call sites, in source order, deliberately not
@@ -236,7 +237,7 @@ var toolbarButtonIDs = []string{
 	"toolbar-insert-formfield", "toolbar-insert-formula", "toolbar-form-fill-mode",
 	"toolbar-background", "toolbar-pageelements",
 	"toolbar-viewmode", "toolbar-readaloud", "toolbar-dictate",
-	"toolbar-settings", "toolbar-plugins",
+	"toolbar-plugins",
 }
 
 // WireToolbarButtons registers onClick to fire with a button's own id
@@ -252,11 +253,12 @@ var toolbarButtonIDs = []string{
 // real clickable in the real, unmodified Toolbar tree, which this does
 // exhaustively (see render_test.go's own
 // TestToolbarButtonsAllFireThroughRealClicks). "toolbar-history",
-// "toolbar-find", and "toolbar-margins" were each removed from this
-// table when it gained real dedicated wiring (WireToolbarHistoryButton,
-// historypanel.go, task #107 Phase 22; WireToolbarFindButton,
-// findpanel.go, Phase 23; WireToolbarMarginsButton, marginspanel.go,
-// Phase 24) -- leaving any of them here too would have meant whichever
+// "toolbar-find", "toolbar-margins", and "toolbar-settings" were each
+// removed from this table when it gained real dedicated wiring
+// (WireToolbarHistoryButton, historypanel.go, task #107 Phase 22;
+// WireToolbarFindButton, findpanel.go, Phase 23; WireToolbarMarginsButton,
+// marginspanel.go, Phase 24; WireToolbarSettingsButton, settingspanel.go,
+// Phase 25) -- leaving any of them here too would have meant whichever
 // of the two On calls registered last each frame silently clobbered the
 // other's handler for the same id (goxgio.Renderer.On is a plain map
 // write, last one wins), the exact bug this removal avoids rather than

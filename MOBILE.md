@@ -6,13 +6,13 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 24 as of this writing).
+Phase 25 as of this writing).
 
-## Status: Tier A's core editing loop is done; Tier B is underway (toolbar formatting + live History, Find, and Margins panels)
+## Status: Tier A's core editing loop is done; Tier B is underway (toolbar formatting + live History, Find, Margins, and Settings panels)
 
 Every real `editor/ui/*.gox` component renders through
 [`gojiberry/goxgio`](https://github.com/elaous/gojiberry/tree/main/goxgio)
-unmodified (31 panels), 100 real interactive ids across the seven
+unmodified (31 panels), 119 real interactive ids across the eight
 individually-wired ones fire real handlers, Undo/Redo is backed by a
 real `editor/model.Document`/`UndoState`, and a real document now
 paints as a real page through a real `gioui.org/text.Shaper`-backed
@@ -46,7 +46,14 @@ every time it opens and writes Save back through
 `model.Document.SetMargins` -- the panel that motivated a real gap fix
 in `gojiberry/goxgio` itself (`Renderer.SetValue`), since re-showing a
 live value on reopen needed a capability no earlier native panel here
-had required.
+had required. As of Phase 25, a real `SettingsPanel` opens with a real
+`model.AppConfig`'s own current values across all ~19 fields (text,
+checkbox, and select alike) and Save writes them back with the same
+validation the real web build applies -- its four `<select>`s needed no
+new capability at all (a goxgio `<select>` turned out to already be a
+controlled component, reading its own selection fresh from the tree
+every frame), but its checkboxes needed `SetValue`'s own missing
+counterpart, so this phase added `Renderer.SetChecked` too.
 
 ## Remaining scope, by tier
 
@@ -144,17 +151,13 @@ selection needs exactly what Phase 18 just added.
    click's own edit is now covered by Undo/Redo too, not just typing.
 6. **The `panels.go` panels** (Phase 14) mostly have zero
    interactivity. Most don't matter for a minimal viable editor
-   (Signing, Templates, Plugins, ...); `SettingsPanel` is the one
-   plausibly worth wiring next -- roughly 20 fields (several
-   `<select>`s, checkboxes, an async storage-quota check) backed by the
-   wasm-only `editor` package's own `Config` struct, a meaningfully
-   larger, differently-shaped increment than `MarginsPanel`'s own four
-   fields, deliberately deferred to its own phase rather than rushed in
-   alongside Phase 24's `SetValue` work.
-   **`HistoryPanel` (Phase 22), `FindPanel` (Phase 23), and
-   `MarginsPanel` (Phase 24) are done:** unlike every other panel here
-   (a static, unmodified mount proving goxgio's own tag coverage,
-   nothing more), all three carry real, live state.
+   (Signing, Templates, Plugins, ...) and none plausibly need wiring
+   next now that `HistoryPanel`/`FindPanel`/`MarginsPanel`/
+   `SettingsPanel` are all done.
+   **`HistoryPanel` (Phase 22), `FindPanel` (Phase 23), `MarginsPanel`
+   (Phase 24), and `SettingsPanel` (Phase 25) are done:** unlike every
+   other panel here (a static, unmodified mount proving goxgio's own
+   tag coverage, nothing more), all four carry real, live state.
    `native/historypanel.go`'s
    `HistoryPanelNode` injects a real `*DocState`'s own command-history
    entries (`DocState.History()`, populated by the very
@@ -195,21 +198,44 @@ selection needs exactly what Phase 18 just added.
    same rule `editor/styleeditor.go`'s own `parseStyleNumberOr`
    already establishes) and calls the portable
    `model.Document.SetMargins`, recording a real undo point.
+   `native/settingspanel.go`'s `SettingsForm`/`OpenSettingsPanel`/
+   `WireSettingsPanel` mirror `editor/config.go`'s own
+   `openSettingsPanel`/`saveSettingsPanel` field for field against a
+   real `model.AppConfig` (in-memory only on native -- no `LocalStorage`
+   to persist into, so a fresh process always starts from
+   `model.DefaultConfig()`, the same footing `DocState`'s own lack of
+   persistence already stands on). Its own four `<select>`s needed no
+   new capability at all: `layoutSelect` turned out to already be a
+   controlled component, reading which `<option>` is selected fresh
+   from the tree's own `"selected"` attribute every frame rather than
+   persisting it internally, so `SettingsPanelNode(form)` just rebuilds
+   `ui.SettingsPanel()` with the right option marked each time (a new
+   `setSelectedOption` helper, the same tree-rewrite shape
+   `setNodeClassActive` already established). Its checkboxes did need
+   something new, though: the exact seed-once-at-creation gap
+   `SetValue` closes for text inputs, just for `widget.Bool.Value`
+   instead -- so Phase 25 also added `goxgio.Renderer.SetChecked`,
+   `SetValue`'s own checkbox counterpart. `settings-storage-quota`
+   (task #177's own async per-backend usage check) is out of scope:
+   native has no persistence layer of its own and none of
+   `editor/storage`'s own three backends are wired up here, so there's
+   nothing real to report a quota for.
 
-   All three panels wired open/close the same way `OutlinePanel`
+   All four panels wired open/close the same way `OutlinePanel`
    already is (`WireToolbarHistoryButton`/`WireHistoryPanelClose`,
    `WireToolbarFindButton`/`WireFindPanel`,
    `WireToolbarMarginsButton`/(`WireMarginsPanel`'s own close case),
+   `WireToolbarSettingsButton`/(`WireSettingsPanel`'s own close case),
    mirroring `WireToolbarOutlineButton`/`WireOutlinePanelClose`
    exactly) and mounted in `cmd/native/main.go`.
-   `"toolbar-history"`/`"toolbar-find"`/`"toolbar-margins"` were each
-   removed from `render.go`'s own generic `toolbarButtonIDs` table once
-   they gained real dedicated wiring -- leaving any of them in both
-   would have meant whichever `Renderer.On` call registered last each
-   frame silently clobbered the other's handler (a plain map write,
-   last one wins). Phase 23/24 both caught this proactively, before any
-   wiring code existed, rather than the hard way Phase 22 found it for
-   `"toolbar-history"`.
+   `"toolbar-history"`/`"toolbar-find"`/`"toolbar-margins"`/
+   `"toolbar-settings"` were each removed from `render.go`'s own generic
+   `toolbarButtonIDs` table once they gained real dedicated wiring --
+   leaving any of them in both would have meant whichever `Renderer.On`
+   call registered last each frame silently clobbered the other's
+   handler (a plain map write, last one wins). Phase 23/24/25 all
+   caught this proactively, before any wiring code existed, rather than
+   the hard way Phase 22 found it for `"toolbar-history"`.
 7. **Scrolling.** `RenderDocumentWidget` sizes to the full document
    height with no viewport/scroll. Needs mouse-wheel
    (`pointer.ScrollEvent`) or touch-drag driving a scroll offset,
@@ -416,6 +442,33 @@ selection needs exactly what Phase 18 just added.
   `TestMarginsSaveAppliesRealMarginsAndRecordsUndo` clicks Save for
   real and confirms both the document's resolved margins changed and
   `doc.History()`'s own length grew.
+- **New in Phase 25**: two more tests in
+  `gojiberry/goxgio/render_test.go`
+  (`TestSetCheckedSeedsBeforeFirstLayoutAndDoesNotFireOnChange`/
+  `TestSetCheckedReseedsAnExistingCheckbox`) proving the new
+  `Renderer.SetChecked` the same two things `SetValue`'s own tests
+  proved for text -- works before the target has ever been laid out,
+  and correctly overwrites a real prior value without getting
+  re-applied on a later frame -- plus that it does *not* fire
+  `onChange` (setting a value programmatically isn't a user
+  interaction). Plus 7 tests for `native/settingspanel.go`:
+  `OpenSettingsPanel` reading a real custom config into `SettingsForm`
+  correctly, including both empty-string fallbacks;
+  `TestSettingsPanelNodeReflectsSelectedOptions` checks all four real
+  `<select>`s mark exactly the right option "selected" via pure tree
+  inspection, no GPU needed (the controlled-component reasoning
+  above); `TestOpenSettingsPanelSeedsRealCheckboxBeforeFirstLayout`
+  seeds a checkbox true from config, `Toggle`s it, and confirms the
+  resulting `onChange` reports false -- proof the seed reached the real
+  `widget.Bool`, not just `SettingsForm`;
+  `TestOpenSettingsPanelSeedsRealTextFieldBeforeFirstLayout` mirrors
+  the identical proof for a text field via real typing; close/
+  toolbar-open real-click tests mirror Phase 22-24's own rigor; and
+  `TestSettingsSaveAppliesRealConfigValuesAndValidates` clicks Save
+  with a form deliberately mixing valid and invalid fields (an unknown
+  UI language, an unknown storage backend, a blank autosave value) and
+  confirms the valid ones land in the real config while every invalid
+  one leaves it untouched.
 
 **What's still missing, and why it matters:**
 

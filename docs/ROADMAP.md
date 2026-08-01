@@ -3967,6 +3967,91 @@ depends on what:
   scoping rather than a rushed addition riding along on this one's
   `SetValue` work.
 
+  **Phase 25 (done): a real `SettingsPanel` on native, plus
+  `gojiberry/goxgio.Renderer.SetChecked`.** The panel Phase 24
+  deliberately deferred, now that `SetValue` exists to model it after.
+  New file `native/settingspanel.go` adds `SettingsForm` (one string or
+  bool field per real panel control) and `OpenSettingsPanel`/
+  `WireSettingsPanel`, a direct port of `editor/config.go`'s own
+  `openSettingsPanel`/`saveSettingsPanel` field for field, calling the
+  identical portable `editor/model.AppConfig` fields and validation
+  helpers (`model.IsValidUILanguage`, `model.EffectiveBulletSymbol`,
+  `model.EffectiveGrammarBackendModel`, `storage.IsValidBackend`) real
+  wasm-only glue already used -- no new settings logic, only a new
+  caller of logic that was already fully portable.
+
+  A real design fork appeared partway through, not assumed up front:
+  `SettingsPanel`'s four `<select>`s turned out to need *no* new goxgio
+  capability at all. Reading `layoutSelect`'s own implementation
+  (`gojiberry/goxgio/render.go`) confirmed a `<select>` is a
+  *controlled* component -- which `<option>` is selected is read fresh
+  from the tree's own `"selected"` attribute every frame, never
+  persisted internally the way a `widget.Editor`'s text or a
+  `widget.Bool`'s value is -- so `SettingsPanelNode(form)` just rebuilds
+  `ui.SettingsPanel()`'s own tree with the right option marked each
+  time, via a new `setSelectedOption`/`withOptionSelected` tree-rewrite
+  pair (the identical shape `findpanel.go`'s own `setNodeClassActive`
+  already established for a different attribute on a different tag).
+  The panel's checkboxes, though, have the exact seed-once-at-creation
+  gap `SetValue` was built to close for text inputs, just for
+  `widget.Bool.Value` instead of `widget.Editor` text -- confirmed by
+  reading `layoutInput`'s own checkbox branch -- so this phase added
+  `goxgio.Renderer.SetChecked(id string, checked bool)`, `SetValue`'s
+  own checkbox counterpart, same deferred-and-consumed-once
+  `checkedRequests` map, same "works even before the target has ever
+  been laid out" contract. Verified with two new headless-GPU tests in
+  `gojiberry/goxgio/render_test.go`
+  (`TestSetCheckedSeedsBeforeFirstLayoutAndDoesNotFireOnChange`,
+  additionally confirming `SetChecked` does *not* fire `onChange` --
+  setting a value programmatically isn't a user interaction, the same
+  posture `SetValue` already takes; and
+  `TestSetCheckedReseedsAnExistingCheckbox`).
+
+  The same proactive fix Phase 23/24 applied for `"toolbar-find"`/
+  `"toolbar-margins"` was applied here too: `"toolbar-settings"` removed
+  from `render.go`'s own generic `toolbarButtonIDs` table, and
+  `panels.go`'s own static `SettingsPanelNode`/table entry deleted (24
+  panels in the generic sweep now, not 25).
+
+  `settings-storage-quota` (task #177's own async per-backend usage
+  check) is deliberately not attempted: native has no persistence layer
+  of its own yet and none of `editor/storage`'s own three backends are
+  wired up on native, so there's nothing real to report a quota for.
+  `SettingsForm`/`AppConfig` themselves are in-memory only on native too
+  -- no `LocalStorage` to persist into, so a fresh process always starts
+  from `model.DefaultConfig()`, the same footing `DocState`'s own
+  already-disclosed lack of persistence stands on (`MOBILE.md`'s own
+  Tier C gap list), not a new gap this phase introduces.
+
+  Verified with 7 new tests (`native/settingspanel_test.go`):
+  `OpenSettingsPanel` reading a real custom `AppConfig` into
+  `SettingsForm` correctly, including both empty-string fallbacks;
+  `TestSettingsPanelNodeReflectsSelectedOptions` checks all four real
+  `<select>`s mark exactly the right `<option>` "selected" via pure
+  tree inspection (no GPU needed, matching the controlled-component
+  reasoning above) using a new test-only `selectedOptionValue` helper;
+  `TestOpenSettingsPanelSeedsRealCheckboxBeforeFirstLayout` seeds a
+  checkbox true from config, `Toggle`s it, and confirms the resulting
+  `onChange` reports false -- proof the seed reached the real
+  `widget.Bool` before any layout, not just the `SettingsForm` value;
+  `TestOpenSettingsPanelSeedsRealTextFieldBeforeFirstLayout` mirrors the
+  identical proof for a text field via real typing (mirrors
+  `TestOpenMarginsPanelSeedsTheRealWidgetBeforeFirstLayout`); close/
+  toolbar-open real-click tests mirror Phase 22-24's own rigor; and
+  `TestSettingsSaveAppliesRealConfigValuesAndValidates` clicks Save for
+  real with a form deliberately mixing valid and invalid fields
+  (an unknown UI language, an unknown storage backend, a blank autosave
+  value) and confirms the valid ones land in `cfg` while every invalid
+  one leaves `cfg`'s own prior value untouched. Full `go build`/
+  `go vet`/`gofmt -l .` clean in `native`, the full `native` test suite
+  (every earlier phase's own tests included, now including these 7)
+  passes under the same headless-GPU invocation; `gojiberry`'s own
+  `gofmt -l .`/`go build ./...`/`go vet ./...` clean, `goxgio`'s full
+  test suite green under the same invocation; the OnDesign root
+  `editor` module is unaffected (no `editor/*` files touched this
+  phase) and its own `go build`/`go vet`/`gofmt -l .` (both plain and
+  `GOOS=js GOARCH=wasm`) were re-confirmed clean regardless.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each
