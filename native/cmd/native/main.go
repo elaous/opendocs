@@ -69,11 +69,23 @@
 // its #history-list div, the closest native equivalent to
 // editor/history_ui.go's own DOM-mutation-based renderHistory.
 //
-// Beyond that, this is still narrow: three mounted real editor/ui
-// components (Toolbar, OutlinePanel, HistoryPanel), no other panels
-// mounted, no multi-cursor, no blinking caret. It exists so the module
-// has a real entry point to grow from, not because this window is a
-// usable app yet (see OnDesign/docs/ROADMAP.md, task #107).
+// A fourth real panel, FindPanel (Phase 23, findpanel.go), is wired
+// the same open/close way HistoryPanel already is
+// (native.WireToolbarFindButton/WireFindPanel) -- search-as-you-type,
+// Match Case/Whole Word/Regex/search-in-selection toggles, next/prev
+// navigation, and replace-one/replace-all all drive the identical real
+// model.Document methods editor/findreplace.go's own real web wiring
+// calls, against a real *native.FindState. Navigating to a match reuses
+// Phase 18's own selection-highlight paint layer rather than adding a
+// new one -- see findpanel.go's own doc comment for exactly what's
+// still out of scope (keyboard shortcuts, focus-on-open, the
+// multi-match highlight layer).
+//
+// Beyond that, this is still narrow: four mounted real editor/ui
+// components (Toolbar, OutlinePanel, HistoryPanel, FindPanel), no other
+// panels mounted, no multi-cursor, no blinking caret. It exists so the
+// module has a real entry point to grow from, not because this window
+// is a usable app yet (see OnDesign/docs/ROADMAP.md, task #107).
 package main
 
 import (
@@ -106,7 +118,9 @@ func run(w *app.Window) error {
 	renderer := goxgio.New()
 	outlineVisible := true
 	historyVisible := false
+	findVisible := false
 	doc := native.NewDocState("native")
+	fs := &native.FindState{}
 	canvas := native.NewGioCanvas(th.Shaper)
 
 	var ops op.Ops
@@ -120,6 +134,8 @@ func run(w *app.Window) error {
 			native.WireOutlinePanelClose(renderer, func() { outlineVisible = false })
 			native.WireToolbarHistoryButton(renderer, func() { historyVisible = true })
 			native.WireHistoryPanelClose(renderer, func() { historyVisible = false })
+			native.WireToolbarFindButton(renderer, doc, fs, func() { findVisible = true })
+			native.WireFindPanel(renderer, doc, fs, func() { findVisible = false })
 			native.WireToolbarUndoRedo(renderer,
 				func() {
 					if !doc.Undo() {
@@ -148,6 +164,12 @@ func run(w *app.Window) error {
 						return layout.Dimensions{}
 					}
 					return native.RenderHistoryPanel(gtx, th, renderer, doc)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !findVisible {
+						return layout.Dimensions{}
+					}
+					return native.RenderFindPanel(gtx, th, renderer, fs)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return doc.RenderStatusLine(gtx, th, renderer)

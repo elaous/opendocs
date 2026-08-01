@@ -3740,6 +3740,121 @@ depends on what:
   `go build`/`go vet`/`gofmt -l .`/`make lint` (both plain and
   `GOOS=js GOARCH=wasm`) were re-confirmed clean regardless.
 
+  **Phase 23 (done): a real `FindPanel` on native -- search, navigate,
+  and replace against the real document.** New file
+  `native/findpanel.go` adds `FindState` (`Query`/`Replacement`/
+  `MatchCase`/`WholeWord`/`Regex`/`ScopeSelection`/`Matches`/`Current`/
+  `RegexErr`, plus the unexported scope bounds) and its own
+  `Recompute`/`GotoCurrent`/`Next`/`Prev`/`ToggleScope`/`ReplaceCurrent`/
+  `ReplaceAll` methods -- a direct port of `editor/findreplace.go`'s own
+  `recomputeFindMatches`/`gotoFindCurrent`/`findNext`/`findPrev`/
+  `toggleFindScope`/`replaceCurrentMatch`/`replaceAll`, calling the
+  identical portable `editor/model` methods (`Document.FindAll`/
+  `FindAllRegex`/`ScopeMatches`/`SelectMatch`/`ReplaceMatch`/
+  `ReplaceAllMatches`) that real wasm-only glue already called -- no new
+  find/replace logic, only a new caller of logic that was already fully
+  portable (the same "model/glue split already pays for itself" pattern
+  Phase 18's own selection work and Phase 20's own undo work already
+  established).
+
+  One real scope-reducing discovery drove this phase's shape:
+  `Document.SelectMatch` just sets a real selection (`Anchor`/`Cursor`),
+  and native has had a real selection-highlight paint layer since
+  Phase 18 -- so navigating to a find match paints correctly with *zero*
+  new canvas code, unlike every other phase in this thread that touched
+  rendering. `FindPanelNode(fs *FindState) gox.Node` calls the real,
+  unmodified `ui.FindPanel()` for its shell and rebuilds only what
+  `FindState` actually drives: a new `setNodeClassActive(n gox.Node, id
+  string, active bool) gox.Node` helper (this file) rewrites a node's
+  own `"class"` attribute to add/remove `"active"` -- the closest native
+  equivalent to `ClassListToggle`/`ClassListAdd`/`ClassListRemove`
+  against a live DOM element, expressed as a tree rebuild the same way
+  `historypanel.go`'s own `replaceChildByID` already is for
+  `#history-list`'s children (reused here unmodified for `#find-count`/
+  `#find-error`'s text, alongside two small `findCountText`/
+  `findErrorText` helpers mirroring `updateFindCount`'s own two cases).
+
+  Wired open/close the identical way `HistoryPanel` already is:
+  `WireToolbarFindButton`/`WireFindPanel` mirror
+  `WireToolbarHistoryButton`/`WireHistoryPanelClose`, and
+  `cmd/native/main.go` gained a `findVisible` flag plus a `*FindState`
+  instance alongside the existing `historyVisible`/`doc` ones, mounting
+  `RenderFindPanel` conditionally the same way. `WireFindPanel` covers
+  every real control inside the panel (query/replacement text fields as
+  `"change"` events, the four toggle buttons, next/prev, replace-one/
+  replace-all) in one function, mirroring `wireFindReplace`'s own
+  `#find-panel` half; `ReplaceCurrent`/`ReplaceAll` both return whether
+  they actually replaced anything, so the click handlers only call
+  `doc.RecordUndoPoint()` on a real edit -- mirroring
+  `replaceCurrentMatch`/`replaceAll`'s own early-return-without-`save()`
+  behavior when there's nothing to replace, not just "always record."
+
+  The same `goxgio.Renderer.On`-is-a-plain-map-write clobbering bug
+  Phase 22 found the hard way for `"toolbar-history"` was this time
+  caught proactively, before any wiring code existed: `"toolbar-find"`
+  was removed from `render.go`'s own generic `toolbarButtonIDs` table
+  (and `panels.go`'s own static `FindPanelNode`/table entry deleted, 25
+  panels in the generic sweep now, not 26) as the very first step of
+  this phase, rather than discovered afterward the way Phase 22's own
+  bug was.
+
+  Deliberately out of scope, disclosed rather than silently dropped:
+  editor/findreplace.go's own `drawFindHighlights` (the amber/orange
+  layer painting *every* live match at once, current one brighter --
+  native shows only the current match, via the ordinary selection
+  highlight reused above); the query field's own keyboard shortcuts
+  (Enter/Shift+Enter/Escape/Alt+C/Alt+W/Alt+R, wired via
+  `query.OnKeyDown` on the real web -- no established per-widget
+  `OnKeyDown` equivalent in native yet, so navigation/close/toggling
+  here is button-click-only); and focus-on-open (`openFindPanel`'s own
+  `ed.element("find-query").Focus()` -- confirmed by reading
+  `goxgio.Renderer.Focus`'s own implementation that it requires the
+  target editor widget to already exist in `r.editors`, which it
+  doesn't on the very same frame a panel first becomes visible, so this
+  would need a new cross-frame deferred-focus mechanism this phase
+  doesn't build). Also, unlike the real `toggleFindRegex`, turning
+  Regex on still forces `WholeWord` off (so a stale `true` can't leak
+  into the next `FindAll` call) but doesn't disable the Whole Word
+  button the way the real web does -- goxgio has no established
+  "disabled control" rendering yet to hang that on.
+
+  Verified with 17 new tests (`native/findpanel_test.go`): plain
+  `*model.Document`-level unit tests for `Recompute` (case-insensitive
+  by default, lands `Current` on the first match whose `Start` is at or
+  after the cursor, empty query matches nothing), `MatchCase`/
+  `WholeWord`/`Regex` each provably changing which matches are found
+  (including a regex compile error surfacing as `RegexErr` with zero
+  matches), `GotoCurrent` actually moving the document's own real
+  selection, `Next`/`Prev` wrapping at both ends, `ToggleScope`
+  filtering to a captured selection and back, and `ReplaceCurrent`/
+  `ReplaceAll` both mutating real document text and reporting
+  true/false correctly. `TestFindPanelNodeReflectsToggleState`/
+  `TestFindPanelNodeShowsCountAndError` check `FindPanelNode`'s own
+  output tree directly (a class attribute or text node, read via a new
+  test-only `findNodeByID` walk) rather than a pixel diff -- exact where
+  Phase 22's own pixel-diff test could only be suggestive. Headless-GPU,
+  real-click/real-keystroke tests cover the rest:
+  `TestToolbarFindButtonOpensFindPanel`/
+  `TestFindPanelCloseButtonFiresThroughRealClick` mirror Phase 22's own
+  open/close rigor; `TestFindQueryTypingFindsRealMatches` types a real
+  `key.EditEvent` into the real `"find-query"` widget (reusing one
+  `gtx`/`ops` across frames via `gtx.Reset()`, the same continuity
+  `TestToolbarColorInputsFireThroughRealTyping` already established --
+  a plain per-frame `Click()` doesn't need it, but a real
+  `widget.Editor`'s own input routing does) and confirms both `fs.Query`
+  and the real document selection update; `TestFindReplaceButtonsMutateDocumentAndRecordUndo`
+  clicks Replace/Replace All for real and confirms both the document
+  text and `doc.History()`'s own length change (past
+  `undoCoalesceWindow`, so two genuine checkpoints, not one coalesced
+  one). Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the
+  full `native` test suite (every earlier phase's own tests included,
+  now including these 17) passes under the same
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...` invocation Phase
+  17 established; the OnDesign root `editor` module is unaffected (no
+  `editor/*` files touched this phase) and its own `go build`/`go vet`/
+  `gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were re-confirmed
+  clean regardless.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

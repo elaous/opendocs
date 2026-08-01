@@ -1,11 +1,12 @@
 // panels.go mounts every editor/ui panel not already covered
 // elsewhere (OutlinePanel/SpecialCharPanel/LanguagePanel/Toolbar in
-// render.go, HistoryPanel in historypanel.go -- each chosen
-// individually because it exercised a genuinely new tag, interaction,
-// or (HistoryPanel's own case) real dynamic content goxgio hadn't
-// proven yet) -- the rest of this sweep exists to prove breadth
-// instead: every remaining exported panel constructor in editor/ui
-// renders through goxgio too, not just the hand-picked ones.
+// render.go, HistoryPanel in historypanel.go, FindPanel in
+// findpanel.go -- each chosen individually because it exercised a
+// genuinely new tag, interaction, or (HistoryPanel/FindPanel's own
+// case) real dynamic content goxgio hadn't proven yet) -- the rest of
+// this sweep exists to prove breadth instead: every remaining exported
+// panel constructor in editor/ui renders through goxgio too, not just
+// the hand-picked ones.
 // Confirmed before writing this file that every tag these panels add
 // beyond render.go's own coverage (table/tr/td/th, textarea, code,
 // h1/h2) falls to goxgio's safe default handling (Layout's own
@@ -58,8 +59,6 @@ func SpellGrammarPreviewNode() gox.Node { return ui.SpellGrammarPreview() }
 func DocManagerPanelNode() gox.Node { return ui.DocManagerPanel() }
 
 func FileMenuNode() gox.Node { return ui.FileMenu() }
-
-func FindPanelNode() gox.Node { return ui.FindPanel() }
 
 func FormFieldPanelNode() gox.Node { return ui.FormFieldPanel() }
 
@@ -129,7 +128,6 @@ var remainingPanels = []struct {
 	{"SpellGrammarPreview", SpellGrammarPreviewNode},
 	{"DocManagerPanel", DocManagerPanelNode},
 	{"FileMenu", FileMenuNode},
-	{"FindPanel", FindPanelNode},
 	{"FormFieldPanel", FormFieldPanelNode},
 	{"LinkPanel", LinkPanelNode},
 	{"LinkPreview", LinkPreviewNode},

@@ -207,9 +207,9 @@ func WireToolbarUndoRedo(r *goxgio.Renderer, onUndo func(), onRedo func()) {
 
 // toolbarButtonIDs lists every plain click button ToolbarNode()
 // renders, other than "toolbar-undo"/"toolbar-redo"/"toolbar-outline"/
-// "toolbar-history" (already covered by name above/in
-// historypanel.go, since each has its own established caller in
-// cmd/native/main.go). Copied directly from toolbar.gox's own
+// "toolbar-history"/"toolbar-find" (already covered by name above/in
+// historypanel.go/findpanel.go, since each has its own established
+// caller in cmd/native/main.go). Copied directly from toolbar.gox's own
 // btn/iconBtn/iconBtnNode call sites, in source order, deliberately not
 // including the two hidden <input type=file> elements (no click
 // semantics of their own in the real app either -- other buttons
@@ -235,7 +235,7 @@ var toolbarButtonIDs = []string{
 	"toolbar-insert-formfield", "toolbar-insert-formula", "toolbar-form-fill-mode",
 	"toolbar-background", "toolbar-pageelements", "toolbar-margins",
 	"toolbar-viewmode", "toolbar-readaloud", "toolbar-dictate",
-	"toolbar-find", "toolbar-settings", "toolbar-plugins",
+	"toolbar-settings", "toolbar-plugins",
 }
 
 // WireToolbarButtons registers onClick to fire with a button's own id
@@ -250,14 +250,15 @@ var toolbarButtonIDs = []string{
 // rest right now is that every one of these ids actually resolves to a
 // real clickable in the real, unmodified Toolbar tree, which this does
 // exhaustively (see render_test.go's own
-// TestToolbarButtonsAllFireThroughRealClicks). "toolbar-history" was
-// removed from this table when it gained real dedicated wiring
-// (WireToolbarHistoryButton, historypanel.go, task #107 Phase 22) --
-// leaving it here too would have meant whichever of the two On calls
-// registered last each frame silently clobbered the other's handler
-// for the same id (goxgio.Renderer.On is a plain map write, last one
-// wins), the exact bug this removal avoids rather than one this
-// codebase ever actually shipped.
+// TestToolbarButtonsAllFireThroughRealClicks). "toolbar-history" and
+// "toolbar-find" were removed from this table when each gained real
+// dedicated wiring (WireToolbarHistoryButton, historypanel.go, task
+// #107 Phase 22; WireToolbarFindButton, findpanel.go, Phase 23) --
+// leaving either here too would have meant whichever of the two On
+// calls registered last each frame silently clobbered the other's
+// handler for the same id (goxgio.Renderer.On is a plain map write,
+// last one wins), the exact bug this removal avoids rather than one
+// this codebase ever actually shipped.
 func WireToolbarButtons(r *goxgio.Renderer, onClick func(id string)) {
 	for _, id := range toolbarButtonIDs {
 		id := id

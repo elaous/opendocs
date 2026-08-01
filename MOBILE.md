@@ -6,13 +6,13 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 22 as of this writing).
+Phase 23 as of this writing).
 
-## Status: Tier A's core editing loop is done; Tier B is underway (toolbar formatting + a live History panel)
+## Status: Tier A's core editing loop is done; Tier B is underway (toolbar formatting + live History and Find panels)
 
 Every real `editor/ui/*.gox` component renders through
 [`gojiberry/goxgio`](https://github.com/elaous/gojiberry/tree/main/goxgio)
-unmodified (31 panels), 83 real interactive ids across the five
+unmodified (31 panels), 94 real interactive ids across the six
 individually-wired ones fire real handlers, Undo/Redo is backed by a
 real `editor/model.Document`/`UndoState`, and a real document now
 paints as a real page through a real `gioui.org/text.Shaper`-backed
@@ -34,7 +34,13 @@ covers more than the one seeded startup edit. As of Phase 21, Home/End
 and Ctrl/Cmd+Left/Right word-boundary jumps work too, closing out the
 last gap in Tier A item 2. As of Phase 22, a real `HistoryPanel` shows
 that same real Undo/Redo history live -- the first Tier B panel with
-genuine dynamic content, not just a static mount.
+genuine dynamic content, not just a static mount. As of Phase 23, a
+real `FindPanel` searches, navigates, and replaces against the real
+document -- search-as-you-type, Match Case/Whole Word/Regex/search-in-
+selection toggles, next/prev, and replace-one/replace-all all drive the
+identical `editor/model` find/replace methods the real web build calls,
+reusing Phase 18's own selection-highlight paint layer to show the
+current match with no new rendering code.
 
 ## Remaining scope, by tier
 
@@ -132,26 +138,54 @@ selection needs exactly what Phase 18 just added.
    click's own edit is now covered by Undo/Redo too, not just typing.
 6. **The `panels.go` panels** (Phase 14) mostly have zero
    interactivity. Most don't matter for a minimal viable editor
-   (Signing, Templates, Plugins, ...); `FindPanel`, `MarginsPanel`,
-   `SettingsPanel` are the ones plausibly worth wiring next.
-   **`HistoryPanel` is done (Phase 22):** unlike every other panel
-   here (a static, unmodified mount proving goxgio's own tag coverage,
-   nothing more), `native/historypanel.go`'s `HistoryPanelNode`
-   rebuilds `ui.HistoryPanel()`'s own real tree with a real
-   `*DocState`'s own command-history entries (`DocState.History()`,
-   populated by the very `RecordUndoPoint` calls Phase 20 added)
-   injected into its `#history-list` div via a new `replaceChildByID`
-   helper -- the closest native equivalent to
-   `editor/history_ui.go`'s own DOM-mutation-based `renderHistory`,
-   since `gox.Node` trees are plain immutable values, not a live DOM to
-   mutate into. Wired open/close the same way `OutlinePanel` already is
-   (`WireToolbarHistoryButton`/`WireHistoryPanelClose`, mirroring
+   (Signing, Templates, Plugins, ...); `MarginsPanel`/`SettingsPanel`
+   are the ones plausibly worth wiring next (blocked on a `goxgio`
+   `SetValue`-style capability so a reopened panel can show fresh
+   values -- currently a text widget only seeds its displayed value
+   once, on first creation).
+   **`HistoryPanel` (Phase 22) and `FindPanel` (Phase 23) are done:**
+   unlike every other panel here (a static, unmodified mount proving
+   goxgio's own tag coverage, nothing more), both rebuild their own
+   real `ui.*` tree with real, live state. `native/historypanel.go`'s
+   `HistoryPanelNode` injects a real `*DocState`'s own command-history
+   entries (`DocState.History()`, populated by the very
+   `RecordUndoPoint` calls Phase 20 added) into `ui.HistoryPanel()`'s
+   own `#history-list` div via a new `replaceChildByID` helper -- the
+   closest native equivalent to `editor/history_ui.go`'s own
+   DOM-mutation-based `renderHistory`, since `gox.Node` trees are plain
+   immutable values, not a live DOM to mutate into.
+   `native/findpanel.go`'s `FindPanelNode` goes further: a real
+   `FindState` (a direct port of `editor/findreplace.go`'s own
+   `recomputeFindMatches`/`gotoFindCurrent`/`findNext`/`findPrev`/
+   `toggleFindScope`/`replaceCurrentMatch`/`replaceAll`, calling the
+   identical portable `editor/model` find/replace methods) drives both
+   `ui.FindPanel()`'s own `#find-count`/`#find-error` text (via
+   `replaceChildByID`, reused unmodified from `historypanel.go`) and
+   its four toggle buttons' own `"active"` class (via a new
+   `setNodeClassActive` helper) every frame. Navigating to a match
+   reuses Phase 18's own selection-highlight paint layer rather than
+   adding a new one -- `Document.SelectMatch` just sets a real
+   selection, and native has painted real selections since Phase 18.
+   Not yet covered: the query field's own keyboard shortcuts (Enter/
+   Shift+Enter/Escape/Alt+C/Alt+W/Alt+R -- no established per-widget
+   `OnKeyDown` equivalent in native yet), focus-on-open
+   (`goxgio.Renderer.Focus` requires the target widget to already exist
+   in `r.editors`, which it doesn't on the same frame a panel first
+   becomes visible), and the multi-match amber/orange highlight layer
+   (`drawFindHighlights` -- native shows only the current match).
+
+   Both panels wired open/close the same way `OutlinePanel` already is
+   (`WireToolbarHistoryButton`/`WireHistoryPanelClose`,
+   `WireToolbarFindButton`/`WireFindPanel`, mirroring
    `WireToolbarOutlineButton`/`WireOutlinePanelClose` exactly) and
-   mounted in `cmd/native/main.go`. `"toolbar-history"` was removed
-   from `render.go`'s own generic `toolbarButtonIDs` table now that it
-   has real dedicated wiring -- leaving it in both would have meant
-   whichever `Renderer.On` call registered last each frame silently
-   clobbered the other's handler (a plain map write, last one wins).
+   mounted in `cmd/native/main.go`. `"toolbar-history"`/`"toolbar-find"`
+   were each removed from `render.go`'s own generic `toolbarButtonIDs`
+   table once they gained real dedicated wiring -- leaving either in
+   both would have meant whichever `Renderer.On` call registered last
+   each frame silently clobbered the other's handler (a plain map
+   write, last one wins). Phase 23 caught this proactively for
+   `"toolbar-find"`, before any wiring code existed, rather than the
+   hard way Phase 22 found it for `"toolbar-history"`.
 7. **Scrolling.** `RenderDocumentWidget` sizes to the full document
    height with no viewport/scroll. Needs mouse-wheel
    (`pointer.ScrollEvent`) or touch-drag driving a scroll offset,
@@ -312,6 +346,31 @@ selection needs exactly what Phase 18 just added.
   after `"toolbar-history"`/`HistoryPanelNode`'s own generic-table
   entries were removed (both tests derive their expected counts from
   the tables themselves, not a hardcoded number).
+- **New in Phase 23**: 17 tests for `native/findpanel.go`. Plain
+  `*model.Document`-level unit tests cover `FindState`'s own
+  `Recompute`/`GotoCurrent`/`Next`/`Prev`/`ToggleScope`/
+  `ReplaceCurrent`/`ReplaceAll` directly (no GPU needed) --
+  case-insensitive-by-default matching, `MatchCase`/`WholeWord`/`Regex`
+  each provably changing results (including a bad pattern surfacing as
+  `RegexErr` with zero matches), landing `Current` on the first match
+  at or after the cursor, wrapping Next/Prev, scoping to a captured
+  selection, and Replace(All) both mutating real text and reporting
+  whether anything actually changed.
+  `TestFindPanelNodeReflectsToggleState`/
+  `TestFindPanelNodeShowsCountAndError` check `FindPanelNode`'s own
+  output tree directly (a class attribute or text node) rather than a
+  pixel diff -- exact where Phase 22's own approach could only be
+  suggestive. Headless-GPU real-click/real-keystroke tests cover the
+  rest: open/close mirror Phase 22's own rigor,
+  `TestFindQueryTypingFindsRealMatches` types a real `key.EditEvent`
+  into the real query field (reusing one `gtx`/`ops` across frames via
+  `gtx.Reset()`, the same continuity
+  `TestToolbarColorInputsFireThroughRealTyping` established for real
+  widget-editor input routing) and confirms both `fs.Query` and the
+  real document selection update, and
+  `TestFindReplaceButtonsMutateDocumentAndRecordUndo` clicks
+  Replace/Replace All for real and confirms both the document text and
+  `doc.History()`'s own length change.
 
 **What's still missing, and why it matters:**
 
