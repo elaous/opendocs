@@ -117,12 +117,25 @@
 // debounce timer yet, see persist.go's own doc comment for why that's
 // a deliberate, disclosed gap rather than an oversight.
 //
-// Beyond that, this is still narrow: six mounted real editor/ui
+// A seventh and eighth real panel, CommentPanel/CommentsPanel (Phase
+// 39, commentspanel.go), are wired the same open/close way every panel
+// above already is (native.WireToolbarAddCommentButton/
+// WireCommentPanel opens/closes the Add Comment dialog;
+// native.WireToolbarCommentsButton/WireCommentsPanel opens/closes the
+// sidebar) -- Insert calls the identical real model.Document.AddComment
+// editor/comment.go's own commitCommentPanel calls, against the real
+// selection Phase 18 made real, and the sidebar's own filter tabs/
+// Resolve/Delete/click-to-jump drive the identical real
+// model.Document/model methods the real web build's own renderComments
+// does. See commentspanel.go's own doc comment for what's still out of
+// scope (Edit comment, the hover tooltip, @mention autocomplete).
+//
+// Beyond that, this is still narrow: eight mounted real editor/ui
 // components (Toolbar, OutlinePanel, HistoryPanel, FindPanel,
-// MarginsPanel, SettingsPanel), no other panels mounted, no
-// multi-cursor, no blinking caret. It exists so the module has a real
-// entry point to grow from, not because this window is a usable app
-// yet (see OnDesign/docs/ROADMAP.md, task #107).
+// MarginsPanel, SettingsPanel, CommentPanel, CommentsPanel), no other
+// panels mounted, no multi-cursor, no blinking caret. It exists so the
+// module has a real entry point to grow from, not because this window
+// is a usable app yet (see OnDesign/docs/ROADMAP.md, task #107).
 package main
 
 import (
@@ -159,11 +172,15 @@ func run(w *app.Window) error {
 	findVisible := false
 	marginsVisible := false
 	settingsVisible := false
+	commentVisible := false
+	commentsVisible := false
 	doc := native.LoadDocState("native")
 	fs := &native.FindState{}
 	ms := &native.MarginsState{}
 	cfg := model.DefaultConfig()
 	sf := &native.SettingsForm{}
+	commentText := ""
+	cs := &native.CommentsState{Filter: model.DefaultCommentFilter}
 	canvas := native.NewGioCanvas(th.Shaper)
 
 	var ops op.Ops
@@ -183,6 +200,10 @@ func run(w *app.Window) error {
 			native.WireMarginsPanel(renderer, doc, ms, func() { marginsVisible = false })
 			native.WireToolbarSettingsButton(renderer, &cfg, sf, func() { settingsVisible = true })
 			native.WireSettingsPanel(renderer, &cfg, sf, func() { settingsVisible = false })
+			native.WireToolbarAddCommentButton(renderer, doc, &commentText, func() { commentVisible = true })
+			native.WireCommentPanel(renderer, doc, &commentText, func() { commentVisible = false })
+			native.WireToolbarCommentsButton(renderer, func() { commentsVisible = true })
+			native.WireCommentsPanel(renderer, doc, cs, func() { commentsVisible = false })
 			native.WireToolbarUndoRedo(renderer,
 				func() {
 					if !doc.Undo() {
@@ -229,6 +250,18 @@ func run(w *app.Window) error {
 						return layout.Dimensions{}
 					}
 					return native.RenderSettingsPanel(gtx, th, renderer, sf)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !commentVisible {
+						return layout.Dimensions{}
+					}
+					return native.RenderCommentPanel(gtx, th, renderer)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !commentsVisible {
+						return layout.Dimensions{}
+					}
+					return native.RenderCommentsPanel(gtx, th, renderer, doc, cs)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return doc.RenderStatusLine(gtx, th, renderer)

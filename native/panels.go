@@ -2,9 +2,10 @@
 // elsewhere (OutlinePanel/SpecialCharPanel/LanguagePanel/Toolbar in
 // render.go, HistoryPanel in historypanel.go, FindPanel in
 // findpanel.go, MarginsPanel in marginspanel.go, SettingsPanel in
-// settingspanel.go -- each chosen individually because it exercised a
-// genuinely new tag, interaction, or (HistoryPanel/FindPanel/
-// MarginsPanel/SettingsPanel's own case) real dynamic content goxgio
+// settingspanel.go, CommentPanel/CommentsPanel in commentspanel.go --
+// each chosen individually because it exercised a genuinely new tag,
+// interaction, or (HistoryPanel/FindPanel/MarginsPanel/SettingsPanel/
+// CommentPanel/CommentsPanel's own case) real dynamic content goxgio
 // hadn't proven yet) -- the rest of this sweep exists to prove breadth
 // instead: every remaining exported panel constructor in editor/ui
 // renders through goxgio too, not just the hand-picked ones.
@@ -48,10 +49,6 @@ func AccountPanelNode() gox.Node { return ui.AccountPanel() }
 func BackgroundPanelNode() gox.Node { return ui.BackgroundPanel() }
 
 func BulletListPanelNode() gox.Node { return ui.BulletListPanel() }
-
-func CommentPanelNode() gox.Node { return ui.CommentPanel() }
-
-func CommentsPanelNode() gox.Node { return ui.CommentsPanel() }
 
 func CommentPreviewNode() gox.Node { return ui.CommentPreview() }
 
@@ -119,8 +116,6 @@ var remainingPanels = []struct {
 	{"AccountPanel", AccountPanelNode},
 	{"BackgroundPanel", BackgroundPanelNode},
 	{"BulletListPanel", BulletListPanelNode},
-	{"CommentPanel", CommentPanelNode},
-	{"CommentsPanel", CommentsPanelNode},
 	{"CommentPreview", CommentPreviewNode},
 	{"SpellGrammarPreview", SpellGrammarPreviewNode},
 	{"DocManagerPanel", DocManagerPanelNode},

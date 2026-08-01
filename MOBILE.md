@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 38 as of this writing).
+Phase 39 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -125,8 +125,26 @@ ROADMAP.md writeup. As of Phase 38, a commented run's own light amber
 anchor wash paints too (deferring to a user's own Highlight when both
 are set), real rendering fidelity for a document that already carries
 comments -- native still has no comments UI of its own (add/browse/
-resolve/@mention, hover tooltip). Spellcheck squiggles, presence
-cursors, Design-mode frame borders, and footnotes remain open.
+resolve/@mention, hover tooltip). As of Phase 39, native has a real
+comments UI: `CommentPanel`/`CommentsPanel` (`commentspanel.go`) mount
+a real Add Comment dialog and a real review-comments sidebar
+(filter tabs, Resolve/Reopen/Delete, click-to-jump), a direct port of
+`editor/comment.go`'s own wiring against the identical portable
+`editor/model` methods -- closing the "real UI" half of the comments
+gap Phase 38 left open. Getting there required closing two real
+`gojiberry/goxgio` gaps, not working around them: `<textarea>` had no
+Layout case at all (silently fell to the unrecognized-tag default, so
+`comment-text` could never actually be typed into), and only `<button>`
+ever registered a real click target (so `renderComments`' own
+`#comment-item-<id>` text div, a real click-to-jump target with no
+nested button, was never actually clickable) -- both fixed in
+`gojiberry/goxgio/render.go` itself (`textarea` now shares `input`'s own
+editor plumbing with `SingleLine` forced off; any div with a real click
+handler now gets the same persisted `widget.Clickable` treatment button
+already had). Edit comment (no modal-prompt mechanism on native yet)
+and the hover tooltip (needs pointer-move tracking) remain open.
+Spellcheck squiggles, presence cursors, Design-mode frame borders, and
+footnotes remain open too.
 
 ## Remaining scope, by tier
 
@@ -398,8 +416,12 @@ selection needs exactly what Phase 18 just added.
     all paint (a real gap since Phase 19, not previously disclosed
     here as its own item). As of Phase 38, a comment's own anchor
     wash paints too (real rendering fidelity -- native still has no
-    comments UI of its own). Still open: spellcheck squiggles,
-    presence cursors, Design-mode frame borders, footnotes.
+    comments UI of its own). As of Phase 39, native has a real comments
+    UI too (`commentspanel.go` -- Add Comment dialog, review-comments
+    sidebar with filter tabs/Resolve/Delete/click-to-jump); Edit comment
+    and the hover tooltip remain open within comments specifically.
+    Still open: spellcheck squiggles, presence cursors, Design-mode
+    frame borders, footnotes.
 14. ~~**Clipboard (copy/paste) via Gio's system clipboard
     integration.**~~ **Done (Phase 29).** Ctrl/Cmd+C/X/V on
     `native/interact.go`'s own document canvas drive real
@@ -810,6 +832,32 @@ selection needs exactly what Phase 18 just added.
   second, separately highlighted-and-commented run confirms the real
   Highlight-wins precedence: a strongly-blue pixel is present, no
   amber-ish one is.
+- **New in Phase 39**: 9 tests in `native/commentspanel_test.go`
+  covering `CommentsPanelNode`'s own filter-tab active state and
+  real/empty comment list rendering, mention-highlighting in
+  `commentItemNode`, and real end-to-end click/type flows through
+  `goxgio.Renderer`: `TestCommentTextTypingThenInsertAddsRealCommentAndRecordsUndo`
+  types a real `key.EditEvent` into the real `comment-text` textarea
+  (now editable at all thanks to this phase's own `goxgio` textarea
+  fix) and clicks Insert, asserting a real `model.Document.Comments`
+  entry and a real recorded undo point;
+  `TestWireCommentsPanelResolveAndDeleteFireThroughRealClick` and
+  `TestWireCommentsPanelClickToJumpSelectsCommentRangeAndCloses` drive
+  real clicks against real per-comment ids (the latter needing this
+  phase's own `goxgio` clickable-div fix to register at all -- its
+  first draft failed with "no clickable registered for that id" against
+  the unmodified `div`, caught and fixed in `gojiberry/goxgio` itself
+  rather than restructured around). Plus 4 new tests in
+  `gojiberry/goxgio/render_test.go`:
+  `TestTextareaHandlesRealClickFocusAndTyping`/
+  `TestTextareaPreservesNewlinesUnlikeSingleLineInput` (the newline
+  test is the one that actually proves `SingleLine: false` does
+  something, not just that the new tag dispatches) and
+  `TestDivWithClickHandlerFiresThroughRealClick`/
+  `TestDivWithNoClickHandlerStaysPlain` (the latter confirming the
+  change adds no `Clickable` -- and so no cost -- to a plain div with no
+  click handler, i.e. the overwhelming majority of divs in any real
+  tree).
 
 **What's still missing, and why it matters:**
 

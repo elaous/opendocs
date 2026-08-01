@@ -5164,6 +5164,155 @@ depends on what:
   squiggles, presence cursors, Design-mode frame borders, footnotes)
   and items 15-16 (accessibility, sync/collab) remain open too.
 
+  **Phase 39 (done): Comments UI on native -- the Add Comment dialog
+  and the review-comments sidebar, closing the "real UI" half of Tier D
+  item 13's own comments gap Phase 38 left open.** New
+  `native/commentspanel.go`: a direct port of `editor/comment.go`'s own
+  `openCommentPanel`/`commitCommentPanel`/`openCommentsPanel`/
+  `wireCommentFilterTabs`/`setCommentsFilter`/`renderComments` against
+  the identical portable `editor/model` methods (`Document.AddComment`/
+  `HasSelection`/`SetCommentResolved`/`DeleteComment`/`CommentRange`,
+  `model.FilterComments`/`CommentSegments`) real wasm-only glue already
+  calls -- no new comment logic, only a new caller of logic that
+  already existed and was already portable. `CommentsPanelNode` rebuilds
+  `ui.CommentsPanel()`'s own real tree every frame from `doc.Doc.Comments`
+  (filtered through a real `CommentsState.Filter`), the same "rebuild
+  the tree" posture every earlier panel in this thread takes; each
+  comment's own Resolve/Delete buttons and its text div's click-to-jump
+  carry a per-comment id (`"comment-resolve-"+c.ID` etc.), re-registered
+  by `WireCommentsPanel` every frame -- safe with no separate
+  invalidation step for the identical reason `commentFilterTabIDs`' four
+  static ids already were (`goxgio.Renderer.On`'s own doc comment: "the
+  same id+event again replaces the previous handler", and every
+  `native.WireXxx` call already happens once per frame from
+  `cmd/native/main.go`'s own `FrameEvent` case). `commentAuthorName` is
+  always `"You"`: native has no signed-in-user concept the way
+  `editor/identity.go`'s own `ed.currentUser` does (OIDC sign-in is
+  wasm-only, session-cookie-based), so every native-added comment
+  carries the same fallback `commentAuthorName`'s own "nobody signed
+  in" case gives on the real web build, and the "To Me" filter's own
+  `myEmail` argument is always `""` for the identical reason (never
+  matches, matching `commentAuthorEmail`'s own nil-user case). Both new
+  panels are wired into `cmd/native/main.go` the same open/close way
+  every earlier real panel already is
+  (`WireToolbarAddCommentButton`/`WireCommentPanel`,
+  `WireToolbarCommentsButton`/`WireCommentsPanel`), and `CommentPanel`/
+  `CommentsPanel` were removed from `panels.go`'s own `remainingPanels`
+  breadth-proof table now that they have real, dedicated content (the
+  same "extracted once a panel gets its own file" precedent
+  `historypanel.go`/`findpanel.go`/`marginspanel.go`/`settingspanel.go`
+  already established) -- `CommentPreview` (the hover tooltip) stays in
+  that table, since it's still out of scope this phase.
+
+  Two real `goxgio` (gojiberry) gaps blocked a faithful port and were
+  closed as part of this phase, in the sibling `gojiberry` repo, rather
+  than worked around on the `native` side:
+
+  1. **`ui.CommentPanel()`'s own `"comment-text"` field is a real
+     `<textarea>`**, a tag `goxgio.Renderer.Layout` had no case for at
+     all before this phase -- it silently fell to the generic
+     "unrecognized tag: still lay out children" default, meaning no
+     `widget.Editor`, so no real typing, no `Focus`, no change event,
+     ever. `textarea` now shares `input`'s own `layoutInput` plumbing
+     (persisted `widget.Editor`, `Focus`/`SetValue`/change-event
+     support) with `SingleLine` forced `false` instead of `true` -- the
+     one real behavioral difference a plain multi-line comment body
+     needs. Verified with 2 new `goxgio` tests:
+     `TestTextareaHandlesRealClickFocusAndTyping` (mirrors the existing
+     `input` click/focus/typing test, proving the new dispatch path
+     reaches the same real wiring, not just that it no longer silently
+     falls through) and
+     `TestTextareaPreservesNewlinesUnlikeSingleLineInput` (types a
+     literal newline into both an `input` and a `textarea` side by
+     side; the `input`'s own `Text()` strips it, the `textarea`'s own
+     preserves it -- proving `SingleLine` is a genuinely distinct,
+     exercised code path, not a no-op flag).
+  2. **`renderComments`' own `#comment-item-<id>` text div (task #139's
+     sidebar->canvas click-to-jump) is a real click target with no
+     nested `<button>`** -- only `button` ever registered a
+     `widget.Clickable` before this phase, so a plain div with a real
+     click handler attached (the same DOM-`addEventListener`-on-a-div
+     shape several real `editor/ui`/`comment.go` components use) was
+     never actually clickable through `Renderer.Click`/a real pointer
+     event, despite `Renderer.On` letting a caller register a handler
+     for it with no error. New `layoutDivContent` wraps a div's own
+     existing `layoutChildren` content in a persisted `widget.Clickable`
+     -- consumed the same drain-then-paint way `layoutButton`'s own
+     already is -- whenever the div carries a real click handler (its
+     own `Attr`, or one registered via `Renderer.On`); a div with none
+     at all takes the identical zero-cost path it always did, no
+     `Clickable` ever created for it. Deliberately wraps the div's own
+     *content*, not its text via `textOf` the way `layoutButton` does,
+     so a div's other children (e.g. a nested `comment-mention` span)
+     still render -- routing the same content through a `"button"` node
+     instead would have discarded anything but the button's own direct
+     `KindText` children. Verified with 2 new `goxgio` tests:
+     `TestDivWithClickHandlerFiresThroughRealClick` (a div with a
+     nested mention span fires its registered handler through a real
+     `Renderer.Click`) and `TestDivWithNoClickHandlerStaysPlain`
+     (`Renderer.Click` reports `false` for an ordinary div, matching
+     every other interactive tag's own "nothing registered yet"
+     contract -- confirming the change adds no `Clickable` for the
+     overwhelming majority of plain divs in any real tree).
+
+  Both gaps were caught the same way every other bug in this phase-by-
+  phase thread has been: writing the real end-to-end native test first
+  (typing into `comment-text`, clicking a comment's own text to jump to
+  it), watching it fail with "no clickable registered for that id", and
+  tracing the failure down to `goxgio.Renderer.Layout`'s own tag switch
+  rather than guessing at a native-side workaround.
+
+  Deliberately out of scope this phase (disclosed, not silently
+  dropped): **Edit comment** (`editComment`'s own `ed.promptText`
+  modal-prompt mechanism has no native equivalent yet -- the identical
+  "no established per-widget interaction yet" posture `findpanel.go`'s
+  own doc comment already gives for a different feature); **the hover
+  tooltip** (`showCommentPreview`/`hideCommentPreview`, task #139) --
+  needs pointer-move tracking `interact.go` doesn't have, so
+  `CommentPreviewNode` stays in `panels.go`'s own `remainingPanels`
+  table; **@mention autocomplete and email notification** -- out of
+  scope on both platforms per `mention.go`'s own doc comment, only the
+  highlighting half (`CommentSegments`) is real here, same as the real
+  web build.
+
+  Verified with 9 new `native` tests (`commentspanel_test.go`):
+  `TestCommentsPanelNodeReflectsFilterActiveState`,
+  `TestCommentsPanelNodeShowsEmptyStateMessages`,
+  `TestCommentsPanelNodeRendersRealCommentsFilteredByTab`,
+  `TestCommentItemNodeHighlightsMentions`,
+  `TestWireToolbarAddCommentButtonRequiresSelection`,
+  `TestWireCommentPanelInsertNoOpWhenTextEmpty`,
+  `TestCommentTextTypingThenInsertAddsRealCommentAndRecordsUndo` (real
+  `key.EditEvent` typing into the real `comment-text` textarea, then a
+  real click on Insert, asserting the real `model.Document.Comments`
+  entry, its `Author`/`Text`, and a real recorded undo point),
+  `TestWireCommentsPanelFilterTabsFireThroughRealClick`,
+  `TestWireCommentsPanelResolveAndDeleteFireThroughRealClick` (real
+  clicks on per-comment ids, real undo points recorded for each),
+  `TestWireCommentsPanelClickToJumpSelectsCommentRangeAndCloses` (a real
+  click on a comment's own text div lands the real cursor at
+  `CommentRange`'s own `lo` -- collapsed, not a full-range selection,
+  faithfully mirroring `renderComments`' own `textFn` exactly rather
+  than "improving" it), and
+  `TestWireToolbarCommentsButtonOpensCommentsPanel`; plus 4 new
+  `gojiberry/goxgio` tests covering the two capability gaps above.
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in both `native` and
+  `gojiberry/goxgio`; the full `native` test suite (every earlier
+  phase's own tests plus these 9) passes under
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1` twice in
+  a row (20.8s, 20.1s); the full `gojiberry/goxgio` suite (every
+  existing test plus these 4) passes the same way (2.1s). The OnDesign
+  root `editor` module is unaffected (no `editor/*` files touched this
+  phase) and its own `go build`/`go vet`/`gofmt -l .` (both plain and
+  `GOOS=js GOARCH=wasm`) were re-confirmed clean regardless.
+
+  Remaining, explicitly still open for comments specifically: Edit
+  comment and the hover-preview tooltip (both above). The rest of Tier D
+  item 13 (spellcheck squiggles, presence cursors, Design-mode frame
+  borders, footnotes) and items 15-16 (accessibility, sync/collab)
+  remain open too.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each
