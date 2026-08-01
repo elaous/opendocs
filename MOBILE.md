@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 20 as of this writing).
+Phase 21 as of this writing).
 
 ## Status: Tier A's core editing loop is done; Tier B's toolbar-formatting wiring has started
 
@@ -30,7 +30,9 @@ color/highlight and friends) call their real `editor/model` mutation
 against that same selection, rather than only recording which id fired.
 As of Phase 20, both real typing and those real toolbar edits record a
 real undo point, so native's own Undo/Redo (real since Phase 15) now
-covers more than the one seeded startup edit.
+covers more than the one seeded startup edit. As of Phase 21, Home/End
+and Ctrl/Cmd+Left/Right word-boundary jumps work too, closing out the
+last gap in Tier A item 2.
 
 ## Remaining scope, by tier
 
@@ -62,8 +64,12 @@ covers more than the one seeded startup edit.
    `model.UndoState.Record`'s own `next == Current` check already makes
    that a no-op) -- wired to a real `DocState.RecordUndoPoint` in
    `cmd/native/main.go`, so native's own Undo/Redo (real since Phase
-   15) now covers real typing, not just the one seeded startup edit.
-   **Still open:** Home/End, word-boundary jumps (Ctrl/Alt+arrow).
+   15) now covers real typing, not just the one seeded startup edit. As
+   of Phase 21, Home/End (`model.LineStart`/`LineEnd`, promoted from
+   what used to be `main.gox`'s own unexported `lineStart`/`lineEnd`)
+   and Ctrl/Cmd+Left/Right word-boundary jumps
+   (`model.WordBoundaryBackward`/`WordBoundaryForward`, already
+   portable) are done too -- item 2 is now fully covered.
 3. ~~**Selection.**~~ **Done (Phase 18).** Mouse-drag: `interact.go`
    switched its own persistent gesture from `gesture.Click` to
    `gesture.Drag` -- `Click.Update` only ever reports
@@ -254,6 +260,23 @@ selection needs exactly what Phase 18 just added.
   edit under test, the same real coalescing property
   `doc_test.go`'s own `TestDocStateUndoRedoRevertsRealContent`
   documents -- not a workaround for a bug.
+- **New in Phase 21**: `TestHomeEndAndWordBoundaryJumps`
+  (`interact_test.go`) drives a real click, Ctrl+Right, Home, End, and
+  Ctrl+Left in sequence through the real `input.Router`/`key.Event`
+  path and confirms each one lands exactly where
+  `model.WordBoundaryForward`/`Backward` and `model.LineStart`/`LineEnd`
+  say it should -- including that Ctrl+Left from the document's own end
+  stops at the start of the second word, not all the way back to 0 (one
+  word at a time, not "jump to start"). A new portable (no
+  headless-GPU) test,
+  `TestLineStartLineEndFindTheWrappedLineBoundary`
+  (`editor/model/textlayout_test.go`), covers the promoted
+  `LineStart`/`LineEnd` functions themselves against a real *wrapped*
+  layout -- derives the expected line boundary independently by
+  scanning `lay.Chars` for the target's own `Line`, rather than
+  hardcoding indices that would silently drift if the wrap-width
+  arithmetic ever changed, and also checks both functions are
+  idempotent when already called at the boundary itself.
 
 **What's still missing, and why it matters:**
 

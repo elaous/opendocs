@@ -413,3 +413,66 @@ func TestUndoRevertsARealKeystroke(t *testing.T) {
 		t.Fatalf("after Undo, document text = %q, want the pre-typing text %q", got, seeded)
 	}
 }
+
+// TestHomeEndAndWordBoundaryJumps proves task #107 Phase 21's own real
+// point: Ctrl+Left/Right and Home/End, routed through the same real
+// input.Router/key.Event path every other test in this file uses, land
+// exactly where model.WordBoundaryBackward/Forward and
+// model.LineStart/LineEnd say they should -- not just that some
+// movement happens. "Hello World" fits on one visual line at this
+// window width, so LineStart/LineEnd resolve to the document's own
+// start/end here, same as every other single-line document this file
+// already tests against.
+func TestHomeEndAndWordBoundaryJumps(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+	d := model.NewDocumentWithReplica("interact-wordjump-test")
+	d.Insert("Hello World")
+	target := 8 // "Hello Wo|rld" -- inside the second word, not adjacent
+	// to the space at index 5 (GioCanvas's own text shaper measures a
+	// space with zero advance width, so lay.Chars[5] and lay.Chars[6]
+	// share the exact same X -- the identical quirk
+	// TestClickPlacesCursorAtTheRealHitTestPosition's own doc comment
+	// already documents; picking index 8 here sidesteps it the same
+	// way that test does).
+
+	var router input.Router
+	lay := interactFrame(t, w, &router, canvas, d, nil)
+	targetChar := lay.Chars[target]
+
+	router.Queue(pressAt(targetChar.X, targetChar.Y))
+	interactFrame(t, w, &router, canvas, d, nil)
+	if d.Cursor != target {
+		t.Fatalf("click at char %d's own position landed Cursor at %d, want %d", target, d.Cursor, target)
+	}
+
+	router.Queue(key.Event{Name: key.NameRightArrow, State: key.Press, Modifiers: key.ModCtrl})
+	interactFrame(t, w, &router, canvas, d, nil)
+	if d.Cursor != d.Len() {
+		t.Fatalf("after Ctrl+Right from %d, Cursor = %d, want %d (end of \"World\")", target, d.Cursor, d.Len())
+	}
+
+	router.Queue(key.Event{Name: key.NameHome, State: key.Press})
+	interactFrame(t, w, &router, canvas, d, nil)
+	if d.Cursor != 0 {
+		t.Fatalf("after Home, Cursor = %d, want 0", d.Cursor)
+	}
+
+	router.Queue(key.Event{Name: key.NameEnd, State: key.Press})
+	interactFrame(t, w, &router, canvas, d, nil)
+	if d.Cursor != d.Len() {
+		t.Fatalf("after End, Cursor = %d, want %d", d.Cursor, d.Len())
+	}
+
+	router.Queue(key.Event{Name: key.NameLeftArrow, State: key.Press, Modifiers: key.ModCtrl})
+	interactFrame(t, w, &router, canvas, d, nil)
+	if want := 6; d.Cursor != want { // start of "World" -- one word at a time, not all the way to 0
+		t.Fatalf("after Ctrl+Left from the document's own end, Cursor = %d, want %d (start of \"World\")", d.Cursor, want)
+	}
+}

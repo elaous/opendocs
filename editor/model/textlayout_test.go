@@ -198,3 +198,70 @@ func TestLayoutDocumentAppliesColumnCountToASelectionForEveryCount(t *testing.T)
 		}
 	}
 }
+
+// TestLineStartLineEndFindTheWrappedLineBoundary proves LineStart/
+// LineEnd (task #107's own Phase 21, promoted from what used to be
+// main.gox's own unexported lineStart/lineEnd so native's
+// interact.go could reuse them for Home/End) against a real
+// word-wrapped layout, not a single-line document -- the whole reason
+// these two functions exist at all is to find a *visual* line's own
+// boundary, which only a wrapped document actually exercises. Derives
+// the expected start/end independently by scanning lay.Chars for the
+// first/last character sharing the target's own Line, rather than
+// hardcoding indices that would silently drift if the wrap-width
+// arithmetic here ever changed.
+func TestLineStartLineEndFindTheWrappedLineBoundary(t *testing.T) {
+	d := NewDocumentWithReplica("linestart-lineend-test")
+	w, _ := d.PageDimensions()
+	contentWidth := w - d.EffectiveMarginLeft() - d.EffectiveMarginRight()
+	charsToOverflow := int(contentWidth/10) + 20
+	text := ""
+	for len(text) < charsToOverflow {
+		text += "word "
+	}
+	d.Insert(text)
+
+	lay := LayoutDocument(&fixedWidthMeasurer{charWidth: 10}, d)
+	if lay.Lines < 2 {
+		t.Fatalf("Lines = %d, want at least 2 (need a real wrap to test a *visual* line boundary)", lay.Lines)
+	}
+
+	// The first character on the second visual line, and some
+	// character strictly after it on that same line -- both must
+	// resolve to the identical start/end.
+	lineStart, target := -1, -1
+	targetLine := lay.Chars[0].Line
+	for i, cl := range lay.Chars {
+		if cl.Line != lay.Chars[0].Line {
+			targetLine = cl.Line
+			lineStart = i
+			break
+		}
+	}
+	if lineStart == -1 {
+		t.Fatal("never found a character on a second Line -- lay.Lines said there should be one")
+	}
+	wantEnd := lineStart
+	for i := lineStart; i < len(lay.Chars) && lay.Chars[i].Line == targetLine; i++ {
+		wantEnd = i
+		target = i
+	}
+	if target == lineStart {
+		t.Fatal("the target line has only one character -- need at least two to distinguish LineStart from a middle index")
+	}
+
+	if got := LineStart(lay, target); got != lineStart {
+		t.Fatalf("LineStart(lay, %d) = %d, want %d (the first character on Line %d)", target, got, lineStart, targetLine)
+	}
+	if got := LineEnd(lay, target); got != wantEnd {
+		t.Fatalf("LineEnd(lay, %d) = %d, want %d (the last character on Line %d)", target, got, wantEnd, targetLine)
+	}
+	// LineStart/LineEnd called *at* the boundary itself should be
+	// idempotent -- the start of the line is already its own start.
+	if got := LineStart(lay, lineStart); got != lineStart {
+		t.Fatalf("LineStart(lay, %d) (already at the line's own start) = %d, want %d", lineStart, got, lineStart)
+	}
+	if got := LineEnd(lay, wantEnd); got != wantEnd {
+		t.Fatalf("LineEnd(lay, %d) (already at the line's own end) = %d, want %d", wantEnd, got, wantEnd)
+	}
+}

@@ -3592,6 +3592,75 @@ depends on what:
   and the 27 `panels.go` panels are unchanged from Phase 14's own
   state -- see `MOBILE.md`'s own Tier A/B sections for the fuller list.
 
+  **Phase 21 (done): Home/End and Ctrl/Cmd+Left/Right word-boundary
+  jumps -- the last gap in Tier A item 2.** Two of `main.gox`'s own
+  unexported helpers, `lineStart`/`lineEnd` (find the first/last
+  character index sharing a given index's own word-wrapped visual
+  line), are promoted to `editor/model/layout.go` as exported
+  `LineStart`/`LineEnd` -- the same portability reasoning that already
+  moved `HitTest`/`PrevGraphemeBoundary`/`NextGraphemeBoundary`/
+  `CaretHeightAt`/`RowBoxTop` there rather than leaving them
+  native-only reimplementations: both functions only ever operate on a
+  `*model.Layout`, no wasm dependency at all. `main.gox`'s own
+  `"Home"`/`"End"` keydown cases now call `model.LineStart`/`LineEnd`
+  instead of their own now-deleted local copies; `main.gox.go`
+  regenerated via `gojiberry`'s own `goxc` tool
+  (`cd gojiberry && go run ./cmd/goxc OnDesign/editor`), diffing only
+  the two files actually touched (`editor/main.gox.go`,
+  `editor/model/layout.go`).
+
+  `native/interact.go`'s `HandleDocumentInput` gains `key.NameHome`/
+  `key.NameEnd` filters (`Optional: key.ModShift`, same as every other
+  named-key filter since Phase 18) dispatching to `Document.MoveCursors`
+  with `model.LineStart`/`LineEnd`; the existing Left/Right filters
+  gain `Optional: key.ModCtrl | key.ModCommand` (on top of
+  `key.ModShift`, so every combination still matches) and a
+  `wordJump := e.Modifiers.Contain(key.ModCtrl) ||
+  e.Modifiers.Contain(key.ModCommand)` branch dispatching to
+  `model.WordBoundaryBackward`/`WordBoundaryForward` instead of the
+  plain grapheme-boundary functions when held -- the identical
+  `e.CtrlKey || e.MetaKey` check `main.gox`'s own `ArrowLeft`/
+  `ArrowRight` handler already uses (there's no single "the shortcut
+  modifier" flag in this Gio version to normalize Ctrl/Cmd into one
+  bit, unlike some other UI toolkits).
+
+  Verified with two new tests, one at each real layer this phase
+  touches. `TestHomeEndAndWordBoundaryJumps`
+  (`native/interact_test.go`, same headless-GPU/`input.Router` rigor
+  as every earlier interaction test) drives a real click, Ctrl+Right,
+  Home, End, and Ctrl+Left through the real event path against "Hello
+  World" and confirms each lands exactly where
+  `WordBoundaryForward`/`Backward`/`LineStart`/`LineEnd` say it should
+  -- including that Ctrl+Left from the document's own end stops at the
+  start of the second word (one word at a time), not all the way to 0.
+  `TestLineStartLineEndFindTheWrappedLineBoundary`
+  (`editor/model/textlayout_test.go`, portable, no GPU) covers
+  `LineStart`/`LineEnd` themselves against a real *wrapped* layout
+  (the whole reason these functions exist is to find a visual line's
+  own boundary, which a single-line document can't exercise) -- built
+  with the existing `fixedWidthMeasurer` fake the file's own earlier
+  wrap tests already use, and derives the expected boundary
+  independently by scanning `lay.Chars` for the target's own `Line`
+  rather than hardcoding indices that would silently drift if the
+  wrap-width arithmetic ever changed; also checks both functions are
+  idempotent when called already at the boundary. Full `go build`/`go
+  vet`/`gofmt -l .`/`make lint` clean in `editor` (both plain and
+  `GOOS=js GOARCH=wasm`), the full `editor` test suite (`go test
+  ./...`, ~240s including the real Playwright e2e suite) passes --
+  `TestEditorEndToEnd/e2e/verify_formfields.ts` failed once on a
+  number-input clamp assertion unrelated to this phase's own diff,
+  reproduced as a genuine pre-existing flake by re-running it alone
+  (passed immediately) and the full suite again (green); `native`'s
+  own `go build`/`go vet`/`gofmt -l .` clean and its full test suite
+  (every earlier phase's own tests included) passes unchanged under
+  the same `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...`
+  invocation Phase 17 established.
+
+  Tier A (the core editing loop) is now fully done end to end, not
+  just its four headline items -- see `MOBILE.md`'s own Tier B section
+  for what's next: Format Painter, named styles, mixed-ratio columns,
+  and the 27 still-unwired `panels.go` panels.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

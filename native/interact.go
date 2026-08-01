@@ -71,11 +71,18 @@ type canvasInput struct {
 // extends the primary cursor's own selection (model.Document.
 // MoveCursor(idx, true), the same single-primary-cursor rule that
 // method's own doc comment describes -- mouse-drag selection only
-// ever follows one pointer path); Shift+Left/Right extends selection
-// one grapheme at a time the same way; printable typed text
+// ever follows one pointer path); printable typed text
 // (key.EditEvent) inserts through model.Document.Insert;
 // Backspace/Delete remove a character (or the selection, once one
-// exists); Enter/Return inserts a paragraph break.
+// exists); Enter/Return inserts a paragraph break; Left/Right move (or,
+// with Shift held, extend) one grapheme at a time
+// (model.PrevGraphemeBoundary/NextGraphemeBoundary), or one word at a
+// time with Ctrl/Cmd held (model.WordBoundaryBackward/Forward, the
+// same `e.CtrlKey || e.MetaKey` check main.gox's own ArrowLeft/
+// ArrowRight handler uses); Home/End move (or extend) to the start/end
+// of the current visual line (model.LineStart/LineEnd, promoted from
+// what used to be main.gox's own unexported lineStart/lineEnd -- see
+// that model package function's own doc comment).
 //
 // onEdit, if non-nil, fires once per real key event processed (both
 // key.EditEvent and key.Event, mirroring main.gox's own "input"/
@@ -90,10 +97,8 @@ type canvasInput struct {
 // #107, Phase 20) so native's Undo/Redo -- already real since Phase 15
 // -- covers typing and not just the one seeded startup edit.
 //
-// Deliberately not yet covered (MOBILE.md's own Tier A, item 2's
-// remaining half): Home/End, word-boundary jumps, Alt-click
-// multi-cursor -- each is a real, separate follow-up, not an
-// oversight.
+// Deliberately not yet covered: Alt-click multi-cursor -- a real,
+// separate follow-up, not an oversight.
 func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Document, lay *model.Layout, size image.Point, onEdit func()) {
 	area := clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops)
 	canvas.input.drag.Add(gtx.Ops)
@@ -136,13 +141,20 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 	// Right/Backspace/.../Enter would never have matched these filters
 	// in the first place without this -- a real gap Phase 18's own
 	// Shift+arrow selection work surfaced (Phase 17 never held Shift
-	// while pressing any of these keys, so it went unnoticed).
+	// while pressing any of these keys, so it went unnoticed). Left/
+	// Right also allow ModCtrl/ModCommand (in any combination with
+	// Shift) for word-boundary jumps -- main.gox's own ArrowLeft/
+	// ArrowRight handler checks `e.CtrlKey || e.MetaKey` the same way,
+	// there's no single "the" shortcut modifier in this Gio version to
+	// normalize the two into one flag.
 	filters := []event.Filter{
 		key.FocusFilter{Target: canvas},
 		key.Filter{Focus: canvas, Name: key.NameDeleteBackward, Optional: key.ModShift},
 		key.Filter{Focus: canvas, Name: key.NameDeleteForward, Optional: key.ModShift},
-		key.Filter{Focus: canvas, Name: key.NameLeftArrow, Optional: key.ModShift},
-		key.Filter{Focus: canvas, Name: key.NameRightArrow, Optional: key.ModShift},
+		key.Filter{Focus: canvas, Name: key.NameLeftArrow, Optional: key.ModShift | key.ModCtrl | key.ModCommand},
+		key.Filter{Focus: canvas, Name: key.NameRightArrow, Optional: key.ModShift | key.ModCtrl | key.ModCommand},
+		key.Filter{Focus: canvas, Name: key.NameHome, Optional: key.ModShift},
+		key.Filter{Focus: canvas, Name: key.NameEnd, Optional: key.ModShift},
 		key.Filter{Focus: canvas, Name: key.NameReturn, Optional: key.ModShift},
 		key.Filter{Focus: canvas, Name: key.NameEnter, Optional: key.ModShift},
 	}
@@ -162,15 +174,28 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 				continue
 			}
 			extend := e.Modifiers.Contain(key.ModShift)
+			wordJump := e.Modifiers.Contain(key.ModCtrl) || e.Modifiers.Contain(key.ModCommand)
 			switch e.Name {
 			case key.NameDeleteBackward:
 				d.Backspace()
 			case key.NameDeleteForward:
 				d.Delete()
 			case key.NameLeftArrow:
-				d.MoveCursors(func(pos int) int { return model.PrevGraphemeBoundary(d, pos) }, extend)
+				if wordJump {
+					d.MoveCursors(func(pos int) int { return model.WordBoundaryBackward(d, pos) }, extend)
+				} else {
+					d.MoveCursors(func(pos int) int { return model.PrevGraphemeBoundary(d, pos) }, extend)
+				}
 			case key.NameRightArrow:
-				d.MoveCursors(func(pos int) int { return model.NextGraphemeBoundary(d, pos) }, extend)
+				if wordJump {
+					d.MoveCursors(func(pos int) int { return model.WordBoundaryForward(d, pos) }, extend)
+				} else {
+					d.MoveCursors(func(pos int) int { return model.NextGraphemeBoundary(d, pos) }, extend)
+				}
+			case key.NameHome:
+				d.MoveCursors(func(pos int) int { return model.LineStart(lay, pos) }, extend)
+			case key.NameEnd:
+				d.MoveCursors(func(pos int) int { return model.LineEnd(lay, pos) }, extend)
 			case key.NameReturn, key.NameEnter:
 				d.Insert("\n")
 			}
