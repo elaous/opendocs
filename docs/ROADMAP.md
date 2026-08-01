@@ -4826,6 +4826,81 @@ depends on what:
   cursors, Design-mode frame borders, and footnotes -- the rest of
   MOBILE.md's own Tier D item 13 list.
 
+  **Phase 34 (done): form field widgets on the native document canvas,
+  closing the one decoration Phase 33 deliberately left open.** New
+  `drawFormFieldWidget` (`render_document.go`) mirrors
+  `editor/rendering.go`'s own `drawFormField` field for field: a
+  checkbox (a `StrokeRect` outline, a filled inner square when checked,
+  and its label to the right), a text/number/select field (a
+  `StrokeRect` input box, the field's own value or a placeholder/
+  "Choose one" fallback, and a "▾" affordance for `FormFieldSelect`),
+  and a number-range slider. Wired into `drawBlockDecorations`'s own
+  switch as a new `BlockTableCell`-adjacent case, and `BlockFormField`
+  dropped out of that function's own exclusion list (previously
+  skipped alongside `BlockImage`) -- its own row height now comes from
+  `model.FormFieldRowHeight` the same way a table cell's own row height
+  already comes from `TableRowHeightsAt`.
+  `formFieldLabelFont`/`formFieldValueFont` are duplicated as two
+  package-level `font.Font`-shorthand strings computed via
+  `model.FontFor` (mirroring `editor/rendering.go`'s own hardcoded
+  pair, wasm-gated and so not importable directly) -- the same small
+  disclosed constant duplication every other real-web-build style value
+  in this file already makes.
+
+  The slider is this phase's one real, disclosed simplification:
+  `editor/rendering.go`'s own real version strokes a track line and
+  fills a circular thumb (`ed.ctx.BeginPath`/`MoveTo`/`LineTo`/`Stroke`,
+  `ed.ctx.Arc`), but `GioCanvas` has no path-stroking or arc-drawing
+  primitive of its own (`StrokeRect`'s own doc comment already notes
+  its "stroke" is four filled rects, not a real line-stroking
+  primitive) -- so `drawFormFieldWidget`'s own track/filled-portion is
+  a thin `FillRect` and its thumb is a small filled square centered on
+  the same point a circle would be, rather than adding real path/arc
+  support to `GioCanvas` just for one widget. Visually close enough at
+  this widget's own small scale, and disclosed here rather than
+  silently approximated.
+
+  Because `GioCanvas` has no `Save`/`Restore` transform-stack
+  equivalent (the same gap `drawPageElements`' own doc comment already
+  notes), every text alignment/baseline `drawFormFieldWidget` sets is
+  reset via one deferred call covering every return path, rather than
+  an inline reset repeated at the end of each branch (or, worse, one
+  some future case might forget) -- the same reasoning
+  `drawBlockDecorations`' own doc comment gives for
+  `canvas.SetTextAlign("left")`/`SetTextBaseline("alphabetic")` at
+  `drawPageElements`'s own end, applied here as a `defer` instead since
+  this function (unlike `drawPageElements`) has multiple early-return
+  branches.
+
+  Verified with 1 new test (three real widget kinds in one test
+  function, not three separate ones, since all three share the same
+  "differs from an unconfigured baseline" + one narrower positional
+  assertion shape already established for `TestRenderDocumentPaintsANonFloatingImageBlock`
+  and friends): `TestRenderDocumentPaintsFormFieldWidgets`
+  (`render_document_test.go`) builds a checked checkbox, a text field,
+  and a number-range field via the real `Document.InsertFormField`/
+  `ToggleFormFieldChecked`/`SetFormFieldValue` (the same real methods
+  the Insert Form Field panel and Form Fill mode call), confirms each
+  paints a genuinely different frame than an equivalent plain
+  paragraph, and additionally confirms the checked checkbox's own real
+  ink lands at the position `drawFormFieldWidget`'s own real geometry
+  constants (`FormFieldCheckboxSize`/`RowHeight`) predict -- not just
+  "some non-white ink somewhere."
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the full
+  `native` test suite (every earlier phase's own tests plus this one)
+  passes under `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...
+  -count=1` (14.2s); the OnDesign root `editor` module is unaffected
+  (no `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless.
+
+  Remaining, explicitly still open: spellcheck squiggles, comments,
+  presence cursors, Design-mode frame borders, and footnotes -- the
+  rest of MOBILE.md's own Tier D item 13 list, plus image captions/
+  backgrounds (Tier D item 12) and accessibility/sync-collab (Tier D
+  items 15-16).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

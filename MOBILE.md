@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 33 as of this writing).
+Phase 34 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -97,8 +97,13 @@ dividers (`drawBlockDecorations`, plus new `GioCanvas.SetStrokeStyle`/
 own "table grids" gap and a previously-disclosed one
 (`toolbar_formatting.go`'s own doc comment: toggling bullet/numbered
 flipped a block's own `Kind`, but nothing painted the resulting
-glyph). Form field widgets, spellcheck squiggles, comments, presence
-cursors, Design-mode frame borders, and footnotes remain open.
+glyph). As of Phase 34, form field widgets paint too
+(`drawFormFieldWidget` -- checkbox, text/number/select input box, and
+a number-range slider approximated with filled rects since
+`GioCanvas` has no arc/path-stroking primitive), closing the one
+decoration Phase 33 deliberately left open. Spellcheck squiggles,
+comments, presence cursors, Design-mode frame borders, and footnotes
+remain open.
 
 ## Remaining scope, by tier
 
@@ -351,16 +356,17 @@ selection needs exactly what Phase 18 just added.
     wired into `drawPages`' own native equivalent at all) -- neither
     has a Design-mode UI surface on native yet to set/show it.
 13. `redrawImpl`'s other paint layers, partially done (Phase 31,
-    extended Phase 33): headers/footers/page numbers render
+    extended Phase 33 and 34): headers/footers/page numbers render
     (`drawPageElements`, reusing `model.ResolveHeaderFooterText`/
     `ParsePageNumberPosition`/`FormatPageNumber` -- native has no UI
     to *set* them yet, only to show them). As of Phase 33,
     `drawBlockDecorations` also renders bullet/numbered list markers,
     blockquote accent bars, code/formula background tints, table cell
     fill/border, and multi-column gutter dividers -- table grids are
-    done. Still open: form field widgets (checkbox/text-box/slider --
-    `BlockFormField` is deliberately excluded from
-    `drawBlockDecorations`, needs its own widget-drawing pass),
+    done. As of Phase 34, form field widgets render too
+    (`drawFormFieldWidget` -- checkbox, text/number/select input box,
+    number-range slider, the last approximated with filled rects
+    since `GioCanvas` has no arc/path-stroking primitive). Still open:
     spellcheck squiggles, comments, presence cursors, Design-mode
     frame borders, footnotes.
 14. ~~**Clipboard (copy/paste) via Gio's system clipboard
@@ -709,6 +715,16 @@ selection needs exactly what Phase 18 just added.
   a genuinely different frame than an equivalent plain paragraph.
   `TestRenderDocumentPaintsTableCellFillAndBorder` builds a real table
   via `Document.InsertTable` and confirms the same.
+- **New in Phase 34**: 1 test in `native/render_document_test.go`.
+  `TestRenderDocumentPaintsFormFieldWidgets` builds a checked
+  checkbox, a text field, and a number-range field via the real
+  `Document.InsertFormField`/`ToggleFormFieldChecked`/
+  `SetFormFieldValue` (the same real methods the Insert Form Field
+  panel and Form Fill mode call), confirms each paints a genuinely
+  different frame than an equivalent plain paragraph, and additionally
+  confirms the checked checkbox's own real ink lands at the position
+  `drawFormFieldWidget`'s own real geometry constants
+  (`FormFieldCheckboxSize`/`FormFieldRowHeight`) predict.
 
 **What's still missing, and why it matters:**
 

@@ -322,32 +322,33 @@ func drawImageBlocks(canvas *GioCanvas, d *model.Document, lay *model.Layout, sc
 	}
 }
 
-// drawBlockDecorations paints every non-image, non-form-field block's
-// own kind-specific decoration (task #107, Phase 33), mirroring
-// editor/rendering.go's own function of the same name: a bullet
-// symbol/numbered-item index drawn to the left of the row, a
-// blockquote's own left accent bar, a code/formula block's own tinted
-// background rect, a table cell's own fill/border, and (for a
-// multi-column line) thin gutter dividers between columns. Called from
+// drawBlockDecorations paints every non-image block's own kind-
+// specific decoration (task #107, Phase 33; form fields added
+// Phase 34), mirroring editor/rendering.go's own function of the same
+// name: a bullet symbol/numbered-item index drawn to the left of the
+// row, a blockquote's own left accent bar, a code/formula block's own
+// tinted background rect, a table cell's own fill/border, a form
+// field's own widget (drawFormFieldWidget), and (for a multi-column
+// line) thin gutter dividers between columns. Called from
 // RenderDocument right after drawImageBlocks and before the main
 // character-glyph loop -- the same "decoration under text" ordering
 // drawImageBlocks' own doc comment already establishes, since none of
 // these decorations paint over real document text (a bullet symbol/
 // item number sits in the row's own left gutter, never under a real
-// character; every other case here is a background fill drawn before
-// the text loop overpaints its own real glyphs on top).
+// character; every other case here is a background fill/widget drawn
+// before the text loop overpaints its own real glyphs on top -- a
+// form field's own line carries no real document characters at all,
+// the same "gets a line of its own, empty" contract BlockImage's own
+// doc comment already describes for images).
 //
-// BlockImage and BlockFormField are deliberately excluded: images are
-// drawImageBlocks' own job already, and form fields need their own
-// widget-drawing pass (checkbox/text-box/slider) this phase doesn't
-// attempt -- both remain open in MOBILE.md's own Tier D list. A table
-// cell's own caption-equivalent (none exists) and a bullet's own
-// document-level custom symbol (BulletSymbolForLevel's own cfg
-// parameter) fall back to model.DefaultConfig() here since native has
-// no UI of its own yet to customize it -- the same "no UI to set X
-// yet, only to correctly show a document that already carries it"
-// posture drawImageBlocks' own doc comment already takes for crop/
-// rotation.
+// BlockImage alone is deliberately excluded: it's drawImageBlocks' own
+// job already. A table cell's own caption-equivalent (none exists) and
+// a bullet's own document-level custom symbol (BulletSymbolForLevel's
+// own cfg parameter) fall back to model.DefaultConfig() here since
+// native has no UI of its own yet to customize it -- the same "no UI
+// to set X yet, only to correctly show a document that already
+// carries it" posture drawImageBlocks' own doc comment already takes
+// for crop/rotation.
 func drawBlockDecorations(canvas *GioCanvas, d *model.Document, lay *model.Layout, scrollY float64) {
 	lines := d.LogicalLines()
 	lineCols := model.ColumnCountsByLine(d.Blocks)
@@ -358,7 +359,7 @@ func drawBlockDecorations(canvas *GioCanvas, d *model.Document, lay *model.Layou
 
 	for li, l := range lines {
 		kind := d.Blocks[li].Kind
-		if kind == model.BlockImage || kind == model.BlockFormField {
+		if kind == model.BlockImage {
 			continue
 		}
 		style := d.StyleForBlock(li)
@@ -375,6 +376,9 @@ func drawBlockDecorations(canvas *GioCanvas, d *model.Document, lay *model.Layou
 			if start, rows, tblCols, ok := d.TableBoundsAt(li); ok && d.TableGeometryOK(start, rows, tblCols) {
 				rh = d.TableRowHeightsAt(start, rows, tblCols, lineMaxSizes)[d.Blocks[li].TableRow]
 			}
+		}
+		if kind == model.BlockFormField {
+			rh = model.FormFieldRowHeight(d.Blocks[li])
 		}
 
 		n := lineCols[li]
@@ -421,7 +425,142 @@ func drawBlockDecorations(canvas *GioCanvas, d *model.Document, lay *model.Layou
 				canvas.SetStrokeStyle(border)
 				canvas.StrokeRect(cl.X, boxTop, cellW, rh)
 			}
+		case model.BlockFormField:
+			drawFormFieldWidget(canvas, d.Blocks[li], colX, boxTop, d.ColumnWidthAt(n, cl.Column, gap, widths), rh)
 		}
+	}
+}
+
+// formFieldLabelFont/formFieldValueFont (task #107, Phase 34) mirror
+// editor/rendering.go's own hardcoded pair exactly -- that file is
+// wasm-gated (//go:build js && wasm), so these can't be imported
+// directly, the same small disclosed duplication every other
+// real-web-build style value in this file already makes.
+var (
+	formFieldLabelFont = model.FontFor(model.BlockParagraph, model.NormalStyle(), model.CharFormat{Bold: true, FontSize: 13})
+	formFieldValueFont = model.FontFor(model.BlockParagraph, model.NormalStyle(), model.CharFormat{FontSize: 15})
+)
+
+// drawFormFieldWidget paints one BlockFormField line's own widget
+// within its row box (x, boxTop, w, rh) -- native's version of
+// editor/rendering.go's own drawFormField, task #107 Phase 34, closing
+// the one decoration `drawBlockDecorations` (Phase 33) deliberately
+// left out. A checkbox draws as a single inline row (box + check +
+// label); every other kind draws a label line above either a bordered
+// input box (text/number/select, with a "Choose one"/placeholder
+// fallback when FormFieldValue is empty, and a "▾" affordance for
+// select) or -- for FormFieldNumberRange -- a slider.
+//
+// The slider is native's one real, disclosed simplification: Gio's
+// own GioCanvas has no path-stroking or arc-drawing primitive (see
+// StrokeRect's own doc comment -- this file's only "stroke" is four
+// filled rects), so the track/filled-portion pair that would be a
+// stroked line on the real web build is a thin FillRect instead (the
+// same reasoning already applies to StrokeRect/the caret), and the
+// thumb that would be a filled circle (ed.ctx.Arc) is a small filled
+// square centered on the same point instead -- visually close enough
+// at this widget's own small scale, and disclosed here rather than
+// silently approximated.
+//
+// Unlike editor/rendering.go's own ed.ctx.Save()/Restore() bracketing,
+// GioCanvas has no transform/state stack of its own (the same gap
+// drawPageElements' own doc comment already notes), so every text
+// alignment/baseline this function sets is reset via a deferred call
+// before returning -- on every path, not just the ones that happen to
+// set it, so a future case added here can't forget the reset the way
+// a one-off inline reset at the end of a specific branch could.
+func drawFormFieldWidget(canvas *GioCanvas, meta model.BlockMeta, x, boxTop, w, rh float64) {
+	defer func() {
+		canvas.SetTextAlign("")
+		canvas.SetTextBaseline("")
+	}()
+
+	if meta.FormFieldType == model.FormFieldCheckbox {
+		size := model.FormFieldCheckboxSize
+		cy := boxTop + (rh-size)/2
+		canvas.SetStrokeStyle("rgb(107, 114, 128)")
+		canvas.StrokeRect(x, cy, size, size)
+		if model.FormFieldChecked(meta) {
+			canvas.SetFillStyle("rgb(37, 99, 235)")
+			canvas.FillRect(x+3, cy+3, size-6, size-6)
+		}
+		canvas.SetFillStyle("rgb(31, 41, 55)")
+		canvas.SetFont(formFieldValueFont)
+		canvas.FillText(meta.FormFieldLabel, x+size+8, boxTop+rh-model.FontSize/2)
+		return
+	}
+
+	canvas.SetTextBaseline("top")
+	canvas.SetFillStyle("rgb(55, 65, 81)")
+	canvas.SetFont(formFieldLabelFont)
+	canvas.FillText(meta.FormFieldLabel, x, boxTop)
+
+	inputTop := boxTop + model.FormFieldLabelHeight + model.FormFieldGap
+	inputH := model.FormFieldInputHeight
+
+	if meta.FormFieldType == model.FormFieldNumberRange {
+		trackY := inputTop + inputH/2
+		const trackThickness = 4.0
+		canvas.SetFillStyle("rgb(203, 213, 225)")
+		canvas.FillRect(x, trackY-trackThickness/2, w, trackThickness)
+
+		frac := 0.0
+		if meta.FormFieldMax > meta.FormFieldMin {
+			if v, err := strconv.ParseFloat(meta.FormFieldValue, 64); err == nil {
+				frac = (v - meta.FormFieldMin) / (meta.FormFieldMax - meta.FormFieldMin)
+			}
+		}
+		if frac < 0 {
+			frac = 0
+		}
+		if frac > 1 {
+			frac = 1
+		}
+		thumbX := x + w*frac
+
+		canvas.SetFillStyle("rgb(37, 99, 235)")
+		canvas.FillRect(x, trackY-trackThickness/2, thumbX-x, trackThickness)
+
+		const thumbSize = 12.0
+		canvas.FillRect(thumbX-thumbSize/2, trackY-thumbSize/2, thumbSize, thumbSize)
+
+		canvas.SetFillStyle("rgb(75, 85, 99)")
+		canvas.SetFont(formFieldValueFont)
+		canvas.SetTextAlign("right")
+		valueText := meta.FormFieldValue
+		if valueText == "" {
+			valueText = "(unset)"
+		}
+		canvas.FillText(valueText, x+w, inputTop)
+		return
+	}
+
+	canvas.SetStrokeStyle("rgb(203, 213, 225)")
+	canvas.StrokeRect(x, inputTop, w, inputH)
+
+	text := meta.FormFieldValue
+	placeholder := text == ""
+	if placeholder {
+		switch meta.FormFieldType {
+		case model.FormFieldSelect:
+			text = "Choose one"
+		default:
+			text = meta.FormFieldPlaceholder
+		}
+	}
+	if placeholder {
+		canvas.SetFillStyle("rgb(156, 163, 175)")
+	} else {
+		canvas.SetFillStyle("rgb(17, 24, 39)")
+	}
+	canvas.SetFont(formFieldValueFont)
+	canvas.SetTextBaseline("middle")
+	canvas.FillText(text, x+8, inputTop+inputH/2)
+
+	if meta.FormFieldType == model.FormFieldSelect {
+		canvas.SetFillStyle("rgb(107, 114, 128)")
+		canvas.SetTextAlign("right")
+		canvas.FillText("▾", x+w-8, inputTop+inputH/2)
 	}
 }
 

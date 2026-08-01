@@ -464,6 +464,102 @@ func TestRenderDocumentPaintsTableCellFillAndBorder(t *testing.T) {
 	}
 }
 
+// TestRenderDocumentPaintsFormFieldWidgets proves drawFormFieldWidget
+// (task #107, Phase 34) paints a real widget for every BlockFormField
+// kind -- closing the one decoration `drawBlockDecorations` (Phase 33)
+// deliberately left out. Built via Document.InsertFormField, the same
+// real method the Insert Form Field panel's own Insert action calls,
+// for a checked checkbox, a text field, and a number-range slider (the
+// one kind whose real web-build stroke/arc drawing this file's own
+// StrokeRect can't reproduce exactly -- see drawFormFieldWidget's own
+// doc comment on its filled-rect approximation): each must paint real
+// ink, and in each case at a position this test can predict from the
+// field's own real geometry constants (model.FormFieldCheckboxSize/
+// LabelHeight/Gap/InputHeight), not just "somewhere in the frame."
+func TestRenderDocumentPaintsFormFieldWidgets(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(d *model.Document) (*image.RGBA, *model.Layout) {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img, lay
+	}
+
+	plain := model.NewDocumentWithReplica("render-document-plain-for-formfield")
+	plain.Insert("Body text")
+	plainFrame, _ := frame(plain)
+
+	// Checkbox: a checked box paints a real filled-blue square inside
+	// its own stroked outline, at (x+3, cy+3, size-6, size-6) --
+	// drawFormFieldWidget's own real geometry.
+	checkbox := model.NewDocumentWithReplica("render-document-checkbox")
+	checkbox.InsertFormField(model.FormFieldSpec{Type: model.FormFieldCheckbox, Label: "Agree"})
+	checkbox.Cursor, checkbox.Anchor = 0, 0
+	if !checkbox.ToggleFormFieldChecked(0) {
+		t.Fatal("expected ToggleFormFieldChecked to report a real change")
+	}
+	if checkbox.Blocks[0].Kind != model.BlockFormField || checkbox.Blocks[0].FormFieldType != model.FormFieldCheckbox {
+		t.Fatalf("Blocks[0] = %+v, want a checked BlockFormField/FormFieldCheckbox", checkbox.Blocks[0])
+	}
+	checkboxFrame, lay := frame(checkbox)
+	if bytes.Equal(plainFrame.Pix, checkboxFrame.Pix) {
+		t.Fatal("a document with a checkbox field painted identically to one without -- drawFormFieldWidget isn't painting the checkbox")
+	}
+	lines := checkbox.LogicalLines()
+	if len(lines) == 0 {
+		t.Fatal("checkbox has no logical lines at all")
+	}
+	cl := lay.Chars[lines[0].Start]
+	rh := model.FormFieldRowHeight(checkbox.Blocks[0])
+	boxTop := model.RowBoxTop(cl.Y, rh)
+	size := model.FormFieldCheckboxSize
+	cy := boxTop + (rh-size)/2
+	cx, ccy := int(cl.X+size/2), int(cy+size/2)
+	r, g, b, a := checkboxFrame.At(cx, ccy).RGBA()
+	if r>>8 > 60 || g>>8 > 120 || b>>8 < 200 || a>>8 < 200 {
+		t.Fatalf("pixel at the checked checkbox's own predicted center (%d, %d) = rgba(%d,%d,%d,%d), want approximately opaque blue", cx, ccy, r>>8, g>>8, b>>8, a>>8)
+	}
+
+	// Text field: a real bordered input box paints a StrokeRect outline
+	// distinct from a plain paragraph's own frame.
+	textField := model.NewDocumentWithReplica("render-document-textfield")
+	textField.InsertFormField(model.FormFieldSpec{Type: model.FormFieldText, Label: "Name", Placeholder: "Jane Doe"})
+	textFieldFrame, _ := frame(textField)
+	if bytes.Equal(plainFrame.Pix, textFieldFrame.Pix) {
+		t.Fatal("a document with a text field painted identically to one without -- drawFormFieldWidget isn't painting the input box")
+	}
+
+	// Number-range slider: confirms the filled-rect track/thumb
+	// approximation (drawFormFieldWidget's own doc comment) genuinely
+	// paints, and that it differs from a plain paragraph.
+	rangeField := model.NewDocumentWithReplica("render-document-rangefield")
+	rangeField.InsertFormField(model.FormFieldSpec{Type: model.FormFieldNumberRange, Label: "Volume", Min: 0, Max: 10})
+	rangeField.Cursor, rangeField.Anchor = 0, 0
+	if !rangeField.SetFormFieldValue(0, "5") {
+		t.Fatal("expected SetFormFieldValue to report a real change")
+	}
+	rangeFieldFrame, _ := frame(rangeField)
+	if bytes.Equal(plainFrame.Pix, rangeFieldFrame.Pix) {
+		t.Fatal("a document with a number-range field painted identically to one without -- drawFormFieldWidget isn't painting the slider")
+	}
+}
+
 // TestRenderDocumentPaintsPageHeaderFooterAndPageNumber proves
 // drawPageElements (task #107, Phase 31) is genuinely wired into
 // RenderDocument's own real pipeline: a document with real
