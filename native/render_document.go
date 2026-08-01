@@ -144,11 +144,13 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 	canvas.ClearRect(0, -scrollY, w, contentH)
 	canvas.FillRect(0, -scrollY, w, contentH)
 
+	footnotesByPage := footnotesByPage(d, lay)
 	for p := 0; p < lay.Pages; p++ {
 		canvas.SetFillStyle(pageColor)
 		canvas.FillRect(0, d.PageTop(p)-scrollY, w, h)
 		drawPageBackground(canvas, d, p, w, h, scrollY)
 		drawPageElements(canvas, d, p, lay.Pages, w, h, scrollY)
+		drawFootnotes(canvas, d, p, w, h, scrollY, footnotesByPage[p])
 	}
 
 	drawImageBlocks(canvas, d, lay, scrollY)
@@ -164,6 +166,11 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 	for _, c := range d.Comments {
 		commentResolved[c.ID] = c.Resolved
 	}
+	// footnoteNumbers (task #107, footnotes phase) mirrors
+	// commentResolved's own once-per-redraw shape: an O(document
+	// length) pass built once here, not once per FootnoteMark character
+	// drawn below -- see model.FootnoteNumbers' own doc comment.
+	footnoteNumbers := model.FootnoteNumbers(d)
 	n := d.Len()
 	for i := 0; i < n; i++ {
 		ch := d.RuneAt(i)
@@ -248,7 +255,17 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 		} else if charFmt.Subscript {
 			glyphY += model.FontSize * 0.15
 		}
-		canvas.FillText(string(ch), cl.X, glyphY)
+		// A FootnoteMark draws as its own current ordinal number, not the
+		// (otherwise tofu-glyph) private-use rune itself -- mirrors
+		// redrawImpl's own identical substitution exactly, see
+		// editor/model/footnote.go's own package doc comment for why.
+		glyphText := string(ch)
+		if ch == model.FootnoteMark {
+			if num, ok := footnoteNumbers[charFmt.FootnoteID]; ok {
+				glyphText = strconv.Itoa(num)
+			}
+		}
+		canvas.FillText(glyphText, cl.X, glyphY)
 
 		// Underline/Strikethrough (task #107, Phase 37) draw as thin
 		// (1px) filled rects -- GioCanvas still has no real line-
@@ -407,6 +424,104 @@ func drawPageElements(canvas *GioCanvas, d *model.Document, p, total int, w, h, 
 			tx, ty = x+w/2, y+h-pageElementInset
 		}
 		canvas.FillText(text, tx, ty)
+	}
+
+	canvas.SetTextAlign("left")
+	canvas.SetTextBaseline("alphabetic")
+}
+
+// numberedFootnote pairs a footnote's own current ordinal
+// (model.FootnoteNumbers -- never stale, recomputed fresh every
+// redraw, see editor/model/footnote.go's own package doc comment) with
+// its Text, footnotesByPage/drawFootnotes' own draw-ready shape --
+// mirrors editor/rendering.go's own identical type of the same name.
+type numberedFootnote struct {
+	Number int
+	Text   string
+}
+
+// footnotesByPage groups every footnote in the document by the page
+// its own FootnoteMark character landed on (lay.Chars[i].Page -- the
+// exact same page model.LayoutDocument's own footnoteReserved
+// accumulated room for), in document order -- mirrors
+// editor/rendering.go's own identically-named function exactly, called
+// once per RenderDocument call (an O(document length) pass, not once
+// per page).
+func footnotesByPage(d *model.Document, lay *model.Layout) map[int][]numberedFootnote {
+	out := make(map[int][]numberedFootnote)
+	numbers := model.FootnoteNumbers(d)
+	n := d.Len()
+	for i := 0; i < n; i++ {
+		if d.RuneAt(i) != model.FootnoteMark {
+			continue
+		}
+		id := d.FmtAt(i).FootnoteID
+		num, ok := numbers[id]
+		if !ok {
+			continue
+		}
+		text, ok := d.FootnoteText(id)
+		if !ok {
+			continue
+		}
+		page := lay.Chars[i].Page
+		out[page] = append(out[page], numberedFootnote{Number: num, Text: text})
+	}
+	return out
+}
+
+// footnoteAreaInset/footnoteRuleGap mirror editor/rendering.go's own
+// identically-named constants exactly (footnoteAreaInset shares
+// pageElementInset's own value -- footer text and the footnote area
+// both sit inside the same bottom-margin band).
+const (
+	footnoteAreaInset = pageElementInset
+	footnoteRuleGap   = 6.0
+)
+
+// drawFootnotes paints page p's own footnote area at its bottom (task
+// #107, footnotes phase) -- mirrors editor/rendering.go's own
+// drawFootnotes exactly: a thin divider rule, then each footnote's own
+// "N. wrapped note text" block stacked top-to-bottom in document
+// order, inside the exact room model.LayoutDocument's own
+// footnoteReserved already reserved (textlayout.go). A no-op for a
+// page with none. Uses the identical model.FootnoteBodyFont/
+// model.WrapPlainText pair the reservation measurement used, against
+// the identical GioCanvas satisfying model.TextMeasurer every other
+// real measurement in this file already goes through, so the wrapped
+// line count drawn here always matches the height that was actually
+// reserved.
+func drawFootnotes(canvas *GioCanvas, d *model.Document, p int, w, h, scrollY float64, footnotes []numberedFootnote) {
+	if len(footnotes) == 0 {
+		return
+	}
+	y := d.PageTop(p) - scrollY
+	ml, mr, mb := d.EffectiveMarginLeft(), d.EffectiveMarginRight(), d.EffectiveMarginBottom()
+	contentWidth := w - ml - mr
+
+	canvas.SetFont(model.FootnoteBodyFont())
+	canvas.SetTextAlign("left")
+	canvas.SetTextBaseline("alphabetic")
+
+	lineSets := make([][]string, len(footnotes))
+	totalLines := 0
+	for i, f := range footnotes {
+		lines := model.WrapPlainText(canvas, strconv.Itoa(f.Number)+". "+f.Text, contentWidth)
+		lineSets[i] = lines
+		totalLines += len(lines)
+	}
+
+	areaBottom := y + h - mb + footnoteAreaInset
+	areaTop := areaBottom - float64(totalLines)*model.FootnoteLineHeight
+	canvas.SetFillStyle(pageElementColor)
+	canvas.FillRect(ml, areaTop-footnoteRuleGap, contentWidth, 1)
+
+	lineY := areaTop
+	for _, lines := range lineSets {
+		for _, line := range lines {
+			canvas.FillText(line, ml, lineY+model.FootnoteBodyFontSize)
+			lineY += model.FootnoteLineHeight
+		}
 	}
 
 	canvas.SetTextAlign("left")

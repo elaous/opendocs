@@ -1199,3 +1199,114 @@ func TestRenderDocumentPaintsPageHeaderFooterAndPageNumber(t *testing.T) {
 		t.Fatal("a document with real header/footer/page-number configured painted identically to one with none -- drawPageElements isn't actually reaching the canvas")
 	}
 }
+
+// TestFootnotesByPageGroupsByPageAndOrdinal proves footnotesByPage
+// (task #107, footnotes phase) groups every real footnote by the page
+// its own FootnoteMark actually landed on (via a real
+// model.LayoutDocument call, not a hand-built Layout), in document
+// order, each carrying its own real 1-based ordinal from
+// model.FootnoteNumbers -- a plain unit test, no headless GPU needed,
+// mirroring editor/rendering.go's own identically-named function this
+// mirrors.
+func TestFootnotesByPageGroupsByPageAndOrdinal(t *testing.T) {
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+
+	d := model.NewDocumentWithReplica("footnotes-by-page-test")
+	d.Insert("Hello world")
+	d.ResetCursorTo(5) // right after "Hello"
+	d.AddFootnote("first note")
+	d.ResetCursorTo(d.Len())
+	d.AddFootnote("second note")
+
+	lay := model.LayoutDocument(canvas, d)
+	byPage := footnotesByPage(d, lay)
+
+	entries, ok := byPage[0]
+	if !ok || len(entries) != 2 {
+		t.Fatalf("byPage[0] = %+v, want 2 entries", entries)
+	}
+	if entries[0].Number != 1 || entries[0].Text != "first note" {
+		t.Fatalf("entries[0] = %+v, want Number=1 Text=%q", entries[0], "first note")
+	}
+	if entries[1].Number != 2 || entries[1].Text != "second note" {
+		t.Fatalf("entries[1] = %+v, want Number=2 Text=%q", entries[1], "second note")
+	}
+}
+
+// TestRenderDocumentPaintsFootnoteArea proves drawFootnotes/
+// footnotesByPage (task #107, footnotes phase) are genuinely wired
+// into RenderDocument's own real per-page pipeline: a document with a
+// real footnote (Document.AddFootnote, the same real method
+// FootnotePanel's own Insert calls) paints a different frame than an
+// otherwise-identical document with none -- the same "differs from an
+// unconfigured baseline" rigor
+// TestRenderDocumentPaintsPageHeaderFooterAndPageNumber's own doc
+// comment already establishes for header/footer/page-number -- with
+// real ink specifically inside the page's own bottom-margin band,
+// where the footnote area draws.
+func TestRenderDocumentPaintsFootnoteArea(t *testing.T) {
+	w, err := headless.NewWindow(900, 1200)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	frame := func(d *model.Document) *image.RGBA {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{
+			Ops:         &ops,
+			Constraints: layout.Constraints{Max: image.Pt(900, 1200)},
+		}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 1200))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img
+	}
+
+	plain := model.NewDocumentWithReplica("render-document-no-footnote")
+	plain.Insert("Real body text.")
+
+	withFootnote := model.NewDocumentWithReplica("render-document-with-footnote")
+	withFootnote.Insert("Real body text.")
+	withFootnote.ResetCursorTo(4) // right after "Real"
+	withFootnote.AddFootnote("A real footnote note, long enough to be visible.")
+	withFootnote.ResetCursorTo(withFootnote.Len())
+
+	plainFrame := frame(plain)
+	footnoteFrame := frame(withFootnote)
+
+	if bytes.Equal(plainFrame.Pix, footnoteFrame.Pix) {
+		t.Fatal("a document with a real footnote painted identically to one with none -- drawFootnotes isn't actually reaching the canvas")
+	}
+
+	w2, h2 := withFootnote.PageDimensions()
+	mb := withFootnote.EffectiveMarginBottom()
+	// The bottom-margin band on page 0, where the footnote area draws
+	// (drawFootnotes' own areaBottom = pageBottom - marginBottom +
+	// footnoteAreaInset) -- narrower than the full margin band so this
+	// can't accidentally match the page's own border stroke instead.
+	band := image.Rect(0, int(h2-mb), int(w2), int(h2)-5)
+	nonWhite := func(r, g, b uint32) bool { return r < 250 || g < 250 || b < 250 }
+	found := false
+	for y := band.Min.Y; y < band.Max.Y && !found; y++ {
+		for x := band.Min.X; x < band.Max.X; x++ {
+			r, g, b, _ := footnoteFrame.At(x, y).RGBA()
+			if nonWhite(r>>8, g>>8, b>>8) {
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		t.Error("no non-white ink found in the page's own bottom-margin band -- the footnote area should have painted its own divider rule and note text there")
+	}
+}

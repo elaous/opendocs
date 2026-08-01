@@ -5443,6 +5443,120 @@ depends on what:
   borders, footnotes) and items 15-16 (accessibility, sync/collab)
   remain open too.
 
+  **Phase 40 (done): footnotes on native -- the mobile half of
+  "comments UI, then footnotes both web and mobile, then
+  accessibility," closing out Tier D item 13's last remaining gap
+  besides spellcheck squiggles/presence cursors/Design-mode frame
+  borders.** Every real footnote *mechanism* (`Document.AddFootnote`,
+  `FootnoteMark`, `FootnoteNumbers`, `WrapPlainText`,
+  `FootnoteBodyFont`, the `LayoutDocument`-level `footnoteReserved`
+  reservation) already lives in the portable `editor/model` package
+  (this same entry's own web-build writeup above), so this phase is
+  purely a new caller of logic that already existed -- no new model
+  changes at all.
+
+  `native/render_document.go`: the per-character loop now draws a
+  `FootnoteMark` as its own current ordinal (via a `footnoteNumbers :=
+  model.FootnoteNumbers(d)` lookup computed once per `RenderDocument`
+  call, the same once-per-redraw shape `commentResolved` already
+  established there), not the raw private-use rune -- a direct mirror
+  of `redrawImpl`'s own identical substitution. New
+  `footnotesByPage`/`drawFootnotes` (mirroring `editor/rendering.go`'s
+  own identically-named functions almost line for line) group every
+  footnote by the page its own mark landed on and paint a thin divider
+  rule plus each footnote's own "N. wrapped note text" block at that
+  page's own bottom, using the identical `model.FootnoteBodyFont`/
+  `model.WrapPlainText` pair the layout reservation measurement used --
+  wired into `RenderDocument`'s own per-page loop right after
+  `drawPageElements`. The divider rule draws as a 1px `FillRect`, not a
+  real stroked line, the same "filled rect reads as a line" reasoning
+  `RenderDocument`'s own Underline/Strikethrough/`StrokeRect` doc
+  comments already establish for `GioCanvas`'s missing line-stroking
+  primitive.
+
+  New `editor/ui/footnotepanel.gox` (`FootnotePanel`, mounted in
+  `shell.gox` alongside `CommentPanel`): a real Insert Footnote dialog
+  -- a textarea plus Insert/Cancel buttons, the identical shape
+  `CommentPanel` already gives Add Comment, and for the identical
+  reason (a footnote's own note text is prose, potentially long, the
+  same rationale that put Add Comment behind a real panel rather than
+  `tag.go`'s own lightweight `ed.promptText` single-field flow --
+  footnotes get the same treatment now rather than the initial,
+  less-consistent choice of a bare `ed.promptText` call this phase
+  replaced on the web build too, see `editor/footnote.go`'s own
+  rewritten `wireFootnoteUI`/`openFootnotePanel`/`commitFootnotePanel`,
+  a direct structural mirror of `comment.go`'s own
+  `wireCommentUI`/`openCommentPanel`/`commitCommentPanel`). New
+  `native/footnotepanel.go` is the native counterpart:
+  `RenderFootnotePanel`/`WireFootnotePanel`/
+  `WireToolbarInsertFootnoteButton`, wired into `cmd/native/main.go`
+  the same open/close way every other real panel in this thread
+  already is -- `FootnotePanel` needed no further `goxgio` capability
+  work at all, since Comments UI (Phase 39) had already added real
+  `<textarea>` support and real per-comment click targets, both of
+  which this panel's own textarea and Insert/Cancel buttons reuse
+  unmodified.
+
+  One real, disclosed design correction mid-phase: `editor/footnote.go`
+  originally shipped (this same entry's own earlier writeup) using
+  `ed.promptText` for the web build's own Insert Footnote flow, a
+  lightweight single-field prompt `tag.go`'s own `openBlockTagPrompt`
+  already establishes for a short label. Building the native side
+  exposed the inconsistency directly: native has no prompt mechanism of
+  its own at all (confirmed back in Phase 39's own investigation), so
+  a real panel was never optional there -- and once `FootnotePanel`
+  existed as a real `editor/ui` component for native's sake, leaving
+  the web build on a different, less-capable UX (a single-line-feeling
+  prompt vs. comment's own real textarea dialog) for what is
+  structurally the identical kind of content as a comment's own note
+  text made no sense to leave standing. `editor/footnote.go` was
+  rewritten to open/close the new `#footnote-panel` the same way
+  `comment.go`'s own `openCommentPanel`/`commitCommentPanel` do,
+  bringing both platforms onto one real, shared `editor/ui` component
+  instead of two different mechanisms for the same job.
+
+  Verified with 5 new `native` tests:
+  `TestFootnotesByPageGroupsByPageAndOrdinal` (a plain, non-headless
+  unit test proving grouping/ordinal correctness against a real
+  `model.LayoutDocument` call), `TestRenderDocumentPaintsFootnoteArea`
+  (a real headless-GPU frame-diff, plus a targeted scan confirming real
+  ink specifically inside the page's own bottom-margin band, not just
+  "the frame changed somewhere"),
+  `TestWireToolbarInsertFootnoteButtonOpensAndResetsText`,
+  `TestWireFootnotePanelInsertNoOpWhenTextEmpty`, and
+  `TestFootnoteTextTypingThenInsertAddsRealFootnoteAndRecordsUndo` (a
+  real `key.EditEvent` typed into the real `footnote-text` textarea,
+  then a real click on Insert, asserting the real
+  `model.Document.Footnotes` entry and a real recorded undo point) --
+  the same rigor Phase 39's own comment-panel tests established, no
+  new capability gaps found this time (Phase 39 had already closed the
+  two that would have blocked this).
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in `native` and in
+  `editor` (both plain and `GOOS=js GOARCH=wasm`, since
+  `editor/footnote.go`/`ui/footnotepanel.gox`/`ui/shell.gox` all
+  changed this phase too); the full `native` test suite (every earlier
+  phase's own tests plus these 5) passes under
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`
+  (18.3s); the full `editor` test suite (including e2e) passes except
+  one pre-existing, unrelated flake
+  (`fontpicker_e2e_test.go`, a Playwright timeout in the font-search
+  UI -- nothing this phase touched).
+
+  Remaining, explicitly still open: the two disclosed layout-engine
+  gaps from this same entry's own web-build writeup (multi-column
+  retroactive reflow, Design-mode frame shrinkage) apply identically on
+  native, since both platforms share the same `LayoutDocument`; Edit-
+  footnote-text and delete-footnote UI (the portable
+  `SetFootnoteText`/`DeleteFootnote` methods exist and are tested on
+  both platforms, but nothing in either toolbar calls them yet); and a
+  footnote-reference hover tooltip/click-to-jump (comments got this on
+  the web build, task #139 -- footnotes don't have one on either
+  platform). The rest of Tier D item 13 (spellcheck squiggles, presence
+  cursors, Design-mode frame borders) and items 15-16 (accessibility,
+  sync/collab) remain open too -- accessibility is this same
+  three-part instruction's own next clause.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

@@ -130,11 +130,22 @@
 // does. See commentspanel.go's own doc comment for what's still out of
 // scope (Edit comment, the hover tooltip, @mention autocomplete).
 //
-// Beyond that, this is still narrow: eight mounted real editor/ui
+// A ninth real panel, FootnotePanel (footnotepanel.go), is wired the
+// same way (native.WireToolbarInsertFootnoteButton/WireFootnotePanel)
+// -- Insert calls the identical real model.Document.AddFootnote
+// editor/footnote.go's own commitFootnotePanel calls, inserting a real
+// FootnoteMark character at the cursor. RenderDocument
+// (render_document.go) already draws the result: the mark's own
+// current ordinal (not the raw private-use rune), and each page's own
+// footnote area at its bottom, in the exact room
+// model.LayoutDocument's own footnoteReserved reserved for it.
+//
+// Beyond that, this is still narrow: nine mounted real editor/ui
 // components (Toolbar, OutlinePanel, HistoryPanel, FindPanel,
-// MarginsPanel, SettingsPanel, CommentPanel, CommentsPanel), no other
-// panels mounted, no multi-cursor, no blinking caret. It exists so the
-// module has a real entry point to grow from, not because this window
+// MarginsPanel, SettingsPanel, CommentPanel, CommentsPanel,
+// FootnotePanel), no other panels mounted, no multi-cursor, no
+// blinking caret. It exists so the module has a real entry point to
+// grow from, not because this window
 // is a usable app yet (see OnDesign/docs/ROADMAP.md, task #107).
 package main
 
@@ -174,6 +185,7 @@ func run(w *app.Window) error {
 	settingsVisible := false
 	commentVisible := false
 	commentsVisible := false
+	footnoteVisible := false
 	doc := native.LoadDocState("native")
 	fs := &native.FindState{}
 	ms := &native.MarginsState{}
@@ -181,6 +193,7 @@ func run(w *app.Window) error {
 	sf := &native.SettingsForm{}
 	commentText := ""
 	cs := &native.CommentsState{Filter: model.DefaultCommentFilter}
+	footnoteText := ""
 	canvas := native.NewGioCanvas(th.Shaper)
 
 	var ops op.Ops
@@ -204,6 +217,8 @@ func run(w *app.Window) error {
 			native.WireCommentPanel(renderer, doc, &commentText, func() { commentVisible = false })
 			native.WireToolbarCommentsButton(renderer, func() { commentsVisible = true })
 			native.WireCommentsPanel(renderer, doc, cs, func() { commentsVisible = false })
+			native.WireToolbarInsertFootnoteButton(renderer, &footnoteText, func() { footnoteVisible = true })
+			native.WireFootnotePanel(renderer, doc, &footnoteText, func() { footnoteVisible = false })
 			native.WireToolbarUndoRedo(renderer,
 				func() {
 					if !doc.Undo() {
@@ -262,6 +277,12 @@ func run(w *app.Window) error {
 						return layout.Dimensions{}
 					}
 					return native.RenderCommentsPanel(gtx, th, renderer, doc, cs)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !footnoteVisible {
+						return layout.Dimensions{}
+					}
+					return native.RenderFootnotePanel(gtx, th, renderer)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return doc.RenderStatusLine(gtx, th, renderer)

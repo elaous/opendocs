@@ -1,0 +1,21 @@
+package ui
+
+import "github.com/elaous/gojiberry/gox"
+
+// FootnotePanel renders #footnote-panel: the Insert Footnote dialog
+// (task #84, footnote.go), prompting for the new footnote's own note
+// text -- the same shape CommentPanel already gives Add Comment
+// (task #80), a textarea rather than a plain text input since a
+// footnote's own note is prose, not a short label.
+func FootnotePanel() gox.Node {
+	return gox.El("div", []gox.Attr{gox.A("id", "footnote-panel"), gox.A("class", "find-panel hidden")},
+		gox.El("label", nil,
+			gox.Text("Footnote "),
+			gox.El("textarea", []gox.Attr{
+				gox.A("id", "footnote-text"), gox.A("rows", "3"), gox.A("placeholder", "Add a footnote..."),
+			}),
+		),
+		btn("footnote-insert", "Insert this footnote", "Insert"),
+		btn("footnote-cancel", "Close", "×"),
+	)
+}

@@ -54,6 +54,7 @@ func Body() gox.Node {
 		FormFieldPanel(),
 		CommentPanel(),
 		CommentsPanel(),
+		FootnotePanel(),
 		CommentPreview(),
 		SpellGrammarPreview(),
 		BackgroundPanel(),

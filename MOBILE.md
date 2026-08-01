@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 39 as of this writing).
+Phase 40 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -144,12 +144,31 @@ handler now gets the same persisted `widget.Clickable` treatment button
 already had). Edit comment (no modal-prompt mechanism on native yet)
 and the hover tooltip (needs pointer-move tracking) remain open.
 Spellcheck squiggles, presence cursors, and Design-mode frame borders
-remain open too. Footnotes are now a real feature on the web build
-(`editor/model/footnote.go`, real `LayoutDocument` page-height
-reservation, `editor/footnote.go`'s toolbar wiring -- see
-`docs/ROADMAP.md`'s own task #84 entry) -- still open on native
-specifically, but no longer "nothing exists anywhere to port" the way
-every earlier phase's own writeup here described it.
+remain open too. As of Phase 40, footnotes are a real feature on
+*both* platforms: the web build's own `editor/model/footnote.go` (real
+`LayoutDocument` page-height reservation, `editor/footnote.go`'s toolbar
+wiring -- see `docs/ROADMAP.md`'s own task #84 entry) and native's own
+port -- a real footnote reference mark (its own computed ordinal
+number, substituted for the raw `model.FootnoteMark` private-use rune
+at both measure and draw time) plus a real note-text area reserved and
+drawn at the bottom of whichever page it lands on
+(`native/render_document.go`'s own `footnotesByPage`/`drawFootnotes`),
+and a new `FootnotePanel` (`native/footnotepanel.go`) mounting a real
+Insert Footnote dialog. Getting the native panel right surfaced a real
+design inconsistency in the web build itself, fixed as part of this
+phase rather than carried forward: `editor/footnote.go` had used
+`ed.promptText` (a lightweight single-field prompt) rather than a real
+panel, inconsistent with the `Comment`/`Footnote` structural parallel
+this very file's own Phase 39 entry draws -- a footnote's own note
+text is prose, potentially long, the same reason Add Comment gets a
+real panel. Native has no prompt mechanism at all, so a native-only
+ad-hoc dialog would have broken the "every native panel wraps a real
+`editor/ui` component" convention every other phase here has kept; a
+new shared `editor/ui/footnotepanel.gox` (`FootnotePanel()`, mirroring
+`CommentPanel()`) now backs both platforms' own wiring instead. No new
+`gojiberry/goxgio` capability work was needed for the native panel --
+Phase 39's own textarea and clickable-div fixes already covered
+everything a second textarea-based panel needs.
 
 ## Remaining scope, by tier
 
@@ -424,9 +443,13 @@ selection needs exactly what Phase 18 just added.
     comments UI of its own). As of Phase 39, native has a real comments
     UI too (`commentspanel.go` -- Add Comment dialog, review-comments
     sidebar with filter tabs/Resolve/Delete/click-to-jump); Edit comment
-    and the hover tooltip remain open within comments specifically.
-    Still open: spellcheck squiggles, presence cursors, Design-mode
-    frame borders, footnotes.
+    and the hover tooltip remain open within comments specifically. As
+    of Phase 40, footnotes render too -- a real ordinal reference mark
+    plus a real reserved-and-drawn note-text area at the bottom of the
+    page (`footnotesByPage`/`drawFootnotes`), and a new `FootnotePanel`
+    for real Insert Footnote input -- footnotes are now done on both
+    platforms. Still open: spellcheck squiggles, presence cursors,
+    Design-mode frame borders.
 14. ~~**Clipboard (copy/paste) via Gio's system clipboard
     integration.**~~ **Done (Phase 29).** Ctrl/Cmd+C/X/V on
     `native/interact.go`'s own document canvas drive real
@@ -863,6 +886,28 @@ selection needs exactly what Phase 18 just added.
   change adds no `Clickable` -- and so no cost -- to a plain div with no
   click handler, i.e. the overwhelming majority of divs in any real
   tree).
+- **New in Phase 40**: 2 tests in `native/render_document_test.go` --
+  `TestFootnotesByPageGroupsByPageAndOrdinal` (plain unit test over the
+  grouping function, no headless window) and
+  `TestRenderDocumentPaintsFootnoteArea` (a real headless-GPU frame-diff
+  plus a targeted ink scan of the bottom-margin band, confirming a real
+  footnote's own note text actually paints where `drawFootnotes`
+  reserves room for it). Plus 3 tests in
+  `native/footnotepanel_test.go`:
+  `TestWireToolbarInsertFootnoteButtonOpensAndResetsText`,
+  `TestWireFootnotePanelInsertNoOpWhenTextEmpty`, and
+  `TestFootnoteTextTypingThenInsertAddsRealFootnoteAndRecordsUndo` (a
+  real `key.EditEvent` typed into the real `footnote-text` textarea,
+  then a real click on Insert, asserting a real
+  `model.Document.Footnotes` entry and a real recorded undo point --
+  the same Focus-then-type mechanics Phase 39's own comment-insert test
+  established). The full `native` suite
+  (`LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`) passed
+  in full, including these five; the full `editor` suite was
+  re-verified too, with `editor/model` passing cleanly and the one
+  failure (`fontpicker_e2e_test.go`, a Playwright fill-timeout on
+  `#font-picker-search`) confirmed as a pre-existing, unrelated flake --
+  nothing in this phase touched font-picker code.
 
 **What's still missing, and why it matters:**
 
