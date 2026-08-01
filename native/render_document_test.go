@@ -1041,6 +1041,106 @@ func TestRenderDocumentShiftsSuperscriptAndSubscriptGlyphs(t *testing.T) {
 	}
 }
 
+// TestRenderDocumentPaintsCommentHighlightWash proves the main
+// character loop (task #107, Phase 38) paints a comment's own light
+// amber anchor wash behind text carrying a real CharFormat.CommentID
+// -- closing part of Tier D item 13's own "comments" gap (rendering
+// fidelity for a document that already carries a comment; native
+// still has no UI of its own to add/browse/resolve one). Built via
+// the real Document.AddComment, the same real method the toolbar's
+// own "Add Comment" action calls: the frame must differ from an
+// uncommented baseline, and a real amber-ish pixel (high red, high-
+// but-lower green, low blue -- rgba(255, 193, 7, 0.35) over white)
+// must exist somewhere in the run's own row. A second, separately
+// highlighted+commented run confirms the real precedence
+// redrawImpl's own CommentID branch establishes: a user's own
+// Highlight wins outright over the comment wash on the same
+// character, so that run's own row must show the highlight's real
+// blue, not amber.
+func TestRenderDocumentPaintsCommentHighlightWash(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(d *model.Document) *image.RGBA {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img
+	}
+
+	scanFor := func(img *image.RGBA, region image.Rectangle, match func(r, g, b uint32) bool) bool {
+		for y := region.Min.Y; y < region.Max.Y; y++ {
+			for x := region.Min.X; x < region.Max.X; x++ {
+				r, g, b, _ := img.At(x, y).RGBA()
+				if match(r>>8, g>>8, b>>8) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	plain := model.NewDocumentWithReplica("render-document-plain-for-comment")
+	plain.Insert("Hi" + strings.Repeat(" ", 40))
+	plain.Cursor, plain.Anchor = plain.Len(), plain.Len()
+	plainFrame := frame(plain)
+
+	commented := model.NewDocumentWithReplica("render-document-commented")
+	commented.Insert("Hi" + strings.Repeat(" ", 40))
+	commented.Cursor, commented.Anchor = 0, 2
+	if id := commented.AddComment("a real comment", "reviewer"); id == "" {
+		t.Fatal("AddComment returned \"\", expected a real comment ID")
+	}
+	commented.Cursor, commented.Anchor = commented.Len(), commented.Len()
+
+	commentedFrame := frame(commented)
+	if bytes.Equal(plainFrame.Pix, commentedFrame.Pix) {
+		t.Fatal("a commented run painted identically to a plain one -- the comment wash isn't reaching the canvas")
+	}
+
+	row := image.Rect(90, 75, 140, 105)
+	amber := func(r, g, b uint32) bool { return r > 240 && g > 220 && g < 250 && b > 190 && b < 225 && b < g }
+	if !scanFor(commentedFrame, row, amber) {
+		t.Error("no amber-ish pixel found in the commented run's own row -- the comment wash isn't painting the expected color")
+	}
+
+	// A highlighted+commented run: the user's own Highlight must win,
+	// not the comment wash -- confirming the charFmt.Highlight == ""
+	// guard redrawImpl's own CommentID branch depends on actually
+	// suppresses the wash here too, not just skips it by coincidence.
+	highlightedAndCommented := model.NewDocumentWithReplica("render-document-highlighted-commented")
+	highlightedAndCommented.Insert("Hi" + strings.Repeat(" ", 40))
+	highlightedAndCommented.Cursor, highlightedAndCommented.Anchor = 0, 2
+	highlightedAndCommented.SetSelectionHighlightAllCursors("#0000ff")
+	if id := highlightedAndCommented.AddComment("a real comment", "reviewer"); id == "" {
+		t.Fatal("AddComment returned \"\", expected a real comment ID")
+	}
+	highlightedAndCommented.Cursor, highlightedAndCommented.Anchor = highlightedAndCommented.Len(), highlightedAndCommented.Len()
+
+	highlightedFrame := frame(highlightedAndCommented)
+	blue := func(r, g, b uint32) bool { return r < 60 && g < 60 && b > 200 }
+	if !scanFor(highlightedFrame, row, blue) {
+		t.Error("no strongly-blue pixel found in the highlighted+commented run's own row -- Highlight should win over the comment wash, not the other way around")
+	}
+	if scanFor(highlightedFrame, row, amber) {
+		t.Error("an amber-ish pixel was found in the highlighted+commented run's own row -- the comment wash painted even though Highlight was also set, want Highlight to win outright")
+	}
+}
+
 // TestRenderDocumentPaintsPageHeaderFooterAndPageNumber proves
 // drawPageElements (task #107, Phase 31) is genuinely wired into
 // RenderDocument's own real pipeline: a document with real

@@ -117,13 +117,19 @@ const (
 // are drawn as thin (1px) FillRects rather than a real stroked line --
 // the same "filled rect reads as a line" reasoning StrokeRect/the
 // caret/drawBlockDecorations' own column gutters already establish,
-// since GioCanvas still has no real line-stroking primitive. A
-// comment's own highlight wash (main.gox's own CommentID branch,
-// immediately above the Highlight branch it mirrors) is deliberately
-// NOT ported here -- comments remain an open Tier D gap in their own
-// right (no comment UI/data flow exists on native at all yet), not
-// just a missing paint call the way Color/Highlight/Underline/
-// Strikethrough/Superscript/Subscript were.
+// since GioCanvas still has no real line-stroking primitive.
+//
+// A comment's own anchor wash (task #107, Phase 38) paints too: a
+// light amber background behind text carrying a real
+// CharFormat.CommentID, dimmer once that comment is resolved,
+// deferring to a user's own Highlight when both are set on the same
+// character -- mirroring redrawImpl's own CommentID branch (drawn
+// immediately before the Highlight branch it precedes there too).
+// This is real data-flow fidelity, not a new comments *feature* --
+// native still has no UI of its own to add/resolve/browse comments
+// (no CommentsPanel mounted, no comment-hover tooltip, no @mention),
+// only to correctly show a document that already carries them
+// (model.Document.AddComment, however it got there).
 func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, lay *model.Layout, scrollY float64) {
 	canvas.Begin(gtx)
 	w, h := d.PageDimensions()
@@ -149,6 +155,15 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 	drawBlockDecorations(canvas, d, lay, scrollY)
 
 	lineMaxSizes := d.MaxFontSizeByLine()
+	// commentResolved (task #107, Phase 38) mirrors redrawImpl's own
+	// once-per-redraw lookup exactly: O(n) comments scanned once here,
+	// rather than an O(n) scan of d.Comments for every one of this
+	// loop's own characters, so a resolved comment's own highlight can
+	// render dimmer than an open one's.
+	commentResolved := make(map[string]bool, len(d.Comments))
+	for _, c := range d.Comments {
+		commentResolved[c.ID] = c.Resolved
+	}
 	n := d.Len()
 	for i := 0; i < n; i++ {
 		ch := d.RuneAt(i)
@@ -179,6 +194,30 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 		width := next.X - cl.X
 		if next.Line != cl.Line || width <= 0 {
 			width = 8
+		}
+
+		// Comment anchor wash (task #107, Phase 38): a light amber
+		// background so commented text reads as "under discussion"
+		// without fighting a user's own Highlight choice -- Highlight,
+		// drawn right below, wins outright when both are set on the same
+		// character (charFmt.Highlight == "" guards this branch), the
+		// same precedence redrawImpl's own doc comment describes. A
+		// resolved comment stays markedly fainter than an open one --
+		// still visible (SetCommentResolved's own doc comment: a reader
+		// should still see what the resolved discussion was about), but
+		// visually de-emphasized against anything still open.
+		if charFmt.CommentID != "" && charFmt.Highlight == "" {
+			maxSize := 0.0
+			if li < len(lineMaxSizes) {
+				maxSize = lineMaxSizes[li]
+			}
+			rh := model.RowHeightForLine(d.StyleForBlock(li), maxSize)
+			fill := "rgba(255, 193, 7, 0.35)"
+			if commentResolved[charFmt.CommentID] {
+				fill = "rgba(255, 193, 7, 0.12)"
+			}
+			canvas.SetFillStyle(fill)
+			canvas.FillRect(cl.X, model.RowBoxTop(y, rh), width, rh)
 		}
 
 		if charFmt.Highlight != "" {

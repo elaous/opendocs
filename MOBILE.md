@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 37 as of this writing).
+Phase 38 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -121,8 +121,12 @@ real web build, where the toolbar Underline button's own raw
 `CharFormat.Underline` flag is never actually read by any drawing
 code (only a *named-style*-driven Underline, like the Link style,
 paints) -- out of scope for a native port, see this phase's own
-ROADMAP.md writeup. Spellcheck squiggles, comments, presence cursors,
-Design-mode frame borders, and footnotes remain open.
+ROADMAP.md writeup. As of Phase 38, a commented run's own light amber
+anchor wash paints too (deferring to a user's own Highlight when both
+are set), real rendering fidelity for a document that already carries
+comments -- native still has no comments UI of its own (add/browse/
+resolve/@mention, hover tooltip). Spellcheck squiggles, presence
+cursors, Design-mode frame borders, and footnotes remain open.
 
 ## Remaining scope, by tier
 
@@ -378,19 +382,24 @@ selection needs exactly what Phase 18 just added.
     via a new `GioCanvas.DrawImageCover` "cover fit" primitive) --
     closing the last remaining gap.
 13. `redrawImpl`'s other paint layers, partially done (Phase 31,
-    extended Phase 33 and 34): headers/footers/page numbers render
-    (`drawPageElements`, reusing `model.ResolveHeaderFooterText`/
-    `ParsePageNumberPosition`/`FormatPageNumber` -- native has no UI
-    to *set* them yet, only to show them). As of Phase 33,
-    `drawBlockDecorations` also renders bullet/numbered list markers,
-    blockquote accent bars, code/formula background tints, table cell
-    fill/border, and multi-column gutter dividers -- table grids are
-    done. As of Phase 34, form field widgets render too
-    (`drawFormFieldWidget` -- checkbox, text/number/select input box,
-    number-range slider, the last approximated with filled rects
-    since `GioCanvas` has no arc/path-stroking primitive). Still open:
-    spellcheck squiggles, comments, presence cursors, Design-mode
-    frame borders, footnotes.
+    extended Phase 33, 34, 37, and 38): headers/footers/page numbers
+    render (`drawPageElements`, reusing
+    `model.ResolveHeaderFooterText`/`ParsePageNumberPosition`/
+    `FormatPageNumber` -- native has no UI to *set* them yet, only to
+    show them). As of Phase 33, `drawBlockDecorations` also renders
+    bullet/numbered list markers, blockquote accent bars, code/formula
+    background tints, table cell fill/border, and multi-column gutter
+    dividers -- table grids are done. As of Phase 34, form field
+    widgets render too (`drawFormFieldWidget` -- checkbox, text/
+    number/select input box, number-range slider, the last
+    approximated with filled rects since `GioCanvas` has no arc/
+    path-stroking primitive). As of Phase 37, per-character
+    Color/Highlight/Strikethrough/Underline and Superscript/Subscript
+    all paint (a real gap since Phase 19, not previously disclosed
+    here as its own item). As of Phase 38, a comment's own anchor
+    wash paints too (real rendering fidelity -- native still has no
+    comments UI of its own). Still open: spellcheck squiggles,
+    presence cursors, Design-mode frame borders, footnotes.
 14. ~~**Clipboard (copy/paste) via Gio's system clipboard
     integration.**~~ **Done (Phase 29).** Ctrl/Cmd+C/X/V on
     `native/interact.go`'s own document canvas drive real
@@ -790,6 +799,17 @@ selection needs exactly what Phase 18 just added.
   region being measured; fixed by cropping around the real
   (unshifted) layout position and padding the document so the
   collapsed cursor lands far outside it.
+- **New in Phase 38**: 1 test in `native/render_document_test.go`.
+  `TestRenderDocumentPaintsCommentHighlightWash` builds a commented run
+  via the real `Document.AddComment` and confirms the frame differs
+  from an uncommented baseline, with a real amber-ish pixel somewhere
+  in the run's own row -- its own first draft's guessed color range
+  missed the wash's own real rendered color (after Gio's alpha
+  compositing) entirely, caught and fixed by dumping the row's own
+  actual distinct pixel colors rather than continuing to guess. A
+  second, separately highlighted-and-commented run confirms the real
+  Highlight-wins precedence: a strongly-blue pixel is present, no
+  amber-ish one is.
 
 **What's still missing, and why it matters:**
 

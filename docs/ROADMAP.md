@@ -5113,6 +5113,57 @@ depends on what:
   build`/`go vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`)
   were re-confirmed clean regardless.
 
+  **Phase 38 (done): comment anchor highlight wash on the native
+  document canvas -- real rendering fidelity for a document that
+  already carries comments, closing part of Tier D item 13's own
+  "comments" gap.** `RenderDocument`'s own character loop now paints
+  `redrawImpl`'s own `CommentID` branch, immediately before the
+  existing `Highlight` branch it precedes there too: a light amber
+  `FillRect` (`rgba(255, 193, 7, 0.35)`, dimmer at `rgba(255, 193, 7,
+  0.12)` once `Comment.Resolved`) behind any character carrying a real
+  `CharFormat.CommentID`, deferring outright to a user's own
+  `Highlight` when both are set on the same character (the
+  `charFmt.Highlight == ""` guard, matching `redrawImpl`'s own real
+  precedence exactly) -- a `commentResolved` lookup is built once per
+  frame from `d.Comments` (the same once-per-redraw, not once-per-
+  character, cost `redrawImpl`'s own doc comment explains). This is
+  data-flow fidelity, not a new comments *feature*: native still has
+  no UI of its own to add, browse, @mention, or resolve a comment
+  (`CommentsPanel` isn't mounted, no hover tooltip exists) -- only to
+  correctly show a document that already carries one, via the real,
+  portable `model.Document.AddComment`/`SetCommentResolved`, however it
+  got there.
+
+  Verified with 1 new test:
+  `TestRenderDocumentPaintsCommentHighlightWash`
+  (`render_document_test.go`) builds a commented run via the real
+  `Document.AddComment` and confirms the frame differs from an
+  uncommented baseline, with a real amber-ish pixel (calibrated
+  against the wash's own real rendered color after Gio's alpha
+  compositing -- its own first draft's guessed color range missed the
+  real blue channel value entirely, caught and fixed by dumping the
+  row's own actual distinct pixel colors rather than continuing to
+  guess) somewhere in the run's own row; a second, separately
+  highlighted-and-commented run confirms the real Highlight-wins
+  precedence -- a strongly-blue pixel (the Highlight) is present, no
+  amber-ish one is.
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the full
+  `native` test suite (every earlier phase's own tests plus this one)
+  passes under `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...
+  -count=1` (14.2s); the OnDesign root `editor` module is unaffected
+  (no `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless.
+
+  Remaining, explicitly still open for comments specifically: the
+  `CommentsPanel` UI itself (add/browse/filter/resolve/@mention), the
+  hover-preview tooltip -- both real interaction/UI work, not
+  rendering fidelity, a natural next increment but a larger one than
+  this phase's own narrow scope. The rest of Tier D item 13 (spellcheck
+  squiggles, presence cursors, Design-mode frame borders, footnotes)
+  and items 15-16 (accessibility, sync/collab) remain open too.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each
