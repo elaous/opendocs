@@ -38,6 +38,21 @@ import (
 type DocState struct {
 	Doc     *model.Document
 	history *model.UndoState
+
+	// sync/syncClient (task #107, Phase 45) are nil unless EnableSync
+	// was called -- the same opt-in-only posture editor/main.gox.go's
+	// own ed.docSync/ed.syncURL take (nil there until the page's own
+	// URL carries ?sync=), so a solo user pays no extra allocation,
+	// network call, or CRDT bookkeeping at all. See sync.go's own doc
+	// comment for the fuller design.
+	sync       *model.DocSync
+	syncClient *SyncClient
+	// Peers is the last real []model.PresencePeer SyncTick fetched --
+	// exported so cmd/native/main.go can hand it straight to
+	// GioCanvas.SetPeers (task #107, Phase 43) every frame, the same
+	// way editor/main.gox.go's own ed.peers feeds drawPeerCursors.
+	// nil until the first successful SyncTick.
+	Peers []model.PresencePeer
 }
 
 // NewDocState creates a real document under the given replica identity

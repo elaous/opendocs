@@ -140,6 +140,20 @@
 // footnote area at its bottom, in the exact room
 // model.LayoutDocument's own footnoteReserved reserved for it.
 //
+// Real CRDT sync/live-collab (Phase 45, sync.go) is wired here too,
+// opt-in via the ONDESIGN_SYNC_URL environment variable (native has no
+// page URL to carry editor/main.gox.go's own ?sync= param) -- a
+// periodic doc.SyncTick call against a real gojiberry/syncserver relay
+// over plain net/http, driven by op.InvalidateCmd rather than a
+// background goroutine (see sync.go's own doc comment for the real
+// data-race reasoning behind that choice, not just a style
+// preference). doc.Peers feeds canvas.SetPeers (Phase 43) every tick,
+// so a real remote collaborator's own cursor actually appears once
+// this is enabled -- both halves of task #107's own "comments UI, then
+// footnotes both web and mobile, then accessibility" successor work
+// (the rendering-fidelity phases, 41-44) plus this transport phase
+// together close out MOBILE.md's own Tier D entirely.
+//
 // Beyond that, this is still narrow: nine mounted real editor/ui
 // components (Toolbar, OutlinePanel, HistoryPanel, FindPanel,
 // MarginsPanel, SettingsPanel, CommentPanel, CommentsPanel,
@@ -150,8 +164,10 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
+	"time"
 
 	"gioui.org/app"
 	"gioui.org/layout"
@@ -162,6 +178,12 @@ import (
 	"github.com/elaous/OnDesign/native"
 	"github.com/elaous/gojiberry/goxgio"
 )
+
+// syncTickInterval mirrors editor/main.gox.go's own wireSync 1.2s
+// SetInterval exactly -- a demo-scale polling relay, not a push-based
+// WebSocket, so every tick is a real round trip regardless of whether
+// anything actually changed.
+const syncTickInterval = 1200 * time.Millisecond
 
 func main() {
 	go func() {
@@ -196,6 +218,22 @@ func run(w *app.Window) error {
 	footnoteText := ""
 	canvas := native.NewGioCanvas(th.Shaper)
 
+	// Sync (task #107, Phase 45) is opt-in only, the native counterpart
+	// to editor/main.gox.go's own ?sync=-URL-param gate -- native has
+	// no page URL to carry one, so ONDESIGN_SYNC_URL fills the
+	// identical role: unset (the common case), doc.SyncEnabled() stays
+	// false and every SyncTick call below is a real no-op, the same
+	// "no extra cost for a solo user" contract wireSync's own doc
+	// comment describes.
+	if syncURL := os.Getenv("ONDESIGN_SYNC_URL"); syncURL != "" {
+		doc.EnableSync(syncURL)
+	}
+	syncDisplayName := os.Getenv("ONDESIGN_SYNC_NAME")
+	if syncDisplayName == "" {
+		syncDisplayName = "Anonymous" // mirrors presenceDisplayName's own fallback
+	}
+	var lastSyncTick time.Time
+
 	var ops op.Ops
 	for {
 		switch e := w.Event().(type) {
@@ -203,6 +241,25 @@ func run(w *app.Window) error {
 			return e.Err
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
+			// A real tick every syncTickInterval, driven by
+			// op.InvalidateCmd rather than a background goroutine's own
+			// timer -- see sync.go's own doc comment for why SyncTick
+			// runs synchronously on this same goroutine (a genuine data-
+			// race risk on native that editor/main.gox.go's own
+			// goroutine-per-tick approach never faces under WASM's
+			// single-threaded runtime). gtx.Now, not time.Now(): Gio's
+			// own recommended source for frame-relative timing, the same
+			// clock scroll.go's own gesture.Scroll.Update already reads.
+			if doc.SyncEnabled() {
+				if gtx.Now.Sub(lastSyncTick) >= syncTickInterval {
+					lastSyncTick = gtx.Now
+					if err := doc.SyncTick(context.Background(), syncDisplayName); err != nil {
+						log.Printf("sync tick failed: %v", err)
+					}
+					canvas.SetPeers(doc.Peers)
+				}
+				gtx.Execute(op.InvalidateCmd{At: lastSyncTick.Add(syncTickInterval)})
+			}
 			native.WireToolbarOutlineButton(renderer, func() { outlineVisible = true })
 			native.WireOutlinePanelClose(renderer, func() { outlineVisible = false })
 			native.WireToolbarHistoryButton(renderer, func() { historyVisible = true })

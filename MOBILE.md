@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 44 as of this writing).
+Phase 45 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -510,7 +510,20 @@ selection needs exactly what Phase 18 just added.
     fixed with the same shape, plus a real `semantic.DescriptionOp`
     sourced from the button's own `title`/`aria-label` attribute.
 16. Sync/live-collab, voice/dictation, LLM-backed spellcheck triggers
-    on native's own UI.
+    on native's own UI. As of Phase 45, sync/live-collab is done: a new
+    `native/sync.go` (`SyncClient`, `DocState.EnableSync`/
+    `SyncEnabled`/`SyncTick`) reaches a real `gojiberry/syncserver`
+    relay over plain `net/http`, opt-in via `ONDESIGN_SYNC_URL`
+    (native has no page URL to carry the web build's own `?sync=`),
+    with a real periodic tick driven by `gtx.Execute(op.InvalidateCmd{...})`
+    in `cmd/native/main.go` -- `editor/model/sync.go`'s own `DocSync`
+    needed no changes at all, already fully portable. Deliberately
+    synchronous (blocks the tick's own frame rather than a background
+    goroutine): the web build's own `go ed.syncTick()` is only safe
+    under WASM's single-threaded runtime, a property that doesn't
+    carry over to real native OS threads, so this avoids a genuine
+    data race rather than reproducing an unsafe pattern. Voice/
+    dictation and LLM-backed spellcheck triggers remain open.
 
 ## Testing: what exists, what's missing
 
@@ -1026,6 +1039,23 @@ selection needs exactly what Phase 18 just added.
   needed once native also referenced it from a normal, non-wasm build);
   the full `native` suite (every earlier phase's own tests plus this
   one) passes in 23.2s.
+- **New in Phase 45**: 6 tests in `native/sync_test.go` --
+  `TestSyncTickIsANoOpWhenNeverEnabled`, `TestEnableSyncIsIdempotent`,
+  `TestSyncClientReturnsErrorOnServerFailure` (a real 500 response
+  from an `httptest.Server`, caught a real pre-existing bug: none of
+  `SyncClient`'s four methods checked `resp.StatusCode` in their own
+  first draft), and this phase's own centerpiece,
+  `TestSyncTickConvergesTwoRealReplicasOverRealHTTP` -- two real,
+  independent `*DocState`s synced through a real
+  `gojiberry/syncserver` instance over real `net/http`
+  (`httptest.NewServer`), the native counterpart to task #14's own
+  two-browser-tab Playwright e2e test (native has no browser to
+  automate) -- plus `TestSyncTickExchangesRealPresenceOverRealHTTP`
+  proving presence round-trips the same real way. `gofmt -l .`/
+  `go build ./...`/`go vet ./...` clean; the full `native` suite
+  (every earlier phase's own tests plus these 6) passes in 21.0s (one
+  run hit a pre-existing, unrelated headless-GPU `eglInitialize`
+  flake this thread has seen before; a clean retry passed).
 
 **What's still missing, and why it matters:**
 

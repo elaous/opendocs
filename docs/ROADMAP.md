@@ -5936,6 +5936,117 @@ depends on what:
   consistently scoped itself to), item 16 is the natural next
   candidate once this session returns to task #107's own continuation.
 
+  **Phase 45 (done): real CRDT sync/live-collab on native, the first
+  of item 16's own three sub-parts.** `editor/model/sync.go`'s own
+  `DocSync` (`PushLocalChanges`/`PullRemoteChanges`) is already fully
+  portable pure logic -- no js/wasm dependency at all, confirmed the
+  same way every earlier phase's own "logic already exists and is
+  portable, only a new X" investigation has -- so the only genuinely
+  missing piece was a transport: `editor/main.gox.go`'s own
+  `syncTick`/`syncPresence` reach `gojiberry/syncserver`'s real HTTP
+  relay through `gojiberry/domrt/browser`'s wasm-only `Fetch`/
+  `FetchOpts` (a thin wrapper over the browser's own `fetch()`), which
+  obviously has no native equivalent -- but Go's own standard
+  `net/http` reaches the identical protocol (`POST`/`GET /ops`,
+  `POST`/`GET /presence`) from a plain binary with no browser
+  involved at all.
+
+  New `native/sync.go`: `SyncClient` (`PushOps`/`PullOps`/
+  `PushPresence`/`PullPresence`, one real `net/http` call each,
+  matching `gojiberry/syncserver`'s own wire protocol exactly --
+  `PullOps`'s own doc comment explains why `GET /ops` returning a full
+  `crdt.Doc.Snapshot` rather than an incremental delta is fine to pull
+  every tick, the same "safe to replay" property `PullRemoteChanges`
+  already has); `DocState.EnableSync`/`SyncEnabled`/`SyncTick`
+  (`doc.go`'s own `DocState` gained `sync`/`syncClient`/`Peers`
+  fields) mirror `wireSync`/`syncTick`/`syncPresence` combined into one
+  call, opt-in only (nil until `EnableSync`, the same "no extra cost
+  for a solo user" contract `wireSync`'s own doc comment describes).
+
+  Two real design decisions, both disclosed in `sync.go`'s own package
+  doc comment, not silently made:
+
+  1. **Concurrency.** `editor/main.gox.go`'s own `syncTick` runs in a
+     background goroutine (`go ed.syncTick()`), safe there only
+     because WASM's single-threaded JS runtime means a Go goroutine
+     under `GOARCH=wasm` never actually executes concurrently with the
+     main loop no matter how many are spawned -- a property that does
+     not carry over to a real native binary, where goroutines run on
+     real OS threads. `SyncTick` here instead runs synchronously on
+     whatever goroutine calls it, deliberately, to avoid a genuine data
+     race (a background goroutine mutating `ds.Doc`/`ds.sync` while the
+     render loop concurrently reads them) rather than retrofitting a
+     channel-based handoff this phase judged unnecessary complexity
+     for a same-network demo relay (sub-100ms round trips in practice)
+     -- the identical "correctness over cleverness, disclosed not
+     hidden" trade-off `canvas.go`'s own two-step spellcheck-squiggle
+     approximation and `render_document.go`'s own no-cache
+     `SpellCheckRanges` recompute already make elsewhere in this
+     thread. The real cost: a brief UI stall each tick, not a
+     background spinner -- acceptable for this phase's own scope, a
+     real one for a future phase wanting async ticks with a genuine
+     channel handoff back to the render loop.
+  2. **Scheduling.** `cmd/native/main.go` drives a real periodic tick
+     via `gtx.Execute(op.InvalidateCmd{At: ...})` (the first use of
+     scheduled invalidation anywhere in this package) rather than a
+     `time.Ticker`/goroutine, matching Gio's own idiomatic pattern for
+     "wake up again even with no user input" and keeping every real
+     mutation on the single event-loop goroutine, consistent with
+     decision 1 above. `ONDESIGN_SYNC_URL`/`ONDESIGN_SYNC_NAME`
+     environment variables are the native counterpart to
+     `editor/main.gox.go`'s own `?sync=`/display-name URL-param gate --
+     native has no page URL to carry either.
+
+  A real, previously-undisclosed bug was found and fixed while writing
+  this phase's own tests, not routed around: none of `SyncClient`'s
+  four methods checked `resp.StatusCode` at all in their own first
+  draft -- a real 500 from the relay would have been silently treated
+  as success (`checkStatus`'s own doc comment explains this discrepancy
+  against `editor/main.gox.go`'s own inconsistent checking -- GETs
+  check `resp.OK`, POSTs via `browser.FetchOpts` don't check anything
+  at all -- and why native needed to be stricter than the web build on
+  every one of the four, not just match it: `SyncTick` here actually
+  propagates `PushOps`' own returned error to its own caller, unlike
+  `syncTick`'s own fire-and-forget POSTs, so a silently-swallowed
+  server failure would have corrupted sync semantics rather than just
+  being a missed diagnostic).
+
+  Verified with 6 new tests in `native/sync_test.go`:
+  `TestSyncTickIsANoOpWhenNeverEnabled`, `TestEnableSyncIsIdempotent`,
+  `TestSyncClientReturnsErrorOnServerFailure` (the real 500-response
+  test that caught the `checkStatus` bug above), and this phase's own
+  centerpiece, `TestSyncTickConvergesTwoRealReplicasOverRealHTTP` --
+  two real, independent `*DocState`s, a real `gojiberry/syncserver`
+  instance started in-process via `httptest.NewServer`, reached over
+  real `net/http` (not an in-process function call the way
+  `editor/model/sync_test.go`'s own `syncOnce` helper connects two
+  sides directly) -- the native counterpart to task #14's own
+  two-browser-tab Playwright e2e test for the web build (native has no
+  browser to automate, but two real `DocSync`-backed replicas
+  exchanging real HTTP through a real relay is the equivalent rigor at
+  this layer), plus `TestSyncTickExchangesRealPresenceOverRealHTTP`
+  proving the presence half round-trips the same way. `gofmt -l .`/
+  `go build ./...`/`go vet ./...` clean in `native` and in `editor`
+  (unaffected, re-verified anyway per this thread's own standing
+  protocol); the full `native` suite (every earlier phase's own tests
+  plus these 6) passes under
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1` (one
+  run hit the same pre-existing, unrelated `eglInitialize failed`
+  headless-GPU flake this thread has seen before -- a clean retry
+  passed in 21.0s).
+
+  Remaining, explicitly still open: two-window manual verification of
+  the real running app (this sandbox has no display to run
+  `cmd/native` interactively at all, let alone two instances at once
+  against a live relay -- the automated two-replica-over-real-HTTP test
+  above is the strongest verification available here, but is not a
+  substitute for actually watching two native windows converge on
+  screen); an async version of `SyncTick` with a genuine channel-based
+  handoff back to the render loop (disclosed above as decision 1's own
+  real cost, not attempted this phase); and item 16's own remaining two
+  sub-parts, voice/dictation and LLM-backed spellcheck triggers, not
+  started.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each
