@@ -30,6 +30,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -63,6 +64,20 @@ type GioCanvas struct {
 	fontFamily string
 	fontBold   bool
 	fontItalic bool
+
+	// textAlign/textBaseline are FillText's own horizontal/vertical
+	// text-positioning state (task #107, Phase 31) -- Context2D.
+	// SetTextAlign/SetTextBaseline's own real semantics, narrowed to
+	// the values editor/rendering.go's own drawPageElements actually
+	// uses ("" -- Go's own zero value -- doubles as "left"/
+	// "alphabetic", the same defaults Context2D itself starts with, so
+	// every pre-Phase-31 FillText call site needs no change at all).
+	// Unlike the real web build's own Save/Restore bracketing (which
+	// this file has no equivalent of), a caller that sets either of
+	// these away from its default is responsible for resetting it back
+	// afterward -- see SetTextAlign's own doc comment.
+	textAlign    string
+	textBaseline string
 
 	// input is interact.go's own persistent click/focus state -- see
 	// that file's own doc comment for why it lives here (one
@@ -170,6 +185,30 @@ func (c *GioCanvas) SetFont(fnt string) {
 	c.fontFamily = strings.Trim(m[4], `"`)
 }
 
+// SetTextAlign sets FillText's own horizontal alignment relative to
+// its own x argument: "" (the zero value) or "left" leaves x as the
+// text's own start (FillText's pre-Phase-31 behavior, unchanged); "
+// center" centers the shaped run on x; "right" ends the run at x.
+// Matches Context2D.SetTextAlign's own three values
+// editor/rendering.go's own drawPageElements actually calls ("start"/
+// "end" are never used anywhere in this app, so aren't handled here
+// either -- an unrecognized value behaves as "left", the same
+// degrade-don't-crash posture parseCSSColor's own fallback already
+// establishes).
+func (c *GioCanvas) SetTextAlign(align string) {
+	c.textAlign = align
+}
+
+// SetTextBaseline sets FillText's own vertical baseline: "" (the zero
+// value) or "alphabetic" leaves y as the glyph baseline itself
+// (FillText's pre-Phase-31 behavior, unchanged); "middle" centers the
+// shaped run's own real font-metric vertical extent (Ascent/Descent,
+// not a guessed offset) on y. Matches Context2D.SetTextBaseline's own
+// two values drawPageElements actually calls.
+func (c *GioCanvas) SetTextBaseline(baseline string) {
+	c.textBaseline = baseline
+}
+
 // giofont builds the real gioui.org/font.Font the current SetFont
 // state describes.
 func (c *GioCanvas) giofont() font.Font {
@@ -183,8 +222,26 @@ func (c *GioCanvas) giofont() font.Font {
 	return f
 }
 
+// params builds the real gioui.org/text.Parameters MeasureTextWidth/
+// FillText both shape with. MaxWidth is set to math.MaxInt (task #107,
+// Phase 31) -- text.Parameters' own zero value leaves it at 0, which
+// gioui.org/text's own real wrapping logic reads as "wrap after zero
+// pixels of width," forcing every single glyph onto its own line (each
+// landing at X=0, Y stepping down by roughly a line height) rather
+// than laying a multi-character run out horizontally. This was
+// invisible before Phase 31: RenderDocument's own character loop only
+// ever calls FillText with one rune at a time (a single glyph
+// "wrapping to its own line" is a no-op), and MeasureTextWidth only
+// ever sums each glyph's own Advance regardless of its shaped
+// position, so neither call site's own prior behavior depended on
+// this field at all -- Phase 31's drawPageElements is the first real
+// caller to shape a genuine multi-character string in one FillText
+// call (a header/footer/page-number's own real text), which is what
+// surfaced it. Found and fixed via a real headless-GPU pixel test
+// (canvas_test.go's own TestFillTextAlignmentPositionsTheRealGlyphBounds)
+// during this same phase, not a separate follow-up.
 func (c *GioCanvas) params() text.Parameters {
-	return text.Parameters{Font: c.giofont(), PxPerEm: fixed.I(int(c.fontSize + 0.5))}
+	return text.Parameters{Font: c.giofont(), PxPerEm: fixed.I(int(c.fontSize + 0.5)), MaxWidth: math.MaxInt}
 }
 
 // MeasureTextWidth shapes text through the real shaper and sums every
@@ -243,12 +300,20 @@ func (c *GioCanvas) FillText(text_ string, x, y float64) {
 	}
 	c.shaper.LayoutString(c.params(), text_)
 	var glyphs []text.Glyph
+	var width, maxAscent, maxDescent fixed.Int26_6
 	for {
 		g, ok := c.shaper.NextGlyph()
 		if !ok {
 			break
 		}
 		glyphs = append(glyphs, g)
+		width += g.Advance
+		if g.Ascent > maxAscent {
+			maxAscent = g.Ascent
+		}
+		if g.Descent > maxDescent {
+			maxDescent = g.Descent
+		}
 	}
 	if len(glyphs) == 0 {
 		return
@@ -257,8 +322,27 @@ func (c *GioCanvas) FillText(text_ string, x, y float64) {
 	// (x, y) lands the shaped run's own baseline exactly where
 	// FillText's contract promises, the same translate-then-paint
 	// sequence gioui.org/widget.Label's own paintGlyph uses (see that
-	// function's own doc comment).
-	off := f32.Pt(float32(x), float32(y))
+	// function's own doc comment). textAlign/textBaseline (task #107,
+	// Phase 31) adjust that offset before the translate, rather than
+	// moving the already-shaped glyphs themselves: "center"/"right"
+	// shift x back by half/all of the run's own real shaped width (not
+	// a guessed average-character-width estimate); "middle" shifts y by
+	// half the run's own real (Ascent-Descent) span -- the same
+	// derivation Context2D's own "middle" baseline uses (the em box
+	// spans baseline-Ascent to baseline+Descent; solving for the
+	// baseline that puts (x, y)'s own y at that box's midpoint gives
+	// dy = y + (Ascent-Descent)/2).
+	dx, dy := x, y
+	switch c.textAlign {
+	case "center":
+		dx -= float64(width) / 64 / 2
+	case "right":
+		dx -= float64(width) / 64
+	}
+	if c.textBaseline == "middle" {
+		dy += float64(maxAscent-maxDescent) / 64 / 2
+	}
+	off := f32.Pt(float32(dx), float32(dy))
 	trans := op.Affine(f32.AffineId().Offset(off)).Push(c.gtx.Ops)
 	path := c.shaper.Shape(glyphs)
 	outline := clip.Outline{Path: path}.Op().Push(c.gtx.Ops)

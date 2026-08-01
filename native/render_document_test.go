@@ -182,3 +182,62 @@ func TestRenderDocumentPaintsANonFloatingImageBlock(t *testing.T) {
 		t.Fatalf("pixel at the image's own real laid-out center (%d, %d) = rgba(%d,%d,%d,%d), want approximately opaque green", cx, cy, r>>8, g>>8, b>>8, a>>8)
 	}
 }
+
+// TestRenderDocumentPaintsPageHeaderFooterAndPageNumber proves
+// drawPageElements (task #107, Phase 31) is genuinely wired into
+// RenderDocument's own real pipeline: a document with real
+// HeaderText/FooterText/PageNumberPosition set paints a different
+// frame than an otherwise-identical document with none of the three
+// configured -- the same "differs from an unconfigured baseline"
+// rigor TestRenderDocumentPaintsANonFloatingImageBlock's own doc
+// comment already establishes for images. This is also the first test
+// in this package to exercise a real multi-character FillText call
+// through RenderDocument's own real pipeline (the character loop
+// itself always draws one rune at a time) -- indirectly re-confirming
+// canvas.go's own Phase 31 MaxWidth fix (see params()'s own doc
+// comment) didn't regress once wired into real page rendering, not
+// just canvas_test.go's own narrower FillText-only tests.
+func TestRenderDocumentPaintsPageHeaderFooterAndPageNumber(t *testing.T) {
+	w, err := headless.NewWindow(900, 1200)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(d *model.Document) *image.RGBA {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{
+			Ops:         &ops,
+			Constraints: layout.Constraints{Max: image.Pt(900, 1200)},
+		}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 1200))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img
+	}
+
+	plain := model.NewDocumentWithReplica("render-document-no-page-elements")
+	plain.Insert("Real body text.")
+
+	withElements := model.NewDocumentWithReplica("render-document-page-elements")
+	withElements.Insert("Real body text.")
+	withElements.HeaderText = "Running Header"
+	withElements.FooterText = "Running Footer"
+	withElements.PageNumberPosition = "bottom-center"
+
+	plainFrame := frame(plain)
+	elementsFrame := frame(withElements)
+
+	if bytes.Equal(plainFrame.Pix, elementsFrame.Pix) {
+		t.Fatal("a document with real header/footer/page-number configured painted identically to one with none -- drawPageElements isn't actually reaching the canvas")
+	}
+}

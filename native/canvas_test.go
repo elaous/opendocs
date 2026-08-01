@@ -186,6 +186,174 @@ func TestDrawImagePaintsRealPixelsIntoTheGivenRect(t *testing.T) {
 	}
 }
 
+// nonWhiteBounds scans img for every pixel that isn't (near-)white and
+// returns their tight bounding box -- used by the alignment/baseline
+// tests below to find where a real shaped glyph run actually painted,
+// not a guessed position. ok=false with nothing found.
+func nonWhiteBounds(img *image.RGBA) (r image.Rectangle, ok bool) {
+	b := img.Bounds()
+	minX, minY, maxX, maxY := b.Max.X, b.Max.Y, b.Min.X-1, b.Min.Y-1
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			cr, cg, cb, _ := img.At(x, y).RGBA()
+			if cr>>8 < 250 || cg>>8 < 250 || cb>>8 < 250 {
+				ok = true
+				if x < minX {
+					minX = x
+				}
+				if x > maxX {
+					maxX = x
+				}
+				if y < minY {
+					minY = y
+				}
+				if y > maxY {
+					maxY = y
+				}
+			}
+		}
+	}
+	if !ok {
+		return image.Rectangle{}, false
+	}
+	return image.Rect(minX, minY, maxX+1, maxY+1), true
+}
+
+// TestFillTextAlignmentPositionsTheRealGlyphBounds proves
+// SetTextAlign's own three values against the real painted pixel
+// bounds of a real shaped run, not the production code's own internal
+// width math re-asserted against itself: default ("left") starts the
+// ink at x, "right" ends it at x, and "center" straddles x at the
+// ink's own real horizontal midpoint -- each checked with a real
+// headless-GPU screenshot (nonWhiteBounds), the same rigor
+// TestDrawImagePaintsRealPixelsIntoTheGivenRect already established
+// for DrawImage.
+func TestFillTextAlignmentPositionsTheRealGlyphBounds(t *testing.T) {
+	w, err := headless.NewWindow(300, 100)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	const x, y = 150.0, 50.0
+
+	frame := func(paint func(c *GioCanvas)) image.Rectangle {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(300, 100)}}
+		canvas.Begin(gtx)
+		canvas.SetFillStyle("rgb(255, 255, 255)")
+		canvas.ClearRect(0, 0, 300, 100)
+		canvas.SetFillStyle("rgb(0, 0, 0)")
+		paint(canvas)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 300, 100))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		b, ok := nonWhiteBounds(img)
+		if !ok {
+			t.Fatal("nothing painted -- FillText never reached the canvas")
+		}
+		return b
+	}
+
+	const tolerance = 3 // real font hinting/antialiasing, not exact-pixel math
+
+	left := frame(func(c *GioCanvas) { c.FillText("Hello", x, y) })
+	if d := left.Min.X - x; d < -tolerance || d > tolerance {
+		t.Errorf("default (left) align: ink starts at x=%d, want close to %v (diff %v)", left.Min.X, x, d)
+	}
+
+	right := frame(func(c *GioCanvas) {
+		c.SetTextAlign("right")
+		c.FillText("Hello", x, y)
+	})
+	if d := right.Max.X - x; d < -tolerance || d > tolerance {
+		t.Errorf("right align: ink ends at x=%d, want close to %v (diff %v)", right.Max.X, x, d)
+	}
+
+	center := frame(func(c *GioCanvas) {
+		c.SetTextAlign("center")
+		c.FillText("Hello", x, y)
+	})
+	mid := (center.Min.X + center.Max.X) / 2
+	if d := float64(mid) - x; d < -tolerance || d > tolerance {
+		t.Errorf("center align: ink's own horizontal midpoint = %d, want close to %v (diff %v)", mid, x, d)
+	}
+
+	// The three alignments must actually differ from each other for
+	// this test to mean anything -- "Hello" is wide enough at this
+	// canvas's own default font size that a same-x draw under each
+	// alignment lands at genuinely different left edges.
+	if left.Min.X == right.Min.X || left.Min.X == center.Min.X {
+		t.Fatalf("left/right/center all painted at the same X (%d/%d/%d) -- SetTextAlign had no effect", left.Min.X, right.Min.X, center.Min.X)
+	}
+}
+
+// TestFillTextBaselineMiddleShiftsInkBelowTheDefaultAlphabeticBaseline
+// proves SetTextBaseline("middle") genuinely uses the shaped run's own
+// real font-metric Ascent/Descent (canvas.go's own doc comment on
+// FillText), not a guessed constant offset: "Hello" has no descenders,
+// so the default alphabetic baseline puts the ink's own bottom edge
+// right at y; middle baseline centers the run's own real em-box on y
+// instead, which -- since a real font's ascent is always taller than
+// its cap height -- measurably shifts the ink's own vertical center
+// below where the alphabetic draw's own vertical center sits.
+func TestFillTextBaselineMiddleShiftsInkBelowTheDefaultAlphabeticBaseline(t *testing.T) {
+	w, err := headless.NewWindow(300, 100)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	const x, y = 20.0, 50.0
+
+	frame := func(paint func(c *GioCanvas)) image.Rectangle {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(300, 100)}}
+		canvas.Begin(gtx)
+		canvas.SetFillStyle("rgb(255, 255, 255)")
+		canvas.ClearRect(0, 0, 300, 100)
+		canvas.SetFillStyle("rgb(0, 0, 0)")
+		paint(canvas)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 300, 100))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		b, ok := nonWhiteBounds(img)
+		if !ok {
+			t.Fatal("nothing painted -- FillText never reached the canvas")
+		}
+		return b
+	}
+
+	alphabetic := frame(func(c *GioCanvas) { c.FillText("Hello", x, y) })
+	const tolerance = 3
+	if d := alphabetic.Max.Y - y; d < -tolerance || d > tolerance {
+		t.Errorf("default (alphabetic) baseline: ink's own bottom edge = %d, want close to %v (diff %v) -- \"Hello\" has no descenders, so its bottom edge should sit right at the baseline", alphabetic.Max.Y, y, d)
+	}
+
+	middle := frame(func(c *GioCanvas) {
+		c.SetTextBaseline("middle")
+		c.FillText("Hello", x, y)
+	})
+
+	alphaCenter := (alphabetic.Min.Y + alphabetic.Max.Y) / 2
+	middleCenter := (middle.Min.Y + middle.Max.Y) / 2
+	if middleCenter <= alphaCenter {
+		t.Errorf("middle baseline's own ink vertical center (%d) is not below alphabetic's own (%d) -- SetTextBaseline(\"middle\") had no real effect", middleCenter, alphaCenter)
+	}
+}
+
 // TestDrawImageIsANoOpForNonPositiveSize confirms the same "paint
 // nothing, don't crash" guard FillRect's own w<=0/h<=0 check already
 // has -- a caller passing a non-positive size (e.g. a not-yet-decoded

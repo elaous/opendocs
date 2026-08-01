@@ -28,6 +28,7 @@ package native
 
 import (
 	"image"
+	"strconv"
 
 	"gioui.org/layout"
 	"gioui.org/op/clip"
@@ -57,6 +58,18 @@ const (
 	// rgba(...) form, so this is the identical string, not a
 	// reimplementation of the color.
 	selectionColor = "rgba(37, 99, 235, 0.25)"
+	// pageElementColor/pageElementFontSize/pageElementInset (task #107,
+	// Phase 31) mirror editor/rendering.go's own hardcoded
+	// drawPageElements styling exactly (that file's own unexported
+	// pageElementFontSize/pageElementInset constants) -- a small,
+	// intentional, disclosed duplication of two float64 literals rather
+	// than exporting them from the wasm-gated editor package just for
+	// this, the same "copy the two constants" call every other
+	// hardcoded style value in this file (backdropColor, caretWidth,
+	// ...) already makes for its own real-web-build counterpart.
+	pageElementColor    = "rgb(107, 114, 128)"
+	pageElementFontSize = 10.0
+	pageElementInset    = 50.0
 )
 
 // RenderDocument draws d onto canvas for one frame, against lay (this
@@ -96,6 +109,7 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 	for p := 0; p < lay.Pages; p++ {
 		canvas.SetFillStyle(pageColor)
 		canvas.FillRect(0, d.PageTop(p)-scrollY, w, h)
+		drawPageElements(canvas, d, p, lay.Pages, w, h, scrollY)
 	}
 
 	drawImageBlocks(canvas, d, lay, scrollY)
@@ -160,6 +174,82 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 		canvas.SetFillStyle(caretColor)
 		canvas.FillRect(cl.X, top-scrollY, caretWidth, rh)
 	}
+}
+
+// drawPageElements paints page p's own header/footer text and page
+// number (task #107, Phase 31), mirroring editor/rendering.go's own
+// drawPageElements: a no-op with none of the three configured (the
+// same "pay for only what you use" guard that function's own doc
+// comment describes), otherwise the identical portable
+// model.ResolveHeaderFooterText/model.ParsePageNumberPosition/
+// model.FormatPageNumber math the real web build uses, so a document
+// carrying real HeaderText/FooterText/PageNumberPosition/
+// PageNumberFormat (however it got there -- native has no UI of its
+// own to set them yet, task #85/#84's own panels aren't wired here)
+// reads exactly the same on native as it would on the real web build.
+// (x, y) is always (0, d.PageTop(p)-scrollY) at every real call site
+// (RenderDocument's own per-page loop) -- passed through rather than
+// recomputed here so this function stays a pure function of its own
+// arguments, the same shape drawImageBlocks/scroll.go's own
+// clampScroll/scrollToCursor already establish for testability.
+//
+// canvas.SetTextAlign("left")/SetTextBaseline("alphabetic") at the end
+// resets GioCanvas's own new Phase 31 state back to its default --
+// this file has no Save/Restore equivalent of editor/rendering.go's
+// own ed.ctx.Save()/Restore() bracketing, so leaving either set would
+// otherwise leak into the character-glyph FillText loop that runs
+// right after this in RenderDocument.
+func drawPageElements(canvas *GioCanvas, d *model.Document, p, total int, w, h, scrollY float64) {
+	header := model.ResolveHeaderFooterText(d.HeaderText, p, total)
+	footer := model.ResolveHeaderFooterText(d.FooterText, p, total)
+	pos := model.ParsePageNumberPosition(d.PageNumberPosition)
+	if header == "" && footer == "" && pos == model.PageNumberOff {
+		return
+	}
+
+	x, y := 0.0, d.PageTop(p)-scrollY
+	canvas.SetFont(strconv.Itoa(int(pageElementFontSize)) + "px sans-serif")
+	canvas.SetFillStyle(pageElementColor)
+	canvas.SetTextBaseline("middle")
+
+	if header != "" {
+		canvas.SetTextAlign("center")
+		canvas.FillText(header, x+w/2, y+pageElementInset)
+	}
+	if footer != "" {
+		canvas.SetTextAlign("center")
+		canvas.FillText(footer, x+w/2, y+h-pageElementInset)
+	}
+
+	if pos != model.PageNumberOff {
+		text := model.FormatPageNumber(model.ParsePageNumberFormat(d.PageNumberFormat), p, total)
+		ml, mr := d.EffectiveMarginLeft(), d.EffectiveMarginRight()
+		var tx, ty float64
+		switch pos {
+		case model.PageNumberTopLeft:
+			canvas.SetTextAlign("left")
+			tx, ty = x+ml, y+pageElementInset
+		case model.PageNumberTopCenter:
+			canvas.SetTextAlign("center")
+			tx, ty = x+w/2, y+pageElementInset
+		case model.PageNumberTopRight:
+			canvas.SetTextAlign("right")
+			tx, ty = x+w-mr, y+pageElementInset
+		case model.PageNumberBottomLeft:
+			canvas.SetTextAlign("left")
+			tx, ty = x+ml, y+h-pageElementInset
+		case model.PageNumberBottomRight:
+			canvas.SetTextAlign("right")
+			tx, ty = x+w-mr, y+h-pageElementInset
+		default: // model.PageNumberBottomCenter
+			canvas.SetTextAlign("center")
+			tx, ty = x+w/2, y+h-pageElementInset
+		}
+		canvas.FillText(text, tx, ty)
+	}
+
+	canvas.SetTextAlign("left")
+	canvas.SetTextBaseline("alphabetic")
 }
 
 // drawImageBlocks paints every non-floating BlockImage line's own

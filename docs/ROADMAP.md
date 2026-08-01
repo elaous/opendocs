@@ -4533,6 +4533,115 @@ depends on what:
   plain standard library, and `op`/`op/paint`/`f32` are already stock
   Gio packages -- no new goxgio capability was needed).
 
+  **Phase 31 (done): page header/footer/page-number rendering on the
+  native document canvas (MOBILE.md's own Tier D item 13, partial),
+  plus a real pre-existing text-layout bug found and fixed along the
+  way.** `native/canvas.go`'s `GioCanvas` gains `SetTextAlign`/
+  `SetTextBaseline`, native's stand-ins for
+  `Context2D.SetTextAlign`/`SetTextBaseline`, narrowed to the three/two
+  values `editor/rendering.go`'s own `drawPageElements` actually calls
+  ("left"/"center"/"right"; "alphabetic"/"middle"). `FillText` itself
+  now tracks each shaped run's own real width (summed `Advance`) and
+  real font metrics (max `Ascent`/`Descent` across the run's own
+  glyphs) in the same pass that already shapes the glyphs, then adjusts
+  its paint offset before translating: "center"/"right" shift x back
+  by half/all of the run's own real shaped width; "middle" shifts y by
+  half the run's own real `(Ascent-Descent)` span -- derived, not
+  guessed, from solving for the baseline that puts the em box's own
+  midpoint at the caller's y (the em box spans `baseline-Ascent` to
+  `baseline+Descent`; centering that on y gives `baseline = y +
+  (Ascent-Descent)/2`).
+
+  New file-scoped `drawPageElements` (`render_document.go`) mirrors
+  `editor/rendering.go`'s own function of the same name field for
+  field: a no-op with none of `HeaderText`/`FooterText`/
+  `PageNumberPosition` configured, otherwise the identical portable
+  `model.ResolveHeaderFooterText`/`model.ParsePageNumberPosition`/
+  `model.FormatPageNumber`/`model.ParsePageNumberFormat` math the real
+  web build uses -- so a document carrying real page-element text reads
+  identically on native (however it got there; native has no UI of its
+  own yet to set these, task #84/#85's own panels aren't wired here).
+  `pageElementFontSize`/`pageElementInset` are duplicated as two
+  float64 constants in `render_document.go` (mirroring
+  `editor/rendering.go`'s own unexported constants of the same values)
+  rather than exporting them from the wasm-gated `editor` package for
+  this alone -- the same small, disclosed constant-duplication
+  `backdropColor`/`caretWidth` and friends already establish for their
+  own real-web-build counterparts. Called from `RenderDocument`'s own
+  per-page loop, right after each page's own fill rect.
+
+  **A real, pre-existing bug was found and fixed while writing this
+  phase's own tests, not introduced by it.** `GioCanvas.params()` never
+  set `text.Parameters.MaxWidth`, leaving it at its own zero value --
+  which `gioui.org/text`'s real wrapping logic reads as "wrap after
+  zero pixels of width," forcing *every single glyph* in a multi-
+  character `FillText` call onto its own line (each glyph landing at
+  shaped-space X=0, Y stepping down by roughly a line height per
+  glyph, confirmed by directly inspecting `text.Glyph` values from a
+  `LayoutString("Hello")` call: five glyphs, all X=0, Y = 15, 34, 53,
+  72, 91). This was invisible through every earlier phase because
+  `RenderDocument`'s own character-by-character loop only ever calls
+  `FillText` with one rune at a time (a single glyph "wrapping to its
+  own line" is a no-op), and `MeasureTextWidth` only ever sums each
+  glyph's own `Advance` regardless of its shaped position -- neither
+  of `FillText`'s two pre-Phase-31 real call sites depended on
+  `MaxWidth` at all. `drawPageElements` is the first real production
+  code in this package to shape a genuine multi-character string in
+  one `FillText` call (a header/footer/page-number's own real text),
+  which is what surfaced it -- caught by
+  `TestFillTextAlignmentPositionsTheRealGlyphBounds`'s own real
+  headless-GPU pixel assertions failing with a real (not off-by-one)
+  discrepancy, traced down via three throwaway debug tests (glyph
+  count/positions, ink bounding box vs. `MeasureTextWidth`'s own
+  reported width) before landing on the actual cause in
+  `gioui.org/text.Parameters`'s own doc comment. Fixed by setting
+  `MaxWidth: math.MaxInt`, matching how every real call site in this
+  codebase actually wants text.Shaper to behave: `FillText` shapes
+  exactly the string it's given as one line, never wrapping, since
+  `model.LayoutDocument` (not the shaper) already owns all of this
+  app's own line-wrapping decisions.
+
+  Verified with 3 new tests. `native/canvas_test.go` (2 tests) proves
+  the new alignment/baseline behavior against real painted pixel
+  bounds, not the production code's own internal math re-asserted
+  against itself: `TestFillTextAlignmentPositionsTheRealGlyphBounds`
+  draws "Hello" under all three `SetTextAlign` values at the same x and
+  confirms each real screenshot's own non-white ink bounding box
+  starts/ends/straddles x correctly (and that the three results
+  genuinely differ from each other -- this is the test that caught the
+  `MaxWidth` bug above);
+  `TestFillTextBaselineMiddleShiftsInkBelowTheDefaultAlphabeticBaseline`
+  confirms the default (alphabetic) baseline puts a descender-free
+  word's own ink bottom edge at y, and that `SetTextBaseline("middle")`
+  measurably shifts the ink's own vertical center below where the
+  alphabetic draw's own center sits (a real font's ascent always
+  exceeds its cap height, so centering the full em box shifts a
+  short-glyph word's own ink down, not just "somewhere different").
+  `native/render_document_test.go` adds
+  `TestRenderDocumentPaintsPageHeaderFooterAndPageNumber`, proving
+  `drawPageElements` is genuinely wired into `RenderDocument`'s own
+  real pipeline (not just unit-tested against `FillText`/
+  `SetTextAlign` in isolation): a document with real `HeaderText`/
+  `FooterText`/`PageNumberPosition` set paints a different frame than
+  an otherwise-identical one with none configured -- and, as a side
+  effect, is this package's first test to exercise a real multi-
+  character `FillText` call through `RenderDocument`'s own real
+  pipeline end to end, re-confirming the `MaxWidth` fix once wired into
+  real page rendering, not just `canvas_test.go`'s own narrower
+  FillText-only tests.
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the full
+  `native` test suite (every earlier phase's own tests included, now
+  including these 3 -- and re-confirmed green *after* the `MaxWidth`
+  fix, not just before it) passes under the same headless-GPU
+  invocation (`LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...
+  -count=1`, 13.622s); the OnDesign root `editor` module is unaffected
+  (no `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless; `gojiberry` is also unaffected this
+  phase (`math`/`strconv` are plain standard library -- no new goxgio
+  capability was needed).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

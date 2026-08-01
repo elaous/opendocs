@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 30 as of this writing).
+Phase 31 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -76,7 +76,13 @@ Phase 30, non-floating image blocks paint for real too: a new
 `GioCanvas.DrawImage` decodes and caches real `data:` URL images, drawn
 at each `BlockImage` line's own real laid-out position -- floating
 images, crop, and rotation remain open (MOBILE.md's own Tier D item
-12).
+12). As of Phase 31, real page headers/footers/page numbers paint too
+(`drawPageElements`, plus new `GioCanvas.SetTextAlign`/
+`SetTextBaseline` to support them) -- this phase also found and fixed
+a real pre-existing bug (`GioCanvas.params()` never set `MaxWidth`,
+so any multi-character `FillText` call would have wrapped one glyph
+per line; invisible until now since every earlier caller only ever
+drew one rune at a time).
 
 ## Remaining scope, by tier
 
@@ -325,9 +331,12 @@ selection needs exactly what Phase 18 just added.
     yet, though the underlying `ImageDisplaySize` math already handles
     both), captions, and backgrounds/avatars (`BackgroundImageForPage`
     isn't wired into `drawPages`' own native equivalent at all).
-13. `redrawImpl`'s other paint layers: spellcheck squiggles, comments,
-    presence cursors, Design-mode frame borders, table grids,
-    footnotes/headers/page numbers.
+13. `redrawImpl`'s other paint layers, partially done (Phase 31):
+    headers/footers/page numbers now render (`drawPageElements`,
+    reusing `model.ResolveHeaderFooterText`/`ParsePageNumberPosition`/
+    `FormatPageNumber` -- native has no UI to *set* them yet, only to
+    show them). Still open: spellcheck squiggles, comments, presence
+    cursors, Design-mode frame borders, table grids, footnotes.
 14. ~~**Clipboard (copy/paste) via Gio's system clipboard
     integration.**~~ **Done (Phase 29).** Ctrl/Cmd+C/X/V on
     `native/interact.go`'s own document canvas drive real
@@ -618,6 +627,24 @@ selection needs exactly what Phase 18 just added.
   (`canvas_test.go`) builds a real, decodable PNG data URL via
   `image.NewNRGBA`/`png.Encode`, since (unlike `editor/model`'s own
   test fixtures) these tests genuinely decode their image payloads.
+- **New in Phase 31**: 3 tests, checking real painted pixel bounds
+  rather than re-asserting the production code's own internal math.
+  `TestFillTextAlignmentPositionsTheRealGlyphBounds`
+  (`canvas_test.go`) draws the same word under all three
+  `SetTextAlign` values at the same x and confirms each real
+  screenshot's own non-white ink bounds start/end/straddle x
+  correctly -- this is the test that caught the `MaxWidth` bug (see
+  above): it failed with a real, large positional discrepancy before
+  the fix, not an off-by-one.
+  `TestFillTextBaselineMiddleShiftsInkBelowTheDefaultAlphabeticBaseline`
+  confirms the default (alphabetic) baseline puts a descender-free
+  word's own ink bottom edge at y, and that `SetTextBaseline("middle")`
+  measurably shifts the ink's own vertical center below that.
+  `TestRenderDocumentPaintsPageHeaderFooterAndPageNumber`
+  (`render_document_test.go`) proves `drawPageElements` is genuinely
+  wired into `RenderDocument`'s own real pipeline, and doubles as this
+  package's first test exercising a real multi-character `FillText`
+  call through the full real rendering pipeline end to end.
 
 **What's still missing, and why it matters:**
 
