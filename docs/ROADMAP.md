@@ -4052,6 +4052,134 @@ depends on what:
   phase) and its own `go build`/`go vet`/`gofmt -l .` (both plain and
   `GOOS=js GOARCH=wasm`) were re-confirmed clean regardless.
 
+  **Phase 26 (done): real scrolling for the native document canvas
+  (MOBILE.md's own Tier B item 7), closing out Tier B's own numbered
+  list.** `RenderDocumentWidget` no longer sizes itself to the
+  document's own full content height unconditionally -- it now reports
+  `min(contentHeight, gtx.Constraints.Max.Y)`, a real bounded viewport,
+  with `cmd/native/main.go`'s own `layout.Flex` reserving exactly that
+  much space rather than however tall the whole document happens to be.
+
+  New file `native/scroll.go` adds three pure functions, each a direct
+  port of `main.gox.go`'s own `(*editor).clampScroll`/
+  `(*editor).scrollToCursor`, narrowed to native's page-only model (no
+  pageless view or header/footer "page furniture" exists on native yet
+  -- an already-disclosed Tier D gap): `clampScroll(scrollY, contentH,
+  viewportH)` keeps a scroll position within `[0, contentH-viewportH]`;
+  `scrollToCursor(d, lay, scrollY, viewportH)` nudges it just enough to
+  keep the cursor's own current row (`model.RowBoxTop` +
+  `d.RowHeightAt`, the whole logical line's own tallest run -- not
+  `CaretHeightAt`, which is the narrower font-size-of-the-character-
+  before-the-cursor value `render_document.go`'s own caret/selection
+  paint code uses for a different purpose) inside the viewport, mirroring
+  `main.gox.go`'s own "every redraw" trigger; `updateScrollFromWheel`
+  drives `scrollY` from a real `gesture.Scroll` (the same production Gio
+  gesture type `gioui.org/layout.List` itself uses internally, confirmed
+  by reading `layout/list.go`'s own `update` method, chosen over raw
+  `pointer.Scroll` filtering to match idiomatic Gio rather than
+  reinventing wheel-event handling) via a freshly-computed
+  `pointer.ScrollRange` each frame, the same pattern `layout.List`'s own
+  `xrange`/`yrange` establishes.
+
+  `canvasInput` (`interact.go`) gained two persistent fields alongside
+  its existing `drag gesture.Drag`: `scroll gesture.Scroll` and
+  `scrollY float64` (native's own analogue of `main.gox.go`'s
+  `ed.scrollY`, with no long-lived per-document struct of its own to
+  hang it off -- `GioCanvas` is the closest thing, so it lives there).
+  `HandleDocumentInput`'s signature grew two parameters,
+  `scrollY, contentH float64`: `scrollY` converts a click/drag's own
+  local `Position.Y` back to document-absolute Y (`y := ...Y +
+  scrollY`, mirroring `main.gox.go`'s own `OnMouseDown` addition of
+  `ed.scrollY`) before hit-testing, and `contentH` bounds how far
+  wheel-scroll can move `scrollY`. The wheel-driven update itself
+  (`canvas.input.scrollY = updateScrollFromWheel(...)`) runs at the very
+  end of `HandleDocumentInput`, deliberately one frame after that same
+  frame's own paint -- an intentional extension of this codebase's
+  already-established "input handling happens after paint, takes effect
+  next frame" pattern (already true for typing/clicking; a real window's
+  continuous repaint makes the one-frame lag imperceptible).
+
+  `RenderDocument` no longer computes its own `lay` internally -- it
+  takes `lay *model.Layout, scrollY float64` as parameters instead,
+  since `RenderDocumentWidget` now needs `lay` computed *before* calling
+  `RenderDocument` to work out the frame's own scroll adjustments. Every
+  absolute Y painted (`ClearRect`/`FillRect` backdrop, per-page
+  `FillRect`, `FillText` glyphs, selection-highlight `FillRect`, caret
+  `FillRect`) now has `-scrollY` subtracted, mirroring
+  `main.gox.go`'s own redrawImpl `cl.Y - ed.scrollY` call sites exactly.
+  A `clip.Rect` bounds all painting to the real viewport. This is a
+  small, deliberate breaking change to an internal (same-package-only)
+  API -- fixed at its 3 existing call sites
+  (`interact_test.go`'s `interactFrame` helper,
+  `render_document_test.go`'s two direct calls), all passing `scrollY:
+  0` and a full-content-height `size` to preserve those tests' own prior
+  (non-scrolling-focused) semantics unchanged.
+
+  Two real test bugs were found and fixed while writing
+  `native/scroll_test.go`, both self-caught by the "implement -> verify"
+  cycle before either reached this writeup: first, `scrollToCursor`'s
+  own test initially hardcoded row 0's box top as `0`, when the
+  document's own default top margin (`EffectiveMarginTop`, 96px) puts
+  it around 80px -- fixed by computing `model.RowBoxTop(lay.Chars[0].Y,
+  d.RowHeightAt(0))` dynamically instead of assuming a document starts
+  flush with `y=0`. Second, the hit-testing-while-scrolled test
+  initially set `canvas.input.scrollY` to a character's raw *baseline*
+  Y rather than its row's own `RowBoxTop` -- since
+  `RenderDocumentWidget`'s own `scrollToCursor` call runs every frame
+  and compares against `RowBoxTop` (a row's box top always sits above
+  its own baseline by the row's ascent), it silently detected `top <
+  scrollY` as true and overrode the manually-set value before the
+  click's own frame processed the hit-test, so the click resolved
+  against a different scrollY than the one the test's own expected value
+  was computed from -- fixed by computing the manually-set scrollY via
+  `RowBoxTop` too, making the override a no-op rather than a silent
+  correction, with a comment documenting the exact reasoning so it isn't
+  reintroduced. Both were pure test-code bugs; the production
+  `scroll.go` logic was correct throughout.
+
+  Verified with 6 new tests (`native/scroll_test.go`):
+  `TestClampScrollKeepsWithinBounds` (pure, table-driven, 4 cases, no
+  GPU); `TestScrollToCursorKeepsCursorRowVisible` (pure, builds a real
+  40-line document and a real `model.LayoutDocument` result with no
+  headless-GPU window at all -- confirmed `gioui.org/text.Shaper` can
+  measure/shape text with no GPU dependency, since only the later
+  `Fill*`/`FillText` *paint* calls touch a GPU surface, a new pattern in
+  this codebase's own test files); `TestRenderDocumentWidgetReportsBoundedViewport`
+  (a 300px-tall window against a 1056px document reports `Size.Y ==
+  300`; a 1200px-tall window reports `Size.Y == 1056`, the content's own
+  real height, not stretched); `TestScrollWheelMovesTheRealViewportAndClampsAtEdges`
+  (queues a real `pointer.Event{Kind: pointer.Scroll}` through a real
+  `input.Router`, confirms `scrollY` moves by exactly the wheel delta
+  and clamps at both edges for extreme deltas);
+  `TestClickAccountsForScrollWhenHitTesting` (a real click at a scrolled
+  position resolves to the exact document index independent
+  `model.HitTest` math predicts against the same absolute coordinates,
+  proving `HandleDocumentInput`'s own `y+scrollY` conversion is correct
+  end to end through the real router/gesture path, not just plausible in
+  isolation); `TestRenderDocumentPaintsScrolledContentDifferently`
+  (pixel-diff proof, mirroring `TestRenderDocumentPaintsMoreForLongerText`'s
+  own rigor, that `scrollY=0` and `scrollY=400` genuinely paint different
+  frames). Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the
+  full `native` test suite (every earlier phase's own tests included,
+  now including these 6) passes under the same headless-GPU invocation
+  (`LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`,
+  11.633s); the OnDesign root `editor` module is unaffected (no
+  `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless; `gojiberry` is also unaffected this
+  phase (`gesture.Scroll` is already a stock Gio type -- no new goxgio
+  capability was needed, unlike Phase 24/25's own `SetValue`/
+  `SetChecked` additions).
+
+  Disclosed remaining gap: `gesture.Scroll` itself supports touch
+  drag/fling internally per its own doc comment, but this phase only
+  exercises and tests real mouse-wheel (`pointer.Scroll`) events --
+  touch-drag-to-scroll on native is present (the same gesture handles
+  both) but genuinely untested here, since this environment has no touch
+  input source to drive a real `pointer.Drag`-turned-scroll sequence
+  through. Worth a dedicated follow-up test once there's a reason to
+  trust that path specifically (e.g. ahead of Tier C's Android build).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

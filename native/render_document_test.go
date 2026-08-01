@@ -59,7 +59,8 @@ func TestRenderDocumentPaintsARealPageAndRealGlyphs(t *testing.T) {
 	canvas := NewGioCanvas(th.Shaper)
 
 	got := frame(func(gtx layout.Context) {
-		RenderDocument(gtx, canvas, d)
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
 	})
 
 	if bytes.Equal(blank.Pix, got.Pix) {
@@ -88,7 +89,8 @@ func TestRenderDocumentPaintsMoreForLongerText(t *testing.T) {
 			Ops:         &ops,
 			Constraints: layout.Constraints{Max: image.Pt(900, 700)},
 		}
-		RenderDocument(gtx, canvas, d)
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
 		if err := w.Frame(&ops); err != nil {
 			t.Fatalf("Frame: %v", err)
 		}

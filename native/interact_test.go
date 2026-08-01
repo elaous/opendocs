@@ -70,7 +70,12 @@ func dragTo(x, y float64) pointer.Event {
 // hit-testing path, not just the handler function's own logic in
 // isolation. Returning lay lets a test target a click at a character's
 // own *this-frame* position (see this file's own doc comment on why
-// that matters more than it sounds like it should).
+// that matters more than it sounds like it should). size is always the
+// document's own full content dims here, not a real bounded viewport
+// (scrollY 0) -- this file's own tests are about click/drag/keyboard
+// hit-testing, not scrolling (see scroll_test.go for that), and every
+// document these tests build is small enough to fit in the 900x700
+// window whole anyway.
 func interactFrame(t *testing.T, w *headless.Window, router *input.Router, canvas *GioCanvas, d *model.Document, onEdit func()) *model.Layout {
 	t.Helper()
 	var ops op.Ops
@@ -79,10 +84,12 @@ func interactFrame(t *testing.T, w *headless.Window, router *input.Router, canva
 		Source:      router.Source(),
 		Constraints: layout.Constraints{Max: image.Pt(900, 700)},
 	}
-	lay := RenderDocument(gtx, canvas, d)
+	lay := model.LayoutDocument(canvas, d)
 	w2, h2 := d.PageDimensions()
-	size := image.Pt(int(w2), int(d.PageTop(lay.Pages-1)+h2))
-	HandleDocumentInput(gtx, canvas, d, lay, size, onEdit)
+	contentH := d.PageTop(lay.Pages-1) + h2
+	size := image.Pt(int(w2), int(contentH))
+	RenderDocument(gtx, canvas, d, lay, 0)
+	HandleDocumentInput(gtx, canvas, d, lay, size, 0, contentH, onEdit)
 	router.Frame(gtx.Ops)
 	if err := w.Frame(&ops); err != nil {
 		t.Fatalf("Frame: %v", err)

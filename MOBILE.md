@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 25 as of this writing).
+Phase 26 as of this writing).
 
 ## Status: Tier A's core editing loop is done; Tier B is underway (toolbar formatting + live History, Find, Margins, and Settings panels)
 
@@ -53,7 +53,15 @@ validation the real web build applies -- its four `<select>`s needed no
 new capability at all (a goxgio `<select>` turned out to already be a
 controlled component, reading its own selection fresh from the tree
 every frame), but its checkboxes needed `SetValue`'s own missing
-counterpart, so this phase added `Renderer.SetChecked` too.
+counterpart, so this phase added `Renderer.SetChecked` too. As of
+Phase 26, `RenderDocumentWidget` is a real bounded viewport instead of
+sizing to the document's own full content height: a real
+`gesture.Scroll` (mouse-wheel today, the same gesture also supports
+touch drag/fling internally though that path isn't yet exercised)
+drives a real `scrollY` clamped to `[0, contentH-viewportH]` and nudged
+to keep the cursor's own row in view on every frame, mirroring
+`main.gox.go`'s own `ed.scrollY` exactly -- closing out the last item
+in Tier B's own numbered list.
 
 ## Remaining scope, by tier
 
@@ -236,11 +244,18 @@ selection needs exactly what Phase 18 just added.
    handler (a plain map write, last one wins). Phase 23/24/25 all
    caught this proactively, before any wiring code existed, rather than
    the hard way Phase 22 found it for `"toolbar-history"`.
-7. **Scrolling.** `RenderDocumentWidget` sizes to the full document
-   height with no viewport/scroll. Needs mouse-wheel
-   (`pointer.ScrollEvent`) or touch-drag driving a scroll offset,
-   subtracted from `CharLayout.Y` at paint time (mirrors `ed.scrollY`
-   in `redrawImpl`).
+7. ~~**Scrolling.**~~ **Done (Phase 26).** `RenderDocumentWidget` now
+   reports a real bounded viewport (`min(contentHeight,
+   gtx.Constraints.Max.Y)`, not the document's own full height
+   unconditionally) and a real `gesture.Scroll` (the same production
+   gesture `gioui.org/layout.List` itself uses) drives `scrollY`,
+   subtracted from every absolute Y at paint time and added back at
+   hit-test time -- `native/scroll.go`'s own
+   `clampScroll`/`scrollToCursor`/`updateScrollFromWheel`, direct ports
+   of `main.gox.go`'s own `clampScroll`/`scrollToCursor` methods.
+   Touch-drag-to-scroll is present (the same `gesture.Scroll` handles
+   both input kinds) but not yet exercised by a test in this
+   environment (no touch input source to drive one).
 
 ### Tier C -- platform/packaging (the part actually named "mobile")
 
@@ -469,6 +484,33 @@ selection needs exactly what Phase 18 just added.
   UI language, an unknown storage backend, a blank autosave value) and
   confirms the valid ones land in the real config while every invalid
   one leaves it untouched.
+- **New in Phase 26**: 6 tests in `native/scroll_test.go`.
+  `TestClampScrollKeepsWithinBounds` is pure and table-driven (4 cases,
+  no GPU). `TestScrollToCursorKeepsCursorRowVisible` is also pure --
+  builds a real tall document and a real `model.LayoutDocument` result
+  with no headless-GPU window at all (confirmed `gioui.org/text.Shaper`
+  can measure/shape text with no GPU dependency, since only the later
+  `Fill*`/`FillText` *paint* calls touch a GPU surface, a new pattern in
+  this codebase's own tests) and confirms a below-viewport cursor
+  scrolls down, an already-visible cursor leaves `scrollY` unchanged,
+  and an above-viewport cursor scrolls back up, in each case to exactly
+  the row's own `model.RowBoxTop`/`RowHeightAt`-derived value.
+  `TestRenderDocumentWidgetReportsBoundedViewport` confirms a
+  shorter-than-content window reports its own height as `Dimensions.Size.Y`
+  while a taller-than-content window reports the content's own real
+  height instead (not stretched to fill). `TestScrollWheelMovesTheRealViewportAndClampsAtEdges`
+  queues a real `pointer.Event{Kind: pointer.Scroll}` through a real
+  `input.Router` and confirms `scrollY` moves by exactly the wheel delta
+  and clamps at both `0` and `contentH-viewportH` for extreme deltas.
+  `TestClickAccountsForScrollWhenHitTesting` confirms a real click at a
+  scrolled position resolves to the exact document index independent
+  `model.HitTest` math predicts against the same absolute coordinates --
+  proof `HandleDocumentInput`'s own `y+scrollY` conversion is correct
+  end to end through the real router/gesture path, not just plausible in
+  isolation. `TestRenderDocumentPaintsScrolledContentDifferently` is a
+  pixel-diff proof (mirroring `TestRenderDocumentPaintsMoreForLongerText`'s
+  own rigor) that `scrollY=0` and `scrollY=400` genuinely paint different
+  frames.
 
 **What's still missing, and why it matters:**
 

@@ -15,6 +15,12 @@
 // as the event.Tag/focus target across every frame -- Gio's own
 // focus/filter machinery identifies a target by pointer identity, so
 // this needs no separate wrapper type of its own.
+//
+// As of Phase 26, HandleDocumentInput also processes real mouse-wheel/
+// touch-scroll gestures (gesture.Scroll, the same real Gio gesture
+// gioui.org/layout.List's own real scrolling is built on) -- see
+// scroll.go's own package doc comment for the fuller design and why
+// scrollY lives on canvasInput alongside drag.
 package native
 
 import (
@@ -53,6 +59,19 @@ import (
 // canvas.go stays purely about drawing, this file about input.
 type canvasInput struct {
 	drag gesture.Drag
+	// scroll is native's own real mouse-wheel/touch-scroll gesture
+	// (task #107, Phase 26) -- see scroll.go's own
+	// updateScrollFromWheel for how it drives scrollY.
+	scroll gesture.Scroll
+	// scrollY is how many pixels of document content are scrolled
+	// above the viewport's own top edge -- mirrors main.gox.go's own
+	// ed.scrollY exactly: subtracted from every absolute Y at paint
+	// time (render_document.go), added back to every pointer Y at
+	// hit-test time (below), kept in [0, maxScroll] by scroll.go's own
+	// clampScroll. Persists here (not a local var in
+	// RenderDocumentWidget) for the same reason drag above does: it
+	// must survive across frames.
+	scrollY float64
 }
 
 // HandleDocumentInput processes one frame's worth of real pointer and
@@ -61,9 +80,19 @@ type canvasInput struct {
 // position to a document index through the exact same
 // model.Document.PageAt/model.HitTest math main.gox's own OnMouseDown
 // handler uses -- not a native-only reimplementation of hit-testing.
-// size is the document's own laid-out (w, h) in the same local
-// coordinate space RenderDocument already draws in, used to bound the
-// click/focus area to exactly the document's own painted extent.
+// size is the viewport's own (w, h) in the same local coordinate space
+// RenderDocument already draws in, used to bound the click/focus/
+// scroll area to exactly the viewport RenderDocumentWidget allocated
+// this frame -- not necessarily the document's own full painted
+// extent any more (task #107, Phase 26): scrollY is this frame's own
+// already-computed vertical scroll offset (RenderDocumentWidget's own
+// canvas.input.scrollY, kept in sync with what RenderDocument just
+// painted at), added to a click/drag's own local Y before hit-testing
+// so it resolves against the document's real absolute coordinate
+// space the same way main.gox's own OnMouseDown adds ed.scrollY back
+// in; contentH is the document's own full stacked-pages height, needed
+// alongside size.Y (this frame's own viewportH) to bound how far a
+// real mouse-wheel/touch-scroll gesture is allowed to move scrollY.
 //
 // Covered: a left click places the cursor (collapsing any selection,
 // model.Document.ResetCursorTo -- the same effect a plain click has in
@@ -99,9 +128,10 @@ type canvasInput struct {
 //
 // Deliberately not yet covered: Alt-click multi-cursor -- a real,
 // separate follow-up, not an oversight.
-func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Document, lay *model.Layout, size image.Point, onEdit func()) {
+func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Document, lay *model.Layout, size image.Point, scrollY, contentH float64, onEdit func()) {
 	area := clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops)
 	canvas.input.drag.Add(gtx.Ops)
+	canvas.input.scroll.Add(gtx.Ops)
 	// canvas itself (not canvas.input.drag) is the tag every
 	// key.FocusCmd/key.FocusFilter/key.Filter call below addresses --
 	// gioui.org/widget.Editor's own real Layout does the exact same
@@ -122,7 +152,12 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 		if !ok {
 			break
 		}
-		x, y := float64(ev.Position.X), float64(ev.Position.Y)
+		// ev.Position arrives in the viewport's own local coordinate
+		// space (0 at the visible top edge); +scrollY converts it back
+		// into the document's real absolute coordinate space
+		// CharLayout.Y/PageAt/HitTest all use -- the same addition
+		// main.gox's own OnMouseDown makes against ed.scrollY.
+		x, y := float64(ev.Position.X), float64(ev.Position.Y)+scrollY
 		page := d.PageAt(y)
 		idx := model.HitTest(lay, page, x, y)
 		switch ev.Kind {
@@ -133,6 +168,15 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 			d.MoveCursor(idx, true)
 		}
 	}
+
+	// Real mouse-wheel/touch-scroll (task #107, Phase 26): updated here
+	// (after this frame's own paint already happened in
+	// RenderDocumentWidget) rather than before, the same one-frame-lag
+	// posture every other real edit in this function already has --
+	// RenderDocument always paints with whatever canvas.input.scrollY
+	// was left at the *end* of the previous frame, and a real
+	// window repaints continuously, so the lag is imperceptible.
+	canvas.input.scrollY = updateScrollFromWheel(gtx, canvas, scrollY, contentH, float64(size.Y))
 
 	// Optional: key.ModShift on every named-key filter below -- with
 	// neither Required nor Optional set, gioui.org/io/input's own
