@@ -3,6 +3,7 @@ package native
 import (
 	"image"
 	"testing"
+	"time"
 
 	"gioui.org/f32"
 	"gioui.org/gpu/headless"
@@ -34,6 +35,27 @@ func pressAt(x, y float64) pointer.Event {
 	}
 }
 
+// dragTo builds a synthetic pointer.Move event at (x, y) --
+// input.Router's own real driver-facing contract (see
+// (*pointerQueue).processPointer's own pointer.Move case in
+// gioui.org/io/input/pointer.go) is that real backends only ever
+// report Press/Move/Release/Scroll; the router itself rewrites a Move
+// into a Drag internally whenever that pointer is already pressed
+// (`if p.pressed { e.Kind = pointer.Drag }`), which is what
+// gesture.Drag.Update then actually observes. Queuing a raw
+// pointer.Drag event directly (this test file's own first draft)
+// panics with "unsupported pointer event type" -- the router's own
+// injection path only recognizes Press/Move/Leave/Release, not every
+// Kind gesture.Drag.Update itself can report.
+func dragTo(x, y float64) pointer.Event {
+	return pointer.Event{
+		Kind:     pointer.Move,
+		Position: f32.Point{X: float32(x), Y: float32(y)},
+		Source:   pointer.Mouse,
+		Buttons:  pointer.ButtonPrimary,
+	}
+}
+
 // interactFrame drives one real frame of RenderDocument/
 // HandleDocumentInput (the same two calls RenderDocumentWidget makes,
 // inlined here so the test can also get back the exact *model.Layout
@@ -48,8 +70,13 @@ func pressAt(x, y float64) pointer.Event {
 // hit-testing path, not just the handler function's own logic in
 // isolation. Returning lay lets a test target a click at a character's
 // own *this-frame* position (see this file's own doc comment on why
-// that matters more than it sounds like it should).
-func interactFrame(t *testing.T, w *headless.Window, router *input.Router, canvas *GioCanvas, d *model.Document) *model.Layout {
+// that matters more than it sounds like it should). size is always the
+// document's own full content dims here, not a real bounded viewport
+// (scrollY 0) -- this file's own tests are about click/drag/keyboard
+// hit-testing, not scrolling (see scroll_test.go for that), and every
+// document these tests build is small enough to fit in the 900x700
+// window whole anyway.
+func interactFrame(t *testing.T, w *headless.Window, router *input.Router, canvas *GioCanvas, d *model.Document, onEdit func()) *model.Layout {
 	t.Helper()
 	var ops op.Ops
 	gtx := layout.Context{
@@ -57,10 +84,12 @@ func interactFrame(t *testing.T, w *headless.Window, router *input.Router, canva
 		Source:      router.Source(),
 		Constraints: layout.Constraints{Max: image.Pt(900, 700)},
 	}
-	lay := RenderDocument(gtx, canvas, d)
+	lay := model.LayoutDocument(canvas, d)
 	w2, h2 := d.PageDimensions()
-	size := image.Pt(int(w2), int(d.PageTop(lay.Pages-1)+h2))
-	HandleDocumentInput(gtx, canvas, d, lay, size)
+	contentH := d.PageTop(lay.Pages-1) + h2
+	size := image.Pt(int(w2), int(contentH))
+	RenderDocument(gtx, canvas, d, lay, 0)
+	HandleDocumentInput(gtx, canvas, d, lay, size, 0, contentH, onEdit)
 	router.Frame(gtx.Ops)
 	if err := w.Frame(&ops); err != nil {
 		t.Fatalf("Frame: %v", err)
@@ -103,11 +132,11 @@ func TestClickPlacesCursorAtTheRealHitTestPosition(t *testing.T) {
 	// returned layout, not a separately precomputed one, so this uses
 	// the literal same layout HandleDocumentInput will resolve the
 	// queued click against next frame.
-	lay := interactFrame(t, w, &router, canvas, d) // registers the click area
+	lay := interactFrame(t, w, &router, canvas, d, nil) // registers the click area
 	targetChar := lay.Chars[target]
 
 	router.Queue(pressAt(targetChar.X, targetChar.Y))
-	interactFrame(t, w, &router, canvas, d)
+	interactFrame(t, w, &router, canvas, d, nil)
 
 	if d.Cursor != target || d.Anchor != target {
 		t.Fatalf("after a real click at char %d's own position, Cursor=%d Anchor=%d, want both %d", target, d.Cursor, d.Anchor, target)
@@ -134,14 +163,14 @@ func TestTypingAfterClickInsertsRealTextAtTheCursor(t *testing.T) {
 	target := 5 // "Hello|World" -- the exact splice point
 
 	var router input.Router
-	lay := interactFrame(t, w, &router, canvas, d)
+	lay := interactFrame(t, w, &router, canvas, d, nil)
 	targetChar := lay.Chars[target]
 
 	router.Queue(pressAt(targetChar.X, targetChar.Y))
-	interactFrame(t, w, &router, canvas, d)
+	interactFrame(t, w, &router, canvas, d, nil)
 
 	router.Queue(key.EditEvent{Text: ", "})
-	interactFrame(t, w, &router, canvas, d)
+	interactFrame(t, w, &router, canvas, d, nil)
 
 	if got, want := d.String(), "Hello, World"; got != want {
 		t.Fatalf("after click-then-type, document text = %q, want %q", got, want)
@@ -168,35 +197,35 @@ func TestBackspaceAndArrowKeysEditThroughRealKeyEvents(t *testing.T) {
 	// from a known, deliberately different position instead of relying
 	// on Insert's own trailing-cursor placement.
 	var router input.Router
-	lay := interactFrame(t, w, &router, canvas, d)
+	lay := interactFrame(t, w, &router, canvas, d, nil)
 	startChar := lay.Chars[0]
 
 	router.Queue(pressAt(startChar.X, startChar.Y))
-	interactFrame(t, w, &router, canvas, d)
+	interactFrame(t, w, &router, canvas, d, nil)
 	if d.Cursor != 0 {
 		t.Fatalf("click at char 0's own position landed Cursor at %d, want 0", d.Cursor)
 	}
 
 	router.Queue(key.Event{Name: key.NameRightArrow, State: key.Press})
-	interactFrame(t, w, &router, canvas, d)
+	interactFrame(t, w, &router, canvas, d, nil)
 	if d.Cursor != 1 {
 		t.Fatalf("after Right arrow, Cursor = %d, want 1", d.Cursor)
 	}
 
 	router.Queue(key.Event{Name: key.NameRightArrow, State: key.Press})
-	interactFrame(t, w, &router, canvas, d)
+	interactFrame(t, w, &router, canvas, d, nil)
 	if d.Cursor != 2 {
 		t.Fatalf("after a second Right arrow, Cursor = %d, want 2", d.Cursor)
 	}
 
 	router.Queue(key.Event{Name: key.NameLeftArrow, State: key.Press})
-	interactFrame(t, w, &router, canvas, d)
+	interactFrame(t, w, &router, canvas, d, nil)
 	if d.Cursor != 1 {
 		t.Fatalf("after Left arrow, Cursor = %d, want 1", d.Cursor)
 	}
 
 	router.Queue(key.Event{Name: key.NameDeleteBackward, State: key.Press})
-	interactFrame(t, w, &router, canvas, d)
+	interactFrame(t, w, &router, canvas, d, nil)
 	// Backspace removes the character *before* the cursor (index 0,
 	// 'H'), not the one at/after it -- matching every real editor's
 	// own convention, model.Document.Backspace included.
@@ -205,5 +234,252 @@ func TestBackspaceAndArrowKeysEditThroughRealKeyEvents(t *testing.T) {
 	}
 	if d.Cursor != 0 {
 		t.Fatalf("after Backspace, Cursor = %d, want 0", d.Cursor)
+	}
+}
+
+// TestDragSelectsARealRange proves Phase 18's own drag-selection path:
+// a real Press followed by a real Drag (both routed through the same
+// gesture.Drag input.Router hands HandleDocumentInput, not synthetic
+// direct calls) extends the primary cursor's own selection from the
+// press position to the drag position, leaving Anchor fixed at the
+// press and Cursor tracking the drag -- model.Document.MoveCursor's
+// own single-primary-cursor extend rule.
+func TestDragSelectsARealRange(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+	d := model.NewDocumentWithReplica("interact-drag-test")
+	d.Insert("Hello World")
+	pressTarget, dragTarget := 2, 8 // "He|llo Wo|rld"
+
+	var router input.Router
+	lay := interactFrame(t, w, &router, canvas, d, nil)
+	pressChar, dragChar := lay.Chars[pressTarget], lay.Chars[dragTarget]
+
+	router.Queue(pressAt(pressChar.X, pressChar.Y))
+	interactFrame(t, w, &router, canvas, d, nil)
+	if d.Cursor != pressTarget || d.Anchor != pressTarget {
+		t.Fatalf("after press, Cursor=%d Anchor=%d, want both %d", d.Cursor, d.Anchor, pressTarget)
+	}
+
+	router.Queue(dragTo(dragChar.X, dragChar.Y))
+	interactFrame(t, w, &router, canvas, d, nil)
+	if d.Anchor != pressTarget || d.Cursor != dragTarget {
+		t.Fatalf("after drag, Anchor=%d Cursor=%d, want Anchor=%d Cursor=%d", d.Anchor, d.Cursor, pressTarget, dragTarget)
+	}
+	if lo, hi := d.Selection(); lo != pressTarget || hi != dragTarget {
+		t.Fatalf("after drag, Selection = [%d, %d), want [%d, %d)", lo, hi, pressTarget, dragTarget)
+	}
+}
+
+// TestShiftArrowExtendsSelection proves the keyboard half of Phase
+// 18's selection work: Shift+Right/Left extend the primary cursor's
+// own selection one grapheme at a time (Anchor stays put, matching
+// model.Document.MoveCursors' own extend=true contract), while a
+// plain (non-Shift) arrow afterward collapses it back down -- not
+// just that Shift+arrow moves the cursor, but that dropping Shift
+// again genuinely un-selects, the same as every other real editor.
+func TestShiftArrowExtendsSelection(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+	d := model.NewDocumentWithReplica("interact-shift-test")
+	d.Insert("Hello")
+
+	var router input.Router
+	lay := interactFrame(t, w, &router, canvas, d, nil)
+	startChar := lay.Chars[1]
+
+	router.Queue(pressAt(startChar.X, startChar.Y))
+	interactFrame(t, w, &router, canvas, d, nil)
+	if d.Cursor != 1 {
+		t.Fatalf("click at char 1's own position landed Cursor at %d, want 1", d.Cursor)
+	}
+
+	router.Queue(key.Event{Name: key.NameRightArrow, State: key.Press, Modifiers: key.ModShift})
+	interactFrame(t, w, &router, canvas, d, nil)
+	router.Queue(key.Event{Name: key.NameRightArrow, State: key.Press, Modifiers: key.ModShift})
+	interactFrame(t, w, &router, canvas, d, nil)
+	if d.Anchor != 1 || d.Cursor != 3 {
+		t.Fatalf("after two Shift+Right, Anchor=%d Cursor=%d, want Anchor=1 Cursor=3", d.Anchor, d.Cursor)
+	}
+	if !d.HasSelection() {
+		t.Fatalf("after Shift+Right, HasSelection() = false, want true")
+	}
+
+	router.Queue(key.Event{Name: key.NameRightArrow, State: key.Press})
+	interactFrame(t, w, &router, canvas, d, nil)
+	if d.HasSelection() {
+		t.Fatalf("after a plain Right arrow, HasSelection() = true, want the selection collapsed")
+	}
+	if d.Cursor != 4 || d.Anchor != 4 {
+		t.Fatalf("after collapsing Right arrow, Cursor=%d Anchor=%d, want both 4", d.Cursor, d.Anchor)
+	}
+}
+
+// TestOnEditFiresForKeyEventsNotForPointerEvents proves
+// HandleDocumentInput's own onEdit contract (see that function's doc
+// comment): it fires once per real key.EditEvent/key.Event processed,
+// mirroring main.gox's own "input"/"keydown" handlers (each calls
+// ed.save() unconditionally, even for a pure cursor move) -- but never
+// for a bare pointer.Press/Move, since main.gox's own OnMouseDown never
+// calls ed.save() either (placing or extending a selection isn't
+// itself an edit).
+func TestOnEditFiresForKeyEventsNotForPointerEvents(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+	d := model.NewDocumentWithReplica("interact-onedit-test")
+	d.Insert("Hello")
+
+	var edits int
+	onEdit := func() { edits++ }
+
+	var router input.Router
+	lay := interactFrame(t, w, &router, canvas, d, onEdit)
+	if edits != 0 {
+		t.Fatalf("onEdit fired %d times before any input", edits)
+	}
+
+	startChar := lay.Chars[0]
+	router.Queue(pressAt(startChar.X, startChar.Y))
+	interactFrame(t, w, &router, canvas, d, onEdit)
+	if edits != 0 {
+		t.Fatalf("onEdit fired %d times after a plain click, want 0 (a click alone isn't an edit)", edits)
+	}
+
+	router.Queue(key.Event{Name: key.NameRightArrow, State: key.Press})
+	interactFrame(t, w, &router, canvas, d, onEdit)
+	if edits != 1 {
+		t.Fatalf("onEdit fired %d times after one arrow key, want 1", edits)
+	}
+
+	router.Queue(key.EditEvent{Text: "!"})
+	interactFrame(t, w, &router, canvas, d, onEdit)
+	if edits != 2 {
+		t.Fatalf("onEdit fired %d times after one arrow key + one typed character, want 2", edits)
+	}
+}
+
+// TestUndoRevertsARealKeystroke proves task #107 Phase 20's own real
+// point: typing through HandleDocumentInput with a real *DocState's
+// RecordUndoPoint wired as onEdit (the same wiring cmd/native/main.go
+// itself uses) means a real Undo click genuinely reverts real typed
+// text, not just the one seeded startup edit NewDocState performs.
+// Sleeps past model.UndoState's own 700ms undoCoalesceWindow between
+// the seeded edit and the typed one so they land in separate undo
+// groups -- the same real coalescing property doc_test.go's own
+// TestDocStateUndoRedoRevertsRealContent documents, not a workaround
+// for a bug.
+func TestUndoRevertsARealKeystroke(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+	doc := NewDocState("interact-undo-test")
+	seeded := doc.Doc.String()
+	time.Sleep(750 * time.Millisecond)
+
+	var router input.Router
+	lay := interactFrame(t, w, &router, canvas, doc.Doc, doc.RecordUndoPoint)
+	last := lay.Chars[doc.Doc.Len()]
+	router.Queue(pressAt(last.X, last.Y))
+	interactFrame(t, w, &router, canvas, doc.Doc, doc.RecordUndoPoint)
+
+	router.Queue(key.EditEvent{Text: "!"})
+	interactFrame(t, w, &router, canvas, doc.Doc, doc.RecordUndoPoint)
+
+	typed := doc.Doc.String()
+	if typed == seeded {
+		t.Fatalf("typing had no effect: still %q", seeded)
+	}
+
+	if !doc.Undo() {
+		t.Fatal("Undo() returned false -- expected a real edit to revert")
+	}
+	if got := doc.Doc.String(); got != seeded {
+		t.Fatalf("after Undo, document text = %q, want the pre-typing text %q", got, seeded)
+	}
+}
+
+// TestHomeEndAndWordBoundaryJumps proves task #107 Phase 21's own real
+// point: Ctrl+Left/Right and Home/End, routed through the same real
+// input.Router/key.Event path every other test in this file uses, land
+// exactly where model.WordBoundaryBackward/Forward and
+// model.LineStart/LineEnd say they should -- not just that some
+// movement happens. "Hello World" fits on one visual line at this
+// window width, so LineStart/LineEnd resolve to the document's own
+// start/end here, same as every other single-line document this file
+// already tests against.
+func TestHomeEndAndWordBoundaryJumps(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+	d := model.NewDocumentWithReplica("interact-wordjump-test")
+	d.Insert("Hello World")
+	target := 8 // "Hello Wo|rld" -- inside the second word, not adjacent
+	// to the space at index 5 (GioCanvas's own text shaper measures a
+	// space with zero advance width, so lay.Chars[5] and lay.Chars[6]
+	// share the exact same X -- the identical quirk
+	// TestClickPlacesCursorAtTheRealHitTestPosition's own doc comment
+	// already documents; picking index 8 here sidesteps it the same
+	// way that test does).
+
+	var router input.Router
+	lay := interactFrame(t, w, &router, canvas, d, nil)
+	targetChar := lay.Chars[target]
+
+	router.Queue(pressAt(targetChar.X, targetChar.Y))
+	interactFrame(t, w, &router, canvas, d, nil)
+	if d.Cursor != target {
+		t.Fatalf("click at char %d's own position landed Cursor at %d, want %d", target, d.Cursor, target)
+	}
+
+	router.Queue(key.Event{Name: key.NameRightArrow, State: key.Press, Modifiers: key.ModCtrl})
+	interactFrame(t, w, &router, canvas, d, nil)
+	if d.Cursor != d.Len() {
+		t.Fatalf("after Ctrl+Right from %d, Cursor = %d, want %d (end of \"World\")", target, d.Cursor, d.Len())
+	}
+
+	router.Queue(key.Event{Name: key.NameHome, State: key.Press})
+	interactFrame(t, w, &router, canvas, d, nil)
+	if d.Cursor != 0 {
+		t.Fatalf("after Home, Cursor = %d, want 0", d.Cursor)
+	}
+
+	router.Queue(key.Event{Name: key.NameEnd, State: key.Press})
+	interactFrame(t, w, &router, canvas, d, nil)
+	if d.Cursor != d.Len() {
+		t.Fatalf("after End, Cursor = %d, want %d", d.Cursor, d.Len())
+	}
+
+	router.Queue(key.Event{Name: key.NameLeftArrow, State: key.Press, Modifiers: key.ModCtrl})
+	interactFrame(t, w, &router, canvas, d, nil)
+	if want := 6; d.Cursor != want { // start of "World" -- one word at a time, not all the way to 0
+		t.Fatalf("after Ctrl+Left from the document's own end, Cursor = %d, want %d (start of \"World\")", d.Cursor, want)
 	}
 }

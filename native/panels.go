@@ -1,22 +1,26 @@
-// panels.go mounts every editor/ui panel not already covered in
-// render.go (OutlinePanel/SpecialCharPanel/LanguagePanel/Toolbar,
-// chosen individually because each one exercised a genuinely new tag
-// or interaction goxgio hadn't proven yet) -- the rest of this sweep
-// exists to prove breadth instead: every remaining exported panel
-// constructor in editor/ui renders through goxgio too, not just the
-// four hand-picked ones. Confirmed before writing this file that every
-// tag these panels add beyond render.go's own coverage (table/tr/td/th,
-// textarea, code, h1/h2) falls to goxgio's safe default handling
-// (Layout's own "unrecognized tag: still lay out children" case) --
-// none of them can crash, though table/tr/td/th render as a plain
-// vertical stack rather than a real grid, and textarea/code have no
-// dedicated widget of their own either.
+// panels.go mounts every editor/ui panel not already covered
+// elsewhere (OutlinePanel/SpecialCharPanel/LanguagePanel/Toolbar in
+// render.go, HistoryPanel in historypanel.go, FindPanel in
+// findpanel.go, MarginsPanel in marginspanel.go, SettingsPanel in
+// settingspanel.go -- each chosen individually because it exercised a
+// genuinely new tag, interaction, or (HistoryPanel/FindPanel/
+// MarginsPanel/SettingsPanel's own case) real dynamic content goxgio
+// hadn't proven yet) -- the rest of this sweep exists to prove breadth
+// instead: every remaining exported panel constructor in editor/ui
+// renders through goxgio too, not just the hand-picked ones.
+// Confirmed before writing this file that every tag these panels add
+// beyond render.go's own coverage (table/tr/td/th, textarea, code,
+// h1/h2) falls to goxgio's safe default handling (Layout's own
+// "unrecognized tag: still lay out children" case) -- none of them
+// can crash, though table/tr/td/th render as a plain vertical stack
+// rather than a real grid, and textarea/code have no dedicated widget
+// of their own either.
 //
 // Every function here is a NodeFunc: it returns the real ui.*
 // constructor's own output unmodified, mirroring render.go's own
 // OutlinePanelNode/SpecialCharPanelNode/etc -- but skips render.go's
 // own paired RenderX helper (r.Layout(gtx, th, XNode())), since with
-// 27 of them the wrapper adds nothing render_test.go's own table
+// 24 of them the wrapper adds nothing render_test.go's own table
 // doesn't already give a caller. None of them are wired for
 // interactivity (see render.go's own doc comments for why: none of
 // these controls has real application logic behind it on native
@@ -57,17 +61,11 @@ func DocManagerPanelNode() gox.Node { return ui.DocManagerPanel() }
 
 func FileMenuNode() gox.Node { return ui.FileMenu() }
 
-func FindPanelNode() gox.Node { return ui.FindPanel() }
-
 func FormFieldPanelNode() gox.Node { return ui.FormFieldPanel() }
-
-func HistoryPanelNode() gox.Node { return ui.HistoryPanel() }
 
 func LinkPanelNode() gox.Node { return ui.LinkPanel() }
 
 func LinkPreviewNode() gox.Node { return ui.LinkPreview() }
-
-func MarginsPanelNode() gox.Node { return ui.MarginsPanel() }
 
 func PageElementsPanelNode() gox.Node { return ui.PageElementsPanel() }
 
@@ -76,8 +74,6 @@ func PageElementsPanelNode() gox.Node { return ui.PageElementsPanel() }
 // dedicated goxgio widget -- both fall to the same safe
 // unrecognized-tag default every other new tag in this file does.
 func PluginsPanelNode() gox.Node { return ui.PluginsPanel() }
-
-func SettingsPanelNode() gox.Node { return ui.SettingsPanel() }
 
 func SharePanelNode() gox.Node { return ui.SharePanel() }
 
@@ -113,8 +109,8 @@ func VersionPanelNode() gox.Node { return ui.VersionPanel() }
 // name, purely for render_test.go's own
 // TestAllRemainingPanelsRenderThroughGoxgio to iterate -- one table
 // rather than one named Render* wrapper and one near-identical test
-// function per panel, which would mean 27 pairs of two-line functions
-// and 27 near-identical test bodies for content this file's own doc
+// function per panel, which would mean 24 pairs of two-line functions
+// and 24 near-identical test bodies for content this file's own doc
 // comment already explains once, in general, for all of them.
 var remainingPanels = []struct {
 	Name string
@@ -129,15 +125,11 @@ var remainingPanels = []struct {
 	{"SpellGrammarPreview", SpellGrammarPreviewNode},
 	{"DocManagerPanel", DocManagerPanelNode},
 	{"FileMenu", FileMenuNode},
-	{"FindPanel", FindPanelNode},
 	{"FormFieldPanel", FormFieldPanelNode},
-	{"HistoryPanel", HistoryPanelNode},
 	{"LinkPanel", LinkPanelNode},
 	{"LinkPreview", LinkPreviewNode},
-	{"MarginsPanel", MarginsPanelNode},
 	{"PageElementsPanel", PageElementsPanelNode},
 	{"PluginsPanel", PluginsPanelNode},
-	{"SettingsPanel", SettingsPanelNode},
 	{"SharePanel", SharePanelNode},
 	{"ShortcutsPanel", ShortcutsPanelNode},
 	{"SignInGate", SignInGateNode},

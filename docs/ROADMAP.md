@@ -3366,6 +3366,1173 @@ depends on what:
   the 69 still-unwired `Toolbar` controls / 27 `panels.go` panels are
   unchanged from Phase 13/14/15's own state.
 
+  **Phase 18 (done): real drag and Shift+arrow selection -- MOBILE.md's
+  own Tier A item 3, the last piece of the core editing loop.** Phase
+  17 left selection as the one unfinished Tier A item; this phase
+  finishes it, so every item in Tier A (cursor, keyboard editing,
+  selection, focus) is now real.
+
+  Mouse-drag: `native/interact.go`'s own persistent gesture switched
+  from `gesture.Click` to `gesture.Drag`. `Click.Update` only ever
+  reports Press/Release/Enter/Leave/Cancel -- no per-move position at
+  all -- which was enough for Phase 17's "place a cursor" scope but
+  can't drive drag-selection, which needs a position on every
+  intermediate `pointer.Drag` event between Press and Release too.
+  `Drag.Update` reports that same Press/Release pair plus every Drag
+  event in between, covering both phases' own needs through one
+  gesture rather than registering two side by side. A real Press still
+  calls `Document.ResetCursorTo` (unchanged from Phase 17); a real Drag
+  now calls `Document.MoveCursor(idx, true)`, extending the *primary*
+  cursor's own selection -- the single-primary-cursor rule that
+  method's own doc comment describes, and the only cursor native has to
+  extend at all, since it has no multi-cursor of its own yet.
+
+  Keyboard: every named-key `key.Filter` in `interact.go` gained
+  `Optional: key.ModShift`, and Left/Right now compute `extend :=
+  e.Modifiers.Contain(key.ModShift)` and pass it through to
+  `Document.MoveCursors`, extending instead of collapsing whenever
+  Shift is held -- the same `extend` parameter Phase 17's own arrow
+  handling already threaded through, just always `false` until now.
+
+  Rendering: `render_document.go`'s `RenderDocument` gained a
+  selection-highlight paint layer, drawn before the caret and mirroring
+  `main.gox`'s own redrawImpl per-character selection loop -- each
+  character in the primary selection gets its own rect spanning to the
+  next character's own X (falling back to a fixed 8px sliver across a
+  line/column break, the same fallback redrawImpl itself uses), using
+  the identical `rgba(37, 99, 235, 0.25)` fill color. Narrowed from
+  redrawImpl's own version in two ways, both real, disclosed gaps, not
+  oversights: no multi-cursor loop (native has one cursor), and no
+  image-block special case (native has no image blocks yet, task #107's
+  own Tier D gap list already covers that).
+
+  One real bug was found and fixed while writing this phase's own
+  tests, not by inspection: none of Phase 17's own `key.Filter` values
+  set `Optional` (or `Required`) at all, and `gioui.org/io/input`'s own
+  `keyFilterMatch` rejects any event carrying a modifier outside
+  `Required|Optional` (`e.Modifiers&^(f.Required|f.Optional) != 0`) --
+  so every Shift-held key event, arrow keys included, would have been
+  silently dropped before ever reaching `HandleDocumentInput`'s own
+  switch at all. This went unnoticed in Phase 17 only because none of
+  its own tests ever held Shift while pressing a named key. Fixed by
+  adding `Optional: key.ModShift` to every named-key filter.
+
+  Verified with two new headless-GPU tests in the same
+  `native/interact_test.go`, same rigor as Phase 17's own (real
+  `pointer.Event`/`key.Event` injection through a real
+  `gioui.org/io/input.Router`, not a direct call into
+  `HandleDocumentInput`): `TestDragSelectsARealRange` queues a real
+  synthetic Press followed by a real synthetic `pointer.Move` (not
+  `pointer.Drag` directly -- a raw `pointer.Drag` event panics
+  `input.Router.Queue` with "unsupported pointer event type": real
+  backends only ever report Press/Move/Release/Scroll, and the router
+  itself rewrites a `Move` into a `Drag` internally whenever that
+  pointer is already pressed, which is what `gesture.Drag.Update` then
+  actually observes -- a second real bug this phase's own test-writing
+  surfaced, in the test code rather than the production code this
+  time) and confirms `Anchor`/`Cursor`/`Selection()` land exactly where
+  the press and drag positions resolve. `TestShiftArrowExtendsSelection`
+  confirms two Shift+Right presses extend the selection while a plain
+  Right afterward collapses it. Full `go build`/`go vet`/`gofmt -l .`
+  clean in `native`, the full existing `native` test suite (Phase
+  16/17's own tests included) still passes unchanged under the same
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...` invocation Phase
+  17 established; the OnDesign root `editor` module is unaffected (no
+  `editor/*` files touched this phase) and its own `go build`/`go vet`/
+  `gofmt -l .`/`make lint` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless.
+
+  Still real, disclosed gaps: no Home/End or word-boundary jumps, no
+  Undo/Redo coverage for real typing yet, no blinking caret, no
+  multi-cursor selection, and the 69 still-unwired `Toolbar` controls /
+  27 `panels.go` panels are unchanged -- see `MOBILE.md`'s own Tier A/B
+  sections for the fuller list. Tier A (the core editing loop) is now
+  fully done; Tier B (wiring the 69 remaining `Toolbar` ids) is the
+  natural next target, since formatting/deleting/replacing a selection
+  needs exactly what this phase just added.
+
+  **Phase 19 (done): ~29 of Tier B's 69 `Toolbar` ids call real
+  `editor/model` mutations -- MOBILE.md's own item 5, first slice.**
+  New file `native/toolbar_formatting.go` adds `WireToolbarFormatting(r
+  *goxgio.Renderer, doc *DocState)`, built on top of the existing
+  `WireToolbarButtons`/`WireToolbarValueChanges` (their own exhaustive
+  per-id registration and existing tests stay exactly as they were --
+  this file only adds real dispatch logic inside their `onClick`/
+  `onChange` callbacks, one `switch` per id): bold/italic/underline/
+  strikethrough/superscript/subscript (`ToggleSelectionFormatAllCursors`),
+  clear formatting (`ClearSelectionFormatAllCursors`), title/sentence
+  case (`TransformSelectionCaseAllCursors`), bullet/numbered list
+  toggles (`ToggleListKind`), both indent directions
+  (`IncreaseBlockIndent`/`DecreaseBlockIndent`/
+  `IncreaseBlockIndentRight`/`DecreaseBlockIndentRight`), alignment
+  (`SetBlockAlignment`), column count 1-4 (`SetColumnCount`), and the
+  font-size/line-height/space-before/first-line-indent/color/highlight
+  value controls (`SetSelectionFontSizeAllCursors`,
+  `SetBlockLineHeightMultiplier`, `SetBlockSpaceBefore`,
+  `SetBlockFirstLineIndent`, `SetSelectionColorAllCursors`,
+  `SetSelectionHighlightAllCursors`) plus their two clear-color
+  buttons. Every one of these calls the identical real
+  `editor/model.Document` method `editor/formatting.go`'s own real web
+  wiring calls, against `doc.Doc` read fresh inside each callback (not
+  a `*model.Document` captured once at Wire-call time), matching the
+  posture `WireToolbarUndoRedo`'s own real wiring already takes since
+  Undo/Redo can replace `doc.Doc` wholesale between frames.
+  `cmd/native/main.go` now calls `native.WireToolbarFormatting(renderer,
+  doc)` alongside its other per-frame Wire calls, and its own
+  package doc comment was brought up to date (it had gone stale after
+  Phase 17/18, still describing the canvas as read-only and citing "four
+  wired controls").
+
+  No explicit repaint call is needed anywhere in this wiring: native's
+  own frame loop already reads `doc.Doc` fresh every frame (the same
+  reason `WireToolbarUndoRedo` needed none either), unlike the real web
+  build's own `ed.redraw()`/`ed.save()` pair after every formatting
+  action in `editor/formatting.go`.
+
+  Deliberately not covered (task #107's own remaining Tier B gap list,
+  not oversights): `toolbar-copyformat` (Format Painter needs its own
+  armed/drag-select state machine, not a single click-time mutation),
+  `toolbar-style` (named styles -- a much larger picker with its own
+  `StyleEditorPanel` dependency), `toolbar-columns-2-1`/`toolbar-
+  columns-1-2` (mixed-ratio column layouts tied to the Frame/
+  ColumnFrames model Phase 2 introduced -- no Design-mode frame
+  rendering exists on native to make that visible at all), and
+  everything view-only or image-only (zoom, page size, float/wrap --
+  no image blocks on native yet, Tier D's own gap list). Toggling
+  bullet/numbered genuinely flips the block's own `Kind`, but
+  `render_document.go` draws no list-marker glyph for either yet -- an
+  existing, already-disclosed rendering gap, not something this phase
+  adds. (Phase 19 itself shipped with no `DocState.recordUndoPoint()`
+  call after these mutations -- Phase 20, immediately below, closes
+  that gap for both this phase's own toolbar edits and Phase 17's
+  typing.)
+
+  Verified with three new headless-GPU tests
+  (`native/toolbar_formatting_test.go`), same "drive it through the
+  real, unmodified `Toolbar` tree via `goxgio.Renderer`, not a direct
+  method call" rigor as every earlier Toolbar test in `render_test.go`:
+  `TestToolbarFormattingTogglesRealCharacterFormat` selects a real
+  range and clicks the real "toolbar-bold" button twice, confirming
+  `FmtAt(0).Bold` flips true then false (a real toggle, not a one-way
+  set); `TestToolbarFormattingSetsRealBlockAlignmentAndColumnCount`
+  clicks "toolbar-align-center" and "toolbar-columns-3" and confirms
+  `Blocks[0].Alignment`/`Blocks[0].ColumnCount` land on the real
+  values; `TestToolbarFormattingAppliesRealFontSizeFromAPick` opens the
+  real "Font size" `<select>` and picks its real "12" option (the same
+  open-trigger-then-click-a-row mechanism
+  `TestToolbarSelectsAllFireThroughRealPicks` already established for
+  this control) and confirms `FmtAt(0).FontSize` updates. Full `go
+  build`/`go vet`/`gofmt -l .` clean in `native`, the full existing
+  `native` test suite (every earlier phase's own tests included) still
+  passes unchanged under the same `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a
+  go test ./...` invocation Phase 17 established; the OnDesign root
+  `editor` module is unaffected (no `editor/*` files touched this
+  phase) and its own `go build`/`go vet`/`gofmt -l .`/`make lint` (both
+  plain and `GOOS=js GOARCH=wasm`) were re-confirmed clean regardless.
+
+  **Phase 20 (done): real typing and real toolbar edits both record a
+  real undo point -- closing the gap Phase 17/19 each shipped with.**
+  `native/interact.go`'s `HandleDocumentInput` gains an `onEdit func()`
+  parameter, threaded through `render_document.go`'s
+  `RenderDocumentWidget` (also gaining the same parameter). It fires
+  once per real key event processed -- both `key.EditEvent` and
+  `key.Event` -- mirroring `main.gox`'s own "input"/"keydown" handlers,
+  each of which calls `ed.save()` unconditionally at the end regardless
+  of which branch fired, including a pure cursor move with no text
+  change (`model.UndoState.Record`'s own `next == Current` check
+  already makes that a no-op, so `onEdit` doesn't need to be selective
+  about which key actually changed the document). It deliberately does
+  *not* fire for pointer events: `main.gox`'s own `OnMouseDown` never
+  calls `ed.save()` either, since placing or extending a selection
+  isn't itself an edit.
+
+  `native/doc.go`'s `DocState.recordUndoPoint` is renamed to the
+  exported `RecordUndoPoint` -- required since `cmd/native/main.go`, a
+  separate package, is now the caller wiring it to real per-keystroke
+  edits (`native.RenderDocumentWidget(canvas, doc.Doc,
+  doc.RecordUndoPoint)`), not just `NewDocState`'s own one seeded
+  edit. `native/toolbar_formatting.go`'s `WireToolbarFormatting` gained
+  a `doc.RecordUndoPoint()` call at the end of both its `onClick` and
+  `onChange` callbacks -- unconditional, matching
+  `editor/formatting.go`'s own posture (every handler calls
+  `ed.save()` at its own end regardless of whether anything actually
+  changed); an id with no case yet still falls through to a real
+  `RecordUndoPoint()` call, but `Record`'s own no-op-on-unchanged-
+  snapshot check already makes that harmless rather than something
+  worth special-casing.
+
+  Verified with three new headless-GPU tests, same rigor as every
+  earlier interaction-test file in this thread:
+  `TestOnEditFiresForKeyEventsNotForPointerEvents`
+  (`interact_test.go`) confirms `onEdit` fires once per key event and
+  zero times for a bare click; `TestUndoRevertsARealKeystroke`
+  (`interact_test.go`) wires a real `DocState.RecordUndoPoint` as
+  `onEdit`, types a real character through the real `input.Router`
+  path, and confirms a real `DocState.Undo()` call reverts it back to
+  the pre-typing text; `TestToolbarFormattingRecordsARealUndoPoint`
+  (`toolbar_formatting_test.go`) does the same for a real
+  "toolbar-bold" click. All three sleep past `model.UndoState`'s own
+  700ms `undoCoalesceWindow` between the seeded startup edit and the
+  edit under test, the same real coalescing property
+  `doc_test.go`'s own `TestDocStateUndoRedoRevertsRealContent`
+  documents -- not a workaround for a bug. Full `go build`/`go vet`/
+  `gofmt -l .` clean in `native`, the full existing `native` test suite
+  (every earlier phase's own tests included, all their
+  `HandleDocumentInput`/`RenderDocumentWidget` call sites updated for
+  the new parameter) still passes unchanged under the same
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...` invocation Phase
+  17 established; the OnDesign root `editor` module is unaffected (no
+  `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .`/`make lint` (both plain and `GOOS=js GOARCH=wasm`)
+  were re-confirmed clean regardless.
+
+  Still real, disclosed gaps: Home/End and word-boundary jumps, no
+  blinking caret, no multi-cursor selection, Format Painter/named
+  styles/mixed-ratio columns/zoom/pagesize/float/wrap still unwired,
+  and the 27 `panels.go` panels are unchanged from Phase 14's own
+  state -- see `MOBILE.md`'s own Tier A/B sections for the fuller list.
+
+  **Phase 21 (done): Home/End and Ctrl/Cmd+Left/Right word-boundary
+  jumps -- the last gap in Tier A item 2.** Two of `main.gox`'s own
+  unexported helpers, `lineStart`/`lineEnd` (find the first/last
+  character index sharing a given index's own word-wrapped visual
+  line), are promoted to `editor/model/layout.go` as exported
+  `LineStart`/`LineEnd` -- the same portability reasoning that already
+  moved `HitTest`/`PrevGraphemeBoundary`/`NextGraphemeBoundary`/
+  `CaretHeightAt`/`RowBoxTop` there rather than leaving them
+  native-only reimplementations: both functions only ever operate on a
+  `*model.Layout`, no wasm dependency at all. `main.gox`'s own
+  `"Home"`/`"End"` keydown cases now call `model.LineStart`/`LineEnd`
+  instead of their own now-deleted local copies; `main.gox.go`
+  regenerated via `gojiberry`'s own `goxc` tool
+  (`cd gojiberry && go run ./cmd/goxc OnDesign/editor`), diffing only
+  the two files actually touched (`editor/main.gox.go`,
+  `editor/model/layout.go`).
+
+  `native/interact.go`'s `HandleDocumentInput` gains `key.NameHome`/
+  `key.NameEnd` filters (`Optional: key.ModShift`, same as every other
+  named-key filter since Phase 18) dispatching to `Document.MoveCursors`
+  with `model.LineStart`/`LineEnd`; the existing Left/Right filters
+  gain `Optional: key.ModCtrl | key.ModCommand` (on top of
+  `key.ModShift`, so every combination still matches) and a
+  `wordJump := e.Modifiers.Contain(key.ModCtrl) ||
+  e.Modifiers.Contain(key.ModCommand)` branch dispatching to
+  `model.WordBoundaryBackward`/`WordBoundaryForward` instead of the
+  plain grapheme-boundary functions when held -- the identical
+  `e.CtrlKey || e.MetaKey` check `main.gox`'s own `ArrowLeft`/
+  `ArrowRight` handler already uses (there's no single "the shortcut
+  modifier" flag in this Gio version to normalize Ctrl/Cmd into one
+  bit, unlike some other UI toolkits).
+
+  Verified with two new tests, one at each real layer this phase
+  touches. `TestHomeEndAndWordBoundaryJumps`
+  (`native/interact_test.go`, same headless-GPU/`input.Router` rigor
+  as every earlier interaction test) drives a real click, Ctrl+Right,
+  Home, End, and Ctrl+Left through the real event path against "Hello
+  World" and confirms each lands exactly where
+  `WordBoundaryForward`/`Backward`/`LineStart`/`LineEnd` say it should
+  -- including that Ctrl+Left from the document's own end stops at the
+  start of the second word (one word at a time), not all the way to 0.
+  `TestLineStartLineEndFindTheWrappedLineBoundary`
+  (`editor/model/textlayout_test.go`, portable, no GPU) covers
+  `LineStart`/`LineEnd` themselves against a real *wrapped* layout
+  (the whole reason these functions exist is to find a visual line's
+  own boundary, which a single-line document can't exercise) -- built
+  with the existing `fixedWidthMeasurer` fake the file's own earlier
+  wrap tests already use, and derives the expected boundary
+  independently by scanning `lay.Chars` for the target's own `Line`
+  rather than hardcoding indices that would silently drift if the
+  wrap-width arithmetic ever changed; also checks both functions are
+  idempotent when called already at the boundary. Full `go build`/`go
+  vet`/`gofmt -l .`/`make lint` clean in `editor` (both plain and
+  `GOOS=js GOARCH=wasm`), the full `editor` test suite (`go test
+  ./...`, ~240s including the real Playwright e2e suite) passes --
+  `TestEditorEndToEnd/e2e/verify_formfields.ts` failed once on a
+  number-input clamp assertion unrelated to this phase's own diff,
+  reproduced as a genuine pre-existing flake by re-running it alone
+  (passed immediately) and the full suite again (green); `native`'s
+  own `go build`/`go vet`/`gofmt -l .` clean and its full test suite
+  (every earlier phase's own tests included) passes unchanged under
+  the same `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...`
+  invocation Phase 17 established.
+
+  Tier A (the core editing loop) is now fully done end to end, not
+  just its four headline items -- see `MOBILE.md`'s own Tier B section
+  for what's next: Format Painter, named styles, mixed-ratio columns,
+  and the still-unwired `panels.go` panels.
+
+  **Phase 22 (done): a real `HistoryPanel` with live content --
+  MOBILE.md's own item 6, first panel with genuine dynamic content.**
+  Every panel `panels.go` mounts is a static, unmodified `ui.*`
+  constructor's own output -- proof goxgio's tag coverage holds, not a
+  usable feature. `HistoryPanel` is the first exception: new file
+  `native/historypanel.go` adds `HistoryPanelNode(doc *DocState)
+  gox.Node`, which calls `ui.HistoryPanel()` for the real, unmodified
+  shell (heading, close button) and rebuilds its own `#history-list`
+  div's children from `doc.History()` -- a new exported `DocState.
+  History() []model.HistoryEntry` accessor onto the previously-
+  unexported `ds.history.History` field -- newest first, matching
+  `editor/history_ui.go`'s own `renderHistory` order, with the
+  identical "No edits yet" empty state.
+
+  Since `gox.Node` trees are plain immutable values (not a live DOM
+  the way `renderHistory`'s own `ed.document.CreateElement`/
+  `AppendChild` calls mutate), injecting real content into one
+  specific child means rebuilding the path down to it: a new
+  `replaceChildByID(n gox.Node, id string, newChildren []gox.Node)
+  gox.Node` helper (plus a small `idOf` reimplementing goxgio's own
+  private helper of the same name, unexported in that package) walks
+  the tree, finds the node whose own `"id"` attribute matches, and
+  returns a copy with that one node's `Children` replaced -- everything
+  else in the tree (every other node's own `Attrs`/`Tag`/`Key`) passed
+  through unchanged.
+
+  Wired open/close the identical way `OutlinePanel` already is:
+  `WireToolbarHistoryButton`/`WireHistoryPanelClose` mirror
+  `WireToolbarOutlineButton`/`WireOutlinePanelClose` exactly, and
+  `cmd/native/main.go` gained a `historyVisible` flag alongside the
+  existing `outlineVisible` one, mounting `RenderHistoryPanel`
+  conditionally the same way. Deliberately kept out of
+  `WireToolbarFormatting`'s own switch (opening a panel is UI-only
+  state, not a document mutation -- that file's own doc comment
+  already draws this line).
+
+  A real bug was caught here, not by inspection: `"toolbar-history"`
+  was still listed in `render.go`'s own generic `toolbarButtonIDs`
+  table (dispatched through `WireToolbarButtons`'s exhaustive, no-real-
+  behavior sweep) at the same time it gained real dedicated wiring.
+  `goxgio.Renderer.On` is a plain `map[id+event]handler` write -- last
+  registration each frame wins -- so mounting both in
+  `cmd/native/main.go` would have silently clobbered whichever handler
+  registered second, discovered by reasoning through the exact
+  registration order before it ever shipped (this bug never reached a
+  committed build) rather than by a failing test, since an isolated
+  unit test of either wiring function alone can't see the other.
+  Fixed by removing `"toolbar-history"` from `toolbarButtonIDs`
+  entirely -- the same posture `"toolbar-undo"`/`"toolbar-redo"`/
+  `"toolbar-outline"` already took once *they* gained real dedicated
+  wiring. `panels.go`'s own `HistoryPanelNode`/table entry were removed
+  too (26 panels in the generic sweep now, not 27), since the real,
+  dynamic version supersedes the static proof-of-rendering one.
+
+  Verified with three new headless-GPU tests
+  (`native/historypanel_test.go`):
+  `TestHistoryPanelNodeShowsRealEntries` renders the same `DocState`
+  before and after a second real `RecordUndoPoint` call (past
+  `undoCoalesceWindow`, so a second checkpoint, not a coalesce) and
+  confirms the two frames' own pixels differ -- proof the entry's own
+  description/timestamp actually painted, not just that some
+  non-blank content did (every earlier panel test's own bar).
+  `TestHistoryPanelCloseButtonFiresThroughRealClick` and
+  `TestToolbarHistoryButtonOpensHistoryPanel` mirror
+  `TestToolbarOutlineButtonReopensOutlinePanel`'s own real-click rigor
+  for the new open/close wiring. Re-ran
+  `TestToolbarButtonsAllFireThroughRealClicks`/
+  `TestAllRemainingPanelsRenderThroughGoxgio` to confirm both still
+  pass after their own tables shrank -- both derive their expected
+  counts from the tables themselves, not a hardcoded number, so no
+  test-side count needed updating. Full `go build`/`go vet`/
+  `gofmt -l .` clean in `native`, the full existing `native` test
+  suite (every earlier phase's own tests included) passes unchanged
+  under the same `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...`
+  invocation Phase 17 established; the OnDesign root `editor` module
+  is unaffected (no `editor/*` files touched this phase) and its own
+  `go build`/`go vet`/`gofmt -l .`/`make lint` (both plain and
+  `GOOS=js GOARCH=wasm`) were re-confirmed clean regardless.
+
+  **Phase 23 (done): a real `FindPanel` on native -- search, navigate,
+  and replace against the real document.** New file
+  `native/findpanel.go` adds `FindState` (`Query`/`Replacement`/
+  `MatchCase`/`WholeWord`/`Regex`/`ScopeSelection`/`Matches`/`Current`/
+  `RegexErr`, plus the unexported scope bounds) and its own
+  `Recompute`/`GotoCurrent`/`Next`/`Prev`/`ToggleScope`/`ReplaceCurrent`/
+  `ReplaceAll` methods -- a direct port of `editor/findreplace.go`'s own
+  `recomputeFindMatches`/`gotoFindCurrent`/`findNext`/`findPrev`/
+  `toggleFindScope`/`replaceCurrentMatch`/`replaceAll`, calling the
+  identical portable `editor/model` methods (`Document.FindAll`/
+  `FindAllRegex`/`ScopeMatches`/`SelectMatch`/`ReplaceMatch`/
+  `ReplaceAllMatches`) that real wasm-only glue already called -- no new
+  find/replace logic, only a new caller of logic that was already fully
+  portable (the same "model/glue split already pays for itself" pattern
+  Phase 18's own selection work and Phase 20's own undo work already
+  established).
+
+  One real scope-reducing discovery drove this phase's shape:
+  `Document.SelectMatch` just sets a real selection (`Anchor`/`Cursor`),
+  and native has had a real selection-highlight paint layer since
+  Phase 18 -- so navigating to a find match paints correctly with *zero*
+  new canvas code, unlike every other phase in this thread that touched
+  rendering. `FindPanelNode(fs *FindState) gox.Node` calls the real,
+  unmodified `ui.FindPanel()` for its shell and rebuilds only what
+  `FindState` actually drives: a new `setNodeClassActive(n gox.Node, id
+  string, active bool) gox.Node` helper (this file) rewrites a node's
+  own `"class"` attribute to add/remove `"active"` -- the closest native
+  equivalent to `ClassListToggle`/`ClassListAdd`/`ClassListRemove`
+  against a live DOM element, expressed as a tree rebuild the same way
+  `historypanel.go`'s own `replaceChildByID` already is for
+  `#history-list`'s children (reused here unmodified for `#find-count`/
+  `#find-error`'s text, alongside two small `findCountText`/
+  `findErrorText` helpers mirroring `updateFindCount`'s own two cases).
+
+  Wired open/close the identical way `HistoryPanel` already is:
+  `WireToolbarFindButton`/`WireFindPanel` mirror
+  `WireToolbarHistoryButton`/`WireHistoryPanelClose`, and
+  `cmd/native/main.go` gained a `findVisible` flag plus a `*FindState`
+  instance alongside the existing `historyVisible`/`doc` ones, mounting
+  `RenderFindPanel` conditionally the same way. `WireFindPanel` covers
+  every real control inside the panel (query/replacement text fields as
+  `"change"` events, the four toggle buttons, next/prev, replace-one/
+  replace-all) in one function, mirroring `wireFindReplace`'s own
+  `#find-panel` half; `ReplaceCurrent`/`ReplaceAll` both return whether
+  they actually replaced anything, so the click handlers only call
+  `doc.RecordUndoPoint()` on a real edit -- mirroring
+  `replaceCurrentMatch`/`replaceAll`'s own early-return-without-`save()`
+  behavior when there's nothing to replace, not just "always record."
+
+  The same `goxgio.Renderer.On`-is-a-plain-map-write clobbering bug
+  Phase 22 found the hard way for `"toolbar-history"` was this time
+  caught proactively, before any wiring code existed: `"toolbar-find"`
+  was removed from `render.go`'s own generic `toolbarButtonIDs` table
+  (and `panels.go`'s own static `FindPanelNode`/table entry deleted, 25
+  panels in the generic sweep now, not 26) as the very first step of
+  this phase, rather than discovered afterward the way Phase 22's own
+  bug was.
+
+  Deliberately out of scope, disclosed rather than silently dropped:
+  editor/findreplace.go's own `drawFindHighlights` (the amber/orange
+  layer painting *every* live match at once, current one brighter --
+  native shows only the current match, via the ordinary selection
+  highlight reused above); the query field's own keyboard shortcuts
+  (Enter/Shift+Enter/Escape/Alt+C/Alt+W/Alt+R, wired via
+  `query.OnKeyDown` on the real web -- no established per-widget
+  `OnKeyDown` equivalent in native yet, so navigation/close/toggling
+  here is button-click-only); and focus-on-open (`openFindPanel`'s own
+  `ed.element("find-query").Focus()` -- confirmed by reading
+  `goxgio.Renderer.Focus`'s own implementation that it requires the
+  target editor widget to already exist in `r.editors`, which it
+  doesn't on the very same frame a panel first becomes visible, so this
+  would need a new cross-frame deferred-focus mechanism this phase
+  doesn't build). Also, unlike the real `toggleFindRegex`, turning
+  Regex on still forces `WholeWord` off (so a stale `true` can't leak
+  into the next `FindAll` call) but doesn't disable the Whole Word
+  button the way the real web does -- goxgio has no established
+  "disabled control" rendering yet to hang that on.
+
+  Verified with 17 new tests (`native/findpanel_test.go`): plain
+  `*model.Document`-level unit tests for `Recompute` (case-insensitive
+  by default, lands `Current` on the first match whose `Start` is at or
+  after the cursor, empty query matches nothing), `MatchCase`/
+  `WholeWord`/`Regex` each provably changing which matches are found
+  (including a regex compile error surfacing as `RegexErr` with zero
+  matches), `GotoCurrent` actually moving the document's own real
+  selection, `Next`/`Prev` wrapping at both ends, `ToggleScope`
+  filtering to a captured selection and back, and `ReplaceCurrent`/
+  `ReplaceAll` both mutating real document text and reporting
+  true/false correctly. `TestFindPanelNodeReflectsToggleState`/
+  `TestFindPanelNodeShowsCountAndError` check `FindPanelNode`'s own
+  output tree directly (a class attribute or text node, read via a new
+  test-only `findNodeByID` walk) rather than a pixel diff -- exact where
+  Phase 22's own pixel-diff test could only be suggestive. Headless-GPU,
+  real-click/real-keystroke tests cover the rest:
+  `TestToolbarFindButtonOpensFindPanel`/
+  `TestFindPanelCloseButtonFiresThroughRealClick` mirror Phase 22's own
+  open/close rigor; `TestFindQueryTypingFindsRealMatches` types a real
+  `key.EditEvent` into the real `"find-query"` widget (reusing one
+  `gtx`/`ops` across frames via `gtx.Reset()`, the same continuity
+  `TestToolbarColorInputsFireThroughRealTyping` already established --
+  a plain per-frame `Click()` doesn't need it, but a real
+  `widget.Editor`'s own input routing does) and confirms both `fs.Query`
+  and the real document selection update; `TestFindReplaceButtonsMutateDocumentAndRecordUndo`
+  clicks Replace/Replace All for real and confirms both the document
+  text and `doc.History()`'s own length change (past
+  `undoCoalesceWindow`, so two genuine checkpoints, not one coalesced
+  one). Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the
+  full `native` test suite (every earlier phase's own tests included,
+  now including these 17) passes under the same
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...` invocation Phase
+  17 established; the OnDesign root `editor` module is unaffected (no
+  `editor/*` files touched this phase) and its own `go build`/`go vet`/
+  `gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were re-confirmed
+  clean regardless.
+
+  **Phase 24 (done): `gojiberry/goxgio.Renderer.SetValue` + a real
+  `MarginsPanel` on native.** Two real gaps Phase 23's own "what's
+  next" list named explicitly: `MarginsPanel`/`SettingsPanel` were
+  blocked because `goxgio`'s `layoutInput` only ever seeds a
+  `widget.Editor`'s displayed text once, from the node's own `"value"`
+  attribute, at first creation -- there was no way to push a fresh
+  value in later, which both panels need (each shows a live snapshot of
+  the document/app's own current state, freshly, every time it opens).
+
+  Fixed at the source, in `gojiberry` itself (`goxgio/render.go`): a
+  new `r.valueRequests map[string]string` plus `Renderer.SetValue(id,
+  value string)` queues a pending re-seed, applied by `layoutInput`
+  right after seeding or finding the target editor, then cleared --
+  the same deferred-and-consumed-once shape `focusRequests`/
+  `toggleRequests` already establish for `Focus`/`Toggle`. Unlike
+  those two, `SetValue` does *not* require the target to already have
+  been laid out at least once: the request is queued regardless and
+  applied whether `layoutInput` is creating a brand-new editor or
+  re-seeding an existing one, so a caller can call it from the very
+  same handler that first makes a panel visible without hitting
+  `Focus`'s own same-frame limitation (`Focus` requires `r.editors[id]`
+  to already exist; `SetValue` doesn't). Verified with two new
+  headless-GPU tests in `gojiberry/goxgio/render_test.go`:
+  `TestSetValueSeedsBeforeFirstLayout` (called before any `Layout` of
+  the target at all -- the exact case `Focus` can't handle) and
+  `TestSetValueReseedsAnExistingEditor` (overwrites real prior text,
+  including text a user actually typed, then confirms a later frame
+  with no new `SetValue` call leaves it alone -- the request is
+  consumed once, not fought against on every frame after). `gojiberry`'s
+  own `gofmt -l .`/`go build ./...`/`go vet ./...` clean, `goxgio`'s
+  full test suite green under the same
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...` invocation
+  `OnDesign/native`'s own tests already use. (`gojiberry`'s own
+  `claude/session-3mtmow` branch had already been merged as PR #35
+  mid-session -- restarted from `origin/main` before committing this
+  work, per the standing branch-restart protocol, rather than stacking
+  on already-merged history.)
+
+  On native (`OnDesign/native`), new file `native/marginspanel.go`
+  adds `MarginsState` (`Left`/`Top`/`Right`/`Bottom`, the four fields'
+  own raw typed text in inches -- goxgio has no way to read a
+  `widget.Editor`'s current text back out except through the `"change"`
+  event it already fires, so this is the native equivalent of
+  `ed.element(id).GetValue()`), `OpenMarginsPanel` (reads
+  `doc.Doc`'s own real `EffectiveMarginLeft/Top/Right/Bottom`, converts
+  to inches via the portable `model.PxToInches`, and pushes each into
+  the real widget via the new `SetValue` -- a direct port of
+  `editor/margins.go`'s own `openMarginsPanel`), and `WireMarginsPanel`
+  (wires the four fields as live `"change"` events into `MarginsState`,
+  Close, and Save -- Save parses each field with a new `parseMarginOr`
+  helper mirroring `editor/styleeditor.go`'s own `parseStyleNumberOr`
+  "a bad/blank field falls back to the margin's own current resolved
+  value, not zero" rule, calls the portable `model.Document.SetMargins`,
+  and records a real undo point, mirroring `saveMarginsPanel`'s own
+  `ed.save()` call -- confirmed by reading that method that it calls
+  `ed.recordUndoPoint()` internally, not just a storage write).
+  `WireToolbarMarginsButton` mirrors `WireToolbarFindButton`'s own
+  "recompute/seed fresh, then show" order. Unlike every other real
+  panel in this thread, `MarginsPanel`'s own tree needs no rebuilding
+  at all -- its dynamic behavior lives entirely in what `SetValue`
+  pushes into already-existing widgets, not in the `gox.Node` tree
+  itself -- so there's no `MarginsPanelNode`/`RenderMarginsPanel`
+  tree-rebuild step the way `FindPanelNode`/`HistoryPanelNode` have.
+
+  The same proactive fix Phase 23 applied for `"toolbar-find"` was
+  applied here too, before any wiring code existed: `"toolbar-margins"`
+  removed from `render.go`'s own generic `toolbarButtonIDs` table, and
+  `panels.go`'s own static `MarginsPanelNode`/table entry deleted (25
+  panels in the generic sweep now, not 26 -- and `render_test.go`'s own
+  `TestAllRemainingPanelsRenderThroughGoxgio` doc comment, along with
+  two other stale panel-count references in `panels.go`'s own doc
+  comment left over from Phase 22/23, were corrected to match while
+  here, rather than left to keep drifting).
+
+  Verified with 7 new tests (`native/marginspanel_test.go`):
+  `formatMargin`/`parseMarginOr` unit tests (including the "blank/bad
+  input falls back to the current value" case); `OpenMarginsPanel`
+  reading a real document's own custom margins (`0.5`/`1.5`/`2`/`0.75`
+  inches, `SetMargins`-set, not the 1in default) into `MarginsState`
+  correctly formatted; `TestOpenMarginsPanelSeedsTheRealWidgetBeforeFirstLayout`
+  -- the actual point of this phase -- calls `OpenMarginsPanel` with
+  the panel never yet laid out (exactly how `WireToolbarMarginsButton`'s
+  own click handler calls it), then types `"x"` into the real field and
+  confirms the result is `"x0.5"`, not just `"x"`: proof `SetValue`'s
+  seed genuinely reached the widget before any pointer/keyboard event
+  did, the same prepend-before-a-seed shape
+  `TestToolbarColorInputsFireThroughRealTyping` already established for
+  toolbar-color/toolbar-highlight; close/toolbar-open real-click tests
+  mirror Phase 22/23's own rigor (the open test additionally confirms
+  `MarginsState` was actually populated from the real document, not
+  just that the panel became visible); `TestMarginsSaveAppliesRealMarginsAndRecordsUndo`
+  clicks Save for real and confirms both `doc.Doc`'s own resolved
+  margins changed and `doc.History()`'s own length grew (past
+  `undoCoalesceWindow`). Full `go build`/`go vet`/`gofmt -l .` clean in
+  `native`, the full `native` test suite (every earlier phase's own
+  tests included, now including these 7) passes under the same
+  headless-GPU invocation; the OnDesign root `editor` module is
+  unaffected (no `editor/*` files touched this phase) and its own
+  `go build`/`go vet`/`gofmt -l .` (both plain and
+  `GOOS=js GOARCH=wasm`) were re-confirmed clean regardless.
+
+  `SettingsPanel` (Phase 23's other named target) is deliberately not
+  attempted this phase: it's roughly 20 fields (several `<select>`s, a
+  handful of checkboxes, an async storage-quota check
+  `openSettingsPanel` itself refreshes on every open) backed by the
+  wasm-only `editor` package's own `Config` struct and several distinct
+  backend URLs (translate/grammar-LLM/voice/telemetry/braille) -- a
+  meaningfully larger, differently-shaped increment than a four-field
+  form, deserving its own dedicated phase with `SettingsPanel`'s own
+  scoping rather than a rushed addition riding along on this one's
+  `SetValue` work.
+
+  **Phase 25 (done): a real `SettingsPanel` on native, plus
+  `gojiberry/goxgio.Renderer.SetChecked`.** The panel Phase 24
+  deliberately deferred, now that `SetValue` exists to model it after.
+  New file `native/settingspanel.go` adds `SettingsForm` (one string or
+  bool field per real panel control) and `OpenSettingsPanel`/
+  `WireSettingsPanel`, a direct port of `editor/config.go`'s own
+  `openSettingsPanel`/`saveSettingsPanel` field for field, calling the
+  identical portable `editor/model.AppConfig` fields and validation
+  helpers (`model.IsValidUILanguage`, `model.EffectiveBulletSymbol`,
+  `model.EffectiveGrammarBackendModel`, `storage.IsValidBackend`) real
+  wasm-only glue already used -- no new settings logic, only a new
+  caller of logic that was already fully portable.
+
+  A real design fork appeared partway through, not assumed up front:
+  `SettingsPanel`'s four `<select>`s turned out to need *no* new goxgio
+  capability at all. Reading `layoutSelect`'s own implementation
+  (`gojiberry/goxgio/render.go`) confirmed a `<select>` is a
+  *controlled* component -- which `<option>` is selected is read fresh
+  from the tree's own `"selected"` attribute every frame, never
+  persisted internally the way a `widget.Editor`'s text or a
+  `widget.Bool`'s value is -- so `SettingsPanelNode(form)` just rebuilds
+  `ui.SettingsPanel()`'s own tree with the right option marked each
+  time, via a new `setSelectedOption`/`withOptionSelected` tree-rewrite
+  pair (the identical shape `findpanel.go`'s own `setNodeClassActive`
+  already established for a different attribute on a different tag).
+  The panel's checkboxes, though, have the exact seed-once-at-creation
+  gap `SetValue` was built to close for text inputs, just for
+  `widget.Bool.Value` instead of `widget.Editor` text -- confirmed by
+  reading `layoutInput`'s own checkbox branch -- so this phase added
+  `goxgio.Renderer.SetChecked(id string, checked bool)`, `SetValue`'s
+  own checkbox counterpart, same deferred-and-consumed-once
+  `checkedRequests` map, same "works even before the target has ever
+  been laid out" contract. Verified with two new headless-GPU tests in
+  `gojiberry/goxgio/render_test.go`
+  (`TestSetCheckedSeedsBeforeFirstLayoutAndDoesNotFireOnChange`,
+  additionally confirming `SetChecked` does *not* fire `onChange` --
+  setting a value programmatically isn't a user interaction, the same
+  posture `SetValue` already takes; and
+  `TestSetCheckedReseedsAnExistingCheckbox`).
+
+  The same proactive fix Phase 23/24 applied for `"toolbar-find"`/
+  `"toolbar-margins"` was applied here too: `"toolbar-settings"` removed
+  from `render.go`'s own generic `toolbarButtonIDs` table, and
+  `panels.go`'s own static `SettingsPanelNode`/table entry deleted (24
+  panels in the generic sweep now, not 25).
+
+  `settings-storage-quota` (task #177's own async per-backend usage
+  check) is deliberately not attempted: native has no persistence layer
+  of its own yet and none of `editor/storage`'s own three backends are
+  wired up on native, so there's nothing real to report a quota for.
+  `SettingsForm`/`AppConfig` themselves are in-memory only on native too
+  -- no `LocalStorage` to persist into, so a fresh process always starts
+  from `model.DefaultConfig()`, the same footing `DocState`'s own
+  already-disclosed lack of persistence stands on (`MOBILE.md`'s own
+  Tier C gap list), not a new gap this phase introduces.
+
+  Verified with 7 new tests (`native/settingspanel_test.go`):
+  `OpenSettingsPanel` reading a real custom `AppConfig` into
+  `SettingsForm` correctly, including both empty-string fallbacks;
+  `TestSettingsPanelNodeReflectsSelectedOptions` checks all four real
+  `<select>`s mark exactly the right `<option>` "selected" via pure
+  tree inspection (no GPU needed, matching the controlled-component
+  reasoning above) using a new test-only `selectedOptionValue` helper;
+  `TestOpenSettingsPanelSeedsRealCheckboxBeforeFirstLayout` seeds a
+  checkbox true from config, `Toggle`s it, and confirms the resulting
+  `onChange` reports false -- proof the seed reached the real
+  `widget.Bool` before any layout, not just the `SettingsForm` value;
+  `TestOpenSettingsPanelSeedsRealTextFieldBeforeFirstLayout` mirrors the
+  identical proof for a text field via real typing (mirrors
+  `TestOpenMarginsPanelSeedsTheRealWidgetBeforeFirstLayout`); close/
+  toolbar-open real-click tests mirror Phase 22-24's own rigor; and
+  `TestSettingsSaveAppliesRealConfigValuesAndValidates` clicks Save for
+  real with a form deliberately mixing valid and invalid fields
+  (an unknown UI language, an unknown storage backend, a blank autosave
+  value) and confirms the valid ones land in `cfg` while every invalid
+  one leaves `cfg`'s own prior value untouched. Full `go build`/
+  `go vet`/`gofmt -l .` clean in `native`, the full `native` test suite
+  (every earlier phase's own tests included, now including these 7)
+  passes under the same headless-GPU invocation; `gojiberry`'s own
+  `gofmt -l .`/`go build ./...`/`go vet ./...` clean, `goxgio`'s full
+  test suite green under the same invocation; the OnDesign root
+  `editor` module is unaffected (no `editor/*` files touched this
+  phase) and its own `go build`/`go vet`/`gofmt -l .` (both plain and
+  `GOOS=js GOARCH=wasm`) were re-confirmed clean regardless.
+
+  **Phase 26 (done): real scrolling for the native document canvas
+  (MOBILE.md's own Tier B item 7), closing out Tier B's own numbered
+  list.** `RenderDocumentWidget` no longer sizes itself to the
+  document's own full content height unconditionally -- it now reports
+  `min(contentHeight, gtx.Constraints.Max.Y)`, a real bounded viewport,
+  with `cmd/native/main.go`'s own `layout.Flex` reserving exactly that
+  much space rather than however tall the whole document happens to be.
+
+  New file `native/scroll.go` adds three pure functions, each a direct
+  port of `main.gox.go`'s own `(*editor).clampScroll`/
+  `(*editor).scrollToCursor`, narrowed to native's page-only model (no
+  pageless view or header/footer "page furniture" exists on native yet
+  -- an already-disclosed Tier D gap): `clampScroll(scrollY, contentH,
+  viewportH)` keeps a scroll position within `[0, contentH-viewportH]`;
+  `scrollToCursor(d, lay, scrollY, viewportH)` nudges it just enough to
+  keep the cursor's own current row (`model.RowBoxTop` +
+  `d.RowHeightAt`, the whole logical line's own tallest run -- not
+  `CaretHeightAt`, which is the narrower font-size-of-the-character-
+  before-the-cursor value `render_document.go`'s own caret/selection
+  paint code uses for a different purpose) inside the viewport, mirroring
+  `main.gox.go`'s own "every redraw" trigger; `updateScrollFromWheel`
+  drives `scrollY` from a real `gesture.Scroll` (the same production Gio
+  gesture type `gioui.org/layout.List` itself uses internally, confirmed
+  by reading `layout/list.go`'s own `update` method, chosen over raw
+  `pointer.Scroll` filtering to match idiomatic Gio rather than
+  reinventing wheel-event handling) via a freshly-computed
+  `pointer.ScrollRange` each frame, the same pattern `layout.List`'s own
+  `xrange`/`yrange` establishes.
+
+  `canvasInput` (`interact.go`) gained two persistent fields alongside
+  its existing `drag gesture.Drag`: `scroll gesture.Scroll` and
+  `scrollY float64` (native's own analogue of `main.gox.go`'s
+  `ed.scrollY`, with no long-lived per-document struct of its own to
+  hang it off -- `GioCanvas` is the closest thing, so it lives there).
+  `HandleDocumentInput`'s signature grew two parameters,
+  `scrollY, contentH float64`: `scrollY` converts a click/drag's own
+  local `Position.Y` back to document-absolute Y (`y := ...Y +
+  scrollY`, mirroring `main.gox.go`'s own `OnMouseDown` addition of
+  `ed.scrollY`) before hit-testing, and `contentH` bounds how far
+  wheel-scroll can move `scrollY`. The wheel-driven update itself
+  (`canvas.input.scrollY = updateScrollFromWheel(...)`) runs at the very
+  end of `HandleDocumentInput`, deliberately one frame after that same
+  frame's own paint -- an intentional extension of this codebase's
+  already-established "input handling happens after paint, takes effect
+  next frame" pattern (already true for typing/clicking; a real window's
+  continuous repaint makes the one-frame lag imperceptible).
+
+  `RenderDocument` no longer computes its own `lay` internally -- it
+  takes `lay *model.Layout, scrollY float64` as parameters instead,
+  since `RenderDocumentWidget` now needs `lay` computed *before* calling
+  `RenderDocument` to work out the frame's own scroll adjustments. Every
+  absolute Y painted (`ClearRect`/`FillRect` backdrop, per-page
+  `FillRect`, `FillText` glyphs, selection-highlight `FillRect`, caret
+  `FillRect`) now has `-scrollY` subtracted, mirroring
+  `main.gox.go`'s own redrawImpl `cl.Y - ed.scrollY` call sites exactly.
+  A `clip.Rect` bounds all painting to the real viewport. This is a
+  small, deliberate breaking change to an internal (same-package-only)
+  API -- fixed at its 3 existing call sites
+  (`interact_test.go`'s `interactFrame` helper,
+  `render_document_test.go`'s two direct calls), all passing `scrollY:
+  0` and a full-content-height `size` to preserve those tests' own prior
+  (non-scrolling-focused) semantics unchanged.
+
+  Two real test bugs were found and fixed while writing
+  `native/scroll_test.go`, both self-caught by the "implement -> verify"
+  cycle before either reached this writeup: first, `scrollToCursor`'s
+  own test initially hardcoded row 0's box top as `0`, when the
+  document's own default top margin (`EffectiveMarginTop`, 96px) puts
+  it around 80px -- fixed by computing `model.RowBoxTop(lay.Chars[0].Y,
+  d.RowHeightAt(0))` dynamically instead of assuming a document starts
+  flush with `y=0`. Second, the hit-testing-while-scrolled test
+  initially set `canvas.input.scrollY` to a character's raw *baseline*
+  Y rather than its row's own `RowBoxTop` -- since
+  `RenderDocumentWidget`'s own `scrollToCursor` call runs every frame
+  and compares against `RowBoxTop` (a row's box top always sits above
+  its own baseline by the row's ascent), it silently detected `top <
+  scrollY` as true and overrode the manually-set value before the
+  click's own frame processed the hit-test, so the click resolved
+  against a different scrollY than the one the test's own expected value
+  was computed from -- fixed by computing the manually-set scrollY via
+  `RowBoxTop` too, making the override a no-op rather than a silent
+  correction, with a comment documenting the exact reasoning so it isn't
+  reintroduced. Both were pure test-code bugs; the production
+  `scroll.go` logic was correct throughout.
+
+  Verified with 6 new tests (`native/scroll_test.go`):
+  `TestClampScrollKeepsWithinBounds` (pure, table-driven, 4 cases, no
+  GPU); `TestScrollToCursorKeepsCursorRowVisible` (pure, builds a real
+  40-line document and a real `model.LayoutDocument` result with no
+  headless-GPU window at all -- confirmed `gioui.org/text.Shaper` can
+  measure/shape text with no GPU dependency, since only the later
+  `Fill*`/`FillText` *paint* calls touch a GPU surface, a new pattern in
+  this codebase's own test files); `TestRenderDocumentWidgetReportsBoundedViewport`
+  (a 300px-tall window against a 1056px document reports `Size.Y ==
+  300`; a 1200px-tall window reports `Size.Y == 1056`, the content's own
+  real height, not stretched); `TestScrollWheelMovesTheRealViewportAndClampsAtEdges`
+  (queues a real `pointer.Event{Kind: pointer.Scroll}` through a real
+  `input.Router`, confirms `scrollY` moves by exactly the wheel delta
+  and clamps at both edges for extreme deltas);
+  `TestClickAccountsForScrollWhenHitTesting` (a real click at a scrolled
+  position resolves to the exact document index independent
+  `model.HitTest` math predicts against the same absolute coordinates,
+  proving `HandleDocumentInput`'s own `y+scrollY` conversion is correct
+  end to end through the real router/gesture path, not just plausible in
+  isolation); `TestRenderDocumentPaintsScrolledContentDifferently`
+  (pixel-diff proof, mirroring `TestRenderDocumentPaintsMoreForLongerText`'s
+  own rigor, that `scrollY=0` and `scrollY=400` genuinely paint different
+  frames). Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the
+  full `native` test suite (every earlier phase's own tests included,
+  now including these 6) passes under the same headless-GPU invocation
+  (`LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`,
+  11.633s); the OnDesign root `editor` module is unaffected (no
+  `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless; `gojiberry` is also unaffected this
+  phase (`gesture.Scroll` is already a stock Gio type -- no new goxgio
+  capability was needed, unlike Phase 24/25's own `SetValue`/
+  `SetChecked` additions).
+
+  Disclosed remaining gap: `gesture.Scroll` itself supports touch
+  drag/fling internally per its own doc comment, but this phase only
+  exercises and tests real mouse-wheel (`pointer.Scroll`) events --
+  touch-drag-to-scroll on native is present (the same gesture handles
+  both) but genuinely untested here, since this environment has no touch
+  input source to drive a real `pointer.Drag`-turned-scroll sequence
+  through. Worth a dedicated follow-up test once there's a reason to
+  trust that path specifically (e.g. ahead of Tier C's Android build).
+
+  **Phase 27 (done): real disk persistence for native's own document
+  (MOBILE.md's own Tier C item 8) -- the first Tier C increment, now
+  that Tier B's own numbered list is fully closed.** Until now every
+  launch started from `NewDocState`'s one hardcoded seed edit, with
+  nothing surviving a restart. New file `native/persist.go` adds a
+  plain JSON file via the identical `model.MarshalDocument`/
+  `model.UnmarshalDocument` round-trip `DocState`'s own Undo/Redo
+  snapshots already use, written with `os.WriteFile` -- no new storage
+  adapter of its own, since `editor/storage`'s three concrete backends
+  (LocalStorage/IndexedDB/Remote) are wasm-only regardless (confirmed
+  by `browser.go`'s own `//go:build js && wasm` tag), exactly the
+  "arguably simpler than web" framing MOBILE.md's own Tier C entry
+  already anticipated.
+
+  `docPath()` resolves the file under `os.UserConfigDir()` (respecting
+  `$XDG_CONFIG_HOME` on Linux) joined with `"ondesign-native"`, created
+  via `os.MkdirAll` if missing. `(*DocState).persist()` writes through
+  a temp file plus `os.Rename` rather than a direct `os.WriteFile` to
+  the final path, so a process killed mid-write leaves the previous
+  file intact instead of a torn one (`os.Rename` is atomic on every
+  platform this targets). `LoadDocState(replica string) *DocState` is
+  the new entry point `cmd/native/main.go` now calls instead of
+  `NewDocState`: reads the file back if it exists and parses, seeding
+  undo history at that loaded state (`initUndo`, the same call
+  `NewDocState` itself makes) rather than performing the seed edit;
+  falls back to `NewDocState(replica)`'s own seeded document for both
+  "no file yet" (a fresh install) and "file exists but won't parse" (a
+  partial write, unrelated content at the same path) -- a working
+  seeded document beats refusing to start. `NewDocState` itself is
+  untouched (used directly by the majority of this package's own
+  existing tests, which still want its seeded-edit behavior
+  unconditionally).
+
+  Every real mutation this package already tracks now persists:
+  `RecordUndoPoint` calls `persist()` after a successful `Record` (the
+  same pairing editor's own `save()` already establishes --
+  `recordUndoPoint()` then a write -- just without editor's own
+  `window.SetTimeout` debounce, see below), and `Undo`/`Redo` each call
+  it after a successful `restoreSnapshot`, so quitting right after an
+  Undo persists the undone state, not the pre-undo one. Persist errors
+  are swallowed at these call sites, mirroring editor's own
+  `flushSave` posture of not letting a failed write block the edit
+  that triggered it.
+
+  Disclosed, deliberate gap: no debounce. Editor's own `flushSave`
+  batches a burst of keystrokes behind a `window.SetTimeout` so typing
+  doesn't trigger one write per character; native has no equivalent
+  timer primitive wired up yet, so `persist()` is a single synchronous
+  write per call instead, called from every real mutation directly.
+  Fine for a preview build editing one small document -- worth
+  debouncing once perf actually matters, the same "worth a `go test
+  -bench` ... before it stops being fine" posture MOBILE.md's own
+  testing section already takes with `RenderDocument`'s per-frame
+  relayout. `SettingsForm`/`model.AppConfig` persistence stays a
+  separate, already-disclosed gap (Phase 25's own writeup) -- this
+  phase persists the document only.
+
+  Verified with 7 new tests (`native/persist_test.go`), plus a new
+  package-level `TestMain` overriding `$XDG_CONFIG_HOME` for the whole
+  `native` test binary (not just this file's own tests) -- since
+  `RecordUndoPoint`/`Undo`/`Redo` now call `persist()` unconditionally,
+  every pre-existing test across the package that already exercises
+  them would otherwise write real files under the actual test-running
+  machine's real `os.UserConfigDir()`; one `TestMain` covers the whole
+  package instead of touching each existing test file individually.
+  `TestDocPathCreatesAndReturnsAConsistentPath`,
+  `TestPersistWritesARealFileUnmarshalDocumentCanReadBack`, and
+  `TestRecordUndoPointPersistsToDisk` prove `persist()`/
+  `RecordUndoPoint` write real, round-trippable content, not just a
+  nil error. `TestLoadDocStateReadsBackPersistedContent` proves the
+  real success path end to end -- persist under one `*DocState`, load
+  via a wholly separate `LoadDocState` call, confirm identical content
+  and a fresh (zero-entry) `History()`, not the original's own.
+  `TestLoadDocStateFallsBackWhenNoFileExistsYet` and
+  `TestLoadDocStateFallsBackOnCorruptFile` (each with their own
+  per-test `t.Setenv` override, isolated from `TestMain`'s shared one)
+  confirm both fallback paths land on `NewDocState`'s own seeded text.
+  `TestUndoRedoPersistTheRestoredStateNotTheStale` confirms disk holds
+  the actually-restored state after a real `Undo`, not whatever was
+  there before it.
+
+  Two real test bugs were found and fixed while writing these, both
+  self-caught before reaching this writeup: first, a test asserted a
+  freshly loaded `DocState`'s `History()` should have exactly one
+  entry, when `initUndo` only ever seeds `history.Current` as a
+  baseline and never appends to `History` itself (only a later
+  `Record` call that actually changes the document does that) -- fixed
+  by expecting zero entries, matching what a freshly constructed
+  `NewDocState` itself has before its own seed edit records anything.
+  Second, an Undo test performed its edit immediately after
+  `NewDocState`'s own seed edit with no sleep, so both landed in the
+  same `undoCoalesceWindow` group and `Undo` popped all the way back to
+  `initUndo`'s own truly-blank starting state instead of the seeded
+  text -- fixed by sleeping 750ms first, the same pattern
+  `doc_test.go`'s own `TestDocStateUndoRedoRevertsRealContent` already
+  established for exactly this reason. Both were pure test-code bugs;
+  the production `persist.go`/`doc.go` logic was correct throughout.
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the full
+  `native` test suite (every earlier phase's own tests included, now
+  including these 7) passes under the same headless-GPU invocation
+  (`LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`,
+  13.279s); the OnDesign root `editor` module is unaffected (no
+  `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless; `gojiberry` is also unaffected this
+  phase (no goxgio capability was needed -- `os`/`path/filepath` are
+  plain standard library, not something native was missing).
+
+  **Phase 28 (investigated, confirmed blocked): attempted MOBILE.md's
+  own Tier C item 10 -- a real Android `.apk` build via `gogio`.** No
+  code changes this phase -- a pure investigation, the same shape task
+  #50's own "investigate column rendering + scrolling by hand" phase
+  already established for this session: attempt the real thing,
+  report exactly what breaks, rather than assuming `go build`/`go vet`
+  parity implies a working package the way MOBILE.md's own item 10
+  entry already flagged as an open question.
+
+  `gogio` itself is available in this environment's module cache
+  (`gioui.org/cmd@v0.10.0/gogio`, runnable via `go run
+  gioui.org/cmd/gogio@v0.10.0 -target android`) and its own `-help`
+  output confirmed the intended invocation
+  (`-target android -o <path>.apk ./cmd/native`). Running it failed
+  immediately: `gogio: please set ANDROID_HOME to the Android SDK
+  path` -- no Android SDK is installed in this sandbox at all
+  (confirmed by `find`-ing for `android-sdk`/`android-ndk`/`aapt`/
+  `android.jar` anywhere on the filesystem: nothing).
+
+  Went one layer deeper to separate "no SDK" from "no NDK" as two
+  independently blocking gaps, not just one: a plain `CGO_ENABLED=1
+  GOOS=android GOARCH=arm64 go build ./cmd/native` (skipping `gogio`'s
+  own APK-packaging step entirely, testing only whether the Go/cgo
+  cross-compile itself could succeed) also failed, two ways at once --
+  `runtime/cgo`'s own `gcc_arm64.S` produced real GNU assembler syntax
+  errors (`no such instruction: 'stp x29,x30,[sp,'` and similar),
+  because the `gcc` on `$PATH` is the host's own x86_64 Ubuntu
+  toolchain (confirmed via `gcc --version`), not an
+  `aarch64-linux-android`-targeting cross-compiler (`which
+  aarch64-linux-android-clang`/`ndk-build` both found nothing) --
+  cgo happily fed it ARM64 assembly it can't read; and separately,
+  `gcc_android.c`'s own `#include <android/log.h>` failed outright
+  (`No such file or directory`), confirming no Android NDK sysroot
+  headers exist anywhere either. Gio's own `app` package requires cgo
+  on Android (JNI bindings to the real platform), so this isn't a gap
+  `CGO_ENABLED=0` or a `-tags` combination could route around --
+  both a real Android SDK (for `aapt`/`android.jar`/packaging, which
+  `gogio` itself demands via `ANDROID_HOME`) and a real Android NDK
+  (for the cgo cross-compile itself) are missing, and neither is
+  something worth bootstrapping into this sandbox autonomously -- the
+  SDK+NDK download alone runs into the multiple-gigabytes range, a
+  provisioning decision squarely outside this phase's own "implement/
+  verify/document" scope, and this environment's own outbound network
+  is proxied rather than a plain unrestricted connection suited to
+  that scale of download.
+
+  This mirrors task #107's own Phase 0 disclosure for item 11
+  (iOS/macOS: "Hard-blocked in this sandbox -- no Xcode ... Deferred
+  to a real Mac") almost exactly, just for Android instead of iOS --
+  MOBILE.md's own item 10 entry is updated to say so explicitly, so a
+  future phase (or a real environment with the Android SDK/NDK already
+  installed) knows precisely what's still needed rather than
+  re-discovering it from scratch: `ANDROID_HOME` pointed at a real SDK
+  install, plus an NDK on `$PATH` (or referenced via `gogio`'s own
+  NDK-discovery, which piggybacks on `ANDROID_HOME`'s own `ndk/`
+  subdirectory) capable of cross-compiling `aarch64-linux-android`
+  cgo.
+
+  **Phase 29 (done): real Ctrl/Cmd+C/X/V clipboard on the native
+  document canvas (MOBILE.md's own Tier D item 14).** `native/
+  interact.go`'s `HandleDocumentInput` now processes Copy/Cut/Paste
+  through Gio's own real system clipboard integration
+  (`gioui.org/io/clipboard`, `gioui.org/io/transfer`) -- the identical
+  `clipboard.WriteCmd`/`clipboard.ReadCmd`/`transfer.DataEvent` round
+  trip `gioui.org/widget.Editor`'s own real `Editor.command`/
+  `Editor.processKey` already establish as Gio's idiomatic pattern (not
+  a hand-invented one), matching `editor/clipboard.go`'s own real
+  web-build posture exactly: plain text only, no rich-clipboard-format
+  story.
+
+  Ctrl+C/Cmd+C copies the current selection (a no-op with none,
+  mirroring `copySelection`'s own doc comment); Ctrl+X/Cmd+X does the
+  same then deletes it; Ctrl+V/Cmd+V requests the clipboard's own
+  content via `clipboard.ReadCmd{Tag: canvas}`, delivered back
+  asynchronously as a `transfer.DataEvent` in a later frame's own event
+  loop, inserted via the identical `model.Document.Insert` typed text
+  already uses (which already replaces an active selection internally,
+  `forEachCursorDescending`'s own contract -- no separate delete call
+  needed for Paste the way Cut's own key.Event branch needs one).
+
+  A real design question resolved by reading Gio's own source, not
+  assumed: `key.Filter.Required` is a single bitmask that must *all*
+  be present (its own doc comment), not "any one of these," so Ctrl+C/
+  Cmd+C (and X/V) each needed two separate filters -- one `Required:
+  key.ModCtrl`, one `Required: key.ModCommand` -- rather than one
+  filter combining both bits (which would only match a keypress
+  holding *both* modifiers at once, never either alone).
+  `gioui.org/widget.Editor`'s own real filters sidestep this with
+  `key.ModShortcut` (a platform-specific alias resolving to `ModCommand`
+  on darwin/js, `ModCtrl` elsewhere), but this phase kept
+  `interact.go`'s own already-established explicit `ModCtrl`/
+  `ModCommand` idiom instead (the same one the Left/Right word-jump
+  filters and `wordJump` check already use) rather than introducing a
+  second, different cross-platform-modifier convention into the same
+  file.
+
+  Verified with 6 new tests (`native/clipboard_test.go`), following the
+  same "drive it through a real `input.Router`, not a direct
+  `HandleDocumentInput` call" rigor every `interact_test.go` test
+  already established, using `input.Router.WriteClipboard()` (the exact
+  accessor `gioui.org/io/input`'s own `clipboard_test.go` uses to
+  assert what a real Ctrl+C wrote) to check Copy/Cut's own real output,
+  and a real synthetic `transfer.DataEvent` (the same technique that
+  same upstream test file uses to simulate the OS clipboard responding,
+  since this sandbox has no real system clipboard to read from) to
+  drive Paste's own completion. `TestCopyWritesSelectionToRealClipboard`/
+  `TestCutCopiesThenDeletesSelection` confirm the real written MIME
+  type and content, plus (for Cut) that the document itself loses the
+  cut range; `TestCopyWithNoSelectionIsANoOp` confirms Ctrl+C queues no
+  write at all with nothing selected;
+  `TestPasteInsertsRealClipboardContentAtCursor` drives the full
+  Ctrl+V -> `ReadCmd` -> `DataEvent` round trip end to end;
+  `TestPasteReplacesActiveSelection` confirms a paste over a real
+  selection replaces it rather than inserting alongside; and
+  `TestPasteFiresOnEditWhenContentArrives` confirms `onEdit` fires once
+  the pasted content actually lands, not merely when Ctrl+V itself is
+  pressed. One test-code bug was self-caught before this writeup: that
+  last test's own first draft queued the Ctrl+V key event with no prior
+  click, so `key.Filter{Focus: canvas, ...}` never matched (canvas
+  never had focus) and the "V" event silently never arrived at all --
+  fixed by adding the same focus-establishing click every other
+  keyboard-driven test in this package already makes first.
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the full
+  `native` test suite (every earlier phase's own tests included, now
+  including these 6) passes under the same headless-GPU invocation
+  (`LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`,
+  14.542s); the OnDesign root `editor` module is unaffected (no
+  `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless; `gojiberry` is also unaffected this
+  phase (`io/clipboard`/`io/transfer` are already stock Gio packages --
+  no new goxgio capability was needed).
+
+  **Phase 30 (done): basic (non-floating) image block rendering on the
+  native document canvas (MOBILE.md's own Tier D item 12).** Until now
+  `GioCanvas` had no image-drawing capability at all -- `native/
+  canvas.go` gains `DrawImage(src string, x, y, w, h float64)`,
+  native's stand-in for `Context2D.DrawImageScaled` (the simplest of
+  `editor/rendering.go`'s own three real `DrawImage*` calls: no
+  source-rect crop, no rotation transform). `decodeDataURLImage` parses
+  `BlockMeta.ImageSrc`'s own real `"data:<mime>;base64,<data>"` form
+  (`strings.Cut` on the last `,`, `base64.StdEncoding.DecodeString`,
+  `image.Decode` with `image/png`/`image/jpeg`/`image/gif` blank-
+  imported for format dispatch) into a real `image.Image`; a new
+  `images map[string]paint.ImageOp` field on `*GioCanvas` caches the
+  decoded `paint.ImageOp` per distinct `src` (including a cached
+  *failure*, so a permanently-broken `src` isn't re-decoded every
+  single frame either) -- the identical "decode once, reuse across
+  frames" reasoning `main.gox.go`'s own `ed.images` cache doc comment
+  already gives for its `<img>` elements, since `RenderDocument` itself
+  runs every frame.
+
+  `DrawImage`'s own paint sequence: `clip.Rect` pushed first, in this
+  call's own absolute canvas-space `(x, y, w, h)` -- the same space
+  `FillRect`/`FillText` already paint in -- so it constrains painting
+  to exactly that on-screen rect regardless of the image's own natural
+  pixel size; a scale-then-offset `op.Affine` (`f32.Affine2D.Scale`
+  about the origin, then `.Offset` -- confirmed via reading
+  `gioui.org/f32/affine.go`'s own implementation that composition order
+  really is scale-first-then-translate, not the reverse) is pushed
+  second, remapping the `ImageOp`'s own `(0,0)-(naturalW,naturalH)`
+  pixel space into that rect -- the same "clip in outer space, transform
+  what paints inside it" split `gioui.org/widget.Image`'s own real
+  `Layout` uses, read as the reference implementation before writing
+  this rather than guessed at.
+
+  New file-scoped `drawImageBlocks` (`render_document.go`) is called
+  from `RenderDocument` right after the page rects, before any text --
+  the same "decorations under text" z-order
+  `editor/rendering.go`'s own `drawBlockDecorations` doc comment
+  establishes. For every logical line whose `BlockMeta.Kind ==
+  BlockImage` and `ImageFloat == FloatNone`, it looks up that line's
+  own row position via `lay.Chars[l.Start]` -- valid even though the
+  line itself carries zero real characters
+  (`model.Document.InsertImage`'s own doc comment: "the image always
+  gets a line of its own", empty), the identical lookup
+  `editor/rendering.go`'s own `drawBlockDecorations` already relies on,
+  confirmed by reading that function before assuming it would work --
+  then reuses the identical portable `model.ImageDisplaySize`/
+  `model.RowBoxTop`/`model.ImageRowHeight`/`d.ColumnWidthAt` math the
+  real web build's own image draw already uses, so native's sizing is
+  byte-for-byte consistent with it, not a simplified reimplementation.
+
+  Disclosed, deliberate scope cuts, both because native has no UI of
+  its own to produce the cases they'd cover yet: floating images
+  (`ImageFloat != FloatNone`) are skipped entirely -- a float's own row
+  position comes from `layout.go`'s separate exclusion-rect mechanism
+  (`registerFloat`), not the ordinary `lay.Chars[l.Start]` lookup this
+  phase uses, and native has no Design-mode surface to make a floated
+  image's own text-wrap effect visible anyway. Crop
+  (`BlockMeta.ImageClip*`) and rotation (`ImageRotation`) are likewise
+  not applied -- always their zero values for any image this phase's
+  own callers can construct (native has no crop/rotate UI either), so
+  `ImageDisplaySize`'s own crop/rotation math only ever runs its
+  already-a-no-op identity case here; `DrawImage` itself has no
+  source-rect/rotate parameters at all yet. Both gaps are now explicit
+  in MOBILE.md's own Tier D item 12 entry, not silently absent.
+
+  Verified with 7 new tests. `native/canvas_test.go` (6 tests) proves
+  `GioCanvas`'s own new pieces directly: `TestDecodeDataURLImageDecodesRealPNGBytes`/
+  `TestDecodeDataURLImageRejectsMalformedInput` cover the decode
+  function's own success and failure shapes; `TestImageOpForCachesEvenAFailedDecode`/
+  `TestImageOpForCachesARealDecodedImage` confirm both cache paths hold
+  exactly one entry across repeated calls with the same `src`, not a
+  fresh decode attempt each time;
+  `TestDrawImagePaintsRealPixelsIntoTheGivenRect` is a real
+  headless-GPU pixel test (mirroring `render_document_test.go`'s own
+  established rigor) proving a real solid-red PNG genuinely paints a
+  red pixel at the drawn rect's own center, not just "something
+  non-blank happened somewhere";
+  `TestDrawImageIsANoOpForNonPositiveSize` confirms the same guard
+  `FillRect`'s own `w<=0`/`h<=0` check already has. `native/
+  render_document_test.go` adds
+  `TestRenderDocumentPaintsANonFloatingImageBlock`, proving
+  `drawImageBlocks` is genuinely wired into `RenderDocument`'s own real
+  pipeline (not just unit-tested against `DrawImage` in isolation): a
+  document with a real `BlockImage` line paints a different frame than
+  an otherwise-identical one with none, and a real pixel at the
+  image's own real laid-out center (`model.LayoutDocument`'s own
+  `CharLayout`, not a guessed coordinate) is genuinely opaque green,
+  the solid test color its `InsertImage` src was built from.
+
+  All 7 new tests needed a real, decodable PNG payload -- unlike
+  `editor/model`'s own test fixtures (`testImageSrc`,
+  `"data:image/png;base64,notarealpayload"`), which never decode since
+  model-level tests only ever exercise layout math. A new
+  `testPNGDataURL(t, w, h, color.NRGBA)` test helper
+  (`canvas_test.go`, reused by `render_document_test.go` in the same
+  package) builds one for real via `image.NewNRGBA`/`png.Encode`/
+  `base64.StdEncoding.EncodeToString`, not a hand-crafted byte literal.
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the full
+  `native` test suite (every earlier phase's own tests included, now
+  including these 7) passes under the same headless-GPU invocation
+  (`LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`,
+  14.211s); the OnDesign root `editor` module is unaffected (no
+  `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless; `gojiberry` is also unaffected this
+  phase (`image/png`/`image/jpeg`/`image/gif`/`encoding/base64` are all
+  plain standard library, and `op`/`op/paint`/`f32` are already stock
+  Gio packages -- no new goxgio capability was needed).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

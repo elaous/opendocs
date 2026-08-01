@@ -205,10 +205,13 @@ func WireToolbarUndoRedo(r *goxgio.Renderer, onUndo func(), onRedo func()) {
 	r.On("toolbar-redo", "click", func(gox.Event) { onRedo() })
 }
 
-// toolbarButtonIDs lists every plain click button ToolbarNode() renders,
-// other than "toolbar-undo"/"toolbar-redo"/"toolbar-outline" (already
-// covered by name above, since they're the three with an established
-// caller in cmd/native/main.go). Copied directly from toolbar.gox's own
+// toolbarButtonIDs lists every plain click button ToolbarNode()
+// renders, other than "toolbar-undo"/"toolbar-redo"/"toolbar-outline"/
+// "toolbar-history"/"toolbar-find"/"toolbar-margins"/"toolbar-settings"
+// (already covered by name above/in
+// historypanel.go/findpanel.go/marginspanel.go/settingspanel.go, since
+// each has its own established caller in cmd/native/main.go). Copied
+// directly from toolbar.gox's own
 // btn/iconBtn/iconBtnNode call sites, in source order, deliberately not
 // including the two hidden <input type=file> elements (no click
 // semantics of their own in the real app either -- other buttons
@@ -227,14 +230,14 @@ var toolbarButtonIDs = []string{
 	"toolbar-columns-1", "toolbar-columns-2", "toolbar-columns-3", "toolbar-columns-4",
 	"toolbar-columns-2-1", "toolbar-columns-1-2",
 	"toolbar-design", "toolbar-explode", "toolbar-pageless", "toolbar-view-margins",
-	"toolbar-shortcuts", "toolbar-spellgrammar", "toolbar-history",
+	"toolbar-shortcuts", "toolbar-spellgrammar",
 	"toolbar-add-comment", "toolbar-comments", "toolbar-tag",
 	"toolbar-bullet-decrease", "toolbar-bullet-increase", "toolbar-bulletlist",
 	"toolbar-specialchar", "toolbar-insert-image", "toolbar-insert-table",
 	"toolbar-insert-formfield", "toolbar-insert-formula", "toolbar-form-fill-mode",
-	"toolbar-background", "toolbar-pageelements", "toolbar-margins",
+	"toolbar-background", "toolbar-pageelements",
 	"toolbar-viewmode", "toolbar-readaloud", "toolbar-dictate",
-	"toolbar-find", "toolbar-settings", "toolbar-plugins",
+	"toolbar-plugins",
 }
 
 // WireToolbarButtons registers onClick to fire with a button's own id
@@ -242,14 +245,24 @@ var toolbarButtonIDs = []string{
 // goxgio.Renderer.On -- one generic function rather than the
 // one-named-function-per-control shape every earlier phase in this
 // thread used (WireOutlinePanelClose, WireToolbarUndoRedo, ...),
-// because at this scale (59 buttons) that shape stops being readable,
-// and because -- unlike Undo/Redo/Outline -- none of these has real
-// behavior behind it yet on native (each one's real counterpart in
-// main.gox calls into ed.doc, the real document model, which nothing
-// here mounts): the only thing worth proving right now is that every
-// one of these ids actually resolves to a real clickable in the real,
-// unmodified Toolbar tree, which this does exhaustively (see
-// render_test.go's own TestToolbarButtonsAllFireThroughRealClicks).
+// because at this scale (58 buttons) that shape stops being readable,
+// and because -- unlike Undo/Redo/Outline/History -- none of these has
+// real behavior behind it yet on native beyond WireToolbarFormatting's
+// own selection-scoped subset: the only thing worth proving for the
+// rest right now is that every one of these ids actually resolves to a
+// real clickable in the real, unmodified Toolbar tree, which this does
+// exhaustively (see render_test.go's own
+// TestToolbarButtonsAllFireThroughRealClicks). "toolbar-history",
+// "toolbar-find", "toolbar-margins", and "toolbar-settings" were each
+// removed from this table when it gained real dedicated wiring
+// (WireToolbarHistoryButton, historypanel.go, task #107 Phase 22;
+// WireToolbarFindButton, findpanel.go, Phase 23; WireToolbarMarginsButton,
+// marginspanel.go, Phase 24; WireToolbarSettingsButton, settingspanel.go,
+// Phase 25) -- leaving any of them here too would have meant whichever
+// of the two On calls registered last each frame silently clobbered the
+// other's handler for the same id (goxgio.Renderer.On is a plain map
+// write, last one wins), the exact bug this removal avoids rather than
+// one this codebase ever actually shipped.
 func WireToolbarButtons(r *goxgio.Renderer, onClick func(id string)) {
 	for _, id := range toolbarButtonIDs {
 		id := id

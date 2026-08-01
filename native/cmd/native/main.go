@@ -34,17 +34,95 @@
 // character's own real glyph) through native.GioCanvas -- a real
 // gioui.org/text.Shaper-backed canvas satisfying model.TextMeasurer,
 // driving the exact same model.LayoutDocument/model.FontFor math the
-// real web build's own redrawImpl uses (see canvas.go/
-// render_document.go's own doc comments for the fuller design and what
-// redrawImpl-only extras -- cursor, selection, spellcheck squiggles,
-// comments, images -- stay explicitly out of scope here).
+// real web build's own redrawImpl uses. As of Phase 17/18
+// (native/interact.go), that same canvas is a real editing surface,
+// not read-only: a real click places a real cursor and grabs real
+// keyboard focus, typed text/Backspace/Delete/Enter mutate DocState's
+// own document, and dragging or Shift+Left/Right extend a real
+// selection, painted as a real highlight layer alongside the caret
+// (see canvas.go/interact.go/render_document.go's own doc comments for
+// the fuller design and what redrawImpl-only extras -- spellcheck
+// squiggles, comments, images -- stay explicitly out of scope here).
 //
-// Beyond that, this is still narrow: two mounted real editor/ui
-// components, four wired controls, no other panels, no cursor/
-// selection/editing on the canvas itself (it only ever shows
-// DocState's own document, read-only). It exists so the module has a
-// real entry point to grow from, not because this window is a usable
-// app yet (see OnDesign/docs/ROADMAP.md, task #107).
+// native.WireToolbarFormatting (Phase 19) wires ~29 of Toolbar's own
+// formatting controls -- bold/italic/underline/strikethrough/
+// superscript/subscript/clearformat, title/sentence case, bullet/
+// numbered, both indent directions, alignment, column count, and the
+// font-size/line-height/space-before/first-line-indent/color/
+// highlight value controls -- to the identical real model.Document
+// methods editor/formatting.go's own real web wiring calls, against
+// the selection Phase 18 made real, and (Phase 20) records a real
+// undo point after each one via doc.RecordUndoPoint, the same as real
+// typing does now too -- see toolbar_formatting.go's own doc comment
+// for exactly which ids still aren't covered (Format Painter, named
+// styles, mixed-ratio columns, zoom/pagesize/float/wrap). Home/End and
+// Ctrl/Cmd+Left/Right word-boundary jumps (Phase 21) round out
+// keyboard movement.
+//
+// A third real panel, HistoryPanel (Phase 22, historypanel.go), is
+// wired the same open/close way OutlinePanel already is
+// (native.WireToolbarHistoryButton/WireHistoryPanelClose) -- but
+// unlike every panel in panels.go's own generic sweep, it's not a
+// static, unmodified mount: HistoryPanelNode rebuilds ui.HistoryPanel()
+// 's own real tree with doc's own real command-history entries
+// (populated by the very RecordUndoPoint calls above) injected into
+// its #history-list div, the closest native equivalent to
+// editor/history_ui.go's own DOM-mutation-based renderHistory.
+//
+// A fourth real panel, FindPanel (Phase 23, findpanel.go), is wired
+// the same open/close way HistoryPanel already is
+// (native.WireToolbarFindButton/WireFindPanel) -- search-as-you-type,
+// Match Case/Whole Word/Regex/search-in-selection toggles, next/prev
+// navigation, and replace-one/replace-all all drive the identical real
+// model.Document methods editor/findreplace.go's own real web wiring
+// calls, against a real *native.FindState. Navigating to a match reuses
+// Phase 18's own selection-highlight paint layer rather than adding a
+// new one -- see findpanel.go's own doc comment for exactly what's
+// still out of scope (keyboard shortcuts, focus-on-open, the
+// multi-match highlight layer).
+//
+// A fifth real panel, MarginsPanel (Phase 24, marginspanel.go), is
+// wired the same open/close way HistoryPanel/FindPanel already are
+// (native.WireToolbarMarginsButton/WireMarginsPanel) -- opening it
+// shows doc's own current resolved margins, in inches, and Save writes
+// typed values back via model.Document.SetMargins, recording a real
+// undo point the same way every other real mutation here does. Its own
+// four <input type=number> fields needed a capability no earlier panel
+// here did: pushing a fresh value into an already-existing text widget
+// from outside, not just seeding one once at first creation -- see
+// marginspanel.go's own doc comment for why, and the new
+// goxgio.Renderer.SetValue (gojiberry) this phase added to make it
+// possible.
+//
+// A sixth real panel, SettingsPanel (Phase 25, settingspanel.go), is
+// wired the same way (native.WireToolbarSettingsButton/
+// WireSettingsPanel) against a real, in-memory model.AppConfig -- no
+// LocalStorage on native yet, so it starts from model.DefaultConfig()
+// each run rather than persisting, the same footing DocState's own
+// lack of persistence already stands on. Its own four <select>s needed
+// no SetValue-equivalent capability at all: unlike a text input,
+// goxgio's own <select> is a controlled component whose selected option
+// is read fresh from the tree every frame, so SettingsPanelNode just
+// rebuilds ui.SettingsPanel() with the right option marked each time;
+// its checkboxes did need one, though, so this phase also added
+// goxgio.Renderer.SetChecked, SetValue's own checkbox counterpart.
+//
+// The document itself now survives a restart (Phase 27,
+// native/persist.go): native.LoadDocState reads back whatever the
+// previous run last wrote to disk (a plain JSON file under
+// os.UserConfigDir()), falling back to NewDocState's own seeded edit
+// only when no such file exists yet or it fails to parse. Every real
+// mutation this package already tracks (RecordUndoPoint, and a
+// successful Undo/Redo) writes that file fresh, synchronously -- no
+// debounce timer yet, see persist.go's own doc comment for why that's
+// a deliberate, disclosed gap rather than an oversight.
+//
+// Beyond that, this is still narrow: six mounted real editor/ui
+// components (Toolbar, OutlinePanel, HistoryPanel, FindPanel,
+// MarginsPanel, SettingsPanel), no other panels mounted, no
+// multi-cursor, no blinking caret. It exists so the module has a real
+// entry point to grow from, not because this window is a usable app
+// yet (see OnDesign/docs/ROADMAP.md, task #107).
 package main
 
 import (
@@ -56,6 +134,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/widget/material"
 
+	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/OnDesign/native"
 	"github.com/elaous/gojiberry/goxgio"
 )
@@ -76,7 +155,15 @@ func run(w *app.Window) error {
 	th := material.NewTheme()
 	renderer := goxgio.New()
 	outlineVisible := true
-	doc := native.NewDocState("native")
+	historyVisible := false
+	findVisible := false
+	marginsVisible := false
+	settingsVisible := false
+	doc := native.LoadDocState("native")
+	fs := &native.FindState{}
+	ms := &native.MarginsState{}
+	cfg := model.DefaultConfig()
+	sf := &native.SettingsForm{}
 	canvas := native.NewGioCanvas(th.Shaper)
 
 	var ops op.Ops
@@ -88,6 +175,14 @@ func run(w *app.Window) error {
 			gtx := app.NewContext(&ops, e)
 			native.WireToolbarOutlineButton(renderer, func() { outlineVisible = true })
 			native.WireOutlinePanelClose(renderer, func() { outlineVisible = false })
+			native.WireToolbarHistoryButton(renderer, func() { historyVisible = true })
+			native.WireHistoryPanelClose(renderer, func() { historyVisible = false })
+			native.WireToolbarFindButton(renderer, doc, fs, func() { findVisible = true })
+			native.WireFindPanel(renderer, doc, fs, func() { findVisible = false })
+			native.WireToolbarMarginsButton(renderer, doc, ms, func() { marginsVisible = true })
+			native.WireMarginsPanel(renderer, doc, ms, func() { marginsVisible = false })
+			native.WireToolbarSettingsButton(renderer, &cfg, sf, func() { settingsVisible = true })
+			native.WireSettingsPanel(renderer, &cfg, sf, func() { settingsVisible = false })
 			native.WireToolbarUndoRedo(renderer,
 				func() {
 					if !doc.Undo() {
@@ -100,6 +195,7 @@ func run(w *app.Window) error {
 					}
 				},
 			)
+			native.WireToolbarFormatting(renderer, doc)
 			layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return native.RenderToolbar(gtx, th, renderer)
@@ -111,6 +207,30 @@ func run(w *app.Window) error {
 					return native.RenderOutlinePanel(gtx, th, renderer)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !historyVisible {
+						return layout.Dimensions{}
+					}
+					return native.RenderHistoryPanel(gtx, th, renderer, doc)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !findVisible {
+						return layout.Dimensions{}
+					}
+					return native.RenderFindPanel(gtx, th, renderer, fs)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !marginsVisible {
+						return layout.Dimensions{}
+					}
+					return native.RenderMarginsPanel(gtx, th, renderer)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !settingsVisible {
+						return layout.Dimensions{}
+					}
+					return native.RenderSettingsPanel(gtx, th, renderer, sf)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return doc.RenderStatusLine(gtx, th, renderer)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -120,7 +240,7 @@ func run(w *app.Window) error {
 					// doc.go's own restoreSnapshot), so a stale captured
 					// pointer would keep painting whatever document
 					// existed before the most recent Undo/Redo.
-					return native.RenderDocumentWidget(canvas, doc.Doc)(gtx)
+					return native.RenderDocumentWidget(canvas, doc.Doc, doc.RecordUndoPoint)(gtx)
 				}),
 			)
 			e.Frame(gtx.Ops)

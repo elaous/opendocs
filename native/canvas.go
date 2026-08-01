@@ -23,8 +23,13 @@
 package native
 
 import (
+	"bytes"
+	"encoding/base64"
 	"image"
 	"image/color"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"regexp"
 	"strconv"
 	"strings"
@@ -64,6 +69,15 @@ type GioCanvas struct {
 	// long-lived *GioCanvas already exists per process, so this needs
 	// no separate wrapper type of its own).
 	input canvasInput
+
+	// images caches one decoded paint.ImageOp per distinct ImageSrc
+	// (task #107, Phase 30) -- the same "decode once, reuse across
+	// frames" reasoning main.gox.go's own ed.images cache doc comment
+	// gives for its <img> elements: RenderDocument runs every frame,
+	// and base64-decoding plus image.Decode-ing the same data: URL on
+	// every single one would be wasted work a real document redraws
+	// dozens of times a second for.
+	images map[string]paint.ImageOp
 }
 
 // NewGioCanvas creates a canvas backed by shaper -- reuse a single
@@ -71,7 +85,7 @@ type GioCanvas struct {
 // Shaper) rather than constructing a fresh one per frame, the same way
 // every other real Gio text widget in this codebase already does.
 func NewGioCanvas(shaper *text.Shaper) *GioCanvas {
-	return &GioCanvas{shaper: shaper, fillColor: color.NRGBA{A: 0xff}, fontSize: model.FontSize, fontFamily: "sans-serif"}
+	return &GioCanvas{shaper: shaper, fillColor: color.NRGBA{A: 0xff}, fontSize: model.FontSize, fontFamily: "sans-serif", images: map[string]paint.ImageOp{}}
 }
 
 // Begin points c at gtx for one frame's worth of drawing -- called
@@ -252,6 +266,99 @@ func (c *GioCanvas) FillText(text_ string, x, y float64) {
 	paint.PaintOp{}.Add(c.gtx.Ops)
 	outline.Pop()
 	trans.Pop()
+}
+
+// decodeDataURLImage decodes src -- a "data:<mime-type>;base64,<data>"
+// URL, the only form BlockMeta.ImageSrc's own doc comment says this
+// app ever produces (self-contained in the saved document, no
+// separate asset fetch) -- into a real image.Image. PNG and JPEG are
+// the two real formats images.go's own extensionForMime doc comment
+// names; GIF is included too since it costs nothing extra (a third
+// blank import) and image.Decode already dispatches on whichever of
+// the three the data's own magic bytes are, not on the declared MIME
+// type in the URL itself. Returns ok=false for anything else
+// (malformed data: URL, a MIME type none of the three blank-imported
+// decoders recognize, truncated/corrupt bytes) -- the same
+// degrade-don't-crash posture parseCSSColor's own fallback already
+// establishes in this file, not a panic.
+func decodeDataURLImage(src string) (image.Image, bool) {
+	_, b64, ok := strings.Cut(src, ",")
+	if !ok || !strings.Contains(src, ";base64") {
+		return nil, false
+	}
+	data, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return nil, false
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, false
+	}
+	return img, true
+}
+
+// imageOpFor returns the cached paint.ImageOp for src, decoding and
+// caching it on first use -- ok=false if src doesn't decode (see
+// decodeDataURLImage), cached as a zero paint.ImageOp so a
+// permanently-broken src (a truncated data: URL that will never start
+// decoding successfully) isn't re-decoded every single frame either;
+// its own Size() being (0,0) is exactly what DrawImage's own early-out
+// below already checks for.
+func (c *GioCanvas) imageOpFor(src string) (paint.ImageOp, bool) {
+	if iop, ok := c.images[src]; ok {
+		return iop, iop.Size().X > 0 && iop.Size().Y > 0
+	}
+	img, ok := decodeDataURLImage(src)
+	if !ok {
+		c.images[src] = paint.ImageOp{}
+		return paint.ImageOp{}, false
+	}
+	iop := paint.NewImageOp(img)
+	c.images[src] = iop
+	return iop, true
+}
+
+// DrawImage paints src (a data: URL image, see decodeDataURLImage)
+// scaled to fill the real (x, y, w, h) rect -- native's stand-in for
+// Context2D.DrawImageScaled (the simplest of rendering.go's own three
+// real DrawImage* calls: no source-rect crop, no rotation transform,
+// since BlockMeta.ImageClip*/ImageRotation are always their zero
+// values for any image this phase's own callers construct -- see
+// render_document.go's own doc comment for why deferring
+// crop/rotation support here is a deliberate, disclosed gap, not an
+// oversight). A no-op for a non-positive size or an src that doesn't
+// decode -- the same "paint nothing rather than crash" contract every
+// other Fill*/Clear* method in this file already has for a
+// pathological input.
+//
+// clip.Rect is pushed first, in this call's own absolute (x, y, w, h)
+// canvas-space coordinates -- the same space FillRect/FillText already
+// paint in -- *before* the scaling/offset op.Affine transform below is
+// pushed, so it constrains painting to exactly that on-screen rect
+// regardless of the image's own natural pixel size; the affine then
+// remaps the ImageOp's own (0,0)-(naturalW,naturalH) pixel space into
+// that same rect (scale first, about the origin, then translate to
+// (x, y) -- Affine2D.Scale/Offset compose in exactly that order, see
+// their own doc comments), the same "clip in outer space, transform
+// what paints inside it" split gioui.org/widget.Image's own real
+// Layout uses.
+func (c *GioCanvas) DrawImage(src string, x, y, w, h float64) {
+	if c.gtx.Ops == nil || w <= 0 || h <= 0 {
+		return
+	}
+	imgOp, ok := c.imageOpFor(src)
+	if !ok {
+		return
+	}
+	size := imgOp.Size()
+	r := image.Rect(int(x), int(y), int(x+w), int(y+h))
+	defer clip.Rect(r).Push(c.gtx.Ops).Pop()
+	scaleX := float32(w) / float32(size.X)
+	scaleY := float32(h) / float32(size.Y)
+	trans := f32.AffineId().Scale(f32.Point{}, f32.Pt(scaleX, scaleY)).Offset(f32.Pt(float32(x), float32(y)))
+	defer op.Affine(trans).Push(c.gtx.Ops).Pop()
+	imgOp.Add(c.gtx.Ops)
+	paint.PaintOp{}.Add(c.gtx.Ops)
 }
 
 var _ model.TextMeasurer = (*GioCanvas)(nil)

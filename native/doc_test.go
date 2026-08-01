@@ -43,7 +43,7 @@ func TestDocStateUndoRedoRevertsRealContent(t *testing.T) {
 
 	ds.Doc.ResetCursorTo(ds.Doc.Len())
 	ds.Doc.Insert(" More text.")
-	ds.recordUndoPoint()
+	ds.RecordUndoPoint()
 
 	edited := ds.Doc.String()
 	if edited == seeded {
@@ -95,7 +95,7 @@ func TestDocStateStatusLineReflectsDocText(t *testing.T) {
 
 	ds.Doc.ResetCursorTo(ds.Doc.Len())
 	ds.Doc.Insert("!!!")
-	ds.recordUndoPoint()
+	ds.RecordUndoPoint()
 
 	n = ds.StatusLineNode()
 	want := "Document: Hello from native!!!!"

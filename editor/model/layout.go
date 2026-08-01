@@ -998,3 +998,31 @@ func HitTest(lay *Layout, page int, clickX, clickY float64) int {
 	}
 	return best
 }
+
+// LineStart and LineEnd find the first/last character index sharing
+// idx's own (word-wrapped visual) line, for Home/End -- promoted here
+// from what used to be main.gox's own unexported lineStart/lineEnd
+// (task #107's own native mobile backend needed the identical logic,
+// and both only ever operate on a *Layout, no wasm dependency, the
+// same portability reasoning that already moved HitTest/
+// PrevGraphemeBoundary/NextGraphemeBoundary/CaretHeightAt/RowBoxTop
+// here rather than leaving them native-only reimplementations).
+func LineStart(lay *Layout, idx int) int {
+	line := lay.Chars[idx].Line
+	for i := idx; i > 0; i-- {
+		if lay.Chars[i-1].Line != line {
+			return i
+		}
+	}
+	return 0
+}
+
+func LineEnd(lay *Layout, idx int) int {
+	line := lay.Chars[idx].Line
+	for i := idx; i < len(lay.Chars)-1; i++ {
+		if lay.Chars[i+1].Line != line {
+			return i
+		}
+	}
+	return len(lay.Chars) - 1
+}

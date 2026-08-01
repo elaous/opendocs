@@ -3,20 +3,34 @@
 // native's own document-editing canvas, deliberately narrower than
 // main.gox's real redrawImpl (which this doesn't call or reuse:
 // redrawImpl lives in the wasm-gated editor package and is tightly
-// coupled to *editor's full browser-only state -- scroll, zoom mode,
+// coupled to *editor's full browser-only state -- zoom mode,
 // spellcheck squiggles, comments, presence cursors, floating images).
-// This mirrors only the two layers every one of those extras is drawn
-// on top of: the gray backdrop + white page rects, and each real
-// character's own real glyph at its real layout position -- enough to
-// prove a real document genuinely paints on native through the same
-// model.LayoutDocument/model.FontFor math the real web build uses, not
-// a native-only reimplementation of layout.
+// This mirrors only the layers every one of those extras is drawn on
+// top of: the gray backdrop + white page rects, each non-floating
+// BlockImage's own real decoded image (task #107, Phase 30 --
+// drawImageBlocks, floating images still deliberately excluded), and
+// each real character's own real glyph at its real layout position --
+// enough to prove a real document genuinely paints on native through
+// the same model.LayoutDocument/model.FontFor math the real web build
+// uses, not a native-only reimplementation of layout.
+//
+// As of Phase 26 (task #107, MOBILE.md's own Tier B item 7), this also
+// draws a real bounded viewport, not the document's own full height:
+// every absolute Y this file computes is offset by -scrollY (a real,
+// user-driven vertical scroll position, kept on canvas.input.scrollY --
+// see scroll.go's own package doc comment for the fuller design,
+// mirroring main.gox's own ed.scrollY), and RenderDocumentWidget's own
+// Dimensions is now the smaller of the document's own full content
+// height and the space its own caller (cmd/native/main.go's own
+// layout.Flex) actually made available -- not the full content height
+// unconditionally the way it was every phase before this one.
 package native
 
 import (
 	"image"
 
 	"gioui.org/layout"
+	"gioui.org/op/clip"
 
 	"github.com/elaous/OnDesign/editor/model"
 )
@@ -37,36 +51,54 @@ const (
 	// thin caret line at this scale.
 	caretColor = "rgb(17, 24, 39)"
 	caretWidth = 2.0
+	// selectionColor mirrors main.gox's own redrawImpl selection-
+	// highlight fill exactly (rgba(37, 99, 235, 0.25), a translucent
+	// blue) -- GioCanvas.SetFillStyle/parseCSSColor already handle the
+	// rgba(...) form, so this is the identical string, not a
+	// reimplementation of the color.
+	selectionColor = "rgba(37, 99, 235, 0.25)"
 )
 
-// RenderDocument draws d onto canvas for one frame: a gray backdrop
-// across the whole (w, h) viewport, a white page rect per real page
+// RenderDocument draws d onto canvas for one frame, against lay (this
+// same frame's own already-computed model.LayoutDocument result --
+// shared with RenderDocumentWidget's own scroll-offset math, which
+// needs it before painting can even decide what scrollY to draw at, so
+// it's passed in rather than computed internally the way it was every
+// phase before Phase 26 added scrolling): a gray backdrop across the
+// whole (w, h) content area, a white page rect per real page
 // model.LayoutDocument's own Pages count reports (positioned via
 // d.PageTop, the same absolute page-stacking math the real web build's
 // own scroll model uses), and every real character at its real
 // CharLayout position -- SoftLineBreak/ColumnBreak/'\n' characters
 // carry no glyph of their own (mirroring redrawImpl's own skip for
-// them) so only real visible runes paint.
-func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document) *model.Layout {
+// them) so only real visible runes paint. scrollY (task #107, Phase
+// 26) is subtracted from every one of those absolute Y coordinates
+// before painting, mirroring main.gox's own redrawImpl exactly (see
+// its own "cl.Y - ed.scrollY" call sites) -- content above the current
+// scroll position paints at a negative Y (clipped away by
+// RenderDocumentWidget's own viewport clip.Rect, not by anything in
+// this function), content within the viewport lands at its own real
+// on-screen position.
+func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, lay *model.Layout, scrollY float64) {
 	canvas.Begin(gtx)
 	w, h := d.PageDimensions()
-
-	lay := model.LayoutDocument(canvas, d)
 
 	// d.PageTop(lay.Pages-1)+h is the last page's own bottom edge in
 	// the same absolute, page-stacked coordinate space CharLayout.Y
 	// already uses -- reusing it here (rather than hardcoding the real
 	// pageGap constant, unexported in editor/model) keeps this in sync
 	// with whatever page-stacking math PageTop actually does.
-	viewportH := d.PageTop(lay.Pages-1) + h
+	contentH := d.PageTop(lay.Pages-1) + h
 	canvas.SetFillStyle(backdropColor)
-	canvas.ClearRect(0, 0, w, viewportH)
-	canvas.FillRect(0, 0, w, viewportH)
+	canvas.ClearRect(0, -scrollY, w, contentH)
+	canvas.FillRect(0, -scrollY, w, contentH)
 
 	for p := 0; p < lay.Pages; p++ {
 		canvas.SetFillStyle(pageColor)
-		canvas.FillRect(0, d.PageTop(p), w, h)
+		canvas.FillRect(0, d.PageTop(p)-scrollY, w, h)
 	}
+
+	drawImageBlocks(canvas, d, lay, scrollY)
 
 	canvas.SetFillStyle(textColor)
 	n := d.Len()
@@ -82,52 +114,156 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document) *m
 		// pages coordinate space (model.Document.defaultFrame's own Y
 		// starts from d.PageTop(page), not 0 per page), the same
 		// absolute space main.gox's own redrawImpl draws characters in
-		// (its own ed.ctx.FillText(..., cl.X, glyphY) call never adds a
-		// page offset either) -- so no d.PageTop(cl.Page) term belongs
-		// here.
-		canvas.FillText(string(ch), cl.X, cl.Y)
+		// (its own ed.ctx.FillText(..., cl.X, glyphY-ed.scrollY) call
+		// never adds a page offset either) -- so no d.PageTop(cl.Page)
+		// term belongs here, only -scrollY.
+		canvas.FillText(string(ch), cl.X, cl.Y-scrollY)
+	}
+
+	// Selection highlight (task #107, Phase 18): mirrors main.gox's own
+	// redrawImpl per-character selection loop, narrowed to the primary
+	// cursor only (native has no multi-cursor of its own yet, unlike
+	// the web build's own per-cursor loop over d.Cursors()). Each
+	// character in [lo, hi) gets its own rect spanning to the *next*
+	// character's own X -- not one rect from lo's X to hi's X -- since
+	// a line wrap or column break between two selected characters means
+	// "next char's X" isn't simply "further right on the same row";
+	// falling back to a fixed 8px sliver whenever that's not true (line
+	// changed, or the gap is zero/negative) mirrors redrawImpl's own
+	// fallback for exactly the same reason, minus its own image-block
+	// special case (native has no image blocks yet, task #107's own
+	// Tier D gap list).
+	if lo, hi := d.Selection(); hi > lo {
+		canvas.SetFillStyle(selectionColor)
+		for i := lo; i < hi; i++ {
+			cl, next := lay.Chars[i], lay.Chars[i+1]
+			width := next.X - cl.X
+			if next.Line != cl.Line || width <= 0 {
+				width = 8
+			}
+			rh := d.CaretHeightAt(i)
+			canvas.FillRect(cl.X, model.RowBoxTop(cl.Y, rh)-scrollY, width, rh)
+		}
 	}
 
 	// Caret (task #107, Phase 17): only when the cursor has no
 	// selection, mirroring main.gox's own redrawImpl guard
 	// (`c.Pos != c.Anchor` skips the caret in favor of the selection
-	// highlight instead -- native has no selection highlight of its
-	// own yet, so a real selection currently just shows no caret at
-	// all, an accepted gap for this phase, not silently wrong). Drawn
-	// as a solid filled rect, not yet blinking (MOBILE.md's own
-	// phrasing) -- blinking needs a repaint timer independent of real
-	// user input, a real but separate follow-up.
+	// highlight drawn just above instead). Drawn as a solid filled
+	// rect, not yet blinking (MOBILE.md's own phrasing) -- blinking
+	// needs a repaint timer independent of real user input, a real but
+	// separate follow-up.
 	if d.Cursor == d.Anchor {
 		cl := lay.Chars[d.Cursor]
 		rh := d.CaretHeightAt(d.Cursor)
 		top := model.RowBoxTop(cl.Y, rh)
 		canvas.SetFillStyle(caretColor)
-		canvas.FillRect(cl.X, top, caretWidth, rh)
+		canvas.FillRect(cl.X, top-scrollY, caretWidth, rh)
 	}
+}
 
-	return lay
+// drawImageBlocks paints every non-floating BlockImage line's own
+// image (task #107, Phase 30), called from RenderDocument right after
+// the page rects and before any text -- images sitting under text the
+// same z-order editor/rendering.go's own drawBlockDecorations doc
+// comment establishes (nothing else in this file layers a background
+// decoration under text yet, so this is the only consumer of that
+// ordering here so far). An image line's own row position comes from
+// lay.Chars[l.Start] even though the line itself carries zero real
+// characters (model.Document.InsertImage's own doc comment: "the
+// image always gets a line of its own", empty) -- the same lookup
+// editor/rendering.go's own drawBlockDecorations already relies on,
+// since LayoutDocument still records a real CharLayout entry at that
+// buffer position for exactly this row-geometry purpose.
+//
+// Floating images (ImageFloat != FloatNone) are deliberately skipped:
+// a float's own row position comes from layout.go's separate
+// exclusion-rect mechanism (registerFloat), not this ordinary
+// lay.Chars[l.Start] lookup, and native has no Design-mode surface to
+// make a floated image's own text-wrap effect visible anyway --
+// disclosed in MOBILE.md's own Tier D item 12 writeup as a real
+// follow-up, not an oversight. Crop (BlockMeta.ImageClip*) and
+// rotation (ImageRotation) are likewise not applied here -- always
+// their zero values for any image this phase's own callers can
+// construct (native has no crop/rotate UI of its own yet either), so
+// model.ImageDisplaySize's own crop/rotation math is exercised only in
+// its already-a-no-op identity case; GioCanvas.DrawImage itself has no
+// source-rect/rotate parameters at all yet (see its own doc comment).
+func drawImageBlocks(canvas *GioCanvas, d *model.Document, lay *model.Layout, scrollY float64) {
+	lines := d.LogicalLines()
+	lineCols := model.ColumnCountsByLine(d.Blocks)
+	lineGaps := model.ColumnGapsByLine(d.Blocks)
+	lineWidths := model.ColumnWidthsByLine(d.Blocks)
+	for li, l := range lines {
+		meta := d.Blocks[li]
+		if meta.Kind != model.BlockImage || meta.ImageFloat != model.FloatNone {
+			continue
+		}
+		cl := lay.Chars[l.Start]
+		availWidth := d.ColumnWidthAt(lineCols[li], cl.Column, lineGaps[li], lineWidths[li])
+		w, h := model.ImageDisplaySize(meta, availWidth)
+		if w <= 0 || h <= 0 {
+			continue
+		}
+		top := model.RowBoxTop(cl.Y, model.ImageRowHeight(meta, availWidth))
+		canvas.DrawImage(meta.ImageSrc, cl.X, top-scrollY, w, h)
+	}
 }
 
 // RenderDocumentWidget is RenderDocument wrapped as an ordinary Gio
 // widget (a func(layout.Context) layout.Dimensions, the shape every
 // other Render* function in this package already returns), for use in
 // a layout.Flex/layout.Rigid the same way RenderToolbar/
-// RenderOutlinePanel already are -- Dimensions reports the real
-// content size (page width, full stacked-pages height) so surrounding
-// layout reserves the right amount of space. Also drives
-// interact.go's own HandleDocumentInput over the same (gtx, lay, size)
-// this frame just computed -- click-to-cursor, focus, and basic
-// keyboard editing (task #107, Phase 17) -- so d can come back out of
-// this call genuinely mutated by real user input, not just painted
-// read-only the way Phase 16 left it. Scrolling is still out of scope
-// (see this file's own package doc comment for the fuller list of
-// what's still out of scope).
-func RenderDocumentWidget(canvas *GioCanvas, d *model.Document) func(layout.Context) layout.Dimensions {
+// RenderOutlinePanel already are. As of Phase 26, Dimensions reports a
+// real bounded viewport -- the smaller of the document's own full
+// content height and whatever space gtx.Constraints.Max.Y actually
+// makes available (cmd/native/main.go's own layout.Flex reserves
+// exactly that much, not the full document unconditionally the way
+// every phase before this one did) -- with the visible portion driven
+// by canvas.input.scrollY (see scroll.go's own package doc comment):
+// nudged first so the cursor's own current row stays in view
+// (scrollToCursor, mirroring main.gox's own "every redraw" trigger),
+// then clamped into [0, maxScroll]. A real mouse-wheel/touch-scroll
+// gesture's own effect on scrollY is processed inside
+// HandleDocumentInput instead, one frame later -- see that function's
+// own doc comment for why that lag is fine.
+//
+// The whole document still lays out every frame (model.LayoutDocument
+// is not itself scroll-aware -- there would be nothing to gain from
+// making it so, since every character's own absolute position is
+// needed regardless of which ones end up visible), only what actually
+// falls within the viewport is clipped to and painted at its own real
+// on-screen position.
+//
+// Also drives interact.go's own HandleDocumentInput over the same
+// (gtx, lay, size, scrollY) this frame just computed -- click-to-
+// cursor, focus, and basic keyboard editing (task #107, Phase 17) --
+// so d can come back out of this call genuinely mutated by real user
+// input, not just painted read-only the way Phase 16 left it. onEdit
+// is passed straight through to HandleDocumentInput -- see that
+// function's own doc comment for when it fires; pass nil for a
+// genuinely read-only mount (no caller in this codebase does, but a
+// future test harness might).
+func RenderDocumentWidget(canvas *GioCanvas, d *model.Document, onEdit func()) func(layout.Context) layout.Dimensions {
 	return func(gtx layout.Context) layout.Dimensions {
-		lay := RenderDocument(gtx, canvas, d)
+		lay := model.LayoutDocument(canvas, d)
 		w, h := d.PageDimensions()
-		size := image.Pt(int(w), int(d.PageTop(lay.Pages-1)+h))
-		HandleDocumentInput(gtx, canvas, d, lay, size)
+		contentH := d.PageTop(lay.Pages-1) + h
+
+		viewportH := contentH
+		if gtx.Constraints.Max.Y > 0 && float64(gtx.Constraints.Max.Y) < viewportH {
+			viewportH = float64(gtx.Constraints.Max.Y)
+		}
+
+		scrollY := scrollToCursor(d, lay, canvas.input.scrollY, viewportH)
+		canvas.input.scrollY = clampScroll(scrollY, contentH, viewportH)
+		scrollY = canvas.input.scrollY
+
+		size := image.Pt(int(w), int(viewportH))
+		area := clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops)
+		RenderDocument(gtx, canvas, d, lay, scrollY)
+		HandleDocumentInput(gtx, canvas, d, lay, size, scrollY, contentH, onEdit)
+		area.Pop()
 		return layout.Dimensions{Size: size}
 	}
 }

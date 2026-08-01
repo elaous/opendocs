@@ -2557,10 +2557,10 @@ func (ed *editor) wire() {
 			}
 		case "Home":
 			e.PreventDefault()
-			ed.doc.MoveCursors(func(pos int) int { return lineStart(ed.lastLayout, pos) }, e.ShiftKey)
+			ed.doc.MoveCursors(func(pos int) int { return model.LineStart(ed.lastLayout, pos) }, e.ShiftKey)
 		case "End":
 			e.PreventDefault()
-			ed.doc.MoveCursors(func(pos int) int { return lineEnd(ed.lastLayout, pos) }, e.ShiftKey)
+			ed.doc.MoveCursors(func(pos int) int { return model.LineEnd(ed.lastLayout, pos) }, e.ShiftKey)
 		case "Escape":
 			e.PreventDefault()
 			ed.doc.CollapseCursors()
@@ -2827,28 +2827,6 @@ func peerNamesJoined(peers []model.PresencePeer) string {
 		names += p.Name
 	}
 	return names
-}
-
-// lineStart/lineEnd find the first/last character index sharing idx's
-// (word-wrapped visual) line, for Home/End.
-func lineStart(lay *model.Layout, idx int) int {
-	line := lay.Chars[idx].Line
-	for i := idx; i > 0; i-- {
-		if lay.Chars[i-1].Line != line {
-			return i
-		}
-	}
-	return 0
-}
-
-func lineEnd(lay *model.Layout, idx int) int {
-	line := lay.Chars[idx].Line
-	for i := idx; i < len(lay.Chars)-1; i++ {
-		if lay.Chars[i+1].Line != line {
-			return i
-		}
-	}
-	return len(lay.Chars) - 1
 }
 
 // Main is the WASM binary's real entry point -- called by
