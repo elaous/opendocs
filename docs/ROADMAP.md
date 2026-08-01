@@ -3855,6 +3855,118 @@ depends on what:
   `gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were re-confirmed
   clean regardless.
 
+  **Phase 24 (done): `gojiberry/goxgio.Renderer.SetValue` + a real
+  `MarginsPanel` on native.** Two real gaps Phase 23's own "what's
+  next" list named explicitly: `MarginsPanel`/`SettingsPanel` were
+  blocked because `goxgio`'s `layoutInput` only ever seeds a
+  `widget.Editor`'s displayed text once, from the node's own `"value"`
+  attribute, at first creation -- there was no way to push a fresh
+  value in later, which both panels need (each shows a live snapshot of
+  the document/app's own current state, freshly, every time it opens).
+
+  Fixed at the source, in `gojiberry` itself (`goxgio/render.go`): a
+  new `r.valueRequests map[string]string` plus `Renderer.SetValue(id,
+  value string)` queues a pending re-seed, applied by `layoutInput`
+  right after seeding or finding the target editor, then cleared --
+  the same deferred-and-consumed-once shape `focusRequests`/
+  `toggleRequests` already establish for `Focus`/`Toggle`. Unlike
+  those two, `SetValue` does *not* require the target to already have
+  been laid out at least once: the request is queued regardless and
+  applied whether `layoutInput` is creating a brand-new editor or
+  re-seeding an existing one, so a caller can call it from the very
+  same handler that first makes a panel visible without hitting
+  `Focus`'s own same-frame limitation (`Focus` requires `r.editors[id]`
+  to already exist; `SetValue` doesn't). Verified with two new
+  headless-GPU tests in `gojiberry/goxgio/render_test.go`:
+  `TestSetValueSeedsBeforeFirstLayout` (called before any `Layout` of
+  the target at all -- the exact case `Focus` can't handle) and
+  `TestSetValueReseedsAnExistingEditor` (overwrites real prior text,
+  including text a user actually typed, then confirms a later frame
+  with no new `SetValue` call leaves it alone -- the request is
+  consumed once, not fought against on every frame after). `gojiberry`'s
+  own `gofmt -l .`/`go build ./...`/`go vet ./...` clean, `goxgio`'s
+  full test suite green under the same
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...` invocation
+  `OnDesign/native`'s own tests already use. (`gojiberry`'s own
+  `claude/session-3mtmow` branch had already been merged as PR #35
+  mid-session -- restarted from `origin/main` before committing this
+  work, per the standing branch-restart protocol, rather than stacking
+  on already-merged history.)
+
+  On native (`OnDesign/native`), new file `native/marginspanel.go`
+  adds `MarginsState` (`Left`/`Top`/`Right`/`Bottom`, the four fields'
+  own raw typed text in inches -- goxgio has no way to read a
+  `widget.Editor`'s current text back out except through the `"change"`
+  event it already fires, so this is the native equivalent of
+  `ed.element(id).GetValue()`), `OpenMarginsPanel` (reads
+  `doc.Doc`'s own real `EffectiveMarginLeft/Top/Right/Bottom`, converts
+  to inches via the portable `model.PxToInches`, and pushes each into
+  the real widget via the new `SetValue` -- a direct port of
+  `editor/margins.go`'s own `openMarginsPanel`), and `WireMarginsPanel`
+  (wires the four fields as live `"change"` events into `MarginsState`,
+  Close, and Save -- Save parses each field with a new `parseMarginOr`
+  helper mirroring `editor/styleeditor.go`'s own `parseStyleNumberOr`
+  "a bad/blank field falls back to the margin's own current resolved
+  value, not zero" rule, calls the portable `model.Document.SetMargins`,
+  and records a real undo point, mirroring `saveMarginsPanel`'s own
+  `ed.save()` call -- confirmed by reading that method that it calls
+  `ed.recordUndoPoint()` internally, not just a storage write).
+  `WireToolbarMarginsButton` mirrors `WireToolbarFindButton`'s own
+  "recompute/seed fresh, then show" order. Unlike every other real
+  panel in this thread, `MarginsPanel`'s own tree needs no rebuilding
+  at all -- its dynamic behavior lives entirely in what `SetValue`
+  pushes into already-existing widgets, not in the `gox.Node` tree
+  itself -- so there's no `MarginsPanelNode`/`RenderMarginsPanel`
+  tree-rebuild step the way `FindPanelNode`/`HistoryPanelNode` have.
+
+  The same proactive fix Phase 23 applied for `"toolbar-find"` was
+  applied here too, before any wiring code existed: `"toolbar-margins"`
+  removed from `render.go`'s own generic `toolbarButtonIDs` table, and
+  `panels.go`'s own static `MarginsPanelNode`/table entry deleted (25
+  panels in the generic sweep now, not 26 -- and `render_test.go`'s own
+  `TestAllRemainingPanelsRenderThroughGoxgio` doc comment, along with
+  two other stale panel-count references in `panels.go`'s own doc
+  comment left over from Phase 22/23, were corrected to match while
+  here, rather than left to keep drifting).
+
+  Verified with 7 new tests (`native/marginspanel_test.go`):
+  `formatMargin`/`parseMarginOr` unit tests (including the "blank/bad
+  input falls back to the current value" case); `OpenMarginsPanel`
+  reading a real document's own custom margins (`0.5`/`1.5`/`2`/`0.75`
+  inches, `SetMargins`-set, not the 1in default) into `MarginsState`
+  correctly formatted; `TestOpenMarginsPanelSeedsTheRealWidgetBeforeFirstLayout`
+  -- the actual point of this phase -- calls `OpenMarginsPanel` with
+  the panel never yet laid out (exactly how `WireToolbarMarginsButton`'s
+  own click handler calls it), then types `"x"` into the real field and
+  confirms the result is `"x0.5"`, not just `"x"`: proof `SetValue`'s
+  seed genuinely reached the widget before any pointer/keyboard event
+  did, the same prepend-before-a-seed shape
+  `TestToolbarColorInputsFireThroughRealTyping` already established for
+  toolbar-color/toolbar-highlight; close/toolbar-open real-click tests
+  mirror Phase 22/23's own rigor (the open test additionally confirms
+  `MarginsState` was actually populated from the real document, not
+  just that the panel became visible); `TestMarginsSaveAppliesRealMarginsAndRecordsUndo`
+  clicks Save for real and confirms both `doc.Doc`'s own resolved
+  margins changed and `doc.History()`'s own length grew (past
+  `undoCoalesceWindow`). Full `go build`/`go vet`/`gofmt -l .` clean in
+  `native`, the full `native` test suite (every earlier phase's own
+  tests included, now including these 7) passes under the same
+  headless-GPU invocation; the OnDesign root `editor` module is
+  unaffected (no `editor/*` files touched this phase) and its own
+  `go build`/`go vet`/`gofmt -l .` (both plain and
+  `GOOS=js GOARCH=wasm`) were re-confirmed clean regardless.
+
+  `SettingsPanel` (Phase 23's other named target) is deliberately not
+  attempted this phase: it's roughly 20 fields (several `<select>`s, a
+  handful of checkboxes, an async storage-quota check
+  `openSettingsPanel` itself refreshes on every open) backed by the
+  wasm-only `editor` package's own `Config` struct and several distinct
+  backend URLs (translate/grammar-LLM/voice/telemetry/braille) -- a
+  meaningfully larger, differently-shaped increment than a four-field
+  form, deserving its own dedicated phase with `SettingsPanel`'s own
+  scoping rather than a rushed addition riding along on this one's
+  `SetValue` work.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

@@ -851,16 +851,16 @@ func TestToolbarColorInputsFireThroughRealTyping(t *testing.T) {
 }
 
 // TestAllRemainingPanelsRenderThroughGoxgio drives every panels.go
-// NodeFunc -- the 26 real editor/ui panels not individually featured
+// NodeFunc -- the 25 real editor/ui panels not individually featured
 // elsewhere in this file -- through goxgio.Renderer, proving goxgio's
 // tag coverage holds against the full breadth of editor/ui, not just
 // the hand-picked ones (OutlinePanel/SpecialCharPanel/LanguagePanel/
-// Toolbar in render.go, HistoryPanel in historypanel.go) already
-// covered individually. One table-driven test with a t.Run subtest
-// per panel (so a single panel's own failure is individually
-// attributable) rather than 26 near-identical top-level test
-// functions -- see panels.go's own doc comment for the fuller
-// reasoning.
+// Toolbar in render.go, HistoryPanel in historypanel.go, FindPanel in
+// findpanel.go, MarginsPanel in marginspanel.go) already covered
+// individually. One table-driven test with a t.Run subtest per panel
+// (so a single panel's own failure is individually attributable)
+// rather than 25 near-identical top-level test functions -- see
+// panels.go's own doc comment for the fuller reasoning.
 func TestAllRemainingPanelsRenderThroughGoxgio(t *testing.T) {
 	w, err := headless.NewWindow(900, 900)
 	if err != nil {

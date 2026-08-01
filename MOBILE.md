@@ -6,13 +6,13 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 23 as of this writing).
+Phase 24 as of this writing).
 
-## Status: Tier A's core editing loop is done; Tier B is underway (toolbar formatting + live History and Find panels)
+## Status: Tier A's core editing loop is done; Tier B is underway (toolbar formatting + live History, Find, and Margins panels)
 
 Every real `editor/ui/*.gox` component renders through
 [`gojiberry/goxgio`](https://github.com/elaous/gojiberry/tree/main/goxgio)
-unmodified (31 panels), 94 real interactive ids across the six
+unmodified (31 panels), 100 real interactive ids across the seven
 individually-wired ones fire real handlers, Undo/Redo is backed by a
 real `editor/model.Document`/`UndoState`, and a real document now
 paints as a real page through a real `gioui.org/text.Shaper`-backed
@@ -40,7 +40,13 @@ document -- search-as-you-type, Match Case/Whole Word/Regex/search-in-
 selection toggles, next/prev, and replace-one/replace-all all drive the
 identical `editor/model` find/replace methods the real web build calls,
 reusing Phase 18's own selection-highlight paint layer to show the
-current match with no new rendering code.
+current match with no new rendering code. As of Phase 24, a real
+`MarginsPanel` shows a document's own current resolved margins fresh
+every time it opens and writes Save back through
+`model.Document.SetMargins` -- the panel that motivated a real gap fix
+in `gojiberry/goxgio` itself (`Renderer.SetValue`), since re-showing a
+live value on reopen needed a capability no earlier native panel here
+had required.
 
 ## Remaining scope, by tier
 
@@ -138,15 +144,18 @@ selection needs exactly what Phase 18 just added.
    click's own edit is now covered by Undo/Redo too, not just typing.
 6. **The `panels.go` panels** (Phase 14) mostly have zero
    interactivity. Most don't matter for a minimal viable editor
-   (Signing, Templates, Plugins, ...); `MarginsPanel`/`SettingsPanel`
-   are the ones plausibly worth wiring next (blocked on a `goxgio`
-   `SetValue`-style capability so a reopened panel can show fresh
-   values -- currently a text widget only seeds its displayed value
-   once, on first creation).
-   **`HistoryPanel` (Phase 22) and `FindPanel` (Phase 23) are done:**
-   unlike every other panel here (a static, unmodified mount proving
-   goxgio's own tag coverage, nothing more), both rebuild their own
-   real `ui.*` tree with real, live state. `native/historypanel.go`'s
+   (Signing, Templates, Plugins, ...); `SettingsPanel` is the one
+   plausibly worth wiring next -- roughly 20 fields (several
+   `<select>`s, checkboxes, an async storage-quota check) backed by the
+   wasm-only `editor` package's own `Config` struct, a meaningfully
+   larger, differently-shaped increment than `MarginsPanel`'s own four
+   fields, deliberately deferred to its own phase rather than rushed in
+   alongside Phase 24's `SetValue` work.
+   **`HistoryPanel` (Phase 22), `FindPanel` (Phase 23), and
+   `MarginsPanel` (Phase 24) are done:** unlike every other panel here
+   (a static, unmodified mount proving goxgio's own tag coverage,
+   nothing more), all three carry real, live state.
+   `native/historypanel.go`'s
    `HistoryPanelNode` injects a real `*DocState`'s own command-history
    entries (`DocState.History()`, populated by the very
    `RecordUndoPoint` calls Phase 20 added) into `ui.HistoryPanel()`'s
@@ -173,19 +182,34 @@ selection needs exactly what Phase 18 just added.
    in `r.editors`, which it doesn't on the same frame a panel first
    becomes visible), and the multi-match amber/orange highlight layer
    (`drawFindHighlights` -- native shows only the current match).
+   `native/marginspanel.go`'s `MarginsState`/`OpenMarginsPanel`/
+   `WireMarginsPanel` are different again: unlike `HistoryPanel`/
+   `FindPanel`, `MarginsPanel`'s own tree needs no rebuilding at
+   all -- its dynamic behavior lives entirely in what a new
+   `gojiberry/goxgio.Renderer.SetValue` (Phase 24) pushes into
+   already-existing widgets on open, not in the `gox.Node` tree itself.
+   `OpenMarginsPanel` reads a real `*DocState`'s own current resolved
+   margins (`EffectiveMarginLeft/Top/Right/Bottom`) and pushes each,
+   converted to inches, into the four real fields; Save parses them
+   back (falling back to the current value on a blank/bad field, the
+   same rule `editor/styleeditor.go`'s own `parseStyleNumberOr`
+   already establishes) and calls the portable
+   `model.Document.SetMargins`, recording a real undo point.
 
-   Both panels wired open/close the same way `OutlinePanel` already is
-   (`WireToolbarHistoryButton`/`WireHistoryPanelClose`,
-   `WireToolbarFindButton`/`WireFindPanel`, mirroring
-   `WireToolbarOutlineButton`/`WireOutlinePanelClose` exactly) and
-   mounted in `cmd/native/main.go`. `"toolbar-history"`/`"toolbar-find"`
-   were each removed from `render.go`'s own generic `toolbarButtonIDs`
-   table once they gained real dedicated wiring -- leaving either in
-   both would have meant whichever `Renderer.On` call registered last
-   each frame silently clobbered the other's handler (a plain map
-   write, last one wins). Phase 23 caught this proactively for
-   `"toolbar-find"`, before any wiring code existed, rather than the
-   hard way Phase 22 found it for `"toolbar-history"`.
+   All three panels wired open/close the same way `OutlinePanel`
+   already is (`WireToolbarHistoryButton`/`WireHistoryPanelClose`,
+   `WireToolbarFindButton`/`WireFindPanel`,
+   `WireToolbarMarginsButton`/(`WireMarginsPanel`'s own close case),
+   mirroring `WireToolbarOutlineButton`/`WireOutlinePanelClose`
+   exactly) and mounted in `cmd/native/main.go`.
+   `"toolbar-history"`/`"toolbar-find"`/`"toolbar-margins"` were each
+   removed from `render.go`'s own generic `toolbarButtonIDs` table once
+   they gained real dedicated wiring -- leaving any of them in both
+   would have meant whichever `Renderer.On` call registered last each
+   frame silently clobbered the other's handler (a plain map write,
+   last one wins). Phase 23/24 both caught this proactively, before any
+   wiring code existed, rather than the hard way Phase 22 found it for
+   `"toolbar-history"`.
 7. **Scrolling.** `RenderDocumentWidget` sizes to the full document
    height with no viewport/scroll. Needs mouse-wheel
    (`pointer.ScrollEvent`) or touch-drag driving a scroll offset,
@@ -371,6 +395,27 @@ selection needs exactly what Phase 18 just added.
   `TestFindReplaceButtonsMutateDocumentAndRecordUndo` clicks
   Replace/Replace All for real and confirms both the document text and
   `doc.History()`'s own length change.
+- **New in Phase 24**: two tests in `gojiberry/goxgio/render_test.go`
+  (`TestSetValueSeedsBeforeFirstLayout`/
+  `TestSetValueReseedsAnExistingEditor`) proving the new
+  `Renderer.SetValue` both works before the target has ever been laid
+  out (the gap `Focus`/`Toggle` can't cover) and correctly overwrites
+  real prior text without getting re-applied on a later frame with no
+  new call. Plus 7 tests for `native/marginspanel.go`:
+  `formatMargin`/`parseMarginOr` unit tests, `OpenMarginsPanel` reading
+  a real document's own custom margins into `MarginsState` correctly
+  formatted, and (the phase's actual point)
+  `TestOpenMarginsPanelSeedsTheRealWidgetBeforeFirstLayout` -- calls
+  `OpenMarginsPanel` with the panel never yet laid out, types `"x"`
+  into the real field, and confirms the result is `"x0.5"` rather than
+  just `"x"`, proving the seed reached the real widget before any
+  pointer/keyboard event did. Close/toolbar-open real-click tests
+  mirror Phase 22/23's own rigor (the open test also confirms
+  `MarginsState` was populated from the real document, not just that
+  the panel became visible), and
+  `TestMarginsSaveAppliesRealMarginsAndRecordsUndo` clicks Save for
+  real and confirms both the document's resolved margins changed and
+  `doc.History()`'s own length grew.
 
 **What's still missing, and why it matters:**
 

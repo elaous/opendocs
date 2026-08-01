@@ -81,11 +81,25 @@
 // still out of scope (keyboard shortcuts, focus-on-open, the
 // multi-match highlight layer).
 //
-// Beyond that, this is still narrow: four mounted real editor/ui
-// components (Toolbar, OutlinePanel, HistoryPanel, FindPanel), no other
-// panels mounted, no multi-cursor, no blinking caret. It exists so the
-// module has a real entry point to grow from, not because this window
-// is a usable app yet (see OnDesign/docs/ROADMAP.md, task #107).
+// A fifth real panel, MarginsPanel (Phase 24, marginspanel.go), is
+// wired the same open/close way HistoryPanel/FindPanel already are
+// (native.WireToolbarMarginsButton/WireMarginsPanel) -- opening it
+// shows doc's own current resolved margins, in inches, and Save writes
+// typed values back via model.Document.SetMargins, recording a real
+// undo point the same way every other real mutation here does. Its own
+// four <input type=number> fields needed a capability no earlier panel
+// here did: pushing a fresh value into an already-existing text widget
+// from outside, not just seeding one once at first creation -- see
+// marginspanel.go's own doc comment for why, and the new
+// goxgio.Renderer.SetValue (gojiberry) this phase added to make it
+// possible.
+//
+// Beyond that, this is still narrow: five mounted real editor/ui
+// components (Toolbar, OutlinePanel, HistoryPanel, FindPanel,
+// MarginsPanel), no other panels mounted, no multi-cursor, no blinking
+// caret. It exists so the module has a real entry point to grow from,
+// not because this window is a usable app yet (see
+// OnDesign/docs/ROADMAP.md, task #107).
 package main
 
 import (
@@ -119,8 +133,10 @@ func run(w *app.Window) error {
 	outlineVisible := true
 	historyVisible := false
 	findVisible := false
+	marginsVisible := false
 	doc := native.NewDocState("native")
 	fs := &native.FindState{}
+	ms := &native.MarginsState{}
 	canvas := native.NewGioCanvas(th.Shaper)
 
 	var ops op.Ops
@@ -136,6 +152,8 @@ func run(w *app.Window) error {
 			native.WireHistoryPanelClose(renderer, func() { historyVisible = false })
 			native.WireToolbarFindButton(renderer, doc, fs, func() { findVisible = true })
 			native.WireFindPanel(renderer, doc, fs, func() { findVisible = false })
+			native.WireToolbarMarginsButton(renderer, doc, ms, func() { marginsVisible = true })
+			native.WireMarginsPanel(renderer, doc, ms, func() { marginsVisible = false })
 			native.WireToolbarUndoRedo(renderer,
 				func() {
 					if !doc.Undo() {
@@ -170,6 +188,12 @@ func run(w *app.Window) error {
 						return layout.Dimensions{}
 					}
 					return native.RenderFindPanel(gtx, th, renderer, fs)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !marginsVisible {
+						return layout.Dimensions{}
+					}
+					return native.RenderMarginsPanel(gtx, th, renderer)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return doc.RenderStatusLine(gtx, th, renderer)

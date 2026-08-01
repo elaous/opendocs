@@ -1,12 +1,12 @@
 // panels.go mounts every editor/ui panel not already covered
 // elsewhere (OutlinePanel/SpecialCharPanel/LanguagePanel/Toolbar in
 // render.go, HistoryPanel in historypanel.go, FindPanel in
-// findpanel.go -- each chosen individually because it exercised a
-// genuinely new tag, interaction, or (HistoryPanel/FindPanel's own
-// case) real dynamic content goxgio hadn't proven yet) -- the rest of
-// this sweep exists to prove breadth instead: every remaining exported
-// panel constructor in editor/ui renders through goxgio too, not just
-// the hand-picked ones.
+// findpanel.go, MarginsPanel in marginspanel.go -- each chosen
+// individually because it exercised a genuinely new tag, interaction,
+// or (HistoryPanel/FindPanel/MarginsPanel's own case) real dynamic
+// content goxgio hadn't proven yet) -- the rest of this sweep exists to
+// prove breadth instead: every remaining exported panel constructor in
+// editor/ui renders through goxgio too, not just the hand-picked ones.
 // Confirmed before writing this file that every tag these panels add
 // beyond render.go's own coverage (table/tr/td/th, textarea, code,
 // h1/h2) falls to goxgio's safe default handling (Layout's own
@@ -19,7 +19,7 @@
 // constructor's own output unmodified, mirroring render.go's own
 // OutlinePanelNode/SpecialCharPanelNode/etc -- but skips render.go's
 // own paired RenderX helper (r.Layout(gtx, th, XNode())), since with
-// 26 of them the wrapper adds nothing render_test.go's own table
+// 25 of them the wrapper adds nothing render_test.go's own table
 // doesn't already give a caller. None of them are wired for
 // interactivity (see render.go's own doc comments for why: none of
 // these controls has real application logic behind it on native
@@ -66,8 +66,6 @@ func LinkPanelNode() gox.Node { return ui.LinkPanel() }
 
 func LinkPreviewNode() gox.Node { return ui.LinkPreview() }
 
-func MarginsPanelNode() gox.Node { return ui.MarginsPanel() }
-
 func PageElementsPanelNode() gox.Node { return ui.PageElementsPanel() }
 
 // PluginsPanelNode's own real form uses "textarea" and "code" (its own
@@ -112,8 +110,8 @@ func VersionPanelNode() gox.Node { return ui.VersionPanel() }
 // name, purely for render_test.go's own
 // TestAllRemainingPanelsRenderThroughGoxgio to iterate -- one table
 // rather than one named Render* wrapper and one near-identical test
-// function per panel, which would mean 27 pairs of two-line functions
-// and 27 near-identical test bodies for content this file's own doc
+// function per panel, which would mean 25 pairs of two-line functions
+// and 25 near-identical test bodies for content this file's own doc
 // comment already explains once, in general, for all of them.
 var remainingPanels = []struct {
 	Name string
@@ -131,7 +129,6 @@ var remainingPanels = []struct {
 	{"FormFieldPanel", FormFieldPanelNode},
 	{"LinkPanel", LinkPanelNode},
 	{"LinkPreview", LinkPreviewNode},
-	{"MarginsPanel", MarginsPanelNode},
 	{"PageElementsPanel", PageElementsPanelNode},
 	{"PluginsPanel", PluginsPanelNode},
 	{"SettingsPanel", SettingsPanelNode},
