@@ -4180,6 +4180,115 @@ depends on what:
   through. Worth a dedicated follow-up test once there's a reason to
   trust that path specifically (e.g. ahead of Tier C's Android build).
 
+  **Phase 27 (done): real disk persistence for native's own document
+  (MOBILE.md's own Tier C item 8) -- the first Tier C increment, now
+  that Tier B's own numbered list is fully closed.** Until now every
+  launch started from `NewDocState`'s one hardcoded seed edit, with
+  nothing surviving a restart. New file `native/persist.go` adds a
+  plain JSON file via the identical `model.MarshalDocument`/
+  `model.UnmarshalDocument` round-trip `DocState`'s own Undo/Redo
+  snapshots already use, written with `os.WriteFile` -- no new storage
+  adapter of its own, since `editor/storage`'s three concrete backends
+  (LocalStorage/IndexedDB/Remote) are wasm-only regardless (confirmed
+  by `browser.go`'s own `//go:build js && wasm` tag), exactly the
+  "arguably simpler than web" framing MOBILE.md's own Tier C entry
+  already anticipated.
+
+  `docPath()` resolves the file under `os.UserConfigDir()` (respecting
+  `$XDG_CONFIG_HOME` on Linux) joined with `"ondesign-native"`, created
+  via `os.MkdirAll` if missing. `(*DocState).persist()` writes through
+  a temp file plus `os.Rename` rather than a direct `os.WriteFile` to
+  the final path, so a process killed mid-write leaves the previous
+  file intact instead of a torn one (`os.Rename` is atomic on every
+  platform this targets). `LoadDocState(replica string) *DocState` is
+  the new entry point `cmd/native/main.go` now calls instead of
+  `NewDocState`: reads the file back if it exists and parses, seeding
+  undo history at that loaded state (`initUndo`, the same call
+  `NewDocState` itself makes) rather than performing the seed edit;
+  falls back to `NewDocState(replica)`'s own seeded document for both
+  "no file yet" (a fresh install) and "file exists but won't parse" (a
+  partial write, unrelated content at the same path) -- a working
+  seeded document beats refusing to start. `NewDocState` itself is
+  untouched (used directly by the majority of this package's own
+  existing tests, which still want its seeded-edit behavior
+  unconditionally).
+
+  Every real mutation this package already tracks now persists:
+  `RecordUndoPoint` calls `persist()` after a successful `Record` (the
+  same pairing editor's own `save()` already establishes --
+  `recordUndoPoint()` then a write -- just without editor's own
+  `window.SetTimeout` debounce, see below), and `Undo`/`Redo` each call
+  it after a successful `restoreSnapshot`, so quitting right after an
+  Undo persists the undone state, not the pre-undo one. Persist errors
+  are swallowed at these call sites, mirroring editor's own
+  `flushSave` posture of not letting a failed write block the edit
+  that triggered it.
+
+  Disclosed, deliberate gap: no debounce. Editor's own `flushSave`
+  batches a burst of keystrokes behind a `window.SetTimeout` so typing
+  doesn't trigger one write per character; native has no equivalent
+  timer primitive wired up yet, so `persist()` is a single synchronous
+  write per call instead, called from every real mutation directly.
+  Fine for a preview build editing one small document -- worth
+  debouncing once perf actually matters, the same "worth a `go test
+  -bench` ... before it stops being fine" posture MOBILE.md's own
+  testing section already takes with `RenderDocument`'s per-frame
+  relayout. `SettingsForm`/`model.AppConfig` persistence stays a
+  separate, already-disclosed gap (Phase 25's own writeup) -- this
+  phase persists the document only.
+
+  Verified with 7 new tests (`native/persist_test.go`), plus a new
+  package-level `TestMain` overriding `$XDG_CONFIG_HOME` for the whole
+  `native` test binary (not just this file's own tests) -- since
+  `RecordUndoPoint`/`Undo`/`Redo` now call `persist()` unconditionally,
+  every pre-existing test across the package that already exercises
+  them would otherwise write real files under the actual test-running
+  machine's real `os.UserConfigDir()`; one `TestMain` covers the whole
+  package instead of touching each existing test file individually.
+  `TestDocPathCreatesAndReturnsAConsistentPath`,
+  `TestPersistWritesARealFileUnmarshalDocumentCanReadBack`, and
+  `TestRecordUndoPointPersistsToDisk` prove `persist()`/
+  `RecordUndoPoint` write real, round-trippable content, not just a
+  nil error. `TestLoadDocStateReadsBackPersistedContent` proves the
+  real success path end to end -- persist under one `*DocState`, load
+  via a wholly separate `LoadDocState` call, confirm identical content
+  and a fresh (zero-entry) `History()`, not the original's own.
+  `TestLoadDocStateFallsBackWhenNoFileExistsYet` and
+  `TestLoadDocStateFallsBackOnCorruptFile` (each with their own
+  per-test `t.Setenv` override, isolated from `TestMain`'s shared one)
+  confirm both fallback paths land on `NewDocState`'s own seeded text.
+  `TestUndoRedoPersistTheRestoredStateNotTheStale` confirms disk holds
+  the actually-restored state after a real `Undo`, not whatever was
+  there before it.
+
+  Two real test bugs were found and fixed while writing these, both
+  self-caught before reaching this writeup: first, a test asserted a
+  freshly loaded `DocState`'s `History()` should have exactly one
+  entry, when `initUndo` only ever seeds `history.Current` as a
+  baseline and never appends to `History` itself (only a later
+  `Record` call that actually changes the document does that) -- fixed
+  by expecting zero entries, matching what a freshly constructed
+  `NewDocState` itself has before its own seed edit records anything.
+  Second, an Undo test performed its edit immediately after
+  `NewDocState`'s own seed edit with no sleep, so both landed in the
+  same `undoCoalesceWindow` group and `Undo` popped all the way back to
+  `initUndo`'s own truly-blank starting state instead of the seeded
+  text -- fixed by sleeping 750ms first, the same pattern
+  `doc_test.go`'s own `TestDocStateUndoRedoRevertsRealContent` already
+  established for exactly this reason. Both were pure test-code bugs;
+  the production `persist.go`/`doc.go` logic was correct throughout.
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the full
+  `native` test suite (every earlier phase's own tests included, now
+  including these 7) passes under the same headless-GPU invocation
+  (`LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`,
+  13.279s); the OnDesign root `editor` module is unaffected (no
+  `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless; `gojiberry` is also unaffected this
+  phase (no goxgio capability was needed -- `os`/`path/filepath` are
+  plain standard library, not something native was missing).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

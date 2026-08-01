@@ -107,6 +107,16 @@
 // its checkboxes did need one, though, so this phase also added
 // goxgio.Renderer.SetChecked, SetValue's own checkbox counterpart.
 //
+// The document itself now survives a restart (Phase 27,
+// native/persist.go): native.LoadDocState reads back whatever the
+// previous run last wrote to disk (a plain JSON file under
+// os.UserConfigDir()), falling back to NewDocState's own seeded edit
+// only when no such file exists yet or it fails to parse. Every real
+// mutation this package already tracks (RecordUndoPoint, and a
+// successful Undo/Redo) writes that file fresh, synchronously -- no
+// debounce timer yet, see persist.go's own doc comment for why that's
+// a deliberate, disclosed gap rather than an oversight.
+//
 // Beyond that, this is still narrow: six mounted real editor/ui
 // components (Toolbar, OutlinePanel, HistoryPanel, FindPanel,
 // MarginsPanel, SettingsPanel), no other panels mounted, no
@@ -149,7 +159,7 @@ func run(w *app.Window) error {
 	findVisible := false
 	marginsVisible := false
 	settingsVisible := false
-	doc := native.NewDocState("native")
+	doc := native.LoadDocState("native")
 	fs := &native.FindState{}
 	ms := &native.MarginsState{}
 	cfg := model.DefaultConfig()

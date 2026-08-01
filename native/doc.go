@@ -17,6 +17,9 @@
 // reused on restore, etc). The one deliberate difference: native has
 // no save()/autosave call site to hang RecordUndoPoint off yet, so
 // NewDocState calls it directly around the one seed edit it performs.
+//
+// As of Phase 27 (persist.go), RecordUndoPoint/Undo/Redo also persist
+// ds.Doc to a real file on disk -- see persist.go's own doc comment.
 package native
 
 import (
@@ -68,7 +71,15 @@ func (ds *DocState) initUndo() {
 // exported here (unlike that wasm-only method) since cmd/native/
 // main.go, a separate package, is now the caller that wires it to
 // real per-keystroke/per-toolbar-click edits (task #107, Phase 20),
-// not just NewDocState's own one seeded edit.
+// not just NewDocState's own one seeded edit. As of Phase 27, it also
+// persists ds.Doc to disk (persist.go) -- mirroring editor's own
+// save() calling recordUndoPoint() then (debounced) flushSave(), just
+// without the debounce (see persist.go's own doc comment for why).
+// Persist errors are swallowed here the same way editor's own
+// flushSave doesn't let a failed write block the edit that triggered
+// it -- a future caller wanting to surface failures to the user (a
+// status line, the way editor/main.gox.go's own setSaveStatus does)
+// can change this to return the error instead.
 func (ds *DocState) RecordUndoPoint() {
 	if ds.history == nil {
 		return
@@ -78,6 +89,7 @@ func (ds *DocState) RecordUndoPoint() {
 		return
 	}
 	ds.history.Record(s, time.Now())
+	ds.persist()
 }
 
 // Undo mirrors editor's own (*editor).undo: pop the matching snapshot
@@ -92,7 +104,11 @@ func (ds *DocState) Undo() bool {
 	if !ok {
 		return false
 	}
-	return ds.restoreSnapshot(snapshot)
+	if !ds.restoreSnapshot(snapshot) {
+		return false
+	}
+	ds.persist()
+	return true
 }
 
 // Redo mirrors editor's own (*editor).redo.
@@ -104,7 +120,11 @@ func (ds *DocState) Redo() bool {
 	if !ok {
 		return false
 	}
-	return ds.restoreSnapshot(snapshot)
+	if !ds.restoreSnapshot(snapshot) {
+		return false
+	}
+	ds.persist()
+	return true
 }
 
 // History returns ds's own command-history entries (task #118), newest
@@ -124,9 +144,11 @@ func (ds *DocState) History() []model.HistoryEntry {
 // restoreSnapshot mirrors editor's own (*editor).restoreSnapshot:
 // replace ds.Doc wholesale with data, reusing the current document's
 // own replica identity so undo/redo doesn't disturb CRDT sync. Unlike
-// the real browser glue, there's no redraw()/flushSave() of native's
-// own to call here -- the caller (cmd/native/main.go) already repaints
-// every frame, and native has no persistence layer yet.
+// the real browser glue, there's no redraw() of native's own to call
+// here -- the caller (cmd/native/main.go) already repaints every
+// frame. persist() is also the caller's job, not this function's own
+// (Undo/Redo call it after a successful restore) -- restoreSnapshot
+// stays the same plain in-memory swap Phase 15 gave it.
 func (ds *DocState) restoreSnapshot(data string) bool {
 	d, err := model.UnmarshalDocument(data, ds.Doc.Replica)
 	if err != nil {

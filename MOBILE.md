@@ -6,9 +6,9 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 26 as of this writing).
+Phase 27 as of this writing).
 
-## Status: Tier A's core editing loop is done; Tier B is underway (toolbar formatting + live History, Find, Margins, and Settings panels)
+## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
 Every real `editor/ui/*.gox` component renders through
 [`gojiberry/goxgio`](https://github.com/elaous/gojiberry/tree/main/goxgio)
@@ -61,7 +61,14 @@ touch drag/fling internally though that path isn't yet exercised)
 drives a real `scrollY` clamped to `[0, contentH-viewportH]` and nudged
 to keep the cursor's own row in view on every frame, mirroring
 `main.gox.go`'s own `ed.scrollY` exactly -- closing out the last item
-in Tier B's own numbered list.
+in Tier B's own numbered list, and with it Tier B as a whole. As of
+Phase 27, the document itself survives a restart: `native.LoadDocState`
+reads a real JSON file back from disk (`os.UserConfigDir()`, no new
+storage adapter -- `editor/storage`'s three concrete backends are
+wasm-only anyway) if one exists and parses, falling back to
+`NewDocState`'s own seeded edit otherwise; every real mutation this
+package already tracks (`RecordUndoPoint`, and a successful Undo/Redo)
+writes it fresh -- the first Tier C increment.
 
 ## Remaining scope, by tier
 
@@ -259,12 +266,21 @@ selection needs exactly what Phase 18 just added.
 
 ### Tier C -- platform/packaging (the part actually named "mobile")
 
-8. **Real persistence.** `DocState` has none -- every launch starts
-   from the one hardcoded seed edit. Native has real disk access
-   (unlike the browser), so this is arguably simpler than web: a plain
-   JSON file via `model.MarshalDocument`/`os.WriteFile`, no new storage
-   adapter needed (the Postgres/Mongo/S3 adapters from task #121 live
-   server-side, not something native needs to reimplement).
+8. ~~**Real persistence.**~~ **Done (Phase 27).** `native/persist.go`
+   adds a plain JSON file (via `model.MarshalDocument`/
+   `model.UnmarshalDocument`, `os.WriteFile`/`os.Rename` for an atomic
+   write) under `os.UserConfigDir()` -- no new storage adapter needed
+   (the Postgres/Mongo/S3 adapters from task #121 live server-side, and
+   `editor/storage`'s three concrete backends are wasm-only anyway).
+   `LoadDocState` reads it back on startup, falling back to
+   `NewDocState`'s own seeded edit if no file exists yet or it won't
+   parse; `RecordUndoPoint`/`Undo`/`Redo` all persist fresh on every
+   real mutation. Deliberately no debounce yet (editor's own
+   `flushSave` batches a keystroke burst behind a `window.SetTimeout`;
+   native has no equivalent timer wired up), so this is one synchronous
+   write per call -- fine for a preview build, worth revisiting once
+   perf matters. `SettingsForm`/`model.AppConfig` persistence remains a
+   separate, still-open gap (this phase covers the document only).
 9. **Font matching parity.** Currently relies on Gio's system-font
    fallback (fontscan) rather than the self-hosted fonts the web build
    uses (task #173) -- visually close, not guaranteed identical.
@@ -511,6 +527,26 @@ selection needs exactly what Phase 18 just added.
   pixel-diff proof (mirroring `TestRenderDocumentPaintsMoreForLongerText`'s
   own rigor) that `scrollY=0` and `scrollY=400` genuinely paint different
   frames.
+- **New in Phase 27**: 7 tests in `native/persist_test.go`, plus a new
+  package-level `TestMain` overriding `$XDG_CONFIG_HOME` for the whole
+  `native` test binary so none of them (or any pre-existing test that
+  already exercises `RecordUndoPoint`/`Undo`/`Redo`, all of which now
+  persist unconditionally) write real files under the actual
+  test-running machine's real `os.UserConfigDir()`.
+  `TestDocPathCreatesAndReturnsAConsistentPath`,
+  `TestPersistWritesARealFileUnmarshalDocumentCanReadBack`, and
+  `TestRecordUndoPointPersistsToDisk` confirm real, round-trippable
+  content reaches disk, not just a nil error.
+  `TestLoadDocStateReadsBackPersistedContent` proves the real success
+  path end to end: persist under one `*DocState`, load via a wholly
+  separate `LoadDocState` call, confirm identical content and a fresh
+  `History()`. `TestLoadDocStateFallsBackWhenNoFileExistsYet`/
+  `TestLoadDocStateFallsBackOnCorruptFile` (each with their own
+  isolated `t.Setenv` override) confirm both fallback paths land on
+  `NewDocState`'s own seeded text.
+  `TestUndoRedoPersistTheRestoredStateNotTheStale` confirms disk holds
+  the actually-restored state after a real `Undo`, not whatever was
+  there before it.
 
 **What's still missing, and why it matters:**
 
