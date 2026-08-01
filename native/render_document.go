@@ -6,10 +6,11 @@
 // coupled to *editor's full browser-only state -- zoom mode,
 // spellcheck squiggles, comments, presence cursors, floating images).
 // This mirrors only the layers every one of those extras is drawn on
-// top of: the gray backdrop + white page rects, each non-floating
-// BlockImage's own real decoded image (task #107, Phase 30 --
-// drawImageBlocks, floating images still deliberately excluded), and
-// each real character's own real glyph at its real layout position --
+// top of: the gray backdrop + white page rects, each BlockImage's own
+// real decoded image, cropped/rotated the same way the real web build
+// draws it (task #107, Phase 30 -- drawImageBlocks; floating images,
+// crop, and rotation added Phase 32), and each real character's own
+// real glyph at its real layout position --
 // enough to prove a real document genuinely paints on native through
 // the same model.LayoutDocument/model.FontFor math the real web build
 // uses, not a native-only reimplementation of layout.
@@ -252,11 +253,12 @@ func drawPageElements(canvas *GioCanvas, d *model.Document, p, total int, w, h, 
 	canvas.SetTextBaseline("alphabetic")
 }
 
-// drawImageBlocks paints every non-floating BlockImage line's own
-// image (task #107, Phase 30), called from RenderDocument right after
-// the page rects and before any text -- images sitting under text the
-// same z-order editor/rendering.go's own drawBlockDecorations doc
-// comment establishes (nothing else in this file layers a background
+// drawImageBlocks paints every BlockImage line's own image (task #107,
+// Phase 30; floating images, crop, and rotation added Phase 32),
+// called from RenderDocument right after the page rects and before any
+// text -- images sitting under text the same z-order
+// editor/rendering.go's own drawBlockDecorations doc comment
+// establishes (nothing else in this file layers a background
 // decoration under text yet, so this is the only consumer of that
 // ordering here so far). An image line's own row position comes from
 // lay.Chars[l.Start] even though the line itself carries zero real
@@ -266,19 +268,21 @@ func drawPageElements(canvas *GioCanvas, d *model.Document, p, total int, w, h, 
 // since LayoutDocument still records a real CharLayout entry at that
 // buffer position for exactly this row-geometry purpose.
 //
-// Floating images (ImageFloat != FloatNone) are deliberately skipped:
-// a float's own row position comes from layout.go's separate
-// exclusion-rect mechanism (registerFloat), not this ordinary
-// lay.Chars[l.Start] lookup, and native has no Design-mode surface to
-// make a floated image's own text-wrap effect visible anyway --
-// disclosed in MOBILE.md's own Tier D item 12 writeup as a real
-// follow-up, not an oversight. Crop (BlockMeta.ImageClip*) and
-// rotation (ImageRotation) are likewise not applied here -- always
-// their zero values for any image this phase's own callers can
-// construct (native has no crop/rotate UI of its own yet either), so
-// model.ImageDisplaySize's own crop/rotation math is exercised only in
-// its already-a-no-op identity case; GioCanvas.DrawImage itself has no
-// source-rect/rotate parameters at all yet (see its own doc comment).
+// Floating images (ImageFloat != FloatNone) need no separate lookup of
+// their own: layout.go's own registerFloat already encodes a float's
+// real exclusion-rect position into that same lay.Chars[l.Start] entry
+// (floatCharPos[li] = {ex.X, ex.Y + FontSize} -- see textlayout.go's
+// own doc comment), so cl.X is already the float's own real left edge
+// and cl.Y-FontSize is its own real top edge, the identical
+// `top = y - model.FontSize` shortcut editor/rendering.go's own
+// drawBlockDecorations already takes rather than recomputing
+// model.FloatExclusion from scratch. Crop (BlockMeta.ImageClip*) and
+// rotation (ImageRotation) reuse the exact source-rect/center-rotate
+// math ImageDisplaySize's own doc comment already describes, passed
+// through to GioCanvas.DrawImageTransformed unchanged -- native has
+// still no UI of its own to *set* either (no crop/rotate/float
+// pickers wired here), only to correctly *show* a document that
+// already carries them (however it got there).
 func drawImageBlocks(canvas *GioCanvas, d *model.Document, lay *model.Layout, scrollY float64) {
 	lines := d.LogicalLines()
 	lineCols := model.ColumnCountsByLine(d.Blocks)
@@ -286,7 +290,7 @@ func drawImageBlocks(canvas *GioCanvas, d *model.Document, lay *model.Layout, sc
 	lineWidths := model.ColumnWidthsByLine(d.Blocks)
 	for li, l := range lines {
 		meta := d.Blocks[li]
-		if meta.Kind != model.BlockImage || meta.ImageFloat != model.FloatNone {
+		if meta.Kind != model.BlockImage {
 			continue
 		}
 		cl := lay.Chars[l.Start]
@@ -296,7 +300,14 @@ func drawImageBlocks(canvas *GioCanvas, d *model.Document, lay *model.Layout, sc
 			continue
 		}
 		top := model.RowBoxTop(cl.Y, model.ImageRowHeight(meta, availWidth))
-		canvas.DrawImage(meta.ImageSrc, cl.X, top-scrollY, w, h)
+		if meta.ImageFloat != model.FloatNone {
+			top = cl.Y - model.FontSize
+		}
+		sx := meta.ImageW * meta.ImageClipLeft
+		sy := meta.ImageH * meta.ImageClipTop
+		sw := meta.ImageW * (1 - meta.ImageClipLeft - meta.ImageClipRight)
+		sh := meta.ImageH * (1 - meta.ImageClipTop - meta.ImageClipBottom)
+		canvas.DrawImageTransformed(meta.ImageSrc, sx, sy, sw, sh, cl.X, top-scrollY, w, h, float64(meta.ImageRotation))
 	}
 }
 

@@ -155,8 +155,19 @@ func TestRenderDocumentPaintsANonFloatingImageBlock(t *testing.T) {
 
 	noImage := model.NewDocumentWithReplica("render-document-no-image")
 	withImage := model.NewDocumentWithReplica("render-document-with-image")
+	// InsertImage's own w/h must match the real PNG's own real pixel
+	// dimensions -- unlike the old scale-only DrawImage (which only
+	// ever consulted the decoded image's own real Size(), ignoring
+	// BlockMeta.ImageW/ImageH entirely), DrawImageTransformed (task
+	// #107, Phase 32) now treats ImageW/ImageH as the real source-rect
+	// basis for crop math, the same way editor/rendering.go's own real
+	// sx/sy/sw/sh computation already does -- a mismatch here (as this
+	// test's own first draft had, 200x150 against a real 40x30 PNG)
+	// would tell the source-rect math to sample well past the image's
+	// own real texture bounds, landing the green ink somewhere other
+	// than this test's own computed center.
 	src := testPNGDataURL(t, 40, 30, color.NRGBA{G: 255, A: 255})
-	withImage.InsertImage(src, 200, 150)
+	withImage.InsertImage(src, 40, 30)
 
 	noImageFrame, _ := frame(noImage)
 	withImageFrame, lay := frame(withImage)
@@ -180,6 +191,80 @@ func TestRenderDocumentPaintsANonFloatingImageBlock(t *testing.T) {
 	r, g, b, a := withImageFrame.At(cx, cy).RGBA()
 	if r>>8 > 60 || g>>8 < 200 || b>>8 > 60 || a>>8 < 200 {
 		t.Fatalf("pixel at the image's own real laid-out center (%d, %d) = rgba(%d,%d,%d,%d), want approximately opaque green", cx, cy, r>>8, g>>8, b>>8, a>>8)
+	}
+}
+
+// TestRenderDocumentPaintsAFloatingImageBlock proves drawImageBlocks
+// (task #107, Phase 32) no longer silently skips a floating image --
+// before Phase 32 it deliberately excluded any line with
+// meta.ImageFloat != model.FloatNone (see this file's own git history
+// on drawImageBlocks's old doc comment). A document whose sole image
+// is floated (model.Document.SetImageFloat, the same real method the
+// canvas context menu's own Float picker calls) must paint a
+// genuinely different frame than an otherwise-identical unfloated
+// baseline, with real ink landing at the position textlayout.go's own
+// registerFloat closure already encodes into lay.Chars[l.Start] (cl.X,
+// cl.Y-model.FontSize) -- drawImageBlocks's own real formula for a
+// float, mirroring editor/rendering.go's identical shortcut.
+func TestRenderDocumentPaintsAFloatingImageBlock(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(d *model.Document) (*image.RGBA, *model.Layout) {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{
+			Ops:         &ops,
+			Constraints: layout.Constraints{Max: image.Pt(900, 700)},
+		}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img, lay
+	}
+
+	unfloated := model.NewDocumentWithReplica("render-document-image-unfloated")
+	src := testPNGDataURL(t, 40, 30, color.NRGBA{G: 255, A: 255})
+	unfloated.InsertImage(src, 40, 30)
+
+	floated := model.NewDocumentWithReplica("render-document-image-floated")
+	floated.InsertImage(src, 40, 30)
+	floated.Cursor, floated.Anchor = 0, 0
+	floated.SetImageFloat(model.FloatLeft)
+
+	unfloatedFrame, _ := frame(unfloated)
+	floatedFrame, lay := frame(floated)
+
+	if bytes.Equal(unfloatedFrame.Pix, floatedFrame.Pix) {
+		t.Fatal("a document with a floating image painted identically to an unfloated one -- drawImageBlocks is still skipping floats")
+	}
+
+	lines := floated.LogicalLines()
+	if len(lines) == 0 {
+		t.Fatal("floated has no logical lines at all")
+	}
+	cl := lay.Chars[lines[0].Start]
+	availWidth := floated.ColumnWidthAt(1, cl.Column, model.DefaultColumnGap, nil)
+	dw, dh := model.ImageDisplaySize(floated.Blocks[0], availWidth)
+	if dw <= 0 || dh <= 0 {
+		t.Fatalf("model.ImageDisplaySize = (%v, %v), want a positive size", dw, dh)
+	}
+	top := cl.Y - model.FontSize
+	cx, cy := int(cl.X+dw/2), int(top+dh/2)
+	r, g, b, a := floatedFrame.At(cx, cy).RGBA()
+	if r>>8 > 60 || g>>8 < 200 || b>>8 > 60 || a>>8 < 200 {
+		t.Fatalf("pixel at the floating image's own predicted center (%d, %d) = rgba(%d,%d,%d,%d), want approximately opaque green", cx, cy, r>>8, g>>8, b>>8, a>>8)
 	}
 }
 

@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 31 as of this writing).
+Phase 32 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -82,7 +82,14 @@ images, crop, and rotation remain open (MOBILE.md's own Tier D item
 a real pre-existing bug (`GioCanvas.params()` never set `MaxWidth`,
 so any multi-character `FillText` call would have wrapped one glyph
 per line; invisible until now since every earlier caller only ever
-drew one rune at a time).
+drew one rune at a time). As of Phase 32, floating images paint too
+(`drawImageBlocks` no longer skips them, reusing the same real
+exclusion position `textlayout.go`'s own float-registration code
+already computes), and images can be cropped/rotated via a new
+`GioCanvas.DrawImageTransformed` -- closing out the rest of Tier D
+item 12's own rendering-pipeline gaps; only captions and backgrounds/
+avatars remain open there, both needing a Design-mode UI surface
+native doesn't have yet.
 
 ## Remaining scope, by tier
 
@@ -319,18 +326,21 @@ selection needs exactly what Phase 18 just added.
 
 ### Tier D -- depth/parity (not blocking, real gaps)
 
-12. **Images.** Partially done (Phase 30): `GioCanvas.DrawImage`
-    paints a real, decoded (`image/png`/`jpeg`/`gif`) data: URL image,
-    and `render_document.go`'s own `drawImageBlocks` draws every
-    non-floating `BlockImage` line's own image at its real laid-out
-    position, using the identical `model.ImageDisplaySize`/
-    `RowBoxTop`/`ImageRowHeight` math the real web build uses. Still
-    open: floating images (`ImageFloat != FloatNone` -- no Design-mode
-    surface exists to make their own text-wrap effect visible yet),
-    crop/rotation (no UI to set `ImageClip*`/`ImageRotation` on native
-    yet, though the underlying `ImageDisplaySize` math already handles
-    both), captions, and backgrounds/avatars (`BackgroundImageForPage`
-    isn't wired into `drawPages`' own native equivalent at all).
+12. **Images.** Mostly done (Phase 30, extended Phase 32):
+    `GioCanvas.DrawImage`/`DrawImageTransformed` paint a real, decoded
+    (`image/png`/`jpeg`/`gif`) data: URL image, and
+    `render_document.go`'s own `drawImageBlocks` draws every
+    `BlockImage` line's own image at its real laid-out position --
+    floating (`ImageFloat != FloatNone`, reusing the same real
+    exclusion position `textlayout.go`'s own float-registration code
+    already computes) and non-floating alike -- cropped
+    (`ImageClipTop/Right/Bottom/Left`) and rotated (`ImageRotation`,
+    empirically confirmed clockwise, matching the field's own
+    documented semantic) the same way `model.ImageDisplaySize`/
+    `RowBoxTop`/`ImageRowHeight` already size them. Still open:
+    captions, and backgrounds/avatars (`BackgroundImageForPage` isn't
+    wired into `drawPages`' own native equivalent at all) -- neither
+    has a Design-mode UI surface on native yet to set/show it.
 13. `redrawImpl`'s other paint layers, partially done (Phase 31):
     headers/footers/page numbers now render (`drawPageElements`,
     reusing `model.ResolveHeaderFooterText`/`ParsePageNumberPosition`/
@@ -645,6 +655,28 @@ selection needs exactly what Phase 18 just added.
   wired into `RenderDocument`'s own real pipeline, and doubles as this
   package's first test exercising a real multi-character `FillText`
   call through the full real rendering pipeline end to end.
+- **New in Phase 32**: 3 tests, plus a regression fix to an existing
+  one. `native/canvas_test.go` adds a `testSplitPNGDataURL` helper (a
+  real two-color, half-and-half PNG) and
+  `TestDrawImageTransformedCropsToTheGivenSourceRect` (crops a
+  red/blue split image to only its red half; three real screenshot
+  pixels across the destination must all read opaque red, proving the
+  crop genuinely excludes the source's other half) and
+  `TestDrawImageTransformedRotatesClockwiseAboutTheDestinationCenter`
+  (empirically checks *which side* a rotated split image's colors land
+  on, not just that rotation does something -- confirming the real
+  painted result matches `BlockMeta.ImageRotation`'s documented
+  clockwise semantic, not just the theoretical derivation in
+  `drawImageOp`'s own doc comment). `native/render_document_test.go`
+  adds `TestRenderDocumentPaintsAFloatingImageBlock`, proving
+  `drawImageBlocks` no longer skips a floated image and that its real
+  ink lands at the position the float-registration shortcut predicts.
+  `TestRenderDocumentPaintsANonFloatingImageBlock` (Phase 30) had a
+  real bug in its own test data (an `InsertImage` display size that
+  didn't match its test PNG's real decoded pixels -- harmless before
+  Phase 32, a real failure once `DrawImageTransformed` started using
+  that size as its crop math's own source-rect basis) fixed as part of
+  this phase.
 
 **What's still missing, and why it matters:**
 

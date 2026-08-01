@@ -404,42 +404,86 @@ func (c *GioCanvas) imageOpFor(src string) (paint.ImageOp, bool) {
 
 // DrawImage paints src (a data: URL image, see decodeDataURLImage)
 // scaled to fill the real (x, y, w, h) rect -- native's stand-in for
-// Context2D.DrawImageScaled (the simplest of rendering.go's own three
-// real DrawImage* calls: no source-rect crop, no rotation transform,
-// since BlockMeta.ImageClip*/ImageRotation are always their zero
-// values for any image this phase's own callers construct -- see
-// render_document.go's own doc comment for why deferring
-// crop/rotation support here is a deliberate, disclosed gap, not an
-// oversight). A no-op for a non-positive size or an src that doesn't
-// decode -- the same "paint nothing rather than crash" contract every
-// other Fill*/Clear* method in this file already has for a
-// pathological input.
-//
-// clip.Rect is pushed first, in this call's own absolute (x, y, w, h)
-// canvas-space coordinates -- the same space FillRect/FillText already
-// paint in -- *before* the scaling/offset op.Affine transform below is
-// pushed, so it constrains painting to exactly that on-screen rect
-// regardless of the image's own natural pixel size; the affine then
-// remaps the ImageOp's own (0,0)-(naturalW,naturalH) pixel space into
-// that same rect (scale first, about the origin, then translate to
-// (x, y) -- Affine2D.Scale/Offset compose in exactly that order, see
-// their own doc comments), the same "clip in outer space, transform
-// what paints inside it" split gioui.org/widget.Image's own real
-// Layout uses.
+// Context2D.DrawImageScaled, the simplest of rendering.go's own three
+// real DrawImage* calls (no source-rect crop, no rotation). A thin
+// wrapper over DrawImageTransformed (task #107, Phase 32) passing the
+// decoded image's own real natural size as the source rect and 0 for
+// rotation -- every caller that doesn't need crop/rotation (most of
+// them) keeps this simpler four-argument call rather than always
+// having to know and pass the natural size itself.
 func (c *GioCanvas) DrawImage(src string, x, y, w, h float64) {
-	if c.gtx.Ops == nil || w <= 0 || h <= 0 {
-		return
-	}
 	imgOp, ok := c.imageOpFor(src)
 	if !ok {
 		return
 	}
 	size := imgOp.Size()
+	c.drawImageOp(imgOp, 0, 0, float64(size.X), float64(size.Y), x, y, w, h, 0)
+}
+
+// DrawImageTransformed paints src (see decodeDataURLImage), sampling
+// only the source sub-rect (sx, sy, sw, sh) -- in the decoded image's
+// own real natural pixel space, the same space BlockMeta.ImageW/
+// ImageH/ImageClip* already describe crop in (task #107, Phase 32) --
+// scaled to fill the real (x, y, w, h) destination rect and rotated
+// rotationDegrees (one of 0/90/180/270, BlockMeta.ImageRotation's own
+// only real values) about that destination rect's own center. native's
+// stand-in for rendering.go's own DrawImageClipped plus its own
+// Translate/Rotate save/restore bracketing around it, collapsed into
+// one call since GioCanvas has no persistent transform-stack state of
+// its own to Save/Restore the way a real Context2D does.
+func (c *GioCanvas) DrawImageTransformed(src string, sx, sy, sw, sh, x, y, w, h, rotationDegrees float64) {
+	imgOp, ok := c.imageOpFor(src)
+	if !ok {
+		return
+	}
+	c.drawImageOp(imgOp, sx, sy, sw, sh, x, y, w, h, rotationDegrees)
+}
+
+// drawImageOp is DrawImage/DrawImageTransformed's own shared paint
+// sequence. A no-op for any non-positive size -- the same "paint
+// nothing rather than crash" contract every other Fill*/Clear* method
+// in this file already has for a pathological input.
+//
+// clip.Rect is pushed first, in this call's own absolute (x, y, w, h)
+// canvas-space coordinates -- the same space FillRect/FillText already
+// paint in -- *before* any of the transform below, so it constrains
+// painting to exactly that on-screen rect regardless of source size or
+// rotation. dw/dh is the *pre-rotation* content size: equal to (w, h)
+// normally, but swapped to (h, w) for a 90/270 rotation, matching
+// rendering.go's own reasoning exactly ("Rotation draws the
+// (already-cropped) source at its pre-rotation size, centered on the
+// same point ImageDisplaySize's post-rotation w/h box occupies -- a
+// 90/180/270 rotation of a rectangle about its own center never moves
+// that center"). The transform is built up in the order it's meant to
+// apply (Affine2D calls compose left-to-right -- confirmed by reading
+// f32/affine.go's own scale/rotate implementations, and already relied
+// on by FillText's own alignment offset above): translate the source
+// rect's own top-left to the origin, scale it to (dw, dh), center it
+// on the origin, rotate about the origin, then translate to the
+// destination rect's own real center (cx, cy) -- the same point
+// regardless of rotation, so this last step is unconditional.
+func (c *GioCanvas) drawImageOp(imgOp paint.ImageOp, sx, sy, sw, sh, x, y, w, h, rotationDegrees float64) {
+	if c.gtx.Ops == nil || w <= 0 || h <= 0 || sw <= 0 || sh <= 0 {
+		return
+	}
 	r := image.Rect(int(x), int(y), int(x+w), int(y+h))
 	defer clip.Rect(r).Push(c.gtx.Ops).Pop()
-	scaleX := float32(w) / float32(size.X)
-	scaleY := float32(h) / float32(size.Y)
-	trans := f32.AffineId().Scale(f32.Point{}, f32.Pt(scaleX, scaleY)).Offset(f32.Pt(float32(x), float32(y)))
+
+	dw, dh := w, h
+	if rotationDegrees == 90 || rotationDegrees == 270 {
+		dw, dh = h, w
+	}
+	cx, cy := x+w/2, y+h/2
+
+	trans := f32.AffineId().
+		Offset(f32.Pt(float32(-sx), float32(-sy))).
+		Scale(f32.Point{}, f32.Pt(float32(dw)/float32(sw), float32(dh)/float32(sh))).
+		Offset(f32.Pt(float32(-dw/2), float32(-dh/2)))
+	if rotationDegrees != 0 {
+		trans = trans.Rotate(f32.Point{}, float32(rotationDegrees*math.Pi/180))
+	}
+	trans = trans.Offset(f32.Pt(float32(cx), float32(cy)))
+
 	defer op.Affine(trans).Push(c.gtx.Ops).Pop()
 	imgOp.Add(c.gtx.Ops)
 	paint.PaintOp{}.Add(c.gtx.Ops)

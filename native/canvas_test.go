@@ -37,6 +37,32 @@ func testPNGDataURL(t *testing.T, w, h int, col color.NRGBA) string {
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
 }
 
+// testSplitPNGDataURL builds a real, genuinely decodable w x h PNG whose
+// left half (x < w/2) is leftCol and whose right half (x >= w/2) is
+// rightCol -- used by the crop/rotation tests below (canvas_test.go,
+// task #107 Phase 32) to prove DrawImageTransformed's source-rect and
+// rotation math sample and place real sub-regions correctly, not just
+// that *an* image paints somewhere (testPNGDataURL's solid fill can't
+// distinguish "sampled the right half" from "sampled the whole image").
+func testSplitPNGDataURL(t *testing.T, w, h int, leftCol, rightCol color.NRGBA) string {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			if x < w/2 {
+				img.SetNRGBA(x, y, leftCol)
+			} else {
+				img.SetNRGBA(x, y, rightCol)
+			}
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("png.Encode: %v", err)
+	}
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+}
+
 // TestDecodeDataURLImageDecodesRealPNGBytes proves decodeDataURLImage
 // round-trips a real PNG all the way through base64/image.Decode, not
 // just that it returns ok=true for well-formed input -- the decoded
@@ -376,5 +402,100 @@ func TestDrawImageIsANoOpForNonPositiveSize(t *testing.T) {
 	canvas.DrawImage(src, 10, 10, -5, 20)
 	if err := w.Frame(&ops); err != nil {
 		t.Fatalf("Frame (should have no ops from either no-op DrawImage call): %v", err)
+	}
+}
+
+// TestDrawImageTransformedCropsToTheGivenSourceRect proves
+// DrawImageTransformed's (sx, sy, sw, sh) genuinely selects a
+// sub-region of the source image rather than always sampling the
+// whole thing scaled down: a source image whose left half is red and
+// right half is blue, cropped to only its left half, must paint the
+// destination rect entirely red -- if the crop were ignored (or
+// silently sampled the whole image), blue would leak into the
+// destination too.
+func TestDrawImageTransformedCropsToTheGivenSourceRect(t *testing.T) {
+	w, err := headless.NewWindow(200, 200)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	src := testSplitPNGDataURL(t, 20, 10, color.NRGBA{R: 255, A: 255}, color.NRGBA{B: 255, A: 255})
+	canvas := NewGioCanvas(th.Shaper)
+
+	var ops op.Ops
+	gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(200, 200)}}
+	canvas.Begin(gtx)
+	// Crop to only the left (red) half of the 20x10 source.
+	canvas.DrawImageTransformed(src, 0, 0, 10, 10, 50, 50, 60, 40, 0)
+	if err := w.Frame(&ops); err != nil {
+		t.Fatalf("Frame: %v", err)
+	}
+	got := image.NewRGBA(image.Rect(0, 0, 200, 200))
+	if err := w.Screenshot(got); err != nil {
+		t.Fatalf("Screenshot: %v", err)
+	}
+
+	for _, pt := range []image.Point{{55, 55}, {80, 70}, {105, 85}} {
+		r, g, b, a := got.At(pt.X, pt.Y).RGBA()
+		if r>>8 < 200 || g>>8 > 60 || b>>8 > 60 || a>>8 < 200 {
+			t.Errorf("pixel at %v = rgba(%d,%d,%d,%d), want approximately opaque red (crop should exclude the source's own right/blue half entirely)", pt, r>>8, g>>8, b>>8, a>>8)
+		}
+	}
+}
+
+// TestDrawImageTransformedRotatesClockwiseAboutTheDestinationCenter
+// empirically confirms drawImageOp's rotation direction matches
+// BlockMeta.ImageRotation's own documented "clockwise" semantic --
+// the theoretical derivation in drawImageOp's own doc comment (Gio's
+// Rotate composed after centering, in this file's y-down screen
+// space) predicts a positive rotationDegrees visually rotates
+// clockwise, but that prediction is only trustworthy once checked
+// against a real painted frame, the same "verify, don't just derive"
+// rigor every other test in this file already applies. A landscape
+// source image (left half red, right half blue) rotated 90 degrees
+// into a portrait destination box: rotating a rectangle 90 degrees
+// clockwise moves its left edge to the top, so the red half must land
+// in the top portion of the destination and the blue half in the
+// bottom portion.
+func TestDrawImageTransformedRotatesClockwiseAboutTheDestinationCenter(t *testing.T) {
+	w, err := headless.NewWindow(200, 200)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	// 40x20 landscape source: left half (x<20) red, right half blue.
+	src := testSplitPNGDataURL(t, 40, 20, color.NRGBA{R: 255, A: 255}, color.NRGBA{B: 255, A: 255})
+	canvas := NewGioCanvas(th.Shaper)
+
+	var ops op.Ops
+	gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(200, 200)}}
+	canvas.Begin(gtx)
+	// Destination is a portrait box (20 wide, 40 tall) at (0,0)-(20,40),
+	// matching the post-rotation swap ImageDisplaySize's own math
+	// already performs for a 90/270 rotation.
+	canvas.DrawImageTransformed(src, 0, 0, 40, 20, 0, 0, 20, 40, 90)
+	if err := w.Frame(&ops); err != nil {
+		t.Fatalf("Frame: %v", err)
+	}
+	got := image.NewRGBA(image.Rect(0, 0, 200, 200))
+	if err := w.Screenshot(got); err != nil {
+		t.Fatalf("Screenshot: %v", err)
+	}
+
+	top := got.At(10, 5)
+	bottom := got.At(10, 35)
+	tr, tg, tb, ta := top.RGBA()
+	if tr>>8 < 200 || tg>>8 > 60 || tb>>8 > 60 || ta>>8 < 200 {
+		t.Errorf("top pixel (10,5) = rgba(%d,%d,%d,%d), want approximately opaque red (the source's own left half should rotate to the top under a 90-degree clockwise rotation)", tr>>8, tg>>8, tb>>8, ta>>8)
+	}
+	br, bg, bb, ba := bottom.RGBA()
+	if br>>8 > 60 || bg>>8 > 60 || bb>>8 < 200 || ba>>8 < 200 {
+		t.Errorf("bottom pixel (10,35) = rgba(%d,%d,%d,%d), want approximately opaque blue (the source's own right half should rotate to the bottom under a 90-degree clockwise rotation)", br>>8, bg>>8, bb>>8, ba>>8)
 	}
 }

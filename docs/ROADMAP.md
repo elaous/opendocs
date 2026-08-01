@@ -4642,6 +4642,108 @@ depends on what:
   phase (`math`/`strconv` are plain standard library -- no new goxgio
   capability was needed).
 
+  **Phase 32 (done): floating images, crop, and rotation on the native
+  document canvas -- closing the three gaps MOBILE.md's own Tier D
+  item 12 had disclosed as still open since Phase 30.**
+  `native/canvas.go`'s `DrawImage` is now a thin wrapper (passing the
+  decoded image's own real natural size as the source rect and 0 for
+  rotation) over a new `DrawImageTransformed(src string, sx, sy, sw,
+  sh, x, y, w, h, rotationDegrees float64)`, native's stand-in for
+  `editor/rendering.go`'s own `DrawImageClipped` plus its own
+  `Save`/`Translate`/`Rotate`/`Restore` bracketing collapsed into one
+  call (`GioCanvas` has no persistent transform-stack state of its own
+  to save/restore the way a real `Context2D` does). Both funnel into a
+  new internal `drawImageOp`, whose transform is built up in the order
+  it's meant to apply -- confirmed by reading `f32/affine.go`'s own
+  unexported `.scale()`/`.rotate()` implementations, the same
+  composition-order verification `FillText`'s own Phase 31 alignment
+  offset already relied on: translate the source rect's own top-left
+  to the origin, scale to the *pre-rotation* content size (`dw, dh` --
+  equal to the destination `w, h` normally, swapped to `h, w` for a
+  90/270 rotation, since `model.ImageDisplaySize`'s own math already
+  swaps the *display* box for those angles and drawImageOp needs to
+  draw the un-swapped content into that already-swapped box), center
+  it on the origin, rotate about the origin, then translate to the
+  destination rect's own real center -- a 90/180/270 rotation of a
+  rectangle about its own center never moves that center, so this last
+  step is unconditional regardless of angle.
+
+  `render_document.go`'s `drawImageBlocks` lost its old `if
+  meta.ImageFloat != model.FloatNone { continue }` skip (present since
+  Phase 30) and now handles floats by reusing a fact already on hand
+  rather than adding a new lookup: `textlayout.go`'s own
+  `registerFloat` closure already writes `floatCharPos[li] = {ex.X,
+  ex.Y + FontSize}` into `lay.Chars[l.Start]` for every floating image
+  line, so `cl.Y - model.FontSize` recovers the float's own real
+  exclusion-rect top -- the identical shortcut
+  `editor/rendering.go`'s own real (wasm) drawing code already takes,
+  confirmed by reading `registerFloat` directly rather than assuming a
+  separate `FloatExclusion` call was needed. Crop is a straight
+  fraction-to-pixel translation of `BlockMeta.ImageClipTop/Right/
+  Bottom/Left` (0-1 fractions) against the image's own real
+  `ImageW`/`ImageH`, matching `editor/rendering.go`'s own real
+  `sx`/`sy`/`sw`/`sh` computation; rotation passes `meta.ImageRotation`
+  straight through as `rotationDegrees`.
+
+  **A real regression was found and fixed while re-running the
+  existing suite, not introduced silently.**
+  `TestRenderDocumentPaintsANonFloatingImageBlock` (Phase 30) called
+  `InsertImage` with a display size (200x150) that didn't match its
+  own test PNG's real decoded pixel size (40x30) -- harmless under the
+  old `DrawImage`, which only ever consulted the decoded image's own
+  real `Size()` and ignored `BlockMeta.ImageW/ImageH` entirely, but a
+  real bug once `DrawImageTransformed` correctly started treating
+  `ImageW`/`ImageH` as the crop math's own source-rect basis (matching
+  the real web build's own behavior): the mismatch told the
+  source-rect math to sample well past the image's own real texture
+  bounds, moving the painted green ink away from the test's own
+  computed center. Fixed by changing the test's own `InsertImage` call
+  to pass the PNG's real 40x30 size, not a change to production code.
+
+  Verified with 3 new tests, plus the fix above re-confirmed against
+  the full existing suite. `native/canvas_test.go` adds a
+  `testSplitPNGDataURL` helper (a two-color, half-and-half PNG --
+  `testPNGDataURL`'s solid fill can't distinguish "sampled the correct
+  sub-region" from "sampled the whole image scaled down"),
+  `TestDrawImageTransformedCropsToTheGivenSourceRect` (crops a
+  red/blue split image to only its red half; three real screenshot
+  pixels across the destination rect must all read opaque red, proving
+  the crop genuinely excludes the source's other half rather than
+  silently sampling everything), and
+  `TestDrawImageTransformedRotatesClockwiseAboutTheDestinationCenter`
+  (rotates a landscape red/blue split image 90 degrees into a portrait
+  destination box and empirically checks *which* side the colors land
+  on -- not just that rotation does something -- against the
+  theoretical prediction in `drawImageOp`'s own doc comment that a
+  positive `rotationDegrees` rotates visually clockwise in this
+  package's y-down screen space, matching `BlockMeta.ImageRotation`'s
+  own documented clockwise semantic; this test passed on the first
+  run, empirically confirming the composition-order derivation was
+  right without needing to negate the angle).
+  `native/render_document_test.go` adds
+  `TestRenderDocumentPaintsAFloatingImageBlock`, proving
+  `drawImageBlocks` no longer silently skips a floated image
+  (`model.Document.SetImageFloat`, the same real method the canvas
+  context menu's own Float picker calls): a document with a floated
+  image paints a genuinely different frame than an unfloated baseline,
+  with real ink landing at the `cl.X, cl.Y-model.FontSize` position
+  `drawImageBlocks`'s own float branch now computes.
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the full
+  `native` test suite (every earlier phase's own tests plus these 3,
+  and the Phase 30 regression fix) passes under
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`
+  (14.592s); the OnDesign root `editor` module is unaffected (no
+  `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless.
+
+  Remaining, explicitly still open (MOBILE.md's own Tier D item 12):
+  captions and backgrounds/avatars -- neither has a Design-mode UI
+  surface on native yet, and captions in particular need their own
+  `FillText` call under the image, not just a `DrawImageTransformed`
+  call.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each
