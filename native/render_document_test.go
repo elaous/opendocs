@@ -638,6 +638,69 @@ func TestRenderDocumentPaintsAnImageCaption(t *testing.T) {
 	}
 }
 
+// TestRenderDocumentPaintsAPageBackgroundImage proves drawPageBackground
+// (task #107, Phase 36) paints a real "cover fit" background image
+// behind a page's own content -- closing the last remaining Tier D
+// item 12 gap (MOBILE.md's own writeup: "a real 'cover fit' needs a
+// GioCanvas primitive DrawImageTransformed's own single (x, y, w, h)
+// argument can't express"). Built via the real
+// Document.SetBackgroundMode/AddBackgroundImage (the same real methods
+// the Settings panel's own Background picker calls, fixed mode so the
+// pool's first image always applies regardless of page index): a
+// document with a real background configured must paint a genuinely
+// different frame than an otherwise-identical one with none, and a
+// pixel near the page's own top-left corner (inside GioCanvas.DrawImageCover's
+// own clip rect, away from any real body text) must be approximately
+// the background image's own solid test color.
+func TestRenderDocumentPaintsAPageBackgroundImage(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(d *model.Document) *image.RGBA {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img
+	}
+
+	plain := model.NewDocumentWithReplica("render-document-plain-for-background")
+	plain.Insert("Body text")
+	plainFrame := frame(plain)
+
+	// A background image sized well past the page (900x700, the same
+	// size as the headless window) so CoverFit's own overflow-and-clip
+	// path is genuinely exercised, not a degenerate contain-sized case.
+	src := testPNGDataURL(t, 900, 700, color.NRGBA{B: 255, A: 255})
+	withBackground := model.NewDocumentWithReplica("render-document-with-background")
+	withBackground.Insert("Body text")
+	withBackground.SetBackgroundMode("fixed")
+	withBackground.AddBackgroundImage(src)
+
+	withBackgroundFrame := frame(withBackground)
+	if bytes.Equal(plainFrame.Pix, withBackgroundFrame.Pix) {
+		t.Fatal("a document with a real page background painted identically to one without -- drawPageBackground isn't painting anything")
+	}
+
+	r, g, b, a := withBackgroundFrame.At(5, 5).RGBA()
+	if r>>8 > 60 || g>>8 > 60 || b>>8 < 200 || a>>8 < 200 {
+		t.Fatalf("pixel near the page's own top-left corner (5, 5) = rgba(%d,%d,%d,%d), want approximately opaque blue (the background image's own real test color)", r>>8, g>>8, b>>8, a>>8)
+	}
+}
+
 // TestRenderDocumentPaintsPageHeaderFooterAndPageNumber proves
 // drawPageElements (task #107, Phase 31) is genuinely wired into
 // RenderDocument's own real pipeline: a document with real

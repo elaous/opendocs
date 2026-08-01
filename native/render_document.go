@@ -120,6 +120,7 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 	for p := 0; p < lay.Pages; p++ {
 		canvas.SetFillStyle(pageColor)
 		canvas.FillRect(0, d.PageTop(p)-scrollY, w, h)
+		drawPageBackground(canvas, d, p, w, h, scrollY)
 		drawPageElements(canvas, d, p, lay.Pages, w, h, scrollY)
 	}
 
@@ -186,6 +187,32 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 		canvas.SetFillStyle(caretColor)
 		canvas.FillRect(cl.X, top-scrollY, caretWidth, rh)
 	}
+}
+
+// drawPageBackground paints page p's own background image (task #82;
+// task #107, Phase 36), mirroring editor/rendering.go's own
+// drawPageBackground: a no-op with no image configured
+// (model.BackgroundImageForPage's own "" result, the identical
+// "pay for only what you use" guard drawPageElements' own doc comment
+// describes) or a source that fails to decode (GioCanvas.DrawImageCover's
+// own no-op guard). Called from RenderDocument's own per-page loop
+// right after that page's own white fill and before drawPageElements
+// -- the same z-order editor/rendering.go's own drawPages establishes
+// (background under text/furniture, over the plain white base) --
+// using the identical model.BackgroundImageForPage/ParseBackgroundMode
+// deterministic-per-page-index math the real web build uses, so a
+// document carrying real BackgroundMode/BackgroundImages (however it
+// got there -- native has no UI of its own yet to set them, task #82's
+// own panel isn't wired here) reads the same on native as it would on
+// the real web build. (x, y) is always (0, d.PageTop(p)-scrollY), the
+// same pure-function-of-its-own-arguments shape drawPageElements/
+// drawImageBlocks already establish.
+func drawPageBackground(canvas *GioCanvas, d *model.Document, p int, w, h, scrollY float64) {
+	src := model.BackgroundImageForPage(model.ParseBackgroundMode(d.BackgroundMode), d.BackgroundImages, p)
+	if src == "" {
+		return
+	}
+	canvas.DrawImageCover(src, 0, d.PageTop(p)-scrollY, w, h)
 }
 
 // drawPageElements paints page p's own header/footer text and page

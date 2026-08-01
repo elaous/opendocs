@@ -499,3 +499,57 @@ func TestDrawImageTransformedRotatesClockwiseAboutTheDestinationCenter(t *testin
 		t.Errorf("bottom pixel (10,35) = rgba(%d,%d,%d,%d), want approximately opaque blue (the source's own right half should rotate to the bottom under a 90-degree clockwise rotation)", br>>8, bg>>8, bb>>8, ba>>8)
 	}
 }
+
+// TestDrawImageCoverClipsOverflowToTheGivenBox proves DrawImageCover
+// (task #107, Phase 36) genuinely separates its scale target (which
+// deliberately overflows the box in one dimension, model.CoverFit's
+// own real "cover" math) from its clip target (the box itself) --
+// exactly the distinction DrawImageTransformed's own drawImageOp can't
+// make (that function always clips to the same rect it scales into).
+// A 100x50 solid-red source "covering" a 60x60 box scales to 120x60
+// (CoverFit picks the larger of the two axis scales, 60/50=1.2, over
+// 60/100=0.6) centered on the box, so the left/right thirds of that
+// scaled image fall outside the box and must never appear on screen --
+// only a real red pixel at the box's own center, and no red pixel
+// anywhere strictly outside the box's own bounds.
+func TestDrawImageCoverClipsOverflowToTheGivenBox(t *testing.T) {
+	w, err := headless.NewWindow(200, 200)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	src := testPNGDataURL(t, 100, 50, color.NRGBA{R: 255, A: 255})
+	canvas := NewGioCanvas(th.Shaper)
+
+	var ops op.Ops
+	gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(200, 200)}}
+	canvas.Begin(gtx)
+	const boxX, boxY, boxSize = 50, 50, 60
+	canvas.DrawImageCover(src, boxX, boxY, boxSize, boxSize)
+	if err := w.Frame(&ops); err != nil {
+		t.Fatalf("Frame: %v", err)
+	}
+	got := image.NewRGBA(image.Rect(0, 0, 200, 200))
+	if err := w.Screenshot(got); err != nil {
+		t.Fatalf("Screenshot: %v", err)
+	}
+
+	cx, cy := boxX+boxSize/2, boxY+boxSize/2
+	r, g, b, a := got.At(cx, cy).RGBA()
+	if r>>8 < 200 || g>>8 > 60 || b>>8 > 60 || a>>8 < 200 {
+		t.Fatalf("pixel at the box's own center (%d, %d) = rgba(%d,%d,%d,%d), want approximately opaque red", cx, cy, r>>8, g>>8, b>>8, a>>8)
+	}
+
+	for _, pt := range []image.Point{
+		{boxX - 5, cy},           // left of the box, where the scaled image's own overflow would otherwise paint
+		{boxX + boxSize + 5, cy}, // right of the box, same reasoning
+	} {
+		r, g, b, _ := got.At(pt.X, pt.Y).RGBA()
+		if r>>8 > 200 && g>>8 < 60 && b>>8 < 60 {
+			t.Errorf("pixel at %v (strictly outside the box) is opaque red -- DrawImageCover painted past its own clip rect", pt)
+		}
+	}
+}

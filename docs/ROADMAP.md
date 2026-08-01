@@ -4955,6 +4955,60 @@ depends on what:
   presence cursors, Design-mode frame borders, footnotes, and
   accessibility/sync-collab (Tier D items 13, 15-16).
 
+  **Phase 36 (done): page background images on the native document
+  canvas, closing the last remaining Tier D item 12 gap Phase 35's own
+  writeup identified.** A new `GioCanvas.DrawImageCover` (`canvas.go`)
+  is native's stand-in for CSS's own `background-size: cover` --
+  exactly the shape `DrawImageTransformed`'s own shared `drawImageOp`
+  can't express (that function always clips to the same rect it scales
+  content into; `DrawImageCover` genuinely separates the two: content
+  scales, via `model.CoverFit`, to a rect that deliberately overflows
+  the destination box in whichever dimension doesn't match the image's
+  own aspect ratio, then is clipped to that smaller box). New
+  file-scoped `drawPageBackground` (`render_document.go`) mirrors
+  `editor/rendering.go`'s own function of the same name: a no-op with
+  no background configured (`model.BackgroundImageForPage`'s own ""
+  result for `BackgroundMode`/`BackgroundImages`), otherwise the
+  identical portable `model.BackgroundImageForPage`/
+  `model.ParseBackgroundMode` deterministic-per-page math the real web
+  build uses -- so a document carrying a real background (however it
+  got there; native has no UI of its own yet to set it, task #82's own
+  panel isn't wired here) reads the same on native as it would on the
+  real web build. Called from `RenderDocument`'s own per-page loop
+  right after each page's own white fill and before `drawPageElements`
+  -- the same background-under-furniture z-order
+  `editor/rendering.go`'s own `drawPages` establishes.
+
+  Verified with 2 new tests. `native/canvas_test.go` adds
+  `TestDrawImageCoverClipsOverflowToTheGivenBox`, a direct unit test of
+  the new primitive's own core distinction: a 100x50 solid-red source
+  "covering" a 60x60 box scales to 120x60 (`CoverFit` picks the larger
+  of the two axis scales) centered on the box, so real screenshot
+  pixels strictly outside the box (where the scaled image's own
+  overflow would otherwise land) must not be red, while the box's own
+  center must be. `native/render_document_test.go` adds
+  `TestRenderDocumentPaintsAPageBackgroundImage`, proving
+  `drawPageBackground` is genuinely wired into `RenderDocument`'s own
+  real pipeline: a document with a real background configured (via
+  `Document.SetBackgroundMode`/`AddBackgroundImage`, the same real
+  methods the Settings panel's own Background picker calls) paints a
+  different frame than one without, with a real pixel near the page's
+  own top-left corner reading the background image's own solid test
+  color.
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the full
+  `native` test suite (every earlier phase's own tests plus these 2)
+  passes under `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...
+  -count=1` (14.0s); the OnDesign root `editor` module is unaffected
+  (no `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless.
+
+  **Tier D item 12 (images) is now fully done.** Remaining, explicitly
+  still open across the rest of Tier D: spellcheck squiggles, comments,
+  presence cursors, Design-mode frame borders, footnotes (item 13), and
+  accessibility/sync-collab (items 15-16).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

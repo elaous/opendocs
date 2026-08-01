@@ -478,6 +478,42 @@ func (c *GioCanvas) DrawImageTransformed(src string, sx, sy, sw, sh, x, y, w, h,
 	c.drawImageOp(imgOp, sx, sy, sw, sh, x, y, w, h, rotationDegrees)
 }
 
+// DrawImageCover paints src (see decodeDataURLImage) scaled via
+// model.CoverFit to fully cover the (x, y, w, h) box, clipped to
+// exactly that box -- native's stand-in for CSS's own
+// "background-size: cover" (task #82's own page-background feature,
+// task #107 Phase 36 on native), a shape neither DrawImage nor
+// DrawImageTransformed can express: both always scale content to
+// exactly the rect they clip to, but a cover fit deliberately scales
+// PAST its own box in whichever dimension doesn't match the image's
+// own aspect ratio (so the box is filled with no letterboxing), then
+// crops that overflow away -- two different rects (the scaled
+// content's own, larger rect, and the box it's clipped to), not the
+// one rect drawImageOp's own shared clip-equals-scale-target shape
+// assumes. A no-op for a non-positive box or a failed/degenerate
+// CoverFit (a zero-size decoded image).
+func (c *GioCanvas) DrawImageCover(src string, x, y, w, h float64) {
+	imgOp, ok := c.imageOpFor(src)
+	if !ok || c.gtx.Ops == nil || w <= 0 || h <= 0 {
+		return
+	}
+	size := imgOp.Size()
+	dw, dh, ox, oy := model.CoverFit(float64(size.X), float64(size.Y), w, h)
+	if dw <= 0 || dh <= 0 {
+		return
+	}
+
+	r := image.Rect(int(x), int(y), int(x+w), int(y+h))
+	defer clip.Rect(r).Push(c.gtx.Ops).Pop()
+
+	trans := f32.AffineId().
+		Scale(f32.Point{}, f32.Pt(float32(dw)/float32(size.X), float32(dh)/float32(size.Y))).
+		Offset(f32.Pt(float32(x+ox), float32(y+oy)))
+	defer op.Affine(trans).Push(c.gtx.Ops).Pop()
+	imgOp.Add(c.gtx.Ops)
+	paint.PaintOp{}.Add(c.gtx.Ops)
+}
+
 // drawImageOp is DrawImage/DrawImageTransformed's own shared paint
 // sequence. A no-op for any non-positive size -- the same "paint
 // nothing rather than crash" contract every other Fill*/Clear* method

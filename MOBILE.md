@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 35 as of this writing).
+Phase 36 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -105,8 +105,12 @@ decoration Phase 33 deliberately left open. As of Phase 35, a
 non-floating image's own caption paints too (`drawImageBlocks`, task
 #158's `BlockMeta.ImageCaption`, in the strip
 `ImageCaptionExtraHeight` already reserves below it) -- closing one of
-Tier D item 12's two remaining gaps; only page backgrounds/avatars
-remain there. Spellcheck squiggles, comments, presence cursors,
+Tier D item 12's two remaining gaps. As of Phase 36, page background
+images paint too (`drawPageBackground`, plus a new
+`GioCanvas.DrawImageCover` "cover fit" primitive genuinely separating
+its scale target from its clip target -- something
+`DrawImageTransformed` can't express) -- **Tier D item 12 (images) is
+now fully done.** Spellcheck squiggles, comments, presence cursors,
 Design-mode frame borders, and footnotes remain open.
 
 ## Remaining scope, by tier
@@ -344,7 +348,7 @@ selection needs exactly what Phase 18 just added.
 
 ### Tier D -- depth/parity (not blocking, real gaps)
 
-12. **Images.** Mostly done (Phase 30, extended Phase 32):
+12. ~~**Images.**~~ **Done (Phase 30, extended Phase 32, 35, 36).**
     `GioCanvas.DrawImage`/`DrawImageTransformed` paint a real, decoded
     (`image/png`/`jpeg`/`gif`) data: URL image, and
     `render_document.go`'s own `drawImageBlocks` draws every
@@ -357,14 +361,11 @@ selection needs exactly what Phase 18 just added.
     documented semantic) the same way `model.ImageDisplaySize`/
     `RowBoxTop`/`ImageRowHeight` already size them. As of Phase 35, a
     non-floating image's own caption paints too (`ImageCaption`, in
-    the strip `ImageCaptionExtraHeight` already reserves below it).
-    Still open: page backgrounds/avatars (`BackgroundImageForPage`
-    isn't wired into `drawPages`' own native equivalent at all) -- a
-    real "cover fit" (scale an image past its own destination rect,
-    then clip to that smaller rect) needs a `GioCanvas` primitive
-    `DrawImageTransformed`'s own single (x, y, w, h) argument can't
-    express, since it always scales content to exactly the rect it
-    clips to.
+    the strip `ImageCaptionExtraHeight` already reserves below it). As
+    of Phase 36, a page's own background image paints too
+    (`drawPageBackground`, `BackgroundImageForPage`/`BackgroundMode`,
+    via a new `GioCanvas.DrawImageCover` "cover fit" primitive) --
+    closing the last remaining gap.
 13. `redrawImpl`'s other paint layers, partially done (Phase 31,
     extended Phase 33 and 34): headers/footers/page numbers render
     (`drawPageElements`, reusing `model.ResolveHeaderFooterText`/
@@ -742,6 +743,17 @@ selection needs exactly what Phase 18 just added.
   calls), confirms the two paint genuinely different frames, and
   additionally confirms real ink appears within a generous band
   strictly below the image's own real laid-out bottom edge.
+- **New in Phase 36**: 2 tests. `native/canvas_test.go` adds
+  `TestDrawImageCoverClipsOverflowToTheGivenBox`, a direct unit test of
+  `DrawImageCover`'s own core distinction from `DrawImageTransformed`:
+  a 100x50 source "covering" a 60x60 box scales to 120x60 (overflowing
+  the box on both sides), and real screenshot pixels strictly outside
+  the box must not show that overflow, while the box's own center must
+  be the source's real color. `native/render_document_test.go` adds
+  `TestRenderDocumentPaintsAPageBackgroundImage`, proving
+  `drawPageBackground` is genuinely wired into `RenderDocument`'s own
+  real pipeline via the real `Document.SetBackgroundMode`/
+  `AddBackgroundImage`.
 
 **What's still missing, and why it matters:**
 
