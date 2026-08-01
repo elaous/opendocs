@@ -4347,6 +4347,82 @@ depends on what:
   subdirectory) capable of cross-compiling `aarch64-linux-android`
   cgo.
 
+  **Phase 29 (done): real Ctrl/Cmd+C/X/V clipboard on the native
+  document canvas (MOBILE.md's own Tier D item 14).** `native/
+  interact.go`'s `HandleDocumentInput` now processes Copy/Cut/Paste
+  through Gio's own real system clipboard integration
+  (`gioui.org/io/clipboard`, `gioui.org/io/transfer`) -- the identical
+  `clipboard.WriteCmd`/`clipboard.ReadCmd`/`transfer.DataEvent` round
+  trip `gioui.org/widget.Editor`'s own real `Editor.command`/
+  `Editor.processKey` already establish as Gio's idiomatic pattern (not
+  a hand-invented one), matching `editor/clipboard.go`'s own real
+  web-build posture exactly: plain text only, no rich-clipboard-format
+  story.
+
+  Ctrl+C/Cmd+C copies the current selection (a no-op with none,
+  mirroring `copySelection`'s own doc comment); Ctrl+X/Cmd+X does the
+  same then deletes it; Ctrl+V/Cmd+V requests the clipboard's own
+  content via `clipboard.ReadCmd{Tag: canvas}`, delivered back
+  asynchronously as a `transfer.DataEvent` in a later frame's own event
+  loop, inserted via the identical `model.Document.Insert` typed text
+  already uses (which already replaces an active selection internally,
+  `forEachCursorDescending`'s own contract -- no separate delete call
+  needed for Paste the way Cut's own key.Event branch needs one).
+
+  A real design question resolved by reading Gio's own source, not
+  assumed: `key.Filter.Required` is a single bitmask that must *all*
+  be present (its own doc comment), not "any one of these," so Ctrl+C/
+  Cmd+C (and X/V) each needed two separate filters -- one `Required:
+  key.ModCtrl`, one `Required: key.ModCommand` -- rather than one
+  filter combining both bits (which would only match a keypress
+  holding *both* modifiers at once, never either alone).
+  `gioui.org/widget.Editor`'s own real filters sidestep this with
+  `key.ModShortcut` (a platform-specific alias resolving to `ModCommand`
+  on darwin/js, `ModCtrl` elsewhere), but this phase kept
+  `interact.go`'s own already-established explicit `ModCtrl`/
+  `ModCommand` idiom instead (the same one the Left/Right word-jump
+  filters and `wordJump` check already use) rather than introducing a
+  second, different cross-platform-modifier convention into the same
+  file.
+
+  Verified with 6 new tests (`native/clipboard_test.go`), following the
+  same "drive it through a real `input.Router`, not a direct
+  `HandleDocumentInput` call" rigor every `interact_test.go` test
+  already established, using `input.Router.WriteClipboard()` (the exact
+  accessor `gioui.org/io/input`'s own `clipboard_test.go` uses to
+  assert what a real Ctrl+C wrote) to check Copy/Cut's own real output,
+  and a real synthetic `transfer.DataEvent` (the same technique that
+  same upstream test file uses to simulate the OS clipboard responding,
+  since this sandbox has no real system clipboard to read from) to
+  drive Paste's own completion. `TestCopyWritesSelectionToRealClipboard`/
+  `TestCutCopiesThenDeletesSelection` confirm the real written MIME
+  type and content, plus (for Cut) that the document itself loses the
+  cut range; `TestCopyWithNoSelectionIsANoOp` confirms Ctrl+C queues no
+  write at all with nothing selected;
+  `TestPasteInsertsRealClipboardContentAtCursor` drives the full
+  Ctrl+V -> `ReadCmd` -> `DataEvent` round trip end to end;
+  `TestPasteReplacesActiveSelection` confirms a paste over a real
+  selection replaces it rather than inserting alongside; and
+  `TestPasteFiresOnEditWhenContentArrives` confirms `onEdit` fires once
+  the pasted content actually lands, not merely when Ctrl+V itself is
+  pressed. One test-code bug was self-caught before this writeup: that
+  last test's own first draft queued the Ctrl+V key event with no prior
+  click, so `key.Filter{Focus: canvas, ...}` never matched (canvas
+  never had focus) and the "V" event silently never arrived at all --
+  fixed by adding the same focus-establishing click every other
+  keyboard-driven test in this package already makes first.
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the full
+  `native` test suite (every earlier phase's own tests included, now
+  including these 6) passes under the same headless-GPU invocation
+  (`LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`,
+  14.542s); the OnDesign root `editor` module is unaffected (no
+  `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless; `gojiberry` is also unaffected this
+  phase (`io/clipboard`/`io/transfer` are already stock Gio packages --
+  no new goxgio capability was needed).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

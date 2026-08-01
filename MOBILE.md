@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 28 as of this writing).
+Phase 29 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -68,7 +68,10 @@ storage adapter -- `editor/storage`'s three concrete backends are
 wasm-only anyway) if one exists and parses, falling back to
 `NewDocState`'s own seeded edit otherwise; every real mutation this
 package already tracks (`RecordUndoPoint`, and a successful Undo/Redo)
-writes it fresh -- the first Tier C increment.
+writes it fresh -- the first Tier C increment. As of Phase 29, the
+document canvas also has real Ctrl/Cmd+C/X/V clipboard support, via
+Gio's own real `io/clipboard`/`io/transfer` integration -- plain text
+only, matching the real web build's own posture exactly.
 
 ## Remaining scope, by tier
 
@@ -310,7 +313,12 @@ selection needs exactly what Phase 18 just added.
 13. `redrawImpl`'s other paint layers: spellcheck squiggles, comments,
     presence cursors, Design-mode frame borders, table grids,
     footnotes/headers/page numbers.
-14. Clipboard (copy/paste) via Gio's system clipboard integration.
+14. ~~**Clipboard (copy/paste) via Gio's system clipboard
+    integration.**~~ **Done (Phase 29).** Ctrl/Cmd+C/X/V on
+    `native/interact.go`'s own document canvas drive real
+    `gioui.org/io/clipboard`/`gioui.org/io/transfer` commands --
+    plain text only, matching `editor/clipboard.go`'s own real
+    web-build posture.
 15. Accessibility -- Gio has `io/semantic` but nothing here uses it;
     the web build's screen-reader support (task #88) has no native
     counterpart.
@@ -557,6 +565,22 @@ selection needs exactly what Phase 18 just added.
   `TestUndoRedoPersistTheRestoredStateNotTheStale` confirms disk holds
   the actually-restored state after a real `Undo`, not whatever was
   there before it.
+- **New in Phase 29**: 6 tests in `native/clipboard_test.go`, using
+  `input.Router.WriteClipboard()` (the same accessor
+  `gioui.org/io/input`'s own `clipboard_test.go` uses) to check
+  Copy/Cut's real output and a real synthetic `transfer.DataEvent`
+  (that same upstream test file's own technique for simulating the OS
+  clipboard responding) to drive Paste's completion.
+  `TestCopyWritesSelectionToRealClipboard`/
+  `TestCutCopiesThenDeletesSelection` confirm the real written MIME
+  type and content, plus (Cut only) that the document loses the cut
+  range; `TestCopyWithNoSelectionIsANoOp` confirms Ctrl+C queues no
+  write with nothing selected; `TestPasteInsertsRealClipboardContentAtCursor`
+  drives the full Ctrl+V -> `ReadCmd` -> `DataEvent` round trip end to
+  end; `TestPasteReplacesActiveSelection` confirms a paste over a
+  selection replaces it; `TestPasteFiresOnEditWhenContentArrives`
+  confirms `onEdit` fires once the pasted content actually lands, not
+  merely when Ctrl+V itself is pressed.
 
 **What's still missing, and why it matters:**
 

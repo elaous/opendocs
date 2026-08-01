@@ -21,15 +21,29 @@
 // gioui.org/layout.List's own real scrolling is built on) -- see
 // scroll.go's own package doc comment for the fuller design and why
 // scrollY lives on canvasInput alongside drag.
+//
+// As of Phase 29, it also processes real Ctrl/Cmd+C/X/V through Gio's
+// own real system clipboard integration (gioui.org/io/clipboard,
+// gioui.org/io/transfer) -- the same clipboard.WriteCmd/ReadCmd/
+// transfer.DataEvent round trip gioui.org/widget.Editor's own real
+// Copy/Cut/Paste (Editor.command/Editor.processKey) already
+// establishes as the idiomatic Gio pattern, not a hand-invented one.
+// Plain text only, matching editor/clipboard.go's own real web-build
+// posture exactly (no rich-clipboard-format story anywhere else in
+// this app either).
 package native
 
 import (
 	"image"
+	"io"
+	"strings"
 
 	"gioui.org/gesture"
+	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
+	"gioui.org/io/transfer"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 
@@ -111,7 +125,13 @@ type canvasInput struct {
 // ArrowRight handler uses); Home/End move (or extend) to the start/end
 // of the current visual line (model.LineStart/LineEnd, promoted from
 // what used to be main.gox's own unexported lineStart/lineEnd -- see
-// that model package function's own doc comment).
+// that model package function's own doc comment); Ctrl/Cmd+C copies
+// the current selection to the real system clipboard (a no-op with
+// none), Ctrl/Cmd+X does the same then deletes it, and Ctrl/Cmd+V
+// inserts the real system clipboard's own text content at the cursor
+// (replacing the selection, if any, the same way typed text already
+// does -- model.Document.Insert's own forEachCursorDescending handles
+// that internally).
 //
 // onEdit, if non-nil, fires once per real key event processed (both
 // key.EditEvent and key.Event, mirroring main.gox's own "input"/
@@ -191,8 +211,26 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 	// ArrowRight handler checks `e.CtrlKey || e.MetaKey` the same way,
 	// there's no single "the" shortcut modifier in this Gio version to
 	// normalize the two into one flag.
+	// Ctrl/Cmd+C/X/V each need two filters, not one Required: ModCtrl|
+	// ModCommand -- key.Filter.Required is a set of modifiers that must
+	// *all* be included (see its own doc comment), not "any one of
+	// these," so a single filter combining both bits would only match a
+	// keypress holding both Ctrl and Cmd at once, never either alone.
+	// gioui.org/widget.Editor's own real Copy/Cut/Paste filters sidestep
+	// this by using key.ModShortcut (a platform-specific alias for
+	// ModCommand on darwin/js, ModCtrl elsewhere), but interact.go's own
+	// established pattern already checks ModCtrl/ModCommand explicitly
+	// everywhere else in this file (see wordJump below, and the
+	// LeftArrow/RightArrow filters' own Optional bits) rather than
+	// introducing that alias here -- kept consistent rather than mixing
+	// two different cross-platform-modifier idioms in one file.
+	// transfer.TargetFilter registers canvas as a valid Ctrl/Cmd+V
+	// paste target, delivering the clipboard's own content back as a
+	// transfer.DataEvent -- the same registration
+	// gioui.org/widget.Editor's own real paste path makes.
 	filters := []event.Filter{
 		key.FocusFilter{Target: canvas},
+		transfer.TargetFilter{Target: canvas, Type: "application/text"},
 		key.Filter{Focus: canvas, Name: key.NameDeleteBackward, Optional: key.ModShift},
 		key.Filter{Focus: canvas, Name: key.NameDeleteForward, Optional: key.ModShift},
 		key.Filter{Focus: canvas, Name: key.NameLeftArrow, Optional: key.ModShift | key.ModCtrl | key.ModCommand},
@@ -201,6 +239,12 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 		key.Filter{Focus: canvas, Name: key.NameEnd, Optional: key.ModShift},
 		key.Filter{Focus: canvas, Name: key.NameReturn, Optional: key.ModShift},
 		key.Filter{Focus: canvas, Name: key.NameEnter, Optional: key.ModShift},
+		key.Filter{Focus: canvas, Name: "C", Required: key.ModCtrl},
+		key.Filter{Focus: canvas, Name: "C", Required: key.ModCommand},
+		key.Filter{Focus: canvas, Name: "X", Required: key.ModCtrl},
+		key.Filter{Focus: canvas, Name: "X", Required: key.ModCommand},
+		key.Filter{Focus: canvas, Name: "V", Required: key.ModCtrl},
+		key.Filter{Focus: canvas, Name: "V", Required: key.ModCommand},
 	}
 	for {
 		e, ok := gtx.Event(filters...)
@@ -242,9 +286,35 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 				d.MoveCursors(func(pos int) int { return model.LineEnd(lay, pos) }, extend)
 			case key.NameReturn, key.NameEnter:
 				d.Insert("\n")
+			case "C", "X":
+				if lo, hi := d.Selection(); hi > lo {
+					text := d.TextRange(lo, hi)
+					gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(text))})
+					if e.Name == "X" {
+						d.Delete()
+					}
+				}
+			case "V":
+				gtx.Execute(clipboard.ReadCmd{Tag: canvas})
 			}
 			if onEdit != nil {
 				onEdit()
+			}
+		case transfer.DataEvent:
+			// The other half of Ctrl/Cmd+V, delivered asynchronously
+			// once the system clipboard actually responds -- mirrors
+			// gioui.org/widget.Editor's own real Editor.processKey
+			// transfer.DataEvent case exactly (io.ReadAll(e.Open()),
+			// then Insert). d.Insert already replaces an active
+			// selection internally (forEachCursorDescending), the same
+			// way typed text does, so no separate Delete call is needed
+			// here the way Cut's own key.Event case above needs one.
+			content, err := io.ReadAll(e.Open())
+			if err == nil && len(content) > 0 {
+				d.Insert(string(content))
+				if onEdit != nil {
+					onEdit()
+				}
 			}
 		}
 	}
