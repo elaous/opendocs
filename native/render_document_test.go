@@ -560,6 +560,84 @@ func TestRenderDocumentPaintsFormFieldWidgets(t *testing.T) {
 	}
 }
 
+// TestRenderDocumentPaintsAnImageCaption proves drawImageBlocks (task
+// #107, Phase 35) paints a non-floating image's own real caption text
+// in the strip model.ImageCaptionExtraHeight already reserves below
+// it -- closing the last real Tier D item 12 gap ROADMAP.md's own
+// Phase 32 writeup explicitly disclosed ("captions ... need their own
+// FillText call under the image, not just a DrawImageTransformed
+// call"). Built via Document.SetImageCaption, the same real method
+// the canvas context menu's own "Edit Caption..." action calls: a
+// document with a captioned image must paint a genuinely different
+// frame than an otherwise-identical uncaptioned one, with real ink
+// appearing in the caption strip below the image's own real laid-out
+// bottom edge.
+func TestRenderDocumentPaintsAnImageCaption(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(d *model.Document) (*image.RGBA, *model.Layout) {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img, lay
+	}
+
+	src := testPNGDataURL(t, 40, 30, color.NRGBA{G: 255, A: 255})
+
+	uncaptioned := model.NewDocumentWithReplica("render-document-image-uncaptioned")
+	uncaptioned.InsertImage(src, 40, 30)
+
+	captioned := model.NewDocumentWithReplica("render-document-image-captioned")
+	captioned.InsertImage(src, 40, 30)
+	captioned.Cursor, captioned.Anchor = 0, 0
+	captioned.SetImageCaption("A real caption")
+	if captioned.Blocks[0].ImageCaption != "A real caption" {
+		t.Fatalf("Blocks[0].ImageCaption = %q, want %q", captioned.Blocks[0].ImageCaption, "A real caption")
+	}
+
+	uncaptionedFrame, _ := frame(uncaptioned)
+	captionedFrame, lay := frame(captioned)
+	if bytes.Equal(uncaptionedFrame.Pix, captionedFrame.Pix) {
+		t.Fatal("a document with a captioned image painted identically to an uncaptioned one -- drawImageBlocks isn't painting the caption")
+	}
+
+	lines := captioned.LogicalLines()
+	if len(lines) == 0 {
+		t.Fatal("captioned has no logical lines at all")
+	}
+	cl := lay.Chars[lines[0].Start]
+	availWidth := captioned.ColumnWidthAt(1, cl.Column, model.DefaultColumnGap, nil)
+	dw, dh := model.ImageDisplaySize(captioned.Blocks[0], availWidth)
+	if dw <= 0 || dh <= 0 {
+		t.Fatalf("model.ImageDisplaySize = (%v, %v), want a positive size", dw, dh)
+	}
+	top := model.RowBoxTop(cl.Y, model.ImageRowHeight(captioned.Blocks[0], availWidth))
+	// A generous band spanning the caption strip below the image's own
+	// real bottom edge, strictly excluding the image itself.
+	region, ok := captionedFrame.SubImage(image.Rect(int(cl.X), int(top+dh)+1, 900, int(top+dh)+int(model.ImageCaptionExtraHeight)+5)).(*image.RGBA)
+	if !ok {
+		t.Fatal("SubImage did not return a *image.RGBA")
+	}
+	if _, ok := nonWhiteBounds(region); !ok {
+		t.Fatalf("no non-white ink found in the caption strip below the image's own real bottom edge (y > %v)", top+dh)
+	}
+}
+
 // TestRenderDocumentPaintsPageHeaderFooterAndPageNumber proves
 // drawPageElements (task #107, Phase 31) is genuinely wired into
 // RenderDocument's own real pipeline: a document with real

@@ -294,6 +294,24 @@ func drawPageElements(canvas *GioCanvas, d *model.Document, p, total int, w, h, 
 // still no UI of its own to *set* either (no crop/rotate/float
 // pickers wired here), only to correctly *show* a document that
 // already carries them (however it got there).
+//
+// A caption (task #107, Phase 35) paints in the strip
+// model.ImageCaptionExtraHeight already reserved below the image --
+// only for a non-floating image, matching ImageRowHeight's own guard
+// for reserving that space at all (a floating image's caption isn't
+// rendered, the same skip editor/rendering.go's own drawBlockDecorations
+// already takes, see BlockMeta.ImageCaption's own doc comment). Small
+// muted italic text, the same "page furniture, not document content"
+// styling drawPageElements' own header/footer text uses -- mirroring
+// editor/rendering.go's own caption block field for field. GioCanvas
+// has no transform-stack equivalent of that function's own
+// Save/Restore bracketing (the same gap drawFormFieldWidget's own doc
+// comment already notes), so SetTextBaseline is reset back to its own
+// default right after this call -- font needs no equivalent reset
+// since every other real FillText call site in this file (the main
+// character loop, drawBlockDecorations, drawPageElements) already
+// sets its own font before drawing rather than relying on whatever
+// was last left behind.
 func drawImageBlocks(canvas *GioCanvas, d *model.Document, lay *model.Layout, scrollY float64) {
 	lines := d.LogicalLines()
 	lineCols := model.ColumnCountsByLine(d.Blocks)
@@ -319,6 +337,14 @@ func drawImageBlocks(canvas *GioCanvas, d *model.Document, lay *model.Layout, sc
 		sw := meta.ImageW * (1 - meta.ImageClipLeft - meta.ImageClipRight)
 		sh := meta.ImageH * (1 - meta.ImageClipTop - meta.ImageClipBottom)
 		canvas.DrawImageTransformed(meta.ImageSrc, sx, sy, sw, sh, cl.X, top-scrollY, w, h, float64(meta.ImageRotation))
+
+		if meta.ImageCaption != "" && meta.ImageFloat == model.FloatNone {
+			canvas.SetFont("italic " + strconv.Itoa(int(pageElementFontSize)) + "px sans-serif")
+			canvas.SetFillStyle(pageElementColor)
+			canvas.SetTextBaseline("top")
+			canvas.FillText(meta.ImageCaption, cl.X, top+h+2-scrollY)
+			canvas.SetTextBaseline("")
+		}
 	}
 }
 

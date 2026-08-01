@@ -4901,6 +4901,60 @@ depends on what:
   backgrounds (Tier D item 12) and accessibility/sync-collab (Tier D
   items 15-16).
 
+  **Phase 35 (done): image captions on the native document canvas,
+  closing one of the two remaining Tier D item 12 gaps.** `drawImageBlocks`
+  (`render_document.go`) now paints a non-floating image's own real
+  `BlockMeta.ImageCaption` text -- mirroring `editor/rendering.go`'s
+  own caption block field for field: small, muted, italic sans-serif
+  text (the same "page furniture" styling `drawPageElements`' own
+  header/footer text already uses, reusing its `pageElementColor`/
+  `pageElementFontSize` constants) painted at `(cl.X, top+h+2)`, in the
+  strip `model.ImageCaptionExtraHeight` already reserves below a
+  non-floating image (`ImageRowHeight`'s own math, unchanged by this
+  phase -- the space was already there, nothing painted into it until
+  now). Guarded by the identical `meta.ImageFloat == model.FloatNone`
+  check `editor/rendering.go`'s own version uses (a floating image's
+  caption isn't rendered at all -- `BlockMeta.ImageCaption`'s own doc
+  comment already explains why: no reserved space exists for it in
+  that layout).
+
+  Unlike `editor/rendering.go`'s own `Save`/`Restore`-bracketed
+  version, `GioCanvas` has no transform-stack equivalent (the same gap
+  `drawFormFieldWidget`'s own doc comment already notes for Phase 34),
+  so only `SetTextBaseline` needs an explicit reset back to its own
+  default right after painting the caption -- font needs no equivalent
+  reset since every other real `FillText` call site in this file
+  already sets its own font before drawing rather than relying on
+  whatever a previous call left behind.
+
+  Verified with 1 new test:
+  `TestRenderDocumentPaintsAnImageCaption` (`render_document_test.go`)
+  builds a captioned and an uncaptioned image via the real
+  `Document.SetImageCaption` (the same real method the canvas context
+  menu's own "Edit Caption..." action calls), confirms the two paint
+  genuinely different frames, and additionally confirms real ink
+  appears within a generous band strictly below the image's own real
+  laid-out bottom edge (`model.ImageDisplaySize`'s own real `dh`) --
+  not just "some non-white ink somewhere in the frame."
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the full
+  `native` test suite (every earlier phase's own tests plus this one)
+  passes under `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...
+  -count=1` (14.7s); the OnDesign root `editor` module is unaffected
+  (no `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless.
+
+  Remaining, explicitly still open: page backgrounds/avatars (Tier D
+  item 12's own last gap -- `BackgroundImageForPage` needs a "cover"
+  fit that scales an image past its own destination rect while
+  clipping to that smaller rect, a shape `GioCanvas.DrawImageTransformed`'s
+  own single (x, y, w, h) argument can't express since it always scales
+  content to exactly the rect it clips to; a real but separate
+  follow-up, not attempted this phase), spellcheck squiggles, comments,
+  presence cursors, Design-mode frame borders, footnotes, and
+  accessibility/sync-collab (Tier D items 13, 15-16).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 34 as of this writing).
+Phase 35 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -101,9 +101,13 @@ glyph). As of Phase 34, form field widgets paint too
 (`drawFormFieldWidget` -- checkbox, text/number/select input box, and
 a number-range slider approximated with filled rects since
 `GioCanvas` has no arc/path-stroking primitive), closing the one
-decoration Phase 33 deliberately left open. Spellcheck squiggles,
-comments, presence cursors, Design-mode frame borders, and footnotes
-remain open.
+decoration Phase 33 deliberately left open. As of Phase 35, a
+non-floating image's own caption paints too (`drawImageBlocks`, task
+#158's `BlockMeta.ImageCaption`, in the strip
+`ImageCaptionExtraHeight` already reserves below it) -- closing one of
+Tier D item 12's two remaining gaps; only page backgrounds/avatars
+remain there. Spellcheck squiggles, comments, presence cursors,
+Design-mode frame borders, and footnotes remain open.
 
 ## Remaining scope, by tier
 
@@ -351,10 +355,16 @@ selection needs exactly what Phase 18 just added.
     (`ImageClipTop/Right/Bottom/Left`) and rotated (`ImageRotation`,
     empirically confirmed clockwise, matching the field's own
     documented semantic) the same way `model.ImageDisplaySize`/
-    `RowBoxTop`/`ImageRowHeight` already size them. Still open:
-    captions, and backgrounds/avatars (`BackgroundImageForPage` isn't
-    wired into `drawPages`' own native equivalent at all) -- neither
-    has a Design-mode UI surface on native yet to set/show it.
+    `RowBoxTop`/`ImageRowHeight` already size them. As of Phase 35, a
+    non-floating image's own caption paints too (`ImageCaption`, in
+    the strip `ImageCaptionExtraHeight` already reserves below it).
+    Still open: page backgrounds/avatars (`BackgroundImageForPage`
+    isn't wired into `drawPages`' own native equivalent at all) -- a
+    real "cover fit" (scale an image past its own destination rect,
+    then clip to that smaller rect) needs a `GioCanvas` primitive
+    `DrawImageTransformed`'s own single (x, y, w, h) argument can't
+    express, since it always scales content to exactly the rect it
+    clips to.
 13. `redrawImpl`'s other paint layers, partially done (Phase 31,
     extended Phase 33 and 34): headers/footers/page numbers render
     (`drawPageElements`, reusing `model.ResolveHeaderFooterText`/
@@ -725,6 +735,13 @@ selection needs exactly what Phase 18 just added.
   confirms the checked checkbox's own real ink lands at the position
   `drawFormFieldWidget`'s own real geometry constants
   (`FormFieldCheckboxSize`/`FormFieldRowHeight`) predict.
+- **New in Phase 35**: 1 test in `native/render_document_test.go`.
+  `TestRenderDocumentPaintsAnImageCaption` builds a captioned and an
+  uncaptioned image via the real `Document.SetImageCaption` (the same
+  real method the canvas context menu's own "Edit Caption..." action
+  calls), confirms the two paint genuinely different frames, and
+  additionally confirms real ink appears within a generous band
+  strictly below the image's own real laid-out bottom edge.
 
 **What's still missing, and why it matters:**
 
