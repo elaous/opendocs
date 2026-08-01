@@ -3659,7 +3659,86 @@ depends on what:
   Tier A (the core editing loop) is now fully done end to end, not
   just its four headline items -- see `MOBILE.md`'s own Tier B section
   for what's next: Format Painter, named styles, mixed-ratio columns,
-  and the 27 still-unwired `panels.go` panels.
+  and the still-unwired `panels.go` panels.
+
+  **Phase 22 (done): a real `HistoryPanel` with live content --
+  MOBILE.md's own item 6, first panel with genuine dynamic content.**
+  Every panel `panels.go` mounts is a static, unmodified `ui.*`
+  constructor's own output -- proof goxgio's tag coverage holds, not a
+  usable feature. `HistoryPanel` is the first exception: new file
+  `native/historypanel.go` adds `HistoryPanelNode(doc *DocState)
+  gox.Node`, which calls `ui.HistoryPanel()` for the real, unmodified
+  shell (heading, close button) and rebuilds its own `#history-list`
+  div's children from `doc.History()` -- a new exported `DocState.
+  History() []model.HistoryEntry` accessor onto the previously-
+  unexported `ds.history.History` field -- newest first, matching
+  `editor/history_ui.go`'s own `renderHistory` order, with the
+  identical "No edits yet" empty state.
+
+  Since `gox.Node` trees are plain immutable values (not a live DOM
+  the way `renderHistory`'s own `ed.document.CreateElement`/
+  `AppendChild` calls mutate), injecting real content into one
+  specific child means rebuilding the path down to it: a new
+  `replaceChildByID(n gox.Node, id string, newChildren []gox.Node)
+  gox.Node` helper (plus a small `idOf` reimplementing goxgio's own
+  private helper of the same name, unexported in that package) walks
+  the tree, finds the node whose own `"id"` attribute matches, and
+  returns a copy with that one node's `Children` replaced -- everything
+  else in the tree (every other node's own `Attrs`/`Tag`/`Key`) passed
+  through unchanged.
+
+  Wired open/close the identical way `OutlinePanel` already is:
+  `WireToolbarHistoryButton`/`WireHistoryPanelClose` mirror
+  `WireToolbarOutlineButton`/`WireOutlinePanelClose` exactly, and
+  `cmd/native/main.go` gained a `historyVisible` flag alongside the
+  existing `outlineVisible` one, mounting `RenderHistoryPanel`
+  conditionally the same way. Deliberately kept out of
+  `WireToolbarFormatting`'s own switch (opening a panel is UI-only
+  state, not a document mutation -- that file's own doc comment
+  already draws this line).
+
+  A real bug was caught here, not by inspection: `"toolbar-history"`
+  was still listed in `render.go`'s own generic `toolbarButtonIDs`
+  table (dispatched through `WireToolbarButtons`'s exhaustive, no-real-
+  behavior sweep) at the same time it gained real dedicated wiring.
+  `goxgio.Renderer.On` is a plain `map[id+event]handler` write -- last
+  registration each frame wins -- so mounting both in
+  `cmd/native/main.go` would have silently clobbered whichever handler
+  registered second, discovered by reasoning through the exact
+  registration order before it ever shipped (this bug never reached a
+  committed build) rather than by a failing test, since an isolated
+  unit test of either wiring function alone can't see the other.
+  Fixed by removing `"toolbar-history"` from `toolbarButtonIDs`
+  entirely -- the same posture `"toolbar-undo"`/`"toolbar-redo"`/
+  `"toolbar-outline"` already took once *they* gained real dedicated
+  wiring. `panels.go`'s own `HistoryPanelNode`/table entry were removed
+  too (26 panels in the generic sweep now, not 27), since the real,
+  dynamic version supersedes the static proof-of-rendering one.
+
+  Verified with three new headless-GPU tests
+  (`native/historypanel_test.go`):
+  `TestHistoryPanelNodeShowsRealEntries` renders the same `DocState`
+  before and after a second real `RecordUndoPoint` call (past
+  `undoCoalesceWindow`, so a second checkpoint, not a coalesce) and
+  confirms the two frames' own pixels differ -- proof the entry's own
+  description/timestamp actually painted, not just that some
+  non-blank content did (every earlier panel test's own bar).
+  `TestHistoryPanelCloseButtonFiresThroughRealClick` and
+  `TestToolbarHistoryButtonOpensHistoryPanel` mirror
+  `TestToolbarOutlineButtonReopensOutlinePanel`'s own real-click rigor
+  for the new open/close wiring. Re-ran
+  `TestToolbarButtonsAllFireThroughRealClicks`/
+  `TestAllRemainingPanelsRenderThroughGoxgio` to confirm both still
+  pass after their own tables shrank -- both derive their expected
+  counts from the tables themselves, not a hardcoded number, so no
+  test-side count needed updating. Full `go build`/`go vet`/
+  `gofmt -l .` clean in `native`, the full existing `native` test
+  suite (every earlier phase's own tests included) passes unchanged
+  under the same `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...`
+  invocation Phase 17 established; the OnDesign root `editor` module
+  is unaffected (no `editor/*` files touched this phase) and its own
+  `go build`/`go vet`/`gofmt -l .`/`make lint` (both plain and
+  `GOOS=js GOARCH=wasm`) were re-confirmed clean regardless.
 
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three

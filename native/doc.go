@@ -107,6 +107,20 @@ func (ds *DocState) Redo() bool {
 	return ds.restoreSnapshot(snapshot)
 }
 
+// History returns ds's own command-history entries (task #118), newest
+// last, matching editor/model.UndoState.History's own append order --
+// nil if ds.history hasn't been seeded (initUndo always seeds it in
+// NewDocState, so in practice this is only nil for a *DocState
+// constructed some other way). Exported for native/historypanel.go's
+// own HistoryPanelNode, which needs real entries to render, not the
+// underlying *model.UndoState itself.
+func (ds *DocState) History() []model.HistoryEntry {
+	if ds.history == nil {
+		return nil
+	}
+	return ds.history.History
+}
+
 // restoreSnapshot mirrors editor's own (*editor).restoreSnapshot:
 // replace ds.Doc wholesale with data, reusing the current document's
 // own replica identity so undo/redo doesn't disturb CRDT sync. Unlike

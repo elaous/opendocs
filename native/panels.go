@@ -1,22 +1,24 @@
-// panels.go mounts every editor/ui panel not already covered in
-// render.go (OutlinePanel/SpecialCharPanel/LanguagePanel/Toolbar,
-// chosen individually because each one exercised a genuinely new tag
-// or interaction goxgio hadn't proven yet) -- the rest of this sweep
-// exists to prove breadth instead: every remaining exported panel
-// constructor in editor/ui renders through goxgio too, not just the
-// four hand-picked ones. Confirmed before writing this file that every
-// tag these panels add beyond render.go's own coverage (table/tr/td/th,
-// textarea, code, h1/h2) falls to goxgio's safe default handling
-// (Layout's own "unrecognized tag: still lay out children" case) --
-// none of them can crash, though table/tr/td/th render as a plain
-// vertical stack rather than a real grid, and textarea/code have no
-// dedicated widget of their own either.
+// panels.go mounts every editor/ui panel not already covered
+// elsewhere (OutlinePanel/SpecialCharPanel/LanguagePanel/Toolbar in
+// render.go, HistoryPanel in historypanel.go -- each chosen
+// individually because it exercised a genuinely new tag, interaction,
+// or (HistoryPanel's own case) real dynamic content goxgio hadn't
+// proven yet) -- the rest of this sweep exists to prove breadth
+// instead: every remaining exported panel constructor in editor/ui
+// renders through goxgio too, not just the hand-picked ones.
+// Confirmed before writing this file that every tag these panels add
+// beyond render.go's own coverage (table/tr/td/th, textarea, code,
+// h1/h2) falls to goxgio's safe default handling (Layout's own
+// "unrecognized tag: still lay out children" case) -- none of them
+// can crash, though table/tr/td/th render as a plain vertical stack
+// rather than a real grid, and textarea/code have no dedicated widget
+// of their own either.
 //
 // Every function here is a NodeFunc: it returns the real ui.*
 // constructor's own output unmodified, mirroring render.go's own
 // OutlinePanelNode/SpecialCharPanelNode/etc -- but skips render.go's
 // own paired RenderX helper (r.Layout(gtx, th, XNode())), since with
-// 27 of them the wrapper adds nothing render_test.go's own table
+// 26 of them the wrapper adds nothing render_test.go's own table
 // doesn't already give a caller. None of them are wired for
 // interactivity (see render.go's own doc comments for why: none of
 // these controls has real application logic behind it on native
@@ -60,8 +62,6 @@ func FileMenuNode() gox.Node { return ui.FileMenu() }
 func FindPanelNode() gox.Node { return ui.FindPanel() }
 
 func FormFieldPanelNode() gox.Node { return ui.FormFieldPanel() }
-
-func HistoryPanelNode() gox.Node { return ui.HistoryPanel() }
 
 func LinkPanelNode() gox.Node { return ui.LinkPanel() }
 
@@ -131,7 +131,6 @@ var remainingPanels = []struct {
 	{"FileMenu", FileMenuNode},
 	{"FindPanel", FindPanelNode},
 	{"FormFieldPanel", FormFieldPanelNode},
-	{"HistoryPanel", HistoryPanelNode},
 	{"LinkPanel", LinkPanelNode},
 	{"LinkPreview", LinkPreviewNode},
 	{"MarginsPanel", MarginsPanelNode},

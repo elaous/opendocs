@@ -51,17 +51,29 @@
 // font-size/line-height/space-before/first-line-indent/color/
 // highlight value controls -- to the identical real model.Document
 // methods editor/formatting.go's own real web wiring calls, against
-// the selection Phase 18 just made real. See that file's own doc
-// comment for exactly which ids still aren't covered (Format Painter,
-// named styles, mixed-ratio columns, zoom/pagesize/float/wrap).
+// the selection Phase 18 made real, and (Phase 20) records a real
+// undo point after each one via doc.RecordUndoPoint, the same as real
+// typing does now too -- see toolbar_formatting.go's own doc comment
+// for exactly which ids still aren't covered (Format Painter, named
+// styles, mixed-ratio columns, zoom/pagesize/float/wrap). Home/End and
+// Ctrl/Cmd+Left/Right word-boundary jumps (Phase 21) round out
+// keyboard movement.
 //
-// Beyond that, this is still narrow: two mounted real editor/ui
-// components, no other panels, no Undo/Redo coverage yet for typing or
-// toolbar-driven edits (only the one seeded startup edit records an
-// undo point), no Home/End or word-boundary cursor movement, no
-// multi-cursor. It exists so the module has a real entry point to
-// grow from, not because this window is a usable app yet (see
-// OnDesign/docs/ROADMAP.md, task #107).
+// A third real panel, HistoryPanel (Phase 22, historypanel.go), is
+// wired the same open/close way OutlinePanel already is
+// (native.WireToolbarHistoryButton/WireHistoryPanelClose) -- but
+// unlike every panel in panels.go's own generic sweep, it's not a
+// static, unmodified mount: HistoryPanelNode rebuilds ui.HistoryPanel()
+// 's own real tree with doc's own real command-history entries
+// (populated by the very RecordUndoPoint calls above) injected into
+// its #history-list div, the closest native equivalent to
+// editor/history_ui.go's own DOM-mutation-based renderHistory.
+//
+// Beyond that, this is still narrow: three mounted real editor/ui
+// components (Toolbar, OutlinePanel, HistoryPanel), no other panels
+// mounted, no multi-cursor, no blinking caret. It exists so the module
+// has a real entry point to grow from, not because this window is a
+// usable app yet (see OnDesign/docs/ROADMAP.md, task #107).
 package main
 
 import (
@@ -93,6 +105,7 @@ func run(w *app.Window) error {
 	th := material.NewTheme()
 	renderer := goxgio.New()
 	outlineVisible := true
+	historyVisible := false
 	doc := native.NewDocState("native")
 	canvas := native.NewGioCanvas(th.Shaper)
 
@@ -105,6 +118,8 @@ func run(w *app.Window) error {
 			gtx := app.NewContext(&ops, e)
 			native.WireToolbarOutlineButton(renderer, func() { outlineVisible = true })
 			native.WireOutlinePanelClose(renderer, func() { outlineVisible = false })
+			native.WireToolbarHistoryButton(renderer, func() { historyVisible = true })
+			native.WireHistoryPanelClose(renderer, func() { historyVisible = false })
 			native.WireToolbarUndoRedo(renderer,
 				func() {
 					if !doc.Undo() {
@@ -127,6 +142,12 @@ func run(w *app.Window) error {
 						return layout.Dimensions{}
 					}
 					return native.RenderOutlinePanel(gtx, th, renderer)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !historyVisible {
+						return layout.Dimensions{}
+					}
+					return native.RenderHistoryPanel(gtx, th, renderer, doc)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return doc.RenderStatusLine(gtx, th, renderer)

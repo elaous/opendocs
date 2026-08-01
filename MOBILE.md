@@ -6,13 +6,13 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 21 as of this writing).
+Phase 22 as of this writing).
 
-## Status: Tier A's core editing loop is done; Tier B's toolbar-formatting wiring has started
+## Status: Tier A's core editing loop is done; Tier B is underway (toolbar formatting + a live History panel)
 
 Every real `editor/ui/*.gox` component renders through
 [`gojiberry/goxgio`](https://github.com/elaous/gojiberry/tree/main/goxgio)
-unmodified (31 panels), 81 real interactive ids across the four
+unmodified (31 panels), 83 real interactive ids across the five
 individually-wired ones fire real handlers, Undo/Redo is backed by a
 real `editor/model.Document`/`UndoState`, and a real document now
 paints as a real page through a real `gioui.org/text.Shaper`-backed
@@ -32,7 +32,9 @@ As of Phase 20, both real typing and those real toolbar edits record a
 real undo point, so native's own Undo/Redo (real since Phase 15) now
 covers more than the one seeded startup edit. As of Phase 21, Home/End
 and Ctrl/Cmd+Left/Right word-boundary jumps work too, closing out the
-last gap in Tier A item 2.
+last gap in Tier A item 2. As of Phase 22, a real `HistoryPanel` shows
+that same real Undo/Redo history live -- the first Tier B panel with
+genuine dynamic content, not just a static mount.
 
 ## Remaining scope, by tier
 
@@ -128,10 +130,28 @@ selection needs exactly what Phase 18 just added.
    float/wrap -- no image blocks on native yet). As of Phase 20, every
    wired case also calls `doc.RecordUndoPoint()`, so a real toolbar
    click's own edit is now covered by Undo/Redo too, not just typing.
-6. **The 27 `panels.go` panels** (Phase 14) have zero interactivity.
-   Most don't matter for a minimal viable editor (Signing, Templates,
-   Plugins, ...); `FindPanel`, `HistoryPanel`, `MarginsPanel`,
-   `SettingsPanel` are the ones plausibly worth wiring first.
+6. **The `panels.go` panels** (Phase 14) mostly have zero
+   interactivity. Most don't matter for a minimal viable editor
+   (Signing, Templates, Plugins, ...); `FindPanel`, `MarginsPanel`,
+   `SettingsPanel` are the ones plausibly worth wiring next.
+   **`HistoryPanel` is done (Phase 22):** unlike every other panel
+   here (a static, unmodified mount proving goxgio's own tag coverage,
+   nothing more), `native/historypanel.go`'s `HistoryPanelNode`
+   rebuilds `ui.HistoryPanel()`'s own real tree with a real
+   `*DocState`'s own command-history entries (`DocState.History()`,
+   populated by the very `RecordUndoPoint` calls Phase 20 added)
+   injected into its `#history-list` div via a new `replaceChildByID`
+   helper -- the closest native equivalent to
+   `editor/history_ui.go`'s own DOM-mutation-based `renderHistory`,
+   since `gox.Node` trees are plain immutable values, not a live DOM to
+   mutate into. Wired open/close the same way `OutlinePanel` already is
+   (`WireToolbarHistoryButton`/`WireHistoryPanelClose`, mirroring
+   `WireToolbarOutlineButton`/`WireOutlinePanelClose` exactly) and
+   mounted in `cmd/native/main.go`. `"toolbar-history"` was removed
+   from `render.go`'s own generic `toolbarButtonIDs` table now that it
+   has real dedicated wiring -- leaving it in both would have meant
+   whichever `Renderer.On` call registered last each frame silently
+   clobbered the other's handler (a plain map write, last one wins).
 7. **Scrolling.** `RenderDocumentWidget` sizes to the full document
    height with no viewport/scroll. Needs mouse-wheel
    (`pointer.ScrollEvent`) or touch-drag driving a scroll offset,
@@ -277,6 +297,21 @@ selection needs exactly what Phase 18 just added.
   hardcoding indices that would silently drift if the wrap-width
   arithmetic ever changed, and also checks both functions are
   idempotent when already called at the boundary itself.
+- **New in Phase 22**: three tests for `native/historypanel.go`.
+  `TestHistoryPanelNodeShowsRealEntries` proves `HistoryPanelNode`
+  paints genuinely different pixels for one real history entry versus
+  two (not just "something non-blank renders," every other panel
+  test's own bar) -- the direct consequence of `replaceChildByID`
+  actually injecting `doc.History()`'s own real entries.
+  `TestHistoryPanelCloseButtonFiresThroughRealClick` and
+  `TestToolbarHistoryButtonOpensHistoryPanel` prove the real
+  open/close wiring end to end, mirroring
+  `TestToolbarOutlineButtonReopensOutlinePanel`'s own real-click rigor
+  exactly. Also confirmed `TestToolbarButtonsAllFireThroughRealClicks`/
+  `TestAllRemainingPanelsRenderThroughGoxgio` still pass unchanged
+  after `"toolbar-history"`/`HistoryPanelNode`'s own generic-table
+  entries were removed (both tests derive their expected counts from
+  the tables themselves, not a hardcoded number).
 
 **What's still missing, and why it matters:**
 
