@@ -82,6 +82,9 @@ const (
 	codeBlockColor      = "rgba(243, 244, 246, 1)"
 	formulaColor        = "rgba(238, 235, 255, 0.6)"
 	columnGutterColor   = "rgb(229, 231, 235)"
+	// spellSquiggleColor (task #107, Phase 42) mirrors redrawImpl's own
+	// hardcoded spellcheck squiggle SetStrokeStyle exactly (task #79).
+	spellSquiggleColor = "rgb(220, 38, 38)"
 )
 
 // RenderDocument draws d onto canvas for one frame, against lay (this
@@ -172,6 +175,23 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 	// length) pass built once here, not once per FootnoteMark character
 	// drawn below -- see model.FootnoteNumbers' own doc comment.
 	footnoteNumbers := model.FootnoteNumbers(d)
+	// spellRanges (task #107, Phase 42) mirrors editor/spellcheck.go's
+	// own spellRanges exactly, minus its own per-redraw cache: canvas.
+	// spell.dict is nil unless a caller wired SetSpellCheck (see that
+	// method's own doc comment), so most native tests -- everything but
+	// spellcheck_test.go -- pay nothing beyond this one nil check.
+	// Unlike the web build, this recomputes model.SpellCheckRanges fresh
+	// every RenderDocument call rather than caching against the
+	// document's own last-seen text -- the same disclosed "no
+	// incremental tracking" trade-off lineOfChar's own doc comment
+	// already accepts elsewhere in this file, fine at this file's own
+	// test-document scale, a real cost were this ported to a document
+	// large enough for it to matter.
+	var spellRanges [][2]int
+	if canvas.spell.dict != nil {
+		spellRanges = model.SpellCheckRanges(d.String(), canvas.spell.dict, canvas.spell.custom)
+	}
+	spellIdx := 0
 	n := d.Len()
 	for i := 0; i < n; i++ {
 		ch := d.RuneAt(i)
@@ -284,6 +304,32 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 		if charFmt.Strikethrough {
 			canvas.SetFillStyle(charColor)
 			canvas.FillRect(cl.X, y-model.FontSize*0.3, width, 1)
+		}
+
+		// Spellcheck squiggle (task #107, Phase 42) mirrors redrawImpl's
+		// own zigzag loop shape exactly (spellIdx advanced past any
+		// range that already ended, same [lo, hi) membership check), but
+		// draws the wave as two adjacent 1px FillRects at alternating Y
+		// (a stepped approximation) rather than a true diagonal
+		// MoveTo/LineTo/Stroke path -- GioCanvas still has no path-
+		// stroking primitive (see StrokeRect's own doc comment), the
+		// same reason Underline/Strikethrough just above are flat rects
+		// too. At this amplitude (1.5px) the visual difference between a
+		// smooth wave and a two-step one is minor; still a disclosed
+		// shape simplification, not a hidden one.
+		for spellIdx < len(spellRanges) && spellRanges[spellIdx][1] <= i {
+			spellIdx++
+		}
+		if spellIdx < len(spellRanges) && i >= spellRanges[spellIdx][0] && i < spellRanges[spellIdx][1] {
+			squiggleY := y + 4
+			amp := 1.5
+			if i%2 == 0 {
+				amp = -1.5
+			}
+			half := width / 2
+			canvas.SetFillStyle(spellSquiggleColor)
+			canvas.FillRect(cl.X, squiggleY, half, 1)
+			canvas.FillRect(cl.X+half, squiggleY+amp, width-half, 1)
 		}
 	}
 

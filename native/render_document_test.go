@@ -1310,3 +1310,89 @@ func TestRenderDocumentPaintsFootnoteArea(t *testing.T) {
 		t.Error("no non-white ink found in the page's own bottom-margin band -- the footnote area should have painted its own divider rule and note text there")
 	}
 }
+
+// TestRenderDocumentPaintsSpellcheckSquiggle proves canvas.SetSpellCheck/
+// RenderDocument's own squiggle pass (task #107, Phase 42) genuinely
+// reaches the canvas: with no SetSpellCheck call at all, canvas.spell.
+// dict stays nil (its own zero value) and a document with a real
+// misspelled word paints identically to a plain baseline -- the exact
+// pre-Phase-42 behavior every earlier native test in this package
+// already relies on. Once SetSpellCheck is given the real embedded
+// English dictionary (model.DictFor("en"), the same one
+// SpellDictFor/spellcheck_test.go already exercise), the same document
+// paints a real red pixel in the misspelled word's own row -- proving
+// this isn't just "the frame changed somewhere" but specifically that
+// spellSquiggleColor (rgb(220, 38, 38)) landed where the squiggle draw
+// block computes it.
+func TestRenderDocumentPaintsSpellcheckSquiggle(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	dict, ok := model.DictFor("en")
+	if !ok {
+		t.Fatal(`model.DictFor("en") returned ok=false -- can't test squiggles without a real dictionary`)
+	}
+	const misspelled = "zzxyqnonword"
+	if _, known := dict[misspelled]; known {
+		t.Fatalf("test bug: %q is apparently a real dictionary word, pick a different one", misspelled)
+	}
+
+	frame := func(spellCheckOn bool) *image.RGBA {
+		canvas := NewGioCanvas(th.Shaper)
+		if spellCheckOn {
+			canvas.SetSpellCheck(dict, nil)
+		}
+		d := model.NewDocumentWithReplica("render-document-spellcheck-test")
+		d.Insert(misspelled)
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img
+	}
+
+	withoutSpellCheck := frame(false)
+	withSpellCheck := frame(true)
+	if bytes.Equal(withoutSpellCheck.Pix, withSpellCheck.Pix) {
+		t.Fatal("frame with SetSpellCheck given a real dict painted identically to one with spellcheck never enabled -- the squiggle isn't reaching the canvas")
+	}
+
+	row := image.Rect(0, 60, 200, 100)
+	red := func(r, g, b uint32) bool { return r > 180 && r < 255 && g < 100 && b < 100 }
+	found := false
+	for y := row.Min.Y; y < row.Max.Y && !found; y++ {
+		for x := row.Min.X; x < row.Max.X; x++ {
+			r, g, b, _ := withSpellCheck.At(x, y).RGBA()
+			if red(r>>8, g>>8, b>>8) {
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		t.Error("no red squiggle-colored pixel found in the misspelled word's own row")
+	}
+
+	// The "off" frame must never show that same red pixel anywhere --
+	// confirms the earlier byte-diff wasn't coincidentally caused by
+	// something else entirely.
+	for y := row.Min.Y; y < row.Max.Y; y++ {
+		for x := row.Min.X; x < row.Max.X; x++ {
+			r, g, b, _ := withoutSpellCheck.At(x, y).RGBA()
+			if red(r>>8, g>>8, b>>8) {
+				t.Fatal("a red squiggle-colored pixel was found even with SetSpellCheck never called -- canvas.spell.dict isn't defaulting to off")
+			}
+		}
+	}
+}

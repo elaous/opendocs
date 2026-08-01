@@ -9,11 +9,12 @@
 // -- not the full ~29-method html.Canvas2D interface every real
 // editor/*.gox-adjacent web call site uses (that interface itself is
 // wasm-gated in gojiberry/domrt/html, and several of its methods take
-// a raw js.Value image parameter with no native equivalent), and not
-// main.gox's own much larger redrawImpl (cursor, selection, spellcheck
-// squiggles, comments, presence cursors, floating images -- all of
-// that stays real-web-only, deliberately out of scope here, same as
-// every prior phase's own narrowing).
+// a raw js.Value image parameter with no native equivalent). This
+// doc comment originally listed cursor, selection, spellcheck
+// squiggles, comments, and floating images as staying real-web-only --
+// every one of those has since landed here too (Phase 17/18, Phase 42,
+// Phase 38/39, and Phase 30/32 respectively); presence cursors (task
+// #92) remain the one real gap left from that original list.
 //
 // GioCanvas only needs to satisfy model.TextMeasurer as an interface
 // (that's the one place it's passed somewhere expecting a specific
@@ -94,6 +95,41 @@ type GioCanvas struct {
 	// every single one would be wasted work a real document redraws
 	// dozens of times a second for.
 	images map[string]paint.ImageOp
+
+	// spell is RenderDocument's own squiggle-underline pass source
+	// (task #107, Phase 42) -- set via SetSpellCheck, not computed here:
+	// GioCanvas has no *model.AppConfig of its own to read
+	// SpellCheckEnabled/SpellCheckLanguage/SpellCheckCustomWords from,
+	// the same reason canvasInput's own scrollY is pushed in from
+	// outside rather than owned here.
+	spell canvasSpellCheck
+}
+
+// canvasSpellCheck holds the dictionary/custom-word-set RenderDocument's
+// own squiggle pass checks against. Dict == nil (the zero value, same
+// as a fresh *GioCanvas that never had SetSpellCheck called on it)
+// means spellcheck is off -- mirrors editor/spellcheck.go's own
+// activeSpellDict returning ok=false the same way, so a caller that
+// never wires Settings at all (every native test in this package
+// except spellcheck_test.go's own) gets the exact pre-Phase-42
+// behavior back: no squiggles drawn, zero per-character cost beyond
+// one nil comparison.
+type canvasSpellCheck struct {
+	dict   map[string]struct{}
+	custom map[string]struct{}
+}
+
+// SetSpellCheck points RenderDocument's own squiggle pass at dict/
+// custom for every frame until the next call -- the caller's own job
+// to keep this in sync with a real *model.AppConfig (see
+// native/spellcheck.go's own SpellDictFor, cmd/native/main.go's own
+// call site), the same "caller pushes config in, GioCanvas doesn't
+// reach out for it" shape SetTextAlign/SetTextBaseline's own doc
+// comment already establishes for per-frame drawing state. Pass a nil
+// dict to turn spellcheck off.
+func (c *GioCanvas) SetSpellCheck(dict, custom map[string]struct{}) {
+	c.spell.dict = dict
+	c.spell.custom = custom
 }
 
 // NewGioCanvas creates a canvas backed by shaper -- reuse a single

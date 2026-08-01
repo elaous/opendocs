@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 41 as of this writing).
+Phase 42 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -448,8 +448,17 @@ selection needs exactly what Phase 18 just added.
     plus a real reserved-and-drawn note-text area at the bottom of the
     page (`footnotesByPage`/`drawFootnotes`), and a new `FootnotePanel`
     for real Insert Footnote input -- footnotes are now done on both
-    platforms. Still open: spellcheck squiggles, presence cursors,
-    Design-mode frame borders.
+    platforms. As of Phase 42, spellcheck squiggles render too --
+    `GioCanvas.SetSpellCheck` pushes a real dictionary/custom-word-set
+    in from `cmd/native/main.go`'s own `*model.AppConfig`, and
+    `RenderDocument`'s per-character loop draws a real (if visually
+    two-step-approximated, no path-stroking primitive) red squiggle
+    under any real misspelled word -- English's own dictionary is
+    embedded, so this needed no new backend of its own. Grammar-check
+    squiggles (task #115/#160's own local-LLM-backed checker) remain
+    explicitly out of scope -- a materially bigger undertaking than
+    porting an already-portable pure function, unlike spellcheck.
+    Still open: presence cursors, Design-mode frame borders.
 14. ~~**Clipboard (copy/paste) via Gio's system clipboard
     integration.**~~ **Done (Phase 29).** Ctrl/Cmd+C/X/V on
     `native/interact.go`'s own document canvas drive real
@@ -958,6 +967,22 @@ selection needs exactly what Phase 18 just added.
   `goxgio` suite and the full `native` suite (every earlier phase's own
   tests plus these 4) both pass under
   `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`.
+- **New in Phase 42**: 4 tests in `native/spellcheck_test.go` (plain
+  unit tests, no headless window --
+  `TestSpellDictForRespectsEnabledFlag`,
+  `TestSpellDictForEnglishReturnsARealDictionary` confirming the
+  embedded dictionary is real, `TestSpellDictForLowercasesCustomWords`,
+  `TestSpellDictForUnavailableLanguageReturnsNil`) and 1 in
+  `native/render_document_test.go`,
+  `TestRenderDocumentPaintsSpellcheckSquiggle` (a real headless-GPU
+  frame-diff between `SetSpellCheck` never called versus given the
+  real embedded English dictionary against a document with a
+  genuinely misspelled word, plus a targeted scan confirming real red
+  squiggle-colored ink in the misspelled word's own row -- and,
+  symmetrically, that same red is never present in the "off" frame).
+  `gofmt -l .`/`go build ./...`/`go vet ./...` clean; the full `native`
+  suite (every earlier phase's own tests plus these 5) passes in
+  25.4s.
 
 **What's still missing, and why it matters:**
 

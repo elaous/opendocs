@@ -5683,6 +5683,103 @@ depends on what:
   spellcheck triggers on native's own UI (MOBILE.md's Tier D item 16)
   remain open too, unrelated to this phase.
 
+  **Phase 42 (done): spellcheck squiggles on native.** Closes one of
+  Tier D item 13's own three remaining sub-gaps (spellcheck squiggles,
+  presence cursors, Design-mode frame borders), and one of the two
+  items `canvas.go`'s own Phase-16-era doc comment had listed as
+  "stays real-web-only" since before this repo's own native effort had
+  even reached selection or comments -- both genuinely stale by this
+  point (cursor, selection, comments, and floating images had all since
+  landed here too), fixed alongside this phase's own work.
+
+  `editor/model/spell.go`'s own `SpellCheckRanges`/`DictFor` are
+  already fully portable, and English's own Hunspell dictionary is
+  embedded directly in `editor/model` (task #135) rather than fetched
+  over the network -- so native gets a real, working spellchecker with
+  zero new backend/download infrastructure of its own, the same
+  "logic already exists and is portable, only a new caller" posture
+  every other rendering-fidelity phase in this thread has taken. New
+  `native/spellcheck.go`: `SpellDictFor(cfg *model.AppConfig) (dict,
+  custom map[string]struct{})` mirrors `editor/spellcheck.go`'s own
+  wasm-gated `activeSpellDict`/`customSpellWords` against a portable
+  `*model.AppConfig` directly (nil when `SpellCheckEnabled` is false or
+  the configured language isn't loaded -- native has no `langpack.go`
+  download path of its own yet, so in practice this only ever really
+  resolves for the default "en").
+
+  Wiring this into `RenderDocument` needed a real design decision:
+  `RenderDocument` itself has 20 existing direct call sites across this
+  package's own tests, and spellcheck state (unlike comments/footnotes,
+  which live on the `*model.Document` itself) comes from *outside* the
+  document, from `*model.AppConfig` -- threading a new required
+  parameter through every one of those would have been a much larger,
+  riskier diff than the feature itself warranted. Instead, new
+  `GioCanvas.SetSpellCheck(dict, custom)` (`canvas.go`) stores the
+  dict/custom-word-set on the canvas itself, mirroring
+  `canvasInput`'s own already-established "per-frame drawing state
+  pushed in from outside, not read by GioCanvas itself" shape for
+  scroll position -- every one of those 20 existing call sites needed
+  no change at all, since a `*GioCanvas` that never had `SetSpellCheck`
+  called on it keeps `canvas.spell.dict == nil`, RenderDocument's own
+  squiggle pass's exact pre-Phase-42 no-op. `cmd/native/main.go` calls
+  `SpellDictFor`/`SetSpellCheck` once per frame, right before
+  `RenderDocumentWidget`.
+
+  `RenderDocument`'s own per-character loop now draws a spellcheck
+  squiggle right after Strikethrough, mirroring `redrawImpl`'s own
+  zigzag loop shape (`spellIdx` advanced past any range already behind
+  the current character, `[lo, hi)` membership check) exactly -- with
+  one disclosed shape simplification: `GioCanvas` still has no
+  path-stroking primitive (`StrokeRect`'s own doc comment), so the
+  smooth diagonal wave the web build draws via real
+  `MoveTo`/`LineTo`/`Stroke` calls is approximated here as two adjacent
+  1px `FillRect`s at alternating Y, the same "filled rect reads as a
+  line" reasoning Underline/Strikethrough/the footnote rule/column
+  gutters already establish elsewhere in this file. At this amplitude
+  (1.5px, matching the web build's own) the visual difference between a
+  true wave and a two-step one is minor -- a disclosed simplification,
+  not a hidden one. Recomputes `model.SpellCheckRanges` fresh every
+  `RenderDocument` call rather than caching against the document's own
+  last-seen text the way `editor/spellcheck.go`'s own `spellRanges`
+  does -- the same disclosed "no incremental tracking" trade-off
+  `lineOfChar`'s own doc comment already accepts elsewhere in this
+  file, fine at this file's own test-document scale, a real cost were
+  this ported to a much larger document.
+
+  Verified with 5 new tests: 4 in `native/spellcheck_test.go` (plain
+  unit tests, no headless window --
+  `TestSpellDictForRespectsEnabledFlag`,
+  `TestSpellDictForEnglishReturnsARealDictionary` (confirms the
+  embedded dictionary is real and non-empty, not a stub),
+  `TestSpellDictForLowercasesCustomWords`,
+  `TestSpellDictForUnavailableLanguageReturnsNil`) and 1 in
+  `native/render_document_test.go`,
+  `TestRenderDocumentPaintsSpellcheckSquiggle` (a real headless-GPU
+  frame-diff between `SetSpellCheck` never called versus given the real
+  embedded dictionary against a document with a genuinely misspelled
+  word, plus a targeted scan confirming real `spellSquiggleColor` ink
+  specifically in the misspelled word's own row -- and, symmetrically,
+  confirming that same red is *never* present in the "off" frame,
+  proving the earlier byte-diff wasn't coincidentally caused by
+  something else). `gofmt -l .`/`go build ./...`/`go vet ./...` clean;
+  the full `native` suite (every earlier phase's own tests plus these
+  5) passes under
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`
+  (25.4s).
+
+  Remaining, explicitly still open: grammar-check squiggles (task
+  #115/#160's own local-LLM-backed checker) are deliberately out of
+  scope here -- unlike spellcheck's embedded dictionary, native has no
+  local-LLM backend infrastructure of its own to call into yet, a
+  materially bigger undertaking than porting an already-portable pure
+  function; Edit-squiggle-text/hover-tooltip/"Add to Dictionary" UI
+  (native has no context menu of its own yet, task #112's own gap);
+  and language-pack downloading (task #105's own native counterpart --
+  every non-English `SpellCheckLanguage` currently just resolves to
+  "off" on native, per `SpellDictFor`'s own doc comment). Presence
+  cursors and Design-mode frame borders, Tier D item 13's other two
+  remaining sub-gaps, remain open too.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

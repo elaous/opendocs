@@ -288,6 +288,16 @@ func run(w *app.Window) error {
 					return doc.RenderStatusLine(gtx, th, renderer)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					// SetSpellCheck every frame, not just when Settings
+					// changes: cheap (DictFor("en") is a memoized
+					// package-level lookup after its first call, and cfg
+					// itself is a plain struct read, no I/O) and
+					// guarantees canvas.spell can never go stale after a
+					// real Settings edit the way a change-triggered
+					// version would need its own extra invalidation path
+					// for.
+					dict, custom := native.SpellDictFor(&cfg)
+					canvas.SetSpellCheck(dict, custom)
 					// doc.Doc is read fresh every frame, not captured
 					// once outside this loop: DocState.Undo/Redo replace
 					// it wholesale with a new *model.Document (see
