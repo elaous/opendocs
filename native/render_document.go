@@ -103,6 +103,27 @@ const (
 // RenderDocumentWidget's own viewport clip.Rect, not by anything in
 // this function), content within the viewport lands at its own real
 // on-screen position.
+//
+// Per-character rendering fidelity (task #107, Phase 37): each
+// character's own real CharFormat.Color/Highlight/Strikethrough and
+// effective Style.Underline now paint, not just its font -- a gap that
+// had been silently present since Phase 19 first wired the toolbar
+// buttons that set these fields (bold/italic already rendered, via
+// FontFor's own weight/style; these five never did, since nothing
+// before this phase read them back out while drawing). Superscript/
+// Subscript shift the glyph's own baseline Y the same way redrawImpl's
+// own glyphY does (FontFor already shrinks the font size for both;
+// this is only the vertical position half). Underline/Strikethrough
+// are drawn as thin (1px) FillRects rather than a real stroked line --
+// the same "filled rect reads as a line" reasoning StrokeRect/the
+// caret/drawBlockDecorations' own column gutters already establish,
+// since GioCanvas still has no real line-stroking primitive. A
+// comment's own highlight wash (main.gox's own CommentID branch,
+// immediately above the Highlight branch it mirrors) is deliberately
+// NOT ported here -- comments remain an open Tier D gap in their own
+// right (no comment UI/data flow exists on native at all yet), not
+// just a missing paint call the way Color/Highlight/Underline/
+// Strikethrough/Superscript/Subscript were.
 func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, lay *model.Layout, scrollY float64) {
 	canvas.Begin(gtx)
 	w, h := d.PageDimensions()
@@ -127,7 +148,7 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 	drawImageBlocks(canvas, d, lay, scrollY)
 	drawBlockDecorations(canvas, d, lay, scrollY)
 
-	canvas.SetFillStyle(textColor)
+	lineMaxSizes := d.MaxFontSizeByLine()
 	n := d.Len()
 	for i := 0; i < n; i++ {
 		ch := d.RuneAt(i)
@@ -136,7 +157,9 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 		}
 		cl := lay.Chars[i]
 		li := lineOfChar(d, i)
-		canvas.SetFont(model.FontFor(d.Blocks[li].Kind, d.EffectiveStyle(li, i), d.FmtAt(i)))
+		charFmt := d.FmtAt(i)
+		effStyle := d.EffectiveStyle(li, i)
+		canvas.SetFont(model.FontFor(d.Blocks[li].Kind, effStyle, charFmt))
 		// cl.Y is already absolute across the whole document's stacked-
 		// pages coordinate space (model.Document.defaultFrame's own Y
 		// starts from d.PageTop(page), not 0 per page), the same
@@ -144,7 +167,67 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 		// (its own ed.ctx.FillText(..., cl.X, glyphY-ed.scrollY) call
 		// never adds a page offset either) -- so no d.PageTop(cl.Page)
 		// term belongs here, only -scrollY.
-		canvas.FillText(string(ch), cl.X, cl.Y-scrollY)
+		y := cl.Y - scrollY
+
+		// width (task #107, Phase 37): this character's own real drawn
+		// span, spanning to the *next* character's own X -- the same
+		// "next char's X, with an 8px sliver fallback across a line
+		// wrap/column break" reasoning the selection-highlight loop
+		// below already establishes -- used to size the Highlight
+		// background rect and the Underline/Strikethrough lines below.
+		next := lay.Chars[i+1]
+		width := next.X - cl.X
+		if next.Line != cl.Line || width <= 0 {
+			width = 8
+		}
+
+		if charFmt.Highlight != "" {
+			maxSize := 0.0
+			if li < len(lineMaxSizes) {
+				maxSize = lineMaxSizes[li]
+			}
+			rh := model.RowHeightForLine(d.StyleForBlock(li), maxSize)
+			canvas.SetFillStyle(charFmt.Highlight)
+			canvas.FillRect(cl.X, model.RowBoxTop(y, rh), width, rh)
+		}
+
+		charColor := charFmt.Color
+		if charColor == "" {
+			charColor = textColor
+		}
+		canvas.SetFillStyle(charColor)
+
+		// Superscript/Subscript (task #107, Phase 37) shift the glyph's
+		// own drawn baseline Y without moving its stored layout Y --
+		// FontFor already shrinks the font size for both (so measurement
+		// in model.LayoutDocument and drawing here agree), this is only
+		// the vertical position half, mirroring redrawImpl's own glyphY
+		// exactly.
+		glyphY := y
+		if charFmt.Superscript {
+			glyphY -= model.FontSize * 0.35
+		} else if charFmt.Subscript {
+			glyphY += model.FontSize * 0.15
+		}
+		canvas.FillText(string(ch), cl.X, glyphY)
+
+		// Underline/Strikethrough (task #107, Phase 37) draw as thin
+		// (1px) filled rects -- GioCanvas still has no real line-
+		// stroking primitive (see StrokeRect's own doc comment), the
+		// same reasoning drawBlockDecorations' own column gutters
+		// already establish for a plain horizontal rule. effStyle.Underline,
+		// not the raw charFmt.Underline -- a run whose underline comes
+		// from a named style (e.g. Link) resolves only through
+		// EffectiveStyle, the same real bug (task #223) redrawImpl's own
+		// doc comment already explains fixing.
+		if effStyle.Underline {
+			canvas.SetFillStyle(charColor)
+			canvas.FillRect(cl.X, y+2, width, 1)
+		}
+		if charFmt.Strikethrough {
+			canvas.SetFillStyle(charColor)
+			canvas.FillRect(cl.X, y-model.FontSize*0.3, width, 1)
+		}
 	}
 
 	// Selection highlight (task #107, Phase 18): mirrors main.gox's own

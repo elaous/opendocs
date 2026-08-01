@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 36 as of this writing).
+Phase 37 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -110,7 +110,18 @@ images paint too (`drawPageBackground`, plus a new
 `GioCanvas.DrawImageCover` "cover fit" primitive genuinely separating
 its scale target from its clip target -- something
 `DrawImageTransformed` can't express) -- **Tier D item 12 (images) is
-now fully done.** Spellcheck squiggles, comments, presence cursors,
+now fully done.** As of Phase 37, per-character `CharFormat.Color`/
+`Highlight`/`Strikethrough` and effective `Style.Underline` paint too,
+and Superscript/Subscript shift the glyph's own drawn baseline -- a
+real, previously-silent gap present since Phase 19 first wired the
+toolbar buttons that set these fields (bold/italic already worked;
+these five decorations never painted at all). Found and deliberately
+left unfixed along the way: a real pre-existing bug in `editor/`'s own
+real web build, where the toolbar Underline button's own raw
+`CharFormat.Underline` flag is never actually read by any drawing
+code (only a *named-style*-driven Underline, like the Link style,
+paints) -- out of scope for a native port, see this phase's own
+ROADMAP.md writeup. Spellcheck squiggles, comments, presence cursors,
 Design-mode frame borders, and footnotes remain open.
 
 ## Remaining scope, by tier
@@ -754,6 +765,31 @@ selection needs exactly what Phase 18 just added.
   `drawPageBackground` is genuinely wired into `RenderDocument`'s own
   real pipeline via the real `Document.SetBackgroundMode`/
   `AddBackgroundImage`.
+- **New in Phase 37**: 4 tests in `native/render_document_test.go`, all
+  real headless-GPU pixel tests.
+  `TestRenderDocumentPaintsCustomTextColorAndHighlight` applies real
+  Color/Highlight via `Document.SetSelectionColorAllCursors`/
+  `SetSelectionHighlightAllCursors` and scans the run's own real row
+  box for both a strongly-red glyph pixel and a strongly-green
+  background one -- its own first two drafts caught two real
+  test-geometry mistakes: scanning from the baseline downward missed a
+  capital letter's own ink (which sits *above* the baseline), and
+  leaving the selection uncollapsed let the selection-highlight rect's
+  own translucent blue blend over the whole region, masking the real
+  signal. `TestRenderDocumentPaintsStrikethrough` and
+  `TestRenderDocumentPaintsUnderlineViaLinkStyle` confirm real dark ink
+  at each decoration line's own predicted Y (the latter via
+  `Document.InsertLink`, deliberately not the raw toolbar Underline
+  toggle -- see this phase's own found-but-unfixed `editor/` bug,
+  above). `TestRenderDocumentShiftsSuperscriptAndSubscriptGlyphs`
+  confirms a superscript run's own ink sits above an unshifted
+  baseline's, and a subscript run's below it -- its own first draft
+  caught two more real measurement mistakes: an unshifted whole-frame
+  scan picked up the page's own gray backdrop as ink, and a caret
+  collapsed right after the one-character run dominated the exact
+  region being measured; fixed by cropping around the real
+  (unshifted) layout position and padding the document so the
+  collapsed cursor lands far outside it.
 
 **What's still missing, and why it matters:**
 

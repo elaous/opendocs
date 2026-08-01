@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"strings"
 	"testing"
 
 	"gioui.org/gpu/headless"
@@ -698,6 +699,345 @@ func TestRenderDocumentPaintsAPageBackgroundImage(t *testing.T) {
 	r, g, b, a := withBackgroundFrame.At(5, 5).RGBA()
 	if r>>8 > 60 || g>>8 > 60 || b>>8 < 200 || a>>8 < 200 {
 		t.Fatalf("pixel near the page's own top-left corner (5, 5) = rgba(%d,%d,%d,%d), want approximately opaque blue (the background image's own real test color)", r>>8, g>>8, b>>8, a>>8)
+	}
+}
+
+// TestRenderDocumentPaintsCustomTextColorAndHighlight proves the main
+// character loop (task #107, Phase 37) now paints CharFormat.Color/
+// Highlight -- a real, previously-silent gap: Phase 19 first wired the
+// toolbar color/highlight pickers to set these fields
+// (Document.SetSelectionColorAllCursors/SetSelectionHighlightAllCursors,
+// the same real methods "toolbar-color"/"toolbar-highlight" call), but
+// nothing in RenderDocument's own per-character loop ever read either
+// field back out while drawing until this phase. Built by selecting
+// real inserted text and applying both, the same real toolbar path;
+// confirms real red ink exists somewhere in the character's own cell
+// (not just default black) and a real green pixel exists in that same
+// cell's own background (away from the glyph's own ink, in the row's
+// own bottom-left corner where "Hi" has no descenders to paint over
+// it).
+func TestRenderDocumentPaintsCustomTextColorAndHighlight(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(d *model.Document) (*image.RGBA, *model.Layout) {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img, lay
+	}
+
+	plain := model.NewDocumentWithReplica("render-document-plain-text-format")
+	plain.Insert("Hi")
+	plainFrame, _ := frame(plain)
+
+	formatted := model.NewDocumentWithReplica("render-document-colored-highlighted")
+	// "Hi" plus trailing padding: format only "Hi" (position 0-2), then
+	// collapse the cursor to the far end of the padding before
+	// rendering. Without the padding, collapsing to position 2 (right
+	// after "Hi") would still draw a caret right at the run's own edge
+	// -- and *not* collapsing at all leaves RenderDocument's own
+	// selection-highlight rect (a translucent rgba(37, 99, 235, 0.25)
+	// overlay, painted after the character loop) blended over both the
+	// red glyph and the green highlight below, tinting every sampled
+	// pixel toward blue and masking the real Color/Highlight signal
+	// this test means to check -- exactly what this test's own first
+	// draft hit (every sampled pixel carrying an identical, unexplained
+	// blue channel value).
+	formatted.Insert("Hi" + strings.Repeat(" ", 40))
+	formatted.Cursor, formatted.Anchor = 0, 2
+	formatted.SetSelectionColorAllCursors("#ff0000")
+	formatted.SetSelectionHighlightAllCursors("#00ff00")
+	formatted.Cursor, formatted.Anchor = formatted.Len(), formatted.Len()
+
+	formattedFrame, lay := frame(formatted)
+	if bytes.Equal(plainFrame.Pix, formattedFrame.Pix) {
+		t.Fatal("a colored+highlighted run painted identically to a plain one -- Color/Highlight aren't reaching the canvas")
+	}
+
+	lines := formatted.LogicalLines()
+	cl := lay.Chars[lines[0].Start]
+	rh := model.RowHeightForLine(formatted.StyleForBlock(0), model.FontSize)
+	boxTop := model.RowBoxTop(cl.Y, rh)
+
+	// The full row box, not just the band from the baseline downward --
+	// a capital letter's own ink sits ABOVE the baseline (smaller Y),
+	// so a scan anchored at cl.Y (the baseline) would miss it entirely.
+	region, ok := formattedFrame.SubImage(image.Rect(int(cl.X), int(boxTop), int(cl.X)+40, int(boxTop)+int(rh))).(*image.RGBA)
+	if !ok {
+		t.Fatal("SubImage did not return a *image.RGBA")
+	}
+	b := region.Bounds()
+	foundRed, foundGreen := false, false
+	for y := b.Min.Y; y < b.Max.Y && !(foundRed && foundGreen); y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, _ := region.At(x, y).RGBA()
+			if r>>8 > 200 && g>>8 < 60 && bl>>8 < 60 {
+				foundRed = true
+			}
+			if r>>8 < 60 && g>>8 > 200 && bl>>8 < 60 {
+				foundGreen = true
+			}
+		}
+	}
+	if !foundRed {
+		t.Error("no strongly-red pixel found in the run's own cell -- CharFormat.Color isn't painting the glyph")
+	}
+	if !foundGreen {
+		t.Error("no strongly-green pixel found in the run's own cell -- CharFormat.Highlight isn't painting the background")
+	}
+}
+
+// TestRenderDocumentPaintsStrikethrough proves the main character loop
+// (task #107, Phase 37) paints CharFormat.Strikethrough as a thin
+// horizontal line through the run -- another silent gap since Phase 19
+// wired "toolbar-strikethrough". Built via the real
+// Document.ToggleSelectionFormatAllCursors(model.FormatStrikethrough),
+// the same real toolbar method: the frame must differ from an
+// unformatted baseline, and a real dark pixel must exist at the line's
+// own predicted position (y - FontSize*0.3, roughly through a
+// lowercase glyph's own middle, matching drawStrikethrough's own real
+// formula).
+func TestRenderDocumentPaintsStrikethrough(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(d *model.Document) (*image.RGBA, *model.Layout) {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img, lay
+	}
+
+	plain := model.NewDocumentWithReplica("render-document-plain-for-strikethrough")
+	plain.Insert("Hi")
+	plainFrame, _ := frame(plain)
+
+	struck := model.NewDocumentWithReplica("render-document-strikethrough")
+	struck.Insert("Hi")
+	struck.Cursor, struck.Anchor = 0, 2
+	struck.ToggleSelectionFormatAllCursors(model.FormatStrikethrough)
+
+	struckFrame, lay := frame(struck)
+	if bytes.Equal(plainFrame.Pix, struckFrame.Pix) {
+		t.Fatal("a strikethrough run painted identically to a plain one -- Strikethrough isn't reaching the canvas")
+	}
+
+	lines := struck.LogicalLines()
+	cl := lay.Chars[lines[0].Start]
+	next := lay.Chars[lines[0].Start+1]
+	width := next.X - cl.X
+	if width <= 0 {
+		width = 8
+	}
+	mx, my := int(cl.X+width/2), int(cl.Y-model.FontSize*0.3)
+	r, g, b, a := struckFrame.At(mx, my).RGBA()
+	if r>>8 > 150 || g>>8 > 150 || b>>8 > 150 || a>>8 < 200 {
+		t.Errorf("pixel at the strikethrough line's own predicted position (%d, %d) = rgba(%d,%d,%d,%d), want dark ink", mx, my, r>>8, g>>8, b>>8, a>>8)
+	}
+}
+
+// TestRenderDocumentPaintsUnderlineViaLinkStyle proves the main
+// character loop (task #107, Phase 37) paints an underline for a run
+// whose Underline comes from a resolved character style (the "Link"
+// style, Underline: true) -- checking effStyle.Underline, mirroring
+// editor/main.gox.go's own real fix for task #223 exactly, including
+// that fix's own real limitation: a *raw*, non-style-driven
+// CharFormat.Underline (set by plain
+// Document.ToggleSelectionFormatAllCursors(model.FormatUnderline), the
+// toolbar Underline button's own direct effect) is never actually
+// read by EffectiveStyle at all and so never paints on the real web
+// build either -- a genuine, pre-existing editor/ bug found while
+// porting this phase, not introduced by it and deliberately not fixed
+// here (out of scope for a native port; see this phase's own
+// ROADMAP.md writeup). Built via the real Document.InsertLink (the
+// Insert Link dialog's own commit action), the one real path that
+// does resolve to a real Underline: real ink must appear at the
+// underline's own predicted position (y+2, just under the baseline).
+func TestRenderDocumentPaintsUnderlineViaLinkStyle(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(d *model.Document) (*image.RGBA, *model.Layout) {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img, lay
+	}
+
+	plain := model.NewDocumentWithReplica("render-document-plain-for-underline")
+	plain.Insert("Hi")
+	plainFrame, _ := frame(plain)
+
+	linked := model.NewDocumentWithReplica("render-document-link-underline")
+	linked.InsertLink("Hi", "https://example.com")
+	if linked.Blocks[0].Kind != model.BlockParagraph {
+		t.Fatalf("Blocks[0].Kind = %v, want BlockParagraph (InsertLink only sets CharFormat, not block Kind)", linked.Blocks[0].Kind)
+	}
+
+	linkedFrame, lay := frame(linked)
+	if bytes.Equal(plainFrame.Pix, linkedFrame.Pix) {
+		t.Fatal("a Link-styled run painted identically to a plain one -- effStyle.Underline isn't reaching the canvas")
+	}
+
+	lines := linked.LogicalLines()
+	cl := lay.Chars[lines[0].Start]
+	next := lay.Chars[lines[0].Start+1]
+	width := next.X - cl.X
+	if width <= 0 {
+		width = 8
+	}
+	mx, my := int(cl.X+width/2), int(cl.Y)+2
+	r, g, b, a := linkedFrame.At(mx, my).RGBA()
+	if r>>8 > 150 || g>>8 > 150 || b>>8 > 150 || a>>8 < 200 {
+		t.Errorf("pixel at the underline's own predicted position (%d, %d) = rgba(%d,%d,%d,%d), want dark ink", mx, my, r>>8, g>>8, b>>8, a>>8)
+	}
+}
+
+// TestRenderDocumentShiftsSuperscriptAndSubscriptGlyphs proves the
+// main character loop (task #107, Phase 37) shifts a Superscript/
+// Subscript glyph's own real drawn baseline -- FontFor already shrinks
+// the font size for both (measurement and drawing already agreed on
+// that much before this phase), but nothing moved the glyph's own Y
+// position until now. Built via the real
+// Document.ToggleSelectionFormatAllCursors(model.FormatSuperscript/
+// FormatSubscript): a superscript run's own real ink must sit above
+// (smaller Y than) an unshifted baseline run's, and a subscript run's
+// own ink below it -- the same "assert the real shifted position, not
+// just that painting differs" rigor
+// TestFillTextBaselineMiddleShiftsInkBelowTheDefaultAlphabeticBaseline
+// (canvas_test.go, Phase 31) already established for SetTextBaseline.
+func TestRenderDocumentShiftsSuperscriptAndSubscriptGlyphs(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(d *model.Document) (*image.RGBA, *model.Layout) {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img, lay
+	}
+
+	// ink crops each frame to a generous band around the real
+	// (unshifted) glyph position before scanning for non-white ink --
+	// scanning the whole frame would also catch the page's own gray
+	// backdrop (rgb(229, 231, 235), which nonWhiteBounds' own <250
+	// threshold treats as "non-white" too) wherever the page rect
+	// doesn't fully cover the window, landing a false bounds.Min.Y=0
+	// for every frame regardless of the glyph's own real position.
+	ink := func(img *image.RGBA, lay *model.Layout) (image.Rectangle, bool) {
+		cl := lay.Chars[0]
+		region, ok := img.SubImage(image.Rect(int(cl.X)-5, int(cl.Y)-40, int(cl.X)+30, int(cl.Y)+10)).(*image.RGBA)
+		if !ok {
+			t.Fatal("SubImage did not return a *image.RGBA")
+		}
+		return nonWhiteBounds(region)
+	}
+
+	// Each document inserts "H" followed by 40 trailing spaces, selects
+	// just the "H" (position 0-1) to apply its own format, then
+	// collapses the cursor to the very end of the padding -- far
+	// outside ink's own crop window above. Without the padding, the
+	// primary cursor's own real paint (RenderDocument's selection-
+	// highlight rect while [0,1) stays selected, or its caret once
+	// collapsed back to position 1, immediately after "H") would
+	// dominate the very same region this test measures, at the same
+	// full-row-height Y extent regardless of the glyph's own much
+	// smaller Superscript/Subscript shift -- masking the real signal
+	// entirely, exactly what this test's own first draft hit
+	// (superscript/subscript/baseline all reporting an identical ink
+	// top).
+	baseline := model.NewDocumentWithReplica("render-document-baseline-glyph")
+	baseline.Insert("H" + strings.Repeat(" ", 40))
+	baseline.Cursor, baseline.Anchor = baseline.Len(), baseline.Len()
+	baselineFrame, baselineLay := frame(baseline)
+	baselineBounds, ok := ink(baselineFrame, baselineLay)
+	if !ok {
+		t.Fatal("no non-white ink found in the baseline frame at all")
+	}
+
+	super := model.NewDocumentWithReplica("render-document-superscript-glyph")
+	super.Insert("H" + strings.Repeat(" ", 40))
+	super.Cursor, super.Anchor = 0, 1
+	super.ToggleSelectionFormatAllCursors(model.FormatSuperscript)
+	super.Cursor, super.Anchor = super.Len(), super.Len()
+	superFrame, superLay := frame(super)
+	superBounds, ok := ink(superFrame, superLay)
+	if !ok {
+		t.Fatal("no non-white ink found in the superscript frame at all")
+	}
+	if superBounds.Min.Y >= baselineBounds.Min.Y {
+		t.Errorf("superscript ink top (y=%d) is not above the baseline ink top (y=%d)", superBounds.Min.Y, baselineBounds.Min.Y)
+	}
+
+	sub := model.NewDocumentWithReplica("render-document-subscript-glyph")
+	sub.Insert("H" + strings.Repeat(" ", 40))
+	sub.Cursor, sub.Anchor = 0, 1
+	sub.ToggleSelectionFormatAllCursors(model.FormatSubscript)
+	sub.Cursor, sub.Anchor = sub.Len(), sub.Len()
+	subFrame, subLay := frame(sub)
+	subBounds, ok := ink(subFrame, subLay)
+	if !ok {
+		t.Fatal("no non-white ink found in the subscript frame at all")
+	}
+	if subBounds.Min.Y <= baselineBounds.Min.Y {
+		t.Errorf("subscript ink top (y=%d) is not below the baseline ink top (y=%d)", subBounds.Min.Y, baselineBounds.Min.Y)
 	}
 }
 

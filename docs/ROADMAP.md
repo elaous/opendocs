@@ -5009,6 +5009,110 @@ depends on what:
   presence cursors, Design-mode frame borders, footnotes (item 13), and
   accessibility/sync-collab (items 15-16).
 
+  **Phase 37 (done): per-character rendering fidelity on the native
+  document canvas -- Color, Highlight, Underline, Strikethrough, and
+  Superscript/Subscript now paint, closing a real, previously-silent
+  gap that had existed since Phase 19 first wired the toolbar buttons
+  that set every one of these `CharFormat` fields.** Reading
+  `editor/main.gox.go`'s own real `redrawImpl` character loop closely
+  (while looking for the next well-scoped Tier D increment) turned up
+  that `RenderDocument`'s own character loop only ever painted glyphs
+  in one fixed default color and never read `CharFormat.Color`/
+  `Highlight`/`Strikethrough` or the effective `Style.Underline` at
+  all -- bold/italic already rendered correctly (via `FontFor`'s own
+  weight/style), which is exactly why this had gone unnoticed through
+  eighteen phases of native work since: nothing about *font selection*
+  was broken, only these five *decoration* fields, silently ignored on
+  every draw.
+
+  The fix ports `redrawImpl`'s own per-character logic field for field:
+  `CharFormat.Highlight` paints a background `FillRect` sized to the
+  line's own real row height (`model.RowHeightForLine`/
+  `model.MaxFontSizeByLine`, the same per-line row-height math
+  `drawBlockDecorations`' own Highlight-adjacent cases already use) --
+  drawn *before* the glyph, so the glyph paints on top of it, the same
+  ordering `redrawImpl`'s own doc comment describes.
+  `CharFormat.Color` (falling back to the existing default text color
+  when unset) replaces the fixed fill style `FillText` painted with.
+  Superscript/Subscript shift the glyph's own drawn Y (`FontFor`
+  already shrinks the font size for both; this is only the vertical
+  position half) without moving the character's own stored layout Y,
+  mirroring `redrawImpl`'s own `glyphY` exactly. `Strikethrough` and
+  the *effective* `Style.Underline` (not the raw
+  `CharFormat.Underline` -- see below) each draw as a thin (1px)
+  `FillRect` line, GioCanvas's now-established stand-in for a real
+  stroked line (the same reasoning `StrokeRect`/the caret/
+  `drawBlockDecorations`' own column gutters already establish), at
+  `redrawImpl`'s own real Y offsets (`y+2` for Underline, roughly
+  through a lowercase glyph's own middle for Strikethrough).
+
+  **A real, pre-existing bug in `editor/`'s own real web build was
+  found while porting this phase, not introduced by it, and
+  deliberately left unfixed here (out of scope for a native port).**
+  `redrawImpl`'s own Underline check reads `effStyle.Underline` (a
+  task #223 fix, its own doc comment explains, for a run whose
+  underline comes from a resolved *character style* like "Link") --
+  but `Document.EffectiveStyle` only ever merges `Style.Underline`
+  values (the block's own style, and a character style resolved via
+  `CharFormat.StyleName`); it never reads `CharFormat.Underline`
+  itself. That raw field is exactly what
+  `Document.ToggleSelectionFormatAllCursors(model.FormatUnderline)` --
+  the toolbar Underline button's own real effect -- sets. The result:
+  toggling the toolbar Underline button on real inserted text sets a
+  real flag that nothing in `redrawImpl`'s own drawing code ever reads
+  back out, so the underline itself never actually paints on the real
+  web build either, for a plain (non-Link-styled) run -- confirmed by
+  grepping every `.Underline` read site in `editor/main.gox.go`, none
+  of which check the raw `CharFormat.Underline` field for painting.
+  The existing e2e coverage (`verify_editing.ts`) only asserts the
+  debug-state's own `selUnderline` flag got set, never that a real
+  underline pixel painted, so this never surfaced. Native's own port
+  faithfully reproduces this exact behavior (checking
+  `effStyle.Underline`, matching `redrawImpl` precisely) rather than
+  silently fixing an unrelated web-build bug as a side effect of a
+  native port -- this phase's own new Underline test exercises the one
+  real path that *does* work (`Document.InsertLink`, which resolves to
+  the "Link" style's own real `Underline: true`), not the raw toolbar
+  toggle.
+
+  Verified with 4 new tests in `native/render_document_test.go`, all
+  real headless-GPU pixel tests. `TestRenderDocumentPaintsCustomTextColorAndHighlight`
+  applies real Color/Highlight via `Document.SetSelectionColorAllCursors`/
+  `SetSelectionHighlightAllCursors` and scans the run's own real row
+  box for both a strongly-red pixel (the glyph) and a strongly-green
+  one (the background) -- its own first two drafts each caught a real
+  test-geometry mistake before landing: scanning from the baseline
+  downward missed a capital letter's own ink (which sits *above* the
+  baseline), and leaving the selection uncollapsed let
+  `RenderDocument`'s own translucent selection-highlight rect blend
+  over the whole sampled region, tinting every pixel toward blue
+  regardless of the real Color/Highlight signal underneath.
+  `TestRenderDocumentPaintsStrikethrough` and
+  `TestRenderDocumentPaintsUnderlineViaLinkStyle` each confirm real
+  dark ink at the decoration line's own predicted Y.
+  `TestRenderDocumentShiftsSuperscriptAndSubscriptGlyphs` confirms a
+  superscript run's own real ink sits above an unshifted baseline
+  run's, and a subscript run's below it -- its own first draft
+  similarly caught two real measurement mistakes: scanning the whole
+  frame (not a cropped region) picked up the page's own gray backdrop
+  as "non-white ink" wherever the page rect didn't fully cover the
+  headless window, and leaving the primary cursor collapsed right
+  after the one-character run left a caret spanning the row's own full
+  height in the exact region being measured, masking the much smaller
+  real shift signal in both cases -- both tests fixed by cropping to a
+  region anchored at the real (unshifted) layout position and by
+  padding the document with trailing space characters so the
+  collapsed cursor lands far outside the measured region.
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the full
+  `native` test suite (every earlier phase's own tests plus these 4)
+  passes under `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...
+  -count=1` (14.8s); the OnDesign root `editor` module is unaffected
+  (no `editor/*` files touched this phase, per the "found but
+  deliberately not fixed" Underline bug above) and its own `go
+  build`/`go vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`)
+  were re-confirmed clean regardless.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each
