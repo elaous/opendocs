@@ -3,6 +3,7 @@ package native
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"testing"
 
 	"gioui.org/gpu/headless"
@@ -110,5 +111,74 @@ func TestRenderDocumentPaintsMoreForLongerText(t *testing.T) {
 
 	if bytes.Equal(emptyFrame.Pix, textFrame.Pix) {
 		t.Fatal("a document with real inserted text painted identically to an empty document -- text isn't actually reaching the canvas")
+	}
+}
+
+// TestRenderDocumentPaintsANonFloatingImageBlock proves drawImageBlocks
+// (task #107, Phase 30) is genuinely wired into RenderDocument's own
+// real pipeline, not just unit-tested against GioCanvas.DrawImage in
+// isolation (canvas_test.go's own TestDrawImagePaintsRealPixelsIntoTheGivenRect):
+// a document with a real BlockImage line (model.Document.InsertImage,
+// the same portable method the real web build's own image-insert flow
+// calls) paints a genuinely different frame than an otherwise-identical
+// document with no image, and a real pixel near the image's own real
+// laid-out position (model.LayoutDocument's own CharLayout for that
+// line, not a guessed coordinate) is close to the solid test color
+// InsertImage's own src was built from.
+func TestRenderDocumentPaintsANonFloatingImageBlock(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(d *model.Document) (*image.RGBA, *model.Layout) {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{
+			Ops:         &ops,
+			Constraints: layout.Constraints{Max: image.Pt(900, 700)},
+		}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img, lay
+	}
+
+	noImage := model.NewDocumentWithReplica("render-document-no-image")
+	withImage := model.NewDocumentWithReplica("render-document-with-image")
+	src := testPNGDataURL(t, 40, 30, color.NRGBA{G: 255, A: 255})
+	withImage.InsertImage(src, 200, 150)
+
+	noImageFrame, _ := frame(noImage)
+	withImageFrame, lay := frame(withImage)
+
+	if bytes.Equal(noImageFrame.Pix, withImageFrame.Pix) {
+		t.Fatal("a document with a real image block painted identically to one with none -- the image isn't actually reaching the canvas")
+	}
+
+	lines := withImage.LogicalLines()
+	if len(lines) == 0 {
+		t.Fatal("withImage has no logical lines at all")
+	}
+	cl := lay.Chars[lines[0].Start]
+	availWidth := withImage.ColumnWidthAt(1, cl.Column, model.DefaultColumnGap, nil)
+	dw, dh := model.ImageDisplaySize(withImage.Blocks[0], availWidth)
+	if dw <= 0 || dh <= 0 {
+		t.Fatalf("model.ImageDisplaySize = (%v, %v), want a positive size", dw, dh)
+	}
+	top := model.RowBoxTop(cl.Y, model.ImageRowHeight(withImage.Blocks[0], availWidth))
+	cx, cy := int(cl.X+dw/2), int(top+dh/2)
+	r, g, b, a := withImageFrame.At(cx, cy).RGBA()
+	if r>>8 > 60 || g>>8 < 200 || b>>8 > 60 || a>>8 < 200 {
+		t.Fatalf("pixel at the image's own real laid-out center (%d, %d) = rgba(%d,%d,%d,%d), want approximately opaque green", cx, cy, r>>8, g>>8, b>>8, a>>8)
 	}
 }

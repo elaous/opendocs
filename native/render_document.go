@@ -5,12 +5,14 @@
 // redrawImpl lives in the wasm-gated editor package and is tightly
 // coupled to *editor's full browser-only state -- zoom mode,
 // spellcheck squiggles, comments, presence cursors, floating images).
-// This mirrors only the two layers every one of those extras is drawn
-// on top of: the gray backdrop + white page rects, and each real
-// character's own real glyph at its real layout position -- enough to
-// prove a real document genuinely paints on native through the same
-// model.LayoutDocument/model.FontFor math the real web build uses, not
-// a native-only reimplementation of layout.
+// This mirrors only the layers every one of those extras is drawn on
+// top of: the gray backdrop + white page rects, each non-floating
+// BlockImage's own real decoded image (task #107, Phase 30 --
+// drawImageBlocks, floating images still deliberately excluded), and
+// each real character's own real glyph at its real layout position --
+// enough to prove a real document genuinely paints on native through
+// the same model.LayoutDocument/model.FontFor math the real web build
+// uses, not a native-only reimplementation of layout.
 //
 // As of Phase 26 (task #107, MOBILE.md's own Tier B item 7), this also
 // draws a real bounded viewport, not the document's own full height:
@@ -96,6 +98,8 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 		canvas.FillRect(0, d.PageTop(p)-scrollY, w, h)
 	}
 
+	drawImageBlocks(canvas, d, lay, scrollY)
+
 	canvas.SetFillStyle(textColor)
 	n := d.Len()
 	for i := 0; i < n; i++ {
@@ -155,6 +159,54 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 		top := model.RowBoxTop(cl.Y, rh)
 		canvas.SetFillStyle(caretColor)
 		canvas.FillRect(cl.X, top-scrollY, caretWidth, rh)
+	}
+}
+
+// drawImageBlocks paints every non-floating BlockImage line's own
+// image (task #107, Phase 30), called from RenderDocument right after
+// the page rects and before any text -- images sitting under text the
+// same z-order editor/rendering.go's own drawBlockDecorations doc
+// comment establishes (nothing else in this file layers a background
+// decoration under text yet, so this is the only consumer of that
+// ordering here so far). An image line's own row position comes from
+// lay.Chars[l.Start] even though the line itself carries zero real
+// characters (model.Document.InsertImage's own doc comment: "the
+// image always gets a line of its own", empty) -- the same lookup
+// editor/rendering.go's own drawBlockDecorations already relies on,
+// since LayoutDocument still records a real CharLayout entry at that
+// buffer position for exactly this row-geometry purpose.
+//
+// Floating images (ImageFloat != FloatNone) are deliberately skipped:
+// a float's own row position comes from layout.go's separate
+// exclusion-rect mechanism (registerFloat), not this ordinary
+// lay.Chars[l.Start] lookup, and native has no Design-mode surface to
+// make a floated image's own text-wrap effect visible anyway --
+// disclosed in MOBILE.md's own Tier D item 12 writeup as a real
+// follow-up, not an oversight. Crop (BlockMeta.ImageClip*) and
+// rotation (ImageRotation) are likewise not applied here -- always
+// their zero values for any image this phase's own callers can
+// construct (native has no crop/rotate UI of its own yet either), so
+// model.ImageDisplaySize's own crop/rotation math is exercised only in
+// its already-a-no-op identity case; GioCanvas.DrawImage itself has no
+// source-rect/rotate parameters at all yet (see its own doc comment).
+func drawImageBlocks(canvas *GioCanvas, d *model.Document, lay *model.Layout, scrollY float64) {
+	lines := d.LogicalLines()
+	lineCols := model.ColumnCountsByLine(d.Blocks)
+	lineGaps := model.ColumnGapsByLine(d.Blocks)
+	lineWidths := model.ColumnWidthsByLine(d.Blocks)
+	for li, l := range lines {
+		meta := d.Blocks[li]
+		if meta.Kind != model.BlockImage || meta.ImageFloat != model.FloatNone {
+			continue
+		}
+		cl := lay.Chars[l.Start]
+		availWidth := d.ColumnWidthAt(lineCols[li], cl.Column, lineGaps[li], lineWidths[li])
+		w, h := model.ImageDisplaySize(meta, availWidth)
+		if w <= 0 || h <= 0 {
+			continue
+		}
+		top := model.RowBoxTop(cl.Y, model.ImageRowHeight(meta, availWidth))
+		canvas.DrawImage(meta.ImageSrc, cl.X, top-scrollY, w, h)
 	}
 }
 

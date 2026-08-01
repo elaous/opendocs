@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 29 as of this writing).
+Phase 30 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -71,7 +71,12 @@ package already tracks (`RecordUndoPoint`, and a successful Undo/Redo)
 writes it fresh -- the first Tier C increment. As of Phase 29, the
 document canvas also has real Ctrl/Cmd+C/X/V clipboard support, via
 Gio's own real `io/clipboard`/`io/transfer` integration -- plain text
-only, matching the real web build's own posture exactly.
+only, matching the real web build's own posture exactly. As of
+Phase 30, non-floating image blocks paint for real too: a new
+`GioCanvas.DrawImage` decodes and caches real `data:` URL images, drawn
+at each `BlockImage` line's own real laid-out position -- floating
+images, crop, and rotation remain open (MOBILE.md's own Tier D item
+12).
 
 ## Remaining scope, by tier
 
@@ -308,8 +313,18 @@ selection needs exactly what Phase 18 just added.
 
 ### Tier D -- depth/parity (not blocking, real gaps)
 
-12. Images: `GioCanvas.DrawImage*` doesn't exist yet -- no image
-    blocks, backgrounds, avatars.
+12. **Images.** Partially done (Phase 30): `GioCanvas.DrawImage`
+    paints a real, decoded (`image/png`/`jpeg`/`gif`) data: URL image,
+    and `render_document.go`'s own `drawImageBlocks` draws every
+    non-floating `BlockImage` line's own image at its real laid-out
+    position, using the identical `model.ImageDisplaySize`/
+    `RowBoxTop`/`ImageRowHeight` math the real web build uses. Still
+    open: floating images (`ImageFloat != FloatNone` -- no Design-mode
+    surface exists to make their own text-wrap effect visible yet),
+    crop/rotation (no UI to set `ImageClip*`/`ImageRotation` on native
+    yet, though the underlying `ImageDisplaySize` math already handles
+    both), captions, and backgrounds/avatars (`BackgroundImageForPage`
+    isn't wired into `drawPages`' own native equivalent at all).
 13. `redrawImpl`'s other paint layers: spellcheck squiggles, comments,
     presence cursors, Design-mode frame borders, table grids,
     footnotes/headers/page numbers.
@@ -581,6 +596,28 @@ selection needs exactly what Phase 18 just added.
   selection replaces it; `TestPasteFiresOnEditWhenContentArrives`
   confirms `onEdit` fires once the pasted content actually lands, not
   merely when Ctrl+V itself is pressed.
+- **New in Phase 30**: 7 tests. `native/canvas_test.go` (6 tests)
+  covers `GioCanvas`'s new image pieces directly:
+  `TestDecodeDataURLImageDecodesRealPNGBytes`/
+  `TestDecodeDataURLImageRejectsMalformedInput` cover the decode
+  function's success and failure shapes;
+  `TestImageOpForCachesEvenAFailedDecode`/
+  `TestImageOpForCachesARealDecodedImage` confirm both cache paths
+  hold exactly one entry across repeated calls with the same `src`;
+  `TestDrawImagePaintsRealPixelsIntoTheGivenRect` is a real
+  headless-GPU pixel test proving a real solid-red PNG paints a real
+  red pixel at the drawn rect's own center;
+  `TestDrawImageIsANoOpForNonPositiveSize` confirms the same guard
+  `FillRect` already has. `native/render_document_test.go` adds
+  `TestRenderDocumentPaintsANonFloatingImageBlock`, proving
+  `drawImageBlocks` is genuinely wired into `RenderDocument`'s own real
+  pipeline: a document with a real `BlockImage` line paints a
+  different frame than one with none, and a real pixel at the image's
+  own real laid-out center is genuinely the solid test color its
+  `InsertImage` src was built from. A new `testPNGDataURL` test helper
+  (`canvas_test.go`) builds a real, decodable PNG data URL via
+  `image.NewNRGBA`/`png.Encode`, since (unlike `editor/model`'s own
+  test fixtures) these tests genuinely decode their image payloads.
 
 **What's still missing, and why it matters:**
 

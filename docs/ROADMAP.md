@@ -4423,6 +4423,116 @@ depends on what:
   phase (`io/clipboard`/`io/transfer` are already stock Gio packages --
   no new goxgio capability was needed).
 
+  **Phase 30 (done): basic (non-floating) image block rendering on the
+  native document canvas (MOBILE.md's own Tier D item 12).** Until now
+  `GioCanvas` had no image-drawing capability at all -- `native/
+  canvas.go` gains `DrawImage(src string, x, y, w, h float64)`,
+  native's stand-in for `Context2D.DrawImageScaled` (the simplest of
+  `editor/rendering.go`'s own three real `DrawImage*` calls: no
+  source-rect crop, no rotation transform). `decodeDataURLImage` parses
+  `BlockMeta.ImageSrc`'s own real `"data:<mime>;base64,<data>"` form
+  (`strings.Cut` on the last `,`, `base64.StdEncoding.DecodeString`,
+  `image.Decode` with `image/png`/`image/jpeg`/`image/gif` blank-
+  imported for format dispatch) into a real `image.Image`; a new
+  `images map[string]paint.ImageOp` field on `*GioCanvas` caches the
+  decoded `paint.ImageOp` per distinct `src` (including a cached
+  *failure*, so a permanently-broken `src` isn't re-decoded every
+  single frame either) -- the identical "decode once, reuse across
+  frames" reasoning `main.gox.go`'s own `ed.images` cache doc comment
+  already gives for its `<img>` elements, since `RenderDocument` itself
+  runs every frame.
+
+  `DrawImage`'s own paint sequence: `clip.Rect` pushed first, in this
+  call's own absolute canvas-space `(x, y, w, h)` -- the same space
+  `FillRect`/`FillText` already paint in -- so it constrains painting
+  to exactly that on-screen rect regardless of the image's own natural
+  pixel size; a scale-then-offset `op.Affine` (`f32.Affine2D.Scale`
+  about the origin, then `.Offset` -- confirmed via reading
+  `gioui.org/f32/affine.go`'s own implementation that composition order
+  really is scale-first-then-translate, not the reverse) is pushed
+  second, remapping the `ImageOp`'s own `(0,0)-(naturalW,naturalH)`
+  pixel space into that rect -- the same "clip in outer space, transform
+  what paints inside it" split `gioui.org/widget.Image`'s own real
+  `Layout` uses, read as the reference implementation before writing
+  this rather than guessed at.
+
+  New file-scoped `drawImageBlocks` (`render_document.go`) is called
+  from `RenderDocument` right after the page rects, before any text --
+  the same "decorations under text" z-order
+  `editor/rendering.go`'s own `drawBlockDecorations` doc comment
+  establishes. For every logical line whose `BlockMeta.Kind ==
+  BlockImage` and `ImageFloat == FloatNone`, it looks up that line's
+  own row position via `lay.Chars[l.Start]` -- valid even though the
+  line itself carries zero real characters
+  (`model.Document.InsertImage`'s own doc comment: "the image always
+  gets a line of its own", empty), the identical lookup
+  `editor/rendering.go`'s own `drawBlockDecorations` already relies on,
+  confirmed by reading that function before assuming it would work --
+  then reuses the identical portable `model.ImageDisplaySize`/
+  `model.RowBoxTop`/`model.ImageRowHeight`/`d.ColumnWidthAt` math the
+  real web build's own image draw already uses, so native's sizing is
+  byte-for-byte consistent with it, not a simplified reimplementation.
+
+  Disclosed, deliberate scope cuts, both because native has no UI of
+  its own to produce the cases they'd cover yet: floating images
+  (`ImageFloat != FloatNone`) are skipped entirely -- a float's own row
+  position comes from `layout.go`'s separate exclusion-rect mechanism
+  (`registerFloat`), not the ordinary `lay.Chars[l.Start]` lookup this
+  phase uses, and native has no Design-mode surface to make a floated
+  image's own text-wrap effect visible anyway. Crop
+  (`BlockMeta.ImageClip*`) and rotation (`ImageRotation`) are likewise
+  not applied -- always their zero values for any image this phase's
+  own callers can construct (native has no crop/rotate UI either), so
+  `ImageDisplaySize`'s own crop/rotation math only ever runs its
+  already-a-no-op identity case here; `DrawImage` itself has no
+  source-rect/rotate parameters at all yet. Both gaps are now explicit
+  in MOBILE.md's own Tier D item 12 entry, not silently absent.
+
+  Verified with 7 new tests. `native/canvas_test.go` (6 tests) proves
+  `GioCanvas`'s own new pieces directly: `TestDecodeDataURLImageDecodesRealPNGBytes`/
+  `TestDecodeDataURLImageRejectsMalformedInput` cover the decode
+  function's own success and failure shapes; `TestImageOpForCachesEvenAFailedDecode`/
+  `TestImageOpForCachesARealDecodedImage` confirm both cache paths hold
+  exactly one entry across repeated calls with the same `src`, not a
+  fresh decode attempt each time;
+  `TestDrawImagePaintsRealPixelsIntoTheGivenRect` is a real
+  headless-GPU pixel test (mirroring `render_document_test.go`'s own
+  established rigor) proving a real solid-red PNG genuinely paints a
+  red pixel at the drawn rect's own center, not just "something
+  non-blank happened somewhere";
+  `TestDrawImageIsANoOpForNonPositiveSize` confirms the same guard
+  `FillRect`'s own `w<=0`/`h<=0` check already has. `native/
+  render_document_test.go` adds
+  `TestRenderDocumentPaintsANonFloatingImageBlock`, proving
+  `drawImageBlocks` is genuinely wired into `RenderDocument`'s own real
+  pipeline (not just unit-tested against `DrawImage` in isolation): a
+  document with a real `BlockImage` line paints a different frame than
+  an otherwise-identical one with none, and a real pixel at the
+  image's own real laid-out center (`model.LayoutDocument`'s own
+  `CharLayout`, not a guessed coordinate) is genuinely opaque green,
+  the solid test color its `InsertImage` src was built from.
+
+  All 7 new tests needed a real, decodable PNG payload -- unlike
+  `editor/model`'s own test fixtures (`testImageSrc`,
+  `"data:image/png;base64,notarealpayload"`), which never decode since
+  model-level tests only ever exercise layout math. A new
+  `testPNGDataURL(t, w, h, color.NRGBA)` test helper
+  (`canvas_test.go`, reused by `render_document_test.go` in the same
+  package) builds one for real via `image.NewNRGBA`/`png.Encode`/
+  `base64.StdEncoding.EncodeToString`, not a hand-crafted byte literal.
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the full
+  `native` test suite (every earlier phase's own tests included, now
+  including these 7) passes under the same headless-GPU invocation
+  (`LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`,
+  14.211s); the OnDesign root `editor` module is unaffected (no
+  `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless; `gojiberry` is also unaffected this
+  phase (`image/png`/`image/jpeg`/`image/gif`/`encoding/base64` are all
+  plain standard library, and `op`/`op/paint`/`f32` are already stock
+  Gio packages -- no new goxgio capability was needed).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each
