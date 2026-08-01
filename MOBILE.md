@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 40 as of this writing).
+Phase 41 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -456,9 +456,33 @@ selection needs exactly what Phase 18 just added.
     `gioui.org/io/clipboard`/`gioui.org/io/transfer` commands --
     plain text only, matching `editor/clipboard.go`'s own real
     web-build posture.
-15. Accessibility -- Gio has `io/semantic` but nothing here uses it;
-    the web build's screen-reader support (task #88) has no native
-    counterpart.
+15. ~~**Accessibility.**~~ **Done (Phase 41).** Task #88's own native
+    counterpart. Turned out narrower than this line originally read:
+    every real `editor/ui` panel goxgio mounts already carried a real
+    Gio `io/semantic` tree for free (`material.Button`/`material.Label`/
+    `material.Editor`/`material.CheckBox` already call `semantic.*.Add`
+    internally -- true before this phase touched anything, confirmed
+    directly via `input.Router.AppendSemantics`, not just assumed). The
+    real gap was the document canvas alone (raw `GioCanvas` painting,
+    no widget tree, so zero semantic information of its own):
+    `RenderDocumentWidget`'s own viewport `clip.Rect` is now also a real
+    `semantic.Editor` node carrying a live `semantic.LabelOp` of
+    `d.DescribeCursorContext()`, the same portable summary
+    `editor/a11y.go`'s own `updateA11yLive` already pushes into the web
+    build's `#a11y-live` region. Investigating what actually consumes
+    this tree surfaced a real, disclosed platform limitation: in this
+    Gio version, only the Android backend forwards the semantic tree to
+    a real OS accessibility API at all -- desktop backends compute it
+    but hand it to nothing, so a real screen reader on desktop hears
+    nothing from this app specifically, independent of whether the tree
+    itself is correct. A second, real, previously undisclosed gap was
+    found and fixed in `gojiberry/goxgio/render.go` along the way: icon
+    buttons (`iconBtn`, most of the toolbar) silently painted no icon
+    and exposed no accessible name at all, both symptoms of the same
+    `layoutButton` bug (`textOf(n)`-only content, the same problem the
+    "span"/"p" cases already guard against but "button" never did) --
+    fixed with the same shape, plus a real `semantic.DescriptionOp`
+    sourced from the button's own `title`/`aria-label` attribute.
 16. Sync/live-collab, voice/dictation, LLM-backed spellcheck triggers
     on native's own UI.
 
@@ -908,6 +932,32 @@ selection needs exactly what Phase 18 just added.
   failure (`fontpicker_e2e_test.go`, a Playwright fill-timeout on
   `#font-picker-search`) confirmed as a pre-existing, unrelated flake --
   nothing in this phase touched font-picker code.
+- **New in Phase 41**: 2 tests in `native/accessibility_test.go` --
+  `TestRenderDocumentWidgetExposesRealSemanticEditorLabel` (drives a
+  real `RenderDocumentWidget` frame through a real `input.Router`,
+  confirms a real `semantic.Editor` node whose `Label` matches
+  `d.DescribeCursorContext()`, then moves the cursor into a real
+  selection and confirms the label changes to match) and
+  `TestGoxgioPanelsAlreadyExposeRealSemanticsForFree` (renders the real
+  `Toolbar()` component through the real `goxgio.Renderer.Layout` path
+  and confirms a real `semantic.Button` node carries a non-empty
+  `Label` or `Description` -- its own first draft checked only `Label`
+  and failed, since Toolbar's own buttons are almost entirely icon
+  buttons whose real accessible name is a `Description`, caught and
+  fixed by checking what the real semantic tree actually contained).
+  Plus 2 tests in `gojiberry/goxgio/render_test.go`:
+  `TestIconButtonRendersRealIconContentAndClicks` (a real headless-GPU
+  frame-diff against a same-id blank button, proving an icon button's
+  own icon content genuinely paints now, plus a real `Renderer.Click`
+  proving the click handler still fires) and
+  `TestIconButtonExposesAccessibleNameViaSemanticDescription` (a real
+  `input.Router.AppendSemantics` tree containing a `semantic.Button`
+  node whose `Description` matches the button's own `title`
+  attribute). Full `gofmt -l .`/`go build ./...`/`go vet ./...` clean in
+  `gojiberry/goxgio` (its own module) and in `native`; the full
+  `goxgio` suite and the full `native` suite (every earlier phase's own
+  tests plus these 4) both pass under
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`.
 
 **What's still missing, and why it matters:**
 

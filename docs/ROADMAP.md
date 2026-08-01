@@ -5557,6 +5557,132 @@ depends on what:
   sync/collab) remain open too -- accessibility is this same
   three-part instruction's own next clause.
 
+  **Phase 41 (done): accessibility on native -- task #88's own
+  counterpart, the third and final clause of "comments UI, then
+  footnotes both web and mobile, then accessibility."** MOBILE.md's own
+  Tier D item 15 previously read "Gio has `io/semantic` but nothing
+  here uses it" -- literally true of the document canvas (raw
+  `GioCanvas` painting, no widget tree, so zero semantic information of
+  its own), but a broader investigation first, before writing anything,
+  found that's *not* true of the other 31 `editor/ui` panels goxgio
+  already mounts: `gioui.org/widget/material`'s own `material.Button`/
+  `material.Label`/`material.Editor`/`material.CheckBox` -- what
+  goxgio's own `render.go` already builds every button/label/input/
+  checkbox from -- already call `semantic.Button.Add`/
+  `semantic.LabelOp.Add`/`semantic.Editor.Add`/`semantic.SelectedOp.Add`
+  internally, for free, purely as a property of using real Gio material
+  widgets rather than reimplementing painting by hand. Gio's own
+  `input.Router.AppendSemantics` (the same public API
+  `gioui.org/io/input`'s own `semantic_test.go` exercises) is real and
+  testable with no `app.Window` at all -- this phase's own
+  `accessibility_test.go` proves that free coverage directly rather
+  than just asserting it (`TestGoxgioPanelsAlreadyExposeRealSemanticsForFree`).
+
+  The real, closeable gap was narrower than the MOBILE.md line
+  suggested: only the document canvas itself. Closed in
+  `RenderDocumentWidget` (`native/render_document.go`): its own outer
+  `clip.Rect` push (already there, for the viewport) is now also this
+  widget's own real semantic node -- marked `semantic.Editor`, with a
+  real `semantic.LabelOp` of `d.DescribeCursorContext()`, the identical
+  portable summary `editor/model/a11y.go` already computes and
+  `editor/a11y.go`'s own `updateA11yLive` already pushes into the web
+  build's `#a11y-live` aria-live region every redraw (task #88). No
+  no-op-when-unchanged guard was needed the way `updateA11yLive`'s own
+  `ed.a11yLastAnnounced` is: Gio's own semantic diffing
+  (`AppendSemanticDiffs`) only reports a node as changed when its
+  content actually differs frame to frame, so recomputing the identical
+  string on an unchanged redraw is already a no-op as far as any real
+  consumer of the tree observes.
+
+  One real, disclosed platform limitation, found while confirming what
+  actually consumes this tree: in this Gio version (v0.10.1), only the
+  Android backend (`app/os_android.go`, `initAccessibilityNodeInfo`)
+  actually forwards the semantic tree to a real OS accessibility API --
+  the desktop backends this repo's own tests and manual runs use
+  (Linux/macOS/Windows, `app/window.go`) compute the tree
+  (`updateSemantics`) but never hand it to anything. So a real screen
+  reader on desktop today would still hear nothing from this app
+  specifically because no desktop windowing backend asks Gio for its
+  own semantic tree -- not because the tree itself is wrong or missing.
+  Android (task #107's own Phase 28 already confirmed a real `gogio`
+  build target exists) is where this phase's own work actually pays off
+  at the OS level; every other backend gets it for free the moment Gio
+  itself grows the same wiring `os_android.go` already has.
+
+  A second, real, previously undisclosed gap was found and fixed along
+  the way, not routed around, in `gojiberry/goxgio/render.go` itself
+  (mirroring Phase 39's own "found two real capability gaps, fixed
+  them" posture): `layoutButton` rendered every button via
+  `material.Button(th, clk, textOf(n))` unconditionally --
+  `textOf(n)` only concatenates a node's own *direct* `KindText`
+  children, silently dropping any real element child, the identical
+  problem the "span"/"p" cases already guard against with their own
+  `hasElementChild` check (never applied to "button"). `iconBtn`
+  (`editor/ui/toolbar.gox`, the overwhelming majority of real toolbar
+  buttons) produces exactly that shape --
+  `<button><span class="material-symbols-outlined">name</span>label</button>`,
+  usually with `label` == "" -- so an icon button's own icon glyph was
+  silently unpainted on native (nothing ever rendered the span), and
+  its own accessible name was silently "" too (an empty `Text` means an
+  empty `semantic.LabelOp`), the same root cause behind two outwardly
+  different symptoms. Fixed with the same shape the span/p fix already
+  uses: when a button has a real element child, `layoutButton` now
+  renders it for real via `layoutChildren` inside
+  `material.ButtonLayoutStyle`'s own chrome/click handling (not
+  `material.Button`, which only ever paints its own `Text` field),
+  padded to match `material.Button`'s own hardcoded inset so the visual
+  size doesn't shift, plus a real `semantic.DescriptionOp` sourced from
+  the button's own `"aria-label"` (falling back to `"title"`) attribute
+  via a new `accessibleNameOf` helper -- `Description`, not `Label`, is
+  the real Gio convention for a control whose accessible name comes
+  from something other than its own painted text (mirroring
+  `material.IconButtonStyle`'s own `Description` field). Plain
+  text-only buttons (`btn()`, no element children) are untouched --
+  `hasElementChild` false, same `material.Button(th, clk, textOf(n))`
+  path as before, zero behavior change, zero regression risk to every
+  existing goxgio/native test.
+
+  Verified with 4 new tests: 2 in `gojiberry/goxgio/render_test.go`,
+  `TestIconButtonRendersRealIconContentAndClicks` (a real
+  headless-GPU frame-diff against a same-id blank button, proving the
+  icon's own content genuinely paints now, plus a real
+  `Renderer.Click` proving the click handler still fires) and
+  `TestIconButtonExposesAccessibleNameViaSemanticDescription` (a real
+  `input.Router.AppendSemantics` tree containing a `semantic.Button`
+  node whose `Description` is exactly the button's own `"title"`); 2 in
+  `native/accessibility_test.go`,
+  `TestRenderDocumentWidgetExposesRealSemanticEditorLabel` (drives a
+  real `RenderDocumentWidget` frame through a real `input.Router`,
+  confirms a real `semantic.Editor` node whose `Label` matches
+  `d.DescribeCursorContext()` -- then moves the cursor into a real
+  selection and confirms the label changes to match, not a frozen
+  string computed once) and
+  `TestGoxgioPanelsAlreadyExposeRealSemanticsForFree` (renders the real
+  `Toolbar()` component through the real `goxgio.Renderer.Layout` path,
+  confirms at least one real `semantic.Button` node carries a non-empty
+  `Label` or `Description` -- this test's own first draft checked only
+  `Label` and failed, since Toolbar's own buttons are almost entirely
+  icon buttons whose real accessible name is a `Description`, not a
+  `Label`; caught and fixed by checking what the real semantic tree
+  actually contained rather than assuming the naive shape).
+
+  `gofmt -l .`/`go build ./...`/`go vet ./...` clean in `gojiberry/
+  goxgio` (its own independent module, task #198) and in `native`; the
+  full `goxgio` suite and the full `native` suite (every earlier
+  phase's own tests plus these 4) both pass under
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`.
+
+  Remaining, explicitly still open: `updateA11yDocumentText`'s own
+  native counterpart (task #179's full-document-text browse surface --
+  out of scope here, this phase's own scope was task #88's counterpart
+  specifically, the MOBILE.md line this phase set out to close); a
+  visible on-screen focus indicator/high-contrast mode (neither
+  platform has one); and the Android-backend-only OS wiring limitation
+  disclosed above, which is Gio's own gap to close, not this
+  codebase's. Sync/live-collab, voice/dictation, and LLM-backed
+  spellcheck triggers on native's own UI (MOBILE.md's Tier D item 16)
+  remain open too, unrelated to this phase.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

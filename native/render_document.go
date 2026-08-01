@@ -31,6 +31,7 @@ import (
 	"image"
 	"strconv"
 
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 
@@ -888,6 +889,43 @@ func drawFormFieldWidget(canvas *GioCanvas, meta model.BlockMeta, x, boxTop, w, 
 // function's own doc comment for when it fires; pass nil for a
 // genuinely read-only mount (no caller in this codebase does, but a
 // future test harness might).
+//
+// Accessibility (task #107, Phase 41; task #88's own native
+// counterpart): the document canvas below is raw GioCanvas painting --
+// glyph fills and rects, no widget tree -- so it carries zero
+// information for assistive technology on its own, the exact "a
+// canvas-rendered document has no DOM text of its own" gap
+// editor/model/a11y.go's own doc comment describes for the web build.
+// The area clip pushed just below is this widget's own semantic node
+// (io/semantic ops attach to "the most recent pushed clip operation" --
+// see gioui.org/io/semantic's own package doc comment); marking it
+// semantic.Editor and giving it a real semantic.LabelOp of
+// d.DescribeCursorContext() -- the identical portable summary
+// editor/a11y.go's own updateA11yLive pushes into the web build's
+// #a11y-live aria-live region every redraw -- is this widget's own
+// counterpart. No no-op-when-unchanged guard is needed the way
+// updateA11yLive's own ed.a11yLastAnnounced is: Gio's own semantic
+// diffing (AppendSemanticDiffs, consumed by the Android backend today --
+// see this phase's own ROADMAP.md entry for why only Android, not every
+// desktop backend, actually forwards this tree to a real OS
+// accessibility API in this Gio version) only reports a node as changed
+// when its content actually differs frame to frame, so recomputing and
+// re-adding the same LabelOp on an unchanged redraw is already a no-op
+// as far as any real screen reader observes.
+//
+// Every other real native UI -- all 31 editor/ui panels mounted through
+// goxgio, Toolbar included -- already carries real semantics for free:
+// goxgio renders every button/label/input through Gio's own
+// widget/material components (material.Button, material.Label,
+// material.Editor, material.CheckBox), and those already call
+// semantic.Button/semantic.LabelOp/semantic.Editor/semantic.SelectedOp
+// internally (see gioui.org/widget/material's own button.go/label.go/
+// editor.go) -- this was true before this phase touched anything,
+// simply as a property of using real material widgets throughout
+// (goxgio's own render.go doc comment) rather than reimplementing
+// button/label/input painting by hand. This phase's own
+// accessibility_test.go proves that free coverage directly, not just
+// asserts it.
 func RenderDocumentWidget(canvas *GioCanvas, d *model.Document, onEdit func()) func(layout.Context) layout.Dimensions {
 	return func(gtx layout.Context) layout.Dimensions {
 		lay := model.LayoutDocument(canvas, d)
@@ -905,6 +943,8 @@ func RenderDocumentWidget(canvas *GioCanvas, d *model.Document, onEdit func()) f
 
 		size := image.Pt(int(w), int(viewportH))
 		area := clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops)
+		semantic.Editor.Add(gtx.Ops)
+		semantic.LabelOp(d.DescribeCursorContext()).Add(gtx.Ops)
 		RenderDocument(gtx, canvas, d, lay, scrollY)
 		HandleDocumentInput(gtx, canvas, d, lay, size, scrollY, contentH, onEdit)
 		area.Pop()
