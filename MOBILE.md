@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 27 as of this writing).
+Phase 28 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -285,11 +285,21 @@ selection needs exactly what Phase 18 just added.
    fallback (fontscan) rather than the self-hosted fonts the web build
    uses (task #173) -- visually close, not guaranteed identical.
    Bundling/embedding the same font files closes this gap.
-10. **Actual Android build.** `gogio` (Gio's own packaging CLI) is
-    available in this environment's module cache -- worth a dedicated
-    phase to actually cross-compile a real `.apk` and report what
-    breaks, rather than assuming `go build`/`go vet` parity implies a
-    working package.
+10. **Actual Android build.** Attempted (Phase 28) -- **hard-blocked in
+    this sandbox**, same posture as item 11's own iOS/macOS entry.
+    `gogio` itself is available in this environment's module cache and
+    runs, but fails immediately with no `ANDROID_HOME` set (no Android
+    SDK installed anywhere in this sandbox); going a layer deeper, a
+    plain `GOOS=android GOARCH=arm64 go build` (skipping `gogio`'s own
+    packaging step) also fails, both on missing Android NDK headers
+    (`android/log.h`) and on the host's own x86_64 `gcc` choking on
+    ARM64 assembly it was never meant to assemble -- no Android
+    cross-compiler exists here either. Gio's own `app` package needs
+    cgo on Android (real JNI bindings), so there's no `-tags`/
+    `CGO_ENABLED=0` route around it. Needs a real environment with both
+    the Android SDK (`ANDROID_HOME`) and NDK actually installed --
+    multiple gigabytes, not something worth bootstrapping into this
+    sandbox autonomously.
 11. **iOS/macOS.** Hard-blocked in this sandbox -- no Xcode, unchanged
     since Phase 0's own note. Deferred to a real Mac.
 

@@ -4289,6 +4289,64 @@ depends on what:
   phase (no goxgio capability was needed -- `os`/`path/filepath` are
   plain standard library, not something native was missing).
 
+  **Phase 28 (investigated, confirmed blocked): attempted MOBILE.md's
+  own Tier C item 10 -- a real Android `.apk` build via `gogio`.** No
+  code changes this phase -- a pure investigation, the same shape task
+  #50's own "investigate column rendering + scrolling by hand" phase
+  already established for this session: attempt the real thing,
+  report exactly what breaks, rather than assuming `go build`/`go vet`
+  parity implies a working package the way MOBILE.md's own item 10
+  entry already flagged as an open question.
+
+  `gogio` itself is available in this environment's module cache
+  (`gioui.org/cmd@v0.10.0/gogio`, runnable via `go run
+  gioui.org/cmd/gogio@v0.10.0 -target android`) and its own `-help`
+  output confirmed the intended invocation
+  (`-target android -o <path>.apk ./cmd/native`). Running it failed
+  immediately: `gogio: please set ANDROID_HOME to the Android SDK
+  path` -- no Android SDK is installed in this sandbox at all
+  (confirmed by `find`-ing for `android-sdk`/`android-ndk`/`aapt`/
+  `android.jar` anywhere on the filesystem: nothing).
+
+  Went one layer deeper to separate "no SDK" from "no NDK" as two
+  independently blocking gaps, not just one: a plain `CGO_ENABLED=1
+  GOOS=android GOARCH=arm64 go build ./cmd/native` (skipping `gogio`'s
+  own APK-packaging step entirely, testing only whether the Go/cgo
+  cross-compile itself could succeed) also failed, two ways at once --
+  `runtime/cgo`'s own `gcc_arm64.S` produced real GNU assembler syntax
+  errors (`no such instruction: 'stp x29,x30,[sp,'` and similar),
+  because the `gcc` on `$PATH` is the host's own x86_64 Ubuntu
+  toolchain (confirmed via `gcc --version`), not an
+  `aarch64-linux-android`-targeting cross-compiler (`which
+  aarch64-linux-android-clang`/`ndk-build` both found nothing) --
+  cgo happily fed it ARM64 assembly it can't read; and separately,
+  `gcc_android.c`'s own `#include <android/log.h>` failed outright
+  (`No such file or directory`), confirming no Android NDK sysroot
+  headers exist anywhere either. Gio's own `app` package requires cgo
+  on Android (JNI bindings to the real platform), so this isn't a gap
+  `CGO_ENABLED=0` or a `-tags` combination could route around --
+  both a real Android SDK (for `aapt`/`android.jar`/packaging, which
+  `gogio` itself demands via `ANDROID_HOME`) and a real Android NDK
+  (for the cgo cross-compile itself) are missing, and neither is
+  something worth bootstrapping into this sandbox autonomously -- the
+  SDK+NDK download alone runs into the multiple-gigabytes range, a
+  provisioning decision squarely outside this phase's own "implement/
+  verify/document" scope, and this environment's own outbound network
+  is proxied rather than a plain unrestricted connection suited to
+  that scale of download.
+
+  This mirrors task #107's own Phase 0 disclosure for item 11
+  (iOS/macOS: "Hard-blocked in this sandbox -- no Xcode ... Deferred
+  to a real Mac") almost exactly, just for Android instead of iOS --
+  MOBILE.md's own item 10 entry is updated to say so explicitly, so a
+  future phase (or a real environment with the Android SDK/NDK already
+  installed) knows precisely what's still needed rather than
+  re-discovering it from scratch: `ANDROID_HOME` pointed at a real SDK
+  install, plus an NDK on `$PATH` (or referenced via `gogio`'s own
+  NDK-discovery, which piggybacks on `ANDROID_HOME`'s own `ndk/`
+  subdirectory) capable of cross-compiling `aarch64-linux-android`
+  cgo.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each
