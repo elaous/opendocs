@@ -268,6 +268,202 @@ func TestRenderDocumentPaintsAFloatingImageBlock(t *testing.T) {
 	}
 }
 
+// TestRenderDocumentPaintsBulletAndNumberedListMarkers proves
+// drawBlockDecorations (task #107, Phase 33) draws a real bullet
+// symbol/numbered-item index in the row's own left gutter -- closing a
+// gap toolbar_formatting.go's own doc comment explicitly disclosed
+// ("toggling bullet/numbered here genuinely flips the block's own
+// Kind... but render_document.go draws no list-marker glyph for
+// either yet"). Toggling a plain paragraph to a bullet item (via
+// Document.ToggleListKind, the same real method
+// WireToolbarFormatting's own "toolbar-bullet" case calls) must paint
+// a genuinely different frame, with real ink appearing strictly left
+// of the paragraph's own real (gutter-indented) text start --
+// model.GutterIndentFor reserves that gutter specifically so the
+// bullet has somewhere of its own to sit, so comparing against a
+// *separate* plain, non-indented document's own text start (which
+// begins at the same left column edge the bullet symbol itself draws
+// at, level 0 carrying no extra offset) would be comparing the wrong
+// two positions -- the real test is "left of this document's own
+// text", not "left of an unrelated document's."
+func TestRenderDocumentPaintsBulletAndNumberedListMarkers(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(d *model.Document) (*image.RGBA, *model.Layout) {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img, lay
+	}
+
+	plain := model.NewDocumentWithReplica("render-document-plain-paragraph")
+	plain.Insert("Item text")
+
+	bulleted := model.NewDocumentWithReplica("render-document-bulleted")
+	bulleted.Insert("Item text")
+	bulleted.Cursor, bulleted.Anchor = 0, 0
+	bulleted.ToggleListKind(model.BlockBulletItem)
+	if bulleted.Blocks[0].Kind != model.BlockBulletItem {
+		t.Fatalf("Blocks[0].Kind = %v after ToggleListKind, want BlockBulletItem", bulleted.Blocks[0].Kind)
+	}
+
+	plainFrame, _ := frame(plain)
+	bulletedFrame, lay := frame(bulleted)
+	if bytes.Equal(plainFrame.Pix, bulletedFrame.Pix) {
+		t.Fatal("a bulleted paragraph painted identically to a plain one -- drawBlockDecorations isn't painting the bullet glyph")
+	}
+
+	lines := bulleted.LogicalLines()
+	if len(lines) == 0 {
+		t.Fatal("bulleted has no logical lines at all")
+	}
+	cl := lay.Chars[lines[0].Start]
+	// A generous band above/around the real text's own baseline,
+	// covering the bullet glyph's own likely vertical extent regardless
+	// of font-metric specifics -- strictly left of cl.X (the real,
+	// gutter-indented text start), so any ink found here can only be
+	// the bullet glyph, not the paragraph's own text.
+	region, ok := bulletedFrame.SubImage(image.Rect(0, int(cl.Y)-30, int(cl.X), int(cl.Y)+5)).(*image.RGBA)
+	if !ok {
+		t.Fatal("SubImage did not return a *image.RGBA")
+	}
+	if _, ok := nonWhiteBounds(region); !ok {
+		t.Fatalf("no non-white ink found left of the real text start (x=%v, y band [%v, %v]) -- the bullet glyph should sit in the gutter there", cl.X, int(cl.Y)-30, int(cl.Y)+5)
+	}
+}
+
+// TestRenderDocumentPaintsBlockQuoteAndCodeBackground proves
+// drawBlockDecorations paints a blockquote's own left accent bar and a
+// code block's own tinted background rect -- both real
+// editor/rendering.go decorations native drew nothing for before this
+// phase. Built via Document.TryMarkdownShortcut, the same real
+// shortcut-conversion path the web build's own typing triggers (">
+// "/"``` "), not a direct BlockMeta.Kind poke, so this also indirectly
+// confirms the shortcut's own real output renders once wired into
+// RenderDocument's full pipeline.
+func TestRenderDocumentPaintsBlockQuoteAndCodeBackground(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(d *model.Document) *image.RGBA {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img
+	}
+
+	plain := model.NewDocumentWithReplica("render-document-plain-for-quote")
+	plain.Insert("Body text")
+
+	quote := model.NewDocumentWithReplica("render-document-quote")
+	quote.Insert("> ")
+	if !quote.TryMarkdownShortcut(' ') {
+		t.Fatal("expected \"> \" to fire the blockquote shortcut")
+	}
+	quote.Insert("Body text")
+	if quote.Blocks[0].Kind != model.BlockQuote {
+		t.Fatalf("Blocks[0].Kind = %v, want BlockQuote", quote.Blocks[0].Kind)
+	}
+
+	code := model.NewDocumentWithReplica("render-document-code")
+	code.Insert("```")
+	if !code.TryMarkdownShortcut('`') {
+		t.Fatal("expected \"```\" to fire the code-block shortcut")
+	}
+	code.Insert("Body text")
+	if code.Blocks[0].Kind != model.BlockCode {
+		t.Fatalf("Blocks[0].Kind = %v, want BlockCode", code.Blocks[0].Kind)
+	}
+
+	plainFrame := frame(plain)
+	quoteFrame := frame(quote)
+	codeFrame := frame(code)
+
+	if bytes.Equal(plainFrame.Pix, quoteFrame.Pix) {
+		t.Fatal("a blockquote painted identically to a plain paragraph -- drawBlockDecorations isn't painting the quote's own accent bar")
+	}
+	if bytes.Equal(plainFrame.Pix, codeFrame.Pix) {
+		t.Fatal("a code block painted identically to a plain paragraph -- drawBlockDecorations isn't painting the code block's own background tint")
+	}
+}
+
+// TestRenderDocumentPaintsTableCellFillAndBorder proves
+// drawBlockDecorations paints a table cell's own fill/border
+// (model.TableCellColors), closing MOBILE.md's own Tier D item 13
+// "table grids" gap -- built via Document.InsertTable, the same real
+// method the web build's own Insert Table toolbar action calls, so
+// the table's own row/column bookkeeping (retagTable) is genuine, not
+// hand-assembled BlockMeta fixtures.
+func TestRenderDocumentPaintsTableCellFillAndBorder(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(d *model.Document) *image.RGBA {
+		canvas := NewGioCanvas(th.Shaper)
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img
+	}
+
+	plain := model.NewDocumentWithReplica("render-document-plain-for-table")
+	plain.Insert("Body text")
+
+	tabled := model.NewDocumentWithReplica("render-document-table")
+	tabled.InsertTable(2, 2)
+	if tabled.Blocks[0].Kind != model.BlockTableCell {
+		t.Fatalf("Blocks[0].Kind = %v after InsertTable, want BlockTableCell", tabled.Blocks[0].Kind)
+	}
+
+	plainFrame := frame(plain)
+	tabledFrame := frame(tabled)
+	if bytes.Equal(plainFrame.Pix, tabledFrame.Pix) {
+		t.Fatal("a document with a real table painted identically to one without -- drawBlockDecorations isn't painting the table cell fill/border")
+	}
+}
+
 // TestRenderDocumentPaintsPageHeaderFooterAndPageNumber proves
 // drawPageElements (task #107, Phase 31) is genuinely wired into
 // RenderDocument's own real pipeline: a document with real

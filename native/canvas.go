@@ -59,11 +59,12 @@ type GioCanvas struct {
 	shaper *text.Shaper
 	gtx    layout.Context
 
-	fillColor  color.NRGBA
-	fontSize   float64
-	fontFamily string
-	fontBold   bool
-	fontItalic bool
+	fillColor   color.NRGBA
+	strokeColor color.NRGBA
+	fontSize    float64
+	fontFamily  string
+	fontBold    bool
+	fontItalic  bool
 
 	// textAlign/textBaseline are FillText's own horizontal/vertical
 	// text-positioning state (task #107, Phase 31) -- Context2D.
@@ -156,6 +157,16 @@ func parseCSSColor(s string) color.NRGBA {
 // calls it with exactly the two forms parseCSSColor handles).
 func (c *GioCanvas) SetFillStyle(style string) {
 	c.fillColor = parseCSSColor(style)
+}
+
+// SetStrokeStyle sets the color StrokeRect draws its own outline with
+// -- Context2D.SetStrokeStyle's own real semantics, added (task #107,
+// Phase 33) alongside StrokeRect for render_document.go's own
+// drawBlockDecorations, the first caller in this package to need a
+// stroke color distinct from the current fill color (a table cell's
+// own border, drawn over that same cell's own fill).
+func (c *GioCanvas) SetStrokeStyle(style string) {
+	c.strokeColor = parseCSSColor(style)
 }
 
 // cssFontRE parses the CSS font shorthand model.FontFor emits:
@@ -277,6 +288,34 @@ func (c *GioCanvas) ClearRect(x, y, w, h float64) {
 // FillRect paints a solid (x, y, w, h) rect in the current fill color.
 func (c *GioCanvas) FillRect(x, y, w, h float64) {
 	c.fillRectColor(x, y, w, h, c.fillColor)
+}
+
+// strokeWidth is StrokeRect's own fixed outline thickness -- native has
+// no real line-stroking primitive (this file's own package doc comment
+// already notes GioCanvas implements only Fill*/Clear*/FillText, not
+// html.Canvas2D's full ~29-method shape), so StrokeRect draws its
+// outline as four thin FillRect edges instead, the same "a filled rect
+// reads the same as a thin stroked line at this scale" reasoning
+// caretWidth's own doc comment (render_document.go) already establishes
+// for the caret.
+const strokeWidth = 1.0
+
+// StrokeRect paints a strokeWidth-thick outline around (x, y, w, h) in
+// the current stroke color (SetStrokeStyle) -- Context2D.StrokeRect's
+// own real semantics, added (task #107, Phase 33) for
+// drawBlockDecorations' own table-cell borders. The four edges are
+// drawn as ordinary filled rects (see strokeWidth's own doc comment),
+// each full-length along the rect's own perimeter rather than mitered
+// at the corners -- indistinguishable from a real mitered stroke at
+// strokeWidth's own 1px thickness.
+func (c *GioCanvas) StrokeRect(x, y, w, h float64) {
+	if w <= 0 || h <= 0 {
+		return
+	}
+	c.fillRectColor(x, y, w, strokeWidth, c.strokeColor)
+	c.fillRectColor(x, y+h-strokeWidth, w, strokeWidth, c.strokeColor)
+	c.fillRectColor(x, y, strokeWidth, h, c.strokeColor)
+	c.fillRectColor(x+w-strokeWidth, y, strokeWidth, h, c.strokeColor)
 }
 
 func (c *GioCanvas) fillRectColor(x, y, w, h float64, col color.NRGBA) {

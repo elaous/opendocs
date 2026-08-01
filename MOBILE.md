@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 32 as of this writing).
+Phase 33 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -89,7 +89,16 @@ already computes), and images can be cropped/rotated via a new
 `GioCanvas.DrawImageTransformed` -- closing out the rest of Tier D
 item 12's own rendering-pipeline gaps; only captions and backgrounds/
 avatars remain open there, both needing a Design-mode UI surface
-native doesn't have yet.
+native doesn't have yet. As of Phase 33, block decorations paint too:
+bullet/numbered list markers, blockquote accent bars, code/formula
+background tints, table cell fill/border, and multi-column gutter
+dividers (`drawBlockDecorations`, plus new `GioCanvas.SetStrokeStyle`/
+`StrokeRect` to support the table borders) -- closing Tier D item 13's
+own "table grids" gap and a previously-disclosed one
+(`toolbar_formatting.go`'s own doc comment: toggling bullet/numbered
+flipped a block's own `Kind`, but nothing painted the resulting
+glyph). Form field widgets, spellcheck squiggles, comments, presence
+cursors, Design-mode frame borders, and footnotes remain open.
 
 ## Remaining scope, by tier
 
@@ -341,12 +350,19 @@ selection needs exactly what Phase 18 just added.
     captions, and backgrounds/avatars (`BackgroundImageForPage` isn't
     wired into `drawPages`' own native equivalent at all) -- neither
     has a Design-mode UI surface on native yet to set/show it.
-13. `redrawImpl`'s other paint layers, partially done (Phase 31):
-    headers/footers/page numbers now render (`drawPageElements`,
-    reusing `model.ResolveHeaderFooterText`/`ParsePageNumberPosition`/
-    `FormatPageNumber` -- native has no UI to *set* them yet, only to
-    show them). Still open: spellcheck squiggles, comments, presence
-    cursors, Design-mode frame borders, table grids, footnotes.
+13. `redrawImpl`'s other paint layers, partially done (Phase 31,
+    extended Phase 33): headers/footers/page numbers render
+    (`drawPageElements`, reusing `model.ResolveHeaderFooterText`/
+    `ParsePageNumberPosition`/`FormatPageNumber` -- native has no UI
+    to *set* them yet, only to show them). As of Phase 33,
+    `drawBlockDecorations` also renders bullet/numbered list markers,
+    blockquote accent bars, code/formula background tints, table cell
+    fill/border, and multi-column gutter dividers -- table grids are
+    done. Still open: form field widgets (checkbox/text-box/slider --
+    `BlockFormField` is deliberately excluded from
+    `drawBlockDecorations`, needs its own widget-drawing pass),
+    spellcheck squiggles, comments, presence cursors, Design-mode
+    frame borders, footnotes.
 14. ~~**Clipboard (copy/paste) via Gio's system clipboard
     integration.**~~ **Done (Phase 29).** Ctrl/Cmd+C/X/V on
     `native/interact.go`'s own document canvas drive real
@@ -677,6 +693,22 @@ selection needs exactly what Phase 18 just added.
   Phase 32, a real failure once `DrawImageTransformed` started using
   that size as its crop math's own source-rect basis) fixed as part of
   this phase.
+- **New in Phase 33**: 4 tests in `native/render_document_test.go`.
+  `TestRenderDocumentPaintsBulletAndNumberedListMarkers` toggles a
+  plain paragraph to a bullet item via the real `Document.ToggleListKind`
+  and confirms real ink appears strictly left of that same document's
+  own real, gutter-indented text start (`lay.Chars`'s own `cl.X`) --
+  its own first draft instead compared against a *separate* unindented
+  document's own text start and failed, since a plain paragraph
+  reserves no gutter and so starts at the identical column-left edge
+  the bullet symbol itself draws at, making the two positions coincide
+  rather than differ.
+  `TestRenderDocumentPaintsBlockQuoteAndCodeBackground` builds a
+  blockquote and a code block via the real
+  `Document.TryMarkdownShortcut` ("> "/"``` ") and confirms each paints
+  a genuinely different frame than an equivalent plain paragraph.
+  `TestRenderDocumentPaintsTableCellFillAndBorder` builds a real table
+  via `Document.InsertTable` and confirms the same.
 
 **What's still missing, and why it matters:**
 

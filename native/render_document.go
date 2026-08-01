@@ -71,6 +71,16 @@ const (
 	pageElementColor    = "rgb(107, 114, 128)"
 	pageElementFontSize = 10.0
 	pageElementInset    = 50.0
+	// decorationTextColor/blockQuoteColor/codeBlockColor/formulaColor/
+	// columnGutterColor (task #107, Phase 33) mirror
+	// editor/rendering.go's own drawBlockDecorations hardcoded fill
+	// styles exactly, the same disclosed constant duplication every
+	// other real-web-build color in this file already makes.
+	decorationTextColor = "rgb(55, 65, 81)"
+	blockQuoteColor     = "rgb(148, 163, 184)"
+	codeBlockColor      = "rgba(243, 244, 246, 1)"
+	formulaColor        = "rgba(238, 235, 255, 0.6)"
+	columnGutterColor   = "rgb(229, 231, 235)"
 )
 
 // RenderDocument draws d onto canvas for one frame, against lay (this
@@ -114,6 +124,7 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 	}
 
 	drawImageBlocks(canvas, d, lay, scrollY)
+	drawBlockDecorations(canvas, d, lay, scrollY)
 
 	canvas.SetFillStyle(textColor)
 	n := d.Len()
@@ -308,6 +319,109 @@ func drawImageBlocks(canvas *GioCanvas, d *model.Document, lay *model.Layout, sc
 		sw := meta.ImageW * (1 - meta.ImageClipLeft - meta.ImageClipRight)
 		sh := meta.ImageH * (1 - meta.ImageClipTop - meta.ImageClipBottom)
 		canvas.DrawImageTransformed(meta.ImageSrc, sx, sy, sw, sh, cl.X, top-scrollY, w, h, float64(meta.ImageRotation))
+	}
+}
+
+// drawBlockDecorations paints every non-image, non-form-field block's
+// own kind-specific decoration (task #107, Phase 33), mirroring
+// editor/rendering.go's own function of the same name: a bullet
+// symbol/numbered-item index drawn to the left of the row, a
+// blockquote's own left accent bar, a code/formula block's own tinted
+// background rect, a table cell's own fill/border, and (for a
+// multi-column line) thin gutter dividers between columns. Called from
+// RenderDocument right after drawImageBlocks and before the main
+// character-glyph loop -- the same "decoration under text" ordering
+// drawImageBlocks' own doc comment already establishes, since none of
+// these decorations paint over real document text (a bullet symbol/
+// item number sits in the row's own left gutter, never under a real
+// character; every other case here is a background fill drawn before
+// the text loop overpaints its own real glyphs on top).
+//
+// BlockImage and BlockFormField are deliberately excluded: images are
+// drawImageBlocks' own job already, and form fields need their own
+// widget-drawing pass (checkbox/text-box/slider) this phase doesn't
+// attempt -- both remain open in MOBILE.md's own Tier D list. A table
+// cell's own caption-equivalent (none exists) and a bullet's own
+// document-level custom symbol (BulletSymbolForLevel's own cfg
+// parameter) fall back to model.DefaultConfig() here since native has
+// no UI of its own yet to customize it -- the same "no UI to set X
+// yet, only to correctly show a document that already carries it"
+// posture drawImageBlocks' own doc comment already takes for crop/
+// rotation.
+func drawBlockDecorations(canvas *GioCanvas, d *model.Document, lay *model.Layout, scrollY float64) {
+	lines := d.LogicalLines()
+	lineCols := model.ColumnCountsByLine(d.Blocks)
+	lineGaps := model.ColumnGapsByLine(d.Blocks)
+	lineWidths := model.ColumnWidthsByLine(d.Blocks)
+	lineMaxSizes := d.MaxFontSizeByLine()
+	cfg := model.DefaultConfig()
+
+	for li, l := range lines {
+		kind := d.Blocks[li].Kind
+		if kind == model.BlockImage || kind == model.BlockFormField {
+			continue
+		}
+		style := d.StyleForBlock(li)
+		cl := lay.Chars[l.Start]
+		y := cl.Y - scrollY
+		maxSize := 0.0
+		if li < len(lineMaxSizes) {
+			maxSize = lineMaxSizes[li]
+		}
+		rh := model.RowHeightForLine(style, maxSize)
+		gap := lineGaps[li]
+		widths := lineWidths[li]
+		if kind == model.BlockTableCell {
+			if start, rows, tblCols, ok := d.TableBoundsAt(li); ok && d.TableGeometryOK(start, rows, tblCols) {
+				rh = d.TableRowHeightsAt(start, rows, tblCols, lineMaxSizes)[d.Blocks[li].TableRow]
+			}
+		}
+
+		n := lineCols[li]
+		colX := d.ColumnLeftAt(n, cl.Column, gap, widths)
+		boxTop := model.RowBoxTop(y, rh)
+
+		if n > 1 {
+			canvas.SetFillStyle(columnGutterColor)
+			for c := 0; c < n-1; c++ {
+				gutterX := d.ColumnLeftAt(n, c, gap, widths) + d.ColumnWidthAt(n, c, gap, widths) + gap/2
+				canvas.FillRect(gutterX, boxTop, strokeWidth, rh)
+			}
+		}
+
+		switch kind {
+		case model.BlockBulletItem:
+			canvas.SetFillStyle(decorationTextColor)
+			canvas.SetFont(model.FontFor(model.BlockParagraph, model.NormalStyle(), model.CharFormat{}))
+			level := d.Blocks[li].Level
+			bulletX := colX + float64(level)*model.BulletLevelIndentPx
+			canvas.FillText(model.BulletSymbolForLevel(d, cfg, level), bulletX, y)
+		case model.BlockNumberedItem:
+			canvas.SetFillStyle(decorationTextColor)
+			canvas.SetFont(model.FontFor(model.BlockParagraph, model.NormalStyle(), model.CharFormat{}))
+			canvas.FillText(strconv.Itoa(model.NumberedItemIndex(d.Blocks, li))+".", colX, y)
+		case model.BlockQuote:
+			canvas.SetFillStyle(blockQuoteColor)
+			canvas.FillRect(colX+4, boxTop, 3, rh)
+		case model.BlockCode:
+			canvas.SetFillStyle(codeBlockColor)
+			canvas.FillRect(colX, boxTop, d.ColumnWidthAt(n, cl.Column, gap, widths), rh)
+		case model.BlockFormula:
+			canvas.SetFillStyle(formulaColor)
+			canvas.FillRect(colX, boxTop, d.ColumnWidthAt(n, cl.Column, gap, widths), rh)
+		case model.BlockTableCell:
+			meta := d.Blocks[li]
+			_, cellW := model.TableCellRect(meta, 0, d.ColumnWidthAt(n, cl.Column, gap, widths))
+			fill, border := model.TableCellColors(meta.TableScheme, meta.TableRow)
+			if fill != "" {
+				canvas.SetFillStyle(fill)
+				canvas.FillRect(cl.X, boxTop, cellW, rh)
+			}
+			if border != "" {
+				canvas.SetStrokeStyle(border)
+				canvas.StrokeRect(cl.X, boxTop, cellW, rh)
+			}
+		}
 	}
 }
 

@@ -32,13 +32,15 @@
 // "toolbar-columns-1-2" (mixed-ratio column layouts, tied to the
 // Frame/ColumnFrames model Phase 2 introduced -- no Design-mode frame
 // rendering exists on native yet to make that visible at all);
-// zoom/pagesize/float/wrap (view-only or image-only -- no image
-// blocks on native yet, Tier D's own gap list). Also worth noting:
-// toggling bullet/numbered here genuinely flips the block's own Kind
-// (BlockBulletItem/BlockNumberedItem), but render_document.go draws no
-// list-marker glyph for either yet -- an existing, already-disclosed
-// rendering gap (see that file's own package doc comment listing what
-// of redrawImpl's it doesn't attempt), not something this phase adds.
+// zoom/pagesize/float/wrap (view-only, or image float/wrap -- no
+// Design-mode surface exists on native to make either visible yet,
+// Tier D's own gap list).
+//
+// Toggling bullet/numbered here genuinely flips the block's own Kind
+// (BlockBulletItem/BlockNumberedItem); as of task #107 Phase 33,
+// render_document.go's own drawBlockDecorations paints the real
+// resulting bullet symbol/numbered-item index too (this file's own
+// earlier doc comment disclosed that gap; Phase 33 closed it).
 package native
 
 import (

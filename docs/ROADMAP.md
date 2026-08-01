@@ -4744,6 +4744,88 @@ depends on what:
   `FillText` call under the image, not just a `DrawImageTransformed`
   call.
 
+  **Phase 33 (done): block decorations on the native document canvas
+  -- bullet/numbered list markers, blockquote accent bar, code/
+  formula background tints, table cell fill/border, and multi-column
+  gutter dividers, closing MOBILE.md's own Tier D item 13 "table
+  grids" gap plus a previously-undisclosed one
+  `toolbar_formatting.go`'s own doc comment had already flagged:
+  toggling bullet/numbered genuinely flipped a block's own `Kind`, but
+  nothing painted the resulting glyph.** New `render_document.go`
+  function `drawBlockDecorations` mirrors `editor/rendering.go`'s own
+  function of the same name field for field, narrowed to the cases
+  that don't need a dedicated widget-drawing pass of their own:
+  `BlockBulletItem`/`BlockNumberedItem` (a real bullet symbol via
+  `model.BulletSymbolForLevel`, or a real numbered index via
+  `model.NumberedItemIndex`, drawn in the row's own left gutter),
+  `BlockQuote` (a left accent bar), `BlockCode`/`BlockFormula` (a
+  tinted background rect), `BlockTableCell` (fill/border via
+  `model.TableCellColors`), and a multi-column line's own gutter
+  dividers between columns. `BlockImage` (drawImageBlocks' own job
+  already) and `BlockFormField` (needs its own checkbox/text-box/
+  slider widget-drawing pass, a real but separate follow-up) are
+  deliberately excluded, called out in the function's own doc comment
+  rather than silently skipped without explanation.
+
+  `GioCanvas` (`canvas.go`) gains `SetStrokeStyle`/`StrokeRect` --
+  native's stand-in for `Context2D.SetStrokeStyle`/`StrokeRect`, the
+  first real caller in this package needing a stroke color distinct
+  from the current fill color (a table cell's own border, painted
+  over that same cell's own fill). Like the caret before it (see
+  `caretWidth`'s own doc comment), `StrokeRect` has no real
+  line-stroking primitive to call -- `GioCanvas` never implemented
+  more than Fill*/Clear*/FillText/DrawImage* -- so it draws its own
+  1px outline as four ordinary filled rects instead, indistinguishable
+  from a real mitered stroke at that thickness.
+
+  A bullet's own document-level custom symbol
+  (`BulletSymbolForLevel`'s own `cfg AppConfig` parameter) falls back
+  to `model.DefaultConfig()` inside `drawBlockDecorations` rather than
+  threading a real `*model.AppConfig` through
+  `RenderDocument`/`RenderDocumentWidget`'s own signatures (which
+  would have touched roughly ten existing call sites across
+  `cmd/native/main.go` and four test files, `interact_test.go`,
+  `render_document_test.go`, and `scroll_test.go` among them, for a
+  capability native has no UI of its own to customize yet) -- the same
+  "no UI to set X yet, only to correctly show a document that already
+  carries it" posture `drawImageBlocks`' own doc comment already
+  established for crop/rotation, applied here to a config value
+  instead of a per-document field.
+
+  Verified with 4 new tests in `native/render_document_test.go`, all
+  headless-GPU pixel tests against a real painted frame, not the
+  production code's own internal math re-asserted against itself.
+  `TestRenderDocumentPaintsBulletAndNumberedListMarkers` toggles a
+  plain paragraph to a bullet item via `Document.ToggleListKind` (the
+  same real method `WireToolbarFormatting`'s own "toolbar-bullet" case
+  calls) and confirms real ink appears strictly left of that same
+  document's own real, gutter-indented text start (`lay.Chars`'s own
+  `cl.X`) -- not left of a *separate* unindented document's own text
+  start, which this test's own first draft mistakenly compared against
+  and failed: a plain paragraph reserves no gutter at all, so its own
+  text starts at the identical column-left edge the bullet symbol
+  itself draws at (level 0 carries no extra offset), making the two
+  positions coincide rather than differ. `TestRenderDocumentPaintsBlockQuoteAndCodeBackground`
+  builds a blockquote and a code block via `Document.TryMarkdownShortcut`
+  (the real "> "/"``` " shortcut conversion path, not a direct
+  `BlockMeta.Kind` poke) and confirms each paints a genuinely different
+  frame than an equivalent plain paragraph.
+  `TestRenderDocumentPaintsTableCellFillAndBorder` builds a real table
+  via `Document.InsertTable` and confirms the same.
+
+  Full `go build`/`go vet`/`gofmt -l .` clean in `native`, the full
+  `native` test suite (every earlier phase's own tests plus these 4)
+  passes under `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...
+  -count=1` (13.9s); the OnDesign root `editor` module is unaffected
+  (no `editor/*` files touched this phase) and its own `go build`/`go
+  vet`/`gofmt -l .` (both plain and `GOOS=js GOARCH=wasm`) were
+  re-confirmed clean regardless.
+
+  Remaining, explicitly still open: `BlockFormField` widgets
+  (checkbox/text-box/slider), spellcheck squiggles, comments, presence
+  cursors, Design-mode frame borders, and footnotes -- the rest of
+  MOBILE.md's own Tier D item 13 list.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each
