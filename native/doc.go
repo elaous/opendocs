@@ -53,6 +53,17 @@ type DocState struct {
 	// way editor/main.gox.go's own ed.peers feeds drawPeerCursors.
 	// nil until the first successful SyncTick.
 	Peers []model.PresencePeer
+
+	// grammarClient (task #107, Phase 46) is nil unless EnableGrammarLLM
+	// was called -- the same opt-in-only posture sync/syncClient just
+	// above already take. GrammarLLMIssues is the last real
+	// []model.GrammarIssue GrammarLLMCheck fetched, exported so
+	// render_document.go's own squiggle pass can read it directly the
+	// same way canvas.peers/canvas.spell already feed their own passes
+	// (see grammar.go's own doc comment for the fuller design). nil
+	// until the first successful GrammarLLMCheck.
+	grammarClient    *GrammarClient
+	GrammarLLMIssues []model.GrammarIssue
 }
 
 // NewDocState creates a real document under the given replica identity

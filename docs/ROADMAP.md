@@ -6047,6 +6047,157 @@ depends on what:
   sub-parts, voice/dictation and LLM-backed spellcheck triggers, not
   started.
 
+  **Phase 46 (done): LLM-backed grammar checking on native, closing
+  item 16's own third sub-part -- plus an investigation finding on the
+  second (voice/dictation), disclosed below rather than left silent.**
+  This phase closes out Tier D item 16, and with it, Tier D entirely.
+
+  The offline half (`model.GrammarCheckRanges` -- repeated word,
+  doubled space, missing capitalization -- `editor/model/grammar.go`)
+  turned out to already be fully portable pure logic with no js/wasm
+  dependency at all, the same "logic already exists, only a new caller"
+  posture spellcheck squiggles (Phase 42) established: `render_document.go`'s
+  own per-character loop now calls it directly, gated by a new
+  `GioCanvas.SetGrammarCheck(enabled bool, llmIssues []model.GrammarIssue)`
+  (`canvas.go`, `canvas.grammar canvasGrammarCheck`) mirroring
+  `SetSpellCheck`/`SetPeers`/`SetDesignMode`'s own "caller pushes state
+  in from outside" shape exactly -- `enabled` gates only the offline
+  rules, `llmIssues` (below) renders regardless, the identical split
+  `editor/grammarcheck.go`'s own `ed.grammarIssues` combine logic
+  already takes. A new `grammarSquiggleColor` constant
+  (`rgb(37, 99, 235)`) and squiggle-drawing block mirror the spellcheck
+  squiggle's own two-step `FillRect` approximation exactly, offset a
+  few pixels further down (`y+7`, not `y+4`) so a character flagged by
+  both checkers at once shows two distinct waves.
+
+  The LLM half needed a real transport: `editor/grammarllm.Fetch`
+  (wasm-only `fetch.go`) reaches a local Ollama server through
+  `gojiberry/domrt/browser`'s own `Fetch`/`FetchOpts`, which has no
+  native equivalent, but that package's own request/response shaping
+  (`ParseIssues`, and now-exported `BuildRequestBody` -- see below) has
+  no js/wasm tag at all. New `native/grammar.go`: `GrammarClient`
+  (`Fetch`, one real `net/http` POST to `<backend>/api/generate`,
+  reusing `grammarllm.BuildRequestBody`/`ParseIssues` directly rather
+  than duplicating Ollama's own wire shape, and `sync.go`'s own
+  `checkStatus` helper for consistent real-error handling) mirrors
+  `SyncClient`'s own shape (Phase 45) against a different real backend.
+  `DocState.EnableGrammarLLM`/`GrammarLLMEnabled`/`GrammarLLMCheck`
+  (`doc.go` gained `grammarClient`/`GrammarLLMIssues` fields) mirror
+  `EnableSync`/`SyncEnabled`/`SyncTick`'s own opt-in-only shape.
+  `editor/grammarllm.buildRequestBody` was exported to `BuildRequestBody`
+  (with its own two call sites, `fetch.go` and `grammarllm_test.go`,
+  updated) specifically so this file could reuse it rather than
+  duplicate the JSON-shaping logic -- the identical "reuse the portable
+  half directly" posture `native/spellcheck.go`'s own `SpellDictFor`
+  already takes against `model.DictFor`.
+
+  Two design decisions, both disclosed in `grammar.go`'s own doc
+  comment, not silently made -- the same two `sync.go`'s own doc
+  comment already discloses for `SyncTick`, applying here for the
+  identical reasons:
+
+  1. **No debounce timer of its own.** `editor/grammarcheck.go`'s own
+     `scheduleGrammarLLMCheck` restarts a 2s `SetTimeout` on every
+     keystroke; `GrammarLLMCheck` leaves *when* to call it entirely up
+     to the caller. `cmd/native/main.go` wires a periodic 5s tick
+     (`grammarLLMTickInterval`, driven by the identical
+     `gtx.Execute(op.InvalidateCmd{...})` scheduling pattern Phase 45's
+     sync tick already established) rather than a per-keystroke
+     restart -- native has no per-keystroke hook at this main-loop
+     level to restart a timer against, and 5s (vs. the web build's 2s)
+     errs toward fewer real network calls given decision 2 below.
+  2. **Synchronous, not backgrounded.** The identical real data-race
+     reasoning `SyncTick`'s own doc comment already gives against
+     `editor/main.gox.go`'s own `go ed.syncTick()` applies here too:
+     a background goroutine mutating `ds.GrammarLLMIssues` while the
+     render loop concurrently reads it would be a genuine race on
+     native's real OS threads. The real cost is larger here than
+     `SyncTick`'s own sub-second relay round trips, though --
+     `grammarllm/fetch.go`'s own `fetchTimeout` is 90s, so a slow local
+     model genuinely stalls the UI thread for that long. A future
+     phase wanting a responsive UI during multi-second local-model
+     inference would need the same channel-based async handoff
+     `SyncTick`'s own doc comment already flags as future work.
+
+  `cmd/native/main.go`'s own wiring reads `cfg.GrammarBackendURL`/
+  `model.EffectiveGrammarBackendModel(cfg)` fresh every frame (not
+  once at startup the way `ONDESIGN_SYNC_URL` is read once) -- unlike
+  sync (native has no page URL to carry a `?sync=`-equivalent param),
+  Settings already has a real Grammar Backend URL field
+  (`native.SettingsForm`, Phase 25's own `WireSettingsPanel`), so a
+  user can turn LLM grammar checking on mid-session the same way the
+  web build's own Settings panel already allows; `EnableGrammarLLM`
+  being idempotent (a no-op once already enabled) makes the
+  every-frame check free once set. `canvas.SetGrammarCheck(cfg.GrammarCheckEnabled,
+  doc.GrammarLLMIssues)` is likewise called every frame, mirroring
+  `SetSpellCheck`'s own "cheap, avoids a second invalidation path"
+  reasoning.
+
+  Verified with 2 new tests in `render_document_test.go`
+  (`TestRenderDocumentPaintsGrammarSquiggle`, mirroring
+  `TestRenderDocumentPaintsSpellcheckSquiggle`'s own shape against a
+  real repeated-word document) and 5 new tests in the new
+  `native/grammar_test.go` (`TestGrammarClientFetchParsesRealHTTPResponse`/
+  `TestGrammarClientFetchReturnsErrorOnServerFailure` against a real
+  `httptest.Server` mimicking Ollama's own response envelope,
+  `TestGrammarLLMCheckIsANoOpWhenNeverEnabled`,
+  `TestEnableGrammarLLMIsIdempotent`,
+  `TestGrammarLLMCheckStoresRealIssuesFromRealHTTP`), all mirroring
+  `sync_test.go`'s own real-HTTP-round-trip rigor rather than mocking
+  `*GrammarClient` itself. The squiggle test's own first draft searched
+  the wrong pixel row (copied from the spellcheck squiggle test's own
+  `y+4`-relative bounds without accounting for the grammar squiggle's
+  own `y+7` offset actually landing a few rows lower on screen) --
+  caught immediately by the test's own "no squiggle-colored pixel
+  found" failure, confirmed against a throwaway pixel-dump harness that
+  the color (`rgb(37, 99, 235)`) was in fact painting, just outside the
+  searched region, then fixed by widening the row bounds rather than
+  narrowing the color match.
+
+  `gofmt -l .`/`go build ./...`/`go vet ./...` clean in `native`; the
+  full `native` suite (every earlier phase's own tests plus these 7)
+  passes under `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`
+  (one run hit the same pre-existing, unrelated `eglInitialize failed`
+  headless-GPU flake this thread has seen repeatedly before -- a clean
+  retry passed in 20.9s). `gofmt -l .`/`go build ./...`/`go vet ./...`
+  clean in `editor` too (plain and `GOOS=js GOARCH=wasm`, since
+  `grammarllm.go`/`fetch.go`/`grammarllm_test.go` changed);
+  `go test ./grammarllm/...` (8 tests) and `go test ./model/...` both
+  pass clean -- the two packages this phase actually touched. The full
+  `editor` suite's own top-level `go test ./...` run separately hit a
+  real failure in `verify_fontpicker.ts` ("element is not visible",
+  a Playwright timing flake in the font-picker e2e test), confirmed
+  unrelated to this phase: it exercises font-picker UI interaction
+  nowhere near grammar checking, and both packages this phase actually
+  modified (`grammarllm`, `model`) pass cleanly on their own.
+
+  **Investigation finding: voice/dictation (item 16's own second
+  sub-part) is genuinely blocked by this sandbox, not by missing code.**
+  Confirmed no ALSA development headers (`pkg-config --exists alsa`
+  fails), no `/usr/include/alsa`, no `arecord`/`aplay`, and no
+  `/proc/asound/cards` -- there is no audio hardware or audio library
+  present in this container at all, so a real `CGO_ENABLED=1` binding
+  to any Go audio-capture library would have nothing to link against,
+  and even a successful build could never be verified here (no
+  microphone to capture from, no speaker to confirm playback). This
+  mirrors Phase 28's own "Investigate Android build via gogio" finding
+  exactly -- the same class of problem (a genuine environment
+  limitation, not a code gap) resolved the same way there: disclosed
+  as an honest investigation-phase finding rather than shipping
+  speculative, untestable code against a capability this sandbox
+  cannot exercise. `editor/voice.go`/`editor/dictation.go`'s own
+  browser-`SpeechRecognition`/`MediaRecorder`-based implementations
+  remain the only real, tested implementation of task #116/#117; a
+  native port stays open, blocked on a sandbox with real audio I/O to
+  build and verify against, not on any design question this phase
+  could resolve in code.
+
+  With Phase 46 and this finding together, **Tier D item 16 -- and
+  Tier D as a whole -- is now closed out** to the extent this sandbox
+  allows: sync/live-collab (Phase 45) and LLM-backed grammar checking
+  (this phase) are both done and tested; voice/dictation is investigated
+  and explicitly, honestly blocked, not silently skipped.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

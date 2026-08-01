@@ -26,7 +26,7 @@ const fetchTimeout = 90 * time.Second
 // this from its own goroutine, never directly inside a DOM event
 // callback, the same rule editor/translate's own Fetch follows.
 func Fetch(backend, model, text string) ([]Issue, error) {
-	body, err := buildRequestBody(model, text)
+	body, err := BuildRequestBody(model, text)
 	if err != nil {
 		return nil, err
 	}

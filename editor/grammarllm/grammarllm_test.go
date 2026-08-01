@@ -74,18 +74,18 @@ func TestPromptForIncludesTheText(t *testing.T) {
 }
 
 func TestBuildRequestBodyIncludesModelAndPrompt(t *testing.T) {
-	body, err := buildRequestBody("llama3.2", "hello")
+	body, err := BuildRequestBody("llama3.2", "hello")
 	if err != nil {
-		t.Fatalf("buildRequestBody: %v", err)
+		t.Fatalf("BuildRequestBody: %v", err)
 	}
 	s := string(body)
 	if !strings.Contains(s, `"model":"llama3.2"`) {
-		t.Fatalf("buildRequestBody should include the model name, got %s", s)
+		t.Fatalf("BuildRequestBody should include the model name, got %s", s)
 	}
 	if !strings.Contains(s, `"format":"json"`) {
-		t.Fatalf("buildRequestBody should request JSON format, got %s", s)
+		t.Fatalf("BuildRequestBody should request JSON format, got %s", s)
 	}
 	if !strings.Contains(s, `"stream":false`) {
-		t.Fatalf("buildRequestBody should disable streaming, got %s", s)
+		t.Fatalf("BuildRequestBody should disable streaming, got %s", s)
 	}
 }

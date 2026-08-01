@@ -1397,6 +1397,86 @@ func TestRenderDocumentPaintsSpellcheckSquiggle(t *testing.T) {
 	}
 }
 
+// TestRenderDocumentPaintsGrammarSquiggle proves canvas.SetGrammarCheck/
+// RenderDocument's own grammar-issue squiggle pass (task #107, Phase
+// 46) genuinely reaches the canvas, mirroring
+// TestRenderDocumentPaintsSpellcheckSquiggle's own shape exactly: with
+// SetGrammarCheck never called, canvas.grammar.enabled stays false (its
+// own zero value) and a document containing a real repeated word (one
+// of model.GrammarCheckRanges' own three offline rules,
+// repeatedWordIssues) paints identically to a plain baseline. Once
+// SetGrammarCheck(true, nil) is given, the same document paints a real
+// blue pixel in the repeated word's own row -- proving this isn't just
+// "the frame changed somewhere" but specifically that
+// grammarSquiggleColor (rgb(37, 99, 235)) landed where the grammar
+// squiggle draw block computes it, a few pixels below where the
+// spellcheck squiggle test above finds its own red pixel.
+func TestRenderDocumentPaintsGrammarSquiggle(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	const repeated = "the the"
+
+	frame := func(grammarCheckOn bool) *image.RGBA {
+		canvas := NewGioCanvas(th.Shaper)
+		if grammarCheckOn {
+			canvas.SetGrammarCheck(true, nil)
+		}
+		d := model.NewDocumentWithReplica("render-document-grammar-test")
+		d.Insert(repeated)
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img
+	}
+
+	withoutGrammarCheck := frame(false)
+	withGrammarCheck := frame(true)
+	if bytes.Equal(withoutGrammarCheck.Pix, withGrammarCheck.Pix) {
+		t.Fatal("frame with SetGrammarCheck(true, nil) painted identically to one with grammar checking never enabled -- the squiggle isn't reaching the canvas")
+	}
+
+	row := image.Rect(0, 60, 300, 120)
+	blue := func(r, g, b uint32) bool { return b > 180 && b < 255 && r < 100 && g < 160 }
+	found := false
+	for y := row.Min.Y; y < row.Max.Y && !found; y++ {
+		for x := row.Min.X; x < row.Max.X; x++ {
+			r, g, b, _ := withGrammarCheck.At(x, y).RGBA()
+			if blue(r>>8, g>>8, b>>8) {
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		t.Error("no blue squiggle-colored pixel found in the repeated word's own row")
+	}
+
+	// The "off" frame must never show that same blue pixel anywhere --
+	// confirms the earlier byte-diff wasn't coincidentally caused by
+	// something else entirely.
+	for y := row.Min.Y; y < row.Max.Y; y++ {
+		for x := row.Min.X; x < row.Max.X; x++ {
+			r, g, b, _ := withoutGrammarCheck.At(x, y).RGBA()
+			if blue(r>>8, g>>8, b>>8) {
+				t.Fatal("a blue squiggle-colored pixel was found even with SetGrammarCheck never called -- canvas.grammar.enabled isn't defaulting to off")
+			}
+		}
+	}
+}
+
 // TestRenderDocumentPaintsPeerCursor proves canvas.SetPeers/
 // drawPeerCursors (task #107, Phase 43) genuinely reach the canvas: a
 // real model.PresencePeer (built via model.LocalPresence, the same

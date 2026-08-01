@@ -185,6 +185,18 @@ import (
 // anything actually changed.
 const syncTickInterval = 1200 * time.Millisecond
 
+// grammarLLMTickInterval is a periodic poll, not editor/grammarcheck.go's
+// own per-keystroke-restarted 2s debounce (grammarLLMDebounceMs) --
+// native has no per-keystroke hook at this main-loop level to restart a
+// timer against, and GrammarLLMCheck's own doc comment already
+// discloses that leaving *when* to call it is this phase's own
+// deliberate scope boundary. 5s (vs the web build's 2s) errs toward
+// fewer real network calls, since each one here blocks this same
+// goroutine for as long as the configured Ollama backend takes to
+// respond (up to fetchTimeout, 90s) rather than running in the
+// background.
+const grammarLLMTickInterval = 5 * time.Second
+
 func main() {
 	go func() {
 		w := new(app.Window)
@@ -234,6 +246,17 @@ func run(w *app.Window) error {
 	}
 	var lastSyncTick time.Time
 
+	// Grammar LLM (task #107, Phase 46) is opt-in via cfg's own
+	// GrammarBackendURL rather than a fresh env var -- unlike sync's
+	// ONDESIGN_SYNC_URL (native has no page URL to carry sync's own
+	// ?sync= param), a real Grammar Backend URL field already exists on
+	// Settings (native.SettingsForm, wired by Phase 25's own
+	// WireSettingsPanel), so this is checked fresh every frame below
+	// rather than once here, letting a user turn LLM grammar checking on
+	// mid-session through Settings the same way the real web build's own
+	// Settings panel already allows.
+	var lastGrammarTick time.Time
+
 	var ops op.Ops
 	for {
 		switch e := w.Event().(type) {
@@ -259,6 +282,25 @@ func run(w *app.Window) error {
 					canvas.SetPeers(doc.Peers)
 				}
 				gtx.Execute(op.InvalidateCmd{At: lastSyncTick.Add(syncTickInterval)})
+			}
+			// Grammar LLM (task #107, Phase 46) mirrors the sync tick
+			// block just above: EnableGrammarLLM is a no-op once already
+			// enabled (see its own doc comment), so checking
+			// cfg.GrammarBackendURL fresh every frame costs nothing extra
+			// once it's set and correctly picks up a value a user just
+			// saved through Settings, unlike sync's own env-var gate which
+			// can only ever be set once at process start.
+			if cfg.GrammarBackendURL != "" {
+				doc.EnableGrammarLLM(cfg.GrammarBackendURL, model.EffectiveGrammarBackendModel(cfg))
+			}
+			if doc.GrammarLLMEnabled() {
+				if gtx.Now.Sub(lastGrammarTick) >= grammarLLMTickInterval {
+					lastGrammarTick = gtx.Now
+					if err := doc.GrammarLLMCheck(context.Background()); err != nil {
+						log.Printf("grammar LLM check failed: %v", err)
+					}
+				}
+				gtx.Execute(op.InvalidateCmd{At: lastGrammarTick.Add(grammarLLMTickInterval)})
 			}
 			native.WireToolbarOutlineButton(renderer, func() { outlineVisible = true })
 			native.WireOutlinePanelClose(renderer, func() { outlineVisible = false })
@@ -355,6 +397,15 @@ func run(w *app.Window) error {
 					// for.
 					dict, custom := native.SpellDictFor(&cfg)
 					canvas.SetSpellCheck(dict, custom)
+					// SetGrammarCheck every frame too (task #107, Phase
+					// 46), the identical "cheap, avoids a second
+					// invalidation path" reasoning SetSpellCheck's own
+					// comment just gave -- cfg.GrammarCheckEnabled gates
+					// only the offline model.GrammarCheckRanges pass;
+					// doc.GrammarLLMIssues (nil until a real
+					// GrammarLLMCheck above succeeds) renders regardless,
+					// same as canvas.grammar's own doc comment describes.
+					canvas.SetGrammarCheck(cfg.GrammarCheckEnabled, doc.GrammarLLMIssues)
 					// doc.Doc is read fresh every frame, not captured
 					// once outside this loop: DocState.Undo/Redo replace
 					// it wholesale with a new *model.Document (see

@@ -126,6 +126,27 @@ type GioCanvas struct {
 	// -- rendering-readiness for the overlay itself, the same posture
 	// SetPeers already took for live-collab presence one phase ago.
 	designMode bool
+
+	// grammar is RenderDocument's own grammar-issue squiggle pass
+	// source (task #107, Phase 46) -- set via SetGrammarCheck, the
+	// identical "caller pushes state in from outside" shape
+	// SetSpellCheck/SetPeers/SetDesignMode already establish. Unlike
+	// spellcheck's own dict (which gates the pass entirely),
+	// grammar.enabled only gates the *offline* model.GrammarCheckRanges
+	// half -- grammar.llmIssues (DocState.GrammarLLMIssues, populated
+	// by a real GrammarLLMCheck call) still renders even with enabled
+	// false, mirroring editor/grammarcheck.go's own grammarIssues:
+	// ed.config.GrammarCheckEnabled gates the offline rules but not an
+	// already-fetched LLM result still worth showing.
+	grammar canvasGrammarCheck
+}
+
+// canvasGrammarCheck holds RenderDocument's own grammar-squiggle pass
+// state -- see the grammar field's own doc comment for enabled's
+// narrower scope than canvasSpellCheck.dict's all-or-nothing gate.
+type canvasGrammarCheck struct {
+	enabled   bool
+	llmIssues []model.GrammarIssue
 }
 
 // canvasSpellCheck holds the dictionary/custom-word-set RenderDocument's
@@ -174,6 +195,17 @@ func (c *GioCanvas) SetPeers(peers []model.PresencePeer) {
 // drawDesignOverlay's own doc comment describes.
 func (c *GioCanvas) SetDesignMode(on bool) {
 	c.designMode = on
+}
+
+// SetGrammarCheck points RenderDocument's own grammar-squiggle pass at
+// enabled/llmIssues for every frame until the next call -- mirrors
+// SetSpellCheck/SetPeers/SetDesignMode's own shape. enabled gates only
+// the offline model.GrammarCheckRanges rules (canvasGrammarCheck's own
+// doc comment explains why llmIssues still renders regardless); pass
+// nil llmIssues when no LLM check has ever run yet.
+func (c *GioCanvas) SetGrammarCheck(enabled bool, llmIssues []model.GrammarIssue) {
+	c.grammar.enabled = enabled
+	c.grammar.llmIssues = llmIssues
 }
 
 // NewGioCanvas creates a canvas backed by shaper -- reuse a single

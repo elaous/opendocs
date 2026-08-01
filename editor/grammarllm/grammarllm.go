@@ -78,9 +78,14 @@ func promptFor(text string) string {
 	return fmt.Sprintf(promptTemplate, text)
 }
 
-// buildRequestBody marshals the request body Fetch (fetch.go) POSTs
-// to <backend>/api/generate.
-func buildRequestBody(model, text string) ([]byte, error) {
+// BuildRequestBody marshals the request body Fetch (fetch.go) POSTs
+// to <backend>/api/generate -- exported (task #107, Phase 46) so
+// native/grammar.go's own net/http-based fetch equivalent can build
+// the identical Ollama request without duplicating this package's own
+// request-shaping logic, the same "reuse the portable half directly"
+// posture native/spellcheck.go's own SpellDictFor already takes
+// against model.DictFor.
+func BuildRequestBody(model, text string) ([]byte, error) {
 	return json.Marshal(generateRequest{
 		Model:  model,
 		Prompt: promptFor(text),

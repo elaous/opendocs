@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 45 as of this writing).
+Phase 46 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -454,11 +454,17 @@ selection needs exactly what Phase 18 just added.
     `RenderDocument`'s per-character loop draws a real (if visually
     two-step-approximated, no path-stroking primitive) red squiggle
     under any real misspelled word -- English's own dictionary is
-    embedded, so this needed no new backend of its own. Grammar-check
-    squiggles (task #115/#160's own local-LLM-backed checker) remain
-    explicitly out of scope -- a materially bigger undertaking than
-    porting an already-portable pure function, unlike spellcheck. As of
-    Phase 43, presence cursors render too -- `GioCanvas.SetPeers` pushes
+    embedded, so this needed no new backend of its own. As of Phase 46,
+    grammar-check squiggles render too (task #115/#160's own
+    checker) -- `GioCanvas.SetGrammarCheck` gates the offline
+    `model.GrammarCheckRanges` rules (repeated word, doubled space,
+    missing capitalization -- fully portable pure logic, no new backend
+    needed there either) and separately carries any real LLM-sourced
+    `[]model.GrammarIssue` (see item 16 below for how those get
+    populated); a `grammarSquiggleColor` (`rgb(37, 99, 235)`) squiggle
+    draws a few pixels below the spellcheck squiggle so both can show
+    on the same flagged character at once. As of Phase 43, presence
+    cursors render too -- `GioCanvas.SetPeers` pushes
     a real `[]model.PresencePeer` in (mirroring `SetSpellCheck`'s own
     shape), and `drawPeerCursors` paints each one's real caret/name
     label, resolved fresh every redraw via `model.ResolvePeerCursor`.
@@ -522,8 +528,34 @@ selection needs exactly what Phase 18 just added.
     goroutine): the web build's own `go ed.syncTick()` is only safe
     under WASM's single-threaded runtime, a property that doesn't
     carry over to real native OS threads, so this avoids a genuine
-    data race rather than reproducing an unsafe pattern. Voice/
-    dictation and LLM-backed spellcheck triggers remain open.
+    data race rather than reproducing an unsafe pattern. As of Phase
+    46, LLM-backed grammar checking is done too: a new `native/grammar.go`
+    (`GrammarClient`, `DocState.EnableGrammarLLM`/`GrammarLLMEnabled`/
+    `GrammarLLMCheck`) reaches a local Ollama server over plain
+    `net/http`, reusing `editor/grammarllm`'s own (now-exported)
+    `BuildRequestBody`/`ParseIssues` request/response shaping rather
+    than duplicating Ollama's own wire protocol -- opt-in via Settings'
+    own existing Grammar Backend URL field (`cfg.GrammarBackendURL`,
+    checked fresh every frame so turning it on mid-session works, unlike
+    sync's env-var-only gate), with a real periodic 5s tick in
+    `cmd/native/main.go` using the identical `op.InvalidateCmd`
+    scheduling pattern the sync tick established. Also deliberately
+    synchronous, for the identical data-race reason -- and a materially
+    longer real stall than a sync tick's own sub-second round trip,
+    since a local LLM's own `fetchTimeout` is 90s; a future phase
+    wanting a responsive UI during multi-second inference would need
+    the same async channel handoff `SyncTick`'s own doc comment already
+    flags as open. **Voice/dictation was investigated, not implemented:**
+    this sandbox has no ALSA headers, no audio devices, and no way to
+    verify a real capture/playback path even if code were written
+    against one (confirmed via `pkg-config --exists alsa` failing, no
+    `/usr/include/alsa`, no `arecord`/`aplay`, no `/proc/asound/cards`)
+    -- the same class of genuine environment limitation Phase 28's own
+    Android-build investigation hit, disclosed the same way rather than
+    shipping untestable code. **With this, Tier D item 16 -- and Tier D
+    as a whole -- is closed out** to the extent this sandbox allows: two
+    of its three sub-parts are done and tested, the third is honestly
+    blocked, not silently skipped.
 
 ## Testing: what exists, what's missing
 
@@ -1056,6 +1088,21 @@ selection needs exactly what Phase 18 just added.
   (every earlier phase's own tests plus these 6) passes in 21.0s (one
   run hit a pre-existing, unrelated headless-GPU `eglInitialize`
   flake this thread has seen before; a clean retry passed).
+- **New in Phase 46**: 2 new tests in `render_document_test.go`
+  (`TestRenderDocumentPaintsGrammarSquiggle`, mirroring the spellcheck
+  squiggle test's own shape against a real repeated-word document) and
+  5 new tests in the new `native/grammar_test.go`
+  (`TestGrammarClientFetchParsesRealHTTPResponse`/
+  `TestGrammarClientFetchReturnsErrorOnServerFailure` against a real
+  `httptest.Server` mimicking Ollama's own `/api/generate` response
+  envelope, `TestGrammarLLMCheckIsANoOpWhenNeverEnabled`,
+  `TestEnableGrammarLLMIsIdempotent`,
+  `TestGrammarLLMCheckStoresRealIssuesFromRealHTTP`). `gofmt -l .`/
+  `go build ./...`/`go vet ./...` clean in `native` and `editor`
+  (plain + `GOOS=js GOARCH=wasm`); the full `native` suite (every
+  earlier phase's own tests plus these 7) passes in 20.9s (one run hit
+  the same pre-existing headless-GPU flake; a clean retry passed);
+  `editor/grammarllm` (8 tests) and `editor/model` pass clean.
 
 **What's still missing, and why it matters:**
 

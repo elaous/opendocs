@@ -101,6 +101,13 @@ const (
 	// designHandleSize constant).
 	designHandleSize   = 8.0
 	designOverlayColor = "rgb(37, 99, 235)"
+	// grammarSquiggleColor (task #107, Phase 46) mirrors redrawImpl's
+	// own hardcoded grammar-issue squiggle SetStrokeStyle exactly (task
+	// #115/#160) -- coincidentally the same blue as designOverlayColor
+	// just above, but a distinct constant since the two style entirely
+	// unrelated passes and editor/main.gox.go itself keeps them as two
+	// separate hardcoded literals rather than sharing one.
+	grammarSquiggleColor = "rgb(37, 99, 235)"
 )
 
 // RenderDocument draws d onto canvas for one frame, against lay (this
@@ -208,6 +215,21 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 		spellRanges = model.SpellCheckRanges(d.String(), canvas.spell.dict, canvas.spell.custom)
 	}
 	spellIdx := 0
+	// grammarIssues (task #107, Phase 46) mirrors editor/grammarcheck.go's
+	// own grammarIssues combine logic: the offline
+	// model.GrammarCheckRanges rules (only when canvas.grammar.enabled --
+	// see that field's own doc comment) plus whatever real LLM result
+	// canvas.grammar.llmIssues currently holds, appended after rather
+	// than merged/re-sorted -- the identical shape ed.grammarIssues
+	// already takes, not a native-only divergence. Same "no incremental
+	// tracking" recompute-every-call trade-off spellRanges just above
+	// already accepts.
+	var grammarIssues []model.GrammarIssue
+	if canvas.grammar.enabled {
+		grammarIssues = model.GrammarCheckRanges(d.String())
+	}
+	grammarIssues = append(grammarIssues, canvas.grammar.llmIssues...)
+	grammarIdx := 0
 	n := d.Len()
 	for i := 0; i < n; i++ {
 		ch := d.RuneAt(i)
@@ -344,6 +366,27 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 			}
 			half := width / 2
 			canvas.SetFillStyle(spellSquiggleColor)
+			canvas.FillRect(cl.X, squiggleY, half, 1)
+			canvas.FillRect(cl.X+half, squiggleY+amp, width-half, 1)
+		}
+
+		// Grammar squiggle (task #107, Phase 46) mirrors redrawImpl's own
+		// second zigzag loop exactly -- same shape as the spellcheck
+		// squiggle just above (same two-step approximation, same
+		// reasoning), drawn a few pixels further below (squiggleY+3, not
+		// +4) so a character flagged by both checkers at once still shows
+		// two distinct waves rather than one drawn on top of the other.
+		for grammarIdx < len(grammarIssues) && grammarIssues[grammarIdx].Range[1] <= i {
+			grammarIdx++
+		}
+		if grammarIdx < len(grammarIssues) && i >= grammarIssues[grammarIdx].Range[0] && i < grammarIssues[grammarIdx].Range[1] {
+			squiggleY := y + 7
+			amp := 1.5
+			if i%2 == 0 {
+				amp = -1.5
+			}
+			half := width / 2
+			canvas.SetFillStyle(grammarSquiggleColor)
 			canvas.FillRect(cl.X, squiggleY, half, 1)
 			canvas.FillRect(cl.X+half, squiggleY+amp, width-half, 1)
 		}
