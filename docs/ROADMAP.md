@@ -5850,6 +5850,92 @@ depends on what:
   native yet); Design-mode frame borders, Tier D item 13's last
   remaining sub-gap, closing out that item entirely once done.
 
+  **Phase 44 (done): Design-mode frame border/handle overlay
+  rendering on native.** Closes Tier D item 13's own last remaining
+  sub-gap, the item entirely now that spellcheck squiggles (Phase 42)
+  and presence cursors (Phase 43) are also done.
+
+  `editor/design.go`'s own `drawDesignOverlay` builds on entirely
+  portable `model` logic already (`model.FrameInstance`/`FrameKey`,
+  `Document.EffectiveFrames`, `ColumnCountsByLine`/`ColumnGapsByLine`/
+  `ColumnWidthsByLine`) -- the same "logic already exists and is
+  portable, only a new caller" posture this thread's own last several
+  phases have all taken. New `frameInstances` (`render_document.go`)
+  mirrors `editor/design.go`'s own `(*editor).visibleFrameInstances`
+  almost exactly, with one deliberate simplification: it drops that
+  function's own scroll-viewport page-range pruning. That pruning is a
+  pure performance optimization on the web build (skip building frame
+  instances for pages nowhere near the current scroll position) --
+  `RenderDocument`'s own per-page loop already draws every page
+  unconditionally every frame regardless of scroll position on native,
+  relying entirely on `RenderDocumentWidget`'s own viewport `clip.Rect`
+  for visibility culling, so reproducing the pruning would have meant
+  threading a new `viewportH` parameter through `RenderDocument`'s own
+  20+ existing call sites in this package's own tests for no actual
+  correctness gain -- the identical "avoid an unnecessary signature
+  change across many existing call sites" reasoning that led
+  `SetSpellCheck`/`SetPeers` to live on `GioCanvas` instead of as
+  `RenderDocument` parameters, one and two phases ago respectively.
+
+  New `GioCanvas.SetDesignMode(bool)` (`canvas.go`) mirrors
+  `SetSpellCheck`/`SetPeers`'s own "caller pushes state in from
+  outside" shape exactly: `canvas.designMode` defaults to `false`, so
+  every existing test/caller in this package keeps its exact
+  pre-Phase-44 behavior. `cmd/native/main.go` never calls it --
+  deliberately: this phase's own scope is strictly the read-only
+  rendering half of Design mode (`drawDesignOverlay`'s own border +
+  four corner-handle squares per frame instance, using `StrokeRect`'s
+  existing 1px outline and plain `FillRect` squares, no new `GioCanvas`
+  primitive needed at all), not `editor/design.go`'s own considerably
+  larger interactive half -- a real toolbar Design-mode toggle button,
+  `designHitTest`'s own edge/corner hit-testing, and drag-to-move/
+  resize/reshape mouse handling, plus the Explode tool's own
+  "how many boxes?" prompt flow (native has no prompt mechanism at all,
+  the same gap Footnotes' own Phase 40 writeup already discloses for a
+  different feature). Porting all of that is a materially larger,
+  separate undertaking than this phase's own narrow rendering-fidelity
+  slice, the identical split Phase 38 (comment wash) drew against
+  Phase 39 (the actual Comments UI), and Phase 43 (presence-cursor
+  rendering) just drew against the live-sync wiring that would
+  populate it.
+
+  A small, disclosed side effect: `model.FrameInstance`'s own
+  `//nolint:unused` directive (`editor/model/frames.go`) is no longer
+  needed and was removed -- it existed because that type was
+  previously referenced only from `main.gox` (js/wasm-only), invisible
+  to golangci-lint's own default, non-wasm build pass (see
+  `.golangci.yml`'s own doc comment); native's new `frameInstances`
+  references it from a normal, non-wasm-gated package too, so a
+  standard lint pass now sees it used without any suppression needed.
+
+  Verified with 1 new test,
+  `TestRenderDocumentPaintsDesignOverlay` (`render_document_test.go`):
+  a document with no explicit `Frame` overrides at all (its own
+  synthesized default column geometry, `EffectiveFrames`' own
+  fallback) paints a real `rgb(37, 99, 235)` border/handle pixel
+  somewhere on the page once `SetDesignMode(true)` is set, absent from
+  a Design-mode-off baseline frame -- and, symmetrically, that same
+  blue is never present in the "off" frame either, the same
+  double-direction rigor Phase 42's own squiggle test and Phase 43's
+  own peer-cursor test both already established.
+
+  `gofmt -l .`/`go build ./...`/`go vet ./...` clean in `native` and in
+  `editor` (both plain and `GOOS=js GOARCH=wasm`, since
+  `editor/model/frames.go`'s own doc comment/lint-directive changed
+  too); the full `native` suite (every earlier phase's own tests plus
+  this one) passes under
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1` (23.2s).
+
+  Remaining, explicitly still open: the entire interactive half of
+  Design mode on native (toggle button, hit-testing, drag-to-resize,
+  Explode tool -- disclosed above); and Tier D item 16 (sync/live-
+  collab, voice/dictation, LLM-backed spellcheck triggers on native's
+  own UI), the one item in Tier D's own numbered list that remains
+  entirely untouched. With items 12-15 now all done (or, for 13
+  specifically, done in the rendering-fidelity sense this thread has
+  consistently scoped itself to), item 16 is the natural next
+  candidate once this session returns to task #107's own continuation.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

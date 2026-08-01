@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below and `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 43 as of this writing).
+Phase 44 as of this writing).
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
@@ -464,9 +464,18 @@ selection needs exactly what Phase 18 just added.
     label, resolved fresh every redraw via `model.ResolvePeerCursor`.
     `cmd/native/main.go` never calls `SetPeers` yet -- native has no
     live-sync wiring of its own at all (Tier D item 16), so this is
-    rendering-readiness, not a working collab feature end to end. Still
-    open: Design-mode frame borders (Tier D item 13's own last
-    remaining sub-gap) and the sync wiring itself (item 16).
+    rendering-readiness, not a working collab feature end to end. As of
+    Phase 44, Design-mode's own frame border/corner-handle overlay
+    renders too -- `GioCanvas.SetDesignMode`/`drawDesignOverlay` mirror
+    `editor/design.go`'s own overlay exactly (border via `StrokeRect`,
+    handles via `FillRect`), closing this item's own last remaining
+    sub-gap. `cmd/native/main.go` never calls `SetDesignMode` either --
+    this is deliberately the read-only rendering half only, not
+    `editor/design.go`'s own considerably larger interactive half (a
+    toggle button, edge/corner hit-testing, drag-to-move/resize/
+    reshape, the Explode tool), a materially bigger, separate
+    undertaking left explicitly open. **Item 13 is now fully done** in
+    the rendering-fidelity sense this item has always meant here.
 14. ~~**Clipboard (copy/paste) via Gio's system clipboard
     integration.**~~ **Done (Phase 29).** Ctrl/Cmd+C/X/V on
     `native/interact.go`'s own document canvas drive real
@@ -1004,6 +1013,19 @@ selection needs exactly what Phase 18 just added.
   `gofmt -l .`/`go build ./...`/`go vet ./...` clean; the full `native`
   suite (every earlier phase's own tests plus this one) passes in
   21.0s.
+- **New in Phase 44**: 1 test in `native/render_document_test.go`,
+  `TestRenderDocumentPaintsDesignOverlay` -- a document with no
+  explicit `Frame` overrides (its own synthesized default column
+  geometry) paints a real `rgb(37, 99, 235)` border/handle pixel once
+  `SetDesignMode(true)` is set, absent from a baseline with Design mode
+  off, and -- symmetrically -- that same blue is never present in the
+  "off" frame either. `gofmt -l .`/`go build ./...`/`go vet ./...`
+  clean in `native` and in `editor` (both plain and
+  `GOOS=js GOARCH=wasm`, since `editor/model/frames.go`'s own
+  `FrameInstance` doc comment/lint directive changed too -- no longer
+  needed once native also referenced it from a normal, non-wasm build);
+  the full `native` suite (every earlier phase's own tests plus this
+  one) passes in 23.2s.
 
 **What's still missing, and why it matters:**
 

@@ -1492,3 +1492,74 @@ func TestRenderDocumentPaintsPeerCursor(t *testing.T) {
 		t.Error("no rose-colored (#e11d48) pixel found near the peer's own resolved cursor position -- caret/label aren't painting where expected")
 	}
 }
+
+// TestRenderDocumentPaintsDesignOverlay proves canvas.SetDesignMode/
+// drawDesignOverlay (task #107, Phase 44) genuinely reach the canvas:
+// a document's own default (synthesized, no explicit Frame overrides)
+// column frame paints a real blue border/handle overlay once
+// SetDesignMode(true) is set, absent from a baseline frame with Design
+// mode left off (canvas.designMode's own zero value, false) -- the
+// exact pre-Phase-44 behavior every earlier native test in this
+// package already relies on.
+func TestRenderDocumentPaintsDesignOverlay(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(designMode bool) *image.RGBA {
+		canvas := NewGioCanvas(th.Shaper)
+		if designMode {
+			canvas.SetDesignMode(true)
+		}
+		d := model.NewDocumentWithReplica("render-document-design-overlay-test")
+		d.Insert("Hello frames")
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img
+	}
+
+	withoutOverlay := frame(false)
+	withOverlay := frame(true)
+	if bytes.Equal(withoutOverlay.Pix, withOverlay.Pix) {
+		t.Fatal("frame with SetDesignMode(true) painted identically to one with Design mode off -- drawDesignOverlay isn't reaching the canvas")
+	}
+
+	w2, h2 := (&model.Document{}).PageDimensions()
+	region := image.Rect(0, 0, int(w2), int(h2))
+	blue := func(r, g, b uint32) bool { return r < 80 && g > 70 && g < 140 && b > 200 }
+	found := false
+	for y := region.Min.Y; y < region.Max.Y && !found; y++ {
+		for x := region.Min.X; x < region.Max.X; x++ {
+			r, g, b, _ := withOverlay.At(x, y).RGBA()
+			if blue(r>>8, g>>8, b>>8) {
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		t.Error("no design-overlay-colored (rgb(37, 99, 235)) pixel found anywhere on the page -- border/handles aren't painting")
+	}
+
+	for y := region.Min.Y; y < region.Max.Y; y++ {
+		for x := region.Min.X; x < region.Max.X; x++ {
+			r, g, b, _ := withoutOverlay.At(x, y).RGBA()
+			if blue(r>>8, g>>8, b>>8) {
+				t.Fatal("a design-overlay-colored pixel was found even with Design mode off -- canvas.designMode isn't defaulting to off")
+			}
+		}
+	}
+}

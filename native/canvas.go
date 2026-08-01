@@ -114,6 +114,18 @@ type GioCanvas struct {
 	// this phase's own -- gets a nil slice, drawPeerCursors' own no-op
 	// case, the exact pre-Phase-43 behavior back.
 	peers []model.PresencePeer
+
+	// designMode is RenderDocument's own Design-mode frame-border/
+	// handle overlay pass source (task #107, Phase 44) -- set via
+	// SetDesignMode, the identical "caller pushes state in from
+	// outside" shape SetSpellCheck/SetPeers already establish. Native
+	// has no Design-mode toggle button of its own yet (no
+	// wireDesignMode counterpart, no drag/resize/Explode
+	// interactivity -- editor/design.go's own scope, task #107's own
+	// next disclosed gap), so this stays false unless a caller sets it
+	// -- rendering-readiness for the overlay itself, the same posture
+	// SetPeers already took for live-collab presence one phase ago.
+	designMode bool
 }
 
 // canvasSpellCheck holds the dictionary/custom-word-set RenderDocument's
@@ -151,6 +163,17 @@ func (c *GioCanvas) SetSpellCheck(dict, custom map[string]struct{}) {
 // editor/main.gox.go's own drawPeerCursors doc comment describes.
 func (c *GioCanvas) SetPeers(peers []model.PresencePeer) {
 	c.peers = peers
+}
+
+// SetDesignMode toggles RenderDocument's own Design-mode overlay pass
+// for every frame until the next call -- mirrors editor/design.go's
+// own ed.designMode field exactly, just pushed onto the canvas instead
+// of read from *editor. false (the zero value, so a canvas that never
+// had this called behaves exactly as before Phase 44) draws no
+// overlay at all, the same "designMode itself" early-return
+// drawDesignOverlay's own doc comment describes.
+func (c *GioCanvas) SetDesignMode(on bool) {
+	c.designMode = on
 }
 
 // NewGioCanvas creates a canvas backed by shaper -- reuse a single

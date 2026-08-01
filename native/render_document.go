@@ -95,6 +95,12 @@ const (
 	peerCaretWidth     = 2.0
 	peerLabelFont      = "11px sans-serif"
 	peerLabelTextColor = "#ffffff"
+	// designHandleSize/designOverlayColor (task #107, Phase 44) mirror
+	// editor/design.go's own drawDesignOverlay hardcoded styling
+	// exactly (that file's own identically-named/valued
+	// designHandleSize constant).
+	designHandleSize   = 8.0
+	designOverlayColor = "rgb(37, 99, 235)"
 )
 
 // RenderDocument draws d onto canvas for one frame, against lay (this
@@ -385,6 +391,7 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 	}
 
 	drawPeerCursors(canvas, d, lay, scrollY, canvas.peers)
+	drawDesignOverlay(canvas, d, lay, scrollY)
 }
 
 // drawPeerCursors paints task #92's own live collaborator presence
@@ -428,6 +435,89 @@ func drawPeerCursors(canvas *GioCanvas, d *model.Document, lay *model.Layout, sc
 		canvas.FillRect(cl.X, labelY-11, labelW+6, 13)
 		canvas.SetFillStyle(peerLabelTextColor)
 		canvas.FillText(name, cl.X+3, labelY-1)
+	}
+}
+
+// frameInstances returns one model.FrameInstance per (page, column)
+// pair present anywhere in d (task #107, Phase 44) -- mirrors
+// editor/design.go's own (*editor).visibleFrameInstances, minus its
+// own scroll-viewport page-range pruning: that pruning is a pure
+// performance optimization there (skip building frame instances for
+// pages nowhere near the current scroll position), but RenderDocument's
+// own per-page loop above already draws every page unconditionally
+// every frame regardless of scroll position, relying entirely on
+// RenderDocumentWidget's own viewport clip.Rect for visibility culling
+// -- narrowing this to a scroll-dependent page range would be extra
+// bookkeeping with no correctness benefit here, and would need a new
+// viewportH parameter threading through RenderDocument's own 20+
+// existing call sites for no real gain.
+func frameInstances(d *model.Document, lay *model.Layout) []model.FrameInstance {
+	lineCols := model.ColumnCountsByLine(d.Blocks)
+	lineGaps := model.ColumnGapsByLine(d.Blocks)
+	lineWidths := model.ColumnWidthsByLine(d.Blocks)
+	lines := d.LogicalLines()
+
+	seen := map[model.FrameKey]bool{}
+	var out []model.FrameInstance
+	for li, l := range lines {
+		cl := lay.Chars[l.Start]
+		key := model.FrameKey{Page: cl.Page, Column: cl.Column}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		cols := 1
+		if li < len(lineCols) {
+			cols = lineCols[li]
+		}
+		gap := model.DefaultColumnGap
+		if li < len(lineGaps) {
+			gap = lineGaps[li]
+		}
+		var widths []float64
+		if li < len(lineWidths) {
+			widths = lineWidths[li]
+		}
+		out = append(out, model.FrameInstance{
+			Page: cl.Page, Column: cl.Column, Cols: cols,
+			Frames: d.EffectiveFrames(cl.Page, cl.Column, cols, gap, widths),
+		})
+	}
+	return out
+}
+
+// drawDesignOverlay paints a border and four corner-handle squares for
+// every frame instance in d, when canvas.designMode is on (task #107,
+// Phase 44) -- mirrors editor/design.go's own drawDesignOverlay
+// exactly: designHandleSize is that file's own identically-valued
+// constant, and the border itself is StrokeRect's existing 1px outline
+// (GioCanvas has no per-call configurable line width the way
+// Context2D.SetLineWidth does -- StrokeRect's own doc comment -- but
+// both this and the web build's own SetLineWidth(1) draw 1px regardless,
+// so nothing is actually lost). No-op with designMode off, the default
+// for every native test/caller that hasn't wired a Design-mode toggle
+// of its own yet (SetDesignMode's own doc comment) -- native has no
+// designHitTest/drag-to-resize/Explode-tool counterpart at all, only
+// this read-only rendering half; see this phase's own ROADMAP.md entry
+// for why that split is deliberate, not an oversight.
+func drawDesignOverlay(canvas *GioCanvas, d *model.Document, lay *model.Layout, scrollY float64) {
+	if !canvas.designMode {
+		return
+	}
+	for _, fi := range frameInstances(d, lay) {
+		for _, f := range fi.Frames {
+			y := f.Y - scrollY
+			canvas.SetStrokeStyle(designOverlayColor)
+			canvas.StrokeRect(f.X, y, f.W, f.H)
+
+			canvas.SetFillStyle(designOverlayColor)
+			half := designHandleSize / 2
+			for _, corner := range [][2]float64{
+				{f.X, y}, {f.X + f.W, y}, {f.X, y + f.H}, {f.X + f.W, y + f.H},
+			} {
+				canvas.FillRect(corner[0]-half, corner[1]-half, designHandleSize, designHandleSize)
+			}
+		}
 	}
 }
 
