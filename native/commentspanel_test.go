@@ -346,7 +346,7 @@ func TestWireCommentsPanelFilterTabsFireThroughRealClick(t *testing.T) {
 	renderer := goxgio.New()
 	doc := NewDocState("comments-filter-click-test")
 	cs := &CommentsState{Filter: model.CommentFilterAll}
-	WireCommentsPanel(renderer, doc, cs, func() {})
+	WireCommentsPanel(renderer, doc, cs, &PromptState{}, func() {})
 
 	var router input.Router
 	commentsPanelFrame(t, w, renderer, th, &router, doc, cs, false, true)
@@ -379,7 +379,7 @@ func TestWireCommentsPanelResolveAndDeleteFireThroughRealClick(t *testing.T) {
 	doc := commentsPanelTestDoc("comments-resolve-delete-test")
 	id := doc.Doc.AddComment("needs review", commentAuthorName)
 	cs := &CommentsState{Filter: model.CommentFilterAll}
-	WireCommentsPanel(renderer, doc, cs, func() {})
+	WireCommentsPanel(renderer, doc, cs, &PromptState{}, func() {})
 
 	var router input.Router
 	commentsPanelFrame(t, w, renderer, th, &router, doc, cs, false, true)
@@ -414,6 +414,58 @@ func TestWireCommentsPanelResolveAndDeleteFireThroughRealClick(t *testing.T) {
 	}
 }
 
+// TestWireCommentsPanelEditOpensPromptFiresThroughRealClick proves the
+// Edit button (task #107, Phase 49) opens a real prompt seeded with
+// the comment's own current text, and that answering it calls
+// Document.SetCommentText and records a real undo point -- mirrors
+// editor/comment.go's own editComment end to end, through a real click
+// on "comment-edit-<id>" (not a direct OpenEditCommentPrompt call).
+func TestWireCommentsPanelEditOpensPromptFiresThroughRealClick(t *testing.T) {
+	w, err := headless.NewWindow(900, 400)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	doc := commentsPanelTestDoc("comments-edit-test")
+	id := doc.Doc.AddComment("needs review", commentAuthorName)
+	cs := &CommentsState{Filter: model.CommentFilterAll}
+	ps := &PromptState{}
+	WireCommentsPanel(renderer, doc, cs, ps, func() {})
+
+	var router input.Router
+	commentsPanelFrame(t, w, renderer, th, &router, doc, cs, false, true)
+
+	if !renderer.Click("comment-edit-" + id) {
+		t.Fatal(`Click("comment-edit-<id>"): no clickable registered for that id`)
+	}
+	commentsPanelFrame(t, w, renderer, th, &router, doc, cs, false, true)
+
+	if !ps.Visible() {
+		t.Fatal("prompt not opened after a real click on comment-edit-<id>")
+	}
+	if ps.Title != "Edit comment" {
+		t.Fatalf("ps.Title = %q, want the real Edit comment prompt title", ps.Title)
+	}
+	if ps.Value != "needs review" {
+		t.Fatalf("ps.Value = %q, want the comment's own current text %q", ps.Value, "needs review")
+	}
+
+	historyBefore := len(doc.History())
+	time.Sleep(750 * time.Millisecond) // past undoCoalesceWindow, see doc_test.go
+	promptRespond(ps, "looks good now", true)
+
+	i := doc.Doc.CommentIndex(id)
+	if i < 0 || doc.Doc.Comments[i].Text != "looks good now" {
+		t.Fatalf("comment text after answering the prompt = %+v, want Text %q", doc.Doc.Comments[i], "looks good now")
+	}
+	if len(doc.History()) != historyBefore+1 {
+		t.Fatalf("len(doc.History()) = %d, want %d after Edit (a real undo point)", len(doc.History()), historyBefore+1)
+	}
+}
+
 // TestWireCommentsPanelClickToJumpSelectsCommentRangeAndCloses proves
 // clicking a comment's own text div moves the real cursor to the
 // comment's own anchor start and closes the sidebar -- mirrors
@@ -434,7 +486,7 @@ func TestWireCommentsPanelClickToJumpSelectsCommentRangeAndCloses(t *testing.T) 
 	id := doc.Doc.AddComment("about this word", commentAuthorName)
 	cs := &CommentsState{Filter: model.CommentFilterAll}
 	var closed bool
-	WireCommentsPanel(renderer, doc, cs, func() { closed = true })
+	WireCommentsPanel(renderer, doc, cs, &PromptState{}, func() { closed = true })
 
 	// Move the selection elsewhere first, so a real jump is observable.
 	doc.Doc.Cursor, doc.Doc.Anchor = 0, 0

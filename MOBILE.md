@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 48 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 49 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -144,8 +144,10 @@ nested button, was never actually clickable) -- both fixed in
 `gojiberry/goxgio/render.go` itself (`textarea` now shares `input`'s own
 editor plumbing with `SingleLine` forced off; any div with a real click
 handler now gets the same persisted `widget.Clickable` treatment button
-already had). Edit comment (no modal-prompt mechanism on native yet)
-and the hover tooltip (needs pointer-move tracking) remain open.
+already had). As of Phase 49, Edit comment is done too, using Phase
+48's own new modal-prompt mechanism (`native/prompt.go`) -- the hover
+tooltip (needs real pointer-move tracking `interact.go` doesn't have
+at all) remains the one open gap within comments specifically.
 Spellcheck squiggles, presence cursors, and Design-mode frame borders
 remain open too. As of Phase 40, footnotes are a real feature on
 *both* platforms: the web build's own `editor/model/footnote.go` (real
@@ -460,7 +462,9 @@ selection needs exactly what Phase 18 just added.
     comments UI of its own). As of Phase 39, native has a real comments
     UI too (`commentspanel.go` -- Add Comment dialog, review-comments
     sidebar with filter tabs/Resolve/Delete/click-to-jump); Edit comment
-    and the hover tooltip remain open within comments specifically. As
+    (done as of Phase 49, using Phase 48's own new prompt mechanism)
+    and the hover tooltip (still open, needs real pointer-move
+    tracking) round out comments specifically. As
     of Phase 40, footnotes render too -- a real ordinal reference mark
     plus a real reserved-and-drawn note-text area at the bottom of the
     page (`footnotesByPage`/`drawFootnotes`), and a new `FootnotePanel`
@@ -1157,6 +1161,15 @@ selection needs exactly what Phase 18 just added.
   22.2s (two consecutive runs hit this thread's own pre-existing
   `eglInitialize` flake on unrelated tests first; a third retry
   passed).
+- **New in Phase 49**: 1 new test,
+  `TestWireCommentsPanelEditOpensPromptFiresThroughRealClick`
+  (`commentspanel_test.go`) -- a real click on `comment-edit-<id>`
+  opens the real prompt, and answering it updates the comment's real
+  text and records a real undo point. `gofmt -l .`/`go build ./...`/
+  `go vet ./...` clean; the full `native` suite (every earlier phase's
+  own tests plus this one) passes clean in 24.4s (one run hit this
+  thread's own pre-existing `eglInitialize` flake on four unrelated
+  tests; a clean retry passed).
 
 **What's still missing, and why it matters:**
 

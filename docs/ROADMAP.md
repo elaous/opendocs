@@ -6439,6 +6439,62 @@ depends on what:
   unblocked by this phase's own generic prompt infrastructure but not
   itself attempted here.
 
+  **Phase 49 (done): Edit comment on native.** The first real reuse of
+  Phase 48's own new prompt infrastructure, exactly as that phase's own
+  writeup anticipated: `editor/comment.go`'s own `editComment` opens
+  `promptText` titled "Edit comment", prefilled with the comment's
+  current text, and on a real answer calls `Document.SetCommentText`
+  then saves -- a small, direct port now that `native/prompt.go`'s own
+  `OpenPrompt` exists to open it against.
+
+  `commentspanel.go`'s own `commentItemNode` (which already builds each
+  comment's own Resolve/Delete buttons dynamically, mirroring
+  `renderComments`' own imperative per-item DOM construction rather
+  than any static `.gox` tree -- there's no static markup to extend for
+  a per-comment button) gained a third button, `"comment-edit-"+c.ID`,
+  in the same order `renderComments`' own `actions.AppendChild` calls
+  build Resolve/Edit/Delete in. New `OpenEditCommentPrompt` (mirrors
+  `editComment` exactly: `SetCommentText` plus `RecordUndoPoint` on a
+  real answer, a silent no-op on Cancel or an empty answer -- the same
+  guard `SetCommentText`'s own doc comment already documents one level
+  down) is `WireCommentsPanel`'s own new `"comment-edit-"+id` click
+  handler; that function gained one new parameter, `ps *PromptState`,
+  threaded through the same way every other real `OpenPrompt` caller
+  needs a live `*PromptState` to open against -- `cmd/native/main.go`'s
+  own existing `ps` (created for Phase 48's own Explode tool) is reused
+  unchanged, no new prompt state of its own needed.
+
+  Verified with 1 new test,
+  `TestWireCommentsPanelEditOpensPromptFiresThroughRealClick`
+  (`commentspanel_test.go`): a real click on `"comment-edit-<id>"`
+  (via `goxgio.Renderer.Click`, not a direct `OpenEditCommentPrompt`
+  call) opens a real prompt with the real current text prefilled, and
+  answering it both updates the comment's own real text and records a
+  real undo point -- the same real-click, real-undo-point rigor
+  `TestWireCommentsPanelResolveAndDeleteFireThroughRealClick` already
+  established for its own two buttons, including that test's own
+  `time.Sleep(750 * time.Millisecond)` past `model.UndoState`'s real
+  coalesce window (the same reasoning Phase 48's own `OpenExplodePrompt`
+  undo test needed, see that phase's own writeup for why length alone
+  isn't safe to assert on otherwise). `gofmt -l .`/`go build ./...`/
+  `go vet ./...` clean; the full `native` suite (every earlier phase's
+  own tests plus this one) passes clean under
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1` (24.4s;
+  one run hit this thread's own pre-existing `eglInitialize` flake on
+  four unrelated tests at once -- a clean retry passed). `editor`
+  unaffected (no `editor/*` files touched) -- re-confirmed clean
+  regardless.
+
+  Remaining, explicitly still open: the hover tooltip
+  (`showCommentPreview`/`hideCommentPreview`, task #139) -- needs real
+  pointer-move tracking `interact.go` doesn't have at all yet (every
+  existing gesture there is Press/Drag/Release-driven, not a
+  continuous hover state), a materially different and larger
+  undertaking than this phase's own "wire one more button to an
+  already-built prompt" shape, left open rather than attempted here;
+  and @mention autocomplete/email notification, explicitly out of
+  scope on both platforms per `mention.go`'s own doc comment.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

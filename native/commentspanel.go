@@ -51,12 +51,14 @@
 // a "button" node instead, which would have discarded anything but its
 // own direct text via textOf).
 //
+// As of task #107 Phase 49, Edit comment is done too: editComment's
+// own ed.promptText modal-prompt mechanism now has a real native
+// equivalent (native/prompt.go, built for Phase 48's own Explode
+// tool) -- OpenEditCommentPrompt below is this file's own thin caller
+// of it, mirroring editComment's own shape exactly.
+//
 // Deliberately out of scope this phase (disclosed, not silently
 // dropped):
-//   - Edit comment (editComment's own ed.promptText modal-prompt
-//     mechanism has no native equivalent yet -- see findpanel.go's own
-//     doc comment for the identical "no established per-widget
-//     interaction yet" posture on a different feature).
 //   - The hover tooltip (showCommentPreview/hideCommentPreview, task
 //     #139) -- needs pointer-move tracking interact.go doesn't have,
 //     same reasoning CommentPreviewNode stays in panels.go's own
@@ -114,9 +116,9 @@ func commentButton(id, title, label string) gox.Node {
 // commentItemNode mirrors renderComments' own per-comment item: an
 // author div, a text div whose content is c.Text run through
 // model.CommentSegments (mention spans highlighted, same as the real
-// web build's own loop), and an actions div with Resolve/Reopen and
-// Delete buttons -- editComment's own Edit button is omitted, see this
-// file's own package doc comment for why.
+// web build's own loop), and an actions div with Resolve/Reopen, Edit,
+// and Delete buttons -- the same order renderComments' own
+// actions.AppendChild calls build them in.
 func commentItemNode(c model.Comment) gox.Node {
 	class := "comment-item"
 	if c.Resolved {
@@ -142,6 +144,7 @@ func commentItemNode(c model.Comment) gox.Node {
 		gox.El("div", []gox.Attr{gox.A("id", "comment-text-"+c.ID), gox.A("class", "comment-text")}, textChildren...),
 		gox.El("div", []gox.Attr{gox.A("class", "comment-actions")},
 			commentButton("comment-resolve-"+c.ID, resolveTitle, resolveLabel),
+			commentButton("comment-edit-"+c.ID, "Edit this comment's own text", "Edit"),
 			commentButton("comment-delete-"+c.ID, "Delete this comment", "Delete"),
 		),
 	)
@@ -242,12 +245,15 @@ func WireToolbarAddCommentButton(r *goxgio.Renderer, doc *DocState, text *string
 // WireCommentsPanel wires every control inside CommentsPanelNode --
 // mirrors wireCommentUI's own "comments-close" registration plus
 // wireCommentFilterTabs/setCommentsFilter (the four filter tabs) plus
-// renderComments' own per-item Resolve/Delete/click-to-jump handlers,
-// re-registered fresh every frame (see this file's own package doc
-// comment for why that's safe with no separate invalidation step).
-// onClose is the caller's own visibility toggle, same split every
-// other WireXPanel in this thread already establishes.
-func WireCommentsPanel(r *goxgio.Renderer, doc *DocState, cs *CommentsState, onClose func()) {
+// renderComments' own per-item Resolve/Edit/Delete/click-to-jump
+// handlers, re-registered fresh every frame (see this file's own
+// package doc comment for why that's safe with no separate
+// invalidation step). ps is threaded through to OpenEditCommentPrompt
+// (task #107, Phase 49) the same way every other real caller of
+// native/prompt.go's own OpenPrompt needs a live *PromptState to open
+// against. onClose is the caller's own visibility toggle, same split
+// every other WireXPanel in this thread already establishes.
+func WireCommentsPanel(r *goxgio.Renderer, doc *DocState, cs *CommentsState, ps *PromptState, onClose func()) {
 	r.On("comments-close", "click", func(gox.Event) { onClose() })
 
 	for filter, id := range commentFilterTabIDs {
@@ -258,9 +264,13 @@ func WireCommentsPanel(r *goxgio.Renderer, doc *DocState, cs *CommentsState, onC
 	for _, c := range doc.Doc.Comments {
 		id := c.ID
 		resolved := c.Resolved
+		text := c.Text
 		r.On("comment-resolve-"+id, "click", func(gox.Event) {
 			doc.Doc.SetCommentResolved(id, !resolved)
 			doc.RecordUndoPoint()
+		})
+		r.On("comment-edit-"+id, "click", func(gox.Event) {
+			OpenEditCommentPrompt(r, ps, doc, id, text)
 		})
 		r.On("comment-delete-"+id, "click", func(gox.Event) {
 			doc.Doc.DeleteComment(id)
@@ -276,6 +286,26 @@ func WireCommentsPanel(r *goxgio.Renderer, doc *DocState, cs *CommentsState, onC
 			onClose()
 		})
 	}
+}
+
+// OpenEditCommentPrompt mirrors editor/comment.go's own editComment
+// exactly: opens native/prompt.go's own real modal titled "Edit
+// comment", prefilled with current, and on a real (non-empty) answer,
+// calls Document.SetCommentText then records a real undo point --
+// mirrors editComment's own SetCommentText/renderComments/save()
+// sequence (renderComments has no native counterpart to call:
+// CommentsPanelNode already rebuilds fresh from doc.Doc.Comments every
+// frame, same as every other dynamic panel in this thread). An empty
+// or cancelled answer is a silent no-op, the same guard
+// SetCommentText's own doc comment already describes one level down.
+func OpenEditCommentPrompt(r *goxgio.Renderer, ps *PromptState, doc *DocState, id, current string) {
+	OpenPrompt(r, ps, "Edit comment", current, func(answer string, ok bool) {
+		if !ok || answer == "" {
+			return
+		}
+		doc.Doc.SetCommentText(id, answer)
+		doc.RecordUndoPoint()
+	})
 }
 
 // WireToolbarCommentsButton registers onOpen to fire when Toolbar's

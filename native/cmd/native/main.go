@@ -329,7 +329,7 @@ func run(w *app.Window) error {
 			native.WireToolbarAddCommentButton(renderer, doc, &commentText, func() { commentVisible = true })
 			native.WireCommentPanel(renderer, doc, &commentText, func() { commentVisible = false })
 			native.WireToolbarCommentsButton(renderer, func() { commentsVisible = true })
-			native.WireCommentsPanel(renderer, doc, cs, func() { commentsVisible = false })
+			native.WireCommentsPanel(renderer, doc, cs, ps, func() { commentsVisible = false })
 			native.WireToolbarInsertFootnoteButton(renderer, &footnoteText, func() { footnoteVisible = true })
 			native.WireFootnotePanel(renderer, doc, &footnoteText, func() { footnoteVisible = false })
 			native.WireToolbarUndoRedo(renderer,
