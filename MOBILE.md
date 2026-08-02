@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 61 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 62 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -383,9 +383,21 @@ selection needs exactly what Phase 18 just added.
    hit-test time -- `native/scroll.go`'s own
    `clampScroll`/`scrollToCursor`/`updateScrollFromWheel`, direct ports
    of `main.gox.go`'s own `clampScroll`/`scrollToCursor` methods.
-   Touch-drag-to-scroll is present (the same `gesture.Scroll` handles
+   ~~Touch-drag-to-scroll is present (the same `gesture.Scroll` handles
    both input kinds) but not yet exercised by a test in this
-   environment (no touch input source to drive one).
+   environment (no touch input source to drive one).~~ **That claim
+   turned out to be wrong, not just untested (Phase 62).** Writing the
+   first real touch-drag test found that `canvas.input.drag` (the
+   file's own separate `gesture.Drag`, used for mouse-drag text
+   selection) always won the pointer's own `pointer.Grabbed` priority
+   over `canvas.input.scroll`'s own `gesture.Scroll` on a touch drag,
+   silently turning every touch-scroll attempt into a text-selection
+   drag instead. Fixed by replacing `canvas.input.drag` with a small
+   hand-rolled Press/Drag/Release state gated on `pointer.Source ==
+   pointer.Mouse` before ever entering "dragging" -- a touch tap still
+   places the cursor, but a touch drag is never claimed for selection
+   at all, leaving `gesture.Scroll` free to grab it. Touch-drag-to-
+   scroll is now both real and tested.
 
 ### Tier C -- platform/packaging (the part actually named "mobile")
 
@@ -1459,6 +1471,35 @@ selection needs exactly what Phase 18 just added.
   functional post-change (~21.5ms/op). `editor/` re-confirmed clean and
   unaffected (plain and `GOOS=js GOARCH=wasm` builds both clean) -- no
   `editor/*` files touched this phase, nor `gojiberry`.
+- **New in Phase 62**: 5 new tests --
+  `native/scroll_test.go`'s `TestTouchDragScrollsTheRealViewport` (a
+  real synthetic touch Press-then-Drag sequence through a real
+  `input.Router`, the test that found Tier B item 7's own touch-scroll
+  claim was wrong, not just untested -- see that item's own updated
+  paragraph above), and 4 in `native/render_document_test.go`:
+  `TestTruncateWithEllipsisLeavesShortTextUnchanged`,
+  `TestTruncateWithEllipsisClipsLongTextToFitMaxWidth`,
+  `TestTruncateWithEllipsisHandlesMultiByteRunesWithoutCorruption`
+  (pure, no GPU), and `TestDrawHoverTooltipTruncatesALongCommentToMaxWidth`
+  (a real long comment, shown through the real
+  `updateCommentHover`/`drawHoverTooltip` pair, painting a box whose
+  own real left/right border pixels are measured directly off a
+  screenshot and confirmed narrower than `commentPreviewMaxWidth`
+  would otherwise allow). Every pre-existing drag/click/design-mode/
+  format-painter test in `interact_test.go` and `design_test.go`
+  continued to pass unmodified against `interact.go`'s own refactored
+  event-handling path (`canvas.input.drag gesture.Drag` replaced with a
+  hand-rolled `dragging`/`dragPID` pair -- see this file's own updated
+  Tier B item 7 paragraph above for why), confirming mouse-driven
+  cursor placement, drag-to-select, and Design-mode dragging all still
+  behave identically. `gofmt -l .`/`go build ./...`/`go vet ./...`
+  clean; the full `native` suite (every earlier phase's own tests plus
+  these 5) passes clean under `go test -race` (44.5s, no race
+  detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
+  `editor/` re-confirmed clean and unaffected (plain and
+  `GOOS=js GOARCH=wasm` builds both clean) -- no `editor/*` files
+  touched this phase, nor `gojiberry`.
 
 **What's still missing, and why it matters:**
 

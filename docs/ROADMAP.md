@@ -7458,6 +7458,96 @@ depends on what:
   re-confirmed clean regardless (plain and `GOOS=js GOARCH=wasm` builds
   both clean).
 
+  **Phase 62 (done): comment/link/spell-grammar tooltip ellipsis, and a
+  real fix (not just a test) for touch-drag-to-scroll -- closing two
+  disclosed gaps at once, `drawHoverTooltip`'s own Phase-50 "no text-
+  wrapping/ellipsis is attempted" line and MOBILE.md's own Tier B item
+  7 "present but not yet exercised by a test" line.** The tooltip half
+  was straightforward: `render_document.go`'s own `index.html` CSS rule
+  it already mirrors (`max-width: 24em; white-space: nowrap; overflow:
+  hidden; text-overflow: ellipsis`) is real single-line truncation, not
+  multi-line wrapping, so no whole-document-layout-pass primitive was
+  actually needed -- a new `truncateWithEllipsis(canvas, text, maxWidth)`
+  walks `text` rune by rune from the end (not byte by byte, so a cut
+  never lands mid-character -- task #134's own real non-ASCII text
+  support makes this a genuine possibility, not a hypothetical) until
+  the candidate plus a trailing `"..."` fits `commentPreviewMaxWidth`
+  (`24 * 11.0`, mirroring `24em` against `commentPreviewFont`'s own
+  11px size), and `drawHoverTooltip` now truncates before measuring/
+  painting instead of always painting the full string.
+
+  The touch-scroll half turned into a real bug hunt. MOBILE.md's own
+  Tier B item 7 had claimed since Phase 26 that touch-drag-to-scroll
+  was "present (the same `gesture.Scroll` handles both input kinds)
+  but not yet exercised by a test in this environment" -- writing the
+  first real test (a synthetic `pointer.Source: pointer.Touch` Press
+  then Drag sequence through a real `input.Router`, the same rigor
+  every other real-click/real-drag test in this package already uses)
+  found that claim was wrong, not just untested: `canvas.input.drag`
+  (the file's own long-standing `gesture.Drag`, used for mouse-drag
+  text selection) always won `pointer.Grabbed` priority over
+  `canvas.input.scroll`'s own `gesture.Scroll` on every touch drag,
+  because `gesture.Drag.Update`'s own Press case accepts
+  `pointer.Source == pointer.Touch` unconditionally (real, documented
+  Gio behavior, not a bug in that library) and requests a grab with no
+  Priority gate the way `gesture.Scroll`'s own Drag case has --
+  and `HandleDocumentInput` processed `canvas.input.drag` first, every
+  frame, so it always got there first. The result: every touch drag
+  over the document silently became a text-selection drag, never a
+  scroll, confirmed with `println`-instrumented debug runs of the new
+  test before the fix (`SCROLL delta 0` on every single frame,
+  `DRAG EVENT` escalating to `prio 1` -- `pointer.Grabbed` -- by the
+  second drag event) and the test failing outright (`scrollY after a
+  real touch drag = 0, want 250`).
+
+  The fix replaces `canvasInput`'s own embedded `gesture.Drag` field
+  entirely with a small hand-rolled `dragging bool`/`dragPID
+  pointer.ID` pair, read off the same raw `pointer.Filter{Kinds:
+  Press|Drag|Release|Cancel}` this file's own pre-existing Move/Leave
+  hover filter already registers on `canvas` (no separate `.Add()`
+  call needed -- `canvas` was already a valid `event.Op` target for
+  the key filters). A Press only sets `dragging = true` when
+  `e.Source == pointer.Mouse` (mirroring `gesture.Drag`'s own
+  non-primary-mouse-button guard for everything else); a touch Press
+  still places the cursor (tap-to-place, unchanged), but never enters
+  the dragging state, so a following touch Drag is never claimed here
+  at all -- leaving `canvas.input.scroll` free to grab it uncontested,
+  the same "one-finger drag scrolls, tap places the cursor" convention
+  every real mobile text editor already uses. Design mode (Phase 48)
+  is untouched: `handleDesignModeGesture` still sees every Kind, from
+  every `pointer.Source`, exactly as before -- this fix is scoped to
+  the ordinary (non-Design-mode) text-selection-vs-scroll conflict
+  only, not a claim that Design mode's own mouse-oriented interactions
+  now support touch.
+
+  Verified with 5 new tests. `native/scroll_test.go`'s
+  `TestTouchDragScrollsTheRealViewport` (the one that found the bug --
+  Press, then a first Drag past `gesture.Scroll`'s own `touchSlop`
+  that only requests the grab without moving `scrollY` yet, then a
+  second Drag that finally does, confirming the real multi-frame grab
+  hand-off, not just an eventual correct end state) and
+  `native/render_document_test.go`'s
+  `TestTruncateWithEllipsisLeavesShortTextUnchanged`,
+  `TestTruncateWithEllipsisClipsLongTextToFitMaxWidth`,
+  `TestTruncateWithEllipsisHandlesMultiByteRunesWithoutCorruption`, and
+  `TestDrawHoverTooltipTruncatesALongCommentToMaxWidth` (a real long
+  comment, shown through the real `updateCommentHover`/
+  `drawHoverTooltip` pair, painting a box whose own real left/right
+  `commentPreviewBorder`-colored pixels are measured directly off a
+  screenshot and confirmed narrower than `commentPreviewMaxWidth`
+  would otherwise allow). Every pre-existing drag/click/design-mode/
+  format-painter test in `interact_test.go` and `design_test.go`
+  continued to pass unmodified against the refactored event-handling
+  path, confirming mouse-driven cursor placement, drag-to-select, and
+  Design-mode dragging all still behave identically. `gofmt -l .`/
+  `go build ./...`/`go vet ./...` clean; the full `native` suite (every
+  earlier phase's own tests plus these 5) passes clean under
+  `go test -race` (44.5s, no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
+  `editor`/`gojiberry` both unaffected (no files in either touched this
+  phase) -- `editor` re-confirmed clean regardless (plain and
+  `GOOS=js GOARCH=wasm` builds both clean).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

@@ -56,6 +56,32 @@ func dragTo(x, y float64) pointer.Event {
 	}
 }
 
+// touchPressAt/touchDragTo (task #107, Phase 62) are pressAt/dragTo's
+// own touch-sourced counterparts -- Source: pointer.Touch instead of
+// pointer.Mouse, and no Buttons set (a real touch contact carries no
+// mouse-button state at all), used to drive scroll_test.go's own real
+// touch-drag-to-scroll test the same synthetic-event-through-a-real-
+// input.Router way every mouse gesture in this file already is.
+// touchDragTo returns a pointer.Move, not a pointer.Drag, for the
+// identical reason dragTo's own doc comment gives: the router itself
+// rewrites a Move into a Drag internally once that pointer is already
+// pressed, regardless of Source.
+func touchPressAt(x, y float64) pointer.Event {
+	return pointer.Event{
+		Kind:     pointer.Press,
+		Position: f32.Point{X: float32(x), Y: float32(y)},
+		Source:   pointer.Touch,
+	}
+}
+
+func touchDragTo(x, y float64) pointer.Event {
+	return pointer.Event{
+		Kind:     pointer.Move,
+		Position: f32.Point{X: float32(x), Y: float32(y)},
+		Source:   pointer.Touch,
+	}
+}
+
 // interactFrame drives one real frame of RenderDocument/
 // HandleDocumentInput (the same two calls RenderDocumentWidget makes,
 // inlined here so the test can also get back the exact *model.Layout

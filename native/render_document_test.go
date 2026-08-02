@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"gioui.org/gpu/headless"
 	"gioui.org/layout"
@@ -1721,5 +1722,143 @@ func TestRenderDocumentPaintsFindHighlight(t *testing.T) {
 				t.Fatal("a find-highlight-colored pixel was found even with SetFindMatches never called -- canvas.findMatches isn't defaulting to off")
 			}
 		}
+	}
+}
+
+// TestTruncateWithEllipsisLeavesShortTextUnchanged proves
+// truncateWithEllipsis (task #107, Phase 62) is a no-op once text
+// already fits within maxWidth -- the common case for most real
+// tooltips (a short link href, a one-word misspelling suggestion),
+// mirroring real CSS text-overflow: ellipsis's own identical
+// "unclipped text is untouched" behavior.
+func TestTruncateWithEllipsisLeavesShortTextUnchanged(t *testing.T) {
+	canvas := scrollTestCanvas(t)
+	canvas.SetFont(commentPreviewFont)
+	got := truncateWithEllipsis(canvas, "short", 1000)
+	if got != "short" {
+		t.Errorf("truncateWithEllipsis(%q, 1000) = %q, want unchanged", "short", got)
+	}
+}
+
+// TestTruncateWithEllipsisClipsLongTextToFitMaxWidth proves the real
+// clipping case: a real long string (mirroring what a real long
+// comment/grammar message could be) truncates to something both
+// strictly shorter than the original and narrower than maxWidth, and
+// ends in "..." -- real CSS text-overflow: ellipsis's own visible
+// signal that more text exists than is shown.
+func TestTruncateWithEllipsisClipsLongTextToFitMaxWidth(t *testing.T) {
+	canvas := scrollTestCanvas(t)
+	canvas.SetFont(commentPreviewFont)
+	long := strings.Repeat("a real long comment that keeps going ", 10)
+	const maxWidth = 100.0
+
+	got := truncateWithEllipsis(canvas, long, maxWidth)
+
+	if got == long {
+		t.Fatal("truncateWithEllipsis returned the original text unchanged -- it should have clipped")
+	}
+	if !strings.HasSuffix(got, "...") {
+		t.Errorf("truncateWithEllipsis(long, %v) = %q, want a trailing \"...\"", maxWidth, got)
+	}
+	if w := canvas.MeasureTextWidth(got); w > maxWidth {
+		t.Errorf("truncateWithEllipsis(long, %v) measures %v wide, want <= %v", maxWidth, w, maxWidth)
+	}
+}
+
+// TestTruncateWithEllipsisHandlesMultiByteRunesWithoutCorruption
+// proves truncation walks whole runes, not bytes -- task #134's own
+// real non-ASCII text support means a real comment/link/spellcheck
+// tooltip could carry CJK, Cyrillic, or Arabic text, and a byte-level
+// cut partway through a multi-byte UTF-8 sequence would produce
+// invalid, corrupted output.
+func TestTruncateWithEllipsisHandlesMultiByteRunesWithoutCorruption(t *testing.T) {
+	canvas := scrollTestCanvas(t)
+	canvas.SetFont(commentPreviewFont)
+	long := strings.Repeat("日本語のテキスト", 5)
+
+	got := truncateWithEllipsis(canvas, long, 60)
+
+	if !utf8.ValidString(got) {
+		t.Fatalf("truncateWithEllipsis produced invalid UTF-8: %q", got)
+	}
+	if got == long {
+		t.Fatal("truncateWithEllipsis returned the original multi-byte text unchanged -- it should have clipped")
+	}
+}
+
+// TestDrawHoverTooltipTruncatesALongCommentToMaxWidth proves the real
+// end-to-end path (task #107, Phase 62): a real long comment, shown
+// through the real updateCommentHover/drawHoverTooltip pair (task
+// #107, Phase 50/58), paints a tooltip box no wider than
+// commentPreviewMaxWidth plus its own horizontal padding -- not the
+// full, much wider box an untruncated long comment would otherwise
+// need. Closes the "no text-wrapping/ellipsis is attempted" gap
+// drawHoverTooltip's own doc comment used to disclose.
+func TestDrawHoverTooltipTruncatesALongCommentToMaxWidth(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+	d := model.NewDocumentWithReplica("hover-tooltip-truncate-test")
+	d.Insert("Hello native world")
+	d.Anchor, d.Cursor = 6, 12 // "native"
+	longComment := strings.Repeat("a real long comment that keeps going ", 10)
+	d.AddComment(longComment, commentAuthorName)
+	d.Cursor, d.Anchor = 0, 0
+
+	lay := model.LayoutDocument(canvas, d)
+	mid := lay.Chars[9]
+	updateCommentHover(canvas, d, lay, mid.X, mid.Y)
+	if !canvas.input.commentPreview.Visible {
+		t.Fatal("test bug: commentPreview never became visible")
+	}
+
+	var ops op.Ops
+	gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+	RenderDocument(gtx, canvas, d, lay, 0)
+	if err := w.Frame(&ops); err != nil {
+		t.Fatalf("Frame: %v", err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+	if err := w.Screenshot(img); err != nil {
+		t.Fatalf("Screenshot: %v", err)
+	}
+
+	// drawHoverTooltip's own StrokeRect paints the box's own left and
+	// right 1px vertical edges in commentPreviewBorder -- at a row
+	// safely inside the box's own height (h=18, padY=4) but away from
+	// its top/bottom edges, exactly two such pixels should appear: the
+	// tooltip's own real left and right border, however wide the box
+	// actually ended up (commentPreviewBg's own white fill in between
+	// is indistinguishable from the plain white page background around
+	// it, so the border pixels themselves -- not a plain white scan --
+	// are what actually delimits the box's own real width here).
+	rowY := int(mid.Y+16) + 9
+	isBorder := func(x int) bool {
+		r, g, b, _ := img.At(x, rowY).RGBA()
+		return r>>8 == 209 && g>>8 == 213 && b>>8 == 219
+	}
+	left, right := -1, -1
+	for x := 0; x < 900; x++ {
+		if isBorder(x) {
+			if left < 0 {
+				left = x
+			}
+			right = x
+		}
+	}
+	if left < 0 {
+		t.Fatal("no tooltip-border-colored pixel found in the tooltip's own row -- drawHoverTooltip isn't reaching the canvas")
+	}
+
+	const padX = 6.0
+	gotWidth := right - left
+	wantMaxWidth := int(commentPreviewMaxWidth+padX*2) + 5 // slack for StrokeRect/rounding
+	if gotWidth > wantMaxWidth {
+		t.Errorf("tooltip's own real painted width = %d px (left=%d right=%d), want <= %d (commentPreviewMaxWidth=%v not enforced -- the full untruncated comment was painted instead)", gotWidth, left, right, wantMaxWidth, commentPreviewMaxWidth)
 	}
 }

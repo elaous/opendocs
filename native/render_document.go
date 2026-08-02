@@ -124,6 +124,13 @@ const (
 	commentPreviewBorder = "rgb(209, 213, 219)"
 	commentPreviewText   = "rgb(17, 24, 39)"
 	commentPreviewFont   = "11px sans-serif"
+	// commentPreviewMaxWidth (task #107, Phase 62) mirrors index.html's
+	// own "#comment-preview" CSS rule's "max-width: 24em" -- 24 times
+	// commentPreviewFont's own 11px size, the same "em is relative to
+	// this element's own font-size" rule the browser itself applies
+	// there, so a tooltip wraps at the same real pixel width on both
+	// builds despite native having no CSS `em` unit of its own to read.
+	commentPreviewMaxWidth = 24 * 11.0
 )
 
 // RenderDocument draws d onto canvas for one frame, against lay (this
@@ -653,12 +660,15 @@ func drawDesignOverlay(canvas *GioCanvas, d *model.Document, lay *model.Layout, 
 // since p's own X/Y are stored in the document's real absolute
 // coordinate space (commentPreviewState's own doc comment explains
 // why) -- the same convention drawPeerCursors' own Y math already
-// establishes. No text-wrapping/ellipsis (index.html's own CSS
-// `max-width: 24em; ... text-overflow: ellipsis`) is attempted: this
-// package has no line-wrapping-within-a-box primitive of its own
-// (model.LayoutDocument's own wrapping is a whole-document layout
-// pass, not a single-string-in-a-box one), a disclosed simplification
-// rather than a hidden gap.
+// establishes. Truncated to commentPreviewMaxWidth via
+// truncateWithEllipsis (task #107, Phase 62) rather than wrapped onto
+// multiple lines -- index.html's own CSS rule pairs `max-width: 24em`
+// with `white-space: nowrap; overflow: hidden; text-overflow:
+// ellipsis`, real single-line truncation, not multi-line wrapping, so
+// this matches that behavior exactly rather than building a
+// line-wrapping-within-a-box primitive this package has never needed
+// for anything else (model.LayoutDocument's own wrapping is a
+// whole-document layout pass, not a single-string-in-a-box one).
 func drawHoverTooltip(canvas *GioCanvas, p commentPreviewState, scrollY float64) {
 	if !p.Visible {
 		return
@@ -666,7 +676,8 @@ func drawHoverTooltip(canvas *GioCanvas, p commentPreviewState, scrollY float64)
 	x, y := p.X, p.Y-scrollY+16
 
 	canvas.SetFont(commentPreviewFont)
-	textW := canvas.MeasureTextWidth(p.Text)
+	text := truncateWithEllipsis(canvas, p.Text, commentPreviewMaxWidth)
+	textW := canvas.MeasureTextWidth(text)
 	const padX, padY, h = 6.0, 4.0, 18.0
 	boxW := textW + padX*2
 
@@ -676,7 +687,35 @@ func drawHoverTooltip(canvas *GioCanvas, p commentPreviewState, scrollY float64)
 	canvas.StrokeRect(x, y, boxW, h)
 
 	canvas.SetFillStyle(commentPreviewText)
-	canvas.FillText(p.Text, x+padX, y+h-padY)
+	canvas.FillText(text, x+padX, y+h-padY)
+}
+
+// truncateWithEllipsis returns text unchanged if it already fits
+// within maxWidth (canvas's own current font, per MeasureTextWidth),
+// otherwise the longest leading prefix of text that fits alongside a
+// trailing "..." -- real CSS `text-overflow: ellipsis`'s own behavior,
+// just computed by hand rather than left to the browser's own layout
+// engine (native has no such engine to defer to). Walks rune-by-rune
+// from the end rather than byte-by-byte so a truncation point never
+// lands mid-rune and corrupts a multi-byte character (task #134's own
+// real non-ASCII text support -- CJK/Cyrillic/Arabic tooltip text is a
+// real possibility here, not a hypothetical). Falls back to a bare
+// "..." if even that alone doesn't fit (an unreasonably narrow
+// maxWidth -- not a real call site today, but a safe answer regardless
+// rather than an empty string).
+func truncateWithEllipsis(canvas *GioCanvas, text string, maxWidth float64) string {
+	if canvas.MeasureTextWidth(text) <= maxWidth {
+		return text
+	}
+	const ellipsis = "..."
+	runes := []rune(text)
+	for i := len(runes) - 1; i > 0; i-- {
+		candidate := string(runes[:i]) + ellipsis
+		if canvas.MeasureTextWidth(candidate) <= maxWidth {
+			return candidate
+		}
+	}
+	return ellipsis
 }
 
 // drawPageBackground paints page p's own background image (task #82;

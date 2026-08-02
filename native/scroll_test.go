@@ -208,6 +208,86 @@ func TestScrollWheelMovesTheRealViewportAndClampsAtEdges(t *testing.T) {
 	}
 }
 
+// TestTouchDragScrollsTheRealViewport proves the other half of
+// updateScrollFromWheel's own doc comment (task #107, Phase 62,
+// MOBILE.md's own long-disclosed "present but not yet exercised by a
+// test" gap): a real touch press-drag sequence, not just the mouse
+// wheel TestScrollWheelMovesTheRealViewportAndClampsAtEdges already
+// covers, actually moves canvas.input.scrollY through the identical
+// canvas.input.scroll gesture.Scroll -- gesture.Scroll.Update's own
+// Press case only recognizes a drag as scroll-worthy at all when
+// e.Source == pointer.Touch (or GOOS == "android"), a real, distinct
+// code path this package had never driven before.
+//
+// Unlike gesture.Drag (interact.go's own text-selection drag, which
+// returns every Drag event unconditionally), gesture.Scroll's own Drag
+// case only accumulates real scroll distance once the pointer has
+// actually reached pointer.Grabbed priority -- before that, a drag
+// beyond gesture.Scroll's own touchSlop only requests a
+// pointer.GrabCmd, moving nothing yet. That's why this test needs
+// three frames, not two: Press, then a first drag past slop (grab
+// requested, scrollY still unchanged), then a second drag (now
+// Grabbed, scrollY finally moves) -- collapsing the first two into one
+// frame would never observe the "grab requested but not yet honored"
+// step gesture.Scroll's own real state machine actually goes through.
+func TestTouchDragScrollsTheRealViewport(t *testing.T) {
+	w, err := headless.NewWindow(900, 300)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+	d := model.NewDocumentWithReplica("touch-scroll-test")
+	for i := 0; i < 40; i++ {
+		d.Insert("real touch-scrollable line\n")
+	}
+	// Cursor back to the very start -- RenderDocumentWidget's own
+	// per-frame scrollToCursor call (scroll.go) would otherwise already
+	// auto-scroll the viewport down to wherever the cursor landed after
+	// 40 real inserts (its own end-of-document position), the same
+	// reason TestClickAccountsForScrollWhenHitTesting's own doc comment
+	// gives for a deliberately-placed cursor before that test's own
+	// click.
+	d.ResetCursorTo(0)
+	var router input.Router
+
+	scrollTestFrame(t, w, &router, canvas, d, 900, 300)
+	if canvas.input.scrollY != 0 {
+		t.Fatalf("scrollY = %v before any touch input, want 0", canvas.input.scrollY)
+	}
+
+	router.Queue(touchPressAt(50, 250))
+	scrollTestFrame(t, w, &router, canvas, d, 900, 300)
+	if canvas.input.scrollY != 0 {
+		t.Fatalf("scrollY = %v right after a touch press with no drag yet, want 0", canvas.input.scrollY)
+	}
+
+	router.Queue(touchDragTo(50, 100))
+	scrollTestFrame(t, w, &router, canvas, d, 900, 300)
+	if canvas.input.scrollY != 0 {
+		t.Fatalf("scrollY = %v after the grab-requesting first drag (still below pointer.Grabbed priority), want 0", canvas.input.scrollY)
+	}
+
+	// Dragging further up (Y decreasing, finger moving toward the top
+	// of the screen) reveals content further down the document -- the
+	// same natural, content-follows-the-finger direction real touch
+	// scrolling everywhere else uses, so scrollY increases. The full
+	// 250->0 distance lands here, not just this frame's own 100->0
+	// increment: gesture.Scroll's own s.last (gesture.go) never
+	// advanced during the ungrabbed frame above, so once Grabbed, the
+	// whole displacement since the original press is reported at once.
+	router.Queue(touchDragTo(50, 0))
+	scrollTestFrame(t, w, &router, canvas, d, 900, 300)
+	if want := 250.0; canvas.input.scrollY != want {
+		t.Fatalf("scrollY after a real touch drag = %v, want %v", canvas.input.scrollY, want)
+	}
+
+	router.Queue(pointer.Event{Kind: pointer.Release, Position: f32.Point{X: 50, Y: 0}, Source: pointer.Touch})
+	scrollTestFrame(t, w, &router, canvas, d, 900, 300)
+}
+
 // TestClickAccountsForScrollWhenHitTesting proves a real click's own
 // local Y is converted back into the document's real absolute
 // coordinate space via +scrollY before hit-testing (interact.go's own
