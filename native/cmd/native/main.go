@@ -378,6 +378,7 @@ func run(w *app.Window) error {
 				},
 			)
 			native.WireToolbarFormatting(renderer, doc)
+			native.WireToolbarCopyFormat(renderer, doc, canvas)
 
 			// Design mode (task #107, Phase 48) mirrors
 			// editor/main.gox.go's own wireDesignMode: toggling it off also
@@ -406,7 +407,12 @@ func run(w *app.Window) error {
 
 			layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return native.RenderToolbar(gtx, th, renderer)
+					// ToolbarNodeWithCopyFormatActive, not the bare
+					// RenderToolbar (task #107, Phase 56): Format
+					// Painter's own real "active" class needs to reach
+					// the actual mounted tree for the toolbar button to
+					// visibly reflect its own real armed state.
+					return renderer.Layout(gtx, th, native.ToolbarNodeWithCopyFormatActive(canvas))
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if !outlineVisible {

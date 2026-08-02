@@ -24,17 +24,35 @@
 // below still fires onClick/onChange, it just has nothing to do yet,
 // same as before this file existed.
 //
-// Deliberately not covered here (task #107's own remaining Tier B gap
-// list, not oversights): "toolbar-copyformat" (Format Painter needs
-// its own armed/drag-select state machine, not a single click-time
-// mutation); "toolbar-style" (named styles -- a much larger picker
-// with its own StyleEditorPanel dependency); "toolbar-columns-2-1"/
-// "toolbar-columns-1-2" (mixed-ratio column layouts, tied to the
-// Frame/ColumnFrames model Phase 2 introduced -- no Design-mode frame
-// rendering exists on native yet to make that visible at all);
-// zoom/pagesize/float/wrap (view-only, or image float/wrap -- no
-// Design-mode surface exists on native to make either visible yet,
-// Tier D's own gap list).
+// As of task #107 Phase 56, "toolbar-style" (SetBlockStyle -- a plain
+// select-change call, the same shape every other value control here
+// already has; native's own ToolbarNode options are already the exact
+// static built-in set model.Document.AllStyleNames returns by default,
+// since there's no Style Editor UI on native yet to ever add a custom
+// one), "toolbar-columns-2-1"/"toolbar-columns-1-2" (SetColumnWidths --
+// this doc comment's own earlier claim that these needed Design-mode
+// frame rendering to be visible turned out to be stale: they're a
+// plain per-block BlockMeta mutation the existing multi-column layout
+// pipeline already renders correctly, the identical pipeline
+// "toolbar-columns-1/2/3/4" already exercises just above), and
+// "toolbar-pagesize"/"toolbar-float"/"toolbar-wrap" (SetPageSize/
+// SetImageFloat/SetImageWrapContour -- also plain cursor-scoped model
+// calls, no different in shape from anything else in this file) are
+// all covered too. See copyformat.go for "toolbar-copyformat" (Format
+// Painter), which genuinely does need its own real armed/drag-release
+// state machine and so isn't wired through WireToolbarButtons/
+// WireToolbarValueChanges here.
+//
+// Still deliberately not covered (task #107's own remaining Tier B gap
+// list, not oversights): "toolbar-pagesize"'s own "custom" option only
+// switches to whatever custom page size (if any) the document already
+// has -- there's no chained-prompt flow here yet for actually
+// *entering* new custom width/height values, the way
+// editor/viewport.go's own toolbar-pagesize handler has; and
+// "toolbar-zoom" (view-only canvas scaling, no portable
+// editor/model concept behind it at all -- a materially different,
+// larger feature than "wire one more id to an existing model method,"
+// left open rather than attempted here).
 //
 // Toggling bullet/numbered here genuinely flips the block's own Kind
 // (BlockBulletItem/BlockNumberedItem); as of task #107 Phase 33,
@@ -106,6 +124,10 @@ func WireToolbarFormatting(r *goxgio.Renderer, doc *DocState) {
 			doc.Doc.SetColumnCount(3)
 		case "toolbar-columns-4":
 			doc.Doc.SetColumnCount(4)
+		case "toolbar-columns-2-1":
+			doc.Doc.SetColumnWidths([]float64{2, 1})
+		case "toolbar-columns-1-2":
+			doc.Doc.SetColumnWidths([]float64{1, 2})
 		}
 		// Unconditional, matching editor/formatting.go's own posture
 		// (every one of its handlers calls ed.save() -> recordUndoPoint
@@ -146,6 +168,24 @@ func WireToolbarFormatting(r *goxgio.Renderer, doc *DocState) {
 			doc.Doc.SetSelectionColorAllCursors(value)
 		case "toolbar-highlight":
 			doc.Doc.SetSelectionHighlightAllCursors(value)
+		case "toolbar-style":
+			doc.Doc.SetBlockStyle(value)
+		case "toolbar-pagesize":
+			// SetPageSize("custom") is itself a real, safe no-op-ish
+			// case -- it keeps whatever CustomPageW/H the document
+			// already has (pageDimensions' own fallback-to-Letter if
+			// none was ever set), so this needs no special-casing here.
+			// The web build's own chained-prompt flow for *entering* new
+			// custom dimensions (toolbar-pagesize's own "custom" branch
+			// in editor/viewport.go) is a real, disclosed, bounded gap
+			// left open on native: nothing here lets a user actually set
+			// new custom W/H values, only switch to whatever custom size
+			// (if any) already exists.
+			doc.Doc.SetPageSize(value)
+		case "toolbar-float":
+			doc.Doc.SetImageFloat(model.ParseImageFloat(value))
+		case "toolbar-wrap":
+			doc.Doc.SetImageWrapContour(value == "contour")
 		}
 		doc.RecordUndoPoint()
 	})

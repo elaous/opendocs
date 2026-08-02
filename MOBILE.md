@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 55 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 56 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -259,16 +259,24 @@ selection needs exactly what Phase 18 just added.
    `ClearSelectionFormatAllCursors`) against `DocState.Doc` -- no
    explicit repaint trigger needed, since `cmd/native/main.go`'s own
    frame loop already reads `doc.Doc` fresh every frame (the same
-   reason `WireToolbarUndoRedo`'s own wiring needs none either). **Still
-   open:** `toolbar-copyformat` (Format Painter's own armed/drag-select
-   state machine), `toolbar-style` (named styles, a much larger
-   picker), `toolbar-columns-2-1`/`toolbar-columns-1-2` (mixed-ratio
-   column layouts tied to the Frame/ColumnFrames model -- no
-   Design-mode frame rendering exists on native to make that visible
-   at all), and everything view-only or image-only (zoom, page size,
-   float/wrap -- no image blocks on native yet). As of Phase 20, every
-   wired case also calls `doc.RecordUndoPoint()`, so a real toolbar
-   click's own edit is now covered by Undo/Redo too, not just typing.
+   reason `WireToolbarUndoRedo`'s own wiring needs none either). As of
+   Phase 20, every wired case also calls `doc.RecordUndoPoint()`, so a
+   real toolbar click's own edit is now covered by Undo/Redo too, not
+   just typing. **As of Phase 56, the remaining gap list is closed
+   except two bounded items:** `toolbar-style`/`toolbar-columns-2-1`/
+   `toolbar-columns-1-2`/`toolbar-pagesize`/`toolbar-float`/
+   `toolbar-wrap` turned out to be plain cursor/selection-scoped model
+   calls no different in shape from the ~29 above (this doc comment's
+   own earlier claim that mixed-ratio columns needed Design-mode frame
+   rendering to be visible was stale -- the existing multi-column
+   layout pipeline already renders them correctly); `toolbar-copyformat`
+   (Format Painter, task #154) got its own real armed/drag-release
+   state machine (new `native/copyformat.go`, a new `copiedFormat`
+   field on `*GioCanvas`, a new `pointer.Release` case in
+   `interact.go`). **Still open:** `toolbar-pagesize`'s own "custom"
+   option (no chained-prompt flow yet for entering new custom width/
+   height values) and `toolbar-zoom` (view-only canvas scaling, no
+   portable `editor/model` concept behind it at all).
 6. **The `panels.go` panels** (Phase 14) mostly have zero
    interactivity. Most don't matter for a minimal viable editor
    (Signing, Templates, Plugins, ...) and none plausibly need wiring
@@ -1286,6 +1294,31 @@ selection needs exactly what Phase 18 just added.
   earlier phase's own tests plus these 11) passes clean under
   `go test -race` (38.2s, no race detected) via
   `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
+- **New in Phase 56**: 10 new tests -- 4 in
+  `native/toolbar_formatting_test.go` for the five trivial toolbar-id
+  additions (mixed-ratio columns, named styles, page size, image
+  float/wrap), and 2 in the new `native/copyformat_test.go` for Format
+  Painter: a pure tree-rewriting test that caught a real,
+  previously-latent bug in `classActiveAttrs` (it only ever rewrote an
+  *existing* `class` attribute, so any node without one -- like
+  `toolbar-copyformat`'s own `iconBtn`, unlike every one of FindPanel's
+  own toggle buttons -- silently never showed "active"; fixed with a
+  post-loop fallback that appends a fresh `class` attribute when none
+  exists), and a real end-to-end proof chaining a real click on the
+  real Toolbar's own "toolbar-copyformat" button to a real
+  Press/Drag/Release sequence through the real canvas router (the same
+  mechanics `interact_test.go`'s own drag-select tests already
+  establish), confirming the copied format actually paints onto the
+  new selection on Release and the armed state clears afterward.
+  `native/findpanel_test.go`'s own existing suite was re-run clean to
+  confirm the `classActiveAttrs` fix didn't regress FindPanel's own
+  already-correct behavior. `gofmt -l .`/`go build ./...`/
+  `go vet ./...` clean; the full `native` suite (every earlier phase's
+  own tests plus these 10) passes clean under `go test -race` (40.0s,
+  no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`;
+  `editor/` re-confirmed clean and unaffected (plain and
+  `GOOS=js GOARCH=wasm` builds both clean).
 
 **What's still missing, and why it matters:**
 

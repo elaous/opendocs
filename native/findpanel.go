@@ -237,7 +237,16 @@ func setNodeClassActive(n gox.Node, id string, active bool) gox.Node {
 // classActiveAttrs returns a copy of attrs with its own "class" entry
 // rewritten to include "active" (active true) or exclude it (active
 // false), leaving every other class token and every other attribute
-// untouched.
+// untouched. Every real caller so far (FindPanel's own four toggle
+// buttons) already has a baseline "class" attribute of its own to
+// rewrite, so this loop finding one and stopping was never actually
+// exercised for a node with none at all -- a real gap task #107 Phase
+// 56 found: iconBtn (toolbar.gox) never sets a "class" attribute in
+// the first place, so "toolbar-copyformat" (Format Painter's own real
+// armed-state indicator) reached this function with none, and the
+// loop below silently did nothing, active=true included. Fixed by
+// appending a fresh "class" attribute when the loop never finds an
+// existing one to rewrite, rather than assuming one always exists.
 func classActiveAttrs(attrs []gox.Attr, active bool) []gox.Attr {
 	out := make([]gox.Attr, len(attrs))
 	copy(out, attrs)
@@ -255,7 +264,10 @@ func classActiveAttrs(attrs []gox.Attr, active bool) []gox.Attr {
 			classes = append(classes, "active")
 		}
 		out[i] = gox.A("class", strings.Join(classes, " "))
-		break
+		return out
+	}
+	if active {
+		out = append(out, gox.A("class", "active"))
 	}
 	return out
 }

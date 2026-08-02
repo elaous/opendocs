@@ -2,6 +2,7 @@ package native
 
 import (
 	"image"
+	"image/color"
 	"testing"
 	"time"
 
@@ -203,5 +204,177 @@ func TestToolbarFormattingRecordsARealUndoPoint(t *testing.T) {
 	}
 	if doc.Doc.FmtAt(0).Bold {
 		t.Fatal("after Undo, the selection is still bold -- want the toolbar click reverted")
+	}
+}
+
+// TestToolbarFormattingSetsRealMixedRatioColumnWidths proves task #107
+// Phase 56's own "toolbar-columns-2-1"/"toolbar-columns-1-2" addition:
+// a real click sets the cursor's own block's real
+// BlockMeta.ColumnWidths through model.Document.SetColumnWidths --
+// this doc comment's own earlier claim (that these needed Design-mode
+// frame rendering to be visible) turned out to be stale, the same
+// existing multi-column layout pipeline
+// TestToolbarFormattingSetsRealBlockAlignmentAndColumnCount's own
+// "toolbar-columns-3" click already renders correctly.
+func TestToolbarFormattingSetsRealMixedRatioColumnWidths(t *testing.T) {
+	w, err := headless.NewWindow(900, 400)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	doc := NewDocState("test-toolbar-columns-ratio")
+	doc.Doc.ResetCursorTo(0)
+
+	WireToolbarFormatting(renderer, doc)
+
+	var router input.Router
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+
+	if !renderer.Click("toolbar-columns-2-1") {
+		t.Fatal(`Click("toolbar-columns-2-1"): no clickable registered for that id`)
+	}
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+	if got := doc.Doc.Blocks[0].ColumnWidths; len(got) != 2 || got[0] != 2 || got[1] != 1 {
+		t.Fatalf("after clicking the 2:1 column button, Blocks[0].ColumnWidths = %v, want [2 1]", got)
+	}
+
+	if !renderer.Click("toolbar-columns-1-2") {
+		t.Fatal(`Click("toolbar-columns-1-2"): no clickable registered for that id`)
+	}
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+	if got := doc.Doc.Blocks[0].ColumnWidths; len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Fatalf("after clicking the 1:2 column button, Blocks[0].ColumnWidths = %v, want [1 2]", got)
+	}
+}
+
+// TestToolbarFormattingAppliesRealStyleFromAPick proves task #107
+// Phase 56's own "toolbar-style" addition: picking a real "Heading 1"
+// option sets the cursor's own block's real StyleName through
+// model.Document.SetBlockStyle -- the same open-trigger-then-click-a-
+// row mechanism TestToolbarFormattingAppliesRealFontSizeFromAPick
+// already established.
+func TestToolbarFormattingAppliesRealStyleFromAPick(t *testing.T) {
+	w, err := headless.NewWindow(900, 400)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	doc := NewDocState("test-toolbar-style")
+	doc.Doc.ResetCursorTo(0)
+
+	WireToolbarFormatting(renderer, doc)
+
+	var router input.Router
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+
+	if !renderer.Click("toolbar-style") {
+		t.Fatal(`Click("toolbar-style"): no clickable registered for that id`)
+	}
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+
+	rowKey := "toolbar-style\x00" + "Heading 1"
+	if !renderer.Click(rowKey) {
+		t.Fatalf(`Click(%q): no clickable registered for the "Heading 1" option row`, rowKey)
+	}
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+
+	if got, want := doc.Doc.Blocks[0].StyleName, "Heading 1"; got != want {
+		t.Fatalf("after picking style %q, Blocks[0].StyleName = %q, want %q", want, got, want)
+	}
+}
+
+// TestToolbarFormattingAppliesRealPageSizeFromAPick proves task #107
+// Phase 56's own "toolbar-pagesize" addition: picking "A4" sets the
+// real document-wide PageSize through model.Document.SetPageSize.
+func TestToolbarFormattingAppliesRealPageSizeFromAPick(t *testing.T) {
+	w, err := headless.NewWindow(900, 400)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	doc := NewDocState("test-toolbar-pagesize")
+
+	WireToolbarFormatting(renderer, doc)
+
+	var router input.Router
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+
+	if !renderer.Click("toolbar-pagesize") {
+		t.Fatal(`Click("toolbar-pagesize"): no clickable registered for that id`)
+	}
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+
+	rowKey := "toolbar-pagesize\x00" + "a4"
+	if !renderer.Click(rowKey) {
+		t.Fatalf(`Click(%q): no clickable registered for the "a4" option row`, rowKey)
+	}
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+
+	if got, want := doc.Doc.PageSize, "a4"; got != want {
+		t.Fatalf("after picking A4, doc.Doc.PageSize = %q, want %q", got, want)
+	}
+}
+
+// TestToolbarFormattingAppliesRealImageFloatAndWrapFromAPick proves
+// task #107 Phase 56's own "toolbar-float"/"toolbar-wrap" additions:
+// with the cursor on a real image block (model.Document.InsertImage,
+// the same real image-block-authoring path render_document_test.go's
+// own image tests already use), picking "Right" and "Wrap: Contour"
+// set that block's real ImageFloat/WrapContour fields through
+// model.Document.SetImageFloat/SetImageWrapContour.
+func TestToolbarFormattingAppliesRealImageFloatAndWrapFromAPick(t *testing.T) {
+	w, err := headless.NewWindow(900, 400)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	doc := NewDocState("test-toolbar-imagefloat")
+	doc.Doc.SelectAll()
+	doc.Doc.Delete()
+	src := testPNGDataURL(t, 40, 30, color.NRGBA{G: 255, A: 255})
+	doc.Doc.InsertImage(src, 40, 30)
+	doc.Doc.Cursor, doc.Doc.Anchor = 0, 0 // onto the real image block itself
+
+	WireToolbarFormatting(renderer, doc)
+
+	var router input.Router
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+
+	if !renderer.Click("toolbar-float") {
+		t.Fatal(`Click("toolbar-float"): no clickable registered for that id`)
+	}
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+	rowKey := "toolbar-float\x00" + "right"
+	if !renderer.Click(rowKey) {
+		t.Fatalf(`Click(%q): no clickable registered for the "right" option row`, rowKey)
+	}
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+	if got, want := doc.Doc.Blocks[0].ImageFloat, model.FloatRight; got != want {
+		t.Fatalf("after picking Right float, Blocks[0].ImageFloat = %v, want %v", got, want)
+	}
+
+	if !renderer.Click("toolbar-wrap") {
+		t.Fatal(`Click("toolbar-wrap"): no clickable registered for that id`)
+	}
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+	rowKey = "toolbar-wrap\x00" + "contour"
+	if !renderer.Click(rowKey) {
+		t.Fatalf(`Click(%q): no clickable registered for the "contour" option row`, rowKey)
+	}
+	toolbarFormattingFrame(t, w, renderer, th, &router)
+	if !doc.Doc.Blocks[0].WrapContour {
+		t.Fatal("after picking Wrap: Contour, Blocks[0].WrapContour = false, want true")
 	}
 }

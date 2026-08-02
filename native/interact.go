@@ -218,6 +218,28 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 			d.ResetCursorTo(idx)
 		case pointer.Drag:
 			d.MoveCursor(idx, true)
+		case pointer.Release:
+			// Format Painter (task #107, Phase 56, task #154): mirrors
+			// editor/copyformat.go's own applyCopyFormatIfArmed, called
+			// from every real mouseup regardless of whether it's
+			// actually armed (a no-op otherwise, the same posture that
+			// function's own doc comment describes) -- paints
+			// canvas.copiedFormat onto whatever real selection this
+			// mouseup leaves behind, then disarms. Deliberately keyed
+			// off d.Anchor != d.Cursor, not "was this Release preceded
+			// by a real Drag": a plain click while armed must not
+			// silently disarm with nothing painted (the same "don't
+			// cost the copied formatting to an accidental click"
+			// reasoning that function's own doc comment gives), so an
+			// empty selection here is simply left alone, armed state
+			// and all, for the next real drag to actually use.
+			if canvas.copiedFormat != nil && d.Anchor != d.Cursor {
+				d.ApplySelectionFormatAllCursors(*canvas.copiedFormat)
+				canvas.copiedFormat = nil
+				if onEdit != nil {
+					onEdit()
+				}
+			}
 		}
 	}
 

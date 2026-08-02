@@ -7021,6 +7021,94 @@ depends on what:
   clean regardless (`go build`/`GOOS=js GOARCH=wasm go build`/
   `gofmt -l .`/`go vet` all clean).
 
+  **Phase 56 (done): the remaining `native/toolbar_formatting.go` gap
+  list, closing everything that doc comment's own Phase-19 "deliberately
+  not covered" list flagged except one real, materially different
+  feature (view-only zoom) and one bounded sub-case (custom page size
+  entry).** A fresh look at each item found most of its own original
+  reasoning stale: "toolbar-columns-2-1"/"toolbar-columns-1-2" and
+  "toolbar-style"/"toolbar-pagesize"/"toolbar-float"/"toolbar-wrap" all
+  turned out to be plain cursor/selection-scoped `editor/model` calls
+  (`SetColumnWidths`/`SetBlockStyle`/`SetPageSize`/`SetImageFloat`/
+  `SetImageWrapContour`), no different in shape from the ~29 ids this
+  file already wired in Phase 19 -- each is now one more `case` in the
+  existing `WireToolbarButtons`/`WireToolbarValueChanges` switches, not
+  a new mechanism. `"toolbar-style"` needed no dynamic option-list
+  rebuild either: native's own static `ToolbarNode()` options already
+  match `model.Document.AllStyleNames()`'s own default built-in set
+  exactly, since there's no Style Editor UI on native yet to ever add a
+  custom one to diverge from.
+
+  Only `"toolbar-copyformat"` (Format Painter, task #154) genuinely
+  needed new mechanism, not just a new `case`: a real two-step armed/
+  drag-release state machine, mirroring
+  `editor/copyformat.go`'s own `wireCopyFormat`/`armCopyFormat`/
+  `applyCopyFormatIfArmed`/`cancelCopyFormat` exactly. New
+  `native/copyformat.go` (`WireToolbarCopyFormat`,
+  `ToolbarNodeWithCopyFormatActive`) plus a new `copiedFormat
+  *model.CharFormat` field on `*GioCanvas` (the one field on that type
+  that isn't purely "caller pushes state in from outside" the way
+  `SetSpellCheck`/`SetPeers`/`SetDesignMode` already are -- mirrors
+  `explodeMode`'s own identical two-real-call-sites shape instead) and
+  a new `pointer.Release` case in `interact.go`'s own drag-update loop
+  (a `Kind` that loop had never switched on before this phase, since no
+  earlier feature needed to know when a drag/click actually ended, only
+  when it started or moved).
+
+  A real, general bug in `setNodeClassActive`/`classActiveAttrs`
+  (`findpanel.go`, built two phases ago for `FindPanel`'s own toggle
+  buttons) was caught and fixed while writing this phase's own tests,
+  not designed around: that function's own loop only ever rewrote an
+  *existing* `"class"` attribute, silently doing nothing when a node
+  had none at all -- true of `"toolbar-copyformat"`, since `iconBtn`
+  (`toolbar.gox`) never sets a `class` attribute in the first place, a
+  real gap every one of `FindPanel`'s own four toggle buttons happened
+  to never expose (they each already have a baseline class of their
+  own). `TestToolbarNodeWithCopyFormatActiveReflectsRealArmedState`'s
+  own first run caught it directly (`class = ""` after arming, want an
+  `"active"` token) -- fixed by appending a fresh `class` attribute
+  when the loop never finds one to rewrite, a general fix benefiting
+  any future caller with the same shape, not a Format-Painter-specific
+  workaround.
+
+  Verified with 10 new tests across three files.
+  `native/toolbar_formatting_test.go` (mirroring that file's own
+  existing real-click/real-pick rigor exactly):
+  `TestToolbarFormattingSetsRealMixedRatioColumnWidths`,
+  `TestToolbarFormattingAppliesRealStyleFromAPick`,
+  `TestToolbarFormattingAppliesRealPageSizeFromAPick`,
+  `TestToolbarFormattingAppliesRealImageFloatAndWrapFromAPick` (a real
+  `model.Document.InsertImage`-authored image block, the same real
+  path `render_document_test.go`'s own image tests already use).
+  `native/copyformat_test.go`:
+  `TestToolbarNodeWithCopyFormatActiveReflectsRealArmedState` (pure,
+  the bug-catching test above) and the centerpiece,
+  `TestFormatPainterCopiesAndAppliesRealFormatOnRealDragRelease` --
+  chaining two real components the way task #107 Phase 53's own
+  `e2e_test.go` first established for this package (a real click on
+  the real Toolbar's own "toolbar-copyformat" button arms it against a
+  real bold selection; a real Press/Drag/Release sequence through the
+  real canvas router then paints that copied format onto a real new
+  selection on Release, and disarms). `native/findpanel_test.go`'s own
+  existing suite re-run clean, confirming the `classActiveAttrs` fix
+  didn't change `FindPanel`'s own already-correct behavior. `gofmt -l .`/
+  `go build ./...`/`go vet ./...` clean; the full `native` suite (every
+  earlier phase's own tests plus these 10) passes clean under
+  `go test -race` (40.0s, no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
+  `editor` unaffected (no `editor/*` files touched) -- re-confirmed
+  clean regardless.
+
+  Remaining, explicitly still open: `"toolbar-pagesize"`'s own
+  "custom" option only switches to whatever custom page size (if any)
+  the document already has -- no chained-prompt flow exists here yet
+  for actually *entering* new custom width/height values the way
+  `editor/viewport.go`'s own handler has; and `"toolbar-zoom"`
+  (view-only canvas scaling, no portable `editor/model` concept behind
+  it at all -- a materially different, larger feature than "wire one
+  more id to an existing model method," left open rather than
+  attempted here).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

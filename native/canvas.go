@@ -144,6 +144,20 @@ type GioCanvas struct {
 	// ed.config.GrammarCheckEnabled gates the offline rules but not an
 	// already-fetched LLM result still worth showing.
 	grammar canvasGrammarCheck
+
+	// copiedFormat is Format Painter's own real armed state (task #107,
+	// Phase 56, task #154) -- mirrors editor/copyformat.go's own
+	// ed.copiedFormat exactly: nil means unarmed, a non-nil pointer is
+	// the visual-format snapshot WireToolbarCopyFormat's own
+	// "toolbar-copyformat" click handler took, waiting for
+	// interact.go's own next real pointer.Release with a non-empty
+	// selection to paint onto and clear. Toggled from two different
+	// real call sites (the toolbar click, and that Release handler),
+	// the same shape explodeMode's own doc comment already describes
+	// for an identical reason -- not the stricter "caller pushes state
+	// in, GioCanvas never mutates it itself" contract
+	// SetSpellCheck/SetPeers/SetDesignMode's own doc comments describe.
+	copiedFormat *model.CharFormat
 }
 
 // canvasGrammarCheck holds RenderDocument's own grammar-squiggle pass
@@ -219,6 +233,25 @@ func (c *GioCanvas) SetExplodeMode(on bool) {
 // decide whether a click toggles it on or off.
 func (c *GioCanvas) ExplodeMode() bool {
 	return c.explodeMode
+}
+
+// SetCopiedFormat arms (a non-nil f) or disarms (nil) Format Painter --
+// WireToolbarCopyFormat's own real "toolbar-copyformat" click handler
+// calls this; interact.go's own real pointer.Release case calls it
+// again with nil once it's actually painted a copied format onto a
+// real selection (or found none to paint onto).
+func (c *GioCanvas) SetCopiedFormat(f *model.CharFormat) {
+	c.copiedFormat = f
+}
+
+// CopiedFormat reports Format Painter's own current armed snapshot, if
+// any -- nil means unarmed. WireToolbarCopyFormat's own click handler
+// reads this to decide whether a click arms or cancels (the same
+// toggle-to-cancel shape editor/copyformat.go's own wireCopyFormat
+// already establishes); ToolbarNodeWithCopyFormatActive (render.go)
+// reads it to paint the toolbar button's own real "active" state.
+func (c *GioCanvas) CopiedFormat() *model.CharFormat {
+	return c.copiedFormat
 }
 
 // SetGrammarCheck points RenderDocument's own grammar-squiggle pass at
