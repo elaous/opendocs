@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 62 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 63 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -273,10 +273,26 @@ selection needs exactly what Phase 18 just added.
    (Format Painter, task #154) got its own real armed/drag-release
    state machine (new `native/copyformat.go`, a new `copiedFormat`
    field on `*GioCanvas`, a new `pointer.Release` case in
-   `interact.go`). **Still open:** `toolbar-pagesize`'s own "custom"
-   option (no chained-prompt flow yet for entering new custom width/
-   height values) and `toolbar-zoom` (view-only canvas scaling, no
-   portable `editor/model` concept behind it at all).
+   `interact.go`). ~~`toolbar-zoom` (view-only canvas scaling, no
+   portable `editor/model` concept behind it at all).~~ **Done (Phase
+   63).** `model.ResolveZoom` (`editor/model/layout.go`) was already
+   portable and already unit-tested; the real gap was making a
+   resolved zoom factor actually scale native's own painted output,
+   closed with a single `op.Affine` scale transform pushed around both
+   `RenderDocument`'s paint and `HandleDocumentInput`'s input-area
+   registration in `RenderDocumentWidget` -- `gioui.org/io/input`'s own
+   `pointerQueue.invTransform` already inverts a pushed transform for
+   any `pointer.Filter` registered inside it, so every pointer position
+   `interact.go`/`hover.go`/`design.go` compute document coordinates
+   from arrives pre-inverted, with zero changes needed in any of those
+   three files (confirmed with a real click-through-a-zoomed-canvas
+   test before committing to the design, not just assumed from reading
+   Gio's own source). New `GioCanvas.zoom`/`zoomMode`/`SetZoom` mirror
+   `ed.zoom`/`ed.zoomMode`/`SetDesignMode`'s own existing shape;
+   `"toolbar-zoom"` is wired in `toolbar_formatting.go` (which gained a
+   new `canvas *GioCanvas` parameter for this one case). **Still
+   open:** `toolbar-pagesize`'s own "custom" option (no chained-prompt
+   flow yet for entering new custom width/height values).
 6. **The `panels.go` panels** (Phase 14) mostly have zero
    interactivity. Most don't matter for a minimal viable editor
    (Signing, Templates, Plugins, ...) and none plausibly need wiring
@@ -1496,6 +1512,36 @@ selection needs exactly what Phase 18 just added.
   clean; the full `native` suite (every earlier phase's own tests plus
   these 5) passes clean under `go test -race` (44.5s, no race
   detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
+  `editor/` re-confirmed clean and unaffected (plain and
+  `GOOS=js GOARCH=wasm` builds both clean) -- no `editor/*` files
+  touched this phase, nor `gojiberry`.
+- **New in Phase 63**: 7 new tests in `native/zoom_test.go` --
+  `TestSetZoomFixedSetsExactFactor`/`TestSetZoomFitModeIgnoresFactor`
+  (pure, no GPU), `TestRenderDocumentWidgetReportsZoomedDimensions`
+  (Dimensions doubles at zoom=2),
+  `TestRenderDocumentWidgetPaintsScaledContentAtDifferentZoom` (a real
+  screenshot pixel diff, the same rigor
+  `TestRenderDocumentPaintsScrolledContentDifferently` already
+  established for `scrollY`), `TestClickAtZoomHitsTheCorrectDocumentPosition`
+  (a real click at `(docX*2, docY*2)` screen coordinates against a real
+  zoom=2 canvas lands the cursor at exactly `docX`/`docY`'s own
+  document index -- proof that `gioui.org/io/input`'s own transform-
+  inversion really does make every existing pointer-to-document-
+  coordinate call site in `interact.go`/`hover.go`/`design.go` correct
+  under zoom with no changes of their own),
+  `TestRenderDocumentWidgetRecomputesFitWidthZoomEveryFrame` (two
+  frames at two different window widths produce two different real
+  `canvas.zoom` values, proving `ZoomFitWidth` isn't resolved once and
+  cached), and `TestToolbarZoomWiringSetsRealZoomFactor` (a real click
+  through the real Toolbar's own `"toolbar-zoom"` select). Every
+  pre-existing test in the package continued to pass unmodified,
+  including every scroll/click/design-mode/hover test whose own
+  pointer-to-document-coordinate math this phase's affine-transform
+  design deliberately left untouched. `gofmt -l .`/`go build ./...`/
+  `go vet ./...` clean; the full `native` suite (every earlier phase's
+  own tests plus these 7) passes clean under `go test -race` (51.8s,
+  no race detected) via
   `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
   `editor/` re-confirmed clean and unaffected (plain and
   `GOOS=js GOARCH=wasm` builds both clean) -- no `editor/*` files

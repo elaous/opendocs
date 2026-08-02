@@ -55,7 +55,8 @@ func TestToolbarFormattingTogglesRealCharacterFormat(t *testing.T) {
 	doc.Doc.ResetCursorTo(0)
 	doc.Doc.MoveCursor(5, true) // select the first 5 characters
 
-	WireToolbarFormatting(renderer, doc)
+	canvas := NewGioCanvas(th.Shaper)
+	WireToolbarFormatting(renderer, doc, canvas)
 
 	var router input.Router
 	toolbarFormattingFrame(t, w, renderer, th, &router)
@@ -97,7 +98,8 @@ func TestToolbarFormattingSetsRealBlockAlignmentAndColumnCount(t *testing.T) {
 	doc := NewDocState("test-toolbar-align-columns")
 	doc.Doc.ResetCursorTo(0)
 
-	WireToolbarFormatting(renderer, doc)
+	canvas := NewGioCanvas(th.Shaper)
+	WireToolbarFormatting(renderer, doc, canvas)
 
 	var router input.Router
 	toolbarFormattingFrame(t, w, renderer, th, &router)
@@ -144,7 +146,8 @@ func TestToolbarFormattingAppliesRealFontSizeFromAPick(t *testing.T) {
 	doc.Doc.ResetCursorTo(0)
 	doc.Doc.MoveCursor(5, true)
 
-	WireToolbarFormatting(renderer, doc)
+	canvas := NewGioCanvas(th.Shaper)
+	WireToolbarFormatting(renderer, doc, canvas)
 
 	var router input.Router
 	toolbarFormattingFrame(t, w, renderer, th, &router)
@@ -186,7 +189,8 @@ func TestToolbarFormattingRecordsARealUndoPoint(t *testing.T) {
 	doc.Doc.MoveCursor(5, true)
 	time.Sleep(750 * time.Millisecond) // past undoCoalesceWindow, see doc_test.go
 
-	WireToolbarFormatting(renderer, doc)
+	canvas := NewGioCanvas(th.Shaper)
+	WireToolbarFormatting(renderer, doc, canvas)
 
 	var router input.Router
 	toolbarFormattingFrame(t, w, renderer, th, &router)
@@ -228,7 +232,8 @@ func TestToolbarFormattingSetsRealMixedRatioColumnWidths(t *testing.T) {
 	doc := NewDocState("test-toolbar-columns-ratio")
 	doc.Doc.ResetCursorTo(0)
 
-	WireToolbarFormatting(renderer, doc)
+	canvas := NewGioCanvas(th.Shaper)
+	WireToolbarFormatting(renderer, doc, canvas)
 
 	var router input.Router
 	toolbarFormattingFrame(t, w, renderer, th, &router)
@@ -268,7 +273,8 @@ func TestToolbarFormattingAppliesRealStyleFromAPick(t *testing.T) {
 	doc := NewDocState("test-toolbar-style")
 	doc.Doc.ResetCursorTo(0)
 
-	WireToolbarFormatting(renderer, doc)
+	canvas := NewGioCanvas(th.Shaper)
+	WireToolbarFormatting(renderer, doc, canvas)
 
 	var router input.Router
 	toolbarFormattingFrame(t, w, renderer, th, &router)
@@ -303,7 +309,8 @@ func TestToolbarFormattingAppliesRealPageSizeFromAPick(t *testing.T) {
 	renderer := goxgio.New()
 	doc := NewDocState("test-toolbar-pagesize")
 
-	WireToolbarFormatting(renderer, doc)
+	canvas := NewGioCanvas(th.Shaper)
+	WireToolbarFormatting(renderer, doc, canvas)
 
 	var router input.Router
 	toolbarFormattingFrame(t, w, renderer, th, &router)
@@ -347,7 +354,8 @@ func TestToolbarFormattingAppliesRealImageFloatAndWrapFromAPick(t *testing.T) {
 	doc.Doc.InsertImage(src, 40, 30)
 	doc.Doc.Cursor, doc.Doc.Anchor = 0, 0 // onto the real image block itself
 
-	WireToolbarFormatting(renderer, doc)
+	canvas := NewGioCanvas(th.Shaper)
+	WireToolbarFormatting(renderer, doc, canvas)
 
 	var router input.Router
 	toolbarFormattingFrame(t, w, renderer, th, &router)

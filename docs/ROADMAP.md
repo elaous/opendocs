@@ -7548,6 +7548,100 @@ depends on what:
   phase) -- `editor` re-confirmed clean regardless (plain and
   `GOOS=js GOARCH=wasm` builds both clean).
 
+  **Phase 63 (done): real "toolbar-zoom" on native, closing MOBILE.md's
+  own Tier B item 5's last remaining gap ("view-only canvas scaling,
+  no portable editor/model concept behind it -- a materially different,
+  larger feature ... left open").** `model.ResolveZoom`
+  (`editor/model/layout.go`) turned out to already be exactly the
+  portable arithmetic needed -- no wasm tag, already unit-tested
+  against `editor/viewport.go`'s own zoomFixed/zoomFitWidth/
+  zoomFitHeight cases -- so the real gap was purely how to make a
+  resolved zoom factor actually *scale native's own painted output*,
+  which the real web build does with `Context2D.SetTransform(zoom, 0,
+  0, zoom, 0, 0)` plus its own hand-written `canvasLocal` division to
+  invert clicks back out of that transform (`main.gox.go`'s own
+  doc comments).
+
+  Native's own equivalent is a single `op.Affine` scale transform,
+  pushed around both `RenderDocument`'s own paint calls and
+  `HandleDocumentInput`'s own input-area registration in
+  `RenderDocumentWidget` -- and, unlike the web build, that's the
+  *entire* mechanism: reading `gioui.org/io/input`'s own
+  `pointerQueue.invTransform` directly (not assumed) confirmed Gio
+  already inverts a pushed transform for any `pointer.Filter`
+  registered inside it, so every pointer position `interact.go`/
+  `hover.go`/`design.go` already compute document coordinates from
+  arrives pre-inverted, with *zero* changes needed in any of those
+  three files. This was verified empirically before committing to the
+  design, not just reasoned about: a throwaway debug test clicked at
+  `(docX*2, docY*2)` screen coordinates against a real zoom=2 canvas
+  and landed the cursor at exactly `docX`/`docY`'s own document index
+  on the first try.
+
+  New `GioCanvas.zoom`/`zoomMode` fields (defaulting to
+  `(model.ZoomFixed, 1)` in `NewGioCanvas`, not the zero value -- a
+  zero zoom factor would divide-by-zero every downstream measurement)
+  plus a new `SetZoom(mode, factor)` setter mirror `ed.zoom`/
+  `ed.zoomMode`/`SetDesignMode`'s own existing "caller pushes state in"
+  shape exactly. `RenderDocumentWidget` resolves the real per-frame
+  zoom via `model.ResolveZoom(canvas.zoomMode, canvas.zoom,
+  gtx.Constraints.Max.X, gtx.Constraints.Max.Y, pageW, pageH)`,
+  persisting it back onto `canvas.zoom` every frame so
+  `ZoomFitWidth`/`ZoomFitHeight` keep re-fitting on a live window
+  resize rather than freezing whatever `SetZoom` last computed --
+  mirroring `resizeCanvas`'s own "recomputed every redraw" contract.
+  `size` (document-space, drives `scrollToCursor`/`clampScroll`/
+  `HandleDocumentInput` completely unchanged) and `screenSize` (`size`
+  scaled by zoom, this widget's own real reported `Dimensions`) are
+  now two different values -- `screenSize`'s own height still respects
+  this widget's Phase-26 "report the content's own height, not the
+  full available height, when content is shorter" contract, just
+  scaled, so `TestRenderDocumentWidgetReportsBoundedViewport`'s own
+  "window taller than content" subtest needed no changes to keep
+  passing.
+
+  `"toolbar-zoom"` is wired in `toolbar_formatting.go`'s
+  `WireToolbarValueChanges` case, mirroring
+  `editor/viewport.go`'s own change handler's three-way switch
+  ("fit-width"/"fit-height"/a numeric factor) -- the one case in that
+  switch that mutates `canvas` directly rather than `doc.Doc`, so
+  `WireToolbarFormatting` gained a new `canvas *GioCanvas` parameter
+  (updated at all 10 call sites: `cmd/native/main.go` and 9 test
+  files).
+
+  Verified with 7 new tests in `native/zoom_test.go`:
+  `TestSetZoomFixedSetsExactFactor`/`TestSetZoomFitModeIgnoresFactor`
+  (pure, no GPU), `TestRenderDocumentWidgetReportsZoomedDimensions`
+  (Dimensions doubles at zoom=2),
+  `TestRenderDocumentWidgetPaintsScaledContentAtDifferentZoom` (a real
+  screenshot pixel diff, the same rigor
+  `TestRenderDocumentPaintsScrolledContentDifferently` already
+  established for `scrollY`),
+  `TestClickAtZoomHitsTheCorrectDocumentPosition` (the empirically-
+  verified click-inversion mechanism above, now a permanent
+  regression test),
+  `TestRenderDocumentWidgetRecomputesFitWidthZoomEveryFrame` (two
+  frames at two different window widths produce two different real
+  `canvas.zoom` values), and
+  `TestToolbarZoomWiringSetsRealZoomFactor` (a real click through the
+  real Toolbar's own `"toolbar-zoom"` select, not a direct `SetZoom`
+  call). Every pre-existing test in the package continued to pass
+  unmodified, including every scroll/click/design-mode/hover test
+  whose own pointer-to-document-coordinate math this phase's design
+  deliberately left untouched. `gofmt -l .`/`go build ./...`/
+  `go vet ./...` clean; the full `native` suite (every earlier phase's
+  own tests plus these 7) passes clean under `go test -race` (51.8s,
+  no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
+  `editor`/`gojiberry` both unaffected (no files in either touched this
+  phase) -- `editor` re-confirmed clean regardless (plain and
+  `GOOS=js GOARCH=wasm` builds both clean).
+
+  Remaining, explicitly still open in MOBILE.md's own Tier B item 5:
+  `"toolbar-pagesize"`'s own "custom" option (no chained-prompt flow
+  yet for entering new custom width/height values) -- unrelated to
+  this phase's own zoom work, not attempted here.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

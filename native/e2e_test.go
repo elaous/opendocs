@@ -83,7 +83,7 @@ func TestFullEditingFlowChainsCanvasToolbarUndoHistoryFindAndComments(t *testing
 	commentText := ""
 
 	WireToolbarUndoRedo(renderer, func() { doc.Undo() }, func() { doc.Redo() })
-	WireToolbarFormatting(renderer, doc)
+	WireToolbarFormatting(renderer, doc, canvas)
 	WireToolbarHistoryButton(renderer, func() { historyVisible = true })
 	WireHistoryPanelClose(renderer, func() { historyVisible = false })
 	WireToolbarFindButton(renderer, doc, fs, func() { findVisible = true })

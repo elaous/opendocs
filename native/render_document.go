@@ -31,8 +31,10 @@ import (
 	"image"
 	"strconv"
 
+	"gioui.org/f32"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 
 	"github.com/elaous/OnDesign/editor/model"
@@ -1315,15 +1317,56 @@ func drawFormFieldWidget(canvas *GioCanvas, meta model.BlockMeta, x, boxTop, w, 
 // button/label/input painting by hand. This phase's own
 // accessibility_test.go proves that free coverage directly, not just
 // asserts it.
+// Zoom (task #107, Phase 63, MOBILE.md's own Tier B item 5 "toolbar-
+// zoom" gap): canvas.zoom/canvas.zoomMode (SetZoom, canvas.go) push a
+// real op.Affine scale transform around both the paint below
+// (RenderDocument) and the input registration below (HandleDocumentInput),
+// wrapping the identical (gtx, lay, size, scrollY) neither needed any
+// change of their own to support -- every coordinate inside both
+// functions stays in plain, unscaled document space exactly as
+// before this phase, since Gio's own pointer-event delivery already
+// inverts a transform for any filter registered inside it
+// (gioui.org/io/input's own pointerQueue.invTransform, confirmed by
+// reading that package directly), the same way a real <canvas>'s own
+// Context2D.SetTransform would require main.gox's own canvasLocal to
+// invert *by hand* (see that function's own doc comment) -- Gio
+// simply does this part for free. zoom itself is resolved the
+// identical portable model.ResolveZoom editor/viewport.go's own
+// "toolbar-zoom" change handler already calls, against gtx.Constraints
+// (this widget's own real "available space," the same role
+// win.InnerHeight()/document.Body().ClientWidth() play in
+// resizeCanvas) -- persisted back onto canvas.zoom every frame so
+// zoomFitWidth/zoomFitHeight keep re-fitting on a live window resize,
+// not just the frame SetZoom was last called on, mirroring
+// resizeCanvas's own "recomputed every redraw, not just on the
+// toolbar's own change event" posture exactly. size (document space)
+// still drives scrollToCursor/clampScroll/HandleDocumentInput
+// unchanged; screenSize (size scaled by zoom) is this widget's own
+// real reported Dimensions -- matching resizeCanvas's own
+// canvas.SetWidth(pw*zoom) exactly, and (unlike resizeCanvas's own
+// unconditional canvas.SetHeight(availH)) still respecting this
+// widget's own Phase-26 "report the *content's* own height, not the
+// full available height, when content is shorter" contract --
+// TestRenderDocumentWidgetReportsBoundedViewport's own "window taller
+// than content" subtest already covers this and needed no changes to
+// keep passing.
 func RenderDocumentWidget(canvas *GioCanvas, d *model.Document, onEdit func(), onExplode func(fi model.FrameInstance, scopeToPage bool)) func(layout.Context) layout.Dimensions {
 	return func(gtx layout.Context) layout.Dimensions {
 		lay := model.LayoutDocument(canvas, d)
 		w, h := d.PageDimensions()
 		contentH := d.PageTop(lay.Pages-1) + h
 
+		availW := float64(gtx.Constraints.Max.X)
+		availH := float64(gtx.Constraints.Max.Y)
+		canvas.zoom = model.ResolveZoom(canvas.zoomMode, canvas.zoom, availW, availH, w, h)
+		if canvas.zoom <= 0 {
+			canvas.zoom = 1
+		}
+		zoom := canvas.zoom
+
 		viewportH := contentH
-		if gtx.Constraints.Max.Y > 0 && float64(gtx.Constraints.Max.Y) < viewportH {
-			viewportH = float64(gtx.Constraints.Max.Y)
+		if gtx.Constraints.Max.Y > 0 && availH/zoom < viewportH {
+			viewportH = availH / zoom
 		}
 
 		scrollY := scrollToCursor(d, lay, canvas.input.scrollY, viewportH)
@@ -1331,13 +1374,17 @@ func RenderDocumentWidget(canvas *GioCanvas, d *model.Document, onEdit func(), o
 		scrollY = canvas.input.scrollY
 
 		size := image.Pt(int(w), int(viewportH))
+		screenSize := image.Pt(int(w*zoom), int(viewportH*zoom))
+
+		transform := op.Affine(f32.Affine2D{}.Scale(f32.Pt(0, 0), f32.Pt(float32(zoom), float32(zoom)))).Push(gtx.Ops)
 		area := clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops)
 		semantic.Editor.Add(gtx.Ops)
 		semantic.LabelOp(d.DescribeCursorContext()).Add(gtx.Ops)
 		RenderDocument(gtx, canvas, d, lay, scrollY)
 		HandleDocumentInput(gtx, canvas, d, lay, size, scrollY, contentH, onEdit, onExplode)
 		area.Pop()
-		return layout.Dimensions{Size: size}
+		transform.Pop()
+		return layout.Dimensions{Size: screenSize}
 	}
 }
 

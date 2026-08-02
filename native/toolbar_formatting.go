@@ -43,16 +43,19 @@
 // state machine and so isn't wired through WireToolbarButtons/
 // WireToolbarValueChanges here.
 //
+// "toolbar-zoom" is covered too, as of task #107 Phase 63 -- see
+// canvas.go's own SetZoom and render_document.go's own
+// RenderDocumentWidget doc comment for the real mechanism (a real
+// op.Affine scale transform, not a portable editor/model mutation, so
+// it's wired here against canvas directly rather than doc.Doc the way
+// every other case in this switch is).
+//
 // Still deliberately not covered (task #107's own remaining Tier B gap
-// list, not oversights): "toolbar-pagesize"'s own "custom" option only
-// switches to whatever custom page size (if any) the document already
-// has -- there's no chained-prompt flow here yet for actually
+// list, not an oversight): "toolbar-pagesize"'s own "custom" option
+// only switches to whatever custom page size (if any) the document
+// already has -- there's no chained-prompt flow here yet for actually
 // *entering* new custom width/height values, the way
-// editor/viewport.go's own toolbar-pagesize handler has; and
-// "toolbar-zoom" (view-only canvas scaling, no portable
-// editor/model concept behind it at all -- a materially different,
-// larger feature than "wire one more id to an existing model method,"
-// left open rather than attempted here).
+// editor/viewport.go's own toolbar-pagesize handler has.
 //
 // Toggling bullet/numbered here genuinely flips the block's own Kind
 // (BlockBulletItem/BlockNumberedItem); as of task #107 Phase 33,
@@ -70,8 +73,10 @@ import (
 )
 
 // WireToolbarFormatting registers real model.Document mutations for
-// every toolbar control listed in this file's own doc comment.
-func WireToolbarFormatting(r *goxgio.Renderer, doc *DocState) {
+// every toolbar control listed in this file's own doc comment. canvas
+// is only used for "toolbar-zoom" (task #107, Phase 63) -- every other
+// case here still mutates doc.Doc exclusively.
+func WireToolbarFormatting(r *goxgio.Renderer, doc *DocState, canvas *GioCanvas) {
 	WireToolbarButtons(r, func(id string) {
 		switch id {
 		case "toolbar-bold":
@@ -186,6 +191,29 @@ func WireToolbarFormatting(r *goxgio.Renderer, doc *DocState) {
 			doc.Doc.SetImageFloat(model.ParseImageFloat(value))
 		case "toolbar-wrap":
 			doc.Doc.SetImageWrapContour(value == "contour")
+		case "toolbar-zoom":
+			// Mirrors editor/viewport.go's own "toolbar-zoom" change
+			// handler exactly: "fit-width"/"fit-height" select a mode
+			// RenderDocumentWidget recomputes every frame against
+			// whatever space is actually available (canvas.zoom itself
+			// is irrelevant for either, SetZoom's own doc comment), any
+			// other value is a fixed factor ("1"/"0.5", the toolbar's
+			// own only other real options) -- a bad/empty value can't
+			// actually reach here from this <select>'s own fixed option
+			// list, so silently doing nothing on a parse failure (rather
+			// than falling back to some default factor) matches
+			// editor/viewport.go's own identical non-handling of that
+			// case.
+			switch value {
+			case "fit-width":
+				canvas.SetZoom(model.ZoomFitWidth, 0)
+			case "fit-height":
+				canvas.SetZoom(model.ZoomFitHeight, 0)
+			default:
+				if z, err := strconv.ParseFloat(value, 64); err == nil {
+					canvas.SetZoom(model.ZoomFixed, z)
+				}
+			}
 		}
 		doc.RecordUndoPoint()
 	})

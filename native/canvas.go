@@ -169,6 +169,24 @@ type GioCanvas struct {
 	// might be visible.
 	findMatches []model.FindMatch
 	findCurrent int
+
+	// zoom/zoomMode (task #107, Phase 63, MOBILE.md's own Tier B item 5
+	// "toolbar-zoom" gap) mirror editor/main.gox.go's own ed.zoom/
+	// ed.zoomMode exactly, just pushed onto the canvas the same
+	// "caller pushes state in, GioCanvas doesn't reach out for it" way
+	// designMode/spell/peers/grammar already are -- set via SetZoom
+	// (cmd/native/main.go's own "toolbar-zoom" case), read back by
+	// RenderDocumentWidget every frame (see that function's own doc
+	// comment for the real math: model.ResolveZoom, already portable
+	// and already unit-tested against the web build's own zoomFixed/
+	// zoomFitWidth/zoomFitHeight cases, needed no native-only
+	// reimplementing). Defaults to (model.ZoomFixed, 1) in NewGioCanvas,
+	// not the zero value (model.ZoomFixed, 0) -- a zero zoom factor
+	// would divide every downstream document-space measurement by zero,
+	// the same "1, not the zero value" reasoning ed.zoom's own
+	// newEditor initialization already establishes.
+	zoom     float64
+	zoomMode model.ZoomMode
 }
 
 // canvasGrammarCheck holds RenderDocument's own grammar-squiggle pass
@@ -225,6 +243,26 @@ func (c *GioCanvas) SetPeers(peers []model.PresencePeer) {
 // drawDesignOverlay's own doc comment describes.
 func (c *GioCanvas) SetDesignMode(on bool) {
 	c.designMode = on
+}
+
+// SetZoom points RenderDocumentWidget's own real canvas-scaling pass
+// (task #107, Phase 63) at mode/factor for every frame until the next
+// call -- mirrors editor/viewport.go's own "toolbar-zoom" change
+// handler exactly: model.ZoomFitWidth/ZoomFitHeight ignore factor
+// entirely (RenderDocumentWidget recomputes the real effective zoom
+// against whatever space is actually available every frame,
+// model.ResolveZoom's own contract), model.ZoomFixed sets it exactly
+// to factor, independent of window size, until the next SetZoom call.
+// cmd/native/main.go's own "toolbar-zoom" case is this method's only
+// real caller; every other native test/caller that never calls this
+// keeps NewGioCanvas's own (ZoomFixed, 1) default, the same "behaves
+// exactly as before this phase" contract every other Set* method here
+// already establishes for its own feature.
+func (c *GioCanvas) SetZoom(mode model.ZoomMode, factor float64) {
+	c.zoomMode = mode
+	if mode == model.ZoomFixed {
+		c.zoom = factor
+	}
 }
 
 // SetExplodeMode toggles the Explode tool (task #107, Phase 48) --
@@ -291,7 +329,7 @@ func (c *GioCanvas) SetFindMatches(matches []model.FindMatch, current int) {
 // Shaper) rather than constructing a fresh one per frame, the same way
 // every other real Gio text widget in this codebase already does.
 func NewGioCanvas(shaper *text.Shaper) *GioCanvas {
-	return &GioCanvas{shaper: shaper, fillColor: color.NRGBA{A: 0xff}, fontSize: model.FontSize, fontFamily: "sans-serif", images: map[string]paint.ImageOp{}}
+	return &GioCanvas{shaper: shaper, fillColor: color.NRGBA{A: 0xff}, fontSize: model.FontSize, fontFamily: "sans-serif", images: map[string]paint.ImageOp{}, zoom: 1, zoomMode: model.ZoomFixed}
 }
 
 // Begin points c at gtx for one frame's worth of drawing -- called
