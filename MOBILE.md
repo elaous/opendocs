@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 53 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 54 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -647,11 +647,16 @@ selection needs exactly what Phase 18 just added.
   headless-GPU test (old or new) to run at all -- confirmed this is an
   environment/invocation detail, not a code defect, since even the
   pre-existing Phase 16 pixel-diff tests fail the same way without it.
-  Also confirmed `.github/workflows/ci.yml` never runs `native/`'s own
+  Also confirmed `.github/workflows/ci.yml` never ran `native/`'s own
   `go test` at all (`fast-checks` only builds/vets/lints
   `OnDesign/editor`; `e2e` only runs Playwright against
-  `OnDesign/editor`) -- this local run is currently the only check that
-  exists for any of `native/`'s own tests, old or new.
+  `OnDesign/editor`) -- a real gap closed as of Phase 54: a new
+  `native-tests` job now builds/vets/gofmt-checks/tests
+  `OnDesign/native` on every push, mirroring `fast-checks`' own
+  sibling-checkout dance for `gojiberry` and running `go test` under
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`
+  (a bare `ubuntu-latest` runner has no `/dev/dri` either, the same
+  environment shape this session's own sandbox hit repeatedly).
 - **New in Phase 18**: two more tests in the same file, same rigor.
   `TestDragSelectsARealRange` queues a real synthetic Press followed by
   a real synthetic `pointer.Move` (not `pointer.Drag` directly -- see

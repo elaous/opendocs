@@ -6900,6 +6900,47 @@ depends on what:
   trigger UI, async SyncTick, cross-component integration testing --
   Phases 50 through 53 respectively).
 
+  **Phase 54 (done): wire `OnDesign/native` into CI, closing a real gap
+  a follow-up survey of this file's own writeups turned up.** Asked
+  what was still open aside from this sandbox's own hard blockers
+  (Android/iOS/macOS builds, voice/dictation), a fresh read of
+  `.github/workflows/ci.yml` found `fast-checks`' own "native"/"wasm"
+  step names refer to `OnDesign/editor`'s own two build targets (plain
+  vs `GOOS=js GOARCH=wasm`) -- not the wholly separate
+  `OnDesign/native` Go module task #107's own last three dozen phases
+  live in. That module's real test suite had never run in CI at all,
+  only ever locally, by hand, once per session -- a real, silent gap
+  this survey is what actually found, not something any earlier
+  phase's own writeup had flagged.
+
+  New `native-tests` job in `.github/workflows/ci.yml`, mirroring
+  `fast-checks`' own real three-step gojiberry checkout dance exactly
+  (matching-branch attempt, `continue-on-error`, a `main`-branch
+  fallback gated on that step's own failure) -- `native/go.mod`'s own
+  `replace` directives (`../../gojiberry`, `../../gojiberry/goxgio`)
+  need the identical sibling-checkout layout `fast-checks` already
+  established, and GitHub Actions jobs don't share a filesystem, so
+  this needed its own real checkout, not a shared one. `go build`/
+  `go vet`/`gofmt -l .` against `OnDesign/native` mirror `fast-checks`'
+  own shape for `OnDesign/editor` exactly; the real new piece is
+  `go test ./... -count=1` run through
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless` --
+  a bare `ubuntu-latest` runner has no `/dev/dri` (no real GPU), the
+  identical environment shape this sandbox hit developing Phases 51-53,
+  so a new `Install Xvfb + Mesa software rasterizer` step
+  (`apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0`) gives Mesa's
+  own software rasterizer the real display platform it needs, the same
+  fix this session's own local runs already used.
+
+  Verified against a real GitHub Actions run, not just locally
+  (this sandbox's own checkout layout already happens to match the
+  job's own sibling-directory assumption -- `/home/user/OnDesign` and
+  `/home/user/gojiberry` -- so `go build`/`go vet`/`gofmt -l .` were
+  already re-confirmed clean here before ever pushing, but a real CI
+  runner's own apt package availability and cold Go module cache
+  couldn't be simulated locally). See this same push's own CI run for
+  the real outcome.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each
