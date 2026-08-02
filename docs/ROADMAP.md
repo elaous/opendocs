@@ -6198,6 +6198,117 @@ depends on what:
   (this phase) are both done and tested; voice/dictation is investigated
   and explicitly, honestly blocked, not silently skipped.
 
+  **Phase 47 (done): embedded Lora font on native, closing MOBILE.md's
+  own Tier C item 9 ("font matching parity").** With Tier D closed out
+  the same "continue to finish remaining items" instruction that drove
+  Phases 45/46 was pointed at Tier C's own next real, unblocked
+  (SANDBOX.md's own investigation confirmed Android/iOS builds are the
+  only Tier C items genuinely blocked by this environment) gap.
+
+  Investigating first established the real, narrower shape of the
+  gap: `model.FontFor`'s own default body family is the plain CSS
+  generic keyword `"sans-serif"`, not `"Lora"` specifically -- Gio's
+  own fontscan already resolves generic sans-serif/serif/monospace
+  keywords to *some* real system font reasonably close to a browser's
+  own default, so there was never a self-hosting gap for the common
+  case. The real, concrete gap is narrower and sharper: `"Lora"` is a
+  real, named, deliberately-choosable family (`editor/fontpicker.go`'s
+  own always-available "builtin" choice, task #61-63's own font
+  picker/style editor), and with no self-hosted equivalent, native
+  silently substituted whatever serif-ish system font fontscan
+  happened to find locally the moment a document actually asked for it
+  -- invisible to `go build`/`go vet`, a real visual mismatch only once
+  exercised.
+
+  The harder-than-expected part: the web build's own self-hosted fonts
+  (task #173, `editor/assets/fonts/*.woff2`) are WOFF2, and
+  `gioui.org/font/opentype.Parse` reads raw sfnt (TTF/OTF) data, not a
+  WOFF2 container -- confirmed by reading that package's own doc
+  comment, and independently corroborated by `gojiberry/fontserver/
+  repo.go`'s own `Scan`, which already deliberately skips woff/woff2
+  files for the identical reason. Rather than adding a WOFF2/brotli
+  decoder dependency this module otherwise has no use for, this phase
+  sourced Lora directly from Google Fonts' own delivery API (same
+  family, same SIL Open Font License 1.1 the web build's own files
+  carry) using an old-browser User-Agent string to request the older
+  WOFF1 format instead of WOFF2 -- WOFF1 wraps sfnt tables with plain
+  zlib compression, which Go's own `compress/zlib` (already stdlib, no
+  new dependency) unpacks directly. A ~150-line throwaway Go program
+  (not checked in -- a one-time asset-preparation step, the same
+  "build-time tooling, not application code" footing this repo's own
+  `cmd/genindex`/font-conversion-adjacent tools already take, except
+  this one was never meant to be re-run) parses the WOFF1 header/table
+  directory, zlib-decompresses each table, and re-serializes a real
+  sfnt binary (12-byte header + one 16-byte directory entry per table,
+  each padded to a 4-byte boundary, checksums recomputed per the sfnt
+  spec) -- confirmed valid two ways: `file`'s own format detection
+  ("TrueType Font data, 16 tables...") and, decisively, a successful
+  `gioui.org/font/opentype.Parse` call against all three output files.
+  Normal (400), bold (700), and italic (400) were fetched and
+  converted this way; no bold-italic file exists, deliberately
+  mirroring a real, pre-existing gap in the web build's own asset set
+  (its own `index.html` never declares a separate bold-italic
+  `@font-face` either), so Gio's own closest-match weight/style
+  selection synthesizes bold-italic from whichever of the two comes
+  closer -- the identical fallback behavior a browser applies for the
+  identical web-build gap.
+
+  New `native/assets/fonts/{lora-regular,lora-bold,lora-italic}.ttf`
+  (checked in, ~130KB each) and new `native/fonts.go`:
+  `//go:embed assets/fonts/*.ttf`, `EmbeddedFontCollection() []font.FontFace`
+  building three real `gioui.org/font.FontFace` entries (Typeface
+  `"Lora"`, Weight/Style covering the three combos above) by parsing
+  each embedded file once via `opentype.Parse` (`loadEmbeddedFontFace`,
+  panicking on failure -- these are checked-in assets this module
+  ships, not user input, the same "can't happen from real input, so
+  panic immediately" posture `model.DictFor`'s own embedded-dictionary
+  loading already takes). `cmd/native/main.go`'s own `run()` now builds
+  `th.Shaper` via `text.NewShaper(text.WithCollection(native.EmbeddedFontCollection()))`
+  instead of `material.NewTheme()`'s own bare zero-value Shaper --
+  confirmed via `gioui.org/text.NewShaper`'s own source
+  (`shaper.go:277`) that a provided collection layers *on top of*
+  system-font fallback rather than replacing it (`disableSystemFonts`
+  defaults false unless `text.NoSystemFonts()` is passed, which this
+  phase never calls), so every other family keeps its exact
+  pre-Phase-47 behavior unchanged; only `"Lora"` specifically now
+  resolves to a real embedded face instead of fontscan's own
+  substitute.
+
+  Verified with 2 new tests in new `native/fonts_test.go`:
+  `TestEmbeddedFontCollectionReturnsAllThreeLoraFaces` (the three
+  weight/style combos above, no bold-italic) and, the centerpiece,
+  `TestEmbeddedLoraCollectionProducesDifferentGlyphsThanFontscanFallback`
+  -- the same real headless-GPU pixel-diff rigor every squiggle/overlay
+  test in this package already applies: identical `"24px Lora"` text
+  rendered through two real shapers (one with `EmbeddedFontCollection()`,
+  one without, `material.NewTheme()`'s own plain fontscan-only Shaper)
+  paints genuinely different ink -- both frames confirmed non-blank
+  first (so a difference isn't just "one side failed to render
+  anything"), then confirmed to actually differ byte-for-byte, proving
+  the embedded collection is reachable through the real
+  `SetFont`/`giofont`/shaper path end to end, not just parseable in
+  isolation. `gofmt -l .`/`go build ./...`/`go vet ./...` clean; the
+  full `native` suite (every earlier phase's own tests plus these 2)
+  passes clean on the first attempt under
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1` (24.9s,
+  no `eglInitialize` flake this run). `editor` unaffected (no
+  `editor/*` files touched) -- `go build`/`go vet`/`gofmt -l .`
+  re-confirmed clean regardless.
+
+  Remaining, explicitly still open: Material Symbols (the toolbar's own
+  icon font) is not embedded on native at all -- a separate,
+  `gojiberry/goxgio` (not this module)-level gap discovered while
+  investigating this phase (`layoutButton`'s own icon-span rendering
+  paints an icon's raw ligature name, e.g. `"format_bold"`, as literal
+  text, since no icon font of any kind is loaded into any native
+  shaper), arguably a more visibly broken gap than Lora's own subtle
+  substitution but out of this phase's own scope (a different
+  repository/package, and closing it would need a real codepoint-by-
+  codepoint mapping from each toolbar icon name to Material Symbols'
+  own ligature table, not just an embed-and-wire change this phase's
+  own shape covers) -- left open for a future phase rather than
+  attempted here.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

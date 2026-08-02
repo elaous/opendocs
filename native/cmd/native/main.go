@@ -172,6 +172,7 @@ import (
 	"gioui.org/app"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/text"
 	"gioui.org/widget/material"
 
 	"github.com/elaous/OnDesign/editor/model"
@@ -211,6 +212,16 @@ func main() {
 
 func run(w *app.Window) error {
 	th := material.NewTheme()
+	// Embedded Lora (task #107, Phase 47 -- MOBILE.md's own Tier C item
+	// 9, "font matching parity") replaces th.Shaper's own bare zero-value
+	// Shaper: text.WithCollection layers the real self-hosted Lora faces
+	// on top of Gio's own system-font fallback (still active alongside
+	// it, not disabled -- gioui.org/text.NewShaper's own doc comment),
+	// so every other family (sans-serif/serif/monospace, or a name
+	// fontscan happens to resolve) keeps its exact pre-Phase-47 behavior
+	// while "Lora" specifically now renders from a real embedded font
+	// file instead of whatever serif-ish system font fontscan finds.
+	th.Shaper = text.NewShaper(text.WithCollection(native.EmbeddedFontCollection()))
 	renderer := goxgio.New()
 	outlineVisible := true
 	historyVisible := false

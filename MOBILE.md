@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 46 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 47 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -384,10 +384,24 @@ selection needs exactly what Phase 18 just added.
    write per call -- fine for a preview build, worth revisiting once
    perf matters. `SettingsForm`/`model.AppConfig` persistence remains a
    separate, still-open gap (this phase covers the document only).
-9. **Font matching parity.** Currently relies on Gio's system-font
-   fallback (fontscan) rather than the self-hosted fonts the web build
-   uses (task #173) -- visually close, not guaranteed identical.
-   Bundling/embedding the same font files closes this gap.
+9. ~~**Font matching parity.**~~ **Done (Phase 47).** The real gap
+   turned out narrower than this line originally read:
+   `model.FontFor`'s own default body family is the generic CSS
+   keyword `"sans-serif"`, which fontscan already resolves reasonably
+   -- the actual self-hosting gap was `"Lora"` specifically, a real,
+   named, user-choosable family (`editor/fontpicker.go`'s own
+   always-available "builtin" choice) with no embedded native
+   equivalent. New `native/fonts.go`/`native/assets/fonts/*.ttf`
+   embed real Lora normal/bold/italic faces (sourced from Google
+   Fonts' own WOFF1 delivery -- plain zlib, no new dependency needed
+   to unpack it -- and converted to raw sfnt, since Gio's own
+   `font/opentype.Parse` reads TTF/OTF, not the web build's own WOFF2
+   files) via `text.NewShaper(text.WithCollection(...))` in
+   `cmd/native/main.go`, layered on top of (not replacing) fontscan's
+   own fallback for every other family. Material Symbols (the
+   toolbar's own icon font) is a separate, newly-discovered gap in
+   `gojiberry/goxgio` itself, not this module -- left open, see that
+   phase's own `docs/ROADMAP.md` writeup.
 10. **Actual Android build.** Attempted (Phase 28) -- **hard-blocked in
     this sandbox**, same posture as item 11's own iOS/macOS entry.
     `gogio` itself is available in this environment's module cache and
@@ -1106,6 +1120,14 @@ selection needs exactly what Phase 18 just added.
   earlier phase's own tests plus these 7) passes in 20.9s (one run hit
   the same pre-existing headless-GPU flake; a clean retry passed);
   `editor/grammarllm` (8 tests) and `editor/model` pass clean.
+- **New in Phase 47**: 2 new tests in the new `native/fonts_test.go`
+  (`TestEmbeddedFontCollectionReturnsAllThreeLoraFaces`,
+  `TestEmbeddedLoraCollectionProducesDifferentGlyphsThanFontscanFallback`
+  -- a real headless-GPU pixel-diff proving `EmbeddedFontCollection()`
+  is reachable end to end through a real shaper, not just parseable in
+  isolation). `gofmt -l .`/`go build ./...`/`go vet ./...` clean; the
+  full `native` suite (every earlier phase's own tests plus these 2)
+  passes clean in 24.9s, no flake this run.
 
 **What's still missing, and why it matters:**
 
