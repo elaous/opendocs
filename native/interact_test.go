@@ -89,7 +89,7 @@ func interactFrame(t *testing.T, w *headless.Window, router *input.Router, canva
 	contentH := d.PageTop(lay.Pages-1) + h2
 	size := image.Pt(int(w2), int(contentH))
 	RenderDocument(gtx, canvas, d, lay, 0)
-	HandleDocumentInput(gtx, canvas, d, lay, size, 0, contentH, onEdit)
+	HandleDocumentInput(gtx, canvas, d, lay, size, 0, contentH, onEdit, nil)
 	router.Frame(gtx.Ops)
 	if err := w.Frame(&ops); err != nil {
 		t.Fatalf("Frame: %v", err)

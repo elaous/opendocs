@@ -77,6 +77,13 @@ type canvasInput struct {
 	// (task #107, Phase 26) -- see scroll.go's own
 	// updateScrollFromWheel for how it drives scrollY.
 	scroll gesture.Scroll
+	// designDrag is a Design-mode move/resize drag in progress (task
+	// #107, Phase 48) -- nil except between a successful
+	// design.go/designHitTest Press and its own matching Release,
+	// mirrors editor/main.gox.go's own ed.dragFrame field, just pushed
+	// onto canvas.input instead of *editor for the same "must survive
+	// across frames" reason drag/scroll above already are.
+	designDrag *dragFrameState
 	// scrollY is how many pixels of document content are scrolled
 	// above the viewport's own top edge -- mirrors main.gox.go's own
 	// ed.scrollY exactly: subtracted from every absolute Y at paint
@@ -148,7 +155,18 @@ type canvasInput struct {
 //
 // Deliberately not yet covered: Alt-click multi-cursor -- a real,
 // separate follow-up, not an oversight.
-func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Document, lay *model.Layout, size image.Point, scrollY, contentH float64, onEdit func()) {
+//
+// As of Phase 48, canvas.designMode (GioCanvas.SetDesignMode, task
+// #107 Phase 44) takes over this same pointer loop entirely while on
+// -- mirrors editor/main.gox.go's own OnMouseDown/OnMouseMove/
+// OnMouseUp designMode branches, which return early before any of the
+// ordinary cursor-placement/selection logic below ever runs. See
+// design.go's own handleDesignModeGesture for the real move/resize/
+// Explode behavior; onExplode is this function's own extra hook for
+// it (nil-safe, ordinary editing callers that never enable Design mode
+// can pass nil the same way most callers already leave a spellcheck
+// dict unset).
+func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Document, lay *model.Layout, size image.Point, scrollY, contentH float64, onEdit func(), onExplode func(fi model.FrameInstance, scopeToPage bool)) {
 	area := clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops)
 	canvas.input.drag.Add(gtx.Ops)
 	canvas.input.scroll.Add(gtx.Ops)
@@ -178,6 +196,12 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 		// CharLayout.Y/PageAt/HitTest all use -- the same addition
 		// main.gox's own OnMouseDown makes against ed.scrollY.
 		x, y := float64(ev.Position.X), float64(ev.Position.Y)+scrollY
+
+		if canvas.designMode {
+			handleDesignModeGesture(canvas, d, lay, ev.Kind, x, y, ev.Modifiers, onEdit, onExplode)
+			continue
+		}
+
 		page := d.PageAt(y)
 		idx := model.HitTest(lay, page, x, y)
 		switch ev.Kind {

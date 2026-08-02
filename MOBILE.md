@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 47 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 48 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -492,13 +492,26 @@ selection needs exactly what Phase 18 just added.
     renders too -- `GioCanvas.SetDesignMode`/`drawDesignOverlay` mirror
     `editor/design.go`'s own overlay exactly (border via `StrokeRect`,
     handles via `FillRect`), closing this item's own last remaining
-    sub-gap. `cmd/native/main.go` never calls `SetDesignMode` either --
-    this is deliberately the read-only rendering half only, not
-    `editor/design.go`'s own considerably larger interactive half (a
-    toggle button, edge/corner hit-testing, drag-to-move/resize/
-    reshape, the Explode tool), a materially bigger, separate
-    undertaking left explicitly open. **Item 13 is now fully done** in
-    the rendering-fidelity sense this item has always meant here.
+    sub-gap. As of Phase 48, the interactive half is done too:
+    `cmd/native/main.go` now wires a real `toolbar-design` toggle
+    (`GioCanvas.SetDesignMode`) and `toolbar-explode` arm/disarm
+    (`GioCanvas.SetExplodeMode`/`ExplodeMode`); new `native/design.go`
+    ports `editor/design.go`'s own `designHitTest`/`dragFrameState`/
+    `explodeColumn` nearly verbatim (already-portable pure geometry
+    math), and `interact.go`'s own real pointer loop
+    (`HandleDocumentInput`) branches to a new `handleDesignModeGesture`
+    while Design mode is on, mirroring `editor/main.gox.go`'s own
+    `OnMouseDown`/`OnMouseMove`/`OnMouseUp` designMode branches --
+    press-drag-release genuinely moves/resizes a frame, with real
+    Ctrl/Cmd-at-click-time scoping read from `pointer.Event.Modifiers`.
+    The Explode tool needed a new generic building block native didn't
+    have at all: a real modal prompt dialog (`native/prompt.go`,
+    porting `editor/prompt.go`'s own in-app-modal fallback path --
+    native has no `window.prompt()` to fall back *from*, so it always
+    takes that path) -- reusable by any future feature built on
+    `promptText` (Comments' own still-open "Edit comment" gap, item 16
+    just below among them), not Explode-specific. **Item 13 is now
+    fully done**, both the rendering and interactive halves.
 14. ~~**Clipboard (copy/paste) via Gio's system clipboard
     integration.**~~ **Done (Phase 29).** Ctrl/Cmd+C/X/V on
     `native/interact.go`'s own document canvas drive real
@@ -1128,6 +1141,22 @@ selection needs exactly what Phase 18 just added.
   isolation). `gofmt -l .`/`go build ./...`/`go vet ./...` clean; the
   full `native` suite (every earlier phase's own tests plus these 2)
   passes clean in 24.9s, no flake this run.
+- **New in Phase 48**: 9 new tests. `native/design_test.go` (pure
+  logic): `TestDesignHitTestFindsBodyEdgeAndCorner`,
+  `TestExplodeColumnPartitionsIntoNEqualStackedFrames`,
+  `TestExplodeColumnClampsToExplodeMaxBoxes`,
+  `TestExplodeColumnIsANoOpForLessThanOneBox`,
+  `TestOpenExplodePromptCallsExplodeColumnAndRecordsUndoOnValidAnswer`,
+  `TestOpenExplodePromptCancelledAnswerDoesNotMutateOrRecordUndo`.
+  `native/interact_design_test.go` (real headless-GPU + `input.Router`
+  event injection): `TestDesignModeDragResizesAFrame`,
+  `TestDesignModeClickDoesNotPlaceACursor`,
+  `TestExplodeModeClickInvokesOnExplodeCallback`. `gofmt -l .`/
+  `go build ./...`/`go vet ./...` clean; the full `native` suite
+  (every earlier phase's own tests plus these 9) passes clean in
+  22.2s (two consecutive runs hit this thread's own pre-existing
+  `eglInitialize` flake on unrelated tests first; a third retry
+  passed).
 
 **What's still missing, and why it matters:**
 

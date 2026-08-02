@@ -45,7 +45,7 @@ func documentWidgetFrame(t *testing.T, w *headless.Window, router *input.Router,
 		Source:      router.Source(),
 		Constraints: layout.Constraints{Max: image.Pt(900, 700)},
 	}
-	RenderDocumentWidget(canvas, d, nil)(gtx)
+	RenderDocumentWidget(canvas, d, nil, nil)(gtx)
 	router.Frame(gtx.Ops)
 	if err := w.Frame(&ops); err != nil {
 		t.Fatalf("Frame: %v", err)

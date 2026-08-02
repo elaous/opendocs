@@ -177,6 +177,7 @@ import (
 
 	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/OnDesign/native"
+	"github.com/elaous/gojiberry/gox"
 	"github.com/elaous/gojiberry/goxgio"
 )
 
@@ -239,6 +240,8 @@ func run(w *app.Window) error {
 	commentText := ""
 	cs := &native.CommentsState{Filter: model.DefaultCommentFilter}
 	footnoteText := ""
+	designMode := false
+	ps := &native.PromptState{}
 	canvas := native.NewGioCanvas(th.Shaper)
 
 	// Sync (task #107, Phase 45) is opt-in only, the native counterpart
@@ -342,6 +345,32 @@ func run(w *app.Window) error {
 				},
 			)
 			native.WireToolbarFormatting(renderer, doc)
+
+			// Design mode (task #107, Phase 48) mirrors
+			// editor/main.gox.go's own wireDesignMode: toggling it off also
+			// clears explodeMode, the same "leaving Design mode leaves every
+			// sub-tool with it" rule that file's own doc comment describes.
+			// Pageless is checked the same way that file's own
+			// "toolbar-design" handler does -- frames are page geometry,
+			// nothing to design against in the continuous view.
+			renderer.On("toolbar-design", "click", func(gox.Event) {
+				if doc.Doc.Pageless {
+					return
+				}
+				designMode = !designMode
+				if !designMode {
+					canvas.SetExplodeMode(false)
+				}
+				canvas.SetDesignMode(designMode)
+			})
+			renderer.On("toolbar-explode", "click", func(gox.Event) {
+				if !designMode {
+					return // the Explode tool only makes sense once frames are visible
+				}
+				canvas.SetExplodeMode(!canvas.ExplodeMode())
+			})
+			native.WirePromptPanel(renderer, ps)
+
 			layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return native.RenderToolbar(gtx, th, renderer)
@@ -423,7 +452,15 @@ func run(w *app.Window) error {
 					// doc.go's own restoreSnapshot), so a stale captured
 					// pointer would keep painting whatever document
 					// existed before the most recent Undo/Redo.
-					return native.RenderDocumentWidget(canvas, doc.Doc, doc.RecordUndoPoint)(gtx)
+					return native.RenderDocumentWidget(canvas, doc.Doc, doc.RecordUndoPoint, func(fi model.FrameInstance, scopeToPage bool) {
+						native.OpenExplodePrompt(renderer, ps, doc, fi, scopeToPage)
+					})(gtx)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !ps.Visible() {
+						return layout.Dimensions{}
+					}
+					return native.RenderPromptPanel(gtx, th, renderer, ps)
 				}),
 			)
 			e.Frame(gtx.Ops)

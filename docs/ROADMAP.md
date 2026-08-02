@@ -6309,6 +6309,136 @@ depends on what:
   own shape covers) -- left open for a future phase rather than
   attempted here.
 
+  **Phase 48 (done): Design mode's own interactive half on native --
+  toggle, hit-testing, drag move/resize, and the Explode tool.**
+  Phase 44 deliberately scoped itself to the read-only overlay
+  rendering only, disclosing the interactive half ("a toolbar
+  Design-mode toggle button, `designHitTest`'s own edge/corner
+  hit-testing, and drag-to-move/resize/reshape mouse handling, plus
+  the Explode tool's own 'how many boxes?' prompt flow") as a
+  materially larger, separate undertaking. This phase closes it.
+
+  `editor/design.go`'s own `designHitTest`/`dragFrameState`/
+  `explodeColumn` turned out to be almost entirely portable pure
+  geometry math already -- new `native/design.go` ports all three
+  nearly verbatim, against native's own `frameInstances`
+  (`render_document.go`, Phase 44) instead of `visibleFrameInstances`;
+  the one real difference is that native's own `frameInstances`
+  already disclaims that function's own scroll-viewport pruning (a
+  pure performance optimization, Phase 44's own disclosed
+  simplification), so `designHitTest` here needs no `viewportH`
+  parameter at all. The actual mouse-driven drag state machine (Press
+  starts a drag, Drag updates it, Release commits it) was ported into
+  `interact.go`'s own existing `HandleDocumentInput` pointer loop --
+  `canvas.designMode` now branches the whole loop early (`handleDesignModeGesture`,
+  `design.go`) the identical way `editor/main.gox.go`'s own
+  `OnMouseDown`/`OnMouseMove`/`OnMouseUp` each return early for
+  `ed.designMode`, rather than falling through to ordinary cursor
+  placement/selection. Real Ctrl/Cmd-at-click-time scoping (page-only
+  vs. column-template) reads `pointer.Event.Modifiers` directly (`gesture.Drag.Update`'s
+  own return value already carries it) -- not stubbed, the same real
+  modifier the web build's own `evt.CtrlKey` reads.
+
+  The Explode tool needed something native genuinely didn't have yet:
+  a modal text-prompt dialog. `editor/prompt.go`'s own `promptText`
+  has two paths -- a real `window.prompt()` fast path (`tryNativePrompt`,
+  no native equivalent, there's no browser here) and an in-app modal
+  fallback (`ui/promptpanel.gox`, `#prompt-modal`) already used
+  identically for every platform `window.prompt()` doesn't support
+  (Electron, task #237). New `native/prompt.go` ports the fallback
+  path only, since native's own posture is "always take the fallback" --
+  `PromptState`/`OpenPrompt`/`PromptPanelNode`/`RenderPromptPanel`/
+  `WirePromptPanel` mirror `promptText`'s own real shape (one prompt
+  open at a time, a real title/default value, an `onSubmit(value, ok)`
+  callback fired exactly once). `PromptPanelNode` reuses
+  `historypanel.go`'s own `replaceChildByID` helper (Phase 22) to
+  inject the real per-call title into `ui.PromptPanel()`'s own
+  otherwise-static heading -- the one node that needs a fresh value
+  every open; the input's own default value goes through the
+  already-established `SetValue` mechanism (Phase 24/25) the same way
+  every other dynamic panel input already does.
+
+  This generic prompt is a real building block, not Explode-specific:
+  `OpenExplodePrompt` (`design.go`) is this phase's own one real
+  caller (opens the identical "Split into how many boxes?" / default
+  `"2"` prompt `editor/design.go`'s own `explodeColumn` call opens,
+  then parses the answer and calls this file's own `explodeColumn`
+  plus `doc.RecordUndoPoint` on success), but the same
+  `PromptState`/`OpenPrompt` pair is exactly what a future phase
+  closing Comments' own still-open "Edit comment" gap (MOBILE.md's own
+  Tier D item, `editor/comment.go`'s own `editComment` -- also built on
+  `promptText`) would reuse directly, with no new panel infrastructure
+  of its own needed.
+
+  Wired into `cmd/native/main.go`: a `designMode` local bool (mirroring
+  every other panel-visibility flag already local to `run()`) toggles
+  `canvas.SetDesignMode`, clearing `canvas.SetExplodeMode(false)`
+  alongside it the same way `wireDesignMode` clears `ed.explodeMode`
+  when Design mode itself turns off; `toolbar-explode` arms/disarms
+  `canvas.ExplodeMode()` (a new getter, `canvas.go`) only while Design
+  mode is already on. `RenderDocumentWidget`/`HandleDocumentInput` both
+  gained a new `onExplode func(fi model.FrameInstance, scopeToPage bool)`
+  parameter (nil-safe -- every existing caller/test that never enables
+  Design mode passes `nil`, the same "most callers leave optional state
+  unset" posture this whole thread already establishes for
+  `SetSpellCheck`/`SetPeers`/etc.) that `cmd/native/main.go`'s own real
+  call site fills with a closure calling `OpenExplodePrompt`.
+
+  Verified with 9 new tests. `native/design_test.go` (pure logic, no
+  GPU): `TestDesignHitTestFindsBodyEdgeAndCorner`,
+  `TestExplodeColumnPartitionsIntoNEqualStackedFrames`,
+  `TestExplodeColumnClampsToExplodeMaxBoxes`,
+  `TestExplodeColumnIsANoOpForLessThanOneBox`,
+  `TestOpenExplodePromptCallsExplodeColumnAndRecordsUndoOnValidAnswer`,
+  `TestOpenExplodePromptCancelledAnswerDoesNotMutateOrRecordUndo`.
+  `native/interact_design_test.go` (real headless-GPU + `input.Router`
+  event injection, the same rigor every `interact_test.go` test already
+  applies -- a new `releaseAt` helper alongside that file's own
+  `pressAt`/`dragTo`, since no earlier test here ever needed a real
+  `pointer.Release`): `TestDesignModeDragResizesAFrame` (press a real
+  right edge, drag it wider, confirm the frame's own effective width
+  grows *and* that `onFrameEdit` only fires on Release, not mid-drag),
+  `TestDesignModeClickDoesNotPlaceACursor` (proves Design mode really
+  does take over the whole pointer loop, not just add to it),
+  `TestExplodeModeClickInvokesOnExplodeCallback` (explode wins over an
+  ordinary drag, and disarms itself after one use).
+
+  Two real test-design bugs were caught and fixed while writing these,
+  not routed around: the first `ExplodeColumnIsANoOpForLessThanOneBox`
+  draft compared against a `Frame` literal that had never actually been
+  applied to the document via `SetFramesForColumn`, so
+  `EffectiveFrames` was correctly returning its own synthesized
+  default -- not proof of anything about the no-op guard; fixed by
+  establishing the override for real first. The first `OpenExplodePrompt`
+  undo test asserted an exact `History()` length delta, which failed
+  because two `RecordUndoPoint` calls this close together in wall-clock
+  time land inside `model.UndoState`'s own real 700ms coalesce window
+  (`undo.go`'s `undoCoalesceWindow`) and update the existing entry
+  rather than appending a new one -- correct behavior for a fast-typing
+  burst, not a bug, but it meant length alone couldn't distinguish "no
+  undo point recorded" from "one was, coalesced"; fixed by asserting
+  `Undo()` actually reverts the frame change instead, the guarantee
+  that was really being tested.
+
+  `gofmt -l .`/`go build ./...`/`go vet ./...` clean; the full `native`
+  suite (every earlier phase's own tests plus these 9) passes clean
+  under `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1`
+  (22.2s; two consecutive runs hit this thread's own pre-existing,
+  unrelated `eglInitialize failed` headless-GPU flake on different
+  unrelated tests each time -- a third clean retry passed). `editor`
+  unaffected (no `editor/*` files touched) -- re-confirmed clean
+  regardless.
+
+  Remaining, explicitly still open: two-window/real-display manual
+  verification of drag/resize feel (this sandbox has no display,
+  disclosed in `SANDBOX.md`); a hover cursor that changes shape over an
+  edge/corner/body the way `cursorForHandle`'s own web-build
+  counterpart does (Gio's own OS-cursor-changing mechanism was not
+  investigated this phase -- a cosmetic gap, not a functional one); and
+  Comments' own still-open "Edit comment"/hover-tooltip gap, now
+  unblocked by this phase's own generic prompt infrastructure but not
+  itself attempted here.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

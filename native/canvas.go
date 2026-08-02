@@ -118,14 +118,19 @@ type GioCanvas struct {
 	// designMode is RenderDocument's own Design-mode frame-border/
 	// handle overlay pass source (task #107, Phase 44) -- set via
 	// SetDesignMode, the identical "caller pushes state in from
-	// outside" shape SetSpellCheck/SetPeers already establish. Native
-	// has no Design-mode toggle button of its own yet (no
-	// wireDesignMode counterpart, no drag/resize/Explode
-	// interactivity -- editor/design.go's own scope, task #107's own
-	// next disclosed gap), so this stays false unless a caller sets it
-	// -- rendering-readiness for the overlay itself, the same posture
-	// SetPeers already took for live-collab presence one phase ago.
+	// outside" shape SetSpellCheck/SetPeers already establish.
 	designMode bool
+
+	// explodeMode is interact.go's own real Explode-tool gate (task
+	// #107, Phase 48) -- set via SetExplodeMode, mirroring
+	// SetDesignMode's own shape exactly (editor/design.go's own
+	// ed.explodeMode field, just pushed onto the canvas). While true,
+	// HandleDocumentInput's own Design-mode branch opens the
+	// box-count prompt on the next successful designHitTest instead of
+	// starting an ordinary move/resize drag, the same
+	// "explodeMode wins over an ordinary drag" priority
+	// editor/main.gox.go's own OnMouseDown gives it.
+	explodeMode bool
 
 	// grammar is RenderDocument's own grammar-issue squiggle pass
 	// source (task #107, Phase 46) -- set via SetGrammarCheck, the
@@ -195,6 +200,25 @@ func (c *GioCanvas) SetPeers(peers []model.PresencePeer) {
 // drawDesignOverlay's own doc comment describes.
 func (c *GioCanvas) SetDesignMode(on bool) {
 	c.designMode = on
+}
+
+// SetExplodeMode toggles the Explode tool (task #107, Phase 48) --
+// mirrors SetDesignMode's own shape exactly. Turning Design mode off
+// entirely is expected to also turn this off (mirrors
+// editor/main.gox.go's own wireDesignMode, which clears ed.explodeMode
+// alongside ed.designMode) -- cmd/native/main.go's own toolbar-design
+// handler does this the same way, not this method itself, the same
+// "push state in, don't cross-couple two independent setters" posture
+// every other Set* method on this type already takes.
+func (c *GioCanvas) SetExplodeMode(on bool) {
+	c.explodeMode = on
+}
+
+// ExplodeMode reports whether the Explode tool is currently armed --
+// cmd/native/main.go's own toolbar-explode handler reads this to
+// decide whether a click toggles it on or off.
+func (c *GioCanvas) ExplodeMode() bool {
+	return c.explodeMode
 }
 
 // SetGrammarCheck points RenderDocument's own grammar-squiggle pass at

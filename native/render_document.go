@@ -1161,7 +1161,7 @@ func drawFormFieldWidget(canvas *GioCanvas, meta model.BlockMeta, x, boxTop, w, 
 // button/label/input painting by hand. This phase's own
 // accessibility_test.go proves that free coverage directly, not just
 // asserts it.
-func RenderDocumentWidget(canvas *GioCanvas, d *model.Document, onEdit func()) func(layout.Context) layout.Dimensions {
+func RenderDocumentWidget(canvas *GioCanvas, d *model.Document, onEdit func(), onExplode func(fi model.FrameInstance, scopeToPage bool)) func(layout.Context) layout.Dimensions {
 	return func(gtx layout.Context) layout.Dimensions {
 		lay := model.LayoutDocument(canvas, d)
 		w, h := d.PageDimensions()
@@ -1181,7 +1181,7 @@ func RenderDocumentWidget(canvas *GioCanvas, d *model.Document, onEdit func()) f
 		semantic.Editor.Add(gtx.Ops)
 		semantic.LabelOp(d.DescribeCursorContext()).Add(gtx.Ops)
 		RenderDocument(gtx, canvas, d, lay, scrollY)
-		HandleDocumentInput(gtx, canvas, d, lay, size, scrollY, contentH, onEdit)
+		HandleDocumentInput(gtx, canvas, d, lay, size, scrollY, contentH, onEdit, onExplode)
 		area.Pop()
 		return layout.Dimensions{Size: size}
 	}

@@ -114,7 +114,7 @@ func scrollTestFrame(t *testing.T, w *headless.Window, router *input.Router, can
 		Source:      router.Source(),
 		Constraints: layout.Constraints{Max: image.Pt(maxW, maxH)},
 	}
-	dims := RenderDocumentWidget(canvas, d, nil)(gtx)
+	dims := RenderDocumentWidget(canvas, d, nil, nil)(gtx)
 	router.Frame(gtx.Ops)
 	if err := w.Frame(&ops); err != nil {
 		t.Fatalf("Frame: %v", err)
