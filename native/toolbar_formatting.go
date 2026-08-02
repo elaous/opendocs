@@ -24,21 +24,43 @@
 // below still fires onClick/onChange, it just has nothing to do yet,
 // same as before this file existed.
 //
-// Deliberately not covered here (task #107's own remaining Tier B gap
-// list, not oversights): "toolbar-copyformat" (Format Painter needs
-// its own armed/drag-select state machine, not a single click-time
-// mutation); "toolbar-style" (named styles -- a much larger picker
-// with its own StyleEditorPanel dependency); "toolbar-columns-2-1"/
-// "toolbar-columns-1-2" (mixed-ratio column layouts, tied to the
-// Frame/ColumnFrames model Phase 2 introduced -- no Design-mode frame
-// rendering exists on native yet to make that visible at all);
-// zoom/pagesize/float/wrap (view-only or image-only -- no image
-// blocks on native yet, Tier D's own gap list). Also worth noting:
-// toggling bullet/numbered here genuinely flips the block's own Kind
-// (BlockBulletItem/BlockNumberedItem), but render_document.go draws no
-// list-marker glyph for either yet -- an existing, already-disclosed
-// rendering gap (see that file's own package doc comment listing what
-// of redrawImpl's it doesn't attempt), not something this phase adds.
+// As of task #107 Phase 56, "toolbar-style" (SetBlockStyle -- a plain
+// select-change call, the same shape every other value control here
+// already has; native's own ToolbarNode options are already the exact
+// static built-in set model.Document.AllStyleNames returns by default,
+// since there's no Style Editor UI on native yet to ever add a custom
+// one), "toolbar-columns-2-1"/"toolbar-columns-1-2" (SetColumnWidths --
+// this doc comment's own earlier claim that these needed Design-mode
+// frame rendering to be visible turned out to be stale: they're a
+// plain per-block BlockMeta mutation the existing multi-column layout
+// pipeline already renders correctly, the identical pipeline
+// "toolbar-columns-1/2/3/4" already exercises just above), and
+// "toolbar-pagesize"/"toolbar-float"/"toolbar-wrap" (SetPageSize/
+// SetImageFloat/SetImageWrapContour -- also plain cursor-scoped model
+// calls, no different in shape from anything else in this file) are
+// all covered too. See copyformat.go for "toolbar-copyformat" (Format
+// Painter), which genuinely does need its own real armed/drag-release
+// state machine and so isn't wired through WireToolbarButtons/
+// WireToolbarValueChanges here.
+//
+// "toolbar-zoom" is covered too, as of task #107 Phase 63 -- see
+// canvas.go's own SetZoom and render_document.go's own
+// RenderDocumentWidget doc comment for the real mechanism (a real
+// op.Affine scale transform, not a portable editor/model mutation, so
+// it's wired here against canvas directly rather than doc.Doc the way
+// every other case in this switch is).
+//
+// "toolbar-pagesize"'s own "custom" option is covered too, as of task
+// #107 Phase 64 -- see OpenCustomPageSizePrompt's own doc comment for
+// the real chained-prompt mechanism (native/prompt.go's own
+// *PromptState, already real since Phase 48/49, just not previously
+// wired to this id).
+//
+// Toggling bullet/numbered here genuinely flips the block's own Kind
+// (BlockBulletItem/BlockNumberedItem); as of task #107 Phase 33,
+// render_document.go's own drawBlockDecorations paints the real
+// resulting bullet symbol/numbered-item index too (this file's own
+// earlier doc comment disclosed that gap; Phase 33 closed it).
 package native
 
 import (
@@ -50,8 +72,11 @@ import (
 )
 
 // WireToolbarFormatting registers real model.Document mutations for
-// every toolbar control listed in this file's own doc comment.
-func WireToolbarFormatting(r *goxgio.Renderer, doc *DocState) {
+// every toolbar control listed in this file's own doc comment. canvas
+// is only used for "toolbar-zoom" (task #107, Phase 63); ps is only
+// used for "toolbar-pagesize"'s own "custom" option (task #107, Phase
+// 64) -- every other case here still mutates doc.Doc exclusively.
+func WireToolbarFormatting(r *goxgio.Renderer, doc *DocState, canvas *GioCanvas, ps *PromptState) {
 	WireToolbarButtons(r, func(id string) {
 		switch id {
 		case "toolbar-bold":
@@ -104,6 +129,10 @@ func WireToolbarFormatting(r *goxgio.Renderer, doc *DocState) {
 			doc.Doc.SetColumnCount(3)
 		case "toolbar-columns-4":
 			doc.Doc.SetColumnCount(4)
+		case "toolbar-columns-2-1":
+			doc.Doc.SetColumnWidths([]float64{2, 1})
+		case "toolbar-columns-1-2":
+			doc.Doc.SetColumnWidths([]float64{1, 2})
 		}
 		// Unconditional, matching editor/formatting.go's own posture
 		// (every one of its handlers calls ed.save() -> recordUndoPoint
@@ -144,7 +173,100 @@ func WireToolbarFormatting(r *goxgio.Renderer, doc *DocState) {
 			doc.Doc.SetSelectionColorAllCursors(value)
 		case "toolbar-highlight":
 			doc.Doc.SetSelectionHighlightAllCursors(value)
+		case "toolbar-style":
+			doc.Doc.SetBlockStyle(value)
+		case "toolbar-pagesize":
+			if value == "custom" {
+				// Mirrors editor/viewport.go's own "custom" branch: don't
+				// call SetPageSize("custom") directly here (that would
+				// silently keep whatever CustomPageW/H the document
+				// already has, or fall back to Letter-sized dimensions if
+				// none were ever set, without ever actually asking the
+				// user for new ones) -- open the real chained prompt
+				// instead, which calls SetPageSize itself once it has a
+				// real answer (see OpenCustomPageSizePrompt's own doc
+				// comment).
+				OpenCustomPageSizePrompt(r, ps, doc)
+				return
+			}
+			doc.Doc.SetPageSize(value)
+		case "toolbar-float":
+			doc.Doc.SetImageFloat(model.ParseImageFloat(value))
+		case "toolbar-wrap":
+			doc.Doc.SetImageWrapContour(value == "contour")
+		case "toolbar-zoom":
+			// Mirrors editor/viewport.go's own "toolbar-zoom" change
+			// handler exactly: "fit-width"/"fit-height" select a mode
+			// RenderDocumentWidget recomputes every frame against
+			// whatever space is actually available (canvas.zoom itself
+			// is irrelevant for either, SetZoom's own doc comment), any
+			// other value is a fixed factor ("1"/"0.5", the toolbar's
+			// own only other real options) -- a bad/empty value can't
+			// actually reach here from this <select>'s own fixed option
+			// list, so silently doing nothing on a parse failure (rather
+			// than falling back to some default factor) matches
+			// editor/viewport.go's own identical non-handling of that
+			// case.
+			switch value {
+			case "fit-width":
+				canvas.SetZoom(model.ZoomFitWidth, 0)
+			case "fit-height":
+				canvas.SetZoom(model.ZoomFitHeight, 0)
+			default:
+				if z, err := strconv.ParseFloat(value, 64); err == nil {
+					canvas.SetZoom(model.ZoomFixed, z)
+				}
+			}
 		}
 		doc.RecordUndoPoint()
+	})
+}
+
+// OpenCustomPageSizePrompt mirrors editor/viewport.go's own
+// "toolbar-pagesize" change handler's "custom" branch: two chained
+// native/prompt.go prompts (width, then height, both in inches -- the
+// unit a page size is naturally thought of in, converted to the
+// px-at-96dpi space every other dimension in this app already uses),
+// the second only opened once the first has a real answer (`OpenPrompt`
+// -- like `promptText` -- only ever has one prompt open at a time, so
+// these can't run concurrently regardless). A bad/empty/non-positive
+// answer at either step is a silent no-op -- `doc.Doc.PageSize` is left
+// exactly as it was (`SetCustomPageSize` is never reached), matching
+// every other bad-input case in this file (`toolbar-fontsize` etc.)
+// leaving well enough alone rather than erroring.
+//
+// One real, disclosed divergence from `editor/viewport.go`'s own
+// identical branch: that one also resets its `<select>`'s own
+// displayed value back to whatever size is actually still in effect on
+// a bad answer (`pageSizeSelect.SetValue(...)`), so the picker never
+// shows "Custom" while the document is still Letter/A4. `ToolbarNode()`
+// here has no live-state-reflecting mechanism for *any* `<select>` to
+// hook the equivalent reset into (confirmed by reading `goxgio`'s own
+// `Renderer.SetValue` directly: it only ever writes into
+// `r.valueRequests`, which `layoutSelect` -- the real code path a
+// `<select>` id like "toolbar-pagesize" renders through -- never reads
+// at all; only `layoutInput`, for real text `<input>`s, does), and
+// building one is a materially larger, separate change (every
+// `<select>` on this toolbar would need its own per-frame "what's
+// actually selected" wiring, threaded through `ToolbarNode`'s zero-arg
+// signature and therefore every one of its ~15 existing call sites) --
+// left open rather than attempted here. The real page dimensions
+// themselves are never affected either way; only the picker's own
+// displayed text can end up briefly stale after a cancelled/bad
+// answer.
+func OpenCustomPageSizePrompt(r *goxgio.Renderer, ps *PromptState, doc *DocState) {
+	OpenPrompt(r, ps, "Custom page width (inches)", "8.5", func(wIn string, wOK bool) {
+		w, errW := strconv.ParseFloat(wIn, 64)
+		if !wOK || errW != nil || w <= 0 {
+			return
+		}
+		OpenPrompt(r, ps, "Custom page height (inches)", "11", func(hIn string, hOK bool) {
+			h, errH := strconv.ParseFloat(hIn, 64)
+			if !hOK || errH != nil || h <= 0 {
+				return
+			}
+			doc.Doc.SetCustomPageSize(w*96, h*96)
+			doc.RecordUndoPoint()
+		})
 	})
 }

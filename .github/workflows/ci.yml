@@ -138,6 +138,112 @@ jobs:
         working-directory: OnDesign/editor
         run: make lint
 
+  native-tests:
+    # OnDesign/native (task #107's own mobile backend) is a wholly
+    # separate Go module from OnDesign/editor above -- fast-checks'
+    # own "native"/"wasm" step names refer to editor's own two build
+    # targets (plain vs GOOS=js GOARCH=wasm), not this module, so
+    # native/'s real test suite (50+ phases' worth, as of this job's
+    # own addition) had never run in CI at all before this, only ever
+    # locally by hand each session (task #107, Phase 54 -- MOBILE.md's
+    # own long-disclosed "CI never runs native/'s own go test" gap).
+    name: Build, vet, gofmt, test (native/)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout OnDesign
+        uses: actions/checkout@v4
+        with:
+          path: OnDesign
+
+      - name: Checkout gojiberry (matching branch)
+        id: checkout-gojiberry-branch
+        # Mirrors fast-checks' own identical three-step checkout dance
+        # above -- native/go.mod's own replace directives
+        # (`../../gojiberry`, `../../gojiberry/goxgio`) need the exact
+        # same sibling-directory layout, and native/ depends on
+        # gojiberry/goxgio specifically (fast-checks' own editor/ build
+        # doesn't), so this job needs its own real checkout, not a
+        # shared one across jobs (GitHub Actions jobs don't share a
+        # filesystem).
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          repository: elaous/gojiberry
+          path: gojiberry
+          ref: ${{ github.head_ref || github.ref_name }}
+          ssh-key: ${{ secrets.GOJIBERRY_DEPLOY_KEY }}
+
+      - name: Checkout gojiberry (fallback to main)
+        if: steps.checkout-gojiberry-branch.outcome == 'failure'
+        uses: actions/checkout@v4
+        with:
+          repository: elaous/gojiberry
+          path: gojiberry
+          ref: main
+          ssh-key: ${{ secrets.GOJIBERRY_DEPLOY_KEY }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: OnDesign/native/go.mod
+          cache-dependency-path: |
+            OnDesign/native/go.sum
+            gojiberry/go.sum
+            gojiberry/goxgio/go.sum
+
+      # Two real, separate needs bundled into one apt-get call:
+      #
+      #   - Build-time headers/pkg-config files gioui.org's own cgo
+      #     code needs to compile at all on Linux (xkbcommon, Wayland,
+      #     X11, GL/EGL, Vulkan) -- this task's own development sandbox
+      #     already had every one of these preinstalled, which masked
+      #     the gap entirely until the first real run of this exact job
+      #     failed on a bare ubuntu-latest runner with "Package
+      #     'xkbcommon' ... not found"/"Package 'wayland-client' ...
+      #     not found" (pkg-config errors from `go build` itself, not a
+      #     later step) -- a real, CI-runner-specific gap this session
+      #     couldn't have caught by running `go build` locally alone,
+      #     caught only once this job actually ran for real.
+      #   - The runtime pieces native/'s own headless-GPU tests
+      #     (gioui.org/gpu/headless) need to initialize an EGL context
+      #     at all with no real GPU present (`libgl1-mesa-dri`/
+      #     `libglx-mesa0`, Mesa's own software rasterizer) plus
+      #     `xvfb` to give it a real display platform to attach to --
+      #     the identical fix this session's own sandbox needed
+      #     starting Phase 51 (see native/README.md's own documented
+      #     workaround, and docs/ROADMAP.md's own Phase 51/52/53
+      #     writeups).
+      - name: Install Gio's Linux build deps + Xvfb + Mesa software rasterizer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libx11-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libvulkan-dev libffi-dev libxcursor-dev \
+            libgl-dev libegl-dev libgles2-mesa-dev \
+            libgl1-mesa-dri libglx-mesa0 xvfb
+
+      - name: go build
+        working-directory: OnDesign/native
+        run: go build ./...
+
+      - name: go vet
+        working-directory: OnDesign/native
+        run: go vet ./...
+
+      - name: gofmt
+        working-directory: OnDesign/native
+        run: |
+          fmt_out="$(gofmt -l .)"
+          if [ -n "$fmt_out" ]; then
+            echo "gofmt would reformat:"
+            echo "$fmt_out"
+            exit 1
+          fi
+
+      - name: go test ./... (headless GPU via Xvfb + software Mesa)
+        working-directory: OnDesign/native
+        run: xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless go test ./... -count=1
+
   e2e:
     name: Playwright e2e suite
     runs-on: ubuntu-latest

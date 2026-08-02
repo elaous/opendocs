@@ -228,12 +228,15 @@ func ApplyHandleDelta(orig Frame, handle FrameHandle, dx, dy float64) Frame {
 
 // FrameInstance is one column's occurrence on one page, discovered by
 // walking the document's actual laid-out content (see (*editor).
-// visibleFrameInstances in main.gox) -- Cols is however many columns
-// were in effect for whatever block(s) landed in this column, needed
-// to synthesize a default Frame (via defaultFrame) when Frames has
-// never been explicitly overridden.
-//
-//nolint:unused // used from main.gox (js/wasm-only); invisible to a native-only lint pass, see ../.golangci.yml
+// visibleFrameInstances in main.gox, js/wasm-only, and native's own
+// plain-build frameInstances in native/render_document.go, task #107
+// Phase 44) -- Cols is however many columns were in effect for
+// whatever block(s) landed in this column, needed to synthesize a
+// default Frame (via defaultFrame) when Frames has never been
+// explicitly overridden. No longer needs its own //nolint:unused (see
+// ../.golangci.yml's own doc comment on why one was needed at all):
+// native's own reference to this type is visible to a standard,
+// non-wasm lint pass, unlike main.gox's own wasm-only one.
 type FrameInstance struct {
 	Page, Column, Cols int
 	Frames             []Frame

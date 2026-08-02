@@ -38,6 +38,40 @@ import (
 type DocState struct {
 	Doc     *model.Document
 	history *model.UndoState
+
+	// sync/syncClient (task #107, Phase 45) are nil unless EnableSync
+	// was called -- the same opt-in-only posture editor/main.gox.go's
+	// own ed.docSync/ed.syncURL take (nil there until the page's own
+	// URL carries ?sync=), so a solo user pays no extra allocation,
+	// network call, or CRDT bookkeeping at all. See sync.go's own doc
+	// comment for the fuller design.
+	sync       *model.DocSync
+	syncClient *SyncClient
+	// Peers is the last real []model.PresencePeer SyncTick fetched --
+	// exported so cmd/native/main.go can hand it straight to
+	// GioCanvas.SetPeers (task #107, Phase 43) every frame, the same
+	// way editor/main.gox.go's own ed.peers feeds drawPeerCursors.
+	// nil until the first successful SyncTick.
+	Peers []model.PresencePeer
+
+	// grammarClient (task #107, Phase 46) is nil unless EnableGrammarLLM
+	// was called -- the same opt-in-only posture sync/syncClient just
+	// above already take. GrammarLLMIssues is the last real
+	// []model.GrammarIssue GrammarLLMCheck fetched, exported so
+	// render_document.go's own squiggle pass can read it directly the
+	// same way canvas.peers/canvas.spell already feed their own passes
+	// (see grammar.go's own doc comment for the fuller design). nil
+	// until the first successful GrammarLLMCheck.
+	grammarClient    *GrammarClient
+	GrammarLLMIssues []model.GrammarIssue
+
+	// persistPending/persistSince (task #107, Phase 61) track
+	// RecordUndoPoint's own debounced disk write -- see persist.go's
+	// own PersistDebounceInterval/FlushPersistIfDue doc comments for
+	// the full design. persistPending false means nothing's waiting to
+	// be written; persistSince is only meaningful while it's true.
+	persistPending bool
+	persistSince   time.Time
 }
 
 // NewDocState creates a real document under the given replica identity
@@ -71,15 +105,15 @@ func (ds *DocState) initUndo() {
 // exported here (unlike that wasm-only method) since cmd/native/
 // main.go, a separate package, is now the caller that wires it to
 // real per-keystroke/per-toolbar-click edits (task #107, Phase 20),
-// not just NewDocState's own one seeded edit. As of Phase 27, it also
-// persists ds.Doc to disk (persist.go) -- mirroring editor's own
-// save() calling recordUndoPoint() then (debounced) flushSave(), just
-// without the debounce (see persist.go's own doc comment for why).
-// Persist errors are swallowed here the same way editor's own
-// flushSave doesn't let a failed write block the edit that triggered
-// it -- a future caller wanting to surface failures to the user (a
-// status line, the way editor/main.gox.go's own setSaveStatus does)
-// can change this to return the error instead.
+// not just NewDocState's own one seeded edit. As of Phase 27 it also
+// persisted ds.Doc to disk on every single call; as of task #107 Phase
+// 61 that write is debounced (schedulePersist, persist.go) rather than
+// synchronous and immediate -- mirroring editor's own save() calling
+// recordUndoPoint() then (debounced) flushSave(), the real gap
+// persist.go's own doc comment used to disclose (BenchmarkPersist,
+// Phase 60, measured the real cost this was paying on every keystroke:
+// ~30ms/op for a realistic document, blocking the UI thread on every
+// single character typed).
 func (ds *DocState) RecordUndoPoint() {
 	if ds.history == nil {
 		return
@@ -89,13 +123,19 @@ func (ds *DocState) RecordUndoPoint() {
 		return
 	}
 	ds.history.Record(s, time.Now())
-	ds.persist()
+	ds.schedulePersist()
 }
 
 // Undo mirrors editor's own (*editor).undo: pop the matching snapshot
 // off history and restore it, a no-op with nothing to undo. Returns
 // whether it actually did anything, so a caller can decide whether a
-// repaint is worth triggering.
+// repaint is worth triggering. Persists immediately (persistNow, not
+// schedulePersist) -- unlike RecordUndoPoint, Undo only ever fires from
+// a real, deliberate, infrequent user action (a toolbar click), never
+// in a rapid per-keystroke burst, so there's no real write-storm to
+// debounce here, and writing the restored state to disk right away
+// matches what a user just explicitly asked for landing immediately,
+// not batched behind an unrelated typing-debounce window.
 func (ds *DocState) Undo() bool {
 	if ds.history == nil {
 		return false
@@ -107,11 +147,12 @@ func (ds *DocState) Undo() bool {
 	if !ds.restoreSnapshot(snapshot) {
 		return false
 	}
-	ds.persist()
+	ds.persistNow()
 	return true
 }
 
-// Redo mirrors editor's own (*editor).redo.
+// Redo mirrors editor's own (*editor).redo -- see Undo's own doc
+// comment for why this persists immediately rather than debouncing.
 func (ds *DocState) Redo() bool {
 	if ds.history == nil {
 		return false
@@ -123,7 +164,7 @@ func (ds *DocState) Redo() bool {
 	if !ds.restoreSnapshot(snapshot) {
 		return false
 	}
-	ds.persist()
+	ds.persistNow()
 	return true
 }
 

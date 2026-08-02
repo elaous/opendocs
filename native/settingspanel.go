@@ -24,16 +24,18 @@
 //
 // `settings-storage-quota` (task #177's own async per-backend usage
 // check, `refreshStorageQuota`) is deliberately not attempted here:
-// native has no persistence layer of its own yet (`DocState` still has
-// none either, see `MOBILE.md`'s own Tier C gap list) and none of
-// `editor/storage`'s own three backends are wired up on native, so
-// there is nothing real to report a quota for -- an honest gap, not an
-// oversight. `SettingsForm` itself also lives purely in memory: native
-// has no `LocalStorage` to persist `AppConfig` into the way
-// `config.go`'s own `saveConfig` does, so a fresh process always starts
-// from `model.DefaultConfig()` -- the same footing `DocState`'s own
-// lack of persistence already stands on, not a new gap this phase
-// introduces.
+// none of `editor/storage`'s own three backends are wired up on
+// native, so there is nothing real to report a quota for -- an honest
+// gap, not an oversight. `SettingsForm` itself still lives purely in
+// memory (it's this panel's own transient "what the form currently
+// shows" scratch state, not the source of truth), but `*model.AppConfig`
+// itself now persists across restarts as of task #107 Phase 59
+// (`configpersist.go`'s own `SaveConfig`/`LoadConfig`, mirroring
+// `persist.go`'s real disk mechanism for `*model.Document` exactly) --
+// `WireSettingsPanel`'s own `"settings-save"` handler calls
+// `SaveConfig` right after writing the form back into `cfg`, and
+// `cmd/native/main.go` calls `LoadConfig()` in place of a bare
+// `model.DefaultConfig()` at startup.
 package native
 
 import (
@@ -256,6 +258,13 @@ func WireSettingsPanel(r *goxgio.Renderer, cfg *model.AppConfig, form *SettingsF
 		cfg.TelemetryEnabled = form.TelemetryEnabled
 		cfg.TelemetryBackendURL = form.TelemetryBackendURL
 		cfg.BrailleBackendURL = form.BrailleBackendURL
+		// SaveConfig (task #107, Phase 59) mirrors editor/config.go's own
+		// saveSettingsPanel calling ed.saveConfig() right after reading
+		// the form back into ed.config -- best-effort, the same "a failed
+		// disk write shouldn't block the edit that triggered it" posture
+		// doc.go's own RecordUndoPoint/Undo/Redo already take toward
+		// persist(), see SaveConfig's own doc comment.
+		SaveConfig(*cfg)
 		onClose()
 	})
 }

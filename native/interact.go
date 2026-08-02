@@ -7,8 +7,6 @@
 //
 // Registration follows gioui.org/widget.Editor's own real pattern
 // (its processKey/command methods), not a hand-invented one:
-// gesture.Drag for pointer press/drag/release/position (not
-// gesture.Click -- see canvasInput's own doc comment for why),
 // key.FocusFilter{Target} to receive key.EditEvent once focused, and
 // one key.Filter per named key this phase actually handles. canvas
 // itself (a stable, long-lived *GioCanvas, one per process) is reused
@@ -20,7 +18,30 @@
 // touch-scroll gestures (gesture.Scroll, the same real Gio gesture
 // gioui.org/layout.List's own real scrolling is built on) -- see
 // scroll.go's own package doc comment for the fuller design and why
-// scrollY lives on canvasInput alongside drag.
+// scrollY lives on canvasInput alongside dragging/dragPID.
+//
+// As of Phase 62, cursor-placement/drag-to-select no longer goes
+// through gioui.org/gesture.Drag -- that primitive's own Press case
+// accepts pointer.Source==Touch unconditionally (its own real,
+// intentional behavior, meant for widgets that use Drag as their only
+// gesture), which meant a one-finger touch drag over this canvas
+// always won gesture.Scroll's own pointer.Grabbed race (Drag's own
+// internal grab request has no Priority gate the way Scroll's own Drag
+// case does), silently turning every touch-scroll attempt into a
+// text-selection drag instead -- a real bug, not just an untested
+// path, caught only once scroll_test.go's own
+// TestTouchDragScrollsTheRealViewport actually tried to drive one.
+// canvasInput's own dragging/dragPID fields plus a raw
+// pointer.Filter{Kinds: Press|Drag|Release|Cancel} (merged into the
+// same filter this file's own Move/Leave hover filter already
+// registers on canvas, just below) replace it with the small subset of
+// that logic actually needed, gated on pointer.Source == pointer.Mouse
+// before ever entering "dragging" -- a touch press still places the
+// cursor (tap-to-place, the same as before), but a touch drag is
+// simply never claimed here at all, leaving it entirely free for
+// canvas.input.scroll's own gesture.Scroll to grab instead, the same
+// "tap places the cursor, one-finger drag scrolls" convention every
+// real mobile text editor already uses.
 //
 // As of Phase 29, it also processes real Ctrl/Cmd+C/X/V through Gio's
 // own real system clipboard integration (gioui.org/io/clipboard,
@@ -50,33 +71,58 @@ import (
 	"github.com/elaous/OnDesign/editor/model"
 )
 
-// drag is GioCanvas's own persistent gesture.Drag state -- must
-// survive across frames (it tracks a pointer from Press through
-// Release), so it lives on the same long-lived *GioCanvas every
-// RenderDocumentWidget call already shares, not a value reconstructed
-// per call.
+// dragging/dragPID (task #107, Phase 62; gesture.Drag itself from
+// Phase 17 through Phase 61) is GioCanvas's own persistent
+// text-selection-drag state -- must survive across frames (it tracks a
+// pointer from Press through Release), so it lives on the same
+// long-lived *GioCanvas every RenderDocumentWidget call already
+// shares, not a value reconstructed per call.
 //
-// gesture.Drag, not gesture.Click (Phase 17's own choice): Click.
-// Update only ever reports Press/Release/Enter/Leave/Cancel -- no
-// per-move position at all -- which was enough for Phase 17's "place
-// a cursor" scope but can't drive drag-selection, which needs a
-// position on every intermediate pointer.Drag event between Press and
-// Release too. Drag.Update reports exactly that same Press/Release
-// pair plus every Drag event in between, so switching to it (rather
-// than adding a second gesture alongside Click) covers both Phase 17's
-// click-to-place and Phase 18's drag-to-select through one gesture,
-// the same way main.gox's own OnMouseDown/OnMouseMove/OnMouseUp thread
-// a single ed.dragging bool through the whole click-then-drag
-// sequence.
+// A hand-rolled bool/pointer.ID pair, not gesture.Drag (Phase 62's own
+// change -- see HandleDocumentInput's own doc comment for why): the
+// small amount of Press/Drag/Release state this actually needs (place
+// the cursor on Press, extend the selection on a following Drag from
+// the same pointer, stop on Release/Cancel) is easy to track directly
+// against the same raw pointer.Event stream the pre-existing Move/
+// Leave hover filter already reads, and doing so is what lets a touch
+// Press deliberately never set dragging=true at all -- gesture.Drag's
+// own Press case couldn't be told to skip Touch, since accepting it
+// unconditionally is that primitive's own real, documented behavior.
 //
 // Declared here (not canvas.go) since it's this file's own concern --
 // canvas.go stays purely about drawing, this file about input.
 type canvasInput struct {
-	drag gesture.Drag
+	// dragging is whether a real mouse-sourced drag-to-select is
+	// currently in progress (Press through Release/Cancel);  dragPID is
+	// which pointer.ID it belongs to, so a second pointer pressing
+	// while the first is still down (unusual on a mouse, but not
+	// impossible) can't have its own Drag events misattributed to the
+	// first pointer's own selection.
+	dragging bool
+	dragPID  pointer.ID
 	// scroll is native's own real mouse-wheel/touch-scroll gesture
 	// (task #107, Phase 26) -- see scroll.go's own
 	// updateScrollFromWheel for how it drives scrollY.
 	scroll gesture.Scroll
+	// designDrag is a Design-mode move/resize drag in progress (task
+	// #107, Phase 48) -- nil except between a successful
+	// design.go/designHitTest Press and its own matching Release,
+	// mirrors editor/main.gox.go's own ed.dragFrame field, just pushed
+	// onto canvas.input instead of *editor for the same "must survive
+	// across frames" reason drag/scroll above already are.
+	designDrag *dragFrameState
+	// commentPreview/linkPreview/spellGrammarPreview are the three real
+	// hover tooltips' own current state (task #107, Phase 50's
+	// hover.go's own updateCommentHover, and Phase 58's own
+	// updateLinkHover/updateSpellGrammarHover) -- must survive across
+	// frames the same reason every other field here does: a real
+	// pointer.Move event only arrives on frames the pointer actually
+	// moved, so each tooltip needs to stay visible (and
+	// render_document.go's own drawHoverTooltip needs somewhere to
+	// read it from) on every frame in between too.
+	commentPreview      commentPreviewState
+	linkPreview         commentPreviewState
+	spellGrammarPreview commentPreviewState
 	// scrollY is how many pixels of document content are scrolled
 	// above the viewport's own top edge -- mirrors main.gox.go's own
 	// ed.scrollY exactly: subtracted from every absolute Y at paint
@@ -148,46 +194,35 @@ type canvasInput struct {
 //
 // Deliberately not yet covered: Alt-click multi-cursor -- a real,
 // separate follow-up, not an oversight.
-func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Document, lay *model.Layout, size image.Point, scrollY, contentH float64, onEdit func()) {
+//
+// As of Phase 48, canvas.designMode (GioCanvas.SetDesignMode, task
+// #107 Phase 44) takes over this same pointer loop entirely while on
+// -- mirrors editor/main.gox.go's own OnMouseDown/OnMouseMove/
+// OnMouseUp designMode branches, which return early before any of the
+// ordinary cursor-placement/selection logic below ever runs. See
+// design.go's own handleDesignModeGesture for the real move/resize/
+// Explode behavior; onExplode is this function's own extra hook for
+// it (nil-safe, ordinary editing callers that never enable Design mode
+// can pass nil the same way most callers already leave a spellcheck
+// dict unset).
+func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Document, lay *model.Layout, size image.Point, scrollY, contentH float64, onEdit func(), onExplode func(fi model.FrameInstance, scopeToPage bool)) {
 	area := clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops)
-	canvas.input.drag.Add(gtx.Ops)
 	canvas.input.scroll.Add(gtx.Ops)
-	// canvas itself (not canvas.input.drag) is the tag every
-	// key.FocusCmd/key.FocusFilter/key.Filter call below addresses --
-	// gioui.org/widget.Editor's own real Layout does the exact same
-	// thing (event.Op(gtx.Ops, e), right alongside its own
-	// clicker/dragger.Add calls): a tag is only a valid key-routing
-	// target once it's registered as its own event.Op for this frame,
-	// which gesture.Drag.Add's own internal event.Op(ops, d) call
-	// registers *itself* (the embedded gesture.Drag), not canvas.
-	// Missing this call was a real bug caught the hard way (Phase 17):
-	// named-key events (Backspace, arrows) silently never arrived at
-	// all, even though the click itself (routed to the Drag's own tag,
-	// not canvas) still worked.
+	// canvas itself is the tag every key.FocusCmd/key.FocusFilter/
+	// key.Filter call below addresses, and (as of Phase 62) the tag the
+	// raw pointer.Filter below addresses too -- gioui.org/widget.Editor's
+	// own real Layout does the exact same thing (event.Op(gtx.Ops, e),
+	// right alongside its own clicker/dragger.Add calls): a tag is only
+	// a valid key-routing target once it's registered as its own
+	// event.Op for this frame. Missing this call was a real bug caught
+	// the hard way (Phase 17): named-key events (Backspace, arrows)
+	// silently never arrived at all, even though a click still worked
+	// (back when it was routed to a separate embedded gesture.Drag's
+	// own tag, which registered itself independently via its own
+	// Add call -- see this file's own canvasInput doc comment for why
+	// that's no longer how a click is routed as of Phase 62).
 	event.Op(gtx.Ops, canvas)
 	area.Pop()
-
-	for {
-		ev, ok := canvas.input.drag.Update(gtx.Metric, gtx.Source, gesture.Both)
-		if !ok {
-			break
-		}
-		// ev.Position arrives in the viewport's own local coordinate
-		// space (0 at the visible top edge); +scrollY converts it back
-		// into the document's real absolute coordinate space
-		// CharLayout.Y/PageAt/HitTest all use -- the same addition
-		// main.gox's own OnMouseDown makes against ed.scrollY.
-		x, y := float64(ev.Position.X), float64(ev.Position.Y)+scrollY
-		page := d.PageAt(y)
-		idx := model.HitTest(lay, page, x, y)
-		switch ev.Kind {
-		case pointer.Press:
-			gtx.Execute(key.FocusCmd{Tag: canvas})
-			d.ResetCursorTo(idx)
-		case pointer.Drag:
-			d.MoveCursor(idx, true)
-		}
-	}
 
 	// Real mouse-wheel/touch-scroll (task #107, Phase 26): updated here
 	// (after this frame's own paint already happened in
@@ -245,6 +280,20 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 		key.Filter{Focus: canvas, Name: "X", Required: key.ModCommand},
 		key.Filter{Focus: canvas, Name: "V", Required: key.ModCtrl},
 		key.Filter{Focus: canvas, Name: "V", Required: key.ModCommand},
+		// pointer.Move/Leave/Press/Drag/Release/Cancel are all delivered
+		// through this one raw pointer.Filter now (task #107, Phase 62 --
+		// Press/Drag/Release/Cancel used to go through a separate
+		// embedded gesture.Drag's own Update loop instead; see
+		// canvasInput's own doc comment for why that changed).
+		// Move/Leave (task #107, Phase 50) is a distinct Kind from
+		// Press/Drag/Release -- Gio only ever reports Move while no
+		// button is held (a button held turns the identical physical
+		// motion into Drag instead), so it naturally only ever fires
+		// for a genuine hover, the same "not currently dragging" gate
+		// editor/main.gox.go's own OnMouseMove checks explicitly
+		// (`!ed.dragging`) for free, with no separate state of this
+		// file's own to track for that part.
+		pointer.Filter{Target: canvas, Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel | pointer.Move | pointer.Leave},
 	}
 	for {
 		e, ok := gtx.Event(filters...)
@@ -314,6 +363,108 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 				d.Insert(string(content))
 				if onEdit != nil {
 					onEdit()
+				}
+			}
+		case pointer.Event:
+			switch e.Kind {
+			case pointer.Move, pointer.Leave:
+				// Comments/Link/spell-grammar hover tooltips (task #107,
+				// Phase 50 and Phase 58) -- mirrors OnMouseMove's own
+				// designMode early-return (Design mode owns pointer
+				// handling entirely while on, hover.go's own package doc
+				// comment) and its own !ed.dragging gate (this case is
+				// unreachable while a button is held at all, since a
+				// button held turns Move into Drag instead, per the
+				// pointer.Filter's own comment above).
+				if canvas.designMode {
+					continue
+				}
+				if e.Kind == pointer.Leave {
+					canvas.input.commentPreview.Visible = false
+					canvas.input.linkPreview.Visible = false
+					canvas.input.spellGrammarPreview.Visible = false
+					continue
+				}
+				x, y := float64(e.Position.X), float64(e.Position.Y)+scrollY
+				updateCommentHover(canvas, d, lay, x, y)
+				updateLinkHover(canvas, d, lay, x, y)
+				updateSpellGrammarHover(canvas, d, lay, x, y)
+
+			case pointer.Press, pointer.Drag, pointer.Release, pointer.Cancel:
+				// Cursor placement and mouse-drag-to-select (task #107,
+				// Phase 17/18) -- as of Phase 62 read directly off this
+				// same raw pointer.Event stream rather than a separate
+				// embedded gesture.Drag's own Update loop; see
+				// canvasInput's own doc comment for why. Design mode
+				// (Phase 48) is unaffected: handleDesignModeGesture still
+				// sees every Kind, from every pointer.Source, exactly the
+				// same as before this change.
+				x, y := float64(e.Position.X), float64(e.Position.Y)+scrollY
+				if canvas.designMode {
+					handleDesignModeGesture(canvas, d, lay, e.Kind, x, y, e.Modifiers, onEdit, onExplode)
+					continue
+				}
+				switch e.Kind {
+				case pointer.Press:
+					// A mouse press that isn't the primary button (a
+					// right-click, a middle-click) is ignored outright,
+					// never placing the cursor or starting a drag -- the
+					// same guard gesture.Drag's own Press case used to
+					// apply before ever returning such an event to this
+					// file at all. A touch press carries no button state
+					// to check, so it always passes.
+					if e.Source == pointer.Mouse && e.Buttons != pointer.ButtonPrimary {
+						continue
+					}
+					gtx.Execute(key.FocusCmd{Tag: canvas})
+					idx := model.HitTest(lay, d.PageAt(y), x, y)
+					d.ResetCursorTo(idx)
+					// Only a real mouse press starts a text-selection
+					// drag (task #107, Phase 62) -- a touch press still
+					// places the cursor above, but deliberately never
+					// sets dragging=true, leaving canvas.input.scroll's
+					// own gesture.Scroll free to claim a following touch
+					// drag instead of this file racing it for
+					// pointer.Grabbed priority. See canvasInput's own
+					// doc comment for the fuller story.
+					if e.Source == pointer.Mouse {
+						canvas.input.dragging = true
+						canvas.input.dragPID = e.PointerID
+					}
+				case pointer.Drag:
+					if !canvas.input.dragging || e.PointerID != canvas.input.dragPID {
+						continue
+					}
+					idx := model.HitTest(lay, d.PageAt(y), x, y)
+					d.MoveCursor(idx, true)
+				case pointer.Release:
+					canvas.input.dragging = false
+					// Format Painter (task #107, Phase 56, task #154):
+					// mirrors editor/copyformat.go's own
+					// applyCopyFormatIfArmed, called from every real
+					// mouseup regardless of whether it's actually armed
+					// (a no-op otherwise, the same posture that
+					// function's own doc comment describes) -- paints
+					// canvas.copiedFormat onto whatever real selection
+					// this mouseup leaves behind, then disarms.
+					// Deliberately keyed off d.Anchor != d.Cursor, not
+					// "was this Release preceded by a real Drag": a
+					// plain click while armed must not silently disarm
+					// with nothing painted (the same "don't cost the
+					// copied formatting to an accidental click"
+					// reasoning that function's own doc comment gives),
+					// so an empty selection here is simply left alone,
+					// armed state and all, for the next real drag to
+					// actually use.
+					if canvas.copiedFormat != nil && d.Anchor != d.Cursor {
+						d.ApplySelectionFormatAllCursors(*canvas.copiedFormat)
+						canvas.copiedFormat = nil
+						if onEdit != nil {
+							onEdit()
+						}
+					}
+				case pointer.Cancel:
+					canvas.input.dragging = false
 				}
 			}
 		}
