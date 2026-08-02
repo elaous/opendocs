@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 52 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 53 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -1248,20 +1248,38 @@ selection needs exactly what Phase 18 just added.
   `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`
   (still needed this phase, same as Phase 51 -- unrelated, still no
   `/dev/dri` in this container).
+- **New in Phase 53**: 1 new test, but a real chained-flow one -- new
+  `native/e2e_test.go`,
+  `TestFullEditingFlowChainsCanvasToolbarUndoHistoryFindAndComments`
+  (see this file's own testing-gap bullet above, and
+  `docs/ROADMAP.md`'s own Phase 53 writeup, for the full six-step flow
+  and the two real mechanics it needed that no earlier isolated test
+  had to deal with). `gofmt -l .`/`go build ./...`/`go vet ./...`
+  clean; the full `native` suite (every earlier phase's own tests plus
+  this one) passes clean in 25.7s via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`
+  (no flake).
 
 **What's still missing, and why it matters:**
 
-- **No cross-component integration flow.** Every native test today
-  exercises one component (a panel, the toolbar, the canvas) in
-  isolation. The web build's own `e2e/verify_editing.ts` and friends
-  drive a *continuous* real user flow (open panel -> type -> format ->
-  assert state) against a live browser. Native's Phase 17 tests cover
-  click/focus/type/arrow/Backspace as discrete steps within one test
-  each, but there's still no single long chained flow (format, undo,
-  multi-paragraph navigation, ...) the way the web e2e suite has --
-  worth a `native/e2e_test.go`-style headless-GPU flow test chaining
-  many real interactions, now that there's a cursor to chain them
-  around.
+- ~~No cross-component integration flow.~~ **Done as of Phase 53.** New
+  `native/e2e_test.go`,
+  `TestFullEditingFlowChainsCanvasToolbarUndoHistoryFindAndComments`,
+  mounts the real Toolbar, canvas, and three real panels (History,
+  Find, Add Comment) together in one `layout.Flex` (the same tree shape
+  `cmd/native/main.go`'s own `run()` builds) and chains six real,
+  dependent steps against one shared `*DocState`: click+type into the
+  canvas, select+bold via the Toolbar, undo via the Toolbar, confirm
+  the real History panel reflects it, find the canvas-typed word via
+  the real Find panel, and comment on that found match via the real Add
+  Comment panel -- the native counterpart to the web build's own
+  `e2e/verify_editing.ts`-style continuous flow, not five separate
+  isolated harnesses. See `docs/ROADMAP.md`'s own Phase 53 writeup for
+  the two real mechanics this test needed that no earlier isolated test
+  in this package had to deal with (a real click's window-root
+  coordinate space once the canvas sits inside a shared layout with the
+  Toolbar above it, and `model.UndoState.Undo`'s own real History/
+  RedoHistory interaction).
 - **No state-introspection surface.** The web e2e suite reads
   `#doc-state` (`main.gox`'s `updateDebugState`) to assert on document
   content/cursor/selection after each step. Native has nothing

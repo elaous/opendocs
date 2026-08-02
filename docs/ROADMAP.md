@@ -6814,6 +6814,92 @@ depends on what:
   session's own explicit next item is cross-component integration
   testing instead, not a second application of this same pattern.
 
+  **Phase 53 (done): a real cross-component integration test on
+  native, closing MOBILE.md's own long-disclosed "No cross-component
+  integration flow" gap.** Every earlier native test in this thread
+  exercises one component -- a panel, the toolbar, the canvas -- in
+  isolation, even the ones proving a real click/type/undo end to end;
+  the web build's own `e2e/verify_editing.ts` and friends instead drive
+  a *continuous* real user flow (open panel -> type -> format -> assert
+  state) against a live browser, something native had no equivalent of.
+
+  New `native/e2e_test.go`,
+  `TestFullEditingFlowChainsCanvasToolbarUndoHistoryFindAndComments`:
+  one real headless-GPU test mounting the real `ToolbarNode()`, the
+  real document canvas (`RenderDocumentWidget`), and three real panels
+  (History, Find, Add Comment) together in a single `layout.Flex` --
+  the same tree shape `cmd/native/main.go`'s own `run()` builds, not
+  five separate isolated harnesses -- against one shared `*DocState`,
+  chaining six real, dependent steps: (1) a real click places the
+  cursor inside the seeded text and a real `key.EditEvent` types new
+  text at it; (2) a real selection over that newly-typed word, then a
+  real click on the real Toolbar's own `"toolbar-bold"`
+  (`WireToolbarFormatting`) -- proving the toolbar's real click handler
+  reaches a selection the canvas step just created, not one the test
+  pre-seeded independently; (3) a real click on `"toolbar-undo"`
+  reverts the bold but not the typed text, the two kept as separate
+  real `model.UndoState` checkpoints by real `time.Sleep` calls past its
+  own 700ms `undoCoalesceWindow`; (4) opening the real History panel
+  shows exactly the real checkpoints still standing; (5) opening the
+  real Find panel and typing the exact word step 1 typed into the
+  canvas finds it -- proving canvas-originated content is genuinely
+  visible to a completely different component's own real search, not
+  just still present in `doc.Doc.String()`; (6) with that real match
+  still selected (Find's own `GotoCurrent`), opening the real Add
+  Comment panel (gated on `doc.Doc.HasSelection()`) and typing+
+  inserting a real comment anchors it to the found text -- closing the
+  loop across canvas, toolbar, undo, history, find, and comments in one
+  continuous real flow.
+
+  Two real, genuinely new mechanics this test needed that no earlier
+  isolated-component test in this package ever had to deal with, both
+  caught and fixed while writing it, not designed in from the start:
+
+  1. **A real click's own `pointer.Event.Position` is in the whole
+     window's root coordinate space, not local to whichever Rigid slot
+     the canvas occupies.** Every earlier canvas-click test
+     (`interact_test.go` and friends) mounts `RenderDocument`/
+     `HandleDocumentInput` alone at the window's own root, so a
+     document-local coordinate and a window coordinate are the same
+     number there. Once the canvas sits below a real `Toolbar()` in a
+     shared `layout.Flex` (this test's own whole point), a click meant
+     to land on a specific character needs the Toolbar's own real
+     rendered height added first -- caught by the very first assertion
+     this test ever ran (`Cursor = 18` instead of `5`, the seed
+     document's own trailing end, meaning the synthetic click missed
+     the canvas's real gesture area entirely). Fixed by capturing
+     `toolbarHeight` from the Toolbar's own real `layout.Dimensions`
+     during each frame and adding it (plus subtracting
+     `canvas.input.scrollY`, `HandleDocumentInput`'s own real
+     `docY = eventY + scrollY` convention run in reverse) before
+     queuing the click.
+  2. **`model.UndoState.Undo` doesn't just revert content -- it moves
+     the undone checkpoint's own real `History` entry to
+     `RedoHistory`**, a real, already-documented behavior
+     (`undo.go`'s own doc comment: "stops appearing in the history
+     panel until/unless Redo brings it back") this test's own first
+     draft nonetheless assumed wrong, asserting `len(doc.History()) ==
+     3` (seed + typed + bold) right after undoing the bold edit --
+     caught by that exact assertion failing with `2`, not a defect in
+     `AsyncSyncState`/`GrammarLLMDebounceState`/any earlier phase's own
+     code, a real property of `Undo` this integration flow was the
+     first test in this package to actually exercise Undo *and* the
+     History panel together. Fixed by correcting the assertion (and its
+     own doc comment) to the real expected count, not by changing any
+     product code.
+
+  `gofmt -l .`/`go build ./...`/`go vet ./...` clean; the full `native`
+  suite (every earlier phase's own tests plus this one) passes clean
+  under `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`
+  (25.7s, no flake). `editor` unaffected (no `editor/*` files touched)
+  -- re-confirmed clean regardless (`go build`/
+  `GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go vet` all clean).
+
+  This closes the last of the four items this session's own explicit
+  instruction listed in order (comments hover tooltip, Grammar LLM
+  trigger UI, async SyncTick, cross-component integration testing --
+  Phases 50 through 53 respectively).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each
