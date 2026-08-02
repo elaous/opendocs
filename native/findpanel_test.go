@@ -582,3 +582,302 @@ func TestFindReplaceButtonsMutateDocumentAndRecordUndo(t *testing.T) {
 		t.Fatalf("len(doc.History()) = %d, want %d after find-replace-all (a real undo point)", len(doc.History()), historyBefore+1)
 	}
 }
+
+// TestTryFocusFindQueryFocusesQueryOnceLaidOut proves task #107 Phase
+// 57's own deferred focus-on-open mechanism works end to end, with no
+// explicit renderer.Focus("find-query") call anywhere in the test
+// (unlike TestFindQueryTypingFindsRealMatches, which calls Focus
+// directly): a real click on "toolbar-find" arms fs's own unexported
+// focusPending (WireToolbarFindButton); TryFocusFindQuery, called every
+// frame the way cmd/native/main.go's own pre-layout Wire* block calls
+// it, retries goxgio.Renderer.Focus("find-query") until it succeeds
+// (impossible the very first frame the panel exists, before
+// find-query has ever been laid out -- see that function's own doc
+// comment); a real key.EditEvent queued afterward lands in fs.Query,
+// proving find-query really holds keyboard focus by then.
+func TestTryFocusFindQueryFocusesQueryOnceLaidOut(t *testing.T) {
+	w, err := headless.NewWindow(900, 400)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	doc := NewDocState("find-focus-test")
+	doc.Doc.SelectAll()
+	doc.Doc.Delete()
+	doc.Doc.Insert("hello native world")
+	doc.Doc.ResetCursorTo(0)
+	fs := &FindState{}
+	visible := false
+	WireToolbarFindButton(renderer, doc, fs, func() { visible = true })
+	WireFindPanel(renderer, doc, fs, func() { visible = false })
+
+	var router input.Router
+	var ops op.Ops
+	gtx := layout.Context{
+		Ops:         &ops,
+		Source:      router.Source(),
+		Constraints: layout.Constraints{Max: image.Pt(900, 400)},
+	}
+	frame := func() {
+		if visible {
+			TryFocusFindQuery(renderer, fs)
+		}
+		renderer.Layout(gtx, th, ToolbarNode())
+		if visible {
+			renderer.Layout(gtx, th, FindPanelNode(fs))
+		}
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+	frame() // find-query doesn't exist yet: Toolbar only
+
+	if !renderer.Click("toolbar-find") {
+		t.Fatal(`Click("toolbar-find"): no clickable registered for that id after the first Layout`)
+	}
+	// Click only arms the click for the *next* Layout walk (its own doc
+	// comment): this frame both processes it (visible/focusPending flip
+	// true, synchronously, partway through this same call) *and* lays
+	// out FindPanelNode/find-query for the first time -- the `if
+	// visible` check guarding that second Layout call runs after
+	// Toolbar's own Layout already flipped visible, so both happen in
+	// one frame, not two.
+	gtx.Reset()
+	frame()
+	if !visible || !fs.focusPending {
+		t.Fatal("after clicking toolbar-find and one more frame, want visible=true and fs.focusPending=true")
+	}
+
+	// find-query already exists (laid out just above), so this frame's
+	// own leading TryFocusFindQuery call succeeds immediately, and this
+	// same frame's own FindPanelNode Layout call consumes the resulting
+	// focus request and applies it (mirrors TestFindQueryTypingFindsRealMatches's
+	// own "Focus() then one settling frame" two-step, just with
+	// TryFocusFindQuery folded into the frame closure itself instead of
+	// called between two frame() invocations).
+	gtx.Reset()
+	frame()
+	if fs.focusPending {
+		t.Fatal("fs.focusPending still true one frame after find-query first existed -- TryFocusFindQuery should have succeeded")
+	}
+
+	router.Queue(key.EditEvent{Text: "native"})
+	gtx.Reset()
+	frame()
+
+	if fs.Query != "native" {
+		t.Fatalf("fs.Query = %q, want %q -- find-query should hold real keyboard focus with no explicit Focus() call in this test", fs.Query, "native")
+	}
+}
+
+// findQueryFocusedFixture builds a real headless window/renderer/
+// router/gtx with FindPanel visible and find-query already focused
+// (via a real Focus() call plus one settling frame, the same mechanics
+// TestFindQueryTypingFindsRealMatches already establishes) -- the
+// common starting point every HandleFindPanelKeys test below needs,
+// since that function is a no-op until find-query has been laid out at
+// least once (its own doc comment).
+func findQueryFocusedFixture(t *testing.T, doc *DocState, fs *FindState) (w *headless.Window, th *material.Theme, renderer *goxgio.Renderer, router *input.Router, gtx layout.Context) {
+	t.Helper()
+	var err error
+	w, err = headless.NewWindow(900, 400)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	th = material.NewTheme()
+	renderer = goxgio.New()
+	router = &input.Router{}
+	ops := &op.Ops{}
+	gtx = layout.Context{
+		Ops:         ops,
+		Source:      router.Source(),
+		Constraints: layout.Constraints{Max: image.Pt(900, 400)},
+	}
+	plainFrame := func() {
+		renderer.Layout(gtx, th, ToolbarNode())
+		renderer.Layout(gtx, th, FindPanelNode(fs))
+		router.Frame(gtx.Ops)
+		if err := w.Frame(gtx.Ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+	plainFrame()
+	if !renderer.Focus("find-query") {
+		t.Fatal(`Focus("find-query"): no editor registered for that id after the first Layout`)
+	}
+	gtx.Reset()
+	plainFrame()
+	return w, th, renderer, router, gtx
+}
+
+// TestHandleFindPanelKeysEnterAndShiftEnterNavigateMatches proves a
+// real Enter key.Event steps fs.Current forward (find-query focused,
+// mirroring wireFindReplace's own query.OnKeyDown "Enter" case) and a
+// real Shift+Enter steps it backward, wrapping the same way
+// FindState.Next/Prev's own tests already prove -- here reached through
+// a real focused key.Event, not a direct method call.
+func TestHandleFindPanelKeysEnterAndShiftEnterNavigateMatches(t *testing.T) {
+	doc := NewDocState("find-keys-enter-test")
+	doc.Doc.SelectAll()
+	doc.Doc.Delete()
+	doc.Doc.Insert("a a a")
+	doc.Doc.ResetCursorTo(0)
+	fs := &FindState{Query: "a"}
+	fs.Recompute(doc.Doc)
+	if fs.Current != 0 {
+		t.Fatalf("setup: fs.Current = %d, want 0", fs.Current)
+	}
+
+	w, th, renderer, router, gtx := findQueryFocusedFixture(t, doc, fs)
+	defer w.Release()
+	frame := func() {
+		HandleFindPanelKeys(gtx, renderer, doc, fs, func() {})
+		renderer.Layout(gtx, th, ToolbarNode())
+		renderer.Layout(gtx, th, FindPanelNode(fs))
+		router.Frame(gtx.Ops)
+		if err := w.Frame(gtx.Ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+
+	router.Queue(key.Event{Name: key.NameReturn, State: key.Press})
+	gtx.Reset()
+	frame()
+	if fs.Current != 1 {
+		t.Fatalf("after a real Enter key.Event, fs.Current = %d, want 1", fs.Current)
+	}
+
+	router.Queue(key.Event{Name: key.NameReturn, State: key.Press, Modifiers: key.ModShift})
+	gtx.Reset()
+	frame()
+	if fs.Current != 0 {
+		t.Fatalf("after a real Shift+Enter key.Event, fs.Current = %d, want 0", fs.Current)
+	}
+}
+
+// TestHandleFindPanelKeysEscapeClosesPanel proves a real Escape
+// key.Event fires onClose and clears fs's own matches/current/scope,
+// the identical fs.Close() call TestFindPanelCloseButtonFiresThroughRealClick
+// already proves for a real click -- here reached through a real
+// focused key.Event instead.
+func TestHandleFindPanelKeysEscapeClosesPanel(t *testing.T) {
+	doc := NewDocState("find-keys-escape-test")
+	fs := &FindState{Query: "native", Matches: make([]model.FindMatch, 2), Current: 0, ScopeSelection: true}
+
+	w, th, renderer, router, gtx := findQueryFocusedFixture(t, doc, fs)
+	defer w.Release()
+	var closed int
+	frame := func() {
+		HandleFindPanelKeys(gtx, renderer, doc, fs, func() { closed++ })
+		renderer.Layout(gtx, th, ToolbarNode())
+		renderer.Layout(gtx, th, FindPanelNode(fs))
+		router.Frame(gtx.Ops)
+		if err := w.Frame(gtx.Ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+
+	// Unlike Enter/Shift+Enter (gioui.org/widget.Editor's own internal
+	// Update already registers an overlapping filter for those two
+	// named keys regardless of this file's own code, so
+	// findQueryFocusedFixture's own settling frames incidentally
+	// pre-register them), nothing but HandleFindPanelKeys itself ever
+	// filters for Escape -- and Gio's router only ever captures a
+	// key.Event into its deliverable queue if a *matching filter was
+	// already registered on an earlier frame* before Queue is called
+	// (io/input.Router.processEvent's own key.Event case checks
+	// q.key.filter, the filter set accumulated by *prior* Event calls,
+	// not this one). So one plain warm-up frame (registering the
+	// filter, nothing queued yet) has to run before Queue, unlike
+	// Enter's own test above.
+	gtx.Reset()
+	frame()
+
+	router.Queue(key.Event{Name: key.NameEscape, State: key.Press})
+	gtx.Reset()
+	frame()
+
+	if closed != 1 {
+		t.Fatalf("after a real Escape key.Event, closed = %d, want 1", closed)
+	}
+	if fs.Matches != nil || fs.Current != -1 || fs.ScopeSelection {
+		t.Fatalf("fs after Escape = %+v, want Matches nil, Current -1, ScopeSelection false", fs)
+	}
+}
+
+// TestHandleFindPanelKeysAltShortcutsToggleOptions proves real
+// Alt+C/Alt+W/Alt+R key.Events toggle Match Case/Whole Word/Regex the
+// same way clicking find-match-case/find-whole-word/find-regex already
+// does (WireFindPanel's own click handlers), mirroring VSCode's own
+// bindings the same way wireFindReplace's own query.OnKeyDown does.
+func TestHandleFindPanelKeysAltShortcutsToggleOptions(t *testing.T) {
+	doc := NewDocState("find-keys-alt-test")
+	doc.Doc.SelectAll()
+	doc.Doc.Delete()
+	doc.Doc.Insert("Cat cat")
+	doc.Doc.ResetCursorTo(0)
+	fs := &FindState{Query: "cat"}
+	fs.Recompute(doc.Doc)
+
+	w, th, renderer, router, gtx := findQueryFocusedFixture(t, doc, fs)
+	defer w.Release()
+	frame := func() {
+		HandleFindPanelKeys(gtx, renderer, doc, fs, func() {})
+		renderer.Layout(gtx, th, ToolbarNode())
+		renderer.Layout(gtx, th, FindPanelNode(fs))
+		router.Frame(gtx.Ops)
+		if err := w.Frame(gtx.Ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+
+	if fs.MatchCase {
+		t.Fatal("setup: MatchCase already true")
+	}
+	// One warm-up frame first to register HandleFindPanelKeys' own
+	// Alt+C/W/R filters before Queue -- see
+	// TestHandleFindPanelKeysEscapeClosesPanel's own comment for why
+	// (nothing else pre-registers a filter for these, unlike Enter/
+	// Shift+Enter). Only needed once: every frame() call below keeps
+	// re-registering all six filters together, so they stay live for
+	// every subsequent Queue+frame pair in this test too.
+	gtx.Reset()
+	frame()
+
+	router.Queue(key.Event{Name: "C", State: key.Press, Modifiers: key.ModAlt})
+	gtx.Reset()
+	frame()
+	if !fs.MatchCase {
+		t.Fatal("after a real Alt+C key.Event, MatchCase = false, want true")
+	}
+	if len(fs.Matches) != 1 {
+		t.Fatalf("after Alt+C, len(fs.Matches) = %d, want 1 (only exact-case \"cat\")", len(fs.Matches))
+	}
+
+	if fs.WholeWord {
+		t.Fatal("setup: WholeWord already true")
+	}
+	router.Queue(key.Event{Name: "W", State: key.Press, Modifiers: key.ModAlt})
+	gtx.Reset()
+	frame()
+	if !fs.WholeWord {
+		t.Fatal("after a real Alt+W key.Event, WholeWord = false, want true")
+	}
+
+	if fs.Regex {
+		t.Fatal("setup: Regex already true")
+	}
+	router.Queue(key.Event{Name: "R", State: key.Press, Modifiers: key.ModAlt})
+	gtx.Reset()
+	frame()
+	if !fs.Regex {
+		t.Fatal("after a real Alt+R key.Event, Regex = false, want true")
+	}
+	if fs.WholeWord {
+		t.Fatal("after Alt+R turned Regex on, WholeWord should be forced back off (mirrors the find-regex click handler)")
+	}
+}

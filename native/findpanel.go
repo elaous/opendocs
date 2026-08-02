@@ -23,31 +23,51 @@
 // Document.SelectMatch just sets a real selection (Anchor/Cursor), and
 // native has had a real selection-highlight paint layer since Phase 18
 // (interact.go/render_document.go) -- so navigating to a find match
-// paints correctly with zero new canvas code. What's deliberately out
-// of scope instead: editor/findreplace.go's own drawFindHighlights (the
-// amber/orange multi-match highlight layer painting every match at
-// once, not just the current one -- native shows only the current
-// match, via the ordinary selection highlight); the query field's own
-// keyboard shortcuts (Enter/Shift+Enter/Escape/Alt+C/Alt+W/Alt+R, wired
-// via query.OnKeyDown on the real web -- native has no established
-// per-widget OnKeyDown equivalent yet, so navigation/close/toggling
-// here is button-click-only); and focus-on-open (openFindPanel's own
-// ed.element("find-query").Focus() -- goxgio.Renderer.Focus requires
-// the target widget to already exist in r.editors, which it doesn't on
-// the very same frame a panel first becomes visible, so this would
-// need a new cross-frame deferred-focus mechanism this phase doesn't
-// build). Also unlike the real toggleFindRegex, this doesn't disable
-// the Whole Word button while Regex is active -- it still forces
-// WholeWord off when Regex turns on (so a stale true doesn't leak into
-// the next FindAll call), it just doesn't stop a user from clicking
-// Whole Word back on while Regex stays active; goxgio has no
-// established "disabled control" rendering yet to hang that on.
+// paints correctly with zero new canvas code.
+//
+// task #107 Phase 57 closed the three real gaps this file's own doc
+// comment used to disclose here:
+//
+//   - The multi-match highlight layer (editor/findreplace.go's own
+//     drawFindHighlights, every live match washed amber/orange, not
+//     just the current one) now paints on native too --
+//     render_document.go's own drawFindHighlights, fed by
+//     canvas.SetFindMatches (canvas.go), cmd/native/main.go's own call
+//     site pushing fs.Matches/fs.Current in every frame.
+//   - Focus-on-open (openFindPanel's own ed.element("find-query").
+//     Focus()) now has a real cross-frame deferred mechanism:
+//     WireToolbarFindButton arms FindState's own unexported
+//     focusPending on open, TryFocusFindQuery (called every frame from
+//     cmd/native/main.go, same as HandleFindPanelKeys below) retries
+//     goxgio.Renderer.Focus("find-query") until it succeeds --
+//     Focus still requires the target widget to already exist in
+//     r.editors, which it doesn't on the very same frame a panel first
+//     becomes visible, so this still takes one extra frame to land,
+//     same as it would on the real web the very first time a page ever
+//     opens FindPanel before find-query has rendered once; just never
+//     visible in practice there since the DOM element always already
+//     exists.
+//   - The query field's own keyboard shortcuts (Enter/Shift+Enter/
+//     Escape/Alt+C/Alt+W/Alt+R, wired via query.OnKeyDown on the real
+//     web) are now real too, via HandleFindPanelKeys below and the new
+//     goxgio.Renderer.EditorTag accessor -- see that function's own
+//     doc comment for why it must run *before* this frame's own
+//     RenderFindPanel/r.Layout call, not after.
+//
+// Unlike the real toggleFindRegex, this still doesn't disable the
+// Whole Word button while Regex is active -- it still forces WholeWord
+// off when Regex turns on (so a stale true doesn't leak into the next
+// FindAll call), it just doesn't stop a user from clicking Whole Word
+// back on while Regex stays active; goxgio has no established
+// "disabled control" rendering yet to hang that on.
 package native
 
 import (
 	"strconv"
 	"strings"
 
+	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/widget/material"
 
@@ -70,6 +90,13 @@ type FindState struct {
 	Matches                                     []model.FindMatch
 	Current                                     int
 	RegexErr                                    error
+	// focusPending is task #107 Phase 57's own deferred focus-on-open
+	// request (see this file's own package doc comment): armed by
+	// WireToolbarFindButton, consumed by TryFocusFindQuery once
+	// find-query has actually been laid out. Unexported: only this
+	// file's own functions ever need to see it, the same reasoning
+	// scopeLo/scopeHi's own unexported fields already follow.
+	focusPending bool
 }
 
 // Recompute mirrors recomputeFindMatches exactly: a fresh FindAll (or
@@ -183,6 +210,20 @@ func (fs *FindState) ReplaceAll(d *model.Document) bool {
 	d.ReplaceAllMatches(fs.Matches, fs.Replacement)
 	fs.Recompute(d)
 	return true
+}
+
+// Close mirrors closeFindPanel's own findMatches/findCurrent/
+// findScoped reset (minus its own hidden.Focus()/ClassListAdd("hidden")
+// calls -- native has no hidden input to refocus and the caller
+// controls FindPanel's own visibility itself, the same split
+// WireHistoryPanelClose already establishes). Shared by both
+// WireFindPanel's own "find-close" click handler and
+// HandleFindPanelKeys' own Escape case below, so closing by mouse or
+// by keyboard behave identically.
+func (fs *FindState) Close() {
+	fs.Matches = nil
+	fs.Current = -1
+	fs.ScopeSelection = false
 }
 
 // findCountText mirrors updateFindCount's own #find-count text: "--"
@@ -303,9 +344,7 @@ func RenderFindPanel(gtx layout.Context, th *material.Theme, r *goxgio.Renderer,
 // the same split WireHistoryPanelClose already establishes.
 func WireFindPanel(r *goxgio.Renderer, doc *DocState, fs *FindState, onClose func()) {
 	r.On("find-close", "click", func(gox.Event) {
-		fs.Matches = nil
-		fs.Current = -1
-		fs.ScopeSelection = false
+		fs.Close()
 		onClose()
 	})
 
@@ -358,13 +397,116 @@ func WireFindPanel(r *goxgio.Renderer, doc *DocState, fs *FindState, onClose fun
 // WireToolbarFindButton registers onOpen to fire when Toolbar's own
 // "toolbar-find" button is clicked, after a fresh Recompute+GotoCurrent
 // against doc -- mirrors openFindPanel's own real "recompute fresh in
-// case the document changed since it was last open, then goto" order,
-// minus the Focus() call openFindPanel also makes (see this file's own
-// package doc comment for why that's out of scope here).
+// case the document changed since it was last open, then goto" order.
+// Also arms fs.focusPending (task #107 Phase 57), mirroring
+// openFindPanel's own trailing Focus() call, just deferred: see
+// TryFocusFindQuery below for why it can't happen synchronously here.
 func WireToolbarFindButton(r *goxgio.Renderer, doc *DocState, fs *FindState, onOpen func()) {
 	r.On("toolbar-find", "click", func(gox.Event) {
 		fs.Recompute(doc.Doc)
 		fs.GotoCurrent(doc.Doc)
+		fs.focusPending = true
 		onOpen()
 	})
+}
+
+// TryFocusFindQuery delivers WireToolbarFindButton's own deferred
+// focus-on-open request (fs.focusPending) the moment it can: a no-op
+// unless one is pending, and a no-op that leaves the request armed for
+// a later frame until find-query has been laid out at least once --
+// the same "must already be in r.editors" constraint
+// goxgio.Renderer.Focus's own doc comment describes. Call this every
+// frame FindPanel might be visible, from cmd/native/main.go's own
+// pre-layout Wire* block (same reasoning HandleFindPanelKeys' own doc
+// comment gives for its placement) -- though unlike that function,
+// ordering relative to this frame's own RenderFindPanel call doesn't
+// matter here: Focus only arms goxgio's own internal focusRequests,
+// consumed on a later Layout call regardless of which frame arms it.
+func TryFocusFindQuery(r *goxgio.Renderer, fs *FindState) {
+	if !fs.focusPending {
+		return
+	}
+	if r.Focus("find-query") {
+		fs.focusPending = false
+	}
+}
+
+// HandleFindPanelKeys processes find-query's own real keyboard
+// shortcuts (task #107 Phase 57) -- Enter/Shift+Enter (next/prev
+// match), Escape (close), and Alt+C/Alt+W/Alt+R (toggle Match Case/
+// Whole Word/Regex) -- mirroring wireFindReplace's own query.OnKeyDown
+// switch (editor/findreplace.go) exactly.
+//
+// Must be called *before* this frame's own RenderFindPanel/r.Layout
+// call for find-query (cmd/native/main.go's own pre-layout Wire*
+// block, same as every other Wire* call there): gioui.org/
+// widget.Editor's own internal Update registers its own overlapping
+// key.Filters for Enter/Shift+Enter over the identical focus tag (see
+// gioui.org/widget/editor.go's own processEvents), and Gio's event
+// queue is destructively consumed -- whichever caller's own gtx.Event
+// call reads a given queued key.Event first in a frame gets it, and no
+// other caller's later call in that same frame ever sees it again.
+// Calling this first claims Enter/Escape/Alt+C/W/R before Editor's own
+// Update ever gets a chance to (and silently drop the raw key.Event on
+// the floor, since this editor never sets Submit -- SubmitEvent also
+// carries no Shift-modifier information, which Shift+Enter needs to
+// distinguish "next" from "prev", so Submit wouldn't have been enough
+// on its own even ignoring ordering). Ordinary typing (key.EditEvent)
+// is a completely different event type these filters never match, so
+// normal text entry into find-query is unaffected.
+//
+// A no-op until find-query has been laid out at least once -- the same
+// "must already be in r.editors" constraint TryFocusFindQuery's own
+// doc comment describes -- so, like focus-on-open, real keyboard
+// shortcuts take effect starting the frame after FindPanel first
+// becomes visible, not the very same one.
+func HandleFindPanelKeys(gtx layout.Context, r *goxgio.Renderer, doc *DocState, fs *FindState, onClose func()) {
+	tag, ok := r.EditorTag("find-query")
+	if !ok {
+		return
+	}
+	filters := []event.Filter{
+		key.Filter{Focus: tag, Name: key.NameReturn, Optional: key.ModShift},
+		key.Filter{Focus: tag, Name: key.NameEnter, Optional: key.ModShift},
+		key.Filter{Focus: tag, Name: key.NameEscape},
+		key.Filter{Focus: tag, Name: "C", Required: key.ModAlt},
+		key.Filter{Focus: tag, Name: "W", Required: key.ModAlt},
+		key.Filter{Focus: tag, Name: "R", Required: key.ModAlt},
+	}
+	for {
+		e, ok := gtx.Event(filters...)
+		if !ok {
+			break
+		}
+		ke, ok := e.(key.Event)
+		if !ok || ke.State != key.Press {
+			continue
+		}
+		switch ke.Name {
+		case key.NameReturn, key.NameEnter:
+			if ke.Modifiers.Contain(key.ModShift) {
+				fs.Prev(doc.Doc)
+			} else {
+				fs.Next(doc.Doc)
+			}
+		case key.NameEscape:
+			fs.Close()
+			onClose()
+		case "C":
+			fs.MatchCase = !fs.MatchCase
+			fs.Recompute(doc.Doc)
+			fs.GotoCurrent(doc.Doc)
+		case "W":
+			fs.WholeWord = !fs.WholeWord
+			fs.Recompute(doc.Doc)
+			fs.GotoCurrent(doc.Doc)
+		case "R":
+			fs.Regex = !fs.Regex
+			if fs.Regex {
+				fs.WholeWord = false
+			}
+			fs.Recompute(doc.Doc)
+			fs.GotoCurrent(doc.Doc)
+		}
+	}
 }

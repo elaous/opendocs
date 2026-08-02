@@ -158,6 +158,17 @@ type GioCanvas struct {
 	// in, GioCanvas never mutates it itself" contract
 	// SetSpellCheck/SetPeers/SetDesignMode's own doc comments describe.
 	copiedFormat *model.CharFormat
+
+	// findMatches/findCurrent are RenderDocument's own multi-match
+	// highlight-layer pass source (task #107, Phase 57) -- set via
+	// SetFindMatches, the identical "caller pushes state in from
+	// outside" shape SetSpellCheck/SetPeers/SetGrammarCheck already
+	// establish: GioCanvas has no *FindState of its own to read, so
+	// findpanel.go's own caller (cmd/native/main.go) pushes whatever
+	// FindState.Matches/Current currently are every frame FindPanel
+	// might be visible.
+	findMatches []model.FindMatch
+	findCurrent int
 }
 
 // canvasGrammarCheck holds RenderDocument's own grammar-squiggle pass
@@ -263,6 +274,16 @@ func (c *GioCanvas) CopiedFormat() *model.CharFormat {
 func (c *GioCanvas) SetGrammarCheck(enabled bool, llmIssues []model.GrammarIssue) {
 	c.grammar.enabled = enabled
 	c.grammar.llmIssues = llmIssues
+}
+
+// SetFindMatches points RenderDocument's own multi-match highlight
+// pass (drawFindHighlights, render_document.go) at matches/current for
+// every frame until the next call -- mirrors SetSpellCheck/SetPeers/
+// SetGrammarCheck's own shape. Pass a nil/empty matches to turn the
+// highlight layer off (FindPanel closed, or nothing found).
+func (c *GioCanvas) SetFindMatches(matches []model.FindMatch, current int) {
+	c.findMatches = matches
+	c.findCurrent = current
 }
 
 // NewGioCanvas creates a canvas backed by shaper -- reuse a single

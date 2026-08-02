@@ -355,6 +355,18 @@ func run(w *app.Window) error {
 			native.WireHistoryPanelClose(renderer, func() { historyVisible = false })
 			native.WireToolbarFindButton(renderer, doc, fs, func() { findVisible = true })
 			native.WireFindPanel(renderer, doc, fs, func() { findVisible = false })
+			if findVisible {
+				// TryFocusFindQuery/HandleFindPanelKeys (task #107,
+				// Phase 57) both need to run every frame FindPanel
+				// might be visible, from right here in this pre-layout
+				// Wire* block -- HandleFindPanelKeys' own doc comment
+				// explains why it specifically must run before this
+				// frame's own RenderFindPanel call below claims
+				// Enter/Escape/Alt+C/W/R ahead of gioui.org/
+				// widget.Editor's own internal key handling.
+				native.TryFocusFindQuery(renderer, fs)
+				native.HandleFindPanelKeys(gtx, renderer, doc, fs, func() { findVisible = false })
+			}
 			native.WireToolbarMarginsButton(renderer, doc, ms, func() { marginsVisible = true })
 			native.WireMarginsPanel(renderer, doc, ms, func() { marginsVisible = false })
 			native.WireToolbarSettingsButton(renderer, &cfg, sf, func() { settingsVisible = true })
@@ -485,6 +497,13 @@ func run(w *app.Window) error {
 					// GrammarLLMCheck above succeeds) renders regardless,
 					// same as canvas.grammar's own doc comment describes.
 					canvas.SetGrammarCheck(cfg.GrammarCheckEnabled, doc.GrammarLLMIssues)
+					// SetFindMatches every frame too (task #107, Phase
+					// 57), the identical "cheap, avoids a second
+					// invalidation path" reasoning just above -- a plain
+					// slice/int read off fs, harmless even while
+					// !findVisible (fs.Matches is only ever non-nil while
+					// the panel's own Recompute has actually run).
+					canvas.SetFindMatches(fs.Matches, fs.Current)
 					// doc.Doc is read fresh every frame, not captured
 					// once outside this loop: DocState.Undo/Redo replace
 					// it wholesale with a new *model.Document (see

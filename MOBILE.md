@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 56 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 57 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -306,13 +306,19 @@ selection needs exactly what Phase 18 just added.
    reuses Phase 18's own selection-highlight paint layer rather than
    adding a new one -- `Document.SelectMatch` just sets a real
    selection, and native has painted real selections since Phase 18.
-   Not yet covered: the query field's own keyboard shortcuts (Enter/
-   Shift+Enter/Escape/Alt+C/Alt+W/Alt+R -- no established per-widget
-   `OnKeyDown` equivalent in native yet), focus-on-open
-   (`goxgio.Renderer.Focus` requires the target widget to already exist
-   in `r.editors`, which it doesn't on the same frame a panel first
-   becomes visible), and the multi-match amber/orange highlight layer
-   (`drawFindHighlights` -- native shows only the current match).
+   Task #107 Phase 57 closed all three gaps this paragraph used to
+   name here: the query field's own keyboard shortcuts (Enter/
+   Shift+Enter/Escape/Alt+C/Alt+W/Alt+R) now work via a new
+   `HandleFindPanelKeys` and a new `goxgio.Renderer.EditorTag`
+   accessor (`gojiberry`); focus-on-open now works via a new
+   `TryFocusFindQuery`, retried every frame until `find-query` has
+   actually been laid out once; and the multi-match amber/orange
+   highlight layer now paints too, via a new `canvas.SetFindMatches`/
+   `drawFindHighlights` pass on `render_document.go` mirroring
+   `editor/findreplace.go`'s own `drawFindHighlights` exactly. See
+   `docs/ROADMAP.md`'s own Phase 57 writeup for the full mechanism and
+   the real ordering constraint `HandleFindPanelKeys` has to respect
+   (it must run before `RenderFindPanel`'s own Layout call each frame).
    `native/marginspanel.go`'s `MarginsState`/`OpenMarginsPanel`/
    `WireMarginsPanel` are different again: unlike `HistoryPanel`/
    `FindPanel`, `MarginsPanel`'s own tree needs no rebuilding at
@@ -1318,6 +1324,37 @@ selection needs exactly what Phase 18 just added.
   no race detected) via
   `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`;
   `editor/` re-confirmed clean and unaffected (plain and
+  `GOOS=js GOARCH=wasm` builds both clean).
+- **New in Phase 57**: 8 new tests closing the three real FindPanel
+  gaps this file's own Phase-14 paragraph used to name (keyboard
+  shortcuts, focus-on-open, multi-match highlighting) --
+  `TestRenderDocumentPaintsFindHighlight` in
+  `native/render_document_test.go` (real-pixel-diff, mirroring
+  `TestRenderDocumentPaintsSpellcheckSquiggle`'s own shape), and 4 in
+  `native/findpanel_test.go`:
+  `TestTryFocusFindQueryFocusesQueryOnceLaidOut` (a real click plus
+  zero explicit `renderer.Focus` calls anywhere in the test still
+  lands a real typed `key.EditEvent` in `fs.Query`),
+  `TestHandleFindPanelKeysEnterAndShiftEnterNavigateMatches`,
+  `TestHandleFindPanelKeysEscapeClosesPanel`, and
+  `TestHandleFindPanelKeysAltShortcutsToggleOptions` (each a real
+  focused `key.Event` through the real router). A real lesson from
+  writing these: a synthetic `router.Queue(key.Event{...})` only gets
+  delivered if a matching filter was already registered on an *earlier*
+  frame before `Queue` runs -- true automatically in real production
+  frames (`HandleFindPanelKeys` runs every frame the panel's visible),
+  but the Escape/Alt+C/W/R tests needed one explicit warm-up frame
+  first since nothing else pre-registers a filter for those (unlike
+  Enter/Shift+Enter, which `gioui.org/widget.Editor`'s own internal key
+  handling happens to pre-register regardless). `gofmt -l .`/
+  `go build ./...`/`go vet ./...` clean (both `native` and
+  `gojiberry`/`goxgio`, the latter gaining a new
+  `Renderer.EditorTag` accessor this phase); the full `native` suite
+  (every earlier phase's own tests plus these 8) passes clean under
+  `go test -race` (40.2s, no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`;
+  `gojiberry`'s own `goxgio` suite re-run clean too. `editor/`
+  re-confirmed clean and unaffected (plain and
   `GOOS=js GOARCH=wasm` builds both clean).
 
 **What's still missing, and why it matters:**

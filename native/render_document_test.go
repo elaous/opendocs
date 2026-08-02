@@ -1643,3 +1643,83 @@ func TestRenderDocumentPaintsDesignOverlay(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderDocumentPaintsFindHighlight proves canvas.SetFindMatches/
+// drawFindHighlights (task #107, Phase 57) genuinely reach the canvas,
+// mirroring TestRenderDocumentPaintsSpellcheckSquiggle's own shape:
+// with no SetFindMatches call at all (canvas.findMatches stays nil,
+// its own zero value), a document with real matching text paints
+// identically to a plain baseline; once SetFindMatches is given two
+// real matches (one of them marked Current), the same document paints
+// real amber/orange highlight-colored pixels in their own row, neither
+// present in the baseline.
+func TestRenderDocumentPaintsFindHighlight(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+
+	frame := func(withMatches bool) *image.RGBA {
+		canvas := NewGioCanvas(th.Shaper)
+		d := model.NewDocumentWithReplica("render-document-find-test")
+		d.Insert("cat cat cat")
+		d.Cursor, d.Anchor = 0, 0
+		if withMatches {
+			matches := d.FindAll("cat", false, false)
+			if len(matches) != 3 {
+				t.Fatalf("test bug: FindAll found %d matches, want 3", len(matches))
+			}
+			canvas.SetFindMatches(matches, 1) // mark the second "cat" current
+		}
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Constraints{Max: image.Pt(900, 700)}}
+		lay := model.LayoutDocument(canvas, d)
+		RenderDocument(gtx, canvas, d, lay, 0)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, 900, 700))
+		if err := w.Screenshot(img); err != nil {
+			t.Fatalf("Screenshot: %v", err)
+		}
+		return img
+	}
+
+	withoutMatches := frame(false)
+	withMatches := frame(true)
+	if bytes.Equal(withoutMatches.Pix, withMatches.Pix) {
+		t.Fatal("frame with SetFindMatches given real matches painted identically to one with no matches set -- drawFindHighlights isn't reaching the canvas")
+	}
+
+	row := image.Rect(0, 60, 200, 100)
+	// amber (rgba(250, 204, 21, 0.45)) and orange (rgba(249, 115, 22,
+	// 0.65)) alpha-blended over the white page background both land
+	// well clear of white/black/blue(selection)/red(spellcheck): high
+	// red, mid-to-high green, low-to-mid blue.
+	highlight := func(r, g, b uint32) bool { return r > 230 && g > 150 && g < 250 && b < 200 }
+	found := false
+	for y := row.Min.Y; y < row.Max.Y && !found; y++ {
+		for x := row.Min.X; x < row.Max.X; x++ {
+			r, g, b, _ := withMatches.At(x, y).RGBA()
+			if highlight(r>>8, g>>8, b>>8) {
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		t.Error("no find-highlight-colored pixel found in the matched text's own row")
+	}
+
+	for y := row.Min.Y; y < row.Max.Y; y++ {
+		for x := row.Min.X; x < row.Max.X; x++ {
+			r, g, b, _ := withoutMatches.At(x, y).RGBA()
+			if highlight(r>>8, g>>8, b>>8) {
+				t.Fatal("a find-highlight-colored pixel was found even with SetFindMatches never called -- canvas.findMatches isn't defaulting to off")
+			}
+		}
+	}
+}

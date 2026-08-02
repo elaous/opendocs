@@ -60,6 +60,12 @@ const (
 	// rgba(...) form, so this is the identical string, not a
 	// reimplementation of the color.
 	selectionColor = "rgba(37, 99, 235, 0.25)"
+	// findMatchColor/findCurrentMatchColor (task #107, Phase 57) mirror
+	// editor/findreplace.go's own drawFindHighlights hardcoded fill
+	// styles exactly: translucent amber for every live match, a
+	// stronger orange for the current one.
+	findMatchColor        = "rgba(250, 204, 21, 0.45)"
+	findCurrentMatchColor = "rgba(249, 115, 22, 0.65)"
 	// pageElementColor/pageElementFontSize/pageElementInset (task #107,
 	// Phase 31) mirror editor/rendering.go's own hardcoded
 	// drawPageElements styling exactly (that file's own unexported
@@ -402,6 +408,15 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 		}
 	}
 
+	// Find & Replace's own multi-match highlight layer (task #107,
+	// Phase 57): drawn before the selection highlight below, mirroring
+	// editor/main.gox.go's own real draw order (drawFindHighlights,
+	// then the cursor/selection loop) exactly, so the current match's
+	// own selection-driven blue highlight (SelectMatch sets Anchor/
+	// Cursor to it -- see FindState.GotoCurrent's own doc comment)
+	// paints on top of, not underneath, this layer's own orange.
+	drawFindHighlights(canvas, d, lay, scrollY)
+
 	// Selection highlight (task #107, Phase 18): mirrors main.gox's own
 	// redrawImpl per-character selection loop, narrowed to the primary
 	// cursor only (native has no multi-cursor of its own yet, unlike
@@ -446,6 +461,44 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 	drawPeerCursors(canvas, d, lay, scrollY, canvas.peers)
 	drawDesignOverlay(canvas, d, lay, scrollY)
 	drawCommentPreview(canvas, scrollY)
+}
+
+// drawFindHighlights paints task #107 Phase 57's own real multi-match
+// highlight layer: mirrors editor/findreplace.go's own
+// drawFindHighlights, walking m.Start..m.End per live match
+// (canvas.findMatches, pushed in by SetFindMatches -- canvas.go's own
+// "caller pushes state in from outside" shape SetSpellCheck/SetPeers/
+// SetGrammarCheck already establish), not a whole-document sweep,
+// since match count/length stays small in practice. Reuses the
+// selection-highlight loop's own exact per-character rect shape just
+// below (width from the *next* char's own X, falling back to an 8px
+// sliver on a line/column wrap or a non-positive gap, height from
+// CaretHeightAt) rather than the web build's own separate
+// rowHeightOfLine/RuneAt('\n') bookkeeping -- CaretHeightAt already
+// resolves a row's real height per character with no separate
+// line-tracking counter needed, the same simplification that loop's
+// own doc comment already establishes for this file. A no-op with
+// nil/empty findMatches (the common case -- FindPanel closed, or
+// SetFindMatches never called at all, matching every native test in
+// this package except findpanel_test.go's own), mirroring
+// canvasSpellCheck's own "unset means off" contract.
+func drawFindHighlights(canvas *GioCanvas, d *model.Document, lay *model.Layout, scrollY float64) {
+	for idx, m := range canvas.findMatches {
+		color := findMatchColor
+		if idx == canvas.findCurrent {
+			color = findCurrentMatchColor
+		}
+		canvas.SetFillStyle(color)
+		for i := m.Start; i < m.End; i++ {
+			cl, next := lay.Chars[i], lay.Chars[i+1]
+			width := next.X - cl.X
+			if next.Line != cl.Line || width <= 0 {
+				width = 8
+			}
+			rh := d.CaretHeightAt(i)
+			canvas.FillRect(cl.X, model.RowBoxTop(cl.Y, rh)-scrollY, width, rh)
+		}
+	}
 }
 
 // drawPeerCursors paints task #92's own live collaborator presence

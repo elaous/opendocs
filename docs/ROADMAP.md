@@ -7109,6 +7109,112 @@ depends on what:
   more id to an existing model method," left open rather than
   attempted here).
 
+  **Phase 57 (done): the three real `native/findpanel.go` gaps that
+  file's own package doc comment used to disclose as out of scope --
+  the multi-match highlight layer, focus-on-open, and the query
+  field's own keyboard shortcuts.**
+
+  The multi-match highlight layer needed no new mechanism beyond the
+  established "caller pushes state in, `RenderDocument` paints it"
+  shape `SetSpellCheck`/`SetPeers`/`SetGrammarCheck` already establish
+  on `*GioCanvas`: a new `findMatches`/`findCurrent` field pair, a new
+  `SetFindMatches` setter, and a new `drawFindHighlights`
+  (`render_document.go`) mirroring `editor/findreplace.go`'s own
+  `drawFindHighlights` -- every live match washed amber, the current
+  one a stronger orange -- called right before the existing selection-
+  highlight block so the current match's own selection-driven blue
+  still paints on top, matching the real web build's own draw order
+  exactly. It reuses the selection-highlight loop's own per-character
+  rect shape (`CaretHeightAt` per character) rather than the web
+  build's separate `rowHeightOfLine`/`RuneAt('\n')` bookkeeping, a
+  minor simplification native's own established idiom already allows.
+  `cmd/native/main.go` pushes `fs.Matches`/`fs.Current` into
+  `canvas.SetFindMatches` every frame, the same "cheap, no separate
+  invalidation path" reasoning `SetSpellCheck`'s own call site already
+  gives.
+
+  Focus-on-open needed the cross-frame deferred mechanism the old doc
+  comment predicted it would: a new unexported `FindState.focusPending`
+  bool, armed by `WireToolbarFindButton` on open, and a new
+  `TryFocusFindQuery` (called every frame `findVisible` from
+  `cmd/native/main.go`'s own pre-layout `Wire*` block) that retries
+  `goxgio.Renderer.Focus("find-query")` until it succeeds -- `Focus`
+  still requires the target already exist in `r.editors`, so this still
+  takes one extra frame the very first time the panel exists, exactly
+  the constraint the old doc comment named as the reason it hadn't been
+  built yet.
+
+  The query field's own keyboard shortcuts (Enter/Shift+Enter/Escape/
+  Alt+C/Alt+W/Alt+R, mirroring `editor/findreplace.go`'s own
+  `query.OnKeyDown` switch) needed a genuinely new capability from
+  `goxgio` itself: nothing on `Renderer` let a caller discover which
+  `event.Tag` a specific input's own real Gio focus lives under, the
+  "must already exist in `r.editors`" constraint `Focus` has, just for
+  *reading* a tag instead of sending focus to one. New
+  `goxgio.Renderer.EditorTag(id) (event.Tag, bool)` (`gojiberry`,
+  `goxgio/render.go`) exposes exactly that, letting native's own new
+  `HandleFindPanelKeys` register `key.Filter{Focus: tag, ...}` against
+  it. That function has one real ordering requirement its own doc
+  comment states plainly: it must run *before* this frame's own
+  `RenderFindPanel`/`r.Layout` call for `find-query`, because
+  `gioui.org/widget.Editor`'s own internal `Update` registers
+  overlapping `key.Filter`s for Enter/Shift+Enter over the identical
+  focus tag (`gioui.org/widget/editor.go`'s own `processEvents`), and
+  Gio's event queue is destructively consumed -- whichever caller's own
+  `gtx.Event` call reads a given queued event first in a frame gets it,
+  and this editor never sets `Submit`, so Editor's own read would
+  otherwise silently drop Enter/Escape/Alt+C/W/R on the floor with
+  nothing to show for it. `cmd/native/main.go` calls it from the same
+  pre-layout block `TryFocusFindQuery` uses, ahead of the `layout.Flex`
+  tree that eventually reaches `RenderFindPanel`. `WireFindPanel`'s own
+  `"find-close"` click handler was refactored to share a new
+  `FindState.Close()` method with the new Escape case, so mouse and
+  keyboard close behave identically by construction, not by two
+  independently-written resets staying in sync by luck.
+
+  A real lesson surfaced writing this phase's own keyboard-shortcut
+  tests, not designed around up front: a synthetic `router.Queue(key.
+  Event{...})` in a test only gets delivered if a *matching filter was
+  already registered on an earlier frame* before `Queue` runs
+  (`io/input.Router.processEvent`'s own `key.Event` case checks
+  `q.key.filter`, the filter set accumulated by *prior* `Event` calls,
+  not the one about to run) -- true of every real production frame here
+  (`HandleFindPanelKeys` runs every frame `findVisible`, so a real
+  keypress arriving between frames always finds its filter already
+  registered), but not automatically true of a test that queues an
+  event and immediately calls one frame expecting delivery. The Enter/
+  Shift+Enter test happened to work without this because
+  `widget.Editor`'s own internal `Update` (running every frame via
+  `FindPanelNode`'s own Layout, regardless of this file's code)
+  independently pre-registers a filter for those two named keys
+  regardless -- Escape and Alt+C/W/R have no such accidental helper, so
+  their own tests needed one explicit warm-up frame first.
+
+  Verified with 8 new tests. `native/render_document_test.go`:
+  `TestRenderDocumentPaintsFindHighlight` (mirrors
+  `TestRenderDocumentPaintsSpellcheckSquiggle`'s own real-pixel-diff
+  shape: a baseline frame with no `SetFindMatches` call painted
+  byte-identical text-only, a frame with two real matches -- one marked
+  current -- painting real amber/orange-colored pixels neither the
+  baseline nor a bare document ever shows). `native/findpanel_test.go`:
+  `TestTryFocusFindQueryFocusesQueryOnceLaidOut` (a real click on
+  `"toolbar-find"`, zero explicit `renderer.Focus` calls anywhere in
+  the test, and a real `key.EditEvent` afterward still lands in
+  `fs.Query` -- proving `TryFocusFindQuery` alone delivered real
+  keyboard focus), `TestHandleFindPanelKeysEnterAndShiftEnterNavigateMatches`,
+  `TestHandleFindPanelKeysEscapeClosesPanel`,
+  `TestHandleFindPanelKeysAltShortcutsToggleOptions` (each a real
+  focused `key.Event` through the real router, not a direct method
+  call). `gofmt -l .`/`go build ./...`/`go vet ./...` clean (both
+  `native` and `gojiberry`/`goxgio`); the full `native` suite (every
+  earlier phase's own tests plus these) passes clean under
+  `go test -race` (40.2s, no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`;
+  `gojiberry`'s own `goxgio` suite re-run clean too (the only other
+  package touched this phase). `editor` unaffected (no `editor/*` files
+  touched) -- re-confirmed clean regardless (plain and
+  `GOOS=js GOARCH=wasm` builds both clean).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each
