@@ -6950,9 +6950,76 @@ depends on what:
   guess at Ubuntu's own current mesa package split (`libgl1-mesa-dev`
   turned out to be a legacy/transitional name on this Ubuntu release;
   `libgl-dev`/`libegl-dev` are what actually own `GL/gl.h`/`EGL/egl.h`
-  here). A second push with this fix is this phase's own real
-  verification -- see that run's own outcome for whether it actually
-  resolved the failure.
+  here).
+
+  The second push (with this fix) is confirmed green: run
+  [30732996961](https://github.com/elaous/OnDesign/actions/runs/30732996961)
+  passed all three `native-tests` steps (`go build`/`go vet`/`gofmt`/
+  `go test ./...`) on a real GitHub Actions `ubuntu-latest` runner, in
+  ~2 minutes end to end -- `native-tests` is now a real, green,
+  permanent part of this repo's own CI, not a one-off local
+  confirmation. `fast-checks` (unaffected -- no `editor/*` files
+  touched) stayed green across both runs.
+
+  **Phase 55 (done): async `GrammarLLMCheck` on native, applying
+  Phase 52's own async-handoff design to its second real application.**
+  Phase 53's own writeup already named this the next real use of the
+  read-then-background-then-apply split `AsyncSyncState` (`sync.go`)
+  established for `SyncTick` -- `GrammarLLMCheck`'s own real LLM round
+  trip can take up to `fetchTimeout` (90s), a materially worse render-
+  thread stall than `SyncTick`'s own sub-second norm ever was, and its
+  own doc comment had disclosed "still synchronous" as the one thing
+  Phase 51's own trigger-UI work deliberately left untouched.
+
+  New `AsyncGrammarState` (`native/grammar.go`) mirrors `AsyncSyncState`
+  method for method: `StartCheck` snapshots `ds.Doc.String()` and
+  `ds.grammarClient` synchronously on the caller's own thread (the
+  identical race-avoidance reasoning `AsyncSyncState.StartTick`'s own
+  doc comment already gives) before launching `GrammarClient.Fetch` on
+  a background goroutine that touches no `*DocState` field at all;
+  `Poll` drains one pending `GrammarLLMCheckResult` without blocking
+  and applies the one real mutation (`ds.GrammarLLMIssues = ...`) back
+  on the caller's own thread -- the only place it's touched, so no lock
+  is needed, identical to `AsyncSyncState`'s own design. `Poll` also
+  reapplies `GrammarLLMCheck`'s own real staleness guard (a result
+  computed against text that's since changed further is dropped, not
+  applied) since that check can no longer live inside the one-shot call
+  itself once the read and the apply are split across two different
+  points in time. `GrammarLLMCheck` itself is completely untouched --
+  still real, still fully tested, its own doc comment updated to point
+  at `AsyncGrammarState` instead of describing the gap as open.
+  `cmd/native/main.go`'s frame loop now calls
+  `grammarDebounce.Ready(gtx.Now)` to trigger `StartCheck` (replacing
+  the direct `doc.GrammarLLMCheck` call) and `Poll` every frame,
+  combining wake scheduling via a new `AsyncGrammarState.NextWake(now,
+  debounceWake)` -- `AsyncGrammarPollInterval` (50ms) away while a
+  check is in flight, `GrammarLLMDebounceState.NextWake()`'s own result
+  otherwise, mirroring `AsyncSyncState.NextWake`'s own combination
+  logic exactly (including correctly handling a zero `debounceWake`
+  with a real in-flight poll deadline still winning).
+
+  Verified with 11 new tests (`native/grammar_test.go`, alongside the
+  existing `GrammarClient`/`GrammarLLMCheck`/`GrammarLLMDebounceState`
+  tests, unchanged): the same shape Phase 52's own `sync_test.go` suite
+  already established -- pure/fast `NextWake` tests
+  (`TestAsyncGrammarStateNextWakeReturnsDebounceWakeWhenNotInFlight`,
+  `TestAsyncGrammarStateNextWakePollsSoonerWhileInFlight`,
+  `TestAsyncGrammarStateNextWakeNeverExceedsDebounceWake`), a new
+  `newDelayedGrammarServer` helper backing the real concurrency proofs
+  (`TestAsyncGrammarStateStartCheckIsANoOpWhileAlreadyInFlight`,
+  counting real HTTP requests the same way `sync_test.go`'s own
+  in-flight test does; `TestAsyncGrammarStateGoroutineNeverTouchesDocStateConcurrently`,
+  mutating `ds.Doc` from the test's own thread while a real check is
+  genuinely in flight), plus the async-specific staleness proof
+  `TestAsyncGrammarStatePollDropsStaleResult` (a real result that lands
+  after the document changed again is confirmed dropped, not applied).
+  `gofmt -l .`/`go build ./...`/`go vet ./...` clean; the full `native`
+  suite (every earlier phase's own tests plus these 11) passes clean
+  under `go test -race` (38.2s, no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
+  `editor` unaffected (no `editor/*` files touched) -- re-confirmed
+  clean regardless (`go build`/`GOOS=js GOARCH=wasm go build`/
+  `gofmt -l .`/`go vet` all clean).
 
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three

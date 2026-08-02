@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -213,5 +214,214 @@ func TestGrammarLLMDebounceStateNextWake(t *testing.T) {
 	gs.Ready(want) // fires, clearing pending
 	if !gs.NextWake().IsZero() {
 		t.Fatal("NextWake() is non-zero right after Ready() fired and cleared pending, want zero")
+	}
+}
+
+// newDelayedGrammarServer wraps newTestGrammarServer's own real Ollama
+// response shape with a fixed artificial delay before responding, plus
+// a real request counter -- task #107 Phase 55's own tests need a
+// real, observable "still in flight" window, the identical role
+// sync_test.go's own newDelayedSyncServer already plays for
+// AsyncSyncState's tests.
+func newDelayedGrammarServer(t *testing.T, response string, delay time.Duration) (*httptest.Server, *atomic.Int64) {
+	t.Helper()
+	var count atomic.Int64
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count.Add(1)
+		time.Sleep(delay)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"response": response})
+	}))
+	t.Cleanup(ts.Close)
+	return ts, &count
+}
+
+// waitForAsyncGrammar mirrors sync_test.go's own waitForAsyncSync --
+// Poll never blocks, so a test observing a genuinely concurrent
+// background check needs its own real bounded wait loop around it.
+func waitForAsyncGrammar(t *testing.T, as *AsyncGrammarState, ds *DocState) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := as.Poll(ds); err != nil {
+			t.Fatalf("Poll: %v", err)
+		}
+		if !as.InFlight() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("async grammar check never resolved within 2s")
+}
+
+// TestAsyncGrammarStateStartCheckIsANoOpWhenNeverEnabled mirrors
+// TestGrammarLLMCheckIsANoOpWhenNeverEnabled for the async path.
+func TestAsyncGrammarStateStartCheckIsANoOpWhenNeverEnabled(t *testing.T) {
+	ds := NewDocState("async-grammar-disabled-test")
+	var as AsyncGrammarState
+	as.StartCheck(context.Background(), ds)
+	if as.InFlight() {
+		t.Fatal("InFlight() = true after StartCheck with LLM grammar checking never enabled, want false (no-op)")
+	}
+}
+
+// TestAsyncGrammarStatePollIsANoOpWithNothingPending mirrors
+// TestAsyncSyncStatePollIsANoOpWithNothingPending.
+func TestAsyncGrammarStatePollIsANoOpWithNothingPending(t *testing.T) {
+	ds := NewDocState("async-grammar-poll-noop-test")
+	var as AsyncGrammarState
+	if err := as.Poll(ds); err != nil {
+		t.Fatalf("Poll with nothing pending: %v", err)
+	}
+	if as.InFlight() {
+		t.Fatal("InFlight() = true with StartCheck never called, want false")
+	}
+}
+
+// TestAsyncGrammarStateStartCheckIsANoOpWhileAlreadyInFlight mirrors
+// TestAsyncSyncStateStartTickIsANoOpWhileAlreadyInFlight's own real
+// guard proof: counts real HTTP requests against a delayed server to
+// prove a second overlapping StartCheck call was actually refused, not
+// just that InFlight() read true.
+func TestAsyncGrammarStateStartCheckIsANoOpWhileAlreadyInFlight(t *testing.T) {
+	ts, count := newDelayedGrammarServer(t, `[]`, 150*time.Millisecond)
+	ds := NewDocState("async-grammar-inflight-test")
+	ds.EnableGrammarLLM(ts.URL, "test-model")
+
+	var as AsyncGrammarState
+	ctx := context.Background()
+	as.StartCheck(ctx, ds)
+	if !as.InFlight() {
+		t.Fatal("InFlight() = false immediately after StartCheck, want true")
+	}
+	as.StartCheck(ctx, ds) // must be a real no-op -- the first check is still in flight
+
+	waitForAsyncGrammar(t, &as, ds)
+
+	if got := count.Load(); got != 1 {
+		t.Fatalf("real HTTP request count = %d, want exactly 1 -- a second overlapping goroutine would have doubled this", got)
+	}
+}
+
+// TestAsyncGrammarStateGoroutineNeverTouchesDocStateConcurrently mirrors
+// TestAsyncSyncStateGoroutineNeverTouchesDocStateConcurrently -- the
+// real proof of this phase's own core safety claim, meant to be run
+// under go test -race.
+func TestAsyncGrammarStateGoroutineNeverTouchesDocStateConcurrently(t *testing.T) {
+	ts, _ := newDelayedGrammarServer(t, `[]`, 100*time.Millisecond)
+	ds := NewDocState("async-grammar-race-test")
+	ds.EnableGrammarLLM(ts.URL, "test-model")
+
+	var as AsyncGrammarState
+	as.StartCheck(context.Background(), ds)
+	if !as.InFlight() {
+		t.Fatal("InFlight() = false immediately after StartCheck, want true")
+	}
+
+	ds.Doc.Insert(" more text")
+	if got := ds.Doc.String(); got == "" {
+		t.Fatal("Doc.String() empty right after a concurrent real Insert")
+	}
+
+	waitForAsyncGrammar(t, &as, ds)
+}
+
+// TestAsyncGrammarStateStoresRealIssuesFromRealHTTP proves the whole
+// path end to end: a real StartCheck/Poll round trip against a real
+// (test) server stores real model.GrammarIssue entries on
+// ds.GrammarLLMIssues -- the async counterpart to
+// TestGrammarLLMCheckStoresRealIssuesFromRealHTTP.
+func TestAsyncGrammarStateStoresRealIssuesFromRealHTTP(t *testing.T) {
+	ts := newTestGrammarServer(t, `[{"offset": 0, "length": 5, "message": "tense", "suggestion": "Hello"}]`)
+
+	ds := NewDocState("async-grammar-check-test")
+	ds.EnableGrammarLLM(ts.URL, "test-model")
+
+	var as AsyncGrammarState
+	as.StartCheck(context.Background(), ds)
+	waitForAsyncGrammar(t, &as, ds)
+
+	if len(ds.GrammarLLMIssues) != 1 {
+		t.Fatalf("GrammarLLMIssues = %+v, want exactly 1", ds.GrammarLLMIssues)
+	}
+	want := model.GrammarIssue{Range: [2]int{0, 5}, Message: "tense", Suggestion: "Hello"}
+	if ds.GrammarLLMIssues[0] != want {
+		t.Fatalf("GrammarLLMIssues[0] = %+v, want %+v", ds.GrammarLLMIssues[0], want)
+	}
+}
+
+// TestAsyncGrammarStatePollDropsStaleResult proves the real staleness
+// guard: a result whose own Text no longer matches ds.Doc's current
+// text (the document changed again while the round trip was still in
+// flight) is dropped, mirroring GrammarLLMCheck's own synchronous
+// staleness check.
+func TestAsyncGrammarStatePollDropsStaleResult(t *testing.T) {
+	ts, _ := newDelayedGrammarServer(t, `[{"offset": 0, "length": 5, "message": "tense", "suggestion": "Hello"}]`, 100*time.Millisecond)
+	ds := NewDocState("async-grammar-stale-test")
+	ds.EnableGrammarLLM(ts.URL, "test-model")
+
+	var as AsyncGrammarState
+	as.StartCheck(context.Background(), ds)
+	if !as.InFlight() {
+		t.Fatal("InFlight() = false immediately after StartCheck, want true")
+	}
+
+	// The document's own real text changes while the round trip above
+	// is still genuinely in flight (the server's own real 100ms delay
+	// guarantees this) -- the eventual result was computed against the
+	// old text, so it must not overwrite GrammarLLMIssues once it
+	// lands.
+	ds.Doc.Insert(" more real text")
+
+	waitForAsyncGrammar(t, &as, ds)
+
+	if ds.GrammarLLMIssues != nil {
+		t.Fatalf("GrammarLLMIssues = %+v, want nil (stale result should have been dropped)", ds.GrammarLLMIssues)
+	}
+}
+
+// TestAsyncGrammarStateNextWakeReturnsDebounceWakeWhenNotInFlight
+// mirrors TestAsyncSyncStateNextWakeReturnsNextTickWhenNotInFlight.
+func TestAsyncGrammarStateNextWakeReturnsDebounceWakeWhenNotInFlight(t *testing.T) {
+	var as AsyncGrammarState
+	now := time.Now()
+	debounceWake := now.Add(GrammarLLMDebounceInterval)
+	if got := as.NextWake(now, debounceWake); !got.Equal(debounceWake) {
+		t.Fatalf("NextWake() = %v, want %v (not in flight, no reason to poll sooner)", got, debounceWake)
+	}
+	// Also proves a zero debounceWake (nothing pending there) passes
+	// through unchanged when not in flight -- no wake needed at all.
+	if got := as.NextWake(now, time.Time{}); !got.IsZero() {
+		t.Fatalf("NextWake() = %v, want zero (not in flight, debounce has nothing pending either)", got)
+	}
+}
+
+// TestAsyncGrammarStateNextWakePollsSoonerWhileInFlight mirrors
+// TestAsyncSyncStateNextWakePollsSoonerWhileInFlight.
+func TestAsyncGrammarStateNextWakePollsSoonerWhileInFlight(t *testing.T) {
+	as := AsyncGrammarState{}
+	as.inFlight = true
+	now := time.Now()
+	debounceWake := now.Add(GrammarLLMDebounceInterval)
+	want := now.Add(AsyncGrammarPollInterval)
+	if got := as.NextWake(now, debounceWake); !got.Equal(want) {
+		t.Fatalf("NextWake() = %v, want %v (in flight, should poll again soon)", got, want)
+	}
+	// And with no debounce deadline pending at all (zero), the in-flight
+	// poll deadline still wins -- Poll always needs re-checking.
+	if got := as.NextWake(now, time.Time{}); !got.Equal(want) {
+		t.Fatalf("NextWake() = %v, want %v (in flight, zero debounceWake shouldn't suppress polling)", got, want)
+	}
+}
+
+// TestAsyncGrammarStateNextWakeNeverExceedsDebounceWake mirrors
+// TestAsyncSyncStateNextWakeNeverExceedsNextTick.
+func TestAsyncGrammarStateNextWakeNeverExceedsDebounceWake(t *testing.T) {
+	as := AsyncGrammarState{}
+	as.inFlight = true
+	now := time.Now()
+	debounceWake := now.Add(AsyncGrammarPollInterval / 2)
+	if got := as.NextWake(now, debounceWake); !got.Equal(debounceWake) {
+		t.Fatalf("NextWake() = %v, want %v (debounceWake is sooner than the poll interval)", got, debounceWake)
 	}
 }

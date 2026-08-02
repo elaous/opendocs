@@ -121,29 +121,15 @@ func (ds *DocState) GrammarLLMEnabled() bool {
 // GrammarLLMCheck runs one real LLM grammar check against ds.Doc's
 // current text and stores the result in ds.GrammarLLMIssues for
 // render_document.go's own squiggle pass to pick up next frame --
-// mirrors runGrammarLLMCheck's own real request/parse/store shape,
-// with one deliberate simplification disclosed here, not hidden
-// (a second, "no debounce timer of its own", was closed by Phase 51's
-// own GrammarLLMDebounceState below -- cmd/native/main.go now restarts
-// a real 2s debounce every frame ds.Doc's own text has changed,
-// mirroring scheduleGrammarLLMCheck's per-keystroke restart, and
-// GrammarLLMCheck itself stays exactly this one-shot "just check now"
-// call either way, same as a toolbar button would have called too):
-//
-//   - Synchronous, not backgrounded. The same real data-race reasoning
-//     sync.go's own SyncTick doc comment already gives against
-//     editor/main.gox.go's own "go ed.syncTick()" applies identically
-//     here: a background goroutine mutating ds.GrammarLLMIssues while
-//     the render loop concurrently reads it would be a genuine race on
-//     native's own real OS threads, a property WASM's single-threaded
-//     runtime hides from the web build. A real LLM call is slower than
-//     a sync tick's own relay round trip (fetchTimeout in
-//     editor/grammarllm/fetch.go is 90s, not sync's own sub-second
-//     norm), so this blocks its own caller for a real, sometimes-long
-//     duration -- a future phase wanting a responsive UI during a
-//     multi-second local-model inference would need the channel-based
-//     async handoff sync.go's own doc comment already flags as future
-//     work for the identical reason.
+// mirrors runGrammarLLMCheck's own real request/parse/store shape.
+// Kept exactly as-is (still a real, synchronous one-shot round trip,
+// still fully tested) even after Phase 55 added AsyncGrammarState
+// below -- the real fix for "blocks its own caller for as long as
+// fetchTimeout allows" lives entirely in that new type, the identical
+// read-then-background-then-apply split AsyncSyncState (Phase 52)
+// already established for SyncTick's own identical shape; see
+// AsyncGrammarState's own doc comment for why GrammarLLMCheck itself
+// needed no changes to get there.
 //
 // A no-op (nil error, GrammarLLMIssues left untouched) when LLM
 // grammar checking was never enabled.
@@ -233,4 +219,139 @@ func (gs *GrammarLLMDebounceState) NextWake() time.Time {
 		return time.Time{}
 	}
 	return gs.since.Add(GrammarLLMDebounceInterval)
+}
+
+// GrammarLLMCheckResult is what one real background async grammar
+// check hands back to the caller's own thread via AsyncGrammarState's
+// own channel -- Issues still needs real application
+// (ds.GrammarLLMIssues = ...) by that caller, since that's the only
+// thing genuinely unsafe to touch from the goroutine that fetched it
+// (see AsyncGrammarState's own doc comment for why). Text is the
+// document text this result was actually computed against, carried
+// through so Poll can apply the identical staleness guard
+// GrammarLLMCheck's own synchronous version already makes (a response
+// landing after the text has since changed further must not overwrite
+// GrammarLLMIssues with issues computed against stale text).
+type GrammarLLMCheckResult struct {
+	Issues []model.GrammarIssue
+	Text   string
+	Err    error
+}
+
+// AsyncGrammarPollInterval mirrors AsyncSyncPollInterval (sync.go)
+// exactly -- same reasoning, kept as its own const here rather than
+// shared across files, the same "each *State type stays self-
+// contained" posture GrammarLLMDebounceState/AsyncSyncState already
+// both take independently.
+const AsyncGrammarPollInterval = 50 * time.Millisecond
+
+// AsyncGrammarState is GrammarLLMCheck's own real channel-based
+// handoff (task #107, Phase 55) -- the identical split AsyncSyncState
+// (Phase 52, sync.go) already established for SyncTick's own identical
+// shape, applied here for the identical reason: a real LLM round trip
+// (fetchTimeout, editor/grammarllm/fetch.go, is 90s) blocking the
+// render thread for that long is a materially worse UI stall than
+// SyncTick's own sub-second norm ever was, and GrammarLLMCheck's own
+// doc comment used to flag exactly this as open future work.
+//
+// The same core safety argument as AsyncSyncState: StartCheck's own
+// real network I/O (GrammarClient.Fetch's own HTTP round trip) runs on
+// a background goroutine that touches no *DocState field at all --
+// only a local snapshot (ds.Doc.String(), a copy of ds.grammarClient)
+// captured on the caller's own thread before the goroutine starts,
+// since reading ds.Doc from two different goroutines at once (this
+// call's own thread, a later frame's own real edit) would be exactly
+// the race writing it concurrently would be. The one real mutation --
+// ds.GrammarLLMIssues = ... -- happens only inside Poll, back on the
+// caller's own thread, once the goroutine's own result lands on the
+// results channel. Zero value is ready to use.
+type AsyncGrammarState struct {
+	inFlight bool
+	results  chan GrammarLLMCheckResult
+}
+
+// InFlight reports whether a real background check is currently
+// outstanding (StartCheck called, Poll not yet drained its result).
+func (as *AsyncGrammarState) InFlight() bool {
+	return as.inFlight
+}
+
+// StartCheck launches one real GrammarClient.Fetch round trip on a new
+// goroutine -- a no-op if LLM grammar checking was never enabled, or a
+// previous check is still in flight, so a caller can call this
+// unconditionally (mirrors AsyncSyncState.StartTick's own "safe to
+// call every frame" shape, here gated by
+// GrammarLLMDebounceState.Ready instead of a fixed interval) without
+// ever launching two overlapping round trips against the same Ollama
+// backend.
+func (as *AsyncGrammarState) StartCheck(ctx context.Context, ds *DocState) {
+	if as.inFlight || ds.grammarClient == nil {
+		return
+	}
+
+	text := ds.Doc.String()
+	client := ds.grammarClient
+
+	as.inFlight = true
+	if as.results == nil {
+		as.results = make(chan GrammarLLMCheckResult, 1)
+	}
+	go func() {
+		llmIssues, err := client.Fetch(ctx, text)
+		if err != nil {
+			as.results <- GrammarLLMCheckResult{Err: err}
+			return
+		}
+		issues := make([]model.GrammarIssue, len(llmIssues))
+		for i, iss := range llmIssues {
+			issues[i] = model.GrammarIssue{Range: [2]int{iss.Lo, iss.Hi}, Message: iss.Message, Suggestion: iss.Suggestion}
+		}
+		as.results <- GrammarLLMCheckResult{Issues: issues, Text: text}
+	}()
+}
+
+// Poll drains one pending result, if any, without ever blocking -- a
+// caller should call this every frame regardless of whether
+// StartCheck was just called in that same frame. Applies the real
+// ds.GrammarLLMIssues assignment itself, here, on the caller's own
+// thread -- the one and only place it's touched, the same "no lock
+// needed" property AsyncSyncState's own Poll already establishes.
+// Mirrors GrammarLLMCheck's own staleness guard exactly: a result
+// whose own Text no longer matches ds.Doc's current text (the document
+// changed again while the round trip was still in flight) is dropped
+// rather than applied. Returns the real error a failed round trip
+// returned, if any (nil on success or when nothing was pending).
+func (as *AsyncGrammarState) Poll(ds *DocState) error {
+	select {
+	case res := <-as.results:
+		as.inFlight = false
+		if res.Err != nil {
+			return res.Err
+		}
+		if ds.Doc.String() == res.Text {
+			ds.GrammarLLMIssues = res.Issues
+		}
+		return nil
+	default:
+		return nil
+	}
+}
+
+// NextWake reports when cmd/native/main.go's own
+// gtx.Execute(op.InvalidateCmd{...}) should next wake the frame loop:
+// AsyncGrammarPollInterval away while a real check is in flight (so
+// Poll gets re-checked promptly), or debounceWake (the caller's own
+// GrammarLLMDebounceState.NextWake() result) otherwise -- whichever is
+// sooner, mirroring AsyncSyncState.NextWake's own combination logic.
+// debounceWake may itself be the zero Time (nothing pending there); a
+// real in-flight poll deadline still wins in that case, since Poll
+// itself always needs checking regardless of the debounce's own state.
+func (as *AsyncGrammarState) NextWake(now, debounceWake time.Time) time.Time {
+	if as.inFlight {
+		soon := now.Add(AsyncGrammarPollInterval)
+		if debounceWake.IsZero() || soon.Before(debounceWake) {
+			return soon
+		}
+	}
+	return debounceWake
 }

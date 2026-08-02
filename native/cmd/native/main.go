@@ -276,10 +276,18 @@ func run(w *app.Window) error {
 	// trigger UI" gap GrammarLLMCheck's own doc comment used to
 	// disclose as open. See native.GrammarLLMDebounceState's own doc
 	// comment (grammar.go) for the decision logic; this loop only
-	// calls Touch/Ready/NextWake against it every frame, the same
-	// "main.go only wires a testable *State" split every other real
-	// panel/feature here already follows.
+	// calls Touch/Ready against it every frame, the same "main.go only
+	// wires a testable *State" split every other real panel/feature
+	// here already follows.
 	var grammarDebounce native.GrammarLLMDebounceState
+	// asyncGrammar (task #107, Phase 55) is StartCheck/Poll/NextWake's
+	// own real channel-based handoff -- the identical split
+	// asyncSync above already established for SyncTick's own identical
+	// shape, closing the "still synchronous" gap Phase 53's own writeup
+	// flagged as this pattern's own next real application. See
+	// native.AsyncGrammarState's own doc comment (grammar.go) for the
+	// full design.
+	var asyncGrammar native.AsyncGrammarState
 
 	var ops op.Ops
 	for {
@@ -332,11 +340,12 @@ func run(w *app.Window) error {
 			if doc.GrammarLLMEnabled() {
 				grammarDebounce.Touch(doc.Doc.String(), gtx.Now)
 				if grammarDebounce.Ready(gtx.Now) {
-					if err := doc.GrammarLLMCheck(context.Background()); err != nil {
-						log.Printf("grammar LLM check failed: %v", err)
-					}
+					asyncGrammar.StartCheck(context.Background(), doc)
 				}
-				if at := grammarDebounce.NextWake(); !at.IsZero() {
+				if err := asyncGrammar.Poll(doc); err != nil {
+					log.Printf("grammar LLM check failed: %v", err)
+				}
+				if at := asyncGrammar.NextWake(gtx.Now, grammarDebounce.NextWake()); !at.IsZero() {
 					gtx.Execute(op.InvalidateCmd{At: at})
 				}
 			}

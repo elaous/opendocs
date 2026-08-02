@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 54 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 55 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -600,13 +600,14 @@ selection needs exactly what Phase 18 just added.
     own `grammarLLMDebounceMs` exactly) that only fires once text
     actually stops changing, using the same `op.InvalidateCmd`
     scheduling pattern the sync tick established to wake the frame loop
-    at the right moment. `GrammarLLMCheck` itself is unchanged and still
-    deliberately synchronous, for the identical data-race reason -- and
-    a materially longer real stall than a sync tick's own sub-second
-    round trip, since a local LLM's own `fetchTimeout` is 90s; a future
-    phase wanting a responsive UI during multi-second inference would
-    need the same async channel handoff `SyncTick`'s own doc comment
-    already flags as open (the next item on this session's own list).
+    at the right moment. As of Phase 55, `GrammarLLMCheck` is async too:
+    a new `AsyncGrammarState` (`native/grammar.go`) applies `SyncTick`'s
+    own Phase-52 channel-based handoff design to its second real case --
+    the real network round trip runs on a background goroutine that
+    never touches `*DocState`, and the one real mutation
+    (`ds.GrammarLLMIssues = ...`) happens only inside `Poll`, back on
+    the render loop's own thread. A local LLM's own `fetchTimeout`
+    (90s) no longer stalls the render thread at all.
     **Voice/dictation was investigated, not implemented:**
     this sandbox has no ALSA headers, no audio devices, and no way to
     verify a real capture/playback path even if code were written
@@ -1264,6 +1265,27 @@ selection needs exactly what Phase 18 just added.
   this one) passes clean in 25.7s via
   `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`
   (no flake).
+- **New in Phase 54**: no new tests, but native/'s own real test suite
+  now runs in CI on every push (`.github/workflows/ci.yml`'s own new
+  `native-tests` job) -- see this file's own testing section note
+  above and `docs/ROADMAP.md`'s own Phase 54 writeup for the real
+  build-dependency gap the first live run of that job caught (Gio's
+  own cgo code needs `xkbcommon`/`wayland-client` headers a bare
+  `ubuntu-latest` runner doesn't ship) and how it was fixed.
+- **New in Phase 55**: 11 new tests in `native/grammar_test.go`,
+  alongside the existing `GrammarClient`/`GrammarLLMCheck`/
+  `GrammarLLMDebounceState` tests -- the same shape Phase 52's own
+  `sync_test.go` suite already established for `AsyncSyncState`,
+  applied to the new `AsyncGrammarState`: pure `NextWake` tests, a new
+  `newDelayedGrammarServer` helper backing real concurrency proofs
+  (counting real HTTP requests to prove the in-flight guard, mutating
+  `ds.Doc` from the test's own thread while a real check is genuinely
+  in flight), and a new async-specific staleness proof
+  (`TestAsyncGrammarStatePollDropsStaleResult`). `gofmt -l .`/
+  `go build ./...`/`go vet ./...` clean; the full `native` suite (every
+  earlier phase's own tests plus these 11) passes clean under
+  `go test -race` (38.2s, no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
 
 **What's still missing, and why it matters:**
 
