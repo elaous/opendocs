@@ -276,7 +276,7 @@ func Toolbar() gox.Node {
 		iconBtn("toolbar-form-fill-mode", "checklist", "Form fill mode -- click a form field to fill it in instead of editing the document", ""),
 		iconBtn("toolbar-background", "wallpaper", "Background images -- fixed or random per page", ""),
 		iconBtn("toolbar-pageelements", "numbers", "Page numbers, header & footer", ""),
-		iconBtn("toolbar-margins", "margins", "Page margins", ""),
+		iconBtn("toolbar-margins", "margin", "Page margins", ""),
 		selectEl("toolbar-float", "Image float (with the cursor on an image)",
 			opt("none", "Float"),
 			opt("left", "Left"),

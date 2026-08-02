@@ -212,6 +212,14 @@ func run(w *app.Window) error {
 	// file instead of whatever serif-ish system font fontscan finds.
 	th.Shaper = text.NewShaper(text.WithCollection(native.EmbeddedFontCollection()))
 	renderer := goxgio.New()
+	// IconFont (task #107, closing MOBILE.md's own "Material Symbols
+	// (the toolbar's own icon font) is not embedded on native at all"
+	// gap Phase 47 flagged but left open): translates every real
+	// toolbar/menu icon span's own literal name (e.g. "format_bold")
+	// into a real glyph from the embedded Material Symbols face above,
+	// instead of goxgio.Renderer painting that name as literal text --
+	// see native/iconfont.go's own doc comment for the full mechanism.
+	renderer.IconFont = native.NewMaterialSymbolsIconFont()
 	outlineVisible := true
 	historyVisible := false
 	findVisible := false

@@ -7793,6 +7793,133 @@ depends on what:
   paragraph already discloses this, re-confirmed rather than silently
   assumed still true.
 
+  **Phase 67 (done): Material Symbols icon font on native, closing
+  the gap Phase 47 flagged but left open.** Phase 47's own writeup
+  named this "arguably a more visibly broken gap than Lora's own subtle
+  substitution": `iconSpan` (`editor/ui/toolbar.gox`) renders an icon as
+  `<span class="material-symbols-outlined">iconName</span>`, relying on
+  the web build's own linked webfont's `liga` GSUB feature to
+  substitute the real glyph for that literal text once the font has
+  loaded (task #173's own self-hosted rule) -- a mechanism
+  `gioui.org/text.Shaper` has no span/class-aware equivalent of, so
+  every toolbar icon on native painted as its own literal name (e.g.
+  "format_bold") instead.
+
+  Rather than chase GSUB ligature support in Gio's own shaping engine
+  (unconfirmed whether it exists at all, and even if it did, would need
+  a way to scope it to just icon spans rather than every span), this
+  closes the gap by codepoint instead: every Material Symbols icon
+  lives at one specific Unicode codepoint (Google's own distribution
+  publishes a name-to-codepoint `codepoints` file alongside the
+  ligature-name convenience the web build relies on), so painting that
+  single rune in the icon font produces the identical glyph a browser's
+  own ligature substitution would, without needing GSUB support at all.
+
+  This split into a generic half (`gojiberry/goxgio`, since the
+  substitution mechanism itself has nothing OnDesign-specific about it)
+  and an OnDesign-specific half (native, which owns the real font asset
+  and the real icon-name-to-codepoint map):
+
+  - **goxgio**: a new `Renderer.IconFont` field (`iconfont.go`) --
+    `Class` (which span class this applies to), `Typeface` (which
+    registered font.Typeface the translated glyph paints with), and
+    `Translate func(name string) (rune, bool)`. `Layout`'s own
+    `"span"`/`"p"` case (`render.go`), when a span has no element
+    children (an icon span is exactly `<span class="...">iconName
+    </span>`, a text-only span, distinct from the pre-existing "span
+    wrapping real elements" branch a few lines above it that already
+    exists for a different reason), now checks `hasClass(n,
+    r.IconFont.Class)` and calls `Translate`: on success, builds a
+    `material.LabelStyle` for the single translated rune with `Font.
+    Typeface` overridden to `IconFont.Typeface`; on failure (an
+    unrecognized name) or with `IconFont` unset entirely, falls back to
+    painting the span's own literal text exactly as before -- the same
+    graceful "still visible, just not iconified" degradation a browser
+    gives an icon span before its own webfont has loaded. New
+    `hasClass` helper alongside the pre-existing `classesOf`. A new
+    `TestIconFontTranslatesRecognizedSpanTextToASingleGlyph`
+    (`iconfont_test.go`) proves all three paths through a real
+    headless-GPU render: translated pixels differ from literal-text
+    pixels *and* lay out narrower (one glyph vs. an 11-character
+    string, not just "some pixel changed"); an unrecognized name
+    produces byte-identical output to `IconFont` being nil entirely; a
+    span outside `IconFont.Class` is untouched even when `Translate`
+    would otherwise recognize its text. Full `goxgio` suite (`go test
+    ./...`, `go vet`, `gofmt -l .`) clean.
+
+  - **native**: `fonts.go` gained a fourth embedded file,
+    `material-symbols-outlined.ttf`, registered under a new
+    `materialSymbolsTypeface` (`"Material Symbols Outlined"`) alongside
+    the three pre-existing Lora faces in `EmbeddedFontCollection()`.
+    Sourced from Google's own `material-design-icons` repo
+    (Apache-2.0) -- the upstream variable font (`FILL,GRAD,opsz,wght`
+    axes, ~10.6MB) was instantiated at its own default axis values
+    (FILL 0, GRAD 0, opsz 24, wght 400 -- the same default look task
+    #173's own CSS rule renders, since it sets no
+    `font-variation-settings` override of its own) via fonttools'
+    `instantiateVariableFont`, producing a plain static TrueType face
+    (~1.4MB) `opentype.Parse` can read the same way it already reads
+    the three Lora files, then subset via `pyftsubset` down to just the
+    codepoints this app actually uses (15KB) -- collected by grepping
+    every icon name passed to `iconSpan`/`iconBtn`/`iconBtnNode`/
+    `flatBtn` across `editor/ui/*.gox` plus the two imperatively-built
+    context menus (`canvascontextmenu.go`, `documentmanager.go`), the
+    same real-call-site methodology task #173's own web-vendored subset
+    used, landing on 90 real names (close to, not identical to, the web
+    build's own "95-name subset" -- some drift between the two lists is
+    expected since neither was regenerated from the other this phase).
+    New generated `materialsymbols_codepoints.go`
+    (`materialSymbolsCodepoints map[string]rune`) maps each of those 90
+    names to its real codepoint from Google's own published
+    `codepoints` file. New `iconfont.go` wires it together:
+    `IconGlyph(name string) (rune, bool)` looks the name up in that
+    map, and `NewMaterialSymbolsIconFont()` returns the
+    `*goxgio.IconFont` (`Class: "material-symbols-outlined"`) `cmd/
+    native/main.go`'s own `run()` assigns to `renderer.IconFont` right
+    after constructing the renderer.
+
+  **A real, pre-existing bug found and fixed along the way, present on
+  the web build too, not just native**: collecting real icon names
+  turned up `toolbar.gox`'s own `iconBtn("toolbar-margins", "margins",
+  ...)` -- "margins" (plural) isn't a real Material Symbols name (only
+  singular "margin" exists), so this one toolbar button has silently
+  rendered as literal text on the *web* build all along, not just
+  natively. Fixed to `"margin"` and regenerated `toolbar.gox.go` via
+  `goxc` (`cd gojiberry && go run ./cmd/goxc ../OnDesign/editor`) --
+  confirmed via diff that only this one line changed.
+
+  Three new native tests (`iconfont_test.go`), the same "prove it
+  end-to-end with the real asset, not just that the generic mechanism
+  works in isolation" rigor Phase 47's own
+  `TestEmbeddedLoraCollectionProducesDifferentGlyphsThanFontscanFallback`
+  established: `TestIconGlyphResolvesEveryRealIconNameUsedInTheApp`
+  pins the current real name list against `materialSymbolsCodepoints`
+  so a future icon name added without a matching codepoints
+  regeneration fails loudly instead of silently painting as literal
+  text again; `TestEmbeddedMaterialSymbolsRendersARealNarrowerGlyphThanLiteralText`
+  proves the real embedded font and the real generated map reach real
+  rendering together (narrower layout, different pixels, both frames
+  confirmed non-blank first); `TestToolbarPaintsRealIconGlyphsNotLiteralNames`
+  proves the full real `ToolbarNode()` -- the same tree `main.go`
+  actually mounts -- paints differently once `IconFont` is wired the
+  way `run()` wires it, the end-to-end regression check for the gap
+  this phase closes. One pre-existing test,
+  `TestEmbeddedFontCollectionReturnsAllThreeLoraFaces`, needed updating
+  to filter for `loraTypeface` specifically now that the collection
+  legitimately carries a fourth, non-Lora face; a new
+  `TestEmbeddedFontCollectionIncludesMaterialSymbols` covers that
+  fourth face directly.
+
+  Verification: `gofmt -l .`/`go build ./...`/`go vet ./...` clean in
+  both `gojiberry/goxgio` and `native`; full `native` suite (every
+  earlier phase's own tests plus these) passes clean under
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test -race ./... -count=1`
+  (46.8s, no flake); `editor` re-confirmed clean too (`go build`/
+  `go vet`/`gofmt -l .`, plain and `GOOS=js GOARCH=wasm` builds both) --
+  the only `editor/` change is the one-line `toolbar.gox` bug fix and
+  its regenerated `.gox.go` counterpart, so the existing `editor` test
+  suite was re-run rather than assumed unaffected.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 66 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 67 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -480,9 +480,26 @@ selection needs exactly what Phase 18 just added.
    files) via `text.NewShaper(text.WithCollection(...))` in
    `cmd/native/main.go`, layered on top of (not replacing) fontscan's
    own fallback for every other family. Material Symbols (the
-   toolbar's own icon font) is a separate, newly-discovered gap in
-   `gojiberry/goxgio` itself, not this module -- left open, see that
-   phase's own `docs/ROADMAP.md` writeup.
+   toolbar's own icon font) was a separate, newly-discovered gap in
+   `gojiberry/goxgio` itself, not this module -- **done as of Phase
+   67**. `goxgio` gained a generic `Renderer.IconFont` mechanism
+   (`Class`/`Typeface`/`Translate`, `render.go`'s own `"span"`/`"p"`
+   case) that translates a recognized icon span's own literal name
+   (e.g. `"format_bold"`) into a single glyph from a caller-registered
+   icon typeface instead of painting that name as literal text -- by
+   codepoint, not GSUB ligature substitution (every Material Symbols
+   icon has its own real Unicode codepoint, the same source the web
+   build's own ligature convenience is built from), so it needs no
+   shaper-level ligature support at all. `native/fonts.go` gained a
+   fourth embedded file (Google's own Material Symbols Outlined,
+   Apache-2.0, subset via `pyftsubset` to just the ~90 codepoints this
+   app uses, 15KB), and new `native/iconfont.go`/
+   `materialsymbols_codepoints.go` wire the real name-to-codepoint map
+   into `cmd/native/main.go`'s own `renderer.IconFont`. Found and fixed
+   a real pre-existing bug along the way, present on the *web* build
+   too: `toolbar.gox`'s own `"toolbar-margins"` button passed the icon
+   name `"margins"` (plural), which isn't a real Material Symbols name
+   -- fixed to `"margin"`.
 10. **Actual Android build.** Attempted (Phase 28) -- **hard-blocked in
     this sandbox**, same posture as item 11's own iOS/macOS entry.
     `gogio` itself is available in this environment's module cache and

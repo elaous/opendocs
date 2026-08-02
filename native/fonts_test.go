@@ -14,20 +14,25 @@ import (
 )
 
 // TestEmbeddedFontCollectionReturnsAllThreeLoraFaces proves
-// EmbeddedFontCollection's own real shape: exactly the three faces
+// EmbeddedFontCollection's own real shape: exactly the three Lora faces
 // fonts.go's own doc comment describes (normal, bold, italic -- no
 // bold-italic, mirroring the web build's own real gap), all under the
-// same "Lora" Typeface a document's real FontFamily field would name.
+// same "Lora" Typeface a document's real FontFamily field would name --
+// filtered out of the collection's own fourth, non-Lora face (Material
+// Symbols Outlined, task #107's own later addition), which this test
+// isn't about.
 func TestEmbeddedFontCollectionReturnsAllThreeLoraFaces(t *testing.T) {
-	faces := EmbeddedFontCollection()
+	var faces []font.FontFace
+	for _, f := range EmbeddedFontCollection() {
+		if f.Font.Typeface == loraTypeface {
+			faces = append(faces, f)
+		}
+	}
 	if len(faces) != 3 {
-		t.Fatalf("EmbeddedFontCollection() returned %d faces, want 3", len(faces))
+		t.Fatalf("EmbeddedFontCollection() returned %d Lora faces, want 3", len(faces))
 	}
 	seen := map[[2]bool]bool{} // [bold, italic]
 	for _, f := range faces {
-		if f.Font.Typeface != loraTypeface {
-			t.Fatalf("face has Typeface %q, want %q", f.Font.Typeface, loraTypeface)
-		}
 		if f.Face == nil {
 			t.Fatal("face has a nil Face")
 		}
@@ -40,6 +45,24 @@ func TestEmbeddedFontCollectionReturnsAllThreeLoraFaces(t *testing.T) {
 	}
 	if seen[[2]bool{true, true}] {
 		t.Error("a bold-italic face exists -- fonts.go's own doc comment says this is deliberately not embedded")
+	}
+}
+
+// TestEmbeddedFontCollectionIncludesMaterialSymbols proves the fourth
+// face (task #107's own icon-font gap fix) is actually present and
+// distinct from the three Lora faces above.
+func TestEmbeddedFontCollectionIncludesMaterialSymbols(t *testing.T) {
+	var found bool
+	for _, f := range EmbeddedFontCollection() {
+		if f.Font.Typeface == materialSymbolsTypeface {
+			found = true
+			if f.Face == nil {
+				t.Fatal("Material Symbols face has a nil Face")
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no face found for Typeface %q", materialSymbolsTypeface)
 	}
 }
 
