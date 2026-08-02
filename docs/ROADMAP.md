@@ -6927,19 +6927,32 @@ depends on what:
   `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless` --
   a bare `ubuntu-latest` runner has no `/dev/dri` (no real GPU), the
   identical environment shape this sandbox hit developing Phases 51-53,
-  so a new `Install Xvfb + Mesa software rasterizer` step
-  (`apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0`) gives Mesa's
-  own software rasterizer the real display platform it needs, the same
-  fix this session's own local runs already used.
+  so a new install step gives Mesa's own software rasterizer the real
+  display platform `go test` needs, the same fix this session's own
+  local runs already used.
 
-  Verified against a real GitHub Actions run, not just locally
-  (this sandbox's own checkout layout already happens to match the
-  job's own sibling-directory assumption -- `/home/user/OnDesign` and
-  `/home/user/gojiberry` -- so `go build`/`go vet`/`gofmt -l .` were
-  already re-confirmed clean here before ever pushing, but a real CI
-  runner's own apt package availability and cold Go module cache
-  couldn't be simulated locally). See this same push's own CI run for
-  the real outcome.
+  A real bug this local-only verification couldn't have caught, caught
+  by the real CI run instead: the first push failed at the very first
+  real step, `go build ./...` itself, not any later test -- Gio's own
+  cgo code (`gioui.org/app/internal/xkb`, `gioui.org/internal/vk`)
+  needs `pkg-config` to find real `xkbcommon`/`wayland-client` build
+  headers that a bare `ubuntu-latest` runner simply doesn't ship,
+  something this session's own development sandbox could never have
+  surfaced locally -- every one of those headers had been present here
+  the entire time task #107 has existed, silently. Fixed by installing
+  Gio's own full documented Linux build-dependency set
+  (`libx11-dev`/`libx11-xcb-dev`/`libxkbcommon-dev`/
+  `libxkbcommon-x11-dev`/`libwayland-dev`/`libvulkan-dev`/`libffi-dev`/
+  `libxcursor-dev`/`libgl-dev`/`libegl-dev`/`libgles2-mesa-dev`)
+  alongside the runtime software-rasterizer packages, confirmed against
+  this same sandbox's own real installed package set (`dpkg -l`) so the
+  exact names match what's genuinely present and working here, not a
+  guess at Ubuntu's own current mesa package split (`libgl1-mesa-dev`
+  turned out to be a legacy/transitional name on this Ubuntu release;
+  `libgl-dev`/`libegl-dev` are what actually own `GL/gl.h`/`EGL/egl.h`
+  here). A second push with this fix is this phase's own real
+  verification -- see that run's own outcome for whether it actually
+  resolved the failure.
 
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three

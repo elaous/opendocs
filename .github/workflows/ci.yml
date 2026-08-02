@@ -191,18 +191,36 @@ jobs:
             gojiberry/go.sum
             gojiberry/goxgio/go.sum
 
-      # native/'s own headless-GPU tests (gioui.org/gpu/headless) need
-      # a real EGL platform to initialize against -- a bare
-      # ubuntu-latest runner has no /dev/dri (no real GPU), the exact
-      # environment shape this task's own development sandbox hit
-      # across every phase of task #107's own native work (see
-      # native/README.md's own documented workaround, and
-      # docs/ROADMAP.md's own Phase 51/52/53 writeups for when this
-      # sandbox specifically needed it). xvfb-run gives Mesa's own
-      # software rasterizer (swrast, via libgl1-mesa-dri) a real
-      # display platform to attach to instead of a real GPU.
-      - name: Install Xvfb + Mesa software rasterizer
-        run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0
+      # Two real, separate needs bundled into one apt-get call:
+      #
+      #   - Build-time headers/pkg-config files gioui.org's own cgo
+      #     code needs to compile at all on Linux (xkbcommon, Wayland,
+      #     X11, GL/EGL, Vulkan) -- this task's own development sandbox
+      #     already had every one of these preinstalled, which masked
+      #     the gap entirely until the first real run of this exact job
+      #     failed on a bare ubuntu-latest runner with "Package
+      #     'xkbcommon' ... not found"/"Package 'wayland-client' ...
+      #     not found" (pkg-config errors from `go build` itself, not a
+      #     later step) -- a real, CI-runner-specific gap this session
+      #     couldn't have caught by running `go build` locally alone,
+      #     caught only once this job actually ran for real.
+      #   - The runtime pieces native/'s own headless-GPU tests
+      #     (gioui.org/gpu/headless) need to initialize an EGL context
+      #     at all with no real GPU present (`libgl1-mesa-dri`/
+      #     `libglx-mesa0`, Mesa's own software rasterizer) plus
+      #     `xvfb` to give it a real display platform to attach to --
+      #     the identical fix this session's own sandbox needed
+      #     starting Phase 51 (see native/README.md's own documented
+      #     workaround, and docs/ROADMAP.md's own Phase 51/52/53
+      #     writeups).
+      - name: Install Gio's Linux build deps + Xvfb + Mesa software rasterizer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libx11-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libvulkan-dev libffi-dev libxcursor-dev \
+            libgl-dev libegl-dev libgles2-mesa-dev \
+            libgl1-mesa-dri libglx-mesa0 xvfb
 
       - name: go build
         working-directory: OnDesign/native
