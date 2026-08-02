@@ -7709,6 +7709,90 @@ depends on what:
   phase) -- `editor` re-confirmed clean regardless (plain and
   `GOOS=js GOARCH=wasm` builds both clean).
 
+  **Phase 65 (investigated, not implemented): the `FillText`-batching
+  render optimization Phase 60's own benchmark proposed turns out to
+  be unsafe as originally conceived -- a real finding, not a
+  half-finished attempt.** The idea (this thread's own Phase 60
+  writeup): since `RenderDocument` costs ~30x `LayoutDocument` for an
+  identical document, and `FillText` re-shapes text via
+  `c.shaper.LayoutString` once per *character* rather than once per
+  same-format run, batch consecutive same-format characters into one
+  `FillText` call. Before writing that code, the load-bearing
+  assumption -- that shaping N characters together produces the
+  *identical* per-glyph advances/positions as shaping them
+  individually, so a batched call stays pixel-consistent with
+  `model.LayoutDocument`'s own already-computed `cl.X` positions
+  (built by summing *individual* single-character
+  `MeasureTextWidth` calls, confirmed by reading
+  `editor/model/textlayout.go`'s own main layout loop directly, not
+  assumed) -- was checked empirically first, the same "verify before
+  committing to the design" discipline Phase 62/63 already established
+  for their own load-bearing assumptions.
+
+  It's false. A throwaway test compared
+  `sum(MeasureTextWidth(rune) for each rune)` against
+  `MeasureTextWidth(wholeString)` for the same text, against this
+  app's own real embedded font (task #107 Phase 47's own Lora): plain
+  Latin prose differed by ~1.5px (real kerning), a kerning-pair-heavy
+  string ("AVATAR WAVE To Yo") by ~11px, common Latin ligature
+  combinations ("fi"/"ffi"/"fl") by a smaller but real amount, and --
+  by far the largest -- real Arabic text ("مرحبا بالعالم", one of task
+  #134's own supported scripts) by ~35px: Gio's own shaper applies
+  real contextual letter-joining when it sees consecutive Arabic
+  characters together, producing visually *more correct* joined glyph
+  forms than today's isolated-form-per-character rendering -- but
+  completely different glyph shapes and widths than what
+  `model.LayoutDocument` measured character-by-character to place
+  `cl.X`. Batching runs naively would have painted glyphs whose real
+  on-screen shapes and positions silently drifted away from where
+  cursor placement, selection highlighting, and click hit-testing all
+  still believe the text is -- a real, user-visible correctness bug
+  (clicks landing on the wrong character, selections misaligned with
+  what's drawn), not a merely cosmetic risk, and for Arabic
+  specifically a severe one. (CJK and Cyrillic showed exactly 0px
+  difference either way -- this isn't a blanket "shaping is
+  unreliable" finding, it's script- and kerning-pair-specific.)
+
+  A closer read of `FillText`'s own real implementation
+  (`canvas.go`) turned up a more promising angle, not pursued further
+  this phase: `gioui.org/text.Shaper.Shape` (the call that actually
+  produces a paintable outline, distinct from `LayoutString`/
+  `NextGlyph`, which only measure) already caches shaped glyph outlines
+  internally, keyed by glyph identity -- so the real ~30x gap likely
+  isn't outline generation being repeated for the same recurring
+  letters, but the fixed per-call overhead of `FillText`'s own
+  surrounding `op.Affine`/`clip.Outline`/`paint.ColorOp`/`paint.PaintOp`
+  push-and-pop sequence, paid once per *call* regardless of how many
+  glyphs are in it. A genuinely safe version of this optimization would
+  keep shaping/measuring every character individually (exactly as
+  today, zero risk to `cl.X` fidelity) but batch *only* the paint-side
+  `Shape`/`clip.Outline`/paint-op sequence across several
+  already-individually-positioned glyphs into one combined call --
+  which needs confirming that `text.Glyph` values returned from
+  *separate* `LayoutString` calls can be concatenated into one
+  `Shape()` call and still paint at their own correct relative
+  positions (Shape's own doc comment -- "all glyphs are expected to be
+  from a single line of text" -- doesn't by itself say whether that
+  holds across independently-shaped runs). Left as a real, more
+  precisely scoped follow-up, not attempted here -- better to disclose
+  a corrected, evidence-based understanding of the actual problem than
+  ship the originally-proposed version, now known to be unsafe, or
+  spend materially more time chasing an unconfirmed safe alternative
+  in the same sitting.
+
+  **Phase 66 (investigated, unchanged): on-device/emulator testing
+  remains hard-blocked in this sandbox.** Re-checked directly (not
+  assumed unchanged from Phase 28's own original finding): no `adb`/
+  `emulator`/`sdkmanager` on `PATH`, no `ANDROID_HOME`/
+  `ANDROID_SDK_ROOT` set, no SDK installation found under any
+  conventional path. The same real blocker Phase 28 already disclosed
+  for the Android build itself applies identically to actually
+  *running* anything on a real device or emulator -- there is no
+  device or emulator reachable from this sandbox at all, Android build
+  support or not. No code changes; MOBILE.md's own testing-gap
+  paragraph already discloses this, re-confirmed rather than silently
+  assumed still true.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

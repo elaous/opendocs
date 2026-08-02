@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 64 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 66 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -1619,6 +1619,13 @@ selection needs exactly what Phase 18 just added.
   emulator (or a real device) -- Gio's own touch/gesture handling,
   font rendering, and window-sizing behavior can differ from the
   desktop headless path in ways a same-host pixel diff can't catch.
+  Re-checked directly (task #107, Phase 66), not merely assumed
+  unchanged from when this bullet was first written: no `adb`/
+  `emulator`/`sdkmanager` on `PATH`, no `ANDROID_HOME`/
+  `ANDROID_SDK_ROOT` set, no SDK installation found under any
+  conventional path in this sandbox -- there is no device or emulator
+  reachable from here at all, so this gap stays open until the sandbox
+  itself changes, not something more work in-session can close.
 - ~~**No perf/benchmark coverage.**~~ **Done (task #107, Phase 60).**
   New `native/perf_test.go` adds real `go test -bench` coverage --
   `BenchmarkLayoutDocument`, `BenchmarkRenderDocumentWithSpellGrammarCheck`/
@@ -1642,6 +1649,37 @@ selection needs exactly what Phase 18 just added.
   call) is left as a disclosed follow-up, not attempted this phase --
   see `perf_test.go`'s own package doc comment for the full numbers and
   reasoning.
+
+  **Investigated in task #107, Phase 65, and found unsafe as originally
+  conceived.** Before writing the batching code, the load-bearing
+  assumption -- that shaping N characters together produces identical
+  per-glyph advances/positions as shaping them individually, so a
+  batched `FillText` call would stay pixel-consistent with
+  `model.LayoutDocument`'s own already-computed `cl.X` positions -- was
+  checked empirically first. It's false: Gio's real shaper applies real
+  kerning and (for Arabic) real contextual letter-joining when shaping
+  a multi-character string as one call, differing from the sum of
+  individually-measured single-character widths by ~1.5px for plain
+  Latin prose, ~11px for kerning-pair-heavy strings, and ~35px for real
+  Arabic text (task #134's own supported script) -- CJK and Cyrillic
+  showed exactly 0px difference, so this is script- and
+  kerning-pair-specific, not a blanket "shaping is unreliable" finding.
+  Batching runs naively would paint glyphs whose real shapes/positions
+  silently drift from where cursor placement, selection highlighting,
+  and click hit-testing all still believe the text is -- a real
+  correctness bug, not a cosmetic one. A closer read of `FillText`'s
+  own implementation suggests a more promising, still-unimplemented
+  angle: `gioui.org/text.Shaper.Shape` (the call that actually produces
+  a paintable outline) already caches shaped glyph outlines internally,
+  so the real ~30x gap is more likely `FillText`'s own per-call
+  `op.Affine`/`clip.Outline`/`paint.ColorOp`/`paint.PaintOp`
+  push-and-pop overhead than repeated shaping work -- a genuinely safe
+  version would keep shaping/measuring every character individually
+  (zero risk to `cl.X` fidelity) but batch only the paint-side call
+  across several already-individually-positioned glyphs, which needs
+  confirming `text.Glyph` values from separate `LayoutString` calls can
+  be concatenated into one `Shape()` call and still paint correctly.
+  Left as a real, more precisely scoped follow-up, not attempted here.
 
 **Bottom line: yes, new tests are needed for the mobile work, but not
 a wholesale new framework.** The existing headless-GPU pixel-diff
