@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 50 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 51 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -575,15 +575,27 @@ selection needs exactly what Phase 18 just added.
     than duplicating Ollama's own wire protocol -- opt-in via Settings'
     own existing Grammar Backend URL field (`cfg.GrammarBackendURL`,
     checked fresh every frame so turning it on mid-session works, unlike
-    sync's env-var-only gate), with a real periodic 5s tick in
-    `cmd/native/main.go` using the identical `op.InvalidateCmd`
-    scheduling pattern the sync tick established. Also deliberately
-    synchronous, for the identical data-race reason -- and a materially
-    longer real stall than a sync tick's own sub-second round trip,
-    since a local LLM's own `fetchTimeout` is 90s; a future phase
-    wanting a responsive UI during multi-second inference would need
-    the same async channel handoff `SyncTick`'s own doc comment already
-    flags as open. **Voice/dictation was investigated, not implemented:**
+    sync's env-var-only gate). As of Phase 51, the real trigger UI
+    closes the "when to call `GrammarLLMCheck`" gap Phase 46 left open:
+    a new `GrammarLLMDebounceState` (`native/grammar.go`) ports
+    `editor/grammarcheck.go`'s own restart condition directly --
+    comparing `doc.Doc.String()` against the last observed text every
+    frame, the same "text changed" comparison `scheduleGrammarLLMCheck`
+    uses, not a keystroke count -- so it also correctly restarts on a
+    real Undo/Redo, not just typed edits. `cmd/native/main.go`'s own
+    earlier unconditional periodic 5s tick is gone, replaced by a real
+    2s debounce (`GrammarLLMDebounceInterval`, matching the web build's
+    own `grammarLLMDebounceMs` exactly) that only fires once text
+    actually stops changing, using the same `op.InvalidateCmd`
+    scheduling pattern the sync tick established to wake the frame loop
+    at the right moment. `GrammarLLMCheck` itself is unchanged and still
+    deliberately synchronous, for the identical data-race reason -- and
+    a materially longer real stall than a sync tick's own sub-second
+    round trip, since a local LLM's own `fetchTimeout` is 90s; a future
+    phase wanting a responsive UI during multi-second inference would
+    need the same async channel handoff `SyncTick`'s own doc comment
+    already flags as open (the next item on this session's own list).
+    **Voice/dictation was investigated, not implemented:**
     this sandbox has no ALSA headers, no audio devices, and no way to
     verify a real capture/playback path even if code were written
     against one (confirmed via `pkg-config --exists alsa` failing, no
@@ -1184,6 +1196,24 @@ selection needs exactly what Phase 18 just added.
   (every earlier phase's own tests plus these 3) passes clean in
   27.1s (one run hit this thread's own pre-existing `eglInitialize`
   flake on two unrelated tests; a clean retry passed).
+- **New in Phase 51**: 5 new pure unit tests (no GPU/router needed) in
+  `native/grammar_test.go` --
+  `TestGrammarLLMDebounceStateNotReadyBeforeIntervalElapses`,
+  `TestGrammarLLMDebounceStateReadyOnceAfterIntervalElapses`,
+  `TestGrammarLLMDebounceStateTouchWithUnchangedTextIsANoOp`,
+  `TestGrammarLLMDebounceStateTouchWithChangedTextRestarts`,
+  `TestGrammarLLMDebounceStateNextWake`. `gofmt -l .`/`go build ./...`/
+  `go vet ./...` clean; the full `native` suite (every earlier phase's
+  own tests plus these 5) passes clean in 22.8s. This session's own
+  container came up with no `/dev/dri` device at all (not the usual
+  intermittent per-test `eglInitialize` flake this thread has hit
+  before) -- `LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless` alone
+  (Phase 50's own fix) failed every headless-GPU test outright this
+  time; wrapping the same command in `xvfb-run -a` (already installed)
+  gave Mesa's software rasterizer a real display platform to attach to,
+  and the suite then passed clean with no flake at all:
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless go
+  test ./... -count=1`.
 
 **What's still missing, and why it matters:**
 

@@ -6601,6 +6601,105 @@ depends on what:
   phase; and the tooltip's own text-wrapping/ellipsis, a cosmetic gap
   for a genuinely long comment, not a functional one.
 
+  **Phase 51 (done): Grammar LLM trigger UI on native, closing the
+  "no equivalent trigger UI" gap `DocState.GrammarLLMCheck`'s own
+  Phase-46 doc comment explicitly named.** Phase 46 shipped
+  `GrammarLLMCheck` itself (one real Ollama round trip) but left *when*
+  to call it to a deliberately crude placeholder in
+  `cmd/native/main.go`: an unconditional periodic 5s tick, firing every
+  5 seconds regardless of whether the document's text had actually
+  changed since the last one -- disclosed then as standing in for a
+  real per-keystroke-restarted debounce, since (that phase's own words)
+  "native has no per-keystroke hook at this main-loop level to restart
+  a timer against." That was true of `main.go`'s own top-level loop
+  specifically, but a real signal was sitting one layer down the whole
+  time: `HandleDocumentInput`'s own `onEdit` callback (already wired to
+  `doc.RecordUndoPoint` at every real call site since Phase 20) fires
+  once per real key event -- this phase didn't end up needing to thread
+  anything through it, though, once a simpler, more literal port of
+  `editor/grammarcheck.go`'s own restart condition presented itself.
+
+  `editor/grammarcheck.go`'s own `grammarIssues` restarts its debounce
+  by comparing `ed.doc.String()` against a cached `ed.grammarCacheText`
+  on every call -- not counting keystrokes, comparing the text itself.
+  That comparison needs no hook into the edit path at all, and it also
+  correctly restarts on a real Undo/Redo (a genuine text change
+  `editor/grammarcheck.go`'s own web-build caller catches too, being a
+  redraw-driven check, not a keystroke-driven one) -- something an
+  `onEdit`-only hook would have missed entirely, since neither
+  `DocState.Undo` nor `Redo` calls it. New `GrammarLLMDebounceState`
+  (`native/grammar.go`) ports this shape directly: `Touch(text, now)`
+  restarts the debounce only when `text` differs from what the last
+  `Touch` call saw (a no-op otherwise, so a caller can call it
+  unconditionally every frame without re-arming a still-pending
+  debounce forever); `Ready(now)` reports whether
+  `GrammarLLMDebounceInterval` (2s, matching
+  `editor/grammarcheck.go`'s own `grammarLLMDebounceMs` exactly) has
+  elapsed since the restart, clearing itself so it fires exactly once
+  per restart; `NextWake(now)` reports when `main.go`'s own
+  `gtx.Execute(op.InvalidateCmd{...})` should next wake the frame loop,
+  the zero `Time` when nothing is pending (no wake scheduled at all,
+  matching the sync tick's own "only while there's real pending work"
+  gate). `cmd/native/main.go`'s own frame loop now calls
+  `grammarDebounce.Touch(doc.Doc.String(), gtx.Now)` then
+  `grammarDebounce.Ready(gtx.Now)` every frame `doc.GrammarLLMEnabled()`
+  is true, calling `doc.GrammarLLMCheck` exactly when `Ready` says so --
+  replacing the removed `grammarLLMTickInterval`/`lastGrammarTick`
+  placeholder outright, not layering on top of it.
+
+  `GrammarLLMCheck` itself needed no changes: Phase 46's own second
+  disclosed simplification (synchronous, not backgrounded -- the same
+  real data-race reasoning `SyncTick`'s own doc comment gives against a
+  background goroutine mutating render-loop-read state on native's real
+  OS threads) stands exactly as before; this phase closes only the "no
+  debounce timer, no toolbar wiring, no trigger UI" half, updating that
+  doc comment to point at `GrammarLLMDebounceState` instead of
+  describing the gap as open.
+
+  One real, disclosed behavioral difference from `Touch`'s own
+  `editor/grammarcheck.go` model: computing `doc.Doc.String()` once
+  every frame while LLM grammar checking is enabled has a real cost
+  proportional to document length, the same "worth debouncing once perf
+  actually matters" posture `persist.go`'s own doc comment already
+  takes for its per-`RecordUndoPoint` synchronous disk write -- fine for
+  this preview build's own document sizes, not optimized further here.
+
+  Verified with 5 new pure unit tests (no GPU/router needed, the same
+  "pure decision logic gets a plain test" split `FindState`/
+  `MarginsState`/every other real `*State` type here already follows):
+  `TestGrammarLLMDebounceStateNotReadyBeforeIntervalElapses`,
+  `TestGrammarLLMDebounceStateReadyOnceAfterIntervalElapses`,
+  `TestGrammarLLMDebounceStateTouchWithUnchangedTextIsANoOp`,
+  `TestGrammarLLMDebounceStateTouchWithChangedTextRestarts`,
+  `TestGrammarLLMDebounceStateNextWake` (all in `native/grammar_test.go`,
+  alongside the existing `GrammarClient`/`GrammarLLMCheck` HTTP-backed
+  tests from Phase 46, unchanged). `gofmt -l .`/`go build ./...`/
+  `go vet ./...` clean. This session's own container came up with no
+  `/dev/dri` at all this time (`ls /dev/dri` -> "No such file or
+  directory"), a harder failure than the intermittent per-test
+  `eglInitialize` flake this thread has hit before -- plain
+  `LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless` (Phase 50's own
+  fix, and `native/README.md`'s own documented workaround) still failed
+  every headless-GPU test outright rather than intermittently, since
+  Mesa's software rasterizer still needs *some* display platform to
+  attach to. Wrapping the same command in `xvfb-run -a` (a virtual X
+  server, already installed in this environment) gave Mesa's `swrast`
+  a real platform to initialize against; the full `native` suite (every
+  earlier phase's own tests plus these 5) then passed clean under
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless go
+  test ./... -count=1` (22.8s), no flake on that run. `editor`
+  unaffected (no `editor/*` files touched) -- re-confirmed clean
+  regardless (`go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/
+  `go vet` all clean).
+
+  Remaining, explicitly still open: `GrammarLLMCheck` itself is still
+  synchronous (Phase 46's own second disclosed simplification, entirely
+  unrelated to this phase's own "when to call it" scope) -- a slow
+  local-model response still stalls the render thread for up to
+  `fetchTimeout` (90s), the same gap this session's own next item
+  (async `SyncTick`) is about to address for sync's own identical
+  shape, and a future phase could then apply the same fix here too.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

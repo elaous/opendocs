@@ -29,6 +29,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/elaous/OnDesign/editor/grammarllm"
 	"github.com/elaous/OnDesign/editor/model"
@@ -121,15 +122,14 @@ func (ds *DocState) GrammarLLMEnabled() bool {
 // current text and stores the result in ds.GrammarLLMIssues for
 // render_document.go's own squiggle pass to pick up next frame --
 // mirrors runGrammarLLMCheck's own real request/parse/store shape,
-// with two deliberate simplifications disclosed here, not hidden:
+// with one deliberate simplification disclosed here, not hidden
+// (a second, "no debounce timer of its own", was closed by Phase 51's
+// own GrammarLLMDebounceState below -- cmd/native/main.go now restarts
+// a real 2s debounce every frame ds.Doc's own text has changed,
+// mirroring scheduleGrammarLLMCheck's per-keystroke restart, and
+// GrammarLLMCheck itself stays exactly this one-shot "just check now"
+// call either way, same as a toolbar button would have called too):
 //
-//   - No debounce timer of its own. editor/grammarcheck.go's own
-//     scheduleGrammarLLMCheck restarts a 2s SetTimeout on every
-//     keystroke so a burst of typing doesn't fire one LLM call per
-//     pause; this phase leaves *when* to call GrammarLLMCheck entirely
-//     up to the caller (a toolbar button, a future debounce timer --
-//     no toolbar wiring for this exists yet, since native has no
-//     equivalent trigger UI of its own to hang it off yet either).
 //   - Synchronous, not backgrounded. The same real data-race reasoning
 //     sync.go's own SyncTick doc comment already gives against
 //     editor/main.gox.go's own "go ed.syncTick()" applies identically
@@ -165,4 +165,72 @@ func (ds *DocState) GrammarLLMCheck(ctx context.Context) error {
 	}
 	ds.GrammarLLMIssues = issues
 	return nil
+}
+
+// GrammarLLMDebounceInterval mirrors editor/grammarcheck.go's own
+// grammarLLMDebounceMs (2s) -- the real "when to call GrammarLLMCheck"
+// trigger UI this phase adds (task #107, Phase 51), replacing
+// cmd/native/main.go's earlier Phase-46 placeholder (an unconditional
+// 5s periodic tick, regardless of whether the text had actually
+// changed). Named as a const, not a literal in GrammarLLMDebounceState
+// below, so a test can reference the exact same value main.go's own
+// real caller uses without duplicating the number.
+const GrammarLLMDebounceInterval = 2 * time.Second
+
+// GrammarLLMDebounceState tracks cmd/native/main.go's own per-frame
+// debounce restart -- a small, directly testable struct (no
+// headless-GPU/app.Window needed to exercise it) rather than inlining
+// this decision logic in main.go's own untestable run() loop, the same
+// "pure decision logic gets a plain unit test, main.go only wires it"
+// split every earlier phase's own *State type (FindState, MarginsState,
+// CommentsState, PromptState, ...) already follows.
+type GrammarLLMDebounceState struct {
+	lastText string
+	pending  bool
+	since    time.Time
+}
+
+// Touch restarts the debounce if text differs from whatever the most
+// recent Touch call last saw -- mirrors grammarIssues' own
+// "text != ed.grammarCacheText" restart condition exactly (just without
+// also recomputing the offline pattern-rule pass, which
+// render_document.go's squiggle loop already owns separately on
+// native). now is the caller's own gtx.Now, not time.Now(), the same
+// "Gio's own recommended frame-relative clock" reasoning the sync
+// tick's own call site already gives. A no-op once text stops changing,
+// so a caller can call this unconditionally every frame without
+// re-arming an already-pending debounce on every single call.
+func (gs *GrammarLLMDebounceState) Touch(text string, now time.Time) {
+	if text == gs.lastText {
+		return
+	}
+	gs.lastText = text
+	gs.pending = true
+	gs.since = now
+}
+
+// Ready reports whether GrammarLLMDebounceInterval has elapsed since
+// the most recent text-changing Touch, and if so clears the pending
+// flag -- a caller finding this true should call GrammarLLMCheck
+// exactly once, mirroring scheduleGrammarLLMCheck's own SetTimeout
+// firing exactly once per restart before Touch can arm another one.
+func (gs *GrammarLLMDebounceState) Ready(now time.Time) bool {
+	if !gs.pending || now.Sub(gs.since) < GrammarLLMDebounceInterval {
+		return false
+	}
+	gs.pending = false
+	return true
+}
+
+// NextWake reports when cmd/native/main.go's own
+// gtx.Execute(op.InvalidateCmd{...}) should next wake the frame loop to
+// re-check Ready -- the zero Time if nothing is pending right now (no
+// wake needed), the same "only schedule a wake while there's real
+// pending work" gate the sync tick's own gtx.Execute call already makes
+// implicitly by living inside its own doc.SyncEnabled() branch.
+func (gs *GrammarLLMDebounceState) NextWake() time.Time {
+	if !gs.pending {
+		return time.Time{}
+	}
+	return gs.since.Add(GrammarLLMDebounceInterval)
 }

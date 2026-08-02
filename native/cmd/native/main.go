@@ -187,18 +187,6 @@ import (
 // anything actually changed.
 const syncTickInterval = 1200 * time.Millisecond
 
-// grammarLLMTickInterval is a periodic poll, not editor/grammarcheck.go's
-// own per-keystroke-restarted 2s debounce (grammarLLMDebounceMs) --
-// native has no per-keystroke hook at this main-loop level to restart a
-// timer against, and GrammarLLMCheck's own doc comment already
-// discloses that leaving *when* to call it is this phase's own
-// deliberate scope boundary. 5s (vs the web build's 2s) errs toward
-// fewer real network calls, since each one here blocks this same
-// goroutine for as long as the configured Ollama backend takes to
-// respond (up to fetchTimeout, 90s) rather than running in the
-// background.
-const grammarLLMTickInterval = 5 * time.Second
-
 func main() {
 	go func() {
 		w := new(app.Window)
@@ -269,7 +257,18 @@ func run(w *app.Window) error {
 	// rather than once here, letting a user turn LLM grammar checking on
 	// mid-session through Settings the same way the real web build's own
 	// Settings panel already allows.
-	var lastGrammarTick time.Time
+	//
+	// grammarDebounce (task #107, Phase 51) replaces this phase's own
+	// earlier Phase-46 placeholder -- an unconditional periodic 5s
+	// tick, fired regardless of whether the text had actually changed
+	// -- with a real per-edit-restarted debounce, the "Grammar LLM
+	// trigger UI" gap GrammarLLMCheck's own doc comment used to
+	// disclose as open. See native.GrammarLLMDebounceState's own doc
+	// comment (grammar.go) for the decision logic; this loop only
+	// calls Touch/Ready/NextWake against it every frame, the same
+	// "main.go only wires a testable *State" split every other real
+	// panel/feature here already follows.
+	var grammarDebounce native.GrammarLLMDebounceState
 
 	var ops op.Ops
 	for {
@@ -307,14 +306,25 @@ func run(w *app.Window) error {
 			if cfg.GrammarBackendURL != "" {
 				doc.EnableGrammarLLM(cfg.GrammarBackendURL, model.EffectiveGrammarBackendModel(cfg))
 			}
+			// The real trigger UI (task #107, Phase 51): Touch restarts
+			// grammarDebounce's own 2s window every frame doc.Doc's text
+			// has actually changed since the last Touch (edits, but also
+			// a real Undo/Redo -- both are genuine text changes
+			// GrammarLLMDebounceState's own doc comment explains this
+			// mirrors identically to editor/grammarcheck.go's own
+			// grammarCacheText comparison), closing the earlier Phase-46
+			// placeholder's own disclosed gap (an unconditional periodic
+			// tick that fired regardless of whether anything changed).
 			if doc.GrammarLLMEnabled() {
-				if gtx.Now.Sub(lastGrammarTick) >= grammarLLMTickInterval {
-					lastGrammarTick = gtx.Now
+				grammarDebounce.Touch(doc.Doc.String(), gtx.Now)
+				if grammarDebounce.Ready(gtx.Now) {
 					if err := doc.GrammarLLMCheck(context.Background()); err != nil {
 						log.Printf("grammar LLM check failed: %v", err)
 					}
 				}
-				gtx.Execute(op.InvalidateCmd{At: lastGrammarTick.Add(grammarLLMTickInterval)})
+				if at := grammarDebounce.NextWake(); !at.IsZero() {
+					gtx.Execute(op.InvalidateCmd{At: at})
+				}
 			}
 			native.WireToolbarOutlineButton(renderer, func() { outlineVisible = true })
 			native.WireOutlinePanelClose(renderer, func() { outlineVisible = false })
