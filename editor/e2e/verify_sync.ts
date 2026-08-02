@@ -15,6 +15,13 @@ const port = process.env.PORT!;
 const syncURL = process.env.SYNC_URL!;
 const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromium';
 
+// Module-scoped (not declared inside the IIFE below) so the outer
+// .catch() handler -- which runs outside that IIFE's own closure, on
+// its returned Promise -- can still see whatever real console/
+// pageerror events either page emitted before a thrown assert/
+// waitForField error reached it.
+const errors: string[] = [];
+
 // waitForField polls page's #doc-state (the sync tick runs on its own
 // 1.2s timer inside the page, not something a test action can force to
 // completion the way a click/keypress can) until field(state, name)
@@ -41,7 +48,6 @@ async function waitForField(page: Page, name: string, want: (v: string | undefin
 
 (async () => {
   const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
-  const errors: string[] = [];
 
   // Separate contexts, not just separate pages/tabs: newPage() alone
   // would still share the same origin's localStorage, letting the
@@ -112,4 +118,18 @@ async function waitForField(page: Page, name: string, want: (v: string | undefin
 
   report(errors);
   await browser.close();
-})().catch(e => { console.error(e); process.exit(1); });
+})().catch(e => {
+  // Print whatever real console/pageerror events either page emitted
+  // before rethrowing -- without this, a real WASM-side panic (the
+  // same class of bug that turned out to be crashing the whole
+  // program on every page load before index.html got regenerated,
+  // see MOBILE.md/ROADMAP.md's own writeup) would sit silently in
+  // `errors`, never printed, since report(errors) above only runs on
+  // the success path: a thrown assert/waitForField error jumps
+  // straight here, past it. A future stall or timeout in this script
+  // should show its real root cause in the CI log, not just the
+  // symptom (a bare "timed out waiting for X").
+  if (errors.length) console.error('console/page errors seen before failure:', errors);
+  console.error(e);
+  process.exit(1);
+});
