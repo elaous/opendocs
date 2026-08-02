@@ -4,9 +4,12 @@ A genuine native mobile/desktop backend for OnDesign -- "one Go/gox
 codebase, ship everywhere" via [Gio](https://gioui.org), not a WebView
 wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
-implementation detail on everything below and `docs/ROADMAP.md`'s own
+implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 46 as of this writing).
+Phase 46 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+environment limitations (Android/iOS/macOS builds, voice/dictation,
+interactive verification, touch input) referenced throughout the
+entries below.
 
 ## Status: Tier A and Tier B are both fully done; Tier C (platform/packaging) is underway, starting with real disk persistence
 
