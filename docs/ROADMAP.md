@@ -7642,6 +7642,73 @@ depends on what:
   yet for entering new custom width/height values) -- unrelated to
   this phase's own zoom work, not attempted here.
 
+  **Phase 64 (done): real "Custom…" page size on native, closing out
+  MOBILE.md's own Tier B item 5 entirely.** `native/prompt.go`'s own
+  `PromptState`/`OpenPrompt` (real since Phase 48's own Explode-tool
+  "how many boxes?" dialog, and Phase 49's own Edit-comment prompt) was
+  already the exact generic single-prompt-at-a-time modal this needed
+  -- no new UI mechanism, just a new caller. New
+  `OpenCustomPageSizePrompt` (`toolbar_formatting.go`) mirrors
+  `editor/viewport.go`'s own `"toolbar-pagesize"` "custom" branch:
+  two chained `OpenPrompt` calls (width, then height, both in inches,
+  the second opened from inside the first's own `onSubmit`), converted
+  to px-at-96dpi and passed to `model.Document.SetCustomPageSize` only
+  once both real answers are in hand -- a bad/empty/non-positive answer
+  at either step is a silent no-op, identical to every other bad-input
+  case this file already has (`"toolbar-fontsize"` etc.), leaving
+  `doc.Doc.PageSize` completely untouched rather than half-applying a
+  size. `WireToolbarFormatting` gained a `ps *PromptState` parameter
+  for this one case (updated at all 12 call sites: `cmd/native/main.go`
+  already had a live `*PromptState` in scope from Phase 48, so that one
+  needed only its own existing `ps` threaded through; every test call
+  site got a fresh `&PromptState{}`).
+
+  One real, disclosed divergence from the web build, found and
+  resolved by checking `gojiberry`'s own `goxgio.Renderer.SetValue`
+  source directly rather than assuming it would just work the way
+  `MarginsPanel`/`SettingsPanel`'s own text-field seeding already
+  does: `editor/viewport.go`'s own identical branch resets its
+  `<select>`'s own displayed value back to whatever size is actually
+  still in effect on a bad answer
+  (`pageSizeSelect.SetValue(...)`), so the picker never visibly shows
+  "Custom" while the document is still Letter/A4. `SetValue` only ever
+  writes into `goxgio`'s own `r.valueRequests` map, which `layoutInput`
+  (the code path a real text `<input>` renders through) reads --
+  `layoutSelect` (the code path a `<select>` like `"toolbar-pagesize"`
+  actually renders through) never looks at that map at all, so the
+  first draft's own `r.SetValue("toolbar-pagesize", ...)` reset call
+  would have been silent dead code, not a working reset. `ToolbarNode()`
+  has no existing per-frame "what's actually selected" mechanism for
+  *any* `<select>` to hook a real fix into (every one of its ~15
+  options lists is entirely static markup today), and building one
+  would mean threading new state through `ToolbarNode`'s own zero-arg
+  signature and therefore all ~15 of its existing call sites -- a
+  materially larger, separate change, left open rather than attempted
+  here (the real page dimensions themselves are never affected either
+  way; only the picker's own displayed text can end up briefly stale).
+
+  Verified with 6 new tests in `toolbar_formatting_test.go`:
+  `TestToolbarPageSizeCustomOptionOpensChainedPrompt` (a real click
+  through the real Toolbar's own `"toolbar-pagesize"` select, not a
+  direct `OpenCustomPageSizePrompt` call, also confirming the
+  `"toolbar-pagesize"` case's own early `return` correctly skips the
+  switch's trailing `doc.RecordUndoPoint()` until an answer actually
+  lands), `TestOpenCustomPageSizePromptSetsCustomSizeOnBothValidAnswers`
+  (the real chain, both prompts answered, `PageDimensions()` becomes
+  the real converted px values, `Undo()` reverts it),
+  `TestOpenCustomPageSizePromptCancelledWidthNeverOpensHeightOrMutates`,
+  `TestOpenCustomPageSizePromptBadWidthNeverOpensHeight`, and
+  `TestOpenCustomPageSizePromptCancelledHeightNeverMutates` (three real
+  bad/cancelled-input cases, each proving `doc.Doc.PageSize`/
+  `PageDimensions()` stay completely unchanged and no undo point is
+  recorded). `gofmt -l .`/`go build ./...`/`go vet ./...` clean; the
+  full `native` suite (every earlier phase's own tests plus these 6)
+  passes clean under `go test -race` (44.3s, no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
+  `editor`/`gojiberry` both unaffected (no files in either touched this
+  phase) -- `editor` re-confirmed clean regardless (plain and
+  `GOOS=js GOARCH=wasm` builds both clean).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

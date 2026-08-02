@@ -415,7 +415,7 @@ func run(w *app.Window) error {
 					}
 				},
 			)
-			native.WireToolbarFormatting(renderer, doc, canvas)
+			native.WireToolbarFormatting(renderer, doc, canvas, ps)
 			native.WireToolbarCopyFormat(renderer, doc, canvas)
 
 			// Design mode (task #107, Phase 48) mirrors

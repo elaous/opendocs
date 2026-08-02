@@ -50,12 +50,11 @@
 // it's wired here against canvas directly rather than doc.Doc the way
 // every other case in this switch is).
 //
-// Still deliberately not covered (task #107's own remaining Tier B gap
-// list, not an oversight): "toolbar-pagesize"'s own "custom" option
-// only switches to whatever custom page size (if any) the document
-// already has -- there's no chained-prompt flow here yet for actually
-// *entering* new custom width/height values, the way
-// editor/viewport.go's own toolbar-pagesize handler has.
+// "toolbar-pagesize"'s own "custom" option is covered too, as of task
+// #107 Phase 64 -- see OpenCustomPageSizePrompt's own doc comment for
+// the real chained-prompt mechanism (native/prompt.go's own
+// *PromptState, already real since Phase 48/49, just not previously
+// wired to this id).
 //
 // Toggling bullet/numbered here genuinely flips the block's own Kind
 // (BlockBulletItem/BlockNumberedItem); as of task #107 Phase 33,
@@ -74,9 +73,10 @@ import (
 
 // WireToolbarFormatting registers real model.Document mutations for
 // every toolbar control listed in this file's own doc comment. canvas
-// is only used for "toolbar-zoom" (task #107, Phase 63) -- every other
-// case here still mutates doc.Doc exclusively.
-func WireToolbarFormatting(r *goxgio.Renderer, doc *DocState, canvas *GioCanvas) {
+// is only used for "toolbar-zoom" (task #107, Phase 63); ps is only
+// used for "toolbar-pagesize"'s own "custom" option (task #107, Phase
+// 64) -- every other case here still mutates doc.Doc exclusively.
+func WireToolbarFormatting(r *goxgio.Renderer, doc *DocState, canvas *GioCanvas, ps *PromptState) {
 	WireToolbarButtons(r, func(id string) {
 		switch id {
 		case "toolbar-bold":
@@ -176,16 +176,19 @@ func WireToolbarFormatting(r *goxgio.Renderer, doc *DocState, canvas *GioCanvas)
 		case "toolbar-style":
 			doc.Doc.SetBlockStyle(value)
 		case "toolbar-pagesize":
-			// SetPageSize("custom") is itself a real, safe no-op-ish
-			// case -- it keeps whatever CustomPageW/H the document
-			// already has (pageDimensions' own fallback-to-Letter if
-			// none was ever set), so this needs no special-casing here.
-			// The web build's own chained-prompt flow for *entering* new
-			// custom dimensions (toolbar-pagesize's own "custom" branch
-			// in editor/viewport.go) is a real, disclosed, bounded gap
-			// left open on native: nothing here lets a user actually set
-			// new custom W/H values, only switch to whatever custom size
-			// (if any) already exists.
+			if value == "custom" {
+				// Mirrors editor/viewport.go's own "custom" branch: don't
+				// call SetPageSize("custom") directly here (that would
+				// silently keep whatever CustomPageW/H the document
+				// already has, or fall back to Letter-sized dimensions if
+				// none were ever set, without ever actually asking the
+				// user for new ones) -- open the real chained prompt
+				// instead, which calls SetPageSize itself once it has a
+				// real answer (see OpenCustomPageSizePrompt's own doc
+				// comment).
+				OpenCustomPageSizePrompt(r, ps, doc)
+				return
+			}
 			doc.Doc.SetPageSize(value)
 		case "toolbar-float":
 			doc.Doc.SetImageFloat(model.ParseImageFloat(value))
@@ -216,5 +219,54 @@ func WireToolbarFormatting(r *goxgio.Renderer, doc *DocState, canvas *GioCanvas)
 			}
 		}
 		doc.RecordUndoPoint()
+	})
+}
+
+// OpenCustomPageSizePrompt mirrors editor/viewport.go's own
+// "toolbar-pagesize" change handler's "custom" branch: two chained
+// native/prompt.go prompts (width, then height, both in inches -- the
+// unit a page size is naturally thought of in, converted to the
+// px-at-96dpi space every other dimension in this app already uses),
+// the second only opened once the first has a real answer (`OpenPrompt`
+// -- like `promptText` -- only ever has one prompt open at a time, so
+// these can't run concurrently regardless). A bad/empty/non-positive
+// answer at either step is a silent no-op -- `doc.Doc.PageSize` is left
+// exactly as it was (`SetCustomPageSize` is never reached), matching
+// every other bad-input case in this file (`toolbar-fontsize` etc.)
+// leaving well enough alone rather than erroring.
+//
+// One real, disclosed divergence from `editor/viewport.go`'s own
+// identical branch: that one also resets its `<select>`'s own
+// displayed value back to whatever size is actually still in effect on
+// a bad answer (`pageSizeSelect.SetValue(...)`), so the picker never
+// shows "Custom" while the document is still Letter/A4. `ToolbarNode()`
+// here has no live-state-reflecting mechanism for *any* `<select>` to
+// hook the equivalent reset into (confirmed by reading `goxgio`'s own
+// `Renderer.SetValue` directly: it only ever writes into
+// `r.valueRequests`, which `layoutSelect` -- the real code path a
+// `<select>` id like "toolbar-pagesize" renders through -- never reads
+// at all; only `layoutInput`, for real text `<input>`s, does), and
+// building one is a materially larger, separate change (every
+// `<select>` on this toolbar would need its own per-frame "what's
+// actually selected" wiring, threaded through `ToolbarNode`'s zero-arg
+// signature and therefore every one of its ~15 existing call sites) --
+// left open rather than attempted here. The real page dimensions
+// themselves are never affected either way; only the picker's own
+// displayed text can end up briefly stale after a cancelled/bad
+// answer.
+func OpenCustomPageSizePrompt(r *goxgio.Renderer, ps *PromptState, doc *DocState) {
+	OpenPrompt(r, ps, "Custom page width (inches)", "8.5", func(wIn string, wOK bool) {
+		w, errW := strconv.ParseFloat(wIn, 64)
+		if !wOK || errW != nil || w <= 0 {
+			return
+		}
+		OpenPrompt(r, ps, "Custom page height (inches)", "11", func(hIn string, hOK bool) {
+			h, errH := strconv.ParseFloat(hIn, 64)
+			if !hOK || errH != nil || h <= 0 {
+				return
+			}
+			doc.Doc.SetCustomPageSize(w*96, h*96)
+			doc.RecordUndoPoint()
+		})
 	})
 }

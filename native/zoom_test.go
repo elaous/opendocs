@@ -224,7 +224,7 @@ func TestToolbarZoomWiringSetsRealZoomFactor(t *testing.T) {
 	doc := NewDocState("test-toolbar-zoom")
 
 	canvas := NewGioCanvas(th.Shaper)
-	WireToolbarFormatting(renderer, doc, canvas)
+	WireToolbarFormatting(renderer, doc, canvas, &PromptState{})
 
 	var router input.Router
 	toolbarFormattingFrame(t, w, renderer, th, &router)

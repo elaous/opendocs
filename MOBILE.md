@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 63 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 64 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -290,9 +290,28 @@ selection needs exactly what Phase 18 just added.
    Gio's own source). New `GioCanvas.zoom`/`zoomMode`/`SetZoom` mirror
    `ed.zoom`/`ed.zoomMode`/`SetDesignMode`'s own existing shape;
    `"toolbar-zoom"` is wired in `toolbar_formatting.go` (which gained a
-   new `canvas *GioCanvas` parameter for this one case). **Still
-   open:** `toolbar-pagesize`'s own "custom" option (no chained-prompt
-   flow yet for entering new custom width/height values).
+   new `canvas *GioCanvas` parameter for this one case). ~~`toolbar-
+   pagesize`'s own "custom" option (no chained-prompt flow yet for
+   entering new custom width/height values).~~ **Done (Phase 64) --
+   item 5 fully closed.** `native/prompt.go`'s own `PromptState`/
+   `OpenPrompt` (real since Phase 48/49) was already the exact generic
+   modal this needed; new `OpenCustomPageSizePrompt`
+   (`toolbar_formatting.go`) chains two of them (width, then height,
+   in inches) and calls `model.Document.SetCustomPageSize` once both
+   real answers are in hand, mirroring `editor/viewport.go`'s own
+   identical branch. One real, disclosed divergence: the web build
+   also resets its `<select>`'s own displayed value on a bad/cancelled
+   answer (`pageSizeSelect.SetValue(...)`); reading `goxgio`'s own
+   `Renderer.SetValue` source directly (not assumed) confirmed it only
+   ever affects a real text `<input>` (`layoutInput`), never a
+   `<select>` (`layoutSelect`, which never reads `r.valueRequests` at
+   all) -- and `ToolbarNode()` has no existing per-frame "what's
+   actually selected" mechanism for any `<select>` to hook a real fix
+   into, a materially larger, separate change left open. The real page
+   dimensions are unaffected either way; only the picker's own
+   displayed text can end up briefly stale after a bad answer.
+   `WireToolbarFormatting` gained a `ps *PromptState` parameter for
+   this case.
 6. **The `panels.go` panels** (Phase 14) mostly have zero
    interactivity. Most don't matter for a minimal viable editor
    (Signing, Templates, Plugins, ...) and none plausibly need wiring
@@ -1542,6 +1561,24 @@ selection needs exactly what Phase 18 just added.
   `go vet ./...` clean; the full `native` suite (every earlier phase's
   own tests plus these 7) passes clean under `go test -race` (51.8s,
   no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
+  `editor/` re-confirmed clean and unaffected (plain and
+  `GOOS=js GOARCH=wasm` builds both clean) -- no `editor/*` files
+  touched this phase, nor `gojiberry`.
+- **New in Phase 64**: 6 new tests in `toolbar_formatting_test.go` --
+  `TestToolbarPageSizeCustomOptionOpensChainedPrompt` (a real click
+  through the real Toolbar's own `"toolbar-pagesize"` select),
+  `TestOpenCustomPageSizePromptSetsCustomSizeOnBothValidAnswers` (the
+  real two-prompt chain, both answered, real `PageDimensions()`/
+  `Undo()` proof), and three real bad/cancelled-input cases
+  (`TestOpenCustomPageSizePromptCancelledWidthNeverOpensHeightOrMutates`,
+  `TestOpenCustomPageSizePromptBadWidthNeverOpensHeight`,
+  `TestOpenCustomPageSizePromptCancelledHeightNeverMutates`), each
+  confirming `doc.Doc.PageSize` stays completely untouched and no undo
+  point is recorded. `gofmt -l .`/`go build ./...`/`go vet ./...`
+  clean; the full `native` suite (every earlier phase's own tests plus
+  these 6) passes clean under `go test -race` (44.3s, no race
+  detected) via
   `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
   `editor/` re-confirmed clean and unaffected (plain and
   `GOOS=js GOARCH=wasm` builds both clean) -- no `editor/*` files
