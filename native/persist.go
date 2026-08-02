@@ -22,9 +22,9 @@
 // debouncing once perf actually matters, the same "worth a go test
 // -bench ... before it stops being fine" posture MOBILE.md's own
 // testing section already takes with RenderDocument's per-frame
-// relayout. SettingsForm/model.AppConfig persistence is a separate,
-// already-disclosed gap (MOBILE.md's own Tier B item 6 writeup) --
-// this phase persists the document only.
+// relayout. model.AppConfig persistence (MOBILE.md's own Tier B item 6
+// gap this phase left open) is a separate file, configpersist.go, as
+// of task #107 Phase 59 -- this phase persists the document only.
 package native
 
 import (

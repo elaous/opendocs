@@ -412,3 +412,56 @@ func TestSettingsSaveAppliesRealConfigValuesAndValidates(t *testing.T) {
 		t.Errorf("cfg.AutosaveDelayMs = %d, want unchanged %d (blank field must be rejected)", cfg.AutosaveDelayMs, prevAutosave)
 	}
 }
+
+// TestSettingsSavePersistsToRealDisk proves task #107 Phase 59's own
+// new behavior specifically: a real click on "settings-save" doesn't
+// just mutate cfg in memory (the previous test's own scope), it also
+// reaches configpersist.go's own real SaveConfig -- confirmed by a
+// wholly separate LoadConfig() call finding the same real value on
+// disk, mirroring TestRecordUndoPointPersistsToDisk's own "a real edit
+// reaches disk without persist() being called directly" shape for the
+// document.
+func TestSettingsSavePersistsToRealDisk(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	w, err := headless.NewWindow(900, 900)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	cfg := model.DefaultConfig()
+	form := &SettingsForm{ThemeDark: true, VoiceBackendURL: "https://voice.example.com"}
+	WireSettingsPanel(renderer, &cfg, form, func() {})
+
+	frame := func() {
+		var ops op.Ops
+		var router input.Router
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Constraints: layout.Constraints{Max: image.Pt(900, 900)},
+		}
+		RenderSettingsPanel(gtx, th, renderer, form)
+		router.Frame(gtx.Ops)
+		if err := w.Frame(&ops); err != nil {
+			t.Fatalf("Frame: %v", err)
+		}
+	}
+	frame()
+
+	if !renderer.Click("settings-save") {
+		t.Fatal(`Click("settings-save"): no clickable registered for that id after the first Layout`)
+	}
+	frame()
+
+	reloaded := LoadConfig()
+	if reloaded.Theme != "dark" {
+		t.Fatalf("LoadConfig().Theme after a real settings-save click = %q, want %q", reloaded.Theme, "dark")
+	}
+	if reloaded.VoiceBackendURL != "https://voice.example.com" {
+		t.Fatalf("LoadConfig().VoiceBackendURL after a real settings-save click = %q, want %q", reloaded.VoiceBackendURL, "https://voice.example.com")
+	}
+}

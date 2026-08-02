@@ -7279,6 +7279,67 @@ depends on what:
   phase) -- `editor` re-confirmed clean regardless (plain and
   `GOOS=js GOARCH=wasm` builds both clean).
 
+  **Phase 59 (done): real disk persistence for `*model.AppConfig` --
+  the last of the three Find-panel/hover/Settings gaps this thread's
+  own "anything left open" survey named, and `persist.go`'s own Phase-27
+  doc comment explicitly flagged as "a separate, already-disclosed
+  gap" left for later.** New `native/configpersist.go` mirrors
+  `persist.go`'s own real mechanism for `*model.Document` exactly --
+  identical `docDir` (the same `os.UserConfigDir()`/
+  `ondesign-native` directory, a second file alongside `document.json`,
+  not a second directory), identical temp-file-plus-`os.Rename` atomic
+  write, identical "any read/parse failure falls back to the same safe
+  default" contract (`LoadConfig` falls back to
+  `model.DefaultConfig()` on a missing or corrupt file, the same way
+  `LoadDocState` falls back to `NewDocState`'s own seeded document) --
+  just for a second, independent file: `editor/config.go`'s own
+  `configStorageKey` being a separate LocalStorage key from the
+  document's own `storageKey` is the same real separation, this file's
+  own doc comment explains, since these are user/machine preferences
+  that outlive any one document, not something that belongs bundled
+  into the document's own save file.
+
+  `SaveConfig`/`LoadConfig` use plain `encoding/json` (`json.Marshal`/
+  `model.ParseConfig`), not `model.MarshalDocument`/`UnmarshalDocument`'s
+  own replica-aware CRDT document format -- `AppConfig` is a plain
+  settings struct with no replica concept of its own, mirroring
+  `editor/config.go`'s own `saveConfig`/`loadConfig` doing the identical
+  plain-JSON round trip against LocalStorage. `WireSettingsPanel`'s own
+  `"settings-save"` handler (`settingspanel.go`) now calls `SaveConfig(*cfg)`
+  right after writing the form's own values back into `cfg`, mirroring
+  `saveSettingsPanel`'s own `ed.saveConfig()` call in the identical
+  spot; `cmd/native/main.go` calls `native.LoadConfig()` in place of a
+  bare `model.DefaultConfig()` at startup, the same "no file yet or
+  unreadable both land on the same safe default" contract
+  `LoadDocState`'s own call just above it already establishes for the
+  document. Errors from `SaveConfig` are swallowed at that one real
+  call site (not returned up through `onClose`) -- the same "a failed
+  disk write shouldn't block the edit that triggered it" posture
+  `doc.go`'s own `RecordUndoPoint`/`Undo`/`Redo` already take toward
+  `persist()`, not a new precedent.
+
+  Verified with 6 new tests: 5 in the new
+  `native/configpersist_test.go` (`TestCfgPathCreatesAndReturnsAConsistentPath`,
+  `TestSaveConfigWritesARealFileParseConfigCanReadBack`,
+  `TestLoadConfigReadsBackPersistedContent`,
+  `TestLoadConfigFallsBackWhenNoFileExistsYet`,
+  `TestLoadConfigFallsBackOnCorruptFile` -- mirroring `persist_test.go`'s
+  own five equivalent tests for the document field for field, including
+  reusing that file's own `TestMain`-installed `XDG_CONFIG_HOME`
+  override so no test here writes to a real user's actual config
+  directory), and `TestSettingsSavePersistsToRealDisk` in
+  `settingspanel_test.go` (a real click on `"settings-save"` through
+  the real router, then a wholly separate `LoadConfig()` call confirms
+  the same real values landed on disk -- not just that `cfg` changed in
+  memory, which the pre-existing `TestSettingsSaveAppliesRealConfigValuesAndValidates`
+  already covered). `gofmt -l .`/`go build ./...`/`go vet ./...` clean;
+  the full `native` suite (every earlier phase's own tests plus these
+  6) passes clean under `go test -race` (44.6s, no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
+  `editor`/`gojiberry` both unaffected (no files in either touched this
+  phase) -- `editor` re-confirmed clean regardless (plain and
+  `GOOS=js GOARCH=wasm` builds both clean).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

@@ -223,7 +223,15 @@ func run(w *app.Window) error {
 	doc := native.LoadDocState("native")
 	fs := &native.FindState{}
 	ms := &native.MarginsState{}
-	cfg := model.DefaultConfig()
+	// LoadConfig (task #107, Phase 59), not a bare model.DefaultConfig():
+	// restores whatever Settings a prior run last saved
+	// (native.SaveConfig, called from WireSettingsPanel's own
+	// "settings-save" handler) via configpersist.go's own real disk
+	// mechanism, falling back to model.DefaultConfig() itself on a
+	// fresh install or a corrupt/missing file -- the same "no file yet
+	// or unreadable both land on the same safe default" contract
+	// LoadDocState just above already establishes for the document.
+	cfg := native.LoadConfig()
 	sf := &native.SettingsForm{}
 	commentText := ""
 	cs := &native.CommentsState{Filter: model.DefaultCommentFilter}

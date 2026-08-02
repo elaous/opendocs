@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 58 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 59 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -335,10 +335,12 @@ selection needs exactly what Phase 18 just added.
    `native/settingspanel.go`'s `SettingsForm`/`OpenSettingsPanel`/
    `WireSettingsPanel` mirror `editor/config.go`'s own
    `openSettingsPanel`/`saveSettingsPanel` field for field against a
-   real `model.AppConfig` (in-memory only on native -- no `LocalStorage`
-   to persist into, so a fresh process always starts from
-   `model.DefaultConfig()`, the same footing `DocState`'s own lack of
-   persistence already stands on). Its own four `<select>`s needed no
+   real `model.AppConfig` -- as of Phase 59, real disk persistence too
+   (`native/configpersist.go`'s own `SaveConfig`/`LoadConfig`, called
+   from `WireSettingsPanel`'s own `"settings-save"` handler and
+   `cmd/native/main.go`'s own startup respectively), not just in-memory
+   for the process's own lifetime the way this paragraph used to read.
+   Its own four `<select>`s needed no
    new capability at all: `layoutSelect` turned out to already be a
    controlled component, reading which `<option>` is selected fresh
    from the tree's own `"selected"` attribute every frame rather than
@@ -351,9 +353,11 @@ selection needs exactly what Phase 18 just added.
    instead -- so Phase 25 also added `goxgio.Renderer.SetChecked`,
    `SetValue`'s own checkbox counterpart. `settings-storage-quota`
    (task #177's own async per-backend usage check) is out of scope:
-   native has no persistence layer of its own and none of
-   `editor/storage`'s own three backends are wired up here, so there's
-   nothing real to report a quota for.
+   none of `editor/storage`'s own three backends are wired up here, so
+   there's nothing real to report a quota for -- unrelated to native's
+   own real disk persistence for the document (Phase 27) and config
+   (Phase 59), neither of which goes through an `editor/storage`
+   adapter at all (persist.go's own doc comment explains why).
 
    All four panels wired open/close the same way `OutlinePanel`
    already is (`WireToolbarHistoryButton`/`WireHistoryPanelClose`,
@@ -398,8 +402,13 @@ selection needs exactly what Phase 18 just added.
    `flushSave` batches a keystroke burst behind a `window.SetTimeout`;
    native has no equivalent timer wired up), so this is one synchronous
    write per call -- fine for a preview build, worth revisiting once
-   perf matters. `SettingsForm`/`model.AppConfig` persistence remains a
-   separate, still-open gap (this phase covers the document only).
+   perf matters. `model.AppConfig` persistence (this phase's own
+   disclosed remaining gap) is done too as of Phase 59 --
+   `native/configpersist.go` mirrors this exact mechanism (same
+   `docDir`, same temp-file-plus-`os.Rename` atomic write) in a second,
+   independent file, the same separate-LocalStorage-key split
+   `editor/config.go`'s own `configStorageKey`/`storageKey` already
+   draw between settings and document.
 9. ~~**Font matching parity.**~~ **Done (Phase 47).** The real gap
    turned out narrower than this line originally read:
    `model.FontFor`'s own default body family is the generic CSS
@@ -1376,6 +1385,26 @@ selection needs exactly what Phase 18 just added.
   `go build ./...`/`go vet ./...` clean; the full `native` suite (every
   earlier phase's own tests plus these 7) passes clean under
   `go test -race` (40.9s, no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
+  `editor/` re-confirmed clean and unaffected (plain and
+  `GOOS=js GOARCH=wasm` builds both clean) -- no `editor/*` files
+  touched this phase, nor `gojiberry`.
+- **New in Phase 59**: 6 new tests -- 4 in the new
+  `native/configpersist_test.go`
+  (`TestCfgPathCreatesAndReturnsAConsistentPath`,
+  `TestSaveConfigWritesARealFileParseConfigCanReadBack`,
+  `TestLoadConfigReadsBackPersistedContent`,
+  `TestLoadConfigFallsBackWhenNoFileExistsYet`,
+  `TestLoadConfigFallsBackOnCorruptFile` -- mirroring
+  `persist_test.go`'s own shape exactly for the document, just for
+  `model.AppConfig`), and `TestSettingsSavePersistsToRealDisk` in
+  `settingspanel_test.go` (a real click on `"settings-save"` reaches
+  disk, confirmed by a wholly separate `LoadConfig()` call, mirroring
+  `TestRecordUndoPointPersistsToDisk`'s own "a real edit reaches disk
+  without the persist function being called directly" shape).
+  `gofmt -l .`/`go build ./...`/`go vet ./...` clean; the full `native`
+  suite (every earlier phase's own tests plus these) passes clean under
+  `go test -race` (44.6s, no race detected) via
   `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
   `editor/` re-confirmed clean and unaffected (plain and
   `GOOS=js GOARCH=wasm` builds both clean) -- no `editor/*` files
