@@ -93,14 +93,21 @@ func TestPersistWritesARealFileUnmarshalDocumentCanReadBack(t *testing.T) {
 	}
 }
 
-// TestRecordUndoPointPersistsToDisk confirms RecordUndoPoint's own new
-// Phase 27 behavior -- not just that history.Record ran, but that a
-// real edit reaches disk without persist() being called directly.
+// TestRecordUndoPointPersistsToDisk confirms RecordUndoPoint's own
+// Phase 27 behavior still holds as of Phase 61's own debounce: a real
+// edit still reaches disk without persist() being called directly --
+// just via FlushPersistNow (mirroring the real app.DestroyEvent flush
+// path, cmd/native/main.go) rather than immediately, since Phase 61
+// made the actual write debounced (schedulePersist). See the new
+// debounce-specific tests near the end of this file for the debounce
+// window itself (not flushed immediately, flushed once
+// PersistDebounceInterval elapses).
 func TestRecordUndoPointPersistsToDisk(t *testing.T) {
 	ds := NewDocState("record-persists-test")
 	ds.Doc.ResetCursorTo(ds.Doc.Len())
 	ds.Doc.Insert(" Recorded and persisted.")
 	ds.RecordUndoPoint()
+	ds.FlushPersistNow()
 
 	path, err := docPath()
 	if err != nil {
@@ -138,6 +145,7 @@ func TestLoadDocStateReadsBackPersistedContent(t *testing.T) {
 	original.Doc.ResetCursorTo(original.Doc.Len())
 	original.Doc.Insert(" Distinctive persisted text.")
 	original.RecordUndoPoint()
+	original.FlushPersistNow() // RecordUndoPoint's own write is debounced as of Phase 61 -- force it through, same as TestRecordUndoPointPersistsToDisk
 
 	loaded := LoadDocState(replica)
 	if loaded.Doc.String() != original.Doc.String() {
@@ -229,5 +237,156 @@ func TestUndoRedoPersistTheRestoredStateNotTheStale(t *testing.T) {
 	}
 	if got.String() != seeded {
 		t.Fatalf("disk content after Undo = %q, want seed text %q", got.String(), seeded)
+	}
+}
+
+// TestRecordUndoPointDoesNotPersistImmediately proves task #107 Phase
+// 61's own real debounce: right after RecordUndoPoint, persistPending
+// is armed (schedulePersist ran) but the write itself hasn't happened
+// yet -- disk still holds whatever was there before this specific
+// edit, not this edit's own new content. Uses its own isolated
+// XDG_CONFIG_HOME (unlike TestRecordUndoPointPersistsToDisk's own
+// shared one) so no earlier test's own leftover file could confuse
+// this specific before/after comparison.
+func TestRecordUndoPointDoesNotPersistImmediately(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	ds := NewDocState("debounce-not-immediate-test")
+	ds.FlushPersistNow() // land the seed edit first, so the assertion below is about *this* test's own edit specifically
+
+	ds.Doc.ResetCursorTo(ds.Doc.Len())
+	ds.Doc.Insert(" Not yet on disk.")
+	ds.RecordUndoPoint()
+
+	if !ds.persistPending {
+		t.Fatal("persistPending = false after RecordUndoPoint, want true (schedulePersist should have armed it)")
+	}
+
+	path, err := docPath()
+	if err != nil {
+		t.Fatalf("docPath: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile(%q): %v", path, err)
+	}
+	got, err := model.UnmarshalDocument(string(data), "read-back")
+	if err != nil {
+		t.Fatalf("UnmarshalDocument: %v", err)
+	}
+	if got.String() == ds.Doc.String() {
+		t.Fatal("disk content already matches the new edit right after RecordUndoPoint -- the write should still be debounced, not immediate")
+	}
+}
+
+// TestFlushPersistIfDueWritesOnceIntervalElapses proves
+// FlushPersistIfDue's own real interval gate: a no-op right up until
+// PersistDebounceInterval has elapsed since the edit that armed it,
+// then a real write exactly once it has.
+func TestFlushPersistIfDueWritesOnceIntervalElapses(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	ds := NewDocState("flush-if-due-test")
+	ds.FlushPersistNow()
+
+	ds.Doc.ResetCursorTo(ds.Doc.Len())
+	ds.Doc.Insert(" Flushed once due.")
+	ds.RecordUndoPoint()
+	since := ds.persistSince
+
+	ds.FlushPersistIfDue(since.Add(PersistDebounceInterval - time.Millisecond))
+	if !ds.persistPending {
+		t.Fatal("persistPending = false before the interval elapsed, want true (FlushPersistIfDue should still be a no-op)")
+	}
+
+	ds.FlushPersistIfDue(since.Add(PersistDebounceInterval))
+	if ds.persistPending {
+		t.Fatal("persistPending = true after the interval elapsed, want false (FlushPersistIfDue should have flushed)")
+	}
+
+	path, err := docPath()
+	if err != nil {
+		t.Fatalf("docPath: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile(%q): %v", path, err)
+	}
+	got, err := model.UnmarshalDocument(string(data), "read-back")
+	if err != nil {
+		t.Fatalf("UnmarshalDocument: %v", err)
+	}
+	if got.String() != ds.Doc.String() {
+		t.Fatalf("disk content = %q after FlushPersistIfDue with the interval elapsed, want %q", got.String(), ds.Doc.String())
+	}
+}
+
+// TestFlushPersistNowWritesRegardlessOfInterval proves FlushPersistNow
+// ignores PersistDebounceInterval entirely -- called with zero elapsed
+// time since the edit, it still writes, mirroring the real
+// app.DestroyEvent call site's own need to flush a just-armed pending
+// write on an ordinary quit (cmd/native/main.go).
+func TestFlushPersistNowWritesRegardlessOfInterval(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	ds := NewDocState("flush-now-test")
+	ds.FlushPersistNow()
+
+	ds.Doc.ResetCursorTo(ds.Doc.Len())
+	ds.Doc.Insert(" Flushed immediately via FlushPersistNow.")
+	ds.RecordUndoPoint()
+
+	ds.FlushPersistNow()
+	if ds.persistPending {
+		t.Fatal("persistPending = true after FlushPersistNow, want false")
+	}
+
+	path, err := docPath()
+	if err != nil {
+		t.Fatalf("docPath: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile(%q): %v", path, err)
+	}
+	got, err := model.UnmarshalDocument(string(data), "read-back")
+	if err != nil {
+		t.Fatalf("UnmarshalDocument: %v", err)
+	}
+	if got.String() != ds.Doc.String() {
+		t.Fatalf("disk content = %q after FlushPersistNow, want %q", got.String(), ds.Doc.String())
+	}
+}
+
+// TestFlushPersistNowIsANoOpWithNothingPending proves FlushPersistNow
+// never reaches persist() (which would panic against a zero-value
+// DocState's own nil Doc, via model.MarshalDocument) when nothing is
+// actually pending -- the early-return guard both FlushPersistIfDue
+// and FlushPersistNow share.
+func TestFlushPersistNowIsANoOpWithNothingPending(t *testing.T) {
+	var ds DocState
+	ds.FlushPersistNow()
+}
+
+// TestNextPersistWakeReturnsZeroWhenNothingPending mirrors
+// GrammarLLMDebounceState.NextWake's own "nothing pending, no wake
+// needed" case (grammar_test.go).
+func TestNextPersistWakeReturnsZeroWhenNothingPending(t *testing.T) {
+	var ds DocState
+	if got := ds.NextPersistWake(); !got.IsZero() {
+		t.Fatalf("NextPersistWake() = %v, want zero (nothing pending)", got)
+	}
+}
+
+// TestNextPersistWakeReturnsSincePlusIntervalWhenPending proves
+// NextPersistWake reports exactly when FlushPersistIfDue will next
+// actually flush -- persistSince (schedulePersist's own timestamp)
+// plus PersistDebounceInterval.
+func TestNextPersistWakeReturnsSincePlusIntervalWhenPending(t *testing.T) {
+	ds := &DocState{}
+	ds.schedulePersist()
+	want := ds.persistSince.Add(PersistDebounceInterval)
+	if got := ds.NextPersistWake(); !got.Equal(want) {
+		t.Fatalf("NextPersistWake() = %v, want %v", got, want)
 	}
 }

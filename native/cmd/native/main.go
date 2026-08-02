@@ -301,6 +301,12 @@ func run(w *app.Window) error {
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
+			// FlushPersistNow (task #107, Phase 61): a debounced write
+			// RecordUndoPoint scheduled but FlushPersistIfDue hasn't
+			// gotten to yet (still inside PersistDebounceInterval of
+			// the most recent keystroke) must land before the process
+			// actually exits, or it's silently lost.
+			doc.FlushPersistNow()
 			return e.Err
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
@@ -356,6 +362,18 @@ func run(w *app.Window) error {
 				if at := asyncGrammar.NextWake(gtx.Now, grammarDebounce.NextWake()); !at.IsZero() {
 					gtx.Execute(op.InvalidateCmd{At: at})
 				}
+			}
+			// RecordUndoPoint's own debounced disk write (task #107,
+			// Phase 61) -- FlushPersistIfDue is cheap on every frame
+			// this isn't due (persist.go's own doc comment), and
+			// NextPersistWake schedules a real wake so the write still
+			// lands even if the user stops touching the app right
+			// after the last keystroke, the same "poll every frame,
+			// wake exactly when needed" shape asyncGrammar/asyncSync
+			// just above already establish.
+			doc.FlushPersistIfDue(gtx.Now)
+			if at := doc.NextPersistWake(); !at.IsZero() {
+				gtx.Execute(op.InvalidateCmd{At: at})
 			}
 			native.WireToolbarOutlineButton(renderer, func() { outlineVisible = true })
 			native.WireOutlinePanelClose(renderer, func() { outlineVisible = false })

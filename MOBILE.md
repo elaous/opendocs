@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 60 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 61 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -397,13 +397,22 @@ selection needs exactly what Phase 18 just added.
    `editor/storage`'s three concrete backends are wasm-only anyway).
    `LoadDocState` reads it back on startup, falling back to
    `NewDocState`'s own seeded edit if no file exists yet or it won't
-   parse; `RecordUndoPoint`/`Undo`/`Redo` all persist fresh on every
-   real mutation. Deliberately no debounce yet (editor's own
-   `flushSave` batches a keystroke burst behind a `window.SetTimeout`;
-   native has no equivalent timer wired up), so this is one synchronous
-   write per call -- fine for a preview build, worth revisiting once
-   perf matters. `model.AppConfig` persistence (this phase's own
-   disclosed remaining gap) is done too as of Phase 59 --
+   parse; `Undo`/`Redo` persist fresh on every real mutation (they only
+   ever fire from an infrequent, deliberate toolbar click, so there's no
+   write-storm worth debouncing there). ~~Deliberately no debounce yet
+   for `RecordUndoPoint`'s own write.~~ **Done (Phase 61).**
+   `BenchmarkPersist` (Phase 60) measured the real cost this was paying
+   on every single keystroke -- ~30ms/op for a realistic document,
+   stalling the UI thread on every character typed -- so `RecordUndoPoint`
+   now calls a new `schedulePersist()` instead of writing immediately,
+   mirroring `grammar.go`'s own `GrammarLLMDebounceState` Touch/Ready/
+   NextWake shape: `cmd/native/main.go`'s own frame loop polls the new
+   `FlushPersistIfDue(gtx.Now)` every frame and schedules a real
+   `gtx.Execute(op.InvalidateCmd{...})` wake via `NextPersistWake()`, and
+   a new `FlushPersistNow`, called from the `app.DestroyEvent` case,
+   makes sure a debounced-but-not-yet-written edit isn't lost if the
+   user quits within the 500ms window. `model.AppConfig` persistence
+   (this phase's own disclosed remaining gap) is done too as of Phase 59 --
    `native/configpersist.go` mirrors this exact mechanism (same
    `docDir`, same temp-file-plus-`os.Rename` atomic write) in a second,
    independent file, the same separate-LocalStorage-key split
@@ -1429,6 +1438,27 @@ selection needs exactly what Phase 18 just added.
   `editor/` re-confirmed clean and unaffected (plain and
   `GOOS=js GOARCH=wasm` builds both clean) -- no `editor/*` files
   touched this phase, nor `gojiberry`.
+- **New in Phase 61**: 6 new tests in `persist_test.go`
+  (`TestRecordUndoPointDoesNotPersistImmediately`,
+  `TestFlushPersistIfDueWritesOnceIntervalElapses`,
+  `TestFlushPersistNowWritesRegardlessOfInterval`,
+  `TestFlushPersistNowIsANoOpWithNothingPending`,
+  `TestNextPersistWakeReturnsZeroWhenNothingPending`,
+  `TestNextPersistWakeReturnsSincePlusIntervalWhenPending`) covering the
+  new debounce mechanism (`PersistDebounceInterval`, `schedulePersist`,
+  `FlushPersistIfDue`, `FlushPersistNow`, `NextPersistWake`), plus two
+  pre-existing tests (`TestRecordUndoPointPersistsToDisk`,
+  `TestLoadDocStateReadsBackPersistedContent`) updated with an explicit
+  `FlushPersistNow()` call after `RecordUndoPoint()` now that its own
+  write is debounced rather than synchronous. `gofmt -l .`/
+  `go build ./...`/`go vet ./...` clean; the full `native` suite (every
+  earlier phase's own tests plus these 6) passes clean under
+  `go test -race` (41.0s, no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`;
+  `BenchmarkPersist` (Phase 60) re-run afterward to confirm it's still
+  functional post-change (~21.5ms/op). `editor/` re-confirmed clean and
+  unaffected (plain and `GOOS=js GOARCH=wasm` builds both clean) -- no
+  `editor/*` files touched this phase, nor `gojiberry`.
 
 **What's still missing, and why it matters:**
 

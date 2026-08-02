@@ -7402,6 +7402,62 @@ depends on what:
   phase) -- `editor` re-confirmed clean regardless (plain and
   `GOOS=js GOARCH=wasm` builds both clean).
 
+  **Phase 61 (done): debounce `persist.go`'s own disk write -- the real
+  follow-up Phase 60's own `BenchmarkPersist` (~30ms/op) set up, closing
+  `persist.go`'s own long-standing "worth debouncing once perf actually
+  matters" disclosed gap now that a real number backs the decision.**
+  `RecordUndoPoint` (`doc.go`) fired on every single keystroke and, until
+  now, called `persist()` synchronously every time -- a real ~30ms
+  UI-thread stall per character on this sandbox's own CPU. New
+  `PersistDebounceInterval` (500ms, `persist.go`) plus a
+  `persistPending`/`persistSince` pair on `DocState` (`doc.go`) mirror
+  `grammar.go`'s own `GrammarLLMDebounceState` Touch/Ready/NextWake shape:
+  `RecordUndoPoint` now calls `schedulePersist()` (arms the pending flag,
+  restarts the window on every keystroke, using `time.Now()` directly
+  since it has no `gtx` of its own to read one from -- the same reasoning
+  `doc.go`'s own undo-coalescing window already relies on) instead of
+  writing immediately; `cmd/native/main.go`'s own frame loop calls the new
+  `FlushPersistIfDue(gtx.Now)` every frame (cheap when nothing's due) and
+  schedules a real `gtx.Execute(op.InvalidateCmd{At: ...})` wake via the
+  new `NextPersistWake()` so the write still lands even if the user stops
+  touching the app right after their last keystroke -- the identical
+  "poll every frame, wake exactly when needed" shape the existing
+  `asyncGrammar`/`asyncSync` blocks right above it already establish.
+  `Undo`/`Redo` deliberately keep writing immediately (new `persistNow()`
+  helper, which also clears `persistPending` so an immediate write cancels
+  any earlier-armed pending one rather than redundantly re-firing later) --
+  both only ever fire from an infrequent, deliberate toolbar click, never
+  a rapid keystroke burst, so there's no write-storm to debounce there,
+  and a user's explicit Undo/Redo should land immediately, not batched
+  behind an unrelated typing-debounce window. A new `FlushPersistNow`,
+  called from `cmd/native/main.go`'s own `app.DestroyEvent` case, closes
+  the one real gap a pure debounce would otherwise leave: quitting the
+  app within `PersistDebounceInterval` of the last keystroke would
+  otherwise exit the process before `FlushPersistIfDue` ever got another
+  chance to run, silently losing whatever hadn't been flushed yet.
+
+  Verified with 6 new tests in `persist_test.go`
+  (`TestRecordUndoPointDoesNotPersistImmediately`,
+  `TestFlushPersistIfDueWritesOnceIntervalElapses`,
+  `TestFlushPersistNowWritesRegardlessOfInterval`,
+  `TestFlushPersistNowIsANoOpWithNothingPending`,
+  `TestNextPersistWakeReturnsZeroWhenNothingPending`,
+  `TestNextPersistWakeReturnsSincePlusIntervalWhenPending`), plus two
+  pre-existing tests (`TestRecordUndoPointPersistsToDisk`,
+  `TestLoadDocStateReadsBackPersistedContent`) updated with an explicit
+  `FlushPersistNow()` call after `RecordUndoPoint()` now that the write
+  it depends on is no longer synchronous. `gofmt -l .`/`go build ./...`/
+  `go vet ./...` clean; the full `native` suite (every earlier phase's
+  own tests plus these 6) passes clean under `go test -race` (41.0s, no
+  race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`;
+  `BenchmarkPersist` re-run afterward to confirm it's still functional
+  post-change (~21.5ms/op, unaffected -- it calls `ds.persist()`
+  directly, which this phase left untouched). `editor`/`gojiberry` both
+  unaffected (no files in either touched this phase) -- `editor`
+  re-confirmed clean regardless (plain and `GOOS=js GOARCH=wasm` builds
+  both clean).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each
