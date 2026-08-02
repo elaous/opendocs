@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 57 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 58 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -479,10 +479,14 @@ selection needs exactly what Phase 18 just added.
     (done as of Phase 49, using Phase 48's own new prompt mechanism)
     and the hover tooltip (done as of Phase 50, `hover.go`'s own new
     real `pointer.Move`/`pointer.Leave` tracking -- the first real
-    hover-based affordance on native at all; link preview and the
-    spellcheck/grammar inline tooltip could reuse the identical
-    mechanism but aren't wired to it yet) round out comments
-    specifically. As
+    hover-based affordance on native at all) round out comments
+    specifically. Link preview and the spellcheck/grammar inline
+    tooltip -- named above as reusing the identical mechanism but not
+    yet wired to it -- are done too as of Phase 58: `hover.go`'s own
+    new `updateLinkHover`/`updateSpellGrammarHover`, and a new shared
+    `drawHoverTooltip` (`render_document.go`, generalized from the
+    Phase-50 `drawCommentPreview` it replaces) painting all three real
+    tooltips off the identical `commentPreviewState` shape. As
     of Phase 40, footnotes render too -- a real ordinal reference mark
     plus a real reserved-and-drawn note-text area at the bottom of the
     page (`footnotesByPage`/`drawFootnotes`), and a new `FootnotePanel`
@@ -1356,6 +1360,26 @@ selection needs exactly what Phase 18 just added.
   `gojiberry`'s own `goxgio` suite re-run clean too. `editor/`
   re-confirmed clean and unaffected (plain and
   `GOOS=js GOARCH=wasm` builds both clean).
+- **New in Phase 58**: 7 new tests in `native/hover_test.go` closing
+  the link-preview/spell-grammar-tooltip gap this file's own Phase-39
+  paragraph named as future work:
+  `TestUpdateLinkHoverShowsRealHrefNearLinkedChar` and
+  `TestLinkHoverTooltipShowsThroughRealPointerMove` (direct-call and
+  real-router-driven proofs, mirroring the existing Comments-tooltip
+  tests' own two-tier shape), `TestSpellGrammarPreviewAtReturnsMisspelledSuggestion`/
+  `TestSpellGrammarPreviewAtReturnsGrammarIssueMessage` (real
+  misspelled-word and real repeated-word-issue cases, confirming the
+  tooltip text omits "(Tab to fix)" -- native has no Tab-to-fix action,
+  see `spellGrammarPreviewAt`'s own doc comment for why advertising one
+  would be actively misleading, not a harmless simplification), and
+  `TestUpdateSpellGrammarHoverShowsPreviewNearFlaggedSpan`. `gofmt -l .`/
+  `go build ./...`/`go vet ./...` clean; the full `native` suite (every
+  earlier phase's own tests plus these 7) passes clean under
+  `go test -race` (40.9s, no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
+  `editor/` re-confirmed clean and unaffected (plain and
+  `GOOS=js GOARCH=wasm` builds both clean) -- no `editor/*` files
+  touched this phase, nor `gojiberry`.
 
 **What's still missing, and why it matters:**
 

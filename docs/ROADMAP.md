@@ -7215,6 +7215,70 @@ depends on what:
   touched) -- re-confirmed clean regardless (plain and
   `GOOS=js GOARCH=wasm` builds both clean).
 
+  **Phase 58 (done): link preview and the spellcheck/grammar inline
+  hover tooltip -- the two real hover affordances `hover.go`'s own
+  Phase-50 package doc comment named as reusing its identical
+  `pointer.Move`/`pointer.Leave` mechanism, but left unattempted at the
+  time.** Both mirror `updateCommentHover`'s own established shape
+  exactly, no new mechanism needed: `updateLinkHover`
+  (`d.LinkAt(idx)`/`pointerNearChar(..., idx-1, ...)`, the identical
+  "immediately before pos" convention `LinkAt`/`CommentAt` already
+  share) and `updateSpellGrammarHover`
+  (`spellGrammarPreviewAt(idx)`/`pointerNearChar(..., idx, ...)` --
+  `idx` itself this time, not `idx-1`, since `spellGrammarPreviewAt`
+  checks a `[lo, hi]` span directly rather than "the character before
+  pos", the same distinction `editor/main.gox.go`'s own `OnMouseMove`
+  comment already draws between the two). `spellGrammarPreviewAt`
+  itself is a new native-side port of `editor/spellgrammarinline.go`'s
+  own function, built on two new small helpers
+  (`spellRangeAt`/`grammarIssueAt`) reading `canvas.spell`/
+  `canvas.grammar` -- the identical portable `model.SpellCheckRanges`/
+  `model.SpellSuggestions`/`model.GrammarCheckRanges` logic
+  `render_document.go`'s own squiggle-drawing pass already calls, just
+  exposed here as its own point lookup too. One deliberate divergence
+  from the real web build: the ported tooltip text drops the original's
+  own trailing "(Tab to fix)" -- task #160's own real Tab-to-fix action
+  (`trySpellGrammarFix`) has no native counterpart yet, so keeping that
+  phrase would advertise a keyboard shortcut that silently does nothing
+  here, an actively misleading UI state, not a harmless omission.
+
+  `canvasInput` gained two new fields, `linkPreview`/
+  `spellGrammarPreview`, reusing `commentPreviewState`'s own exact
+  shape unmodified (all three real hover tooltips are structurally
+  identical, mirroring `editor/main.gox.go`'s own three parallel
+  `#<x>-preview` DOM elements) -- `render_document.go`'s own
+  `drawCommentPreview` was generalized into `drawHoverTooltip(canvas,
+  p commentPreviewState, scrollY)` and is now called three times (once
+  per real tooltip) rather than duplicating its box-drawing logic three
+  times over. `interact.go`'s own `pointer.Event` case now calls all
+  three `update*Hover` functions off the same pointer position every
+  frame (mirroring `OnMouseMove`'s own real update-all-three-every-move
+  behavior exactly), and clears all three on `pointer.Leave`, not just
+  `commentPreview`.
+
+  Verified with 7 new tests in `native/hover_test.go`:
+  `TestUpdateLinkHoverShowsRealHrefNearLinkedChar` (direct-call, mirrors
+  `TestUpdateCommentHoverShowsRealCommentTextNearCommentedChar`'s own
+  shape against a real `model.Document.InsertLink`-authored Link run),
+  `TestLinkHoverTooltipShowsThroughRealPointerMove` (a real
+  `pointer.Move` through the real router reaches `updateLinkHover` and
+  paints via the now-shared `drawHoverTooltip`, mirroring
+  `TestCommentHoverTooltipShowsThroughRealPointerMoveAndHidesOnLeave`'s
+  own end-to-end shape),
+  `TestSpellGrammarPreviewAtReturnsMisspelledSuggestion` (a real
+  misspelling against `model.DictFor("en")`, confirming both a real
+  suggestion *and* the deliberate absence of "Tab to fix"),
+  `TestSpellGrammarPreviewAtReturnsGrammarIssueMessage` (a real
+  repeated-word issue via `canvas.SetGrammarCheck(true, nil)`), and
+  `TestUpdateSpellGrammarHoverShowsPreviewNearFlaggedSpan`. `gofmt -l .`/
+  `go build ./...`/`go vet ./...` clean; the full `native` suite (every
+  earlier phase's own tests plus these 7) passes clean under
+  `go test -race` (40.9s, no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
+  `editor`/`gojiberry` both unaffected (no files in either touched this
+  phase) -- `editor` re-confirmed clean regardless (plain and
+  `GOOS=js GOARCH=wasm` builds both clean).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

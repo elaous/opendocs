@@ -460,7 +460,18 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 
 	drawPeerCursors(canvas, d, lay, scrollY, canvas.peers)
 	drawDesignOverlay(canvas, d, lay, scrollY)
-	drawCommentPreview(canvas, scrollY)
+	// Comment/link/spell-grammar hover tooltips (task #107, Phase 50
+	// and Phase 58) are three independent overlays sharing one drawing
+	// routine (drawHoverTooltip) -- mirrors editor/main.gox.go's own
+	// OnMouseMove updating all three (Link, Comment, spell/grammar)
+	// off the same pointer position every frame, each its own separate
+	// #<x>-preview element there. All three can show at once if a
+	// character somehow carries more than one (e.g. a misspelled word
+	// that's also a link), the same independence that file's own
+	// comment already documents.
+	drawHoverTooltip(canvas, canvas.input.commentPreview, scrollY)
+	drawHoverTooltip(canvas, canvas.input.linkPreview, scrollY)
+	drawHoverTooltip(canvas, canvas.input.spellGrammarPreview, scrollY)
 }
 
 // drawFindHighlights paints task #107 Phase 57's own real multi-match
@@ -628,23 +639,27 @@ func drawDesignOverlay(canvas *GioCanvas, d *model.Document, lay *model.Layout, 
 	}
 }
 
-// drawCommentPreview paints the real Comments hover tooltip (task
-// #107, Phase 50) from canvas.input.commentPreview -- hover.go's own
-// updateCommentHover keeps that state current every real pointer.Move
-// event. Positioned the same "at the pointer's own X, 16px below its
-// own Y" offset showCommentPreview's own CSS-left/top pair uses,
-// scrollY subtracted back out here since commentPreview's own X/Y are
-// stored in the document's real absolute coordinate space (this
-// file's own package doc comment on commentPreviewState explains why)
-// -- the same convention drawPeerCursors' own Y math already
+// drawHoverTooltip paints one real hover tooltip from p -- the shared
+// drawing routine for all three real hover overlays this package has
+// (task #107, Phase 50's own Comments tooltip, and Phase 58's own Link
+// and spell/grammar tooltips): hover.go's own updateCommentHover/
+// updateLinkHover/updateSpellGrammarHover each keep their own
+// commentPreviewState current every real pointer.Move event, RenderDocument
+// calls this once per overlay every frame. Positioned the same "at the
+// pointer's own X, 16px below its own Y" offset showCommentPreview/
+// showLinkPreview/showSpellGrammarPreview's own identical CSS-left/top
+// pair uses on the real web build (index.html's own single shared CSS
+// rule for all three there too), scrollY subtracted back out here
+// since p's own X/Y are stored in the document's real absolute
+// coordinate space (commentPreviewState's own doc comment explains
+// why) -- the same convention drawPeerCursors' own Y math already
 // establishes. No text-wrapping/ellipsis (index.html's own CSS
 // `max-width: 24em; ... text-overflow: ellipsis`) is attempted: this
 // package has no line-wrapping-within-a-box primitive of its own
 // (model.LayoutDocument's own wrapping is a whole-document layout
 // pass, not a single-string-in-a-box one), a disclosed simplification
 // rather than a hidden gap.
-func drawCommentPreview(canvas *GioCanvas, scrollY float64) {
-	p := canvas.input.commentPreview
+func drawHoverTooltip(canvas *GioCanvas, p commentPreviewState, scrollY float64) {
 	if !p.Visible {
 		return
 	}

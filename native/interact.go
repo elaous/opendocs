@@ -84,14 +84,18 @@ type canvasInput struct {
 	// onto canvas.input instead of *editor for the same "must survive
 	// across frames" reason drag/scroll above already are.
 	designDrag *dragFrameState
-	// commentPreview is the real Comments hover tooltip's own current
-	// state (task #107, Phase 50, hover.go's own updateCommentHover) --
-	// must survive across frames the same reason every other field
-	// here does: a real pointer.Move event only arrives on frames the
-	// pointer actually moved, so the tooltip needs to stay visible
-	// (and render_document.go's own drawCommentPreview needs somewhere
-	// to read it from) on every frame in between too.
-	commentPreview commentPreviewState
+	// commentPreview/linkPreview/spellGrammarPreview are the three real
+	// hover tooltips' own current state (task #107, Phase 50's
+	// hover.go's own updateCommentHover, and Phase 58's own
+	// updateLinkHover/updateSpellGrammarHover) -- must survive across
+	// frames the same reason every other field here does: a real
+	// pointer.Move event only arrives on frames the pointer actually
+	// moved, so each tooltip needs to stay visible (and
+	// render_document.go's own drawHoverTooltip needs somewhere to
+	// read it from) on every frame in between too.
+	commentPreview      commentPreviewState
+	linkPreview         commentPreviewState
+	spellGrammarPreview commentPreviewState
 	// scrollY is how many pixels of document content are scrolled
 	// above the viewport's own top edge -- mirrors main.gox.go's own
 	// ed.scrollY exactly: subtracted from every absolute Y at paint
@@ -384,21 +388,26 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 				}
 			}
 		case pointer.Event:
-			// Comments hover tooltip (task #107, Phase 50) -- mirrors
-			// OnMouseMove's own designMode early-return (Design mode
-			// owns pointer handling entirely while on, hover.go's own
-			// package doc comment) and its own !ed.dragging gate (this
-			// case is unreachable while a button is held at all, see
-			// the pointer.Filter's own comment above for why).
+			// Comments/Link/spell-grammar hover tooltips (task #107,
+			// Phase 50 and Phase 58) -- mirrors OnMouseMove's own
+			// designMode early-return (Design mode owns pointer
+			// handling entirely while on, hover.go's own package doc
+			// comment) and its own !ed.dragging gate (this case is
+			// unreachable while a button is held at all, see the
+			// pointer.Filter's own comment above for why).
 			if canvas.designMode {
 				continue
 			}
 			if e.Kind == pointer.Leave {
 				canvas.input.commentPreview.Visible = false
+				canvas.input.linkPreview.Visible = false
+				canvas.input.spellGrammarPreview.Visible = false
 				continue
 			}
 			x, y := float64(e.Position.X), float64(e.Position.Y)+scrollY
 			updateCommentHover(canvas, d, lay, x, y)
+			updateLinkHover(canvas, d, lay, x, y)
+			updateSpellGrammarHover(canvas, d, lay, x, y)
 		}
 	}
 }
