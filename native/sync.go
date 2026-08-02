@@ -37,6 +37,21 @@
 // hidden" trade-off this codebase already makes elsewhere (e.g.
 // canvas.go's own two-step spellcheck-squiggle approximation,
 // render_document.go's own no-cache SpellCheckRanges recompute).
+//
+// AsyncSyncState (task #107, Phase 52) is the real channel-based
+// handoff this doc comment used to flag as future work -- SyncTick
+// itself is untouched (still a fully real, fully tested synchronous
+// one-shot round trip, and cmd/native/main.go could still call it
+// directly for a hypothetical future "sync now" button), but the
+// per-frame driver now goes through AsyncSyncState instead: the real
+// network I/O (all four HTTP round trips) runs on a background
+// goroutine that touches no *DocState field at all, only local
+// values/copies captured before it starts; the real merge
+// (DocSync.PullRemoteChanges) and the Peers assignment -- the only two
+// things that actually mutate shared state -- happen back on the
+// caller's own thread, inside Poll, once the goroutine's result lands
+// on a channel. See AsyncSyncState's own doc comment below for the
+// full design and exactly which half runs where.
 package native
 
 import (
@@ -46,6 +61,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/crdt"
@@ -250,4 +266,168 @@ func (ds *DocState) SyncTick(ctx context.Context, displayName string) error {
 	}
 	ds.Peers = peers
 	return nil
+}
+
+// SyncTickResult is what one real background async round trip hands
+// back to the caller's own thread via AsyncSyncState's own channel --
+// RemoteOps/Peers still need real application
+// (DocSync.PullRemoteChanges/ds.Peers assignment) by that caller, since
+// neither is safe to do from the goroutine that fetched them (see
+// AsyncSyncState's own doc comment for why).
+type SyncTickResult struct {
+	RemoteOps []crdt.Op
+	Peers     []model.PresencePeer
+	Err       error
+}
+
+// AsyncSyncPollInterval is how often cmd/native/main.go's own
+// gtx.Execute(op.InvalidateCmd{...}) should re-wake the frame loop
+// while a real tick is in flight, so a fast round trip's own result
+// gets applied promptly rather than waiting for the next scheduled
+// tick up to syncTickInterval away -- deliberately short: the extra
+// cost is one more redraw, not a network call, the same "cheap, just a
+// wakeup" posture GrammarLLMDebounceState's own NextWake already takes
+// for the identical reason.
+const AsyncSyncPollInterval = 50 * time.Millisecond
+
+// AsyncSyncState tracks one at-a-time background sync round trip --
+// the real channel-based handoff sync.go's own package doc comment
+// above (and, before this phase, SyncTick's own doc comment) flagged
+// as future work. Zero value is ready to use.
+//
+// The core safety argument: StartTick's own real network I/O (all four
+// real HTTP round trips PushOps/PushPresence/PullOps/PullPresence)
+// runs on a background goroutine that touches no *DocState field at
+// all -- only local values (ops, local presence, the replica string,
+// a snapshot of ds.syncClient) captured on the caller's own thread
+// *before* the goroutine starts, since those two reads
+// (DocSync.PushLocalChanges(ds.Doc), model.LocalPresence(ds.Doc, ...))
+// must happen before control leaves the calling goroutine to avoid
+// racing with a later frame's own real edits to ds.Doc. The two
+// operations that actually mutate shared state --
+// DocSync.PullRemoteChanges(ds.Doc, ...) and the ds.Peers assignment --
+// happen only inside Poll, back on the caller's own thread, once the
+// goroutine's own result has landed on the results channel. No mutex
+// is needed: the channel itself is the only handoff point, and
+// inFlight/results are themselves only ever touched from the caller's
+// own thread (StartTick and Poll), never from the background goroutine
+// (which only ever sends once, at the very end, and never reads either
+// field).
+type AsyncSyncState struct {
+	inFlight bool
+	results  chan SyncTickResult
+}
+
+// InFlight reports whether a real background tick is currently
+// outstanding (StartTick called, Poll not yet drained its result).
+func (as *AsyncSyncState) InFlight() bool {
+	return as.inFlight
+}
+
+// StartTick launches one real sync round trip on a new goroutine, the
+// same real PushOps/PushPresence/PullOps/PullPresence sequence
+// SyncTick's own doc comment already describes -- a no-op if sync was
+// never enabled, or if a previous tick is still in flight, so a caller
+// can call this unconditionally every frame (mirrors
+// GrammarLLMDebounceState's own "safe to call every frame" shape)
+// without ever launching two overlapping round trips against the same
+// relay.
+func (as *AsyncSyncState) StartTick(ctx context.Context, ds *DocState, displayName string) {
+	if as.inFlight || ds.sync == nil {
+		return
+	}
+
+	// The read half of SyncTick -- computing this replica's own
+	// pending ops and current presence -- happens here, synchronously,
+	// on the caller's own thread, not inside the goroutine below: both
+	// calls read ds.Doc, and reading it from two different goroutines
+	// at once (this call's own thread, a later frame's own real edit)
+	// would be exactly the same kind of race writing it concurrently
+	// would be. Snapshotting ds.syncClient too, rather than reading it
+	// from the goroutine, is defensive rather than strictly required
+	// today (nothing ever replaces it after EnableSync's own
+	// already-enabled no-op guard), but keeps the "the goroutine below
+	// touches no *DocState field, only local copies" claim literally
+	// true rather than true-in-practice.
+	ops := ds.sync.PushLocalChanges(ds.Doc)
+	local := model.LocalPresence(ds.Doc, ds.Doc.Replica, displayName, model.PeerColorFor(ds.Doc.Replica))
+	replica := ds.Doc.Replica
+	client := ds.syncClient
+
+	as.inFlight = true
+	if as.results == nil {
+		as.results = make(chan SyncTickResult, 1)
+	}
+	go func() {
+		var res SyncTickResult
+		if len(ops) > 0 {
+			if err := client.PushOps(ctx, ops); err != nil {
+				res.Err = err
+				as.results <- res
+				return
+			}
+		}
+		_ = client.PushPresence(ctx, local) // best-effort, mirrors SyncTick's own posture
+
+		remoteOps, err := client.PullOps(ctx)
+		if err != nil {
+			res.Err = err
+			as.results <- res
+			return
+		}
+		res.RemoteOps = remoteOps
+
+		peers, err := client.PullPresence(ctx, replica)
+		if err != nil {
+			res.Err = err
+			as.results <- res
+			return
+		}
+		res.Peers = peers
+		as.results <- res
+	}()
+}
+
+// Poll drains one pending result, if any, without ever blocking -- a
+// caller should call this every frame regardless of whether StartTick
+// was just called in that same frame (a previous frame's own tick may
+// only now have finished). Applies the real merge
+// (DocSync.PullRemoteChanges) and the real ds.Peers assignment itself,
+// here, on the caller's own thread -- the one and only place either is
+// touched, which is what makes the whole design race-free with no lock
+// needed despite the background goroutine having fetched the data that
+// feeds them. Returns the real error a failed round trip returned, if
+// any (nil on success or when nothing was pending) -- mirrors
+// SyncTick's own "best-effort past the first real failure" posture: a
+// dropped tick corrects itself on the next one.
+func (as *AsyncSyncState) Poll(ds *DocState) error {
+	select {
+	case res := <-as.results:
+		as.inFlight = false
+		if res.Err != nil {
+			return res.Err
+		}
+		ds.sync.PullRemoteChanges(ds.Doc, res.RemoteOps)
+		ds.Peers = res.Peers
+		return nil
+	default:
+		return nil
+	}
+}
+
+// NextWake reports when cmd/native/main.go's own
+// gtx.Execute(op.InvalidateCmd{...}) should next wake the frame loop:
+// AsyncSyncPollInterval away while a real tick is in flight (so Poll
+// gets re-checked promptly rather than waiting up to a full
+// syncTickInterval for the next scheduled tick), or nextTick
+// (the caller's own lastTick+syncTickInterval) otherwise -- whichever
+// is sooner, so a scheduled tick that's already due sooner than one
+// more poll interval away is never pushed out.
+func (as *AsyncSyncState) NextWake(now, nextTick time.Time) time.Time {
+	if as.inFlight {
+		if soon := now.Add(AsyncSyncPollInterval); soon.Before(nextTick) {
+			return soon
+		}
+	}
+	return nextTick
 }

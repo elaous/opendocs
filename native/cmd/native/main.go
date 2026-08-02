@@ -247,6 +247,17 @@ func run(w *app.Window) error {
 		syncDisplayName = "Anonymous" // mirrors presenceDisplayName's own fallback
 	}
 	var lastSyncTick time.Time
+	// asyncSync (task #107, Phase 52) replaces the earlier Phase-45
+	// synchronous-per-tick call below with the real channel-based
+	// handoff sync.go's own doc comment used to flag as future work --
+	// StartTick's own real network I/O now runs on a background
+	// goroutine (touching no *DocState field at all), Poll applies the
+	// real merge/Peers assignment back here every frame. See
+	// native.AsyncSyncState's own doc comment (sync.go) for the full
+	// design; this loop only wires StartTick/Poll/NextWake against it,
+	// the same "main.go only wires a testable *State" split
+	// grammarDebounce below already follows.
+	var asyncSync native.AsyncSyncState
 
 	// Grammar LLM (task #107, Phase 46) is opt-in via cfg's own
 	// GrammarBackendURL rather than a fresh env var -- unlike sync's
@@ -278,23 +289,26 @@ func run(w *app.Window) error {
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			// A real tick every syncTickInterval, driven by
-			// op.InvalidateCmd rather than a background goroutine's own
-			// timer -- see sync.go's own doc comment for why SyncTick
-			// runs synchronously on this same goroutine (a genuine data-
-			// race risk on native that editor/main.gox.go's own
-			// goroutine-per-tick approach never faces under WASM's
-			// single-threaded runtime). gtx.Now, not time.Now(): Gio's
-			// own recommended source for frame-relative timing, the same
-			// clock scroll.go's own gesture.Scroll.Update already reads.
+			// op.InvalidateCmd rather than a fixed-rate background
+			// goroutine timer. StartTick launches the real network I/O
+			// on its own goroutine (a no-op if one's already in flight);
+			// Poll drains whatever's landed and applies it, every frame,
+			// regardless of whether this exact frame is the one that
+			// called StartTick -- a fast round trip's own result can
+			// land, and get applied, well before the next scheduled
+			// tick. gtx.Now, not time.Now(): Gio's own recommended
+			// source for frame-relative timing, the same clock scroll.go's
+			// own gesture.Scroll.Update already reads.
 			if doc.SyncEnabled() {
 				if gtx.Now.Sub(lastSyncTick) >= syncTickInterval {
 					lastSyncTick = gtx.Now
-					if err := doc.SyncTick(context.Background(), syncDisplayName); err != nil {
-						log.Printf("sync tick failed: %v", err)
-					}
-					canvas.SetPeers(doc.Peers)
+					asyncSync.StartTick(context.Background(), doc, syncDisplayName)
 				}
-				gtx.Execute(op.InvalidateCmd{At: lastSyncTick.Add(syncTickInterval)})
+				if err := asyncSync.Poll(doc); err != nil {
+					log.Printf("sync tick failed: %v", err)
+				}
+				canvas.SetPeers(doc.Peers)
+				gtx.Execute(op.InvalidateCmd{At: asyncSync.NextWake(gtx.Now, lastSyncTick.Add(syncTickInterval))})
 			}
 			// Grammar LLM (task #107, Phase 46) mirrors the sync tick
 			// block just above: EnableGrammarLLM is a no-op once already

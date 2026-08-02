@@ -6700,6 +6700,120 @@ depends on what:
   (async `SyncTick`) is about to address for sync's own identical
   shape, and a future phase could then apply the same fix here too.
 
+  **Phase 52 (done): async `SyncTick` on native, closing the
+  channel-based-handoff gap `sync.go`'s own Phase-45 doc comment
+  explicitly flagged as future work.** Phase 45 shipped `SyncTick`
+  deliberately synchronous: a background goroutine mutating `ds.Doc`/
+  `ds.Peers` while the render loop concurrently read them would be a
+  genuine data race on native's real OS threads (unlike the web
+  build's own `go ed.syncTick()`, safe only because WASM's
+  single-threaded JS runtime never actually runs two goroutines
+  concurrently). That safety argument doesn't disappear this phase --
+  it's exactly why the fix couldn't just be "run `SyncTick` in a
+  goroutine": the fix had to separate the part that's genuinely safe to
+  background (four real HTTP round trips, touching no shared state)
+  from the part that isn't (the real CRDT merge and the `Peers`
+  assignment, both real mutations of `*DocState` fields the render loop
+  reads every frame).
+
+  New `AsyncSyncState` (`native/sync.go`) makes that split explicit as
+  three real methods, `SyncTick` itself left completely untouched
+  (still real, still fully tested, still directly callable for a
+  hypothetical future "sync now" button):
+
+  1. **`StartTick`** does `SyncTick`'s own *read* half --
+     `DocSync.PushLocalChanges(ds.Doc)`/`model.LocalPresence(ds.Doc,
+     ...)` -- synchronously, on the caller's own thread, before
+     launching anything: both calls read `ds.Doc`, and reading it from
+     two different goroutines at once (this call's own thread, a later
+     frame's own real edit) is exactly the same race writing it
+     concurrently would be, so this snapshot has to happen before
+     control ever leaves the calling goroutine. It then launches a new
+     goroutine carrying only local values -- the computed `ops`, the
+     computed `local` presence, a copy of the replica string, a
+     snapshot of `ds.syncClient` -- through the identical real
+     `PushOps`/`PushPresence`/`PullOps`/`PullPresence` sequence
+     `SyncTick` already used, touching no `*DocState` field at all,
+     genuinely safe to run concurrently with the render loop's own real
+     edits. A no-op if a previous tick is still outstanding (an
+     `inFlight` bool, checked before launching) or sync was never
+     enabled, so a caller can call this unconditionally every frame.
+  2. **`Poll`** drains one pending result from a buffered
+     `chan SyncTickResult` without ever blocking (a `select`/`default`),
+     and -- critically -- applies the real merge
+     (`DocSync.PullRemoteChanges(ds.Doc, ...)`) and the real `ds.Peers`
+     assignment itself, here, back on the caller's own thread. This is
+     the one and only place either is touched, which is what makes the
+     whole design race-free with no mutex needed at all: the channel
+     itself is the sole handoff point, and `inFlight`/`results` are
+     themselves only ever touched from the caller's own thread (never
+     from the background goroutine, which only ever sends once, at the
+     very end).
+  3. **`NextWake(now, nextTick)`** reports when
+     `cmd/native/main.go`'s own `gtx.Execute(op.InvalidateCmd{...})`
+     should next wake the frame loop -- a new `AsyncSyncPollInterval`
+     (50ms) away while a tick is in flight (so a fast round trip's own
+     result gets applied within 50ms rather than waiting up to a full
+     `syncTickInterval`, 1.2s, for the next scheduled tick), or
+     `nextTick` otherwise, whichever is sooner. `cmd/native/main.go`'s
+     own frame loop now calls `StartTick`/`Poll`/`NextWake` every
+     frame `doc.SyncEnabled()` is true, replacing the direct
+     `doc.SyncTick(...)` call outright; `canvas.SetPeers(doc.Peers)`
+     moved from inside the old tick-triggered block to run every frame
+     unconditionally (cheap, the same "SetGrammarCheck every frame too"
+     posture Phase 46 already established), since `Poll` -- not
+     `StartTick` -- is what actually updates `doc.Peers` now, and that
+     can happen on a different frame than the one that started the
+     tick.
+
+  Verified with 10 new tests (`native/sync_test.go`, alongside the
+  existing `SyncClient`/`SyncTick` HTTP-backed tests from Phase 45,
+  unchanged):
+  `TestAsyncSyncStateStartTickIsANoOpWhenSyncNeverEnabled`,
+  `TestAsyncSyncStatePollIsANoOpWithNothingPending`,
+  `TestAsyncSyncStateNextWakeReturnsNextTickWhenNotInFlight`,
+  `TestAsyncSyncStateNextWakePollsSoonerWhileInFlight`,
+  `TestAsyncSyncStateNextWakeNeverExceedsNextTick` (all pure/fast); a
+  new `newDelayedSyncServer` helper (a real `syncserver.Handler` wrapped
+  with a fixed artificial delay before every response) backs three real
+  timing-dependent tests --
+  `TestAsyncSyncStateStartTickIsANoOpWhileAlreadyInFlight` (the real
+  guard proof: a second `StartTick` call while the first is still
+  outstanding must not double the real HTTP request count against the
+  delayed relay -- `InFlight()` alone can't distinguish a working guard
+  from a second goroutine's own channel send just sitting blocked
+  behind an already-full buffered slot, so this test counts real
+  requests instead, asserting exactly 4, not 8),
+  `TestAsyncSyncStateGoroutineNeverTouchesDocStateConcurrently` (the
+  real core-safety proof: mutates `ds.Doc` from the test's own thread
+  while a real tick is still genuinely in flight against the delayed
+  relay -- the exact concurrent-access pattern the render loop
+  exercises every frame; this test's own in-process assertions are
+  deliberately minimal, since the real proof is `go test -race`
+  catching nothing here, not an in-process assertion), and
+  `TestAsyncSyncStateConvergesTwoRealReplicasOverRealHTTP` (mirrors
+  Phase 45's own two-replica convergence test exactly, driven through
+  `StartTick`/`Poll` instead of a direct `SyncTick` call, plus a new
+  `waitForAsyncSync` bounded-retry-loop test helper any test observing
+  a genuinely concurrent background operation needs). `gofmt -l .`/
+  `go build ./...`/`go vet ./...` clean; the full `native` suite (every
+  earlier phase's own tests plus these 10) passes clean both plainly
+  (22.4s) and under `go test -race` (44.5s, no race detected --
+  the real proof this phase's own core safety claim holds), both run
+  via `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`
+  (Phase 51's own environment fix, still needed this phase --
+  unrelated, still no `/dev/dri` in this container). `editor` unaffected
+  (no `editor/*` files touched) -- re-confirmed clean regardless
+  (`go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go vet` all
+  clean).
+
+  Remaining, explicitly still open: `GrammarLLMCheck` (Phase 46) is
+  still synchronous -- this phase's own design (the read-then-
+  background-then-apply split) is directly reusable for it too, a
+  future phase's own bounded follow-up, not attempted here since this
+  session's own explicit next item is cross-component integration
+  testing instead, not a second application of this same pattern.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each

@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 51 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 52 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -561,13 +561,25 @@ selection needs exactly what Phase 18 just added.
     (native has no page URL to carry the web build's own `?sync=`),
     with a real periodic tick driven by `gtx.Execute(op.InvalidateCmd{...})`
     in `cmd/native/main.go` -- `editor/model/sync.go`'s own `DocSync`
-    needed no changes at all, already fully portable. Deliberately
-    synchronous (blocks the tick's own frame rather than a background
-    goroutine): the web build's own `go ed.syncTick()` is only safe
-    under WASM's single-threaded runtime, a property that doesn't
-    carry over to real native OS threads, so this avoids a genuine
-    data race rather than reproducing an unsafe pattern. As of Phase
-    46, LLM-backed grammar checking is done too: a new `native/grammar.go`
+    needed no changes at all, already fully portable. Originally
+    deliberately synchronous (blocking the tick's own frame rather than
+    a background goroutine): the web build's own `go ed.syncTick()` is
+    only safe under WASM's single-threaded runtime, a property that
+    doesn't carry over to real native OS threads, so a naive background
+    goroutine mutating `ds.Doc`/`ds.Peers` while the render loop
+    concurrently read them would have been a genuine data race. As of
+    Phase 52, this is resolved without giving up that safety property:
+    a new `AsyncSyncState` (`native/sync.go`) splits `SyncTick`'s own
+    real work into a genuinely safe-to-background half (all four real
+    HTTP round trips, touching no `*DocState` field, running on a real
+    goroutine) and a must-stay-on-the-caller's-own-thread half (the
+    real CRDT merge and the `Peers` assignment, both applied inside a
+    new `Poll` method, called every frame back on the render loop's own
+    thread) -- handed off through a channel, no mutex needed. `SyncTick`
+    itself is untouched and still fully real/tested, just no longer
+    `cmd/native/main.go`'s own per-frame driver. Verified with
+    `go test -race`, not just the plain suite: no race detected. As of
+    Phase 46, LLM-backed grammar checking is done too: a new `native/grammar.go`
     (`GrammarClient`, `DocState.EnableGrammarLLM`/`GrammarLLMEnabled`/
     `GrammarLLMCheck`) reaches a local Ollama server over plain
     `net/http`, reusing `editor/grammarllm`'s own (now-exported)
@@ -1214,6 +1226,28 @@ selection needs exactly what Phase 18 just added.
   and the suite then passed clean with no flake at all:
   `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless go
   test ./... -count=1`.
+- **New in Phase 52**: 10 new tests in `native/sync_test.go` -- 5 pure/
+  fast (`TestAsyncSyncStateStartTickIsANoOpWhenSyncNeverEnabled`,
+  `TestAsyncSyncStatePollIsANoOpWithNothingPending`,
+  `TestAsyncSyncStateNextWakeReturnsNextTickWhenNotInFlight`,
+  `TestAsyncSyncStateNextWakePollsSoonerWhileInFlight`,
+  `TestAsyncSyncStateNextWakeNeverExceedsNextTick`), plus 5 backed by a
+  new `newDelayedSyncServer` helper (a real relay wrapped with an
+  artificial response delay) proving the real concurrency guarantees:
+  `TestAsyncSyncStateStartTickIsANoOpWhileAlreadyInFlight` (counts real
+  HTTP requests to prove a second overlapping tick was actually
+  refused, not just that `InFlight()` read true),
+  `TestAsyncSyncStateGoroutineNeverTouchesDocStateConcurrently` (mutates
+  `ds.Doc` from the test's own thread while a real tick is genuinely in
+  flight), `TestAsyncSyncStateConvergesTwoRealReplicasOverRealHTTP`.
+  `gofmt -l .`/`go build ./...`/`go vet ./...` clean; the full `native`
+  suite (every earlier phase's own tests plus these 10) passes clean
+  both plainly (22.4s) and under `go test -race` (44.5s, no race
+  detected -- the real proof this phase's own core safety claim
+  holds), both via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`
+  (still needed this phase, same as Phase 51 -- unrelated, still no
+  `/dev/dri` in this container).
 
 **What's still missing, and why it matters:**
 
