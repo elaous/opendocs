@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 59 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 60 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -1409,6 +1409,26 @@ selection needs exactly what Phase 18 just added.
   `editor/` re-confirmed clean and unaffected (plain and
   `GOOS=js GOARCH=wasm` builds both clean) -- no `editor/*` files
   touched this phase, nor `gojiberry`.
+- **New in Phase 60**: no new `Test` functions, but this package's
+  first real `go test -bench` coverage -- new `native/perf_test.go`,
+  `BenchmarkLayoutDocument`/`BenchmarkRenderDocumentWithSpellGrammarCheck`/
+  `BenchmarkRenderDocumentWithoutSpellGrammarCheck`/`BenchmarkPersist`
+  against a realistic 60-paragraph synthetic document, no GPU/
+  `headless.Window` involved (see that file's own package doc comment
+  for why none is needed). Run via
+  `go test -run '^$' -bench=. -benchmem .`, not part of the default
+  `go test ./...` run (Go's own `-bench` opt-in, same as
+  `editor/perf_test.go`'s own `BenchmarkMemoryGrowth`). The real
+  numbers this first run found -- and what they mean -- are written up
+  in this file's own testing-gap paragraph above ("No perf/benchmark
+  coverage") and in `docs/ROADMAP.md`'s own Phase 60 writeup. `gofmt -l .`/
+  `go build ./...`/`go vet ./...` clean; the full `native` suite (every
+  earlier phase's own tests, benchmarks excluded by default) passes
+  clean under `go test -race` (41.7s, no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
+  `editor/` re-confirmed clean and unaffected (plain and
+  `GOOS=js GOARCH=wasm` builds both clean) -- no `editor/*` files
+  touched this phase, nor `gojiberry`.
 
 **What's still missing, and why it matters:**
 
@@ -1445,32 +1465,41 @@ selection needs exactly what Phase 18 just added.
   emulator (or a real device) -- Gio's own touch/gesture handling,
   font rendering, and window-sizing behavior can differ from the
   desktop headless path in ways a same-host pixel diff can't catch.
-- **No perf/benchmark coverage.** The web build has a dedicated perf/
-  memory-leak test (task #189, `e2e/perf_memory.ts`). Native has
-  nothing analogous yet. The concrete risk worth benchmarking once
-  Tier A lands: `RenderDocument` calls `model.LayoutDocument` (a full
-  document rescan, not incremental) on every frame, and
-  `render_document.go`'s own `lineOfChar` helper rescans from 0 per
-  visible character by its own documented design ("fine at this
-  drawing pass's own scale ... were this a hot path over large
-  documents it would want the same incremental tracking"). That's fine
-  for the current, deliberately-narrow read-only canvas; it stops being
-  fine the moment every keystroke triggers a full relayout of a large,
-  multi-page document. Worth a `go test -bench` in `native/` measuring
-  `RenderDocument` against a large synthetic document before Tier A's
-  keyboard-input work ships, so a regression there is caught by a
-  number, not a felt slowdown.
+- ~~**No perf/benchmark coverage.**~~ **Done (task #107, Phase 60).**
+  New `native/perf_test.go` adds real `go test -bench` coverage --
+  `BenchmarkLayoutDocument`, `BenchmarkRenderDocumentWithSpellGrammarCheck`/
+  `BenchmarkRenderDocumentWithoutSpellGrammarCheck`, and `BenchmarkPersist`
+  -- against a realistic 60-paragraph/~5,900-character synthetic
+  document, exactly the "before Tier A's keyboard-input work ships"
+  ask this paragraph used to make (moot now that Tier A/B are both
+  fully done, but the coverage itself was still genuinely missing).
+  The real numbers this first run found, on this sandbox's own CPU:
+  `LayoutDocument` ~18ms/op; `RenderDocument` ~520-530ms/op regardless
+  of whether spellcheck/grammar are on (canvas.spell/canvas.grammar's
+  own per-character range lookups turn out cheap, not the bottleneck
+  their own doc comments might suggest); `persist()` ~30ms/op. The real
+  finding: `RenderDocument` is ~30x `LayoutDocument`'s own cost for the
+  identical document, and the reason is `canvas.go`'s own `FillText` --
+  it re-shapes text via `c.shaper.LayoutString` on every single call,
+  and `RenderDocument` calls it once per *character*, not once per
+  same-format run, so a ~5,900-character document pays ~5,900
+  individual real text-shaping calls every frame. A real, now-provable
+  future optimization (batching same-format runs into one `FillText`
+  call) is left as a disclosed follow-up, not attempted this phase --
+  see `perf_test.go`'s own package doc comment for the full numbers and
+  reasoning.
 
 **Bottom line: yes, new tests are needed for the mobile work, but not
 a wholesale new framework.** The existing headless-GPU pixel-diff
 approach (already proven across 16 phases) extends naturally to
 Tier A's interaction work -- real `pointer.Event`/`key.Event` dispatch
 through a real `input.Router`, same as `render_test.go`'s existing
-click/focus/typing tests already do for panels. What's missing is
-(1) a chained multi-step flow test once there's a cursor to chain
-around, (2) a benchmark once every keystroke triggers a real relayout,
-and (3) eventually, one real on-device/emulator run once there's an
-actual package to install.
+click/focus/typing tests already do for panels. What was missing at
+the time this section was written is now down to one real item: a
+chained multi-step flow test (done, Phase 53's own `e2e_test.go`) and
+a benchmark (done, Phase 60's own `perf_test.go`) have both since
+landed; eventually, one real on-device/emulator run once there's an
+actual package to install remains open.
 
 ## Verified web-build parity
 

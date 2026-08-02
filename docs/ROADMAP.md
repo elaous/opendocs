@@ -7340,6 +7340,68 @@ depends on what:
   phase) -- `editor` re-confirmed clean regardless (plain and
   `GOOS=js GOARCH=wasm` builds both clean).
 
+  **Phase 60 (done): real `go test -bench` coverage for `native/` --
+  the "worth a `go test -bench` ... before it stops being fine" posture
+  this thread's own doc comments have repeatedly deferred to
+  (`render_document.go`'s own `spellRanges`/`grammarIssues` recompute
+  comments, `persist.go`'s own "worth debouncing once perf actually
+  matters" line, and `MOBILE.md`'s own long-standing "No perf/benchmark
+  coverage" testing-gap paragraph), never actually built until now.**
+  New `native/perf_test.go` mirrors `gojiberry/buffer/gapbuffer_bench_test.go`'s
+  own shape -- a realistic document size, plain `testing.B` loops, no
+  `headless.Window`/real GPU rasterization involved at all:
+  `model.LayoutDocument` only needs a `model.TextMeasurer`
+  (`GioCanvas.MeasureTextWidth`, CPU-side text shaping via `th.Shaper`),
+  and `RenderDocument` only needs a real `layout.Context` wrapping a
+  real `op.Ops` (`canvas.Begin` just stores it), so these benchmarks
+  measure this package's own CPU cost, not the software-Mesa
+  rasterizer `xvfb-run` wires up for every other headless-GPU test
+  here. `buildBenchDocument` builds a 60-paragraph/~5,900-character
+  document with a real misspelling and a real double space in every
+  paragraph, so the spellcheck/grammar squiggle passes have real
+  matches to walk, not an empty fast path.
+
+  Four benchmarks: `BenchmarkLayoutDocument`,
+  `BenchmarkRenderDocumentWithSpellGrammarCheck`/
+  `BenchmarkRenderDocumentWithoutSpellGrammarCheck` (run side by side,
+  the gap between their own ns/op figures isolates real spellcheck+
+  grammar squiggle-pass cost), and `BenchmarkPersist` (a real baseline
+  task #107 Phase 61's own debounce fix will compare against).
+
+  The real numbers this first run turned up, on this sandbox's own CPU
+  (`go test -run '^$' -bench=. -benchmem .`): `BenchmarkLayoutDocument`
+  ~18ms/op; `BenchmarkRenderDocumentWithSpellGrammarCheck` ~530ms/op
+  and `BenchmarkRenderDocumentWithoutSpellGrammarCheck` ~520ms/op --
+  essentially identical, meaning `canvas.spell`/`canvas.grammar`'s own
+  per-character range lookups are cheap in practice, *not* the real
+  bottleneck their own doc comments might have suggested;
+  `BenchmarkPersist` ~30ms/op. The real, disclosed finding this
+  benchmark run surfaced, not assumed going in: `RenderDocument` costs
+  ~30x `LayoutDocument`'s own cost for the identical document, and
+  `canvas.go`'s own `FillText` is why -- it re-shapes text via
+  `c.shaper.LayoutString` on every single call, and `RenderDocument`
+  calls it once per *character* (not once per same-format run), so a
+  ~5,900-character document pays ~5,900 individual real text-shaping
+  calls every single frame. A real future optimization -- batching
+  consecutive same-format characters into one `FillText` call instead
+  of one per rune -- is now something this benchmark can prove an
+  actual before/after number for, rather than a change made on
+  intuition alone; left as a disclosed follow-up, not attempted this
+  phase (scoped to adding measurement, not to a rendering-path rewrite
+  this late in the thread).
+
+  Not part of `go test ./...`'s default run (Go's own `-bench` opt-in
+  behavior, the same posture `editor/perf_test.go`'s own
+  `BenchmarkMemoryGrowth` already takes) -- `gofmt -l .`/
+  `go build ./...`/`go vet ./...` clean; the full `native` suite (every
+  earlier phase's own tests, unaffected -- benchmark functions are
+  excluded from a plain `go test ./...` run) passes clean under
+  `go test -race` (41.7s, no race detected) via
+  `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`.
+  `editor`/`gojiberry` both unaffected (no files in either touched this
+  phase) -- `editor` re-confirmed clean regardless (plain and
+  `GOOS=js GOARCH=wasm` builds both clean).
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each
