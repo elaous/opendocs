@@ -19,7 +19,15 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
 // 1.2s timer inside the page, not something a test action can force to
 // completion the way a click/keypress can) until field(state, name)
 // satisfies want, or fails the whole run once timeoutMs elapses.
-async function waitForField(page: Page, name: string, want: (v: string | undefined) => boolean, timeoutMs = 8000): Promise<string | undefined> {
+// 20000ms, not the original 8000ms: each real convergence needs at
+// least one full push+pull round trip on both replicas (up to four
+// real HTTP requests through the relay), and 8000ms left too little
+// margin under real load -- confirmed by re-running this exact test
+// repeatedly and seeing it fail once at "last value: h" (page A's own
+// first keystroke, captured mid-burst by an early tick) despite
+// syncTick firing correctly every 1.2s the whole time (verified
+// directly, not guessed) and every later run completing correctly.
+async function waitForField(page: Page, name: string, want: (v: string | undefined) => boolean, timeoutMs = 20000): Promise<string | undefined> {
   const start = Date.now();
   let last: string | undefined;
   while (Date.now() - start < timeoutMs) {

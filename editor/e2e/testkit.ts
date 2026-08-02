@@ -173,6 +173,23 @@ export async function launchEditor(port: string, chromiumPath: string, querySuff
   // with it, how much of the canvas hand-computed click positions can
   // assume is actually on screen.
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  // Playwright's own per-action default (30000ms) is tuned for one
+  // Chromium instance running alone -- CI runs this script as one of
+  // up to ~43 concurrently-launched instances (editor_test.go's own
+  // 40-script parallel batch plus the sibling t.Parallel() top-level
+  // e2e tests, all sharing one Go `-parallel` gate and, underneath
+  // that, this runner's own small core count), and a real, reproducible
+  // pattern of CI-only (not locally reproducible on quieter hardware)
+  // "element not visible"/timeout failures across otherwise-unrelated
+  // scripts -- a different handful each run -- matches CPU contention
+  // among those instances outrunning that fixed budget, not a bug in
+  // any one script. Doubling it buys real headroom under that
+  // contention without touching the already-settled "why isn't this
+  // just serial" concurrency decision (see editorE2EScripts' own doc
+  // comment in editor_test.go for that investigation) -- a slow local
+  // run still finishes in well under 60s per action either way, so this
+  // only matters when CI's own contention is real.
+  page.setDefaultTimeout(60000);
   const errors: string[] = [];
   page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
   page.on('pageerror', err => errors.push(String(err)));
