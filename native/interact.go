@@ -84,6 +84,14 @@ type canvasInput struct {
 	// onto canvas.input instead of *editor for the same "must survive
 	// across frames" reason drag/scroll above already are.
 	designDrag *dragFrameState
+	// commentPreview is the real Comments hover tooltip's own current
+	// state (task #107, Phase 50, hover.go's own updateCommentHover) --
+	// must survive across frames the same reason every other field
+	// here does: a real pointer.Move event only arrives on frames the
+	// pointer actually moved, so the tooltip needs to stay visible
+	// (and render_document.go's own drawCommentPreview needs somewhere
+	// to read it from) on every frame in between too.
+	commentPreview commentPreviewState
 	// scrollY is how many pixels of document content are scrolled
 	// above the viewport's own top edge -- mirrors main.gox.go's own
 	// ed.scrollY exactly: subtracted from every absolute Y at paint
@@ -269,6 +277,19 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 		key.Filter{Focus: canvas, Name: "X", Required: key.ModCommand},
 		key.Filter{Focus: canvas, Name: "V", Required: key.ModCtrl},
 		key.Filter{Focus: canvas, Name: "V", Required: key.ModCommand},
+		// pointer.Move/pointer.Leave (task #107, Phase 50) are a
+		// distinct Kind from Press/Drag/Release -- Gio only ever
+		// reports Move while no button is held (a button held turns
+		// the identical physical motion into Drag instead), so this
+		// naturally only ever fires for a genuine hover, the same
+		// "not currently dragging" gate editor/main.gox.go's own
+		// OnMouseMove checks explicitly (`!ed.dragging`) for free, with
+		// no separate state of this file's own to track. Delivered
+		// through this same gtx.Event(filters...) call (not
+		// canvas.input.drag.Update's own loop above, which only ever
+		// asks for Press/Drag/Release/Cancel) since gesture.Drag has no
+		// reason to ever see a no-button-down Move at all.
+		pointer.Filter{Target: canvas, Kinds: pointer.Move | pointer.Leave},
 	}
 	for {
 		e, ok := gtx.Event(filters...)
@@ -340,6 +361,22 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 					onEdit()
 				}
 			}
+		case pointer.Event:
+			// Comments hover tooltip (task #107, Phase 50) -- mirrors
+			// OnMouseMove's own designMode early-return (Design mode
+			// owns pointer handling entirely while on, hover.go's own
+			// package doc comment) and its own !ed.dragging gate (this
+			// case is unreachable while a button is held at all, see
+			// the pointer.Filter's own comment above for why).
+			if canvas.designMode {
+				continue
+			}
+			if e.Kind == pointer.Leave {
+				canvas.input.commentPreview.Visible = false
+				continue
+			}
+			x, y := float64(e.Position.X), float64(e.Position.Y)+scrollY
+			updateCommentHover(canvas, d, lay, x, y)
 		}
 	}
 }

@@ -6,7 +6,7 @@ wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
 implementation detail on everything below, `docs/ROADMAP.md`'s own
 task #107 entry for the full phase-by-phase history (Phase 0 through
-Phase 49 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
+Phase 50 as of this writing), and [`SANDBOX.md`](SANDBOX.md) for the
 environment limitations (Android/iOS/macOS builds, voice/dictation,
 interactive verification, touch input) referenced throughout the
 entries below.
@@ -463,8 +463,12 @@ selection needs exactly what Phase 18 just added.
     UI too (`commentspanel.go` -- Add Comment dialog, review-comments
     sidebar with filter tabs/Resolve/Delete/click-to-jump); Edit comment
     (done as of Phase 49, using Phase 48's own new prompt mechanism)
-    and the hover tooltip (still open, needs real pointer-move
-    tracking) round out comments specifically. As
+    and the hover tooltip (done as of Phase 50, `hover.go`'s own new
+    real `pointer.Move`/`pointer.Leave` tracking -- the first real
+    hover-based affordance on native at all; link preview and the
+    spellcheck/grammar inline tooltip could reuse the identical
+    mechanism but aren't wired to it yet) round out comments
+    specifically. As
     of Phase 40, footnotes render too -- a real ordinal reference mark
     plus a real reserved-and-drawn note-text area at the bottom of the
     page (`footnotesByPage`/`drawFootnotes`), and a new `FootnotePanel`
@@ -1170,6 +1174,16 @@ selection needs exactly what Phase 18 just added.
   own tests plus this one) passes clean in 24.4s (one run hit this
   thread's own pre-existing `eglInitialize` flake on four unrelated
   tests; a clean retry passed).
+- **New in Phase 50**: 3 new tests in the new `native/hover_test.go` --
+  `TestUpdateCommentHoverShowsRealCommentTextNearCommentedChar`,
+  `TestPointerNearCharRejectsFarAwayPositions` (both pure logic), and
+  `TestCommentHoverTooltipShowsThroughRealPointerMoveAndHidesOnLeave`
+  (a real `pointer.Move`/`pointer.Leave` through a real `input.Router`,
+  with a real before/after screenshot diff). `gofmt -l .`/
+  `go build ./...`/`go vet ./...` clean; the full `native` suite
+  (every earlier phase's own tests plus these 3) passes clean in
+  27.1s (one run hit this thread's own pre-existing `eglInitialize`
+  flake on two unrelated tests; a clean retry passed).
 
 **What's still missing, and why it matters:**
 

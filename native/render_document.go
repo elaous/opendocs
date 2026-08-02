@@ -108,6 +108,16 @@ const (
 	// unrelated passes and editor/main.gox.go itself keeps them as two
 	// separate hardcoded literals rather than sharing one.
 	grammarSquiggleColor = "rgb(37, 99, 235)"
+	// commentPreviewBg/commentPreviewBorder/commentPreviewText/
+	// commentPreviewFont (task #107, Phase 50) mirror index.html's own
+	// "#comment-preview" CSS rule -- the light-theme values only (its
+	// own --panel-bg/--panel-border/--text custom properties), the
+	// same "no theme-switching story on native yet" posture every
+	// other literal color constant in this file already accepts.
+	commentPreviewBg     = "rgb(255, 255, 255)"
+	commentPreviewBorder = "rgb(209, 213, 219)"
+	commentPreviewText   = "rgb(17, 24, 39)"
+	commentPreviewFont   = "11px sans-serif"
 )
 
 // RenderDocument draws d onto canvas for one frame, against lay (this
@@ -435,6 +445,7 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 
 	drawPeerCursors(canvas, d, lay, scrollY, canvas.peers)
 	drawDesignOverlay(canvas, d, lay, scrollY)
+	drawCommentPreview(canvas, scrollY)
 }
 
 // drawPeerCursors paints task #92's own live collaborator presence
@@ -562,6 +573,42 @@ func drawDesignOverlay(canvas *GioCanvas, d *model.Document, lay *model.Layout, 
 			}
 		}
 	}
+}
+
+// drawCommentPreview paints the real Comments hover tooltip (task
+// #107, Phase 50) from canvas.input.commentPreview -- hover.go's own
+// updateCommentHover keeps that state current every real pointer.Move
+// event. Positioned the same "at the pointer's own X, 16px below its
+// own Y" offset showCommentPreview's own CSS-left/top pair uses,
+// scrollY subtracted back out here since commentPreview's own X/Y are
+// stored in the document's real absolute coordinate space (this
+// file's own package doc comment on commentPreviewState explains why)
+// -- the same convention drawPeerCursors' own Y math already
+// establishes. No text-wrapping/ellipsis (index.html's own CSS
+// `max-width: 24em; ... text-overflow: ellipsis`) is attempted: this
+// package has no line-wrapping-within-a-box primitive of its own
+// (model.LayoutDocument's own wrapping is a whole-document layout
+// pass, not a single-string-in-a-box one), a disclosed simplification
+// rather than a hidden gap.
+func drawCommentPreview(canvas *GioCanvas, scrollY float64) {
+	p := canvas.input.commentPreview
+	if !p.Visible {
+		return
+	}
+	x, y := p.X, p.Y-scrollY+16
+
+	canvas.SetFont(commentPreviewFont)
+	textW := canvas.MeasureTextWidth(p.Text)
+	const padX, padY, h = 6.0, 4.0, 18.0
+	boxW := textW + padX*2
+
+	canvas.SetFillStyle(commentPreviewBg)
+	canvas.FillRect(x, y, boxW, h)
+	canvas.SetStrokeStyle(commentPreviewBorder)
+	canvas.StrokeRect(x, y, boxW, h)
+
+	canvas.SetFillStyle(commentPreviewText)
+	canvas.FillText(p.Text, x+padX, y+h-padY)
 }
 
 // drawPageBackground paints page p's own background image (task #82;

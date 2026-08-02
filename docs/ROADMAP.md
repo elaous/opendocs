@@ -6495,6 +6495,112 @@ depends on what:
   and @mention autocomplete/email notification, explicitly out of
   scope on both platforms per `mention.go`'s own doc comment.
 
+  **Phase 50 (done): Comments hover tooltip on native, closing the one
+  real gap Phase 49's own writeup flagged.** The real, new-infrastructure
+  half every earlier phase's own "not yet" note about link/comment/
+  spellcheck hover tooltips already anticipated: native's own pointer
+  handling (`interact.go`'s `HandleDocumentInput`) only ever processed
+  `gesture.Drag`'s own Press/Drag/Release sequence -- a genuine hover
+  (the pointer moving with *no* button held) was never delivered to it
+  at all, since `gesture.Drag` internally filters for exactly
+  Press/Drag/Release/Cancel and nothing else.
+
+  The fix needed no new gesture abstraction, just one more
+  `event.Filter` registered on the same `canvas` tag every other real
+  filter here already targets:
+  `pointer.Filter{Target: canvas, Kinds: pointer.Move | pointer.Leave}`,
+  added to `HandleDocumentInput`'s own existing `filters` slice
+  (already passed to the same `gtx.Event(filters...)` call key events
+  already flow through). The key real insight, confirmed by reading
+  `gioui.org/io/input/pointer.go`'s own `processPointer`: `Move` and
+  `Drag` are genuinely distinct `Kind`s at the router level -- a real
+  backend only ever reports `Move`, and the router itself rewrites it
+  to `Drag` internally *only* while that same pointer is already
+  pressed (`if p.pressed { e.Kind = pointer.Drag }`). That means a
+  registered `Move` filter naturally, automatically only ever fires for
+  a genuine no-button hover -- the identical `!ed.dragging` gate
+  `editor/main.gox.go`'s own `OnMouseMove` checks explicitly, here
+  free, with no separate state of this file's own needed to track it.
+
+  New `native/hover.go`: `pointerNearChar` ports
+  `editor/main.gox.go`'s own identically-named method verbatim (task
+  #222's own real proximity gate -- a hovered/clicked tooltip only
+  ever appears genuinely near the word it describes, not from anywhere
+  on a mostly-empty canvas the way `HitTest`'s own always-snaps-
+  somewhere index would otherwise imply) -- portable pure logic that
+  happened to be trapped behind `main.gox.go`'s own `js && wasm` build
+  tag purely because it was a method on `*editor`, the same "logic
+  already exists, just needs a new caller" shape this whole thread's
+  own last dozen phases keep finding. `updateCommentHover` mirrors
+  `OnMouseMove`'s own real Comments-tooltip half (`CommentAt`/
+  `pointerNearChar(..., idx-1, ...)`/`commentTextByID`) exactly, storing
+  the result in a new `commentPreviewState` (`Visible`/`Text`/`X`/`Y`)
+  on `canvasInput` -- the same "must survive across frames" placement
+  `designDrag`/`scrollY` already establish, since a real `Move` event
+  only arrives on frames the pointer actually moved, not every frame.
+  New `drawCommentPreview` (`render_document.go`) paints it -- a filled
+  rect plus border plus text mirroring `index.html`'s own real
+  `#comment-preview` CSS rule (light-theme literal values only, the
+  same posture every other hardcoded color constant in this file
+  already takes), positioned the identical "pointer's own X, 16px below
+  its own Y" `showCommentPreview`'s own CSS `left`/`top` pair uses. No
+  text-wrapping/ellipsis is attempted (`GioCanvas` has no single-
+  string-in-a-box wrapping primitive, only whole-document layout) --
+  disclosed, not hidden. Design mode still takes priority the same way
+  it already does for ordinary clicks: `canvas.designMode` short-
+  circuits the new pointer-event case before it ever touches hover
+  state, mirroring `OnMouseMove`'s own early return.
+
+  Link preview (task #101) and the spellcheck/grammar inline tooltip
+  (task #160) are deliberately not wired to this same new `Move`
+  filter this phase -- `hover.go`'s own package doc comment flags that
+  the identical mechanism would cover them too, a real, bounded
+  follow-up, just not attempted here (Comments' own tooltip was this
+  session's own explicit next item, not a survey of every hover
+  affordance at once).
+
+  A real bug was caught and fixed while writing this phase's own
+  render test, not routed around: the first draft queued a `Move`
+  event, called one frame, and immediately screenshotted -- and found
+  nothing painted, despite `commentPreview.Visible` correctly reading
+  `true` right after that same call. The cause: `RenderDocument` (and
+  `drawCommentPreview` with it) paints *before* `HandleDocumentInput`
+  processes that same frame's own queued pointer event -- an identical
+  one-frame lag `interact.go`'s own `scrollY` update already discloses
+  ("updated here ... rather than before ... imperceptible" for a real,
+  continuously-repainting window), just invisible until a test tries to
+  capture exactly one screenshot per logical frame. Fixed by rendering
+  one additional frame (no new event queued) before each screenshot --
+  not a code defect, a real property of this package's own frame
+  ordering that the test itself needed to account for.
+
+  Verified with 3 new tests. `native/hover_test.go` (mixing pure-logic
+  and real headless-GPU + `input.Router` rigor, the same split this
+  thread's own last several phases already establish):
+  `TestUpdateCommentHoverShowsRealCommentTextNearCommentedChar`,
+  `TestPointerNearCharRejectsFarAwayPositions` (both pure, no GPU), and
+  the centerpiece,
+  `TestCommentHoverTooltipShowsThroughRealPointerMoveAndHidesOnLeave` --
+  a real `pointer.Event{Kind: pointer.Move}` (the identical event
+  `interact_test.go`'s own `dragTo` helper already builds, just never
+  preceded by a real Press here, so the router never rewrites it to
+  `Drag`) reaches the real new filter, shows real ink at the real
+  tooltip's own border color, and a real `pointer.Leave` hides it
+  again (confirmed by a real before/after screenshot diff, not just
+  the state flag). `gofmt -l .`/`go build ./...`/`go vet ./...` clean;
+  the full `native` suite (every earlier phase's own tests plus these
+  3) passes clean under
+  `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./... -count=1` (27.1s;
+  one run hit this thread's own pre-existing `eglInitialize` flake on
+  two unrelated tests; a clean retry passed). `editor` unaffected (no
+  `editor/*` files touched) -- re-confirmed clean regardless.
+
+  Remaining, explicitly still open: link preview and the spellcheck/
+  grammar inline tooltip, disclosed above as a real, bounded follow-up
+  using the identical new `pointer.Move` mechanism, not attempted this
+  phase; and the tooltip's own text-wrapping/ellipsis, a cosmetic gap
+  for a genuinely long comment, not a functional one.
+
 - **Research: rename the repo from `OnDesign` to `opendocs` (task
   #212). Not started -- scoping only, no rename in progress.** Three
   genuinely separable concerns hide inside "rename the repo," each
