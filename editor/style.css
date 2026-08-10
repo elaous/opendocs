@@ -244,6 +244,23 @@ body { font-family: sans-serif; margin: 1em; background: var(--bg); color: var(-
    plain neutral panel look. */
 #comment-preview { background: #fff8e1; color: #6b5300; border-color: #ffe082; }
 body.dark #comment-preview { background: #4a3f14; color: #ffe082; border-color: #7a6420; }
+/* Task: link/anchor preview -- unlike comment/spellgrammar's own
+   read-only tooltips, #link-preview is a real click target (opens an
+   external href in a new tab, or scrolls to an internal anchor's own
+   text -- link.go's followLinkPreview), so it needs the shared rule's
+   own pointer-events: none overridden back to auto (without this, the
+   element is present and visible but every pointer event -- hover,
+   click alike -- passes straight through to whatever's underneath it,
+   the same way the shared rule already keeps comment/spellgrammar's
+   own tooltips inert on purpose) plus a pointer cursor to actually
+   look clickable. An internal anchor's own preview (the anchored
+   text itself, not a raw href -- showLinkPreview's own doc comment)
+   gets a light blue tint, echoing the Link character style's own
+   Google-Docs-blue (model/styles.go) the same way comment-preview's
+   own tint echoes its canvas-side highlight color. */
+#link-preview { pointer-events: auto; cursor: pointer; }
+#link-preview.link-preview-internal { background: #e8f0fe; color: #1a73e8; border-color: #aecbfa; }
+body.dark #link-preview.link-preview-internal { background: #1a2a44; color: #8ab4f8; border-color: #3c5c8f; }
 /* A centered overlay modal, unlike the font picker's button-anchored
    dropdown -- editing a style's several fields needs real room, and
    isn't naturally "under" any one toolbar control the way a font

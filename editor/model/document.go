@@ -125,6 +125,15 @@ type CharFormat struct {
 	// "" means "not a footnote mark" -- true for every character except
 	// the handful of real FootnoteMark runes a document contains.
 	FootnoteID string
+	// AnchorID marks a character as covered by one of document.Anchors'
+	// own entries (anchor.go) -- an in-document link *target*, the same
+	// "attach metadata to the character itself" trick CommentID already
+	// uses, so an anchor's own range survives ordinary insert/delete the
+	// identical way. "" means no anchor. A character carries at most one
+	// AnchorID -- overlapping anchors aren't modeled, the same v1 scope
+	// cut CommentID's own doc comment already takes for overlapping
+	// comments.
+	AnchorID string
 	// Hyphenatable marks a character as eligible for task #97's own
 	// word-lookahead hyphenation at layout time (hyphenation.go/
 	// layout.go) -- set via ToggleSelectionFormatAllCursors
@@ -217,6 +226,10 @@ type Document struct {
 	// never-reused-per-document shape blockSeq/commentSeq give their
 	// own IDs -- see footnote.go.
 	footnoteSeq int
+	// anchorSeq is nextAnchorID's own counter, the same
+	// never-reused-per-document shape blockSeq/commentSeq/footnoteSeq
+	// give their own IDs -- see anchor.go.
+	anchorSeq int
 
 	// Comments holds every review comment ever added (task #80,
 	// comment.go) -- both open and resolved, so a document keeps
@@ -231,6 +244,12 @@ type Document struct {
 	// FootnoteMark character it's anchored to (charFormat.FootnoteID),
 	// not here, the same split Comments/CommentID already establishes.
 	Footnotes []Footnote
+
+	// Anchors holds every named in-document link target ever added
+	// (anchor.go) -- each entry's own range lives on the characters it
+	// covers (charFormat.AnchorID), not here, the same split Comments/
+	// CommentID already establishes.
+	Anchors []Anchor
 
 	// ColumnFrames/PageFrames hold Design mode's explicit frame
 	// overrides -- see frames.go's own doc comment for the template-
@@ -1124,16 +1143,18 @@ func (d *Document) SetSelectionHighlightAllCursors(color string) {
 	}
 }
 
-// visualFormat returns f with Href/CommentID/FootnoteID/Hyphenatable
-// zeroed -- the "visual formatting only" scope clearSelectionFormat
-// already draws, reused here so Copy Formatting's own snapshot/apply
-// pair can never carry a copied selection's own hyperlink destination,
-// comment-thread anchor, footnote-mark anchor, or hyphenation
-// eligibility onto an unrelated run of text it gets painted onto.
+// visualFormat returns f with Href/CommentID/FootnoteID/AnchorID/
+// Hyphenatable zeroed -- the "visual formatting only" scope
+// clearSelectionFormat already draws, reused here so Copy Formatting's
+// own snapshot/apply pair can never carry a copied selection's own
+// hyperlink destination, comment-thread anchor, footnote-mark anchor,
+// in-document anchor target, or hyphenation eligibility onto an
+// unrelated run of text it gets painted onto.
 func visualFormat(f CharFormat) CharFormat {
 	f.Href = ""
 	f.CommentID = ""
 	f.FootnoteID = ""
+	f.AnchorID = ""
 	f.Hyphenatable = false
 	return f
 }
@@ -1156,17 +1177,17 @@ func (d *Document) SelectionFormat() (CharFormat, bool) {
 
 // applySelectionFormat overwrites every *visual* charFormat field
 // (the same set clearSelectionFormat resets) across [lo, hi) with f's
-// own values, leaving each character's own Href/CommentID/FootnoteID
-// exactly as they already were -- f itself never carries them either
-// (see visualFormat), so there's nothing to overwrite them with even
-// by accident.
+// own values, leaving each character's own Href/CommentID/FootnoteID/
+// AnchorID exactly as they already were -- f itself never carries them
+// either (see visualFormat), so there's nothing to overwrite them with
+// even by accident.
 func (d *Document) applySelectionFormat(lo, hi int, f CharFormat) {
 	if hi <= lo || lo < 0 || hi > d.Len() {
 		return
 	}
 	for i := lo; i < hi; i++ {
 		existing := d.FmtAt(i)
-		f.Href, f.CommentID, f.FootnoteID = existing.Href, existing.CommentID, existing.FootnoteID
+		f.Href, f.CommentID, f.FootnoteID, f.AnchorID = existing.Href, existing.CommentID, existing.FootnoteID, existing.AnchorID
 		d.SetFmtAt(i, f)
 	}
 }
@@ -1344,6 +1365,7 @@ type Run struct {
 	Href          string  `json:"href,omitempty"`
 	CommentID     string  `json:"commentId,omitempty"`
 	FootnoteID    string  `json:"footnoteId,omitempty"`
+	AnchorID      string  `json:"anchorId,omitempty"`
 }
 
 // serializedDocument is marshalDocument/unmarshalDocument's wire
@@ -1394,6 +1416,13 @@ type serializedDocument struct {
 	// implicitly too, the same way -- via the FootnoteID already carried
 	// on the relevant Runs entries above.
 	Footnotes []Footnote `json:"footnotes,omitempty"`
+	// Anchors round-trips document.Anchors (anchor.go) -- omitted
+	// entirely for a document with none, so older saves load unchanged.
+	// Each anchor's own range round-trips implicitly, via the AnchorID
+	// already carried on the relevant Runs entries above -- the same
+	// "no separate lo/hi needs saving here" shape Comments/Footnotes
+	// already have.
+	Anchors []Anchor `json:"anchors,omitempty"`
 	// BackgroundMode/BackgroundImages round-trip document.BackgroundMode/
 	// BackgroundImages (task #82) -- omitted entirely for a document
 	// that's never opened the background image panel, so older saves
@@ -1447,7 +1476,7 @@ func (d *Document) Runs() []Run {
 			out[m-1].FontSize == c.Fmt.FontSize && out[m-1].FontFamily == c.Fmt.FontFamily &&
 			out[m-1].Color == c.Fmt.Color && out[m-1].Highlight == c.Fmt.Highlight &&
 			out[m-1].Href == c.Fmt.Href && out[m-1].CommentID == c.Fmt.CommentID &&
-			out[m-1].FootnoteID == c.Fmt.FootnoteID {
+			out[m-1].FootnoteID == c.Fmt.FootnoteID && out[m-1].AnchorID == c.Fmt.AnchorID {
 			out[m-1].Text += string(c.Rune)
 			continue
 		}
@@ -1460,6 +1489,7 @@ func (d *Document) Runs() []Run {
 			Color: c.Fmt.Color, Highlight: c.Fmt.Highlight, Href: c.Fmt.Href,
 			CommentID:  c.Fmt.CommentID,
 			FootnoteID: c.Fmt.FootnoteID,
+			AnchorID:   c.Fmt.AnchorID,
 		})
 	}
 	return out
@@ -1480,6 +1510,7 @@ func MarshalDocument(d *Document) (string, error) {
 		PageSize:      d.PageSize, PageW: d.PageW, PageH: d.PageH,
 		Comments:           d.Comments,
 		Footnotes:          d.Footnotes,
+		Anchors:            d.Anchors,
 		BackgroundMode:     d.BackgroundMode,
 		BackgroundImages:   d.BackgroundImages,
 		Tags:               d.Tags,
@@ -1520,6 +1551,7 @@ func UnmarshalDocument(data, replica string) (*Document, error) {
 				StyleName: r.StyleName, FontSize: r.FontSize, FontFamily: r.FontFamily,
 				Color: r.Color, Highlight: r.Highlight, Href: r.Href, CommentID: r.CommentID,
 				FootnoteID: r.FootnoteID,
+				AnchorID:   r.AnchorID,
 			}})
 		}
 	}
@@ -1530,6 +1562,7 @@ func UnmarshalDocument(data, replica string) (*Document, error) {
 	d.PageSize, d.PageW, d.PageH = sd.PageSize, sd.PageW, sd.PageH
 	d.Comments = sd.Comments
 	d.Footnotes = sd.Footnotes
+	d.Anchors = sd.Anchors
 	d.BackgroundMode = sd.BackgroundMode
 	d.BackgroundImages = sd.BackgroundImages
 	d.Tags = sd.Tags

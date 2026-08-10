@@ -858,27 +858,52 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   state = await docState(page);
   assert(field(state, 'text') === 'hello world a page', 'inserting a link at a collapsed cursor inserts new text rather than replacing anything, got: ' + JSON.stringify(field(state, 'text')));
 
-  // The heading picker (a lightweight, no-navigation-required "search"
-  // for an in-document link target) fills the href field with an
-  // internal anchor when a heading is chosen. Own clean document, so
-  // its one heading is unambiguous.
+  // --- Add Anchor (task: link/anchor preview) is the only way to
+  // create an in-document link target: select a word, use the context
+  // menu, and it becomes pickable from the Insert Link dialog's own
+  // anchor dropdown (replaces an earlier heading-based picker). ---
   await page.mouse.click(box.x + 10, box.y + 10);
   await clearDoc(page, box);
-  await page.keyboard.type('# A Heading');
-  await page.keyboard.press('Enter');
-  await page.keyboard.type('body text');
+  await page.keyboard.type('some target text here');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight'); // "some "
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowRight'); // selects "target"
+  state = await docState(page);
+  const anchorX = box.x + parseInt(field(state, 'cursorX')!, 10);
+  const anchorY = box.y + parseInt(field(state, 'cursorY')!, 10) + 5;
+  await canvas.click({ position: { x: anchorX - box.x, y: anchorY - box.y }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  let ctxItems = await page.locator('.canvas-contextmenu button').allTextContents();
+  assert(ctxItems.some(i => i.includes('Add Anchor')), `expected "Add Anchor" on a right-click with a real selection, got ${JSON.stringify(ctxItems)}`);
+  await page.locator('.canvas-contextmenu button', { hasText: 'Add Anchor' }).click();
+  await page.waitForTimeout(150);
+
   await page.click('#toolbar-link');
-  const headingOptions = await page.locator('#link-heading option').count();
-  assert(headingOptions === 2, 'the heading picker lists the document\'s own headings plus its own placeholder entry, got ' + headingOptions);
-  await page.selectOption('#link-heading', { label: 'A Heading' });
+  const anchorOptions = await page.locator('#link-anchor option').allTextContents();
+  assert(anchorOptions.length === 2 && anchorOptions[1] === 'target', `expected the anchor picker to list the placeholder plus the new "target" anchor, got ${JSON.stringify(anchorOptions)}`);
+  await page.selectOption('#link-anchor', { label: 'target' });
   const hrefAfterPick = await page.locator('#link-href').inputValue();
-  assert(hrefAfterPick.startsWith('outline:'), 'choosing a heading filled the href field with an internal anchor, got ' + hrefAfterPick);
+  assert(hrefAfterPick.startsWith('anchor:'), 'choosing an anchor filled the href field with an internal anchor href, got ' + hrefAfterPick);
   await page.click('#link-cancel');
   assert(await page.locator('#link-panel').isHidden(), 'Cancel closed the dialog without inserting anything');
 
+  // --- Insert Link opens positioned near the current selection (like
+  // Add Comment), not at .find-panel's own centered default. ---
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight'); // "some "
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowRight'); // re-select "target"
+  await page.click('#toolbar-link');
+  const linkPanelBox = (await page.locator('#link-panel').boundingBox())!;
+  const viewport = page.viewportSize()!;
+  assert(!(Math.abs(linkPanelBox.x + linkPanelBox.width / 2 - viewport.width / 2) < 5 && Math.abs(linkPanelBox.y + linkPanelBox.height / 2 - viewport.height / 2) < 5),
+    'Insert Link should open anchored near the selection, not centered on the viewport like Find/Table/Footnote');
+  await page.click('#link-cancel');
+
   // --- Link preview on hover: a small tooltip shows a link's own href
-  // whenever the pointer sits over it, and hides once it moves off.
-  // Own clean document, so "hoverLabel" is the only link present.
+  // for an external link, or the anchored text itself for an internal
+  // one -- and, since the preview is now a real click target (task:
+  // link/anchor preview), clicking it opens the href in a new tab or
+  // scrolls to the anchor. Own clean document. ---
   await page.mouse.click(box.x + 10, box.y + 10);
   await clearDoc(page, box);
   await page.keyboard.type('before hoverLabel after');
@@ -897,8 +922,83 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   await page.mouse.move(hoverX, hoverY);
   assert(await page.locator('#link-preview').isVisible(), 'hovering over the link shows the preview tooltip');
   assert((await page.locator('#link-preview').textContent()) === 'https://example.com/hover', 'the tooltip shows the link\'s own href, got ' + await page.locator('#link-preview').textContent());
+
+  await page.evaluate(() => {
+    (window as unknown as { __openedURL: string | null }).__openedURL = null;
+    window.open = (url?: string | URL) => {
+      (window as unknown as { __openedURL: string | null }).__openedURL = String(url);
+      return null;
+    };
+  });
+  await page.locator('#link-preview').click();
+  await page.waitForTimeout(150);
+  const openedURL = await page.evaluate(() => (window as unknown as { __openedURL: string | null }).__openedURL);
+  assert(openedURL === 'https://example.com/hover', `clicking the preview should open its own href in a new tab, got ${openedURL}`);
+  assert(await page.locator('#link-preview').isHidden(), 'clicking the preview hides it immediately');
+
   await page.mouse.move(box.x + box.width - 5, box.y + box.height - 5); // far corner, off any link
+  await page.waitForTimeout(400); // the preview now hides after a short debounce, not immediately -- see hideLinkPreview's own doc comment
   assert(await page.locator('#link-preview').isHidden(), 'moving off the link hides the preview tooltip');
+
+  // --- An internal (anchor:) link's own preview shows the anchored
+  // text itself, and clicking it scrolls/jumps the canvas to that
+  // text rather than opening a new tab (task's own explicit ask: "an
+  // anchor should scroll the page to the text with the anchor"). ---
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('the target phrase itself, referenced later');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowRight'); // "target"
+  state = await docState(page);
+  const tAnchorX = box.x + parseInt(field(state, 'cursorX')!, 10);
+  const tAnchorY = box.y + parseInt(field(state, 'cursorY')!, 10) + 5;
+  await canvas.click({ position: { x: tAnchorX - box.x, y: tAnchorY - box.y }, button: 'right' });
+  await page.waitForSelector('.canvas-contextmenu');
+  await page.locator('.canvas-contextmenu button', { hasText: 'Add Anchor' }).click();
+  await page.waitForTimeout(150);
+  await refocus(page); // clicking the context-menu's own button stole focus from #editor-hidden-input
+
+  await page.keyboard.press('End');
+  await page.keyboard.type(' see here');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('End');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowLeft'); // selects "here" (backwards from the very end)
+  await page.click('#toolbar-link');
+  await page.selectOption('#link-anchor', { label: 'target' });
+  await page.click('#link-insert');
+  await page.waitForTimeout(150);
+
+  state = await docState(page);
+  const cursorBeforeJump = field(state, 'cursor');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('End');
+  for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowLeft'); // solidly inside "here", not at its own start edge (LinkAt checks the character *before* idx)
+  state = await docState(page);
+  const hereX = box.x + parseInt(field(state, 'cursorX')!, 10);
+  const hereY = box.y + parseInt(field(state, 'cursorY')!, 10) + 5;
+  await page.mouse.move(hereX, hereY);
+  assert(await page.locator('#link-preview').isVisible(), 'hovering over the internal link shows the preview tooltip');
+  assert((await page.locator('#link-preview').textContent()) === 'target', `expected the internal link's own preview to show the anchored text "target", got ${JSON.stringify(await page.locator('#link-preview').textContent())}`);
+  assert(await page.locator('#link-preview').evaluate(el => el.classList.contains('link-preview-internal')), 'expected the internal link\'s own preview to carry the link-preview-internal class');
+
+  await page.locator('#link-preview').click();
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  assert(field(state, 'cursor') !== cursorBeforeJump, `expected clicking the internal preview to move the cursor to the anchor, cursor stayed at ${cursorBeforeJump}`);
+  assert(field(state, 'sel') === field(state, 'cursor') + '-' + field(state, 'cursor'), 'expected the cursor to collapse (not select) at the anchor\'s own start');
+
+  // Links render blue (task's own "should be blue like Google Docs")
+  // -- the canvas-rendered color itself isn't practically readable
+  // back via a real pointer/DOM assertion here (a getImageData pixel
+  // scan just picks up the blinking text caret at any point precise
+  // enough to target one specific glyph, not the glyph's own ink), so
+  // this is instead covered where it can actually be verified
+  // deterministically: model.TestEffectiveStyleCascadesLinkColorOntoBlockStyle
+  // (styles_test.go) proves EffectiveStyle resolves a Link-styled
+  // character's color to "#1a73e8", which redrawImpl/render_document.go
+  // both already consume as a fallback layer below any explicit
+  // charFormat.Color override -- see their own doc comments.
 
   // --- Typography: per-character font size and family overrides. The
   // pickers SET a value on the selection (0/"" being "inherit"), and an

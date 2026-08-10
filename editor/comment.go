@@ -23,12 +23,13 @@
 // click-to-jump body (sidebar -> canvas), this is canvas -> sidebar.
 //
 // The Add Comment dialog itself opens anchored to the selection it's
-// commenting on (positionCommentPanel, called from openCommentPanel)
-// rather than sitting at .find-panel's own fixed viewport corner the
-// way find/table/footnote's dialogs do, and can be dragged anywhere
-// afterward via its own grip handle (#comment-panel-drag,
-// wireCommentPanelDrag) -- both exist so the dialog never has to sit
-// on top of the text it's about to annotate.
+// commenting on (positionCommentPanel/positionPanelNearSelection,
+// called from openCommentPanel) rather than sitting at .find-panel's
+// own fixed viewport corner the way find/table/footnote's dialogs do,
+// and can be dragged anywhere afterward via its own grip handle
+// (#comment-panel-drag, wirePanelDrag) -- both exist so the dialog
+// never has to sit on top of the text it's about to annotate.
+// link.go's own Insert Link dialog reuses both directly.
 package editor
 
 import (
@@ -56,7 +57,7 @@ func (ed *editor) wireCommentUI() {
 		ed.element("comments-panel").ClassListAdd("hidden")
 	})
 	ed.wireCommentFilterTabs()
-	ed.wireCommentPanelDrag()
+	ed.wirePanelDrag("comment-panel-drag", "comment-panel")
 }
 
 // openCommentPanel resets #comment-panel's own text field, positions
@@ -80,13 +81,23 @@ func (ed *editor) openCommentPanel() {
 
 // positionCommentPanel sets #comment-panel's own left/top so it opens
 // at the bottom-right corner of the current selection's own bounding
-// box -- called fresh on every openCommentPanel, so wherever a
-// previous open was left after being dragged (wireCommentPanelDrag)
-// never carries over to anchor a different selection. Leaves
-// .find-panel's own CSS default (fixed, top-right of the viewport) in
-// place instead whenever the selection's own screen position can't be
-// computed (guard below) -- a coarse but safe fallback rather than
-// risking an off-screen or zero-sized panel.
+// box -- a thin wrapper over positionPanelNearSelection (below), which
+// link.go's own openLinkPanel reuses directly rather than duplicating
+// this geometry (docs/ROADMAP.md's own Links entry called this out as
+// "a directly reusable pattern here, not a from-scratch design").
+func (ed *editor) positionCommentPanel() {
+	ed.positionPanelNearSelection("comment-panel")
+}
+
+// positionPanelNearSelection sets panelID's own left/top so it opens
+// at the bottom-right corner of the current selection's own bounding
+// box -- called fresh on every open, so wherever a previous open was
+// left after being dragged (wirePanelDrag) never carries over to
+// anchor a different selection. Leaves .find-panel's own CSS default
+// (fixed, top-right of the viewport) in place instead whenever the
+// selection's own screen position can't be computed (guard below) --
+// a coarse but safe fallback rather than risking an off-screen or
+// zero-sized panel.
 //
 // Anchored below the selection, not beside its top the way an earlier
 // revision of this function did: opening below every selected row
@@ -96,7 +107,7 @@ func (ed *editor) openCommentPanel() {
 // where the empty space actually is -- a long or Select-All'd
 // multi-line selection no longer needs special-casing the way it did
 // when this anchored to the top-right corner instead.
-func (ed *editor) positionCommentPanel() {
+func (ed *editor) positionPanelNearSelection(panelID string) {
 	lo, hi := ed.doc.Selection()
 	lay := ed.lastLayout
 	if lay == nil || lo < 0 || hi < lo || hi >= len(lay.Chars) {
@@ -136,7 +147,7 @@ func (ed *editor) positionCommentPanel() {
 	anchorX := rect.Left + rightX*ed.zoom
 	anchorY := rect.Top + (rowBottom-ed.scrollY)*ed.zoom
 
-	panel := ed.element("comment-panel")
+	panel := ed.element(panelID)
 	w, h := float64(panel.OffsetWidth()), float64(panel.OffsetHeight())
 	win := browser.Window()
 	vw, vh := float64(win.InnerWidth()), float64(win.InnerHeight())
@@ -183,17 +194,25 @@ func (ed *editor) positionCommentPanel() {
 // dialog's screen position instead of a Design-mode frame's document-
 // space geometry.
 type panelDragState struct {
+	Panel                      string  // the dragged panel's own element id
 	StartClientX, StartClientY float64 // pointer position when the drag began
 	StartLeft, StartTop        float64 // panel's own left/top (px) at that same moment
 }
 
-// wireCommentPanelDrag wires #comment-panel-drag (a small grip glyph,
-// ui/commentpanel.gox) to let the whole comment dialog be dragged
-// anywhere on screen -- positionCommentPanel only sets its *initial*
-// position each time the dialog opens; this is what lets the user then
-// move it out of the way of the text it's commenting on. Registered
-// once (called from wireCommentUI, itself called once from wire), and
-// deliberately a single persistent MouseMove/MouseUp pair on the whole
+// wirePanelDrag wires handleID (a small grip glyph, e.g.
+// ui/commentpanel.gox's own #comment-panel-drag) to let panelID's
+// whole dialog be dragged anywhere on screen -- positionPanelNearSelection
+// only sets its *initial* position each time the dialog opens; this is
+// what lets the user then move it out of the way of the text it's
+// about. Call once per handle/panel pair (link.go's own wireLinkPanel
+// and this file's wireCommentUI both do); the shared body-level
+// MouseMove/MouseUp pair below is itself only ever registered once
+// (ed.panelDragMoveWired guards it) regardless of how many times this
+// is called, since it's generic over whichever panel ed.panelDrag.Panel
+// currently names -- registering it again per panel would double- (or
+// triple-, ...) apply every subsequent drag's own delta.
+//
+// Deliberately a single persistent MouseMove/MouseUp pair on the whole
 // document body guarded by ed.panelDrag's own nil check -- not a fresh
 // AddEventListener/RemoveEventListener pair added and torn down on
 // every individual drag, which is exactly the leak shape task #190/
@@ -202,41 +221,46 @@ type panelDragState struct {
 // might open/drag/close hundreds of times in a session). MouseMove is
 // wired on the body, not the panel itself: a fast drag can easily move
 // the pointer past the panel's own (fairly small) bounds mid-drag, and
-// this dialog isn't confined to the canvas the way dragFrame is.
-func (ed *editor) wireCommentPanelDrag() {
-	handle := ed.element("comment-panel-drag")
-	panel := ed.element("comment-panel")
+// these dialogs aren't confined to the canvas the way dragFrame is.
+func (ed *editor) wirePanelDrag(handleID, panelID string) {
+	handle := ed.element(handleID)
 	handle.OnMouseDown(func(evt html.MouseEvent) {
 		if evt.Button != 0 {
 			return
 		}
 		evt.PreventDefault()
-		rect := panel.BoundingRect()
+		rect := ed.element(panelID).BoundingRect()
 		ed.panelDrag = &panelDragState{
+			Panel:        panelID,
 			StartClientX: evt.X, StartClientY: evt.Y,
 			StartLeft: rect.Left, StartTop: rect.Top,
 		}
-		panel.ClassListAdd("dragging")
+		ed.element(panelID).ClassListAdd("dragging")
 	})
+	if ed.panelDragMoveWired {
+		return
+	}
+	ed.panelDragMoveWired = true
 	body := ed.document.Body()
 	body.OnMouseMove(func(evt html.MouseEvent) {
 		if ed.panelDrag == nil {
 			return
 		}
 		st := ed.panelDrag
+		panel := ed.element(st.Panel)
 		left := st.StartLeft + (evt.X - st.StartClientX)
 		top := st.StartTop + (evt.Y - st.StartClientY)
 		panel.Style().Set("left", itoa(int(left))+"px")
 		panel.Style().Set("top", itoa(int(top))+"px")
 		panel.Style().Set("right", "auto")
-		panel.Style().Set("transform", "none") // see positionCommentPanel's own doc comment on this
+		panel.Style().Set("transform", "none") // see positionPanelNearSelection's own doc comment on this
 	})
 	body.OnMouseUp(func(evt html.MouseEvent) {
 		if ed.panelDrag == nil {
 			return
 		}
+		ed.element(ed.panelDrag.Panel).ClassListRemove("dragging")
 		ed.panelDrag = nil
-		panel.ClassListRemove("dragging")
 	})
 }
 

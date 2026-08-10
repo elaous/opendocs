@@ -109,6 +109,30 @@ func TestEffectiveStyleCascadesCharacterStyleOntoBlockStyle(t *testing.T) {
 	}
 }
 
+func TestEffectiveStyleCascadesLinkColorOntoBlockStyle(t *testing.T) {
+	// Task: link/anchor preview ("Links should be blue like Google
+	// Docs") -- EffectiveStyle's own Color merge, the analogous cascade
+	// TestEffectiveStyleCascadesCharacterStyleOntoBlockStyle already
+	// proves for Bold/Underline, exercised here for Color specifically
+	// since it's a *replace* (block.Color = char.Color), not an *OR*
+	// the way the boolean fields combine -- a distinct enough merge
+	// rule to deserve its own test.
+	d := newTestDoc("plain link text")
+	c := d.buf.At(7) // inside "link"
+	c.Fmt.StyleName = "Link"
+	d.buf.Set(7, c)
+
+	plain := d.EffectiveStyle(0, 0) // outside the Link run
+	if plain.Color != "" {
+		t.Fatalf("effectiveStyle outside the Link run should carry no color override, got %q", plain.Color)
+	}
+
+	linked := d.EffectiveStyle(0, 7) // inside the Link run
+	if linked.Color != "#1a73e8" {
+		t.Fatalf("effectiveStyle inside the Link run should carry the Link style's own color, got %q", linked.Color)
+	}
+}
+
 func TestStylesRoundTripThroughMarshalUnmarshal(t *testing.T) {
 	d := newTestDoc("styled text")
 	d.Blocks[0].StyleName = "Subtitle"

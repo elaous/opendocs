@@ -930,10 +930,18 @@ func TestRenderDocumentPaintsUnderlineViaLinkStyle(t *testing.T) {
 	if width <= 0 {
 		width = 8
 	}
+	// The underline itself now paints in the Link style's own color
+	// (task: link/anchor preview, "Links should be blue like Google
+	// Docs" -- EffectiveStyle merges Style.Color the same way it
+	// already merges Underline, and this file's own main render loop
+	// reuses charColor, already resolved through that same effStyle
+	// fallback chain, for both the glyph and its underline/
+	// strikethrough) -- #1a73e8, not generic "dark ink" the way a plain
+	// character's own default-black underline would be.
 	mx, my := int(cl.X+width/2), int(cl.Y)+2
 	r, g, b, a := linkedFrame.At(mx, my).RGBA()
-	if r>>8 > 150 || g>>8 > 150 || b>>8 > 150 || a>>8 < 200 {
-		t.Errorf("pixel at the underline's own predicted position (%d, %d) = rgba(%d,%d,%d,%d), want dark ink", mx, my, r>>8, g>>8, b>>8, a>>8)
+	if r>>8 > 60 || g>>8 < 90 || g>>8 > 140 || b>>8 < 200 || a>>8 < 200 {
+		t.Errorf("pixel at the underline's own predicted position (%d, %d) = rgba(%d,%d,%d,%d), want the Link style's own #1a73e8 (rgb 26,115,232)", mx, my, r>>8, g>>8, b>>8, a>>8)
 	}
 }
 

@@ -194,14 +194,19 @@ type editor struct {
 	// nil whenever no such drag is active -- an ordinary text click/
 	// drag, or Design mode itself being off, never touches it at all.
 	dragFrame *dragFrameState
-	// panelDrag tracks an in-progress drag of the comment dialog by its
-	// own grip handle (see comment.go's panelDragState/
-	// wireCommentPanelDrag) -- the same "state captured at MouseDown,
-	// read every MouseMove, cleared at MouseUp" shape dragFrame already
-	// uses, just at the whole-page level instead of canvas-scoped,
-	// since this dialog floats above everything and isn't bounded by
-	// the canvas's own edges the way a Design-mode frame drag is.
-	panelDrag *panelDragState
+	// panelDrag tracks an in-progress drag of a selection-anchored
+	// dialog (comment or link) by its own grip handle (see comment.go's
+	// panelDragState/wirePanelDrag) -- the same "state captured at
+	// MouseDown, read every MouseMove, cleared at MouseUp" shape
+	// dragFrame already uses, just at the whole-page level instead of
+	// canvas-scoped, since these dialogs float above everything and
+	// aren't bounded by the canvas's own edges the way a Design-mode
+	// frame drag is. panelDragMoveWired guards wirePanelDrag's own
+	// shared body-level MouseMove/MouseUp pair so calling it once per
+	// dialog (comment.go's wireCommentUI, link.go's wireLinkPanel)
+	// registers that pair exactly once, not once per dialog.
+	panelDrag          *panelDragState
+	panelDragMoveWired bool
 	// explodeMode is the Explode tool's own toggle, independent of
 	// designMode itself: turning it on doesn't leave Design mode (its
 	// borders/handles stay visible so the user can see what they're
@@ -623,6 +628,22 @@ type editor struct {
 	// re-enters either one first" instead of a network debounce.
 	fontPickerCloseTimerID     int
 	fontPickerCloseTimerActive bool
+
+	// linkPreviewCloseTimerID/linkPreviewCloseTimerActive back
+	// wireLinkPreviewHoverClose's own auto-close debounce (link.go): the
+	// same shape fontPickerCloseTimerID/-Active give above, so the
+	// pointer has a real chance to travel from the hovered link (on the
+	// canvas) onto #link-preview itself before it's hidden out from
+	// under it -- necessary for the preview to be clickable at all
+	// (task: link/anchor preview), not just readable. linkPreviewHref/
+	// linkPreviewAnchorID record what a click on the currently-shown
+	// preview should do -- exactly one is ever non-"" at a time
+	// (showLinkPreview's own doc comment), mirroring an external link's
+	// real href versus an internal one's anchor id.
+	linkPreviewCloseTimerID     int
+	linkPreviewCloseTimerActive bool
+	linkPreviewHref             string
+	linkPreviewAnchorID         string
 
 	// spellGrammarFilter is the dedicated Spelling & Grammar panel's
 	// own filter-tab state (spellgrammarpanel.go, task #160) -- one of

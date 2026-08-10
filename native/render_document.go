@@ -319,7 +319,15 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 			canvas.FillRect(cl.X, model.RowBoxTop(y, rh), width, rh)
 		}
 
+		// A character's own explicit Color override always wins;
+		// failing that, a named character style's own color (e.g.
+		// "Link", task: link/anchor preview) already merged into
+		// effStyle by EffectiveStyle; failing that, the plain document
+		// default -- mirrors redrawImpl's own identical fallback chain.
 		charColor := charFmt.Color
+		if charColor == "" {
+			charColor = effStyle.Color
+		}
 		if charColor == "" {
 			charColor = textColor
 		}

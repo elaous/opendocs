@@ -336,6 +336,26 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			linkLabel, linkTitle = "Add Link", "Add a link on the selected text"
 		}
 		item("link", linkLabel, linkTitle, ed.openLinkPanel)
+		// Add Anchor (anchor.go, task: link/anchor preview): the only
+		// way to create an in-document link *target* -- needs a real
+		// selection to anchor to (AddAnchor's own no-op-without-one
+		// guard, the same shape Add Comment just above takes), and
+		// mutates the document, so Edit-mode only.
+		if !ed.viewMode && ed.doc.HasSelection() {
+			// Reuses bookmark_add's own glyph (already in the vendored
+			// Material Symbols subset, fonts.css's own doc comment) --
+			// "Mark for Index…" above already reuses it for an
+			// unrelated action too, the same "delete" icon several
+			// distinct Delete-ish items in this file already share
+			// (Delete Image/Row/Column/Comment/Clear) rather than
+			// needing a new, unsubsetted glyph fetched and vendored
+			// just for this one item.
+			item("bookmark_add", "Add Anchor", "Mark the selected text as a link target other links in this document can point to", func() {
+				ed.doc.AddAnchor()
+				ed.redraw()
+				ed.save()
+			})
+		}
 		item("delete", "Clear", "Delete the selection", ed.clearSelection)
 		if !ed.viewMode {
 			item("translate", "Translate", "Open Google Translate for the selected text", ed.translateSelection)
