@@ -90,11 +90,12 @@ type cdpEditor struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu           sync.Mutex
-	errors       []string
-	logs         []string // every console message, any type -- see addLog
-	dialogAccept bool     // defaults to true (see launchEditorCDP)
-	lastDialog   string
+	mu               sync.Mutex
+	errors           []string
+	logs             []string // every console message, any type -- see addLog
+	dialogAccept     bool     // defaults to true (see launchEditorCDP)
+	dialogPromptText string
+	lastDialog       string
 }
 
 // addError records a console/page error, safe for concurrent use
@@ -127,11 +128,24 @@ func (e *cdpEditor) snapshotLogs() []string {
 	return append([]string(nil), e.logs...)
 }
 
-// setDialogAccept (Playwright's own page.once('dialog', d =>
-// d.dismiss()) counterpart, for the not-yet-ported scripts that need
-// to dismiss rather than accept) isn't wired up yet -- add it back in
-// the same commit as whatever port first needs it, alongside the
-// dialogAccept field's own default-true behavior below.
+// setNextDialog controls how the *next* native
+// confirm()/alert()/prompt() dialog is handled -- the chromedp
+// counterpart of Playwright's own one-shot page.once('dialog', d =>
+// d.accept(promptText) / d.dismiss()). Stays in effect for every
+// subsequent dialog too until changed again (there's no real
+// "one-shot" concept here, just whatever the most recent call set),
+// which is fine for this suite's own scripts: each one sets exactly
+// the behavior it wants immediately before triggering the action that
+// shows a dialog, the same way a fresh page.once call would.
+// promptText is ignored for a plain confirm()/alert() (only a real
+// prompt() dialog reads it); pass "" when not signing/naming
+// something.
+func (e *cdpEditor) setNextDialog(accept bool, promptText string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.dialogAccept = accept
+	e.dialogPromptText = promptText
+}
 
 // lastDialogMessage returns the message text of the most recent
 // native dialog this editor has seen, "" if none yet.
@@ -198,10 +212,14 @@ func launchEditorCDP(t *testing.T, port, querySuffix string) *cdpEditor {
 		case *page.EventJavascriptDialogOpening:
 			ed.mu.Lock()
 			ed.lastDialog = e.Message
-			accept := ed.dialogAccept
+			accept, promptText := ed.dialogAccept, ed.dialogPromptText
 			ed.mu.Unlock()
 			go func() {
-				if err := chromedp.Run(ctx, page.HandleJavaScriptDialog(accept)); err != nil {
+				handle := page.HandleJavaScriptDialog(accept)
+				if promptText != "" {
+					handle = handle.WithPromptText(promptText)
+				}
+				if err := chromedp.Run(ctx, handle); err != nil {
 					ed.addError(fmt.Sprintf("handling dialog: %v", err))
 				}
 			}()
@@ -745,14 +763,30 @@ func clearDocCDP(t *testing.T, ed *cdpEditor, b box) {
 	pressKey(t, ed, kb.Backspace)
 }
 
-// pickFontCDP, refocusCDP, resetScrollCDP, and hasActiveClassCDP --
-// testkit.ts's pickFont/refocus/resetScroll/hasActiveClass -- aren't
-// ported here yet: no *_cdp_test.go file needs them until a test that
-// actually exercises the font picker via the shared helper (rather
-// than fontpicker_cdp_test.go's own deliberately inline
+// resetScrollCDP wheels the editor's own internal scroll position back
+// to 0 -- the chromedp port of testkit.ts's resetScroll. Any test that
+// computes canvas-local Y coordinates by hand must call this first:
+// editing leaves the scroll position wherever scrollToCursor last put
+// it. Constructs the wheel event by hand (chromedp has no dedicated
+// Wheel/MouseWheel action of its own) the same way pressKey constructs
+// modified key events by hand.
+func resetScrollCDP(t *testing.T, ed *cdpEditor, b box) {
+	t.Helper()
+	x, y := b.X+b.W/2, b.Y+b.H/2
+	evt := input.DispatchMouseEvent(input.MouseWheel, x, y).
+		WithDeltaX(0).WithDeltaY(-100000)
+	if err := chromedp.Run(ed.ctx, evt); err != nil {
+		t.Fatalf("resetScrollCDP: %v", err)
+	}
+}
+
+// pickFontCDP, refocusCDP, and hasActiveClassCDP -- testkit.ts's
+// pickFont/refocus/hasActiveClass -- aren't ported here yet: no
+// *_cdp_test.go file needs them until a test that actually exercises
+// the font picker via the shared helper (rather than
+// fontpicker_cdp_test.go's own deliberately inline
 // open/search/assert/click, which the original .ts script it mirrors
 // also doesn't route through pickFont), a toolbar-driven focus
-// handoff, hand-computed row coordinates, or a toggle button's own
-// active state lands. Add each back in the same commit as whatever
-// port first needs it, rather than speculatively ahead of any real
-// caller.
+// handoff, or a toggle button's own active state lands. Add each back
+// in the same commit as whatever port first needs it, rather than
+// speculatively ahead of any real caller.
