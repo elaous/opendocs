@@ -58,6 +58,7 @@ import (
 	"image"
 	"io"
 	"strings"
+	"time"
 
 	"gioui.org/gesture"
 	"gioui.org/io/clipboard"
@@ -89,6 +90,13 @@ import (
 // own Press case couldn't be told to skip Touch, since accepting it
 // unconditionally is that primitive's own real, documented behavior.
 //
+// doubleClickDuration is how close together (in e.Time) two presses
+// have to land to grow canvasInput.clickCount instead of resetting it
+// -- copied from gioui.org/gesture's own unexported constant of the
+// same name/value, which this file deliberately doesn't otherwise
+// depend on (see canvasInput's own doc comment).
+const doubleClickDuration = 200 * time.Millisecond
+
 // Declared here (not canvas.go) since it's this file's own concern --
 // canvas.go stays purely about drawing, this file about input.
 type canvasInput struct {
@@ -100,6 +108,20 @@ type canvasInput struct {
 	// first pointer's own selection.
 	dragging bool
 	dragPID  pointer.ID
+	// clickCount/lastClickAt track consecutive same-spot clicks for
+	// double/triple-click word/sentence selection (task: MultiClick),
+	// mirroring gioui.org/gesture.Click's own doubleClickDuration logic
+	// exactly (200ms between one Press and the next resets the streak
+	// to 1, otherwise it grows) rather than pulling in a whole
+	// gesture.Click just for this one field -- interact.go's own
+	// canvasInput doc comment above already explains why this file
+	// reads the raw pointer.Event stream directly instead of any
+	// gesture.* wrapper. This is the native counterpart to the web
+	// build's evt.Detail (see gojiberry's MouseEvent.Detail and
+	// main.gox's own OnMouseDown), which the browser computes for free
+	// but Gio does not.
+	clickCount  int
+	lastClickAt time.Duration
 	// scroll is native's own real mouse-wheel/touch-scroll gesture
 	// (task #107, Phase 26) -- see scroll.go's own
 	// updateScrollFromWheel for how it drives scrollY.
@@ -156,7 +178,13 @@ type canvasInput struct {
 //
 // Covered: a left click places the cursor (collapsing any selection,
 // model.Document.ResetCursorTo -- the same effect a plain click has in
-// the real web build) and grabs keyboard focus; dragging afterward
+// the real web build) and grabs keyboard focus; a second/third press
+// landing within doubleClickDuration of the last selects the word
+// (model.WordRangeAt) or whole sentence (model.SentenceRangeAt) under
+// it instead (task: MultiClick) -- the native counterpart to the web
+// build's evt.Detail-driven multi-click in main.gox's own OnMouseDown,
+// since Gio's raw pointer.Event carries no click-count of its own (see
+// canvasInput's own doubleClickDuration doc comment); dragging afterward
 // extends the primary cursor's own selection (model.Document.
 // MoveCursor(idx, true), the same single-primary-cursor rule that
 // method's own doc comment describes -- mouse-drag selection only
@@ -418,7 +446,27 @@ func HandleDocumentInput(gtx layout.Context, canvas *GioCanvas, d *model.Documen
 					}
 					gtx.Execute(key.FocusCmd{Tag: canvas})
 					idx := model.HitTest(lay, d.PageAt(y), x, y)
-					d.ResetCursorTo(idx)
+					// Consecutive same-timing presses grow clickCount for
+					// word/sentence multi-click selection (task: MultiClick)
+					// -- see canvasInput's own doc comment for why this is
+					// hand-tracked here rather than pulled from a
+					// gesture.Click.
+					if e.Time-canvas.input.lastClickAt < doubleClickDuration {
+						canvas.input.clickCount++
+					} else {
+						canvas.input.clickCount = 1
+					}
+					canvas.input.lastClickAt = e.Time
+					switch {
+					case canvas.input.clickCount >= 3:
+						lo, hi := model.SentenceRangeAt(d, idx)
+						d.SelectRange(lo, hi)
+					case canvas.input.clickCount == 2:
+						lo, hi := model.WordRangeAt(d, idx)
+						d.SelectRange(lo, hi)
+					default:
+						d.ResetCursorTo(idx)
+					}
 					// Only a real mouse press starts a text-selection
 					// drag (task #107, Phase 62) -- a touch press still
 					// places the cursor above, but deliberately never
