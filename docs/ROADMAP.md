@@ -9195,41 +9195,25 @@ depends on what:
   `make lint` (native + wasm) all clean; the full `go test ./...` suite
   passes clean end to end.
 
-- **Font repository manager.** The font picker (`fontpicker.go`)
-  currently only offers whatever a fontserver instance at `?fonts=`
-  already has scanned (local files) or Google's public catalog
-  (`/google/fonts`, no API key needed) -- there's no in-app way to
-  actually *add* a font to either source. A "More…" entry at the end of
-  the picker's own list, opening a small panel to (a) search and queue
-  a Google Fonts family for the configured fontserver to fetch and
-  cache locally, and/or (b) point at a different font-repository URL
-  entirely (a second `fontsBase`, or a fontserver-side config change to
-  scan an additional directory) -- needs a real design decision on
-  which of those two `fontsBase` already supports today versus what
-  fontserver itself would need a new endpoint for, before the client
-  side is worth building.
+- **Font repository manager: Done.** The font picker's own "More…"
+  entry (`fontpicker.go`/`fontrepo.go`) opens a panel to (a) download a
+  Google Fonts family to the primary fontserver for local, offline-
+  capable hosting (gojiberry's own `POST /local/download`), and (b)
+  add/remove additional font-repository base URLs, persisted via
+  LocalStorage and merged in immediately without a reload.
 
-- **Links: full hover-preview-with-cache, and an in-document anchor
-  target that isn't "any heading."** `link.go`'s `showLinkPreview`
-  today shows the raw href as plain text on hover, with no fetched
-  page title/description (a "cached preview" implies a real fetch +
-  local cache keyed by URL, with a sensible failure/offline fallback)
-  and no distinct treatment for an internal (in-document) link versus
-  an external one (an internal link's own "preview" should show the
-  target text itself, not a URL). Clicking the preview to open the URL
-  in a new tab is a small, easy addition once the preview itself is
-  real. Separately: the Insert Link dialog's own `#link-heading` select
-  ("Link to a heading in this document…") is the *only* current way to
-  target something inside the document -- replacing it with a
-  standalone "Add Anchor" context-menu action (select a word, mark it
-  as a named anchor target, independent of whether it's a heading) is
-  a real, if small, new feature of its own (an anchor concept that
-  doesn't exist in the data model yet) that the dialog's own href
-  resolution would then need to read from instead of the heading list
-  -- not just a dialog field to delete on its own, since nothing else
-  would be able to produce an internal link once it's gone. Insert
-  Link's own dialog should also open positioned near the current
-  selection the same way Add Comment now does
-  (`comment.go`'s `positionCommentPanel`/`wireCommentPanelDrag` are a
-  directly reusable pattern here, not a from-scratch design) rather
-  than at `.find-panel`'s own centered default.
+- **Links: hover-preview + click-to-follow, and a real in-document
+  anchor target: Done.** `link.go`'s `showLinkPreview` shows an
+  external href's own text on hover (click opens it in a new tab) and,
+  for an internal link, the anchor's own target text instead of a raw
+  href, with a debounced hover-close so moving the pointer toward the
+  preview doesn't dismiss it first. `model/anchor.go` adds a real
+  `Anchor` concept (mirroring `Comment`'s own per-character-tagging
+  architecture) with its own "Add Anchor" context-menu action,
+  replacing the old heading-only, never-actually-wired-up
+  `#link-heading` select; clicking an anchor link scrolls the page to
+  and collapses the cursor at the anchor's own text
+  (`jumpToAnchor`/`redraw`'s existing `scrollToCursor`). The Insert
+  Link dialog opens positioned near the current selection, reusing
+  `comment.go`'s own `positionPanelNearSelection`/`wirePanelDrag`
+  (generalized from the comment-panel-only pattern that used to be).
