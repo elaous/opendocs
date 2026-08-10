@@ -19,7 +19,6 @@ import (
 // dirty flag), a cancelled prompt signs nothing, and Remove (after
 // confirming the browser dialog it raises) deletes it.
 func TestSigningEndToEndCDP(t *testing.T) {
-	t.Parallel()
 	requireChromiumCDP(t)
 	if err := buildWASM(t); err != nil {
 		t.Fatalf("building main.wasm: %v", err)

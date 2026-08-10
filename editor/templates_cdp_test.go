@@ -17,7 +17,6 @@ import (
 // button, and confirms the new document starts with the right
 // heading/bullet structure with the cursor reset to the top.
 func TestTemplatesEndToEndCDP(t *testing.T) {
-	t.Parallel()
 	requireChromiumCDP(t)
 	if err := buildWASM(t); err != nil {
 		t.Fatalf("building main.wasm: %v", err)

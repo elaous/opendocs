@@ -29,7 +29,6 @@ func countDebugStateLines(ed *cdpEditor) int {
 // spam) reflecting the real typed text, and idle time with no state
 // change adds no new lines.
 func TestDebugLogEndToEndCDP(t *testing.T) {
-	t.Parallel()
 	requireChromiumCDP(t)
 	if err := buildWASM(t); err != nil {
 		t.Fatalf("building main.wasm: %v", err)

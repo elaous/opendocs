@@ -20,7 +20,6 @@ import (
 // something only a genuinely unsupported/blocked Storage API would
 // produce in a real browser.
 func TestStorageQuotaEndToEndCDP(t *testing.T) {
-	t.Parallel()
 	requireChromiumCDP(t)
 	if err := buildWASM(t); err != nil {
 		t.Fatalf("building main.wasm: %v", err)

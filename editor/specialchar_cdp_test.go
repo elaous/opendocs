@@ -28,7 +28,6 @@ import (
 // that re-picking the font is served from cache, and that switching
 // back to Common Symbols restores the curated table.
 func TestSpecialCharPickerFontBrowseEndToEndCDP(t *testing.T) {
-	t.Parallel()
 	requireChromiumCDP(t)
 	if err := buildWASM(t); err != nil {
 		t.Fatalf("building main.wasm: %v", err)

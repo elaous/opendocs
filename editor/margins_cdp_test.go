@@ -40,7 +40,6 @@ func regionHasInkCDP(t *testing.T, ed *cdpEditor, x, y float64) bool {
 // shows the saved values (not stale ones), and a real margin change
 // actually moves the View Margins guide rectangle.
 func TestMarginsEndToEndCDP(t *testing.T) {
-	t.Parallel()
 	requireChromiumCDP(t)
 	if err := buildWASM(t); err != nil {
 		t.Fatalf("building main.wasm: %v", err)

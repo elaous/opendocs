@@ -18,7 +18,6 @@ import (
 // choice persists across a reload, and switching back to English
 // restores the exact original text.
 func TestI18nUIEndToEndCDP(t *testing.T) {
-	t.Parallel()
 	requireChromiumCDP(t)
 	if err := buildWASM(t); err != nil {
 		t.Fatalf("building main.wasm: %v", err)

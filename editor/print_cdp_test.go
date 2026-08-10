@@ -17,7 +17,6 @@ import (
 // and confirms the captured URL is a blob: URL whose own content
 // starts with the %PDF- magic bytes.
 func TestPrintEndToEndCDP(t *testing.T) {
-	t.Parallel()
 	requireChromiumCDP(t)
 	if err := buildWASM(t); err != nil {
 		t.Fatalf("building main.wasm: %v", err)

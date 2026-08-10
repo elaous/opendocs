@@ -27,7 +27,6 @@ import (
 // font-family, and that clicking it applies that family to the
 // current selection (read back via #doc-state's own selFontFamily).
 func TestFontPickerEndToEndCDP(t *testing.T) {
-	t.Parallel()
 	requireChromiumCDP(t)
 
 	if err := buildWASM(t); err != nil {

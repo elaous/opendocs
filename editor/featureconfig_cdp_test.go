@@ -21,7 +21,6 @@ import (
 // an ungated feature (plugins) and an ungated control (insert-table)
 // left untouched.
 func TestFeatureConfigEndToEndCDP(t *testing.T) {
-	t.Parallel()
 	requireChromiumCDP(t)
 	if err := buildWASM(t); err != nil {
 		t.Fatalf("building main.wasm: %v", err)

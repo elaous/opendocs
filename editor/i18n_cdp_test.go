@@ -17,7 +17,6 @@ import (
 // consonant plus its own combining marks as one atomic step rather
 // than landing mid-cluster.
 func TestI18nEndToEndCDP(t *testing.T) {
-	t.Parallel()
 	requireChromiumCDP(t)
 	if err := buildWASM(t); err != nil {
 		t.Fatalf("building main.wasm: %v", err)

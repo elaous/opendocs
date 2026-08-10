@@ -44,6 +44,7 @@ import (
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
@@ -94,6 +95,7 @@ type cdpEditor struct {
 	mu               sync.Mutex
 	errors           []string
 	logs             []string // every console message, any type -- see addLog
+	requests         []string // every network request URL since navigation began -- see addRequest
 	dialogAccept     bool     // defaults to true (see launchEditorCDP)
 	dialogPromptText string
 	lastDialog       string
@@ -137,6 +139,32 @@ func (e *cdpEditor) snapshotLogs() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return append([]string(nil), e.logs...)
+}
+
+// addRequest records one network request's own URL, safe for
+// concurrent use like addError/addLog above.
+func (e *cdpEditor) addRequest(url string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.requests = append(e.requests, url)
+}
+
+// snapshotRequests returns a copy of every network request URL seen
+// since navigation began, in arrival order -- the chromedp
+// counterpart of Playwright's own page.on('request', ...) listener,
+// which (unlike testkit.ts's own launchEditor) has to be attached
+// before navigation to catch every request, including whatever fires
+// during the very first page load. Unlike routeFuncCDP's own request
+// visibility (Fetch domain, scoped to one URL pattern, and only ever
+// sees requests a test explicitly chose to intercept), this captures
+// *every* request unconditionally via the Network domain, enabled
+// unconditionally in launchEditorCDP -- cheap enough to always run,
+// and exactly what a test proving a request never fires at all (no
+// third-party font CDN call, say) needs.
+func (e *cdpEditor) snapshotRequests() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.requests...)
 }
 
 // setNextDialog controls how the *next* native
@@ -206,6 +234,8 @@ func launchEditorCDP(t *testing.T, port, querySuffix string) *cdpEditor {
 
 	chromedp.ListenTarget(ctx, func(ev any) {
 		switch e := ev.(type) {
+		case *network.EventRequestWillBeSent:
+			ed.addRequest(e.Request.URL)
 		case *runtime.EventConsoleAPICalled:
 			var parts []string
 			for _, a := range e.Args {
@@ -259,6 +289,7 @@ func launchEditorCDP(t *testing.T, port, querySuffix string) *cdpEditor {
 	if err := chromedp.Run(ctx,
 		runtime.Enable(),
 		page.Enable(),
+		network.Enable(),
 		chromedp.EmulateViewport(1280, 900),
 		chromedp.Navigate(url),
 		// chromedp.Navigate already waits for the page's own load event
@@ -779,6 +810,22 @@ func canvasBoxCDP(t *testing.T, ed *cdpEditor) box {
 	const js = `(() => { const r = document.getElementById('editor-canvas').getBoundingClientRect(); return {X: r.x, Y: r.y, W: r.width, H: r.height}; })()`
 	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &b)); err != nil {
 		t.Fatalf("canvasBoxCDP: %v", err)
+	}
+	return b
+}
+
+// boundingBoxCDP reads sel's own bounding box in viewport coordinates
+// (getBoundingClientRect) -- the chromedp counterpart of Playwright's
+// page.locator(sel).boundingBox(), a nil-if-absent *box the way
+// Playwright's own version returns null for a detached/nonexistent
+// element (canvasBoxCDP's own #editor-canvas is always present, so it
+// can return a plain box; this one can't assume that).
+func boundingBoxCDP(t *testing.T, ed *cdpEditor, sel string) *box {
+	t.Helper()
+	var b *box
+	js := fmt.Sprintf(`(() => { const el = document.querySelector(%q); if (!el) return null; const r = el.getBoundingClientRect(); return {X: r.x, Y: r.y, W: r.width, H: r.height}; })()`, sel)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &b)); err != nil {
+		t.Fatalf("boundingBoxCDP(%q): %v", sel, err)
 	}
 	return b
 }
