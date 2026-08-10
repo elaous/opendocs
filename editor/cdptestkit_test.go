@@ -29,6 +29,7 @@ package editor
 // each ported test's own comments for where that was needed.
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -36,10 +37,13 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
@@ -86,8 +90,10 @@ type cdpEditor struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu     sync.Mutex
-	errors []string
+	mu           sync.Mutex
+	errors       []string
+	dialogAccept bool // defaults to true (see launchEditorCDP)
+	lastDialog   string
 }
 
 // addError records a console/page error, safe for concurrent use
@@ -97,6 +103,20 @@ func (e *cdpEditor) addError(s string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.errors = append(e.errors, s)
+}
+
+// setDialogAccept (Playwright's own page.once('dialog', d =>
+// d.dismiss()) counterpart, for the not-yet-ported scripts that need
+// to dismiss rather than accept) isn't wired up yet -- add it back in
+// the same commit as whatever port first needs it, alongside the
+// dialogAccept field's own default-true behavior below.
+
+// lastDialogMessage returns the message text of the most recent
+// native dialog this editor has seen, "" if none yet.
+func (e *cdpEditor) lastDialogMessage() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.lastDialog
 }
 
 // snapshotErrors returns a copy of every error recorded so far.
@@ -130,7 +150,7 @@ func launchEditorCDP(t *testing.T, port, querySuffix string) *cdpEditor {
 	)
 	ctx, cancel := chromedp.NewContext(allocCtx)
 
-	ed := &cdpEditor{ctx: ctx}
+	ed := &cdpEditor{ctx: ctx, dialogAccept: true}
 	ed.cancel = func() {
 		cancel()
 		allocCancel()
@@ -151,12 +171,23 @@ func launchEditorCDP(t *testing.T, port, querySuffix string) *cdpEditor {
 			if e.ExceptionDetails != nil {
 				ed.addError(e.ExceptionDetails.Error())
 			}
+		case *page.EventJavascriptDialogOpening:
+			ed.mu.Lock()
+			ed.lastDialog = e.Message
+			accept := ed.dialogAccept
+			ed.mu.Unlock()
+			go func() {
+				if err := chromedp.Run(ctx, page.HandleJavaScriptDialog(accept)); err != nil {
+					ed.addError(fmt.Sprintf("handling dialog: %v", err))
+				}
+			}()
 		}
 	})
 
 	url := fmt.Sprintf("http://localhost:%s/index.html%s", port, querySuffix)
 	if err := chromedp.Run(ctx,
 		runtime.Enable(),
+		page.Enable(),
 		chromedp.EmulateViewport(1280, 900),
 		chromedp.Navigate(url),
 		// chromedp.Navigate already waits for the page's own load event
@@ -171,6 +202,64 @@ func launchEditorCDP(t *testing.T, port, querySuffix string) *cdpEditor {
 	}
 
 	return ed
+}
+
+// routeCDP intercepts every request matching urlPattern (Fetch domain
+// wildcard syntax: '*' zero-or-more, '?' exactly one) and fulfills it
+// with a fixed status/contentType/body -- the chromedp counterpart of
+// Playwright's page.route(pattern, route => route.fulfill(...)). The
+// returned counter's own Load() reports how many requests were
+// intercepted so far. Fulfillment happens from within chromedp's own
+// event-listener goroutine (chromedp.Run against the same long-lived
+// ed.ctx every other action in this harness already uses -- unlike a
+// bare cdproto params struct's own .Do(ctx), which needs an executor
+// chromedp.Run itself attaches, ed.ctx already carries one for its own
+// whole lifetime, so calling chromedp.Run(ed.ctx, ...) from any
+// goroutine works, not just the test's own).
+//
+// Only one routeCDP call per test is supported today: Fetch.enable's
+// own "patterns" list is replaced, not merged, on each call, so a
+// second routeCDP would silently stop intercepting the first pattern.
+// None of the scripts ported so far need more than one active route at
+// once; revisit (a shared per-editor pattern/handler registry) if one
+// does.
+func routeCDP(t *testing.T, ed *cdpEditor, urlPattern string, status int64, contentType, body string) *atomic.Int32 {
+	t.Helper()
+	var calls atomic.Int32
+	if err := chromedp.Run(ed.ctx, fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: urlPattern}})); err != nil {
+		t.Fatalf("routeCDP(%q): enabling Fetch domain: %v", urlPattern, err)
+	}
+	chromedp.ListenTarget(ed.ctx, func(ev any) {
+		e, ok := ev.(*fetch.EventRequestPaused)
+		if !ok {
+			return
+		}
+		calls.Add(1)
+		go func() {
+			fulfill := fetch.FulfillRequest(e.RequestID, status).
+				WithResponseHeaders([]*fetch.HeaderEntry{
+					{Name: "Content-Type", Value: contentType},
+					// Every mocked endpoint in this suite is a fake
+					// cross-origin domain (fakevoiceserver.test and
+					// friends) by design -- without this, the browser's
+					// own CORS check blocks the page's fetch() from ever
+					// seeing the response ("TypeError: Failed to fetch",
+					// even though Fetch-domain interception itself
+					// succeeded, confirmed by the same request still
+					// incrementing this route's own call counter). The
+					// original Playwright script this mirrors doesn't
+					// need this: page.route operates below the browser's
+					// CORS enforcement layer, chromedp's raw CDP Fetch
+					// domain interception does not.
+					{Name: "Access-Control-Allow-Origin", Value: "*"},
+				}).
+				WithBody(base64.StdEncoding.EncodeToString([]byte(body)))
+			if err := chromedp.Run(ed.ctx, fulfill); err != nil {
+				ed.addError(fmt.Sprintf("routeCDP(%q): fulfilling request: %v", urlPattern, err))
+			}
+		}()
+	})
+	return &calls
 }
 
 // newFileServerCDP starts an httptest.Server rooted at dir (typically
