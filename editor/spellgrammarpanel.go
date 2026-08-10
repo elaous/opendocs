@@ -15,7 +15,7 @@ package editor
 import (
 	"sort"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 const (

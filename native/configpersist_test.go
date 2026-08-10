@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // TestCfgPathCreatesAndReturnsAConsistentPath mirrors

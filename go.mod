@@ -1,4 +1,4 @@
-module github.com/elaous/OnDesign
+module github.com/elaous/opendocs
 
 go 1.26.0
 

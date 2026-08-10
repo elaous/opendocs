@@ -21,9 +21,9 @@ import (
 	"fmt"
 	"syscall/js"
 
-	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // pluginShimJS is prepended to whatever the user pastes before it

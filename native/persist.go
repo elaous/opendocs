@@ -38,7 +38,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // PersistDebounceInterval is how long RecordUndoPoint's own debounced

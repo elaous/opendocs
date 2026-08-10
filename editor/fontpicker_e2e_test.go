@@ -74,6 +74,60 @@ func TestFontPickerEndToEnd(t *testing.T) {
 	}
 }
 
+// TestFontRepoEndToEnd builds the WASM client and runs two real,
+// separate gojiberry/fontserver instances (mirroring
+// TestFontPickerEndToEnd's own single-server setup) -- the second
+// added at runtime through the font picker's own "More..." panel
+// (fontrepo.go, task: font repository manager) -- then drives
+// e2e/verify_fontrepo.ts: confirms both repositories' own scanned
+// families end up merged into the picker, that the added repository
+// survives a page reload, and that removing it drops its own family
+// back out. Entirely offline (two local httptest.Servers, no real
+// Google Fonts network access) -- see verify_fontrepo.ts's own doc
+// comment for why the download-a-Google-Font half isn't covered here
+// the same automated way.
+func TestFontRepoEndToEnd(t *testing.T) {
+	t.Parallel()
+	bunPath, chromiumPath := requirePlaywright(t)
+
+	if err := buildWASM(t); err != nil {
+		t.Fatalf("building main.wasm: %v", err)
+	}
+	if err := ensureWasmExecJS(t); err != nil {
+		t.Fatalf("staging wasm_exec.js: %v", err)
+	}
+
+	primaryDir := t.TempDir()
+	writeMinimalTestFont(t, filepath.Join(primaryDir, "E2ERepoSansOne-Regular.ttf"), "E2ERepoSansOne", "Regular")
+	extraDir := t.TempDir()
+	writeMinimalTestFont(t, filepath.Join(extraDir, "E2ERepoSansTwo-Regular.ttf"), "E2ERepoSansTwo", "Regular")
+
+	fileSrv := httptest.NewServer(http.FileServer(http.Dir(".")))
+	defer fileSrv.Close()
+	filePort := fileSrv.URL[strings.LastIndex(fileSrv.URL, ":")+1:]
+
+	primarySrv := httptest.NewServer(fontserver.NewServer(fontserver.Config{FontsDir: primaryDir}).Handler())
+	defer primarySrv.Close()
+	extraSrv := httptest.NewServer(fontserver.NewServer(fontserver.Config{FontsDir: extraDir}).Handler())
+	defer extraSrv.Close()
+
+	cmd := exec.Command(bunPath, "e2e/verify_fontrepo.ts")
+	cmd.Env = append(os.Environ(),
+		"PORT="+filePort,
+		"FONTS_URL="+primarySrv.URL,
+		"EXTRA_FONTS_URL="+extraSrv.URL,
+		"PLAYWRIGHT_CHROMIUM="+chromiumPath,
+	)
+	out, err := cmd.CombinedOutput()
+	t.Logf("verify_fontrepo.ts output:\n%s", out)
+	if err != nil {
+		t.Fatalf("e2e/verify_fontrepo.ts failed: %v", err)
+	}
+	if !strings.Contains(string(out), "ALL CHECKS PASSED") {
+		t.Fatalf("e2e/verify_fontrepo.ts did not report success")
+	}
+}
+
 // writeMinimalTestFont writes a minimal, otherwise-empty sfnt file (an
 // offset table, a one-entry table directory, and a 'name' table
 // carrying just family/subfamily) to path -- exactly what

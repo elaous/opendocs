@@ -30,7 +30,7 @@
 // canvasLocal's own whole job).
 package editor
 
-import "github.com/elaous/OnDesign/editor/model"
+import "github.com/elaous/opendocs/editor/model"
 
 // showSpellGrammarPreview positions #spellgrammar-preview just below-
 // right of the pointer, the same clientX/clientY positioning

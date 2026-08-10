@@ -13,7 +13,7 @@ package editor
 import (
 	"strconv"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // wireFormattingToolbar wires every plain character/paragraph

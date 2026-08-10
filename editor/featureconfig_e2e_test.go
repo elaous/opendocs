@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/elaous/OnDesign/editor/featureserver"
+	"github.com/elaous/opendocs/editor/featureserver"
 )
 
 // TestFeatureConfigEndToEnd serves this directory through

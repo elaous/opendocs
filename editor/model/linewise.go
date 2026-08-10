@@ -242,3 +242,99 @@ func WordBoundaryBackward(d *Document, idx int) int {
 	}
 	return i
 }
+
+// WordRangeAt returns the bounds of the "word" touching idx -- a
+// double-click's target. Prefers the run of word chars (isWordChar)
+// that idx sits inside or right after; if idx isn't touching a word at
+// all (clicked whitespace/punctuation, e.g. between two words), falls
+// back to the contiguous run of non-word, non-newline chars there
+// instead, so a double-click anywhere still selects *something*
+// bounded rather than either nothing or the whole line.
+func WordRangeAt(d *Document, idx int) (lo, hi int) {
+	n := d.Len()
+	idx = Clamp(idx, 0, n)
+
+	at := idx
+	if at >= n || !isWordChar(d.RuneAt(at)) {
+		if at > 0 && isWordChar(d.RuneAt(at-1)) {
+			at--
+		}
+	}
+	if at < n && isWordChar(d.RuneAt(at)) {
+		lo, hi = at, at+1
+		for lo > 0 && isWordChar(d.RuneAt(lo-1)) {
+			lo--
+		}
+		for hi < n && isWordChar(d.RuneAt(hi)) {
+			hi++
+		}
+		return lo, hi
+	}
+
+	lo, hi = idx, idx
+	for lo > 0 && !isWordChar(d.RuneAt(lo-1)) && d.RuneAt(lo-1) != '\n' {
+		lo--
+	}
+	for hi < n && !isWordChar(d.RuneAt(hi)) && d.RuneAt(hi) != '\n' {
+		hi++
+	}
+	return lo, hi
+}
+
+// isSentenceTerminator reports whether r ends a sentence -- the
+// standard '.'/'!'/'?' set, not a full abbreviation-aware parse (a
+// triple-click's own target only needs "roughly the phrase around
+// here," not perfect grammar).
+func isSentenceTerminator(r rune) bool {
+	return r == '.' || r == '!' || r == '?'
+}
+
+// isClosingQuoteOrParen reports whether r is a closing bracket or
+// quote mark that conventionally trails right after a sentence's own
+// terminator (e.g. the '"' in `He said "no."`) -- SentenceRangeAt
+// folds a run of these into the sentence rather than stopping at the
+// bare terminator.
+func isClosingQuoteOrParen(r rune) bool {
+	switch r {
+	case '"', '\'', ')', ']', '}', '”', '’', '»':
+		return true
+	}
+	return false
+}
+
+// SentenceRangeAt returns the bounds of the sentence containing idx,
+// scoped to idx's own logical line -- a triple-click's target. A
+// sentence runs from just after the previous terminator (.!?) plus any
+// whitespace immediately following it (or the line's own start, if
+// there's no previous terminator) up to and including the next
+// terminator plus any immediately-following closing quote/paren (or
+// the line's own end, if there's no next terminator).
+func SentenceRangeAt(d *Document, idx int) (lo, hi int) {
+	lines := d.LogicalLines()
+	li := LineContaining(lines, idx)
+	if li < 0 {
+		return idx, idx
+	}
+	start, end := lines[li].Start, lines[li].End
+	idx = Clamp(idx, start, end)
+
+	lo = idx
+	for lo > start && !isSentenceTerminator(d.RuneAt(lo-1)) {
+		lo--
+	}
+	for lo < end && lo < idx && unicode.IsSpace(d.RuneAt(lo)) {
+		lo++
+	}
+
+	hi = idx
+	for hi < end && !isSentenceTerminator(d.RuneAt(hi)) {
+		hi++
+	}
+	if hi < end {
+		hi++
+		for hi < end && isClosingQuoteOrParen(d.RuneAt(hi)) {
+			hi++
+		}
+	}
+	return lo, hi
+}

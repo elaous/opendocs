@@ -46,7 +46,18 @@ type Style struct {
 	// style ships with this empty, so a document that's never touched
 	// the style editor renders identically to before this field
 	// existed.
-	FontFamily  string
+	FontFamily string
+	// Color is a style-level text-color default, "" meaning "no
+	// opinion" -- the same cascade position FontFamily already
+	// occupies: EffectiveStyle only ever applies it when the character
+	// itself carries no charFormat.Color override of its own, which
+	// still wins outright as the most specific layer (main.gox's own
+	// redrawImpl, render_document.go's own native counterpart). Built
+	// for the "Link" style below (task: link/anchor preview, "Links
+	// should be blue like Google Docs") -- every other built-in style
+	// ships with this empty, so a document that's never touched a link
+	// renders identically to before this field existed.
+	Color       string
 	Bold        bool
 	Italic      bool
 	Underline   bool
@@ -135,7 +146,10 @@ var builtinStyles = map[string]Style{
 		Name: "Heading 6", FontSizeMultiplier: 1, Bold: true, Italic: true, LineHeightMultiplier: 1.1, OutlineLevel: 6,
 	},
 	"Link": {
-		Name: "Link", CharacterStyle: true, FontSizeMultiplier: 1, Underline: true, LineHeightMultiplier: 1,
+		// #1a73e8 is Google Docs' own link blue -- the task's own
+		// explicit reference point ("Links should be blue like Google
+		// Docs").
+		Name: "Link", CharacterStyle: true, FontSizeMultiplier: 1, Underline: true, Color: "#1a73e8", LineHeightMultiplier: 1,
 	},
 }
 
@@ -319,5 +333,8 @@ func (d *Document) EffectiveStyle(li, i int) Style {
 	block.Bold = block.Bold || char.Bold
 	block.Italic = block.Italic || char.Italic
 	block.Underline = block.Underline || char.Underline
+	if char.Color != "" {
+		block.Color = char.Color
+	}
 	return block
 }

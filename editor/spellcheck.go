@@ -20,7 +20,7 @@ package editor
 import (
 	"strings"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // activeSpellDict returns the dictionary for ed.config.SpellCheckLanguage

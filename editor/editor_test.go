@@ -2,6 +2,7 @@ package editor
 
 import (
 	"fmt"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,31 @@ import (
 	"sync"
 	"testing"
 )
+
+// init registers .css's own MIME type explicitly, overriding whatever
+// (if anything) this host's own /etc/mime.types provides -- every one
+// of this package's own e2e tests serves index.html plus its sibling
+// fonts.css/style.css through a plain httptest.NewServer(http.
+// FileServer(http.Dir("."))), which asks Go's mime package for each
+// file's own Content-Type by extension. That package's own OS-specific
+// initMime loads whichever system mime.types file(s) it finds (Unix
+// only, and only if present at all) *instead of* a hardcoded built-in
+// table, so a sufficiently minimal host's own mime.types could
+// genuinely lack a .css entry -- http.FileServer would then fall back
+// to content-sniffing, read plain CSS text, and serve it as
+// "text/plain", which every modern browser's own strict MIME-type
+// checking refuses to apply as a stylesheet at all. Defensive, not a
+// fix for a failure actually traced to this cause here (this
+// package's own e2e failures after fonts.css/style.css were
+// introduced turned out to be a *different* bug, buildWASMVariant's
+// own curated file-copy list not yet including them at all -- a plain
+// 404, whose own response body also happens to read "text/plain",
+// looking deceptively similar) -- kept anyway since it's a real,
+// possible gap and costs nothing to close. mime.AddExtensionType is
+// idempotent and safe to call unconditionally.
+func init() {
+	_ = mime.AddExtensionType(".css", "text/css; charset=utf-8")
+}
 
 // editorE2EScripts is the set of independent, parallel-runnable
 // scripts a plain verify.js once was, split (per family: core

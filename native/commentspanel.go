@@ -70,13 +70,15 @@
 package native
 
 import (
+	"strconv"
+
 	"gioui.org/layout"
 	"gioui.org/widget/material"
 
-	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/OnDesign/editor/ui"
 	"github.com/elaous/gojiberry/gox"
 	"github.com/elaous/gojiberry/goxgio"
+	"github.com/elaous/opendocs/editor/model"
+	"github.com/elaous/opendocs/editor/ui"
 )
 
 // commentAuthorName is every new comment's own Author field -- see
@@ -113,25 +115,74 @@ func commentButton(id, title, label string) gox.Node {
 	return gox.El("button", attrs, gox.Text(label))
 }
 
+// commentSegmentNode mirrors editor/comment.go's own commentSegmentNode
+// for one model.CommentSegment: a styled span for a mention/bold/
+// italic/strikethrough run, or plain text otherwise. Every kind except
+// SegRef renders inert here -- a plain "span" carrying only text
+// children renders as a bare material.Label with no click wiring at
+// all, regardless of any r.On(id, "click", ...) registration
+// (goxgio/render.go's own Layout: only "div" (layoutDivContent) and
+// "button" (layoutButton) ever check for/wrap a click handler in a
+// real widget.Clickable), so SegRef renders as a real "button" node
+// instead (commentButton, the same helper Resolve/Edit/Delete already
+// use) -- a small clickable "#<N>" pill, not a plain inline span, a
+// real (if visually blunter than the web build's own inline anchor-
+// styled span) tradeoff for actually being interactive here. Its own
+// id ("comment-ref-"+itemID+"-"+i) is wired in WireCommentsPanel,
+// switching to the All filter tab the same way the real web build's
+// own revealComment does (see that wiring's own doc comment for the
+// one real gap: no ScrollIntoView equivalent exists here). SegLink (a
+// Markdown/auto-linked URL) is deliberately NOT wired to anything
+// here: native has no "open an external URL" mechanism anywhere yet
+// (unlike canvascontextmenu.go's own js.Global().Call("open", ...) on
+// the real web build) -- a real, disclosed gap, not silently dropped;
+// the link still renders with its own distinct class so it's visually
+// recognizable even though clicking it does nothing yet.
+func commentSegmentNode(seg model.CommentSegment, itemID string, i int) gox.Node {
+	class := ""
+	switch seg.Kind {
+	case model.SegMentionEmail:
+		class = "comment-mention"
+	case model.SegMentionMe:
+		class = "comment-mention comment-mention-me"
+	case model.SegMentionHere:
+		class = "comment-mention comment-mention-here"
+	case model.SegRef:
+		id := "comment-ref-" + itemID + "-" + strconv.Itoa(i)
+		return commentButton(id, "Jump to comment "+seg.Text, seg.Text)
+	case model.SegBold:
+		class = "comment-bold"
+	case model.SegItalic:
+		class = "comment-italic"
+	case model.SegStrike:
+		class = "comment-strike"
+	case model.SegLink:
+		class = "comment-link"
+	default:
+		return gox.Text(seg.Text)
+	}
+	return gox.El("span", []gox.Attr{gox.A("class", class)}, gox.Text(seg.Text))
+}
+
 // commentItemNode mirrors renderComments' own per-comment item: an
 // author div, a text div whose content is c.Text run through
-// model.CommentSegments (mention spans highlighted, same as the real
-// web build's own loop), and an actions div with Resolve/Reopen, Edit,
-// and Delete buttons -- the same order renderComments' own
-// actions.AppendChild calls build them in.
-func commentItemNode(c model.Comment) gox.Node {
+// model.CommentSegments (mention/#ref/bold/italic/strikethrough/link
+// spans, same as the real web build's own loop -- commentSegmentNode
+// above), and an actions div with Resolve/Reopen, Edit, and Delete
+// buttons -- the same order renderComments' own actions.AppendChild
+// calls build them in. allComments is the document's own full,
+// unfiltered Comment slice, passed straight through to
+// model.CommentSegments for #<N> resolution (see that function's own
+// doc comment on why it needs the stable, unfiltered order).
+func commentItemNode(c model.Comment, allComments []model.Comment) gox.Node {
 	class := "comment-item"
 	if c.Resolved {
 		class += " comment-resolved"
 	}
 
 	var textChildren []gox.Node
-	for _, seg := range model.CommentSegments(c.Text) {
-		if seg.IsMention {
-			textChildren = append(textChildren, gox.El("span", []gox.Attr{gox.A("class", "comment-mention")}, gox.Text(seg.Text)))
-		} else {
-			textChildren = append(textChildren, gox.Text(seg.Text))
-		}
+	for i, seg := range model.CommentSegments(c.Text, allComments) {
+		textChildren = append(textChildren, commentSegmentNode(seg, c.ID, i))
 	}
 
 	resolveLabel, resolveTitle := "Resolve", "Mark this comment resolved"
@@ -172,7 +223,7 @@ func CommentsPanelNode(doc *DocState, cs *CommentsState) gox.Node {
 		items = []gox.Node{gox.El("div", []gox.Attr{gox.A("class", "outline-empty")}, gox.Text(msg))}
 	} else {
 		for _, c := range filtered {
-			items = append(items, commentItemNode(c))
+			items = append(items, commentItemNode(c, comments))
 		}
 	}
 	return replaceChildByID(n, "comments-list", items)
@@ -285,6 +336,26 @@ func WireCommentsPanel(r *goxgio.Renderer, doc *DocState, cs *CommentsState, ps 
 			doc.Doc.ExtraCursors = nil
 			onClose()
 		})
+
+		// One click handler per #ref span (task: rich comment text) --
+		// each is its own real, separately-registered Clickable nested
+		// inside "comment-text-"+id's own (see commentSegmentNode's own
+		// doc comment for why that nesting is safe), so clicking a ref
+		// switches to the All filter tab (revealing its target
+		// regardless of which tab was active, the same half of the real
+		// web build's own revealComment this can actually do) without
+		// also firing the surrounding text's own click-to-jump-to-anchor
+		// handler above. Real, disclosed gap: no ScrollIntoView
+		// equivalent exists here, so (unlike revealComment) this doesn't
+		// scroll the target into view within the list -- see
+		// commentSegmentNode's own doc comment.
+		for i, seg := range model.CommentSegments(text, doc.Doc.Comments) {
+			if seg.Kind != model.SegRef {
+				continue
+			}
+			refID := "comment-ref-" + id + "-" + strconv.Itoa(i)
+			r.On(refID, "click", func(gox.Event) { cs.Filter = model.CommentFilterAll })
+		}
 	}
 }
 

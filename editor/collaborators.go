@@ -26,8 +26,8 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 const (

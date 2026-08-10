@@ -14,7 +14,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/widget/material"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // pressAt builds a synthetic left-mouse-button press pointer.Event at
@@ -507,5 +507,97 @@ func TestHomeEndAndWordBoundaryJumps(t *testing.T) {
 	interactFrame(t, w, &router, canvas, d, nil)
 	if want := 6; d.Cursor != want { // start of "World" -- one word at a time, not all the way to 0
 		t.Fatalf("after Ctrl+Left from the document's own end, Cursor = %d, want %d (start of \"World\")", d.Cursor, want)
+	}
+}
+
+// TestDoubleClickSelectsWordAndTripleClickSelectsSentence proves
+// canvasInput's own hand-tracked clickCount (task: MultiClick, the
+// native counterpart to the web build's evt.Detail) actually reaches
+// HandleDocumentInput's own pointer.Press case: three real presses
+// queued back to back at the exact same position (each defaulting to
+// Time: 0, so every one lands well inside doubleClickDuration of the
+// last -- see pressAt's own doc comment for why synthetic events'
+// zero-value Time never breaks the *other* single-press tests in this
+// file) should grow 1 -> 2 -> 3 and select, in turn, a plain collapsed
+// cursor, the word "World", and the whole sentence "Hello World.".
+func TestDoubleClickSelectsWordAndTripleClickSelectsSentence(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+	d := model.NewDocumentWithReplica("interact-multiclick-test")
+	d.Insert("Hello World. Second sentence.")
+	target := 8 // inside "World" -- see TestHomeEndAndWordBoundaryJumps's
+	// own doc comment for why index 8, not 6, sidesteps the shared-X
+	// space-glyph quirk.
+
+	var router input.Router
+	lay := interactFrame(t, w, &router, canvas, d, nil)
+	targetChar := lay.Chars[target]
+
+	router.Queue(pressAt(targetChar.X, targetChar.Y))
+	interactFrame(t, w, &router, canvas, d, nil)
+	if d.Cursor != target || d.Anchor != target {
+		t.Fatalf("after one press, Cursor=%d Anchor=%d, want a plain collapsed cursor at %d", d.Cursor, d.Anchor, target)
+	}
+
+	router.Queue(pressAt(targetChar.X, targetChar.Y))
+	interactFrame(t, w, &router, canvas, d, nil)
+	wantLo, wantHi := model.WordRangeAt(d, target)
+	if lo, hi := d.Selection(); lo != wantLo || hi != wantHi {
+		t.Fatalf("after a second press (double-click), selection=(%d,%d), want (%d,%d) (\"World\")", lo, hi, wantLo, wantHi)
+	}
+
+	router.Queue(pressAt(targetChar.X, targetChar.Y))
+	interactFrame(t, w, &router, canvas, d, nil)
+	wantLo, wantHi = model.SentenceRangeAt(d, target)
+	if lo, hi := d.Selection(); lo != wantLo || hi != wantHi {
+		t.Fatalf("after a third press (triple-click), selection=(%d,%d), want (%d,%d) (\"Hello World.\")", lo, hi, wantLo, wantHi)
+	}
+	if got, want := d.String()[wantLo:wantHi], "Hello World."; got != want {
+		t.Fatalf("triple-click's own selected text = %q, want %q", got, want)
+	}
+}
+
+// TestClickCountResetsAfterDoubleClickDuration proves a press arriving
+// well after doubleClickDuration has elapsed since the last one is
+// treated as a fresh single click (clickCount reset to 1), not folded
+// into the previous streak -- without this, canvasInput.clickCount
+// would only ever grow, permanently turning every future click into a
+// word/sentence selection after the first real double-click anywhere
+// in a session.
+func TestClickCountResetsAfterDoubleClickDuration(t *testing.T) {
+	w, err := headless.NewWindow(900, 700)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	canvas := NewGioCanvas(th.Shaper)
+	d := model.NewDocumentWithReplica("interact-multiclick-reset-test")
+	d.Insert("Hello World")
+	target := 8
+
+	var router input.Router
+	lay := interactFrame(t, w, &router, canvas, d, nil)
+	targetChar := lay.Chars[target]
+
+	first := pressAt(targetChar.X, targetChar.Y)
+	first.Time = 0
+	router.Queue(first)
+	interactFrame(t, w, &router, canvas, d, nil)
+
+	second := pressAt(targetChar.X, targetChar.Y)
+	second.Time = doubleClickDuration * 10 // far outside the double-click window
+	router.Queue(second)
+	interactFrame(t, w, &router, canvas, d, nil)
+
+	if d.Cursor != target || d.Anchor != target {
+		t.Fatalf("a press well after doubleClickDuration should reset to a plain collapsed cursor at %d, got Cursor=%d Anchor=%d", target, d.Cursor, d.Anchor)
 	}
 }

@@ -1,4 +1,4 @@
-module github.com/elaous/OnDesign/legacy
+module github.com/elaous/opendocs/legacy
 
 go 1.25.0
 

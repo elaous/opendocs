@@ -37,7 +37,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // backdropColor/pageColor/textColor mirror main.gox's own redrawImpl
@@ -292,22 +292,20 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 		// without fighting a user's own Highlight choice -- Highlight,
 		// drawn right below, wins outright when both are set on the same
 		// character (charFmt.Highlight == "" guards this branch), the
-		// same precedence redrawImpl's own doc comment describes. A
-		// resolved comment stays markedly fainter than an open one --
-		// still visible (SetCommentResolved's own doc comment: a reader
-		// should still see what the resolved discussion was about), but
-		// visually de-emphasized against anything still open.
-		if charFmt.CommentID != "" && charFmt.Highlight == "" {
+		// same precedence redrawImpl's own doc comment describes.
+		// Resolved comments draw no wash at all (mirrors the real web
+		// build's own redrawImpl, corrected the same way this port was
+		// after shipping the same "still visible, just fainter" version
+		// here first) -- resolving is the explicit "this is settled"
+		// signal, and reopening it (model.Document.SetCommentResolved)
+		// is the only way to bring the highlight back.
+		if charFmt.CommentID != "" && charFmt.Highlight == "" && !commentResolved[charFmt.CommentID] {
 			maxSize := 0.0
 			if li < len(lineMaxSizes) {
 				maxSize = lineMaxSizes[li]
 			}
 			rh := model.RowHeightForLine(d.StyleForBlock(li), maxSize)
-			fill := "rgba(255, 193, 7, 0.35)"
-			if commentResolved[charFmt.CommentID] {
-				fill = "rgba(255, 193, 7, 0.12)"
-			}
-			canvas.SetFillStyle(fill)
+			canvas.SetFillStyle("rgba(255, 193, 7, 0.35)")
 			canvas.FillRect(cl.X, model.RowBoxTop(y, rh), width, rh)
 		}
 
@@ -321,7 +319,15 @@ func RenderDocument(gtx layout.Context, canvas *GioCanvas, d *model.Document, la
 			canvas.FillRect(cl.X, model.RowBoxTop(y, rh), width, rh)
 		}
 
+		// A character's own explicit Color override always wins;
+		// failing that, a named character style's own color (e.g.
+		// "Link", task: link/anchor preview) already merged into
+		// effStyle by EffectiveStyle; failing that, the plain document
+		// default -- mirrors redrawImpl's own identical fallback chain.
 		charColor := charFmt.Color
+		if charColor == "" {
+			charColor = effStyle.Color
+		}
 		if charColor == "" {
 			charColor = textColor
 		}

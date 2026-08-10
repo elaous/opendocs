@@ -251,3 +251,75 @@ func TestIsWordCharIncludesCombiningMarks(t *testing.T) {
 		}
 	}
 }
+
+func TestWordRangeAtSelectsWordUnderOrAfterIdx(t *testing.T) {
+	d := newTestDoc("hello, world!")
+	for _, tc := range []struct {
+		name        string
+		idx, lo, hi int
+	}{
+		{"start of hello", 0, 0, 5},
+		{"middle of hello", 2, 0, 5},
+		{"end of hello (idx right after 'o')", 5, 0, 5},
+		{"start of world", 7, 7, 12},
+		{"middle of world", 9, 7, 12},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lo, hi := WordRangeAt(d, tc.idx)
+			if lo != tc.lo || hi != tc.hi {
+				t.Fatalf("WordRangeAt(%d) = (%d, %d), want (%d, %d)", tc.idx, lo, hi, tc.lo, tc.hi)
+			}
+		})
+	}
+}
+
+func TestWordRangeAtOnPunctuationSelectsThePunctuationRun(t *testing.T) {
+	d := newTestDoc("hello, world!")
+	// idx 5 is ambiguous (right after "hello", right before ","), and
+	// is covered by the word case above (prefers the preceding word).
+	// idx 6 (the space after the comma) isn't touching any word at
+	// all -- both neighboring runes are punctuation/space -- so this
+	// should fall back to the ", " run itself: [5, 7).
+	lo, hi := WordRangeAt(d, 6)
+	if lo != 5 || hi != 7 {
+		t.Fatalf("WordRangeAt(6) = (%d, %d), want (5, 7)", lo, hi)
+	}
+}
+
+func TestSentenceRangeAtSelectsSentenceUpToTerminator(t *testing.T) {
+	full := "First one. Second one! Third?"
+	d := newTestDoc(full)
+	for _, tc := range []struct {
+		name    string
+		idx     int
+		wantSub string
+	}{
+		{"inside first sentence", 3, "First one."},
+		{"inside second sentence", 15, "Second one!"},
+		{"inside third sentence", 27, "Third?"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lo, hi := SentenceRangeAt(d, tc.idx)
+			if got := d.String()[lo:hi]; got != tc.wantSub {
+				t.Fatalf("SentenceRangeAt(%d) = %q, want %q", tc.idx, got, tc.wantSub)
+			}
+		})
+	}
+}
+
+func TestSentenceRangeAtWithNoTerminatorSelectsWholeLine(t *testing.T) {
+	d := newTestDoc("no terminator here")
+	lo, hi := SentenceRangeAt(d, 5)
+	if lo != 0 || hi != d.Len() {
+		t.Fatalf("SentenceRangeAt(5) = (%d, %d), want (0, %d)", lo, hi, d.Len())
+	}
+}
+
+func TestSentenceRangeAtIncludesTrailingClosingQuote(t *testing.T) {
+	d := newTestDoc(`She said "hello." Then left.`)
+	lo, hi := SentenceRangeAt(d, 3)
+	want := `She said "hello."`
+	if got := d.String()[lo:hi]; got != want {
+		t.Fatalf("SentenceRangeAt(3) = %q, want %q", got, want)
+	}
+}

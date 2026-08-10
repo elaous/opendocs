@@ -12,8 +12,8 @@ import (
 	"gioui.org/op"
 	"gioui.org/widget/material"
 
-	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/goxgio"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // toolbarFormattingFrame lays out ToolbarNode() through renderer/router

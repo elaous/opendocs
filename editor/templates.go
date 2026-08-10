@@ -16,7 +16,7 @@
 // many template cards also happen to be in the DOM.
 package editor
 
-import "github.com/elaous/OnDesign/editor/model"
+import "github.com/elaous/opendocs/editor/model"
 
 // wireTemplatesPanel hooks up the panel's own Close button and
 // renders its (static, never-changing) list once -- unlike the

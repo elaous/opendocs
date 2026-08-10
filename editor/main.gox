@@ -44,9 +44,9 @@ import (
 	"strings"
 	"syscall/js"
 
-	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/OnDesign/editor/storage"
-	"github.com/elaous/OnDesign/editor/telemetry"
+	"github.com/elaous/opendocs/editor/model"
+	"github.com/elaous/opendocs/editor/storage"
+	"github.com/elaous/opendocs/editor/telemetry"
 	"github.com/elaous/gojiberry/crdt"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
@@ -192,14 +192,19 @@ type editor struct {
 	// nil whenever no such drag is active -- an ordinary text click/
 	// drag, or Design mode itself being off, never touches it at all.
 	dragFrame *dragFrameState
-	// panelDrag tracks an in-progress drag of the comment dialog by its
-	// own grip handle (see comment.go's panelDragState/
-	// wireCommentPanelDrag) -- the same "state captured at MouseDown,
-	// read every MouseMove, cleared at MouseUp" shape dragFrame already
-	// uses, just at the whole-page level instead of canvas-scoped,
-	// since this dialog floats above everything and isn't bounded by
-	// the canvas's own edges the way a Design-mode frame drag is.
-	panelDrag *panelDragState
+	// panelDrag tracks an in-progress drag of a selection-anchored
+	// dialog (comment or link) by its own grip handle (see comment.go's
+	// panelDragState/wirePanelDrag) -- the same "state captured at
+	// MouseDown, read every MouseMove, cleared at MouseUp" shape
+	// dragFrame already uses, just at the whole-page level instead of
+	// canvas-scoped, since these dialogs float above everything and
+	// aren't bounded by the canvas's own edges the way a Design-mode
+	// frame drag is. panelDragMoveWired guards wirePanelDrag's own
+	// shared body-level MouseMove/MouseUp pair so calling it once per
+	// dialog (comment.go's wireCommentUI, link.go's wireLinkPanel)
+	// registers that pair exactly once, not once per dialog.
+	panelDrag          *panelDragState
+	panelDragMoveWired bool
 	// explodeMode is the Explode tool's own toggle, independent of
 	// designMode itself: turning it on doesn't leave Design mode (its
 	// borders/handles stay visible so the user can see what they're
@@ -241,14 +246,22 @@ type editor struct {
 	// needs the element.
 	images map[string]*html.ImageElement
 
-	// fontsBase/fonts/localVariants/fontFacesLoaded back the font
+	// fontsBases/fonts/localVariants/fontFacesLoaded back the font
 	// picker (fontpicker.go) -- see loadFonts's doc comment for how
-	// fonts is populated (the three built-ins always, plus whatever a
-	// ?fonts= fontserver reports) and ensureFontFaceLoaded for why
-	// fontFacesLoaded exists (each family's @font-face/<link> is
-	// injected into <head> at most once, the first time it's shown or
-	// picked).
-	fontsBase       string
+	// fonts is populated (the three built-ins always, plus whatever
+	// every configured fontsBases entry reports) and
+	// ensureFontFaceLoaded for why fontFacesLoaded exists (each
+	// family's @font-face/<link> is injected into <head> at most once,
+	// the first time it's shown or picked). fontsBases holds every
+	// configured fontserver base: the page's own ?fonts= query param
+	// (fontServerURL, always first if present) plus any the user has
+	// since added at runtime via the font picker's own "More..." panel
+	// (fontrepo.go's addFontRepoBase/loadExtraFontBases) -- task: font
+	// repository manager. A local fontVariant's own Base field (not
+	// this slice directly) is what injectLocalFontFace actually builds
+	// a @font-face src URL from, since two different bases can each
+	// report their own same-named family.
+	fontsBases      []string
 	fonts           []fontEntry
 	localVariants   map[string][]fontVariant
 	fontFacesLoaded map[string]bool
@@ -470,6 +483,10 @@ type editor struct {
 	// before it rebuilds the list (search keystroke, initial open, or
 	// loadFonts/loadSystemFonts landing asynchronously).
 	fontPickerFuncs []js.Func
+	// fontRepoListFuncs is the same bookkeeping for fontrepo.go's own
+	// #font-repo-list (task: font repository manager): released at the
+	// top of renderFontRepoList before it rebuilds the list.
+	fontRepoListFuncs []js.Func
 
 	// outlineFuncs is the same bookkeeping for outline.go's own
 	// #outline-list, released at the top of renderOutline before it
@@ -621,6 +638,22 @@ type editor struct {
 	// re-enters either one first" instead of a network debounce.
 	fontPickerCloseTimerID     int
 	fontPickerCloseTimerActive bool
+
+	// linkPreviewCloseTimerID/linkPreviewCloseTimerActive back
+	// wireLinkPreviewHoverClose's own auto-close debounce (link.go): the
+	// same shape fontPickerCloseTimerID/-Active give above, so the
+	// pointer has a real chance to travel from the hovered link (on the
+	// canvas) onto #link-preview itself before it's hidden out from
+	// under it -- necessary for the preview to be clickable at all
+	// (task: link/anchor preview), not just readable. linkPreviewHref/
+	// linkPreviewAnchorID record what a click on the currently-shown
+	// preview should do -- exactly one is ever non-"" at a time
+	// (showLinkPreview's own doc comment), mirroring an external link's
+	// real href versus an internal one's anchor id.
+	linkPreviewCloseTimerID     int
+	linkPreviewCloseTimerActive bool
+	linkPreviewHref             string
+	linkPreviewAnchorID         string
 
 	// spellGrammarFilter is the dedicated Spelling & Grammar panel's
 	// own filter-tab state (spellgrammarpanel.go, task #160) -- one of
@@ -1361,12 +1394,20 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			ed.ctx.SetFillStyle(charFmt.Highlight)
 			ed.ctx.FillRect(cl.X, model.RowBoxTop(y, rh), width, rh)
 		}
+		effStyle := ed.doc.EffectiveStyle(lineOfChar, i)
+		// A character's own explicit Color override always wins;
+		// failing that, a named character style's own color (e.g.
+		// "Link", task: link/anchor preview) already merged into
+		// effStyle by EffectiveStyle; failing that, the plain document
+		// default.
 		textColor := charFmt.Color
+		if textColor == "" {
+			textColor = effStyle.Color
+		}
 		if textColor == "" {
 			textColor = defaultTextColor
 		}
 		ed.ctx.SetFillStyle(textColor)
-		effStyle := ed.doc.EffectiveStyle(lineOfChar, i)
 		ed.ctx.SetFont(model.FontFor(ed.doc.Blocks[lineOfChar].Kind, effStyle, charFmt))
 		// Superscript raises the glyph visually and Subscript lowers it
 		// (both already shrink the font in fontFor/layoutDocument so
@@ -2267,9 +2308,24 @@ func (ed *editor) wire() {
 				return
 			}
 		}
-		if evt.AltKey {
+		switch {
+		case evt.Detail >= 3:
+			// Triple-click: select the whole sentence/phrase up to (and
+			// including) the next terminator -- evt.Detail is the DOM's
+			// own native click count, already timed/positioned by the
+			// browser itself (see gojiberry's MouseEvent.Detail doc
+			// comment), so no hand-rolled click-timer state is needed
+			// here.
+			lo, hi := model.SentenceRangeAt(ed.doc, idx)
+			ed.doc.SelectRange(lo, hi)
+		case evt.Detail == 2:
+			// Double-click: select the word (or, failing that, the
+			// punctuation/whitespace run) touching idx.
+			lo, hi := model.WordRangeAt(ed.doc, idx)
+			ed.doc.SelectRange(lo, hi)
+		case evt.AltKey:
 			ed.doc.AddCursorAt(idx)
-		} else {
+		default:
 			ed.doc.ResetCursorTo(idx)
 		}
 		// Clicking landed on commented text: also reveal it in the
@@ -2671,6 +2727,7 @@ func (ed *editor) wire() {
 		ed.save()
 	})
 	ed.wireLinkPanel()
+	ed.wireFontRepoPanel()
 	ed.wireTablePanel()
 	ed.wireFormFieldPanel()
 	ed.wireFormulaButton()
@@ -2924,6 +2981,18 @@ func Main() {
 	ed.applyFeatureConfig(ed.loadFeatureConfig())
 	ed.ensureLanguageLoaded(ed.config.SpellCheckLanguage)
 	ed.checkLanguageMismatch()
+	// #doc-state (index.html) defaults to display:none -- it's a
+	// machine-readable state dump for e2e/testkit.ts, not real UI, and
+	// left visible by default used to both leak raw internal state to
+	// real users and (via the extra height it added below the canvas,
+	// which resizeCanvas's own viewport-fit math never accounted for)
+	// let the whole page scroll past a document that easily fit on its
+	// own. Reusing debugLoggingEnabled's own ?debug=1 flag rather than
+	// adding a second one: this and its own console-logging effect are
+	// the same "debug mode," just two different outputs of it.
+	if debugLoggingEnabled() {
+		ed.element("doc-state").ClassListAdd("debug-visible")
+	}
 	ed.resizeCanvas()
 	ed.redraw()
 

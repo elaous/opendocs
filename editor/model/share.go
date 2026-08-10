@@ -7,7 +7,7 @@ package model
 import (
 	"net/url"
 
-	"github.com/elaous/OnDesign/editor/storage"
+	"github.com/elaous/opendocs/editor/storage"
 )
 
 const (

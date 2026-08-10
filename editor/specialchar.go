@@ -20,8 +20,8 @@ package editor
 import (
 	"net/url"
 
-	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // specialCharFontBrowseCap bounds how many of a browsed font's own
@@ -138,7 +138,7 @@ func (ed *editor) renderFontSymbols(family string) {
 		var body struct {
 			Ranges []model.SymbolRange `json:"ranges"`
 		}
-		if resp, err := browser.FetchTimeout(ed.fontsBase+"/local/symbols?family="+url.QueryEscape(family), backendFetchTimeout); err == nil && resp.OK {
+		if resp, err := browser.FetchTimeout(ed.fontBaseFor(family)+"/local/symbols?family="+url.QueryEscape(family), backendFetchTimeout); err == nil && resp.OK {
 			_ = resp.JSON(&body) // a decode failure leaves body zero-valued -- showSymbolRanges' own empty-state message covers it
 		}
 		ed.symbolCache[family] = body.Ranges

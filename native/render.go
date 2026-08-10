@@ -8,7 +8,7 @@
 // It's a separate Go module from the rest of OnDesign (mirroring
 // OnDesign's own existing legacy/ module, which isolates a different
 // dependency profile the same way), replace-ing both
-// github.com/elaous/OnDesign (for editor/ui) and
+// github.com/elaous/opendocs (for editor/ui) and
 // github.com/elaous/gojiberry/goxgio with local sibling checkouts, so
 // gioui.org (and the cgo/EGL/Vulkan/X11/Wayland bindings that pulls
 // in) never lands in OnDesign's own root go.mod -- every other
@@ -23,9 +23,9 @@ import (
 	"gioui.org/layout"
 	"gioui.org/widget/material"
 
-	"github.com/elaous/OnDesign/editor/ui"
 	"github.com/elaous/gojiberry/gox"
 	"github.com/elaous/gojiberry/goxgio"
+	"github.com/elaous/opendocs/editor/ui"
 )
 
 // OutlinePanelNode returns ui.OutlinePanel() -- OnDesign's own document

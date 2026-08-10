@@ -25,9 +25,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/OnDesign/editor/storage"
 	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/opendocs/editor/model"
+	"github.com/elaous/opendocs/editor/storage"
 )
 
 // wireVersionPanel hooks up the panel's own Close/Save Version Now

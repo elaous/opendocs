@@ -19,8 +19,8 @@ package editor
 import (
 	"time"
 
-	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 const (

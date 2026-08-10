@@ -8,7 +8,7 @@
 // visible page.
 package editor
 
-import "github.com/elaous/OnDesign/editor/model"
+import "github.com/elaous/opendocs/editor/model"
 
 // wirePageElementsPanel wires the toolbar's Page Elements button and
 // the panel's own Close/Save controls.

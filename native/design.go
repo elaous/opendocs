@@ -33,8 +33,8 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 
-	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/goxgio"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // designEdgeZone mirrors editor/design.go's own identically-named,

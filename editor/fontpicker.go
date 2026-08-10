@@ -3,20 +3,25 @@
 // fontpicker.go is the browser-side half of the font picker: a
 // searchable panel (#font-picker in index.html) listing three
 // always-available built-in families (serif/monospace/Lora, already
-// loaded via index.html's own <link>s) plus, when the page's URL
-// carries a ?fonts= param, whatever a gojiberry/fontserver instance at
-// that URL reports for its local font directory and the Google Fonts
-// catalog -- the same opt-in convention ?sync= already uses for
-// gojiberry/syncserver (see syncServerURL). Each item renders its own
-// name in its own face, the same live-preview idea Google Fonts' own
-// picker uses, lazily: a family's @font-face (local) or Google css2
-// <link> (google) is only injected into <head> the first time that
-// family is actually shown or picked (ensureFontFaceLoaded), and the
-// rendered list itself is capped (fontPickerPreviewCap) so a large
-// Google catalog doesn't try to load hundreds of font files just
+// loaded via index.html's own <link>s) plus, for every configured
+// fontsBases entry (the page's own ?fonts= query param, always first
+// if present -- the same opt-in convention ?sync= already uses for
+// gojiberry/syncserver, see syncServerURL -- plus any the user has
+// since added at runtime, task: font repository manager, fontrepo.go),
+// whatever that gojiberry/fontserver instance reports for its own
+// local font directory and the Google Fonts catalog. Each item renders
+// its own name in its own face, the same live-preview idea Google
+// Fonts' own picker uses, lazily: a family's @font-face (local) or
+// Google css2 <link> (google) is only injected into <head> the first
+// time that family is actually shown or picked (ensureFontFaceLoaded),
+// and the rendered list itself is capped (fontPickerPreviewCap) so a
+// large Google catalog doesn't try to load hundreds of font files just
 // because the panel opened -- narrowing the search is how you reach
 // anything past the cap, the same tradeoff Google Fonts' own
-// virtualized list makes less visibly.
+// virtualized list makes less visibly. The list's own final "More..."
+// entry (appendFontPickerMoreItem) opens fontrepo.go's own management
+// panel: add another fontsBases entry, or download a Google Fonts
+// family to the primary one for local, offline-capable hosting.
 package editor
 
 import (
@@ -60,11 +65,19 @@ type fontEntry struct {
 }
 
 // fontVariant is one local family's single weight/style cut, enough
-// to build one @font-face rule from -- see injectLocalFontFace.
+// to build one @font-face rule from -- see injectLocalFontFace. Base
+// is which of ed.fontsBases this variant was reported by -- needed
+// now that there can be more than one (task: font repository manager,
+// "point at a different font-repository URL entirely"): two different
+// bases can each report their own same-named family, and a variant's
+// own Path only ever resolves against the specific base that reported
+// it, not fontsBases[0] unconditionally the way a single-base build
+// could always assume.
 type fontVariant struct {
 	Weight int
 	Italic bool
-	Path   string // relative to fontsBase's /local/files/, e.g. from fontserver's Variant.Path
+	Path   string // relative to Base's /local/files/, e.g. from fontserver's Variant.Path
+	Base   string
 }
 
 // builtinFonts are always offered, independent of whether a
@@ -115,27 +128,43 @@ type googleFontsResponse struct {
 	} `json:"families"`
 }
 
-// loadFonts populates ed.fonts with the builtins, then -- if
-// fontServerURL is set -- fetches the fontserver's local and Google
-// catalogs and merges them in, re-rendering the picker list if it's
-// open by the time both requests land. A missing or unreachable
-// fontserver just leaves the picker showing the four builtins, same
-// as fontserver's own /google/fonts endpoint degrading to an empty
-// list with no API key configured: this is the client-side half of
-// that same "absent config means fewer choices, not an error" posture.
+// loadFonts populates ed.fonts with the builtins, then -- for every
+// configured fontsBases entry (fontServerURL's own ?fonts= query
+// param, always first if present, plus any the user has since added
+// via the font picker's own "More..." panel, loadExtraFontBases) --
+// fetches that base's local and Google catalogs and merges them in,
+// re-rendering the picker list once all of them land. A missing or
+// unreachable base just contributes nothing, same as fontserver's own
+// /google/fonts endpoint degrading to an empty list with no API key
+// configured: this is the client-side half of that same "absent
+// config means fewer choices, not an error" posture, now per-base
+// instead of all-or-nothing. The first base to report a given family
+// name wins it (fontsBases' own order -- ?fonts= first, then added
+// bases in the order they were added) -- an intentional, simple
+// tiebreak for the same family existing on two configured bases,
+// not attempted to be resolved any more cleverly than that.
 // Runs the network half in its own goroutine -- browser.Fetch blocks
 // on domrt.Await, which needs one, the same reason syncTick does.
 // Guarded by tryBeginAsync/endAsync (task #164, key "load-fonts") --
-// not reachable from any button today (see this file's own top doc
-// comment: it's called once at startup), added defensively in case a
-// future "reload fonts" affordance calls it again while a fetch is
-// still in flight.
+// called again by fontrepo.go whenever a base is added/removed or a
+// family is downloaded, on top of its original once-at-startup call,
+// so re-entrancy during an in-flight fetch is a real, not just
+// defensive, possibility now.
 func (ed *editor) loadFonts() {
 	ed.fonts = builtinFonts()
-	ed.fontsBase = fontServerURL()
+	bases := fontServerURL()
+	ed.fontsBases = nil
+	if bases != "" {
+		ed.fontsBases = append(ed.fontsBases, bases)
+	}
+	for _, b := range loadExtraFontBases() {
+		if b != bases {
+			ed.fontsBases = append(ed.fontsBases, b)
+		}
+	}
 	ed.renderFontPickerList(ed.fontPickerQuery)
 	ed.loadSystemFonts()
-	if ed.fontsBase == "" {
+	if len(ed.fontsBases) == 0 {
 		return
 	}
 	if !ed.tryBeginAsync("load-fonts") {
@@ -143,40 +172,61 @@ func (ed *editor) loadFonts() {
 	}
 	go func() {
 		defer ed.endAsync("load-fonts")
-		var local localFontsResponse
-		if resp, err := browser.FetchTimeout(ed.fontsBase+"/local/fonts", backendFetchTimeout); err == nil && resp.OK {
-			_ = resp.JSON(&local) // a decode failure leaves local zero-valued -- same degrade as an unreachable fontserver
-		}
-		var g googleFontsResponse
-		if resp, err := browser.FetchTimeout(ed.fontsBase+"/google/fonts", backendFetchTimeout); err == nil && resp.OK {
-			_ = resp.JSON(&g) // same degrade as above
-		}
-
 		seen := make(map[string]bool, len(ed.fonts))
 		for _, f := range ed.fonts {
 			seen[f.Name] = true
 		}
-		for _, f := range local.Families {
-			if seen[f.Name] || len(f.Variants) == 0 {
-				continue
+		for _, base := range ed.fontsBases {
+			var local localFontsResponse
+			if resp, err := browser.FetchTimeout(base+"/local/fonts", backendFetchTimeout); err == nil && resp.OK {
+				_ = resp.JSON(&local) // a decode failure leaves local zero-valued -- same degrade as an unreachable fontserver
 			}
-			seen[f.Name] = true
-			variants := make([]fontVariant, len(f.Variants))
-			for i, v := range f.Variants {
-				variants[i] = fontVariant{Weight: v.Weight, Italic: v.Italic, Path: v.Path}
+			var g googleFontsResponse
+			if resp, err := browser.FetchTimeout(base+"/google/fonts", backendFetchTimeout); err == nil && resp.OK {
+				_ = resp.JSON(&g) // same degrade as above
 			}
-			ed.localVariants[f.Name] = variants
-			ed.fonts = append(ed.fonts, fontEntry{Name: f.Name, Source: "local"})
-		}
-		for _, f := range g.Families {
-			if seen[f.Family] {
-				continue
+
+			for _, f := range local.Families {
+				if seen[f.Name] || len(f.Variants) == 0 {
+					continue
+				}
+				seen[f.Name] = true
+				variants := make([]fontVariant, len(f.Variants))
+				for i, v := range f.Variants {
+					variants[i] = fontVariant{Weight: v.Weight, Italic: v.Italic, Path: v.Path, Base: base}
+				}
+				ed.localVariants[f.Name] = variants
+				ed.fonts = append(ed.fonts, fontEntry{Name: f.Name, Source: "local"})
 			}
-			seen[f.Family] = true
-			ed.fonts = append(ed.fonts, fontEntry{Name: f.Family, Source: "google"})
+			for _, f := range g.Families {
+				if seen[f.Family] {
+					continue
+				}
+				seen[f.Family] = true
+				ed.fonts = append(ed.fonts, fontEntry{Name: f.Family, Source: "google"})
+			}
 		}
 		ed.renderFontPickerList(ed.fontPickerQuery)
 	}()
+}
+
+// fontBaseFor returns the fontsBases entry family's own local variants
+// were reported by (localVariants[family][0].Base), or fontsBases[0]
+// as a best-effort fallback for a family this doesn't recognize as
+// local at all (specialchar.go's own renderFontSymbols calls this
+// speculatively for whatever the font <select> currently shows,
+// including a Google or builtin family with no real local base of its
+// own) -- "" with no base configured at all, which every caller
+// already treats as "nothing to fetch" the same way an empty
+// ed.fontsBases did before this existed.
+func (ed *editor) fontBaseFor(family string) string {
+	if variants := ed.localVariants[family]; len(variants) > 0 {
+		return variants[0].Base
+	}
+	if len(ed.fontsBases) > 0 {
+		return ed.fontsBases[0]
+	}
+	return ""
 }
 
 // systemFontsAvailable reports whether ondesignElectron.listFonts is
@@ -395,6 +445,27 @@ func (ed *editor) renderFontPickerList(query string) {
 		empty.SetTextContent("No matching fonts")
 		list.AppendChild(empty)
 	}
+	ed.appendFontPickerMoreItem(list)
+}
+
+// appendFontPickerMoreItem appends the "More..." entry every render of
+// #font-picker-list ends with (task: font repository manager) --
+// unconditional, never filtered out by query the way an ordinary font
+// entry above is (renderFontPickerList's own query loop runs before
+// this), since it opens a management panel rather than picking a
+// family: it should stay reachable no matter how the search narrows
+// the list above it.
+func (ed *editor) appendFontPickerMoreItem(list *html.Element) {
+	item := ed.document.CreateElement("div")
+	item.SetClassName("font-picker-item font-picker-more")
+	item.SetTextContent("More…")
+	clickFn := jsFuncOf(func() {
+		ed.closeFontPicker()
+		ed.openFontRepoPanel()
+	})
+	item.AddEventListener("click", clickFn)
+	ed.fontPickerFuncs = append(ed.fontPickerFuncs, clickFn)
+	list.AppendChild(item)
 }
 
 func (ed *editor) appendFontPickerItem(list *html.Element, f fontEntry) {
@@ -460,7 +531,7 @@ func (ed *editor) injectLocalFontFace(family string) {
 			format = "opentype"
 		}
 		fmt.Fprintf(&css, "@font-face{font-family:%s;src:url(%q) format(%q);font-weight:%d;font-style:%s;font-display:swap;}\n",
-			quotedFontFamily(family), ed.fontsBase+"/local/files/"+v.Path, format, v.Weight, style)
+			quotedFontFamily(family), v.Base+"/local/files/"+v.Path, format, v.Weight, style)
 	}
 	styleEl := ed.document.CreateElement("style")
 	styleEl.SetTextContent(css.String())

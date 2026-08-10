@@ -25,8 +25,8 @@
 package editor
 
 import (
-	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // wireSharePanel hooks up the panel's own internal controls -- the

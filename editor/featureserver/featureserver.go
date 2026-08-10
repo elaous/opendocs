@@ -23,6 +23,7 @@ package featureserver
 
 import (
 	"encoding/json"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -30,6 +31,24 @@ import (
 
 	"github.com/BurntSushi/toml"
 )
+
+// init registers .css's own MIME type explicitly, overriding whatever
+// (if anything) the deploying host's own /etc/mime.types provides --
+// Go's mime package loads that file (Unix only, and only if present at
+// all) *instead of* a hardcoded built-in table when resolving a static
+// file's own Content-Type by extension, so a sufficiently minimal
+// container image could genuinely lack a .css entry, and NewHandler
+// below serves fonts.css/style.css (task: split index.html's inline
+// <style> into external files) through exactly the http.FileServer
+// path that would affect. Every modern browser's own strict MIME-type
+// checking refuses to apply a stylesheet served as anything other than
+// a real CSS type, so this is worth closing even though it's
+// defensive rather than a fix for a failure actually traced to this
+// specific cause. mime.AddExtensionType is idempotent and safe to call
+// unconditionally.
+func init() {
+	_ = mime.AddExtensionType(".css", "text/css; charset=utf-8")
+}
 
 // configFile is features.toml's own top-level shape: a single
 // [features] table of feature name -> "hidden"/"disabled"/"none". See

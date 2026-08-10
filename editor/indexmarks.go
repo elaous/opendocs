@@ -13,7 +13,7 @@
 package editor
 
 import (
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // wireIndex hooks up the File menu's own Insert Index item.

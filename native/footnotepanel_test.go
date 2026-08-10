@@ -12,8 +12,8 @@ import (
 	"gioui.org/op"
 	"gioui.org/widget/material"
 
-	"github.com/elaous/OnDesign/editor/ui"
 	"github.com/elaous/gojiberry/goxgio"
+	"github.com/elaous/opendocs/editor/ui"
 )
 
 // footnotePanelFrame lays out ToolbarNode() and (if visible)

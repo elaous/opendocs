@@ -18,7 +18,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // wireStyleEditor hooks up the toolbar's Style Editor button, the

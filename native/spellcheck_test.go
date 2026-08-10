@@ -3,7 +3,7 @@ package native
 import (
 	"testing"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // TestSpellDictForRespectsEnabledFlag proves SpellDictFor's own "off"

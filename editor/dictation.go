@@ -19,10 +19,10 @@ package editor
 import (
 	"syscall/js"
 
-	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/OnDesign/editor/voice"
 	"github.com/elaous/gojiberry/domrt"
 	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/opendocs/editor/model"
+	"github.com/elaous/opendocs/editor/voice"
 )
 
 // dictationBufferSize is the ScriptProcessorNode's own buffer size

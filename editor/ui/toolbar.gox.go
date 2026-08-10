@@ -2,7 +2,33 @@
 
 package ui
 
-import "github.com/elaous/gojiberry/gox"
+import (
+	"github.com/elaous/gojiberry/components"
+	"github.com/elaous/gojiberry/gox"
+)
+
+// withTooltip wraps node in gojiberry/components' own Tooltip when
+// title is non-empty (a no-op passthrough otherwise, the same "empty
+// title omits it" convention every caller here already followed for
+// the plain title attribute this replaces) -- see index.html's own
+// .gj-tooltip* rules for why a real component instead of that plain
+// attribute: the browser's own native title tooltip has a fixed,
+// CSS/JS-uncontrollable show delay, where this shows as soon as the
+// pointer or keyboard focus lands. TooltipBottom, not the library's
+// own default Top: every caller here sits in the toolbar's own top
+// row, with real room below it (the canvas) but very little above it
+// (the intro text) for a bubble to render into without clipping
+// against the viewport's own top edge.
+func withTooltip(title string, node gox.Node) gox.Node {
+	if title == "" {
+		return node
+	}
+	return components.Tooltip(components.TooltipProps{
+		Content:   title,
+		Placement: components.TooltipBottom,
+		Children:  []gox.Node{node},
+	})
+}
 
 // iconSpan renders one Material Symbols glyph via the font's own
 // ligature feature -- the browser substitutes the vector glyph for
@@ -33,33 +59,30 @@ func iconSpan(name string) gox.Node {
 // other panel's own btn call sites don't all need touching just to
 // give this toolbar row icons.
 func btn(id, title, label string) gox.Node {
-	attrs := []gox.Attr{gox.A("id", id)}
-	if title != "" {
-		attrs = append(attrs, gox.A("title", title))
-	}
-	return gox.El("button", attrs, gox.Text(label))
+	return withTooltip(title, gox.El("button", []gox.Attr{gox.A("id", id)}, gox.Text(label)))
 }
 
 // btnNode is btn's counterpart for a button whose content is itself
 // markup (e.g. <b>Bold</b>) rather than plain text.
 func btnNode(id, title string, content ...gox.Node) gox.Node {
-	attrs := []gox.Attr{gox.A("id", id)}
-	if title != "" {
-		attrs = append(attrs, gox.A("title", title))
-	}
-	return gox.El("button", attrs, content...)
+	return withTooltip(title, gox.El("button", []gox.Attr{gox.A("id", id)}, content...))
 }
 
 // iconBtn is btn's Material Symbols-aware counterpart: an optional
 // leading icon (iconName == "" omits it -- the four column-count
 // buttons are self-explanatory enough as bare digits that one would
-// only add noise) before the label.
+// only add noise) before the label. aria-label stays a plain attribute
+// on the button itself (not something withTooltip's own Tooltip
+// wrapper provides) -- this is an icon-only button's real accessible
+// name, not just a supplementary hint the way the tooltip bubble is,
+// so it can't depend on whether a screen reader also does anything
+// with the tooltip markup around it.
 func iconBtn(id, iconName, title, label string) gox.Node {
 	attrs := []gox.Attr{gox.A("id", id)}
 	if title != "" {
-		attrs = append(attrs, gox.A("title", title), gox.A("aria-label", title))
+		attrs = append(attrs, gox.A("aria-label", title))
 	}
-	return gox.El("button", attrs, iconSpan(iconName), gox.Text(label))
+	return withTooltip(title, gox.El("button", attrs, iconSpan(iconName), gox.Text(label)))
 }
 
 // iconBtnNode is iconBtn's counterpart for a button whose own label is
@@ -73,10 +96,10 @@ func iconBtn(id, iconName, title, label string) gox.Node {
 func iconBtnNode(id, iconName, title string, content ...gox.Node) gox.Node {
 	attrs := []gox.Attr{gox.A("id", id)}
 	if title != "" {
-		attrs = append(attrs, gox.A("title", title), gox.A("aria-label", title))
+		attrs = append(attrs, gox.A("aria-label", title))
 	}
 	nodes := append([]gox.Node{iconSpan(iconName)}, content...)
-	return gox.El("button", attrs, nodes...)
+	return withTooltip(title, gox.El("button", attrs, nodes...))
 }
 
 // flatBtn renders a "flat" menu-item button (index.html's own
@@ -94,11 +117,28 @@ func iconBtnNode(id, iconName, title string, content ...gox.Node) gox.Node {
 // the label text, and a real textContent setter on the button itself
 // would wipe the icon span out alongside it.
 func flatBtn(id, iconName, title, label string) gox.Node {
-	attrs := []gox.Attr{gox.A("id", id), gox.A("class", "flat-btn")}
-	if title != "" {
-		attrs = append(attrs, gox.A("title", title))
+	button := gox.El("button", []gox.Attr{gox.A("id", id), gox.A("class", "flat-btn")},
+		iconSpan(iconName), gox.El("span", []gox.Attr{gox.A("id", id+"-label")}, gox.Text(label)))
+	if title == "" {
+		return button
 	}
-	return gox.El("button", attrs, iconSpan(iconName), gox.El("span", []gox.Attr{gox.A("id", id+"-label")}, gox.Text(label)))
+	// TooltipRight, not withTooltip's own TooltipBottom: every one of
+	// these sits in a vertical list (File menu, canvas/document-manager
+	// context menus) with an adjacent item directly above and below,
+	// which Bottom (or Top) would overlap; Right opens into that list's
+	// own empty margin instead. The .flat-btn's own width:100% (it
+	// needs to fill its whole menu row, not just its own content, for
+	// the hover background/click target to span the full row) still
+	// works once wrapped in Tooltip's own inline-block span: every one
+	// of these menus is itself display:flex/flex-direction:column with
+	// no align-items override, so the *default* align-items: stretch
+	// already stretches this span (an ordinary flex item, "blockified"
+	// per the flex spec) to the container's own full width -- the same
+	// reason none of its plain-button siblings need an explicit width
+	// of their own either.
+	return components.Tooltip(components.TooltipProps{
+		Content: title, Placement: components.TooltipRight, Children: []gox.Node{button},
+	})
 }
 
 // mirroredIcon wraps iconSpan in .icon-mirror (index.html), flipping
@@ -120,11 +160,7 @@ func optSelected(value, label string) gox.Node {
 }
 
 func selectEl(id, title string, opts ...gox.Node) gox.Node {
-	attrs := []gox.Attr{gox.A("id", id)}
-	if title != "" {
-		attrs = append(attrs, gox.A("title", title))
-	}
-	return gox.El("select", attrs, opts...)
+	return withTooltip(title, gox.El("select", []gox.Attr{gox.A("id", id)}, opts...))
 }
 
 // Toolbar renders the #toolbar bar: every formatting/layout/document

@@ -20,8 +20,8 @@ package editor
 import (
 	"time"
 
-	"github.com/elaous/OnDesign/editor/telemetry"
 	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/opendocs/editor/telemetry"
 )
 
 // telemetryFlushIntervalMs is how often an active telemetry session

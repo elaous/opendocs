@@ -1,7 +1,7 @@
 // verify_signingate.ts drives task #170's own login-gate build flag
 // end to end, against the dedicated `main.wasm` build
 // authgate_test.go's own TestSignInGateEndToEnd compiles with
-// -X github.com/elaous/OnDesign/editor.requireSignInBuildFlag=1 (the
+// -X github.com/elaous/opendocs/editor.requireSignInBuildFlag=1 (the
 // same flag `make wasm-signin-required` sets, with no dev bypass) --
 // unlike every other e2e script in this directory, which all share
 // the one plain build TestEditorEndToEnd's own httptest server serves.

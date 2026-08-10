@@ -23,8 +23,8 @@ import (
 	"net/url"
 	"unicode"
 
-	"github.com/elaous/OnDesign/editor/translate"
 	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/opendocs/editor/translate"
 )
 
 // selectedText is the primary cursor's own selected text, or "" with

@@ -40,8 +40,8 @@
 package native
 
 import (
-	"github.com/elaous/OnDesign/editor/ui"
 	"github.com/elaous/gojiberry/gox"
+	"github.com/elaous/opendocs/editor/ui"
 )
 
 func AccountPanelNode() gox.Node { return ui.AccountPanel() }

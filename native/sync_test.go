@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/crdt"
 	"github.com/elaous/gojiberry/syncserver"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // newTestSyncServer starts a real gojiberry/syncserver instance

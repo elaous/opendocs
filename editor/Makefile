@@ -28,7 +28,7 @@ wasm:
 # it -- see docs/ROADMAP.md's own entry for the fuller design.
 .PHONY: wasm-signin-required
 wasm-signin-required:
-	GOOS=js GOARCH=wasm go build -ldflags "-X github.com/elaous/OnDesign/editor.requireSignInBuildFlag=1" -o main.wasm ./cmd/ondesign
+	GOOS=js GOARCH=wasm go build -ldflags "-X github.com/elaous/opendocs/editor.requireSignInBuildFlag=1" -o main.wasm ./cmd/ondesign
 	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" .
 
 # wasm-dev is wasm-signin-required's own local dev/test/CI
@@ -40,7 +40,7 @@ wasm-signin-required:
 # config file someone forgot to flip back.
 .PHONY: wasm-dev
 wasm-dev:
-	GOOS=js GOARCH=wasm go build -ldflags "-X github.com/elaous/OnDesign/editor.requireSignInBuildFlag=1 -X github.com/elaous/OnDesign/editor.devAuthBypassBuildFlag=1" -o main.wasm ./cmd/ondesign
+	GOOS=js GOARCH=wasm go build -ldflags "-X github.com/elaous/opendocs/editor.requireSignInBuildFlag=1 -X github.com/elaous/opendocs/editor.devAuthBypassBuildFlag=1" -o main.wasm ./cmd/ondesign
 	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" .
 
 # wasm-minimal is task #181's own build-time feature config: a

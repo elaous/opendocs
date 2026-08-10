@@ -10,7 +10,7 @@
 package editor
 
 import (
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // wireBlockTag wires the toolbar's Tag button.

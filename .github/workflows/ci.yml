@@ -80,7 +80,7 @@ jobs:
           #   2. On elaous/gojiberry: Settings -> Deploy keys -> Add
           #      deploy key -> paste gojiberry-ci-key.pub, leave "Allow
           #      write access" unchecked.
-          #   3. On elaous/OnDesign (this repo): Settings -> Secrets
+          #   3. On elaous/opendocs (this repo): Settings -> Secrets
           #      and variables -> Actions -> New repository secret ->
           #      name GOJIBERRY_DEPLOY_KEY, value the *private* key
           #      (gojiberry-ci-key's contents).
@@ -313,7 +313,7 @@ jobs:
           #   2. On elaous/gojiberry: Settings -> Deploy keys -> Add
           #      deploy key -> paste gojiberry-ci-key.pub, leave "Allow
           #      write access" unchecked.
-          #   3. On elaous/OnDesign (this repo): Settings -> Secrets
+          #   3. On elaous/opendocs (this repo): Settings -> Secrets
           #      and variables -> Actions -> New repository secret ->
           #      name GOJIBERRY_DEPLOY_KEY, value the *private* key
           #      (gojiberry-ci-key's contents).

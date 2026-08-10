@@ -46,7 +46,7 @@
 package docximport
 
 import (
-	"github.com/elaous/OnDesign/editor/export"
+	"github.com/elaous/opendocs/editor/export"
 	"github.com/gomutex/godocx/docx"
 	"github.com/gomutex/godocx/packager"
 	"github.com/gomutex/godocx/wml/ctypes"

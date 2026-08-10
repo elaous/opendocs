@@ -3,9 +3,23 @@ package ui
 import "github.com/elaous/gojiberry/gox"
 
 // LinkPanel renders #link-panel: the Insert Link dialog
-// (link.go/model/link.go).
+// (link.go/model/link.go). #link-panel-drag mirrors #comment-panel-drag
+// (ui/commentpanel.gox's own doc comment explains the plain-glyph-not-
+// icon-font choice) -- this dialog opens anchored to the current
+// selection too (link.go's own openLinkPanel, reusing comment.go's
+// positionPanelNearSelection/wirePanelDrag directly rather than a
+// fixed viewport corner), so it needs the same way to be dragged clear
+// of the text it's about to link. #link-anchor lists the document's
+// own named anchors (anchor.go, canvascontextmenu.go's "Add Anchor")
+// as quick internal-link targets -- replaces an earlier "link to any
+// heading" picker, which had no anchor of its own to survive edits
+// above it the way a real Anchor does.
 func LinkPanel() gox.Node {
 	return gox.El("div", []gox.Attr{gox.A("id", "link-panel"), gox.A("class", "find-panel hidden")},
+		gox.El("span", []gox.Attr{
+			gox.A("id", "link-panel-drag"), gox.A("class", "panel-drag-handle"),
+			gox.A("title", "Drag to move"), gox.A("aria-hidden", "true"),
+		}, gox.Text("⠿⠿")),
 		gox.El("label", nil,
 			gox.Text("Text "),
 			gox.El("input", []gox.Attr{
@@ -20,8 +34,8 @@ func LinkPanel() gox.Node {
 				gox.A("placeholder", "https://..."), gox.A("size", "20"),
 			}),
 		),
-		gox.El("select", []gox.Attr{gox.A("id", "link-heading")},
-			opt("", "Link to a heading in this document…"),
+		gox.El("select", []gox.Attr{gox.A("id", "link-anchor")},
+			opt("", "Link to an anchor in this document…"),
 		),
 		btn("link-insert", "Insert this link", "Insert"),
 		btn("link-cancel", "Close", "×"),

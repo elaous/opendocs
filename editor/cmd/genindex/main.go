@@ -25,7 +25,7 @@ import (
 
 	"github.com/elaous/gojiberry/gox"
 
-	"github.com/elaous/OnDesign/editor/ui"
+	"github.com/elaous/opendocs/editor/ui"
 )
 
 const (
@@ -42,7 +42,7 @@ func main() {
 }
 
 func run() error {
-	body, err := gox.RenderString(ui.Body())
+	body, err := gox.RenderIndented(ui.Body())
 	if err != nil {
 		return fmt.Errorf("rendering editor/ui.Body: %w", err)
 	}

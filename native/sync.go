@@ -63,8 +63,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/crdt"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // SyncClient talks to one gojiberry/syncserver relay instance over
