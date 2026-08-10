@@ -201,12 +201,19 @@ func (e *cdpEditor) snapshotErrors() []string {
 	return append([]string(nil), e.errors...)
 }
 
-// launchEditorCDP opens a fresh headless Chromium instance (via
-// chromedp) and navigates to index.html (plus an optional query-string
-// suffix, e.g. "?fonts=http://..."), the direct counterpart of
-// testkit.ts's launchEditor. Registers t.Cleanup to close the browser,
-// so callers don't need their own defer/Close bookkeeping.
-func launchEditorCDP(t *testing.T, port, querySuffix string) *cdpEditor {
+// newCdpEditorCDP allocates a fresh headless Chromium instance and
+// wires up its console/network/dialog/download listeners, but does
+// NOT navigate anywhere yet -- split out of launchEditorCDP so a
+// caller that needs to set up request routing (routeCDP/routeFuncCDP)
+// or an init script (chromedp.Run with
+// page.AddScriptToEvaluateOnNewDocument, the counterpart of
+// Playwright's page.addInitScript) before the first navigation can do
+// so, exactly like verify_signingate.ts's own second scenario needs:
+// AppConfig.StorageRemoteURL has to be sitting in localStorage before
+// main.gox's Main() ever runs, well before any post-navigation test
+// code could get a word in. Most callers don't need this and should
+// keep using launchEditorCDP, which calls this and then navigates.
+func newCdpEditorCDP(t *testing.T) *cdpEditor {
 	t.Helper()
 	chromiumPath := requireChromiumCDP(t)
 
@@ -285,12 +292,24 @@ func launchEditorCDP(t *testing.T, port, querySuffix string) *cdpEditor {
 		}
 	})
 
+	if err := chromedp.Run(ctx, runtime.Enable(), page.Enable(), network.Enable(), chromedp.EmulateViewport(1280, 900)); err != nil {
+		t.Fatalf("newCdpEditorCDP: enabling CDP domains: %v", err)
+	}
+
+	return ed
+}
+
+// launchEditorCDP opens a fresh headless Chromium instance (via
+// chromedp) and navigates to index.html (plus an optional query-string
+// suffix, e.g. "?fonts=http://..."), the direct counterpart of
+// testkit.ts's launchEditor. Registers t.Cleanup to close the browser,
+// so callers don't need their own defer/Close bookkeeping.
+func launchEditorCDP(t *testing.T, port, querySuffix string) *cdpEditor {
+	t.Helper()
+	ed := newCdpEditorCDP(t)
+
 	url := fmt.Sprintf("http://localhost:%s/index.html%s", port, querySuffix)
-	if err := chromedp.Run(ctx,
-		runtime.Enable(),
-		page.Enable(),
-		network.Enable(),
-		chromedp.EmulateViewport(1280, 900),
+	if err := chromedp.Run(ed.ctx,
 		chromedp.Navigate(url),
 		// chromedp.Navigate already waits for the page's own load event
 		// (the rough equivalent of Playwright's default waitUntil:
