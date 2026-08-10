@@ -1,0 +1,423 @@
+package editor
+
+// cdptestkit_test.go is the chromedp counterpart of e2e/testkit.ts: the
+// helpers every *_cdp_test.go file shares (launchEditorCDP,
+// docState/field, checkCDP/reportCDP for #doc-state assertions,
+// clearDocCDP/pickFontCDP/refocusCDP/resetScrollCDP for common
+// interaction patterns, pressKey for keyboard shortcuts) -- a
+// from-scratch Go port of the Playwright-driven e2e/*.ts suite this
+// package's own *_e2e_test.go files already run via bun, at the
+// user's own request to try chromedp (a pure-Go CDP client, no
+// Node/bun/Playwright runtime dependency) as an alternative -- NOT a
+// replacement: e2e/*.ts and the Go tests that drive them stay exactly
+// as they are; every *_cdp_test.go file here is purely additive,
+// covering the same scenarios a second, independent way.
+//
+// The one semantic difference worth calling out, since it's the thing
+// most likely to make a straight port flaky if missed: Playwright's
+// locator-based actions (page.click, page.fill, ...) auto-wait for an
+// element to be visible/stable/actionable before acting, retrying
+// under the hood; chromedp's query actions (chromedp.Click,
+// chromedp.SendKeys, ...) wait for the node to exist and be visible
+// (NodeVisible is every QueryAction's own default) but do NOT retry
+// the way Playwright's actionability checks do -- an element that's
+// visible but still mid-transition (a CSS transition, a panel still
+// animating open) can be clicked "successfully" by chromedp before
+// Playwright would have considered it stable. Where that distinction
+// actually matters (a panel-open animation, a debounced hover-close
+// timer), an explicit chromedp.Sleep/WaitVisible bridges the gap; see
+// each ported test's own comments for where that was needed.
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
+)
+
+// chromiumProbeOnce/chromiumExePathCDP/chromiumSkipReasonCDP cache
+// requireChromiumCDP's own availability check across every call in
+// this test binary run, the same one-time-probe shape
+// playwrightProbeOnce (editor_test.go) already uses for the Playwright
+// suite -- chromedp needs only the browser binary itself, no bun/npm
+// module to also check for.
+var (
+	chromiumProbeOnceCDP  sync.Once
+	chromiumExePathCDP    string
+	chromiumSkipReasonCDP string
+)
+
+// requireChromiumCDP skips the calling test when no chromium
+// executable is available, mirroring requirePlaywright's own
+// PLAYWRIGHT_CHROMIUM env var / /opt/pw-browsers/chromium fallback so
+// both suites find the exact same pre-installed browser in this
+// environment.
+func requireChromiumCDP(t *testing.T) string {
+	t.Helper()
+	chromiumProbeOnceCDP.Do(func() {
+		chromiumExePathCDP = os.Getenv("PLAYWRIGHT_CHROMIUM")
+		if chromiumExePathCDP == "" {
+			chromiumExePathCDP = "/opt/pw-browsers/chromium"
+		}
+		if _, err := os.Stat(chromiumExePathCDP); err != nil {
+			chromiumSkipReasonCDP = fmt.Sprintf("no chromium executable at %s: %v", chromiumExePathCDP, err)
+		}
+	})
+	if chromiumSkipReasonCDP != "" {
+		t.Skip(chromiumSkipReasonCDP)
+	}
+	return chromiumExePathCDP
+}
+
+// cdpEditor is this file's counterpart to testkit.ts's LaunchedEditor:
+// everything a launchEditorCDP caller needs to drive the page and
+// check for console/page errors afterward.
+type cdpEditor struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	mu     sync.Mutex
+	errors []string
+}
+
+// addError records a console/page error, safe for concurrent use
+// since chromedp's own event listener callback runs on a separate
+// goroutine from the test's main flow.
+func (e *cdpEditor) addError(s string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.errors = append(e.errors, s)
+}
+
+// snapshotErrors returns a copy of every error recorded so far.
+func (e *cdpEditor) snapshotErrors() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.errors...)
+}
+
+// launchEditorCDP opens a fresh headless Chromium instance (via
+// chromedp) and navigates to index.html (plus an optional query-string
+// suffix, e.g. "?fonts=http://..."), the direct counterpart of
+// testkit.ts's launchEditor. Registers t.Cleanup to close the browser,
+// so callers don't need their own defer/Close bookkeeping.
+func launchEditorCDP(t *testing.T, port, querySuffix string) *cdpEditor {
+	t.Helper()
+	chromiumPath := requireChromiumCDP(t)
+
+	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(),
+		append(chromedp.DefaultExecAllocatorOptions[:],
+			chromedp.ExecPath(chromiumPath),
+			chromedp.Flag("no-sandbox", true),
+			// Matches testkit.ts's own
+			// --use-fake-device-for-media-stream/--use-fake-ui-for-media-stream:
+			// no real microphone/camera exists in this headless sandbox,
+			// and nothing here prompts for one regardless.
+			chromedp.Flag("use-fake-device-for-media-stream", true),
+			chromedp.Flag("use-fake-ui-for-media-stream", true),
+			chromedp.WindowSize(1280, 900),
+		)...,
+	)
+	ctx, cancel := chromedp.NewContext(allocCtx)
+
+	ed := &cdpEditor{ctx: ctx}
+	ed.cancel = func() {
+		cancel()
+		allocCancel()
+	}
+	t.Cleanup(ed.cancel)
+
+	chromedp.ListenTarget(ctx, func(ev any) {
+		switch e := ev.(type) {
+		case *runtime.EventConsoleAPICalled:
+			if e.Type == "error" {
+				var parts []string
+				for _, a := range e.Args {
+					parts = append(parts, string(a.Value))
+				}
+				ed.addError(strings.Join(parts, " "))
+			}
+		case *runtime.EventExceptionThrown:
+			if e.ExceptionDetails != nil {
+				ed.addError(e.ExceptionDetails.Error())
+			}
+		}
+	})
+
+	url := fmt.Sprintf("http://localhost:%s/index.html%s", port, querySuffix)
+	if err := chromedp.Run(ctx,
+		runtime.Enable(),
+		chromedp.EmulateViewport(1280, 900),
+		chromedp.Navigate(url),
+		// chromedp.Navigate already waits for the page's own load event
+		// (the rough equivalent of Playwright's default waitUntil:
+		// 'load'); this extra sleep is testkit.ts's own belt-and-
+		// suspenders 800ms wait for main.gox's post-load boot work
+		// (loadFonts' background fetch, initial redraw, etc.) to settle,
+		// kept here for the same reason.
+		chromedp.Sleep(800*time.Millisecond),
+	); err != nil {
+		t.Fatalf("launchEditorCDP: navigating to %s: %v", url, err)
+	}
+
+	return ed
+}
+
+// newFileServerCDP starts an httptest.Server rooted at dir (typically
+// "."), returning it and its own bare port string -- the chromedp
+// suite's exact counterpart of editor_test.go's own inline
+// httptest.NewServer(http.FileServer(http.Dir("."))) setup, pulled out
+// here since every *_cdp_test.go file needs it.
+func newFileServerCDP(t *testing.T, dir string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.FileServer(http.Dir(dir)))
+	t.Cleanup(srv.Close)
+	return srv.URL[strings.LastIndex(srv.URL, ":")+1:]
+}
+
+// textContentCDP reads sel's own textContent (chromedp.TextContent,
+// not chromedp.Text -- see docStateCDP's own doc comment for why),
+// the chromedp counterpart of Playwright's
+// page.locator(sel).textContent().
+func textContentCDP(t *testing.T, ed *cdpEditor, sel string) string {
+	t.Helper()
+	var s string
+	if err := chromedp.Run(ed.ctx, chromedp.TextContent(sel, &s)); err != nil {
+		t.Fatalf("textContentCDP(%q): %v", sel, err)
+	}
+	return s
+}
+
+// isVisibleCDP reports whether sel matches an element that's actually
+// visible (present, and not hidden via display:none on itself or an
+// ancestor) -- the chromedp counterpart of Playwright's
+// page.isVisible(sel). offsetParent is null both for a genuinely
+// unattached node and for one hidden via display:none anywhere in its
+// own ancestor chain (position:fixed is the one well-known exception,
+// not used anywhere this suite checks visibility), the same rough
+// definition Playwright's own isVisible uses.
+func isVisibleCDP(t *testing.T, ed *cdpEditor, sel string) bool {
+	t.Helper()
+	var visible bool
+	js := fmt.Sprintf(`(() => { const el = document.querySelector(%q); return el !== null && el.offsetParent !== null; })()`, sel)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &visible)); err != nil {
+		t.Fatalf("isVisibleCDP(%q): %v", sel, err)
+	}
+	return visible
+}
+
+// docStateCDP reads #doc-state's own text content, the only way to
+// read a canvas-rendered document's state back at all -- see
+// testkit.ts's own docState for the shared rationale.
+//
+// chromedp.TextContent, not chromedp.Text: #doc-state is deliberately
+// `display: none` (style.css) until a real person flips on
+// .debug-visible, and chromedp.Text reads the DOM's own innerText --
+// which, like a real screen's rendered text, is always empty for a
+// display:none element, regardless of its actual textContent.
+// chromedp.TextContent reads textContent directly, ignoring
+// visibility/layout entirely, matching what Playwright's own
+// page.locator(...).textContent() already does in testkit.ts's own
+// docState. Found by actually running this against a real page and
+// seeing an empty string back, not by reasoning about it in advance --
+// left here as a concrete flag for the next *_cdp_test.go port: don't
+// reach for chromedp.Text on anything this suite reads while hidden.
+func docStateCDP(t *testing.T, ed *cdpEditor) string {
+	t.Helper()
+	var s string
+	if err := chromedp.Run(ed.ctx, chromedp.TextContent("#doc-state", &s, chromedp.ByID)); err != nil {
+		t.Fatalf("docStateCDP: %v", err)
+	}
+	return s
+}
+
+// fieldSpecialPatterns mirrors testkit.ts's field() special-casing:
+// these field values can themselves legitimately contain the " " that
+// otherwise delimits #doc-state's own "key=value ..." pairs, so each
+// is anchored to the next known field's own name instead of a bare
+// space. Keep this in sync with testkit.ts's own field() -- there is
+// no single shared source of truth between the Go and TypeScript
+// suites, the same drift risk that function's own doc comment already
+// flags for the three original TypeScript copies it replaced.
+var fieldSpecialPatterns = map[string]*regexp.Regexp{
+	"text":           regexp.MustCompile(`^text=([\s\S]*) cursor=`),
+	"selStyleName":   regexp.MustCompile(` selStyleName=([\s\S]*?) selFontSize=`),
+	"blockStyleName": regexp.MustCompile(` blockStyleName=([\s\S]*?) scrollY=`),
+	"imageCaption":   regexp.MustCompile(` imageCaption=([\s\S]*?) cursorX=`),
+	"formFieldValue": regexp.MustCompile(` formFieldValue=([\s\S]*?) formFieldChecked=`),
+}
+
+// field extracts one space-delimited key=value pair out of state, the
+// Go port of testkit.ts's field().
+func field(state, name string) string {
+	if re, ok := fieldSpecialPatterns[name]; ok {
+		m := re.FindStringSubmatch(state)
+		if m == nil {
+			return ""
+		}
+		return m[1]
+	}
+	re := regexp.MustCompile(regexp.QuoteMeta(name) + `=([^ ]*)`)
+	m := re.FindStringSubmatch(state)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+// checkCDP is this file's counterpart to testkit.ts's assert(): logs
+// "ok: msg" on success, fails the test immediately on failure --
+// t.Fatalf, not t.Errorf, matching assert()'s own throw-and-halt
+// behavior, since most ported scripts assume later steps run only
+// after earlier ones actually held.
+func checkCDP(t *testing.T, cond bool, format string, args ...any) {
+	t.Helper()
+	msg := fmt.Sprintf(format, args...)
+	if !cond {
+		t.Fatalf("FAIL: %s", msg)
+	}
+	t.Logf("ok: %s", msg)
+}
+
+// reportCDP is testkit.ts's report(): fails the test if any recorded
+// console/page error survives filtering out "Failed to load resource"
+// (expected degradation, not a real application failure -- see
+// testkit.ts's own doc comment on why fonts are no longer on that
+// list). Call this at the end of every *_cdp_test.go scenario.
+func reportCDP(t *testing.T, ed *cdpEditor) {
+	t.Helper()
+	var real []string
+	for _, e := range ed.snapshotErrors() {
+		if !strings.Contains(e, "Failed to load resource") {
+			real = append(real, e)
+		}
+	}
+	if len(real) > 0 {
+		t.Fatalf("console/page errors encountered: %v", real)
+	}
+}
+
+// canvasBoxCDP reads #editor-canvas's own bounding box in viewport
+// coordinates (getBoundingClientRect), the chromedp counterpart of
+// Playwright's page.locator(...).boundingBox() -- every hand-computed
+// canvas click in the ported tests starts from this the same way the
+// original .ts scripts start from `const box = await
+// page.locator('#editor-canvas').boundingBox()`.
+type box struct{ X, Y, W, H float64 }
+
+func canvasBoxCDP(t *testing.T, ed *cdpEditor) box {
+	t.Helper()
+	var b box
+	const js = `(() => { const r = document.getElementById('editor-canvas').getBoundingClientRect(); return {X: r.x, Y: r.y, W: r.width, H: r.height}; })()`
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &b)); err != nil {
+		t.Fatalf("canvasBoxCDP: %v", err)
+	}
+	return b
+}
+
+// clickCanvasCDP clicks absolute viewport coordinates (x, y) --
+// testkit.ts's own clearDoc/most hand-computed clicks work in exactly
+// these terms (box.x+dx, box.y+dy), not an element-relative offset, so
+// this takes the same absolute coordinates rather than trying to
+// mirror clickCanvas's element-relative variant (used far less often
+// in the original suite, ported individually where it's actually
+// needed instead).
+func clickCanvasCDP(t *testing.T, ed *cdpEditor, x, y float64, opts ...chromedp.MouseOption) {
+	t.Helper()
+	if err := chromedp.Run(ed.ctx, chromedp.MouseClickXY(x, y, opts...)); err != nil {
+		t.Fatalf("clickCanvasCDP(%v, %v): %v", x, y, err)
+	}
+}
+
+// typeTextCDP types plain text into the currently-focused hidden
+// capture input (#editor-hidden-input), the chromedp counterpart of
+// Playwright's page.keyboard.type(...) -- unlike pressKey below, this
+// never needs to suppress a synthesized char event, since ordinary
+// typing is exactly what that event exists for.
+func typeTextCDP(t *testing.T, ed *cdpEditor, text string) {
+	t.Helper()
+	if err := chromedp.Run(ed.ctx, chromedp.SendKeys("#editor-hidden-input", text, chromedp.ByID)); err != nil {
+		t.Fatalf("typeTextCDP(%q): %v", text, err)
+	}
+}
+
+// pressKey dispatches a single keyboard shortcut -- one of kb's own
+// named special keys (kb.Backspace, kb.ArrowLeft, kb.Enter, ...) or a
+// plain letter/digit rune -- optionally held with modifiers (e.g.
+// input.ModifierCtrl for "Control+a"), the chromedp counterpart of
+// Playwright's page.keyboard.press('Control+a')/press('Backspace').
+//
+// Deliberately does NOT reuse chromedp.KeyEvent when mods is non-empty:
+// KeyEvent (via kb.Encode) synthesizes a keyDown+char+keyUp trio for
+// any printable rune, and Chrome inserts a char event's own Text into
+// whatever's focused *regardless* of any Modifiers flag set on it --
+// a Modifiers-carrying char event is not how a real Ctrl+A reaches the
+// browser at all; real hardware never generates a char/input event for
+// a held-Ctrl combo in the first place. So a modified combo here sends
+// only a rawKeyDown+keyUp pair (matching real hardware, and matching
+// what Playwright's own press() sends), with no Text field to insert.
+func pressKey(t *testing.T, ed *cdpEditor, key string, mods ...input.Modifier) {
+	t.Helper()
+	for _, r := range key {
+		if len(mods) == 0 {
+			if err := chromedp.Run(ed.ctx, chromedp.KeyEvent(string(r))); err != nil {
+				t.Fatalf("pressKey(%q): %v", key, err)
+			}
+			continue
+		}
+		down := &input.DispatchKeyEventParams{Type: input.KeyRawDown, Key: string(r)}
+		if k, ok := kb.Keys[r]; ok {
+			down.Key, down.Code = k.Key, k.Code
+			down.NativeVirtualKeyCode, down.WindowsVirtualKeyCode = k.Native, k.Windows
+		}
+		for _, m := range mods {
+			down.Modifiers |= m
+		}
+		up := *down
+		up.Type = input.KeyUp
+		// chromedp.Run, not down.Do(ed.ctx)/up.Do(ed.ctx) directly: a
+		// bare cdproto params struct's own Do only has a valid CDP
+		// executor to call through once chromedp.Run has attached one to
+		// the context for this specific call -- calling Do straight
+		// against ed.ctx (never itself passed through Run) fails with
+		// "invalid context", found by actually running this against a
+		// real browser rather than assuming kb.Encode's own internal
+		// k.Do(ctx) calls (always reached *through* a chromedp.Run/
+		// ActionFunc already) generalized to a bare top-level call.
+		if err := chromedp.Run(ed.ctx, down, &up); err != nil {
+			t.Fatalf("pressKey(%q): %v", key, err)
+		}
+	}
+}
+
+// clearDocCDP clicks into the canvas near its own top-left, then
+// selects and deletes everything -- the exact chromedp port of
+// testkit.ts's clearDoc.
+func clearDocCDP(t *testing.T, ed *cdpEditor, b box) {
+	t.Helper()
+	clickCanvasCDP(t, ed, b.X+10, b.Y+10)
+	pressKey(t, ed, "a", input.ModifierCtrl)
+	pressKey(t, ed, kb.Backspace)
+}
+
+// pickFontCDP, refocusCDP, resetScrollCDP, and hasActiveClassCDP --
+// testkit.ts's pickFont/refocus/resetScroll/hasActiveClass -- aren't
+// ported here yet: no *_cdp_test.go file needs them until a test that
+// actually exercises the font picker via the shared helper (rather
+// than fontpicker_cdp_test.go's own deliberately inline
+// open/search/assert/click, which the original .ts script it mirrors
+// also doesn't route through pickFont), a toolbar-driven focus
+// handoff, hand-computed row coordinates, or a toggle button's own
+// active state lands. Add each back in the same commit as whatever
+// port first needs it, rather than speculatively ahead of any real
+// caller.
