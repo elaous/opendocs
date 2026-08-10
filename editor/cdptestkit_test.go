@@ -280,6 +280,49 @@ func allTextContentsCDP(t *testing.T, ed *cdpEditor, sel string) []string {
 	return out
 }
 
+// attrCDP reads sel's own attribute name (getAttribute, so an unset
+// attribute reads back as "" the same way Playwright's own
+// getAttribute returns null -> "" -- callers here always immediately
+// compare against a specific expected string, never distinguish unset
+// from empty) -- the chromedp counterpart of Playwright's
+// page.locator(sel).getAttribute(name).
+func attrCDP(t *testing.T, ed *cdpEditor, sel, name string) string {
+	t.Helper()
+	var v string
+	js := fmt.Sprintf(`document.querySelector(%q).getAttribute(%q) || ""`, sel, name)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &v)); err != nil {
+		t.Fatalf("attrCDP(%q, %q): %v", sel, name, err)
+	}
+	return v
+}
+
+// inputValueCDP reads sel's own .value DOM property -- the chromedp
+// counterpart of Playwright's page.locator(sel).inputValue().
+func inputValueCDP(t *testing.T, ed *cdpEditor, sel string) string {
+	t.Helper()
+	var v string
+	js := fmt.Sprintf(`document.querySelector(%q).value`, sel)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &v)); err != nil {
+		t.Fatalf("inputValueCDP(%q): %v", sel, err)
+	}
+	return v
+}
+
+// selectOptionCDP sets a <select>'s own value and dispatches a real
+// "change" event -- the chromedp counterpart of Playwright's
+// page.selectOption(sel, value). chromedp.SetValue alone (used
+// elsewhere in this harness for plain text inputs, paired with a
+// synthetic keystroke to trigger an "input" listener) doesn't fit a
+// <select> as cleanly: a <select>'s own wiring listens for "change",
+// not "input", so this dispatches that event directly instead.
+func selectOptionCDP(t *testing.T, ed *cdpEditor, sel, value string) {
+	t.Helper()
+	js := fmt.Sprintf(`(() => { const el = document.querySelector(%q); el.value = %q; el.dispatchEvent(new Event('change', {bubbles: true})); })()`, sel, value)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, nil)); err != nil {
+		t.Fatalf("selectOptionCDP(%q, %q): %v", sel, value, err)
+	}
+}
+
 // docStateCDP reads #doc-state's own text content, the only way to
 // read a canvas-rendered document's state back at all -- see
 // testkit.ts's own docState for the shared rationale.
