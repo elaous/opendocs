@@ -46,7 +46,7 @@ import (
 
 	"golang.org/x/image/math/fixed"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // GioCanvas draws through a real gioui.org/text.Shaper onto a real

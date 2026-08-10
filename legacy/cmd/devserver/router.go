@@ -11,7 +11,7 @@ import (
 
 	"github.com/elaous/gojiberry/gox"
 
-	"github.com/elaous/OnDesign/legacy/ondesign"
+	"github.com/elaous/opendocs/legacy/ondesign"
 )
 
 // perClientRateLimit returns Gin middleware rejecting a client (by

@@ -3,7 +3,7 @@ package model
 import (
 	"testing"
 
-	"github.com/elaous/OnDesign/editor/storage"
+	"github.com/elaous/opendocs/editor/storage"
 )
 
 func TestCanShareByLink(t *testing.T) {

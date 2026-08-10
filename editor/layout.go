@@ -3,8 +3,8 @@
 package editor
 
 import (
-	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/html"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // layoutDocument is a thin wrapper over model.LayoutDocument (task

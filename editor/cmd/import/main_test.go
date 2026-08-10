@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/elaous/OnDesign/editor/export"
+	"github.com/elaous/opendocs/editor/export"
 )
 
 // docxFixture writes a real .docx (built via export.DOCX{}.Export,

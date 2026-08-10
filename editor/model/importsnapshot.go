@@ -8,7 +8,7 @@
 // (a second file format, say) could hand this the same shape.
 package model
 
-import "github.com/elaous/OnDesign/editor/export"
+import "github.com/elaous/opendocs/editor/export"
 
 // ImportSnapshot replaces d's current content with snap's own,
 // mirroring ApplyTemplate's own two-pass shape (bulk-insert every

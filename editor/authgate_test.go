@@ -78,7 +78,7 @@ func runE2EScript(t *testing.T, port, script string) {
 // bypass) and drives e2e/verify_signingate.ts against it.
 func TestSignInGateEndToEnd(t *testing.T) {
 	requirePlaywright(t)
-	port := buildWASMVariant(t, "-X github.com/elaous/OnDesign/editor.requireSignInBuildFlag=1")
+	port := buildWASMVariant(t, "-X github.com/elaous/opendocs/editor.requireSignInBuildFlag=1")
 	runE2EScript(t, port, "e2e/verify_signingate.ts")
 }
 
@@ -88,6 +88,6 @@ func TestSignInGateEndToEnd(t *testing.T) {
 // against it.
 func TestDevAuthBypassEndToEnd(t *testing.T) {
 	requirePlaywright(t)
-	port := buildWASMVariant(t, "-X github.com/elaous/OnDesign/editor.requireSignInBuildFlag=1 -X github.com/elaous/OnDesign/editor.devAuthBypassBuildFlag=1")
+	port := buildWASMVariant(t, "-X github.com/elaous/opendocs/editor.requireSignInBuildFlag=1 -X github.com/elaous/opendocs/editor.devAuthBypassBuildFlag=1")
 	runE2EScript(t, port, "e2e/verify_devauthbypass.ts")
 }

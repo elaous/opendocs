@@ -36,10 +36,10 @@ import (
 	"strings"
 	"syscall/js"
 
-	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/OnDesign/editor/storage"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
+	"github.com/elaous/opendocs/editor/model"
+	"github.com/elaous/opendocs/editor/storage"
 )
 
 // docManagerLongPressMS is how long a touch has to hold still before

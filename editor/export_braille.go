@@ -15,9 +15,9 @@
 package editor
 
 import (
-	"github.com/elaous/OnDesign/editor/braille"
-	"github.com/elaous/OnDesign/editor/export"
 	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/opendocs/editor/braille"
+	"github.com/elaous/opendocs/editor/export"
 )
 
 // exportBRF shows an explanatory alert (voiceover.go's own

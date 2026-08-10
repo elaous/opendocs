@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // TestMain overrides XDG_CONFIG_HOME for the whole native package's

@@ -1,8 +1,8 @@
 // verify_devauthbypass.ts drives task #170's own dev/test auth-bypass
 // build flag end to end, against the dedicated `main.wasm` build
 // authgate_test.go's own TestDevAuthBypassEndToEnd compiles with both
-// -X github.com/elaous/OnDesign/editor.requireSignInBuildFlag=1 and
-// -X github.com/elaous/OnDesign/editor.devAuthBypassBuildFlag=1 (the
+// -X github.com/elaous/opendocs/editor.requireSignInBuildFlag=1 and
+// -X github.com/elaous/opendocs/editor.devAuthBypassBuildFlag=1 (the
 // same flags `make wasm-dev` sets) -- unlike every other e2e script in
 // this directory, which all share the one plain build
 // TestEditorEndToEnd's own httptest server serves.

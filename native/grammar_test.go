@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // newTestGrammarServer starts a real HTTP server mimicking Ollama's own

@@ -10,7 +10,7 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/elaous/OnDesign/editor/featureserver"
+	"github.com/elaous/opendocs/editor/featureserver"
 )
 
 func main() {

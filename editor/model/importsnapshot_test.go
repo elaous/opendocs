@@ -3,7 +3,7 @@ package model
 import (
 	"testing"
 
-	"github.com/elaous/OnDesign/editor/export"
+	"github.com/elaous/opendocs/editor/export"
 )
 
 func TestImportSnapshotPlainParagraph(t *testing.T) {

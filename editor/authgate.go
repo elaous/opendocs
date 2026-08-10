@@ -29,7 +29,7 @@
 // a config file someone forgot to flip back.
 package editor
 
-import "github.com/elaous/OnDesign/editor/model"
+import "github.com/elaous/opendocs/editor/model"
 
 var (
 	requireSignInBuildFlag = ""

@@ -11,7 +11,7 @@ package editor
 import (
 	"strconv"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // wireViewportControls wires page size, zoom, Pageless, View Margins,

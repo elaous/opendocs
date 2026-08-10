@@ -7920,10 +7920,11 @@ depends on what:
   its regenerated `.gox.go` counterpart, so the existing `editor` test
   suite was re-run rather than assumed unaffected.
 
-- **Research: rename the repo from `OnDesign` to `opendocs` (task
-  #212). Not started -- scoping only, no rename in progress.** Three
-  genuinely separable concerns hide inside "rename the repo," each
-  with its own cost, and they don't have to move together:
+- **Rename the repo from `OnDesign` to `opendocs` (task #212). (2) done
+  -- module path + imports; (1) still needs a manual GitHub Settings
+  step; (3) still deferred.** Three genuinely separable concerns hide
+  inside "rename the repo," each with its own cost, and they don't
+  have to move together:
 
   1. **The GitHub repo slug itself.** Trivial -- a Settings rename.
      GitHub auto-redirects git clones/fetches and web URLs (existing
@@ -7977,6 +7978,46 @@ depends on what:
   change in this codebase is), since leaving them split is the
   confusing state; (3) as its own separate, later pass, since it's
   real but doesn't block anything functional in the meantime.
+
+  **(2) done.** All three `go.mod` files (root, `native/`, `legacy/`),
+  every Go import statement (115 `.go`/`.gox` files -- the earlier
+  90-occurrence count undercounted since it only grepped `.go`, missing
+  `main.gox`, the one `.gox` file that itself imports the module by
+  path), `editor/Makefile`'s `-ldflags -X` build-flag paths (these are
+  functional, not cosmetic -- a stale path there is silently ignored by
+  the linker, not an error, so it would have been a quiet regression
+  building `wasm-signin-required`/`wasm-dev`), `Dockerfile`/
+  `docker-compose.yml`'s sibling-checkout directory references,
+  `.github/workflows/ci.yml`'s repo-location comments, and
+  `README.md`'s own CI badge URL are all repointed at
+  `github.com/elaous/opendocs`. Verified: `gofmt -l .`/`go build ./...`/
+  `go vet ./...` clean for root and `native` (plain and `GOOS=js
+  GOARCH=wasm` both, where applicable), `make lint` 0 issues, full
+  `editor` suite re-run clean (only the pre-existing, environment-
+  caused `pdftotext` failure in `verify_export.ts`), `native`'s own
+  suite clean under `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a go test ./...`.
+  `legacy`'s own build already fails independent of this change (its
+  `go 1.25.0` pin predates gojiberry's current `go >= 1.26.0`
+  requirement -- confirmed pre-existing via `git stash`), so it could
+  only be import-consistency-checked (`grep`), not built/tested here.
+
+  **(1) still open, and can't be done from here** -- there's no
+  repository-rename API surface available in this environment, only a
+  manual GitHub Settings action. Until it happens, `README.md`'s CI
+  badge and any other link now pointing at
+  `github.com/elaous/opendocs` will 404 (this intentionally jumps
+  ahead of the actual rename rather than waiting for it, so the two
+  don't need a second coordinated PR) -- the plain `git remote` URL
+  itself is unaffected either way, since nothing here touches it.
+
+  **(3) still deferred**, per the reasoning above: index.html's own
+  `<title>`/`<h1>` and the `OnDesign.*` plugin API namespace
+  (`editor/plugin.go` -- the real global object third-party plugin
+  scripts already written against `OnDesign.registerCommand` etc. call
+  into; renaming that isn't cosmetic the way the page title is, it's a
+  breaking API change for anyone with an existing plugin) were
+  deliberately left alone this pass rather than cherry-picked, to avoid
+  landing a half-renamed product identity.
 
 - **Bugs found during manual testing, reported by the owner (tasks
   #213-#218, #220-#239). Not started -- recorded as reported, not yet

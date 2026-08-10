@@ -17,9 +17,9 @@
 package editor
 
 import (
-	"github.com/elaous/OnDesign/editor/grammarllm"
-	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/opendocs/editor/grammarllm"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // grammarLLMDebounceMs is how long scheduleGrammarLLMCheck waits,

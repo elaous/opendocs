@@ -11,7 +11,7 @@ end for OnDesign's own UI, not just for `gojiberry`'s own
 It's a separate Go module from the rest of OnDesign (mirroring
 OnDesign's own existing `legacy/` module, which isolates a different
 dependency profile the same way), `replace`-ing both
-`github.com/elaous/OnDesign` (to reach `editor/ui`) and
+`github.com/elaous/opendocs` (to reach `editor/ui`) and
 `github.com/elaous/gojiberry/goxgio` with local sibling checkouts, so
 `gioui.org` (and the cgo/EGL/Vulkan/X11/Wayland bindings that pulls in)
 never lands in OnDesign's own root `go.mod` -- every other OnDesign

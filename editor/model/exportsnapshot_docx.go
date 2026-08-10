@@ -9,7 +9,7 @@
 // size this actually saves.
 package model
 
-import "github.com/elaous/OnDesign/editor/export"
+import "github.com/elaous/opendocs/editor/export"
 
 // ExportDOCX serializes d to a DOCX document.
 func (d *Document) ExportDOCX() ([]byte, error) {

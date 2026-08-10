@@ -18,7 +18,7 @@
 // every Alert/Confirm dialog).
 package editor
 
-import "github.com/elaous/OnDesign/editor/model"
+import "github.com/elaous/opendocs/editor/model"
 
 // uiTextTarget is one element whose title/text/placeholder this file
 // keeps in sync with the active UI language -- English (the value

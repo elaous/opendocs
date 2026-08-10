@@ -10,7 +10,7 @@
 // snapshot, not a live-updating field.
 package editor
 
-import "github.com/elaous/OnDesign/editor/model"
+import "github.com/elaous/opendocs/editor/model"
 
 // wireTableOfContents hooks up the File menu's own Insert Table of
 // Contents item.

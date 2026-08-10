@@ -10,7 +10,7 @@
 // margins.go's own doc comment.
 package editor
 
-import "github.com/elaous/OnDesign/editor/model"
+import "github.com/elaous/opendocs/editor/model"
 
 // wireMarginsPanel wires the toolbar's Margins button and the panel's
 // own Close/Save controls.

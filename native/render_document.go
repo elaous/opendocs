@@ -37,7 +37,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // backdropColor/pageColor/textColor mirror main.gox's own redrawImpl

@@ -75,10 +75,10 @@ import (
 	"gioui.org/layout"
 	"gioui.org/widget/material"
 
-	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/OnDesign/editor/ui"
 	"github.com/elaous/gojiberry/gox"
 	"github.com/elaous/gojiberry/goxgio"
+	"github.com/elaous/opendocs/editor/model"
+	"github.com/elaous/opendocs/editor/ui"
 )
 
 // commentAuthorName is every new comment's own Author field -- see

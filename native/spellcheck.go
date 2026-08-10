@@ -11,7 +11,7 @@ package native
 import (
 	"strings"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // SpellDictFor returns the dictionary/custom-word-set RenderDocument's

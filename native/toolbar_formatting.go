@@ -68,7 +68,7 @@ import (
 
 	"github.com/elaous/gojiberry/goxgio"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // WireToolbarFormatting registers real model.Document mutations for

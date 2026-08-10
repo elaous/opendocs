@@ -10,7 +10,7 @@
 // itself.
 package main
 
-import "github.com/elaous/OnDesign/editor"
+import "github.com/elaous/opendocs/editor"
 
 func main() {
 	editor.Main()

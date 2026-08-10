@@ -9,9 +9,9 @@
 # with both checked out as siblings (matching go.mod's own
 # `replace github.com/elaous/gojiberry => ../gojiberry` directive):
 #
-#   docker compose -f OnDesign/docker-compose.yml up --build
+#   docker compose -f opendocs/docker-compose.yml up --build
 #
-# not `docker compose up` from inside OnDesign itself -- every
+# not `docker compose up` from inside opendocs itself -- every
 # `build.context` below is relative to *this file's own directory*
 # (Compose's own rule), so `..` means the shared parent, exactly the
 # layout the build contexts below assume.
@@ -121,7 +121,7 @@ services:
   editor:
     build:
       context: ..
-      dockerfile: OnDesign/Dockerfile
+      dockerfile: opendocs/Dockerfile
     ports:
       - "8888:80"
     restart: unless-stopped

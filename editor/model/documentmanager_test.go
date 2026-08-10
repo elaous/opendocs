@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/elaous/OnDesign/editor/storage"
+	"github.com/elaous/opendocs/editor/storage"
 )
 
 func TestDocumentTitleUsesFirstNonEmptyLine(t *testing.T) {

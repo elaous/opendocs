@@ -10,7 +10,7 @@ package editor
 import (
 	"time"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // initUndo seeds ed.history with the freshly loaded document as its

@@ -10,7 +10,7 @@
 // either, so there's no need to re-render on every open.
 package editor
 
-import "github.com/elaous/OnDesign/editor/model"
+import "github.com/elaous/opendocs/editor/model"
 
 // wireSnippetsPanel hooks up the panel's own Close button and renders
 // its list once.

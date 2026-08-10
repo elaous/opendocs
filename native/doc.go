@@ -28,9 +28,9 @@ import (
 	"gioui.org/layout"
 	"gioui.org/widget/material"
 
-	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/gox"
 	"github.com/elaous/gojiberry/goxgio"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // DocState is native's real document plus its real undo history --

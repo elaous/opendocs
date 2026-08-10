@@ -8,7 +8,7 @@ package model
 import (
 	"encoding/json"
 
-	"github.com/elaous/OnDesign/editor/storage"
+	"github.com/elaous/opendocs/editor/storage"
 )
 
 // AppConfig is the settings panel's own persisted state: Theme

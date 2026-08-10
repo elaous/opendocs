@@ -14,9 +14,9 @@
 package editor
 
 import (
-	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/OnDesign/editor/storage"
 	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/opendocs/editor/model"
+	"github.com/elaous/opendocs/editor/storage"
 )
 
 // storageAdapterFor builds the storage.Adapter cfg.StorageBackend

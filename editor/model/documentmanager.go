@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/elaous/OnDesign/editor/storage"
+	"github.com/elaous/opendocs/editor/storage"
 )
 
 // DocumentSummary is one entry in the document manager's own grid:

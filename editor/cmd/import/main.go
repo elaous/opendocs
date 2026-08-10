@@ -33,9 +33,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/elaous/OnDesign/editor/docximport"
-	"github.com/elaous/OnDesign/editor/export"
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/docximport"
+	"github.com/elaous/opendocs/editor/export"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 func main() {

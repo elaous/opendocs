@@ -13,7 +13,7 @@
 // ever live in the same package document itself does.
 package model
 
-import "github.com/elaous/OnDesign/editor/export"
+import "github.com/elaous/opendocs/editor/export"
 
 // exportSnapshot builds a complete, self-contained Snapshot of d's
 // current content -- see export.Snapshot's own doc comment for what

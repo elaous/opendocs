@@ -11,7 +11,7 @@ import (
 	"gioui.org/io/transfer"
 	"gioui.org/widget/material"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // TestCopyWritesSelectionToRealClipboard proves a real Ctrl+C, routed

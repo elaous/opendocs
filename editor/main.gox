@@ -44,9 +44,9 @@ import (
 	"strings"
 	"syscall/js"
 
-	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/OnDesign/editor/storage"
-	"github.com/elaous/OnDesign/editor/telemetry"
+	"github.com/elaous/opendocs/editor/model"
+	"github.com/elaous/opendocs/editor/storage"
+	"github.com/elaous/opendocs/editor/telemetry"
 	"github.com/elaous/gojiberry/crdt"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"

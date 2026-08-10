@@ -36,7 +36,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // formFieldPanelGroupIDs maps each FormFieldType's own String() value

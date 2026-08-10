@@ -69,7 +69,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // dragging/dragPID (task #107, Phase 62; gesture.Drag itself from

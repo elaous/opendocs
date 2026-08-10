@@ -1,6 +1,6 @@
 # OnDesign
 
-[![CI](https://github.com/elaous/OnDesign/actions/workflows/ci.yml/badge.svg)](https://github.com/elaous/OnDesign/actions/workflows/ci.yml)
+[![CI](https://github.com/elaous/opendocs/actions/workflows/ci.yml/badge.svg)](https://github.com/elaous/opendocs/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/badge/coverage-81%25-yellowgreen)](docs/TESTING.md)
 
 <sub>Coverage is a static, hand-updated number (`go test -cover ./...`

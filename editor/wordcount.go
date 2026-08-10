@@ -7,7 +7,7 @@
 // actual counting either way) and writing the result into the DOM.
 package editor
 
-import "github.com/elaous/OnDesign/editor/model"
+import "github.com/elaous/opendocs/editor/model"
 
 // updateWordCount refreshes #wc-count from ed.doc's current state --
 // called once per redraw (updateDebugState's own neighbor) so it's

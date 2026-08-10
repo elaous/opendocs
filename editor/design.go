@@ -13,7 +13,7 @@ package editor
 import (
 	"strconv"
 
-	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // dragFrameState is one Design-mode drag in progress: which frame

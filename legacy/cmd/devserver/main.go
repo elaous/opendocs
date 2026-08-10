@@ -13,7 +13,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/elaous/OnDesign/legacy/ondesign"
+	"github.com/elaous/opendocs/legacy/ondesign"
 )
 
 func main() {

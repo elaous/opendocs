@@ -23,9 +23,9 @@ import (
 	"encoding/json"
 	"strconv"
 
-	"github.com/elaous/OnDesign/editor/model"
-	"github.com/elaous/OnDesign/editor/storage"
 	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/opendocs/editor/model"
+	"github.com/elaous/opendocs/editor/storage"
 )
 
 const configStorageKey = "ondesign-editor-config"

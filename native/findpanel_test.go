@@ -13,9 +13,9 @@ import (
 	"gioui.org/op"
 	"gioui.org/widget/material"
 
-	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/gox"
 	"github.com/elaous/gojiberry/goxgio"
+	"github.com/elaous/opendocs/editor/model"
 )
 
 // findPanelTestDoc builds a plain *model.Document with real, searchable
