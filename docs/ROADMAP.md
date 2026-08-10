@@ -9153,3 +9153,84 @@ depends on what:
   `go build`/`GOOS=js GOARCH=wasm go build`/`gofmt -l .`/`go vet`/
   `make lint` (native + wasm) all clean; the full `go test ./...` suite
   passes clean end to end.
+
+- **Rich comment text: @-mentions beyond a plain email/handle, #-refs,
+  auto-linking, inline markdown.** Task #138's own `commentSegments`
+  (`mention.go`) currently only recognizes `@<handle>` as a highlighted
+  span, matched against a signed-in collaborator's own email/name. Real
+  gaps to close, all UI-visible and independently shippable:
+  - `@me` (the signed-in user's own identity, resolved at render time
+    rather than stored literally) and `@here` (every collaborator on
+    the shared document, not one specific person) as special mention
+    forms alongside a literal `@handle`.
+  - `#<ref>` cross-referencing *another comment* by id/short-ref,
+    rendered as its own clickable span that jumps the comments panel to
+    that comment (`revealComment`'s own click-to-jump, but from inside
+    a comment's own text instead of from the canvas).
+  - Auto-linking a bare URL typed into a comment's own text (not just
+    `[label](url)` the document body itself already supports via
+    Markdown auto-conversion, task #162) into a real clickable link.
+  - Basic inline markdown -- bold/italic/strikethrough/`[label](url)`
+    -- rendered in a comment's own text the same way the document body
+    already parses Markdown shortcuts, rather than showing literal
+    `**`/`_`/`~~` characters.
+
+  All four read/render-side only (comment *text* is still one plain
+  string in storage, `model.Comment.Text` unchanged) -- the complexity
+  is in `commentSegments`' own parsing (several interacting span kinds
+  instead of one) and `renderComments`' own DOM building (one comment's
+  text becomes a mix of plain text nodes, mention spans, ref spans, and
+  link anchors, in original order), not the data model.
+
+- **Font repository manager.** The font picker (`fontpicker.go`)
+  currently only offers whatever a fontserver instance at `?fonts=`
+  already has scanned (local files) or Google's public catalog
+  (`/google/fonts`, no API key needed) -- there's no in-app way to
+  actually *add* a font to either source. A "More…" entry at the end of
+  the picker's own list, opening a small panel to (a) search and queue
+  a Google Fonts family for the configured fontserver to fetch and
+  cache locally, and/or (b) point at a different font-repository URL
+  entirely (a second `fontsBase`, or a fontserver-side config change to
+  scan an additional directory) -- needs a real design decision on
+  which of those two `fontsBase` already supports today versus what
+  fontserver itself would need a new endpoint for, before the client
+  side is worth building.
+
+- **Multi-click word/sentence selection.** Today a canvas click always
+  just places the cursor (`wire`'s own `OnMouseDown` -> `ResetCursorTo`/
+  `AddCursorAt`) regardless of click count; drag-to-select is the only
+  way to select a range by mouse. The standard convention this app is
+  missing: a double-click selects the word under the pointer, a
+  triple-click extends that to the whole sentence (up to the next `.`/
+  `!`/`?`, mirroring `grammar.go`'s own sentence-boundary assumptions
+  rather than a paragraph-wide select the way some editors treat a
+  triple-click). Needs a small click-count/timing state machine (last
+  click's own timestamp + character index, cleared after a real
+  double-click-time gap or a click landing somewhere else entirely) and
+  a word-boundary helper alongside the existing `PrevWordBoundary`/
+  `NextWordBoundary` (task #234) for the sentence case.
+
+- **Links: full hover-preview-with-cache, and an in-document anchor
+  target that isn't "any heading."** `link.go`'s `showLinkPreview`
+  today shows the raw href as plain text on hover, with no fetched
+  page title/description (a "cached preview" implies a real fetch +
+  local cache keyed by URL, with a sensible failure/offline fallback)
+  and no distinct treatment for an internal (in-document) link versus
+  an external one (an internal link's own "preview" should show the
+  target text itself, not a URL). Clicking the preview to open the URL
+  in a new tab is a small, easy addition once the preview itself is
+  real. Separately: the Insert Link dialog's own `#link-heading` select
+  ("Link to a heading in this document…") is the *only* current way to
+  target something inside the document -- replacing it with a
+  standalone "Add Anchor" context-menu action (select a word, mark it
+  as a named anchor target, independent of whether it's a heading) is
+  a real, if small, new feature of its own (an anchor concept that
+  doesn't exist in the data model yet) that the dialog's own href
+  resolution would then need to read from instead of the heading list
+  -- not just a dialog field to delete on its own, since nothing else
+  would be able to produce an internal link once it's gone. Insert
+  Link's own dialog should also open positioned near the current
+  selection the same way Add Comment now does
+  (`comment.go`'s `positionCommentPanel`/`wireCommentPanelDrag` are a
+  directly reusable pattern here, not a from-scratch design) rather
+  than at `.find-panel`'s own centered default.

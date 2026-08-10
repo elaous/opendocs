@@ -109,6 +109,37 @@ func TestClearSelectionFormatAllCursorsAcrossMultipleCursors(t *testing.T) {
 	}
 }
 
+func TestClearSelectionFormatAllCursorsAlsoResetsParagraphStyleToNormal(t *testing.T) {
+	d := newTestDoc("hello\nworld")
+	d.Anchor, d.Cursor = 0, d.Len() // both blocks
+	d.SetBlockStyle("Heading 1")
+	for li, b := range d.Blocks {
+		if b.StyleName != "Heading 1" {
+			t.Fatalf("block %d StyleName = %q before clearing, want Heading 1 (test setup)", li, b.StyleName)
+		}
+	}
+
+	d.Anchor, d.Cursor = 0, 5 // "hello", block 0 only
+	d.ClearSelectionFormatAllCursors()
+
+	if got := d.Blocks[0].StyleName; got != "Normal" {
+		t.Fatalf("block 0 StyleName after clearing its own selection = %q, want Normal", got)
+	}
+	if got := d.Blocks[1].StyleName; got != "Heading 1" {
+		t.Fatalf("block 1 StyleName = %q, want untouched Heading 1 (its own selection was never cleared)", got)
+	}
+}
+
+func TestClearSelectionFormatAllCursorsWithNoSelectionLeavesParagraphStyleAlone(t *testing.T) {
+	d := newTestDoc("hello world")
+	d.SetBlockStyle("Heading 2")
+	d.Anchor, d.Cursor = 5, 5 // collapsed cursor, no selection
+	d.ClearSelectionFormatAllCursors()
+	if got := d.Blocks[0].StyleName; got != "Heading 2" {
+		t.Fatalf("StyleName after ClearSelectionFormatAllCursors with no selection = %q, want untouched Heading 2 (matches clearSelectionFormat's own no-op-with-no-selection rule)", got)
+	}
+}
+
 func TestSelectionFormatReturnsFirstCharacterVisualFieldsOnly(t *testing.T) {
 	d := newTestDoc("hello world")
 	d.toggleSelectionFormat(0, 5, FormatBold)

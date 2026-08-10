@@ -324,7 +324,18 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 		}
 		item("menu_book", "Define", "Look up the selected word's definition", ed.defineSelection)
 		item("search", "Search", "Web search for the selected text", ed.searchSelection)
-		item("link", "Link…", "Insert or edit a link", ed.openLinkPanel)
+		// openLinkPanel already works either way (prefills the label
+		// from the selection when there is one, starts blank when
+		// there isn't -- its own doc comment) -- only the label/title
+		// here change with HasSelection(), the same Resolve/Reopen
+		// state-dependent-label shape this file's own comment items
+		// above already use, so this reads as "Add Link" alongside Add
+		// Comment when there's text to attach it to.
+		linkLabel, linkTitle := "Insert Link", "Insert a new link"
+		if ed.doc.HasSelection() {
+			linkLabel, linkTitle = "Add Link", "Add a link on the selected text"
+		}
+		item("link", linkLabel, linkTitle, ed.openLinkPanel)
 		item("delete", "Clear", "Delete the selection", ed.clearSelection)
 		if !ed.viewMode {
 			item("translate", "Translate", "Open Google Translate for the selected text", ed.translateSelection)

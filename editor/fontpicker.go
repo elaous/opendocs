@@ -35,6 +35,17 @@ import (
 // might load) for one query -- see this file's own doc comment.
 const fontPickerPreviewCap = 50
 
+// fontPickerCloseDelayMs is how long the pointer can sit over neither
+// the toolbar's Font button nor the open picker itself (wandering
+// elsewhere on the toolbar, say, or crossing the small visual gap
+// between the button and the panel below it) before
+// wireFontPickerHoverClose closes it -- long enough that an ordinary
+// button-to-panel hand movement never trips it, short enough that
+// drifting away and getting distracted doesn't leave the picker open
+// indefinitely the way relying solely on click-elsewhere-to-close
+// would.
+const fontPickerCloseDelayMs = 1500
+
 // fontEntry is one family the picker can offer. Source decides how
 // ensureFontFaceLoaded makes it actually renderable: "builtin"
 // families are already loaded by index.html and need nothing further,
@@ -222,22 +233,26 @@ func (ed *editor) loadSystemFonts() {
 
 // wireFontPicker hooks up the toolbar's Font button, the panel's
 // search input (live-filtering on every keystroke, closing on
-// Escape), and each rendered item's click (see appendFontPickerItem).
+// Escape), each rendered item's click (see appendFontPickerItem), and
+// the two ways the picker closes itself without an explicit pick:
+// clicking anywhere else at all (not just elsewhere in the toolbar),
+// and the pointer sitting over neither the button nor the panel for
+// too long (wireFontPickerHoverClose).
 func (ed *editor) wireFontPicker() {
 	ed.on("toolbar-fontfamily-btn", "click", ed.toggleFontPicker)
 
-	// Closes the picker on a mousedown anywhere else in the toolbar --
+	// Closes the picker on a mousedown anywhere else on the page --
 	// task #236's own "font select should close if another button is
-	// clicked": previously nothing but the picker's own controls ever
-	// called closeFontPicker, so it stayed open (and visually on top
-	// of) whatever the next toolbar action did. A single delegated
-	// listener on #toolbar (rather than touching every one of its many
-	// button handlers individually) covers all of them at once;
-	// checked via the raw DOM's own closest(), since neither the
-	// picker's own toggle button nor a click inside the still-open
-	// picker itself (its search input, its own item list) should close
-	// it here.
-	ed.element("toolbar").OnMouseDown(func(evt html.MouseEvent) {
+	// clicked" originally scoped this to #toolbar alone, which meant a
+	// click on the canvas, a panel, or anywhere outside the toolbar
+	// entirely left the picker open (and visually on top of) whatever
+	// that click did instead. Body-scoped now, the same "one delegated
+	// listener covers everywhere at once" shape, just widened to
+	// actually cover everywhere; checked via the raw DOM's own
+	// closest(), since neither the picker's own toggle button nor a
+	// click inside the still-open picker itself (its search input, its
+	// own item list) should close it here.
+	ed.document.Body().OnMouseDown(func(evt html.MouseEvent) {
 		if ed.element("font-picker").ClassListContains("hidden") {
 			return
 		}
@@ -247,6 +262,7 @@ func (ed *editor) wireFontPicker() {
 		}
 		ed.closeFontPicker()
 	})
+	ed.wireFontPickerHoverClose()
 
 	search := ed.element("font-picker-search")
 	ed.on("font-picker-search", "input", func() {
@@ -258,6 +274,45 @@ func (ed *editor) wireFontPicker() {
 			ed.closeFontPicker()
 		}
 	})
+}
+
+// wireFontPickerHoverClose auto-closes the picker fontPickerCloseDelayMs
+// after the pointer leaves both the toolbar's Font button and the
+// picker panel itself, unless it re-enters either one first --
+// registered once (mouseenter/mouseleave on each, not a dynamic
+// per-open pair, the same "wire it once, guard with state" shape every
+// other persistent listener in this codebase uses). The button and
+// panel are two separate, non-nested elements (the panel is a
+// sibling positioned below the button by CSS, not a DOM child of it),
+// so moving the pointer between them always fires a leave on one
+// immediately followed by an enter on the other -- the enter cancels
+// whatever timer the leave just armed before it can fire, as long as
+// the gap between them is under fontPickerCloseDelayMs, which an
+// ordinary hand movement always is.
+func (ed *editor) wireFontPickerHoverClose() {
+	panel := ed.element("font-picker")
+	cancelClose := func() {
+		if !ed.fontPickerCloseTimerActive {
+			return
+		}
+		browser.Window().ClearTimeout(ed.fontPickerCloseTimerID)
+		ed.fontPickerCloseTimerActive = false
+	}
+	scheduleClose := func() {
+		if panel.ClassListContains("hidden") {
+			return
+		}
+		cancelClose()
+		ed.fontPickerCloseTimerActive = true
+		ed.fontPickerCloseTimerID = browser.Window().SetTimeout(func() {
+			ed.fontPickerCloseTimerActive = false
+			ed.closeFontPicker()
+		}, fontPickerCloseDelayMs)
+	}
+	ed.on("toolbar-fontfamily-btn", "mouseenter", cancelClose)
+	ed.on("toolbar-fontfamily-btn", "mouseleave", scheduleClose)
+	ed.on("font-picker", "mouseenter", cancelClose)
+	ed.on("font-picker", "mouseleave", scheduleClose)
 }
 
 // applyFontToSelection is the font picker's default destination (set
@@ -294,8 +349,19 @@ func (ed *editor) openFontPicker() {
 	search.Focus()
 }
 
+// closeFontPicker hides the panel and cancels any pending
+// wireFontPickerHoverClose timer -- without this, closing the picker
+// some other way (a click elsewhere, Escape, actually picking a font)
+// while a hover-close timer from an earlier pointer-leave is still
+// armed would leave it armed; if the picker gets reopened before that
+// timer fires, it would then auto-close the freshly reopened picker
+// for a pointer movement that happened before it was even open.
 func (ed *editor) closeFontPicker() {
 	ed.element("font-picker").ClassListAdd("hidden")
+	if ed.fontPickerCloseTimerActive {
+		browser.Window().ClearTimeout(ed.fontPickerCloseTimerID)
+		ed.fontPickerCloseTimerActive = false
+	}
 }
 
 // renderFontPickerList rebuilds #font-picker-list from ed.fonts,
