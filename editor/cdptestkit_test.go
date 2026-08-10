@@ -454,6 +454,32 @@ func routeCDP(t *testing.T, ed *cdpEditor, urlPattern string, status int64, cont
 	})
 }
 
+// abortRouteCDP fails every request matching urlPattern outright (the
+// counterpart of Playwright's route.abort('connectionrefused')) --
+// unlike routeFuncCDP/routeCDP, which always fulfill or continue, this
+// is for verify_identity.ts's own "configured but unreachable server"
+// scenario, where the point is a real connection failure, not a slow
+// or error-status response. Same one-active-route-per-test limitation
+// as routeFuncCDP (Fetch.enable's own patterns list is replaced, not
+// merged, on each call).
+func abortRouteCDP(t *testing.T, ed *cdpEditor, urlPattern string) {
+	t.Helper()
+	if err := chromedp.Run(ed.ctx, fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: urlPattern}})); err != nil {
+		t.Fatalf("abortRouteCDP(%q): enabling Fetch domain: %v", urlPattern, err)
+	}
+	chromedp.ListenTarget(ed.ctx, func(ev any) {
+		e, ok := ev.(*fetch.EventRequestPaused)
+		if !ok {
+			return
+		}
+		go func() {
+			if err := chromedp.Run(ed.ctx, fetch.FailRequest(e.RequestID, network.ErrorReasonConnectionRefused)); err != nil {
+				ed.addError(fmt.Sprintf("abortRouteCDP(%q): failing request: %v", urlPattern, err))
+			}
+		}()
+	})
+}
+
 // enableDownloadsCDP arms real-file download capture for ed: every
 // completed download afterward lands on awaitDownloadCDP's own
 // channel, with the actual bytes readable from disk at the returned
