@@ -225,6 +225,112 @@ import { assert, docState, field, clearDoc, clickCanvas, hasActiveClass, menuIte
   assert(await page.locator('.comment-item').count() === 1, 'expected All to show the comment again');
   await page.click('#comments-close');
 
+  // --- Rich comment text (task: rich comment text): @me/@here,
+  // #<N> cross-reference, **bold**/_italic_/~~strikethrough~~, and a
+  // Markdown/auto-linked URL each render as their own distinctly
+  // classed span/link rather than literal source characters. Cleans up
+  // the mention-test comment above first (never deleted there) --
+  // #<N> resolves against the document's own 1-based comment position
+  // (mention.go's own CommentSegments doc comment), so a stray earlier
+  // comment left in place would make "#1" below resolve to the wrong
+  // target. ---
+  await page.click('#toolbar-comments');
+  await page.waitForSelector('#comments-panel:not(.hidden)');
+  while ((await page.locator('.comment-item').count()) > 0) {
+    await page.locator('.comment-actions button', { hasText: 'Delete' }).first().click();
+    await page.waitForTimeout(150);
+  }
+  await page.click('#comments-close');
+
+  box = (await canvas.boundingBox())!;
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('first target');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight'); // "first"
+  await page.click('#toolbar-add-comment');
+  await page.waitForSelector('#comment-panel:not(.hidden)');
+  await page.fill('#comment-text', 'the original point');
+  await page.click('#comment-insert');
+  await page.waitForTimeout(150);
+
+  await page.keyboard.press('End');
+  await page.keyboard.type(' second target');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('End');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+ArrowLeft'); // "target"
+  await page.click('#toolbar-add-comment');
+  await page.waitForSelector('#comment-panel:not(.hidden)');
+  await page.fill('#comment-text', 'cc @me and @here, see #1: **bold** _italic_ ~~struck~~ [the spec](https://example.com/spec) and https://example.com/bare.');
+  await page.click('#comment-insert');
+  await page.waitForTimeout(150);
+
+  await page.click('#toolbar-comments');
+  await page.waitForSelector('#comments-panel:not(.hidden)');
+  await page.click('#comments-filter-all');
+  await page.waitForTimeout(150);
+
+  // A stray earlier comment ("cc @alice@example.com...", the mention
+  // test above -- never deleted, still listed) means this can't assume
+  // a fixed index; matching on this block's own distinctive text is
+  // robust regardless of how many other comments already exist.
+  const secondItem = page.locator('.comment-item').filter({ hasText: 'struck' });
+  assert((await secondItem.locator('.comment-mention-me').first().textContent()) === '@me', 'expected @me highlighted as its own mention span');
+  assert((await secondItem.locator('.comment-mention-here').first().textContent()) === '@here', 'expected @here highlighted as its own mention span');
+  assert((await secondItem.locator('.comment-bold').first().textContent()) === 'bold', 'expected **bold** rendered as its own bold span with markers stripped');
+  assert((await secondItem.locator('.comment-italic').first().textContent()) === 'italic', 'expected _italic_ rendered as its own italic span with markers stripped');
+  assert((await secondItem.locator('.comment-strike').first().textContent()) === 'struck', 'expected ~~struck~~ rendered as its own strikethrough span with markers stripped');
+  const linkSpans = secondItem.locator('.comment-link');
+  assert(await linkSpans.count() === 2, `expected two .comment-link spans (Markdown link + bare URL), got ${await linkSpans.count()}`);
+  assert((await linkSpans.nth(0).textContent()) === 'the spec', 'expected the Markdown link\'s own label text, not its URL');
+  assert((await linkSpans.nth(1).textContent()) === 'https://example.com/bare', 'expected the bare URL auto-linked with its own trailing period trimmed off');
+  const refText = await secondItem.locator('.comment-ref').first().textContent();
+  assert(refText === '#1', `expected #1 rendered as its own ref span, got ${JSON.stringify(refText)}`);
+
+  // --- Clicking a #ref reveals the referenced comment (switches to
+  // the All filter, same as revealComment) without also firing the
+  // surrounding text's own "jump to my own anchor" click. ---
+  await page.click('#comments-filter-resolved');
+  await page.waitForTimeout(150);
+  await page.click('#comments-filter-all');
+  await page.waitForTimeout(150);
+  state = await docState(page);
+  const selBeforeRefClick = field(state, 'sel');
+  await secondItem.locator('.comment-ref').first().click();
+  await page.waitForTimeout(150);
+  assert(await page.locator('#comments-filter-all').evaluate(el => el.classList.contains('active')), 'expected the #ref click to switch to (or keep) the All filter tab');
+  state = await docState(page);
+  assert(field(state, 'sel') === selBeforeRefClick, `expected the #ref click to leave the document selection untouched, was ${selBeforeRefClick} now ${field(state, 'sel')}`);
+
+  // --- Clicking a link span opens its own href, the same
+  // window.open("_blank", "noopener") pattern the canvas's own Open
+  // Link context-menu action already uses (window.open stubbed rather
+  // than letting headless Chromium spawn a real popup tab). ---
+  await page.evaluate(() => {
+    (window as unknown as { __openedURL: string | null }).__openedURL = null;
+    window.open = (url?: string | URL) => {
+      (window as unknown as { __openedURL: string | null }).__openedURL = String(url);
+      return null;
+    };
+  });
+  await secondItem.locator('.comment-link').first().click();
+  await page.waitForTimeout(150);
+  let openedURL = await page.evaluate(() => (window as unknown as { __openedURL: string | null }).__openedURL);
+  assert(openedURL === 'https://example.com/spec', `expected clicking the Markdown link span to open its own href, got ${openedURL}`);
+
+  await secondItem.locator('.comment-link').nth(1).click();
+  await page.waitForTimeout(150);
+  openedURL = await page.evaluate(() => (window as unknown as { __openedURL: string | null }).__openedURL);
+  assert(openedURL === 'https://example.com/bare', `expected clicking the bare-URL link span to open its own (trimmed) href, got ${openedURL}`);
+
+  // Clean up before the hover-tooltip section below, which assumes a
+  // fresh document/comment state of its own.
+  for (const btn of ['Delete', 'Delete']) {
+    await page.locator('.comment-actions button', { hasText: btn }).first().click();
+    await page.waitForTimeout(150);
+  }
+  await page.click('#comments-close');
+
   // --- Hover tooltip + click-to-reveal (task #139). Fresh document,
   // fresh comment: "hover me" (indices 0-8) gets commented. ---
   // Re-fetch box: task #222's own fix made hover/click-triggered

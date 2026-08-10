@@ -32,6 +32,8 @@
 package editor
 
 import (
+	"syscall/js"
+
 	"github.com/elaous/OnDesign/editor/model"
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
@@ -381,16 +383,19 @@ func (ed *editor) renderComments() {
 
 		text := ed.document.CreateElement("div")
 		text.ClassListAdd("comment-text")
-		for _, seg := range model.CommentSegments(c.Text) {
-			if seg.IsMention {
-				mention := ed.document.CreateElement("span")
-				mention.ClassListAdd("comment-mention")
-				mention.SetTextContent(seg.Text)
-				text.AppendChild(mention)
-			} else {
-				text.AppendChild(ed.document.CreateTextNode(seg.Text))
-			}
-		}
+		// The whole div keeps ONE click listener -- jump to the
+		// comment's own canvas anchor -- exactly as it always did:
+		// Playwright (and a real pointer) can click anywhere inside the
+		// div's own box, including empty space past a short line's own
+		// last glyph, that no individual segment's own span actually
+		// covers, so the click target has to stay the whole container,
+		// not each segment separately. A #ref/link span (task: rich
+		// comment text) needs a *different* action instead, which is
+		// why commentSegmentNode gives each of those its own nested
+		// listener that calls stopPropagation -- without it, a real DOM
+		// click on a nested span still bubbles up and would fire this
+		// div's own listener too, immediately jumping-and-closing right
+		// after the ref/link's own action.
 		textFn := jsFuncOf(func() {
 			lo, _, ok := ed.doc.CommentRange(c.ID)
 			if !ok {
@@ -403,6 +408,9 @@ func (ed *editor) renderComments() {
 		})
 		text.AddEventListener("click", textFn)
 		ed.commentsListFuncs = append(ed.commentsListFuncs, textFn)
+		for _, seg := range model.CommentSegments(c.Text, ed.doc.Comments) {
+			text.AppendChild(ed.commentSegmentNode(seg))
+		}
 		item.AppendChild(text)
 
 		actions := ed.document.CreateElement("div")
@@ -439,6 +447,76 @@ func (ed *editor) renderComments() {
 		item.AppendChild(actions)
 		list.AppendChild(item)
 	}
+}
+
+// stopPropagationFuncOf adapts fn (a handler that needs no argument of
+// its own) into a js.Func that, unlike jsFuncOf's plain version, first
+// calls the real DOM event's own stopPropagation -- for a click
+// listener on an element nested inside another element that ALSO has
+// its own "click" listener (renderComments' own text div, wrapping a
+// #ref/link span from commentSegmentNode below), a real click bubbles
+// up through the DOM by default, so without this the outer listener
+// would still fire right after this one, immediately undoing/
+// conflicting with whatever this one just did (jumping to the
+// comment's own anchor and closing the panel right after a #ref/link
+// click, say).
+func stopPropagationFuncOf(fn func()) js.Func {
+	return js.FuncOf(func(this js.Value, args []js.Value) any {
+		if len(args) > 0 {
+			args[0].Call("stopPropagation")
+		}
+		fn()
+		return nil
+	})
+}
+
+// commentSegmentNode builds one real DOM node for seg (a piece of a
+// comment's own model.CommentSegments-parsed Text, task: rich comment
+// text): a styled <span> for a mention/bold/italic/strikethrough run,
+// a clickable <span> for a #ref (revealComment) or a Markdown/auto-
+// linked URL (window.open, the same "_blank"/"noopener" pattern
+// canvascontextmenu.go's own Open Link action already uses for the
+// document body's own real links, not a raw <a> tag), or a plain
+// <span> for ordinary prose. Every other segment kind carries no click
+// listener of its own at all -- renderComments' own single click
+// listener on the whole text div already covers them (a real DOM
+// click anywhere inside an element's own box, including empty space
+// past a short line's last glyph that no span itself covers, bubbles
+// up to that div regardless), so only SegRef/SegLink need their own
+// nested listener (via stopPropagationFuncOf, so their own click
+// doesn't also bubble up into that same jump-to-anchor listener).
+func (ed *editor) commentSegmentNode(seg model.CommentSegment) *html.Element {
+	span := ed.document.CreateElement("span")
+	span.SetTextContent(seg.Text)
+	switch seg.Kind {
+	case model.SegMentionEmail:
+		span.ClassListAdd("comment-mention")
+	case model.SegMentionMe:
+		span.ClassListAdd("comment-mention", "comment-mention-me")
+	case model.SegMentionHere:
+		span.ClassListAdd("comment-mention", "comment-mention-here")
+	case model.SegRef:
+		span.ClassListAdd("comment-ref")
+		target := seg.RefTarget
+		refFn := stopPropagationFuncOf(func() { ed.revealComment(target) })
+		ed.commentsListFuncs = append(ed.commentsListFuncs, refFn)
+		span.AddEventListener("click", refFn)
+		return span
+	case model.SegBold:
+		span.ClassListAdd("comment-bold")
+	case model.SegItalic:
+		span.ClassListAdd("comment-italic")
+	case model.SegStrike:
+		span.ClassListAdd("comment-strike")
+	case model.SegLink:
+		span.ClassListAdd("comment-link")
+		href := seg.Href
+		linkFn := stopPropagationFuncOf(func() { js.Global().Call("open", href, "_blank", "noopener") })
+		ed.commentsListFuncs = append(ed.commentsListFuncs, linkFn)
+		span.AddEventListener("click", linkFn)
+		return span
+	}
+	return span
 }
 
 // commentTextByID returns comment id's own Text, for the hover

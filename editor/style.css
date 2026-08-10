@@ -325,6 +325,23 @@ body.dark #comment-preview { background: #4a3f14; color: #ffe082; border-color: 
 .comment-filter-tab.active { background: var(--active-bg); font-weight: bold; }
 .comment-mention { color: #2563eb; font-weight: bold; }
 body.dark .comment-mention { color: #93c5fd; }
+/* @me/@here (task: rich comment text): a distinct tint from a named
+   @email mention, since either broadcasts to "whoever is reading this"
+   rather than naming one specific person -- see mention.go's own
+   MentionsUser doc comment. */
+.comment-mention-me, .comment-mention-here { color: #7c3aed; }
+body.dark .comment-mention-me, body.dark .comment-mention-here { color: #c4b5fd; }
+.comment-bold { font-weight: bold; }
+.comment-italic { font-style: italic; }
+.comment-strike { text-decoration: line-through; }
+/* #<N> cross-reference and an auto-linked/Markdown URL both act like
+   real links (their own click does something other than the
+   surrounding text's plain "jump to my own anchor" -- see
+   commentSegmentNode's own doc comment), so both get an underline +
+   pointer cursor the rest of .comment-text's own children don't need
+   individually (the parent's own cursor: pointer already covers them). */
+.comment-ref, .comment-link { color: #2563eb; text-decoration: underline; cursor: pointer; }
+body.dark .comment-ref, body.dark .comment-link { color: #93c5fd; }
 .background-inner { width: 360px; max-height: 80vh; overflow-y: auto; }
 .background-item { display: flex; align-items: center; gap: 0.6em; padding: 0.4em; border-radius: 3px; margin-bottom: 0.5em; border: 1px solid var(--panel-border); }
 .background-thumb { width: 64px; height: 48px; object-fit: cover; border-radius: 2px; }

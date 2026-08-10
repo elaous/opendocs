@@ -63,18 +63,18 @@ func TestMentionsUser(t *testing.T) {
 }
 
 func TestCommentSegmentsNoMentions(t *testing.T) {
-	got := CommentSegments("plain text, nothing special")
-	want := []commentSegment{{Text: "plain text, nothing special"}}
+	got := CommentSegments("plain text, nothing special", nil)
+	want := []CommentSegment{{Text: "plain text, nothing special"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("commentSegments = %+v, want %+v", got, want)
 	}
 }
 
 func TestCommentSegmentsSingleMentionMidText(t *testing.T) {
-	got := CommentSegments("hey @alice@example.com take a look")
-	want := []commentSegment{
+	got := CommentSegments("hey @alice@example.com take a look", nil)
+	want := []CommentSegment{
 		{Text: "hey "},
-		{Text: "@alice@example.com", IsMention: true},
+		{Text: "@alice@example.com", Kind: SegMentionEmail},
 		{Text: " take a look"},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -83,11 +83,11 @@ func TestCommentSegmentsSingleMentionMidText(t *testing.T) {
 }
 
 func TestCommentSegmentsMentionAtStartAndEnd(t *testing.T) {
-	got := CommentSegments("@alice@example.com and @bob@example.com")
-	want := []commentSegment{
-		{Text: "@alice@example.com", IsMention: true},
+	got := CommentSegments("@alice@example.com and @bob@example.com", nil)
+	want := []CommentSegment{
+		{Text: "@alice@example.com", Kind: SegMentionEmail},
 		{Text: " and "},
-		{Text: "@bob@example.com", IsMention: true},
+		{Text: "@bob@example.com", Kind: SegMentionEmail},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("commentSegments = %+v, want %+v", got, want)
@@ -95,9 +95,141 @@ func TestCommentSegmentsMentionAtStartAndEnd(t *testing.T) {
 }
 
 func TestCommentSegmentsEmptyText(t *testing.T) {
-	got := CommentSegments("")
-	want := []commentSegment{{Text: ""}}
+	got := CommentSegments("", nil)
+	want := []CommentSegment{{Text: ""}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("commentSegments = %+v, want %+v", got, want)
+	}
+}
+
+func TestCommentSegmentsMeAndHere(t *testing.T) {
+	got := CommentSegments("cc @me and @here please", nil)
+	want := []CommentSegment{
+		{Text: "cc "},
+		{Text: "@me", Kind: SegMentionMe},
+		{Text: " and "},
+		{Text: "@here", Kind: SegMentionHere},
+		{Text: " please"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("commentSegments = %+v, want %+v", got, want)
+	}
+}
+
+func TestCommentSegmentsMeDoesNotMisfireInsideALongerWord(t *testing.T) {
+	got := CommentSegments("see you at the @meeting", nil)
+	want := []CommentSegment{{Text: "see you at the @meeting"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("commentSegments = %+v, want %+v (no false @me match inside @meeting)", got, want)
+	}
+}
+
+func TestCommentSegmentsEmailWinsOverMeWhenBothCouldMatch(t *testing.T) {
+	// "@me@example.com" is a real email mention (local part "me"), not
+	// "@me" followed by literal text "@example.com" -- richPattern's
+	// own doc comment explains why listing the email alternative first
+	// makes this the actual outcome.
+	got := CommentSegments("ping @me@example.com", nil)
+	want := []CommentSegment{
+		{Text: "ping "},
+		{Text: "@me@example.com", Kind: SegMentionEmail},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("commentSegments = %+v, want %+v", got, want)
+	}
+}
+
+func TestCommentSegmentsRefResolvesAgainstOneBasedCommentPosition(t *testing.T) {
+	comments := []Comment{{ID: "c1"}, {ID: "c2"}, {ID: "c3"}}
+	got := CommentSegments("see #2 for context", comments)
+	want := []CommentSegment{
+		{Text: "see "},
+		{Text: "#2", Kind: SegRef, RefTarget: "c2"},
+		{Text: " for context"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("commentSegments = %+v, want %+v", got, want)
+	}
+}
+
+func TestCommentSegmentsRefOutOfRangeFallsBackToPlainText(t *testing.T) {
+	// Falls back to a plain (Kind: SegPlain) segment carrying the
+	// original "#99" text, same as any other unresolved construct in
+	// this file -- still split from its neighbors at the regex match's
+	// own boundaries (three segments, not one merged "see #99 for
+	// context"), since adjacent plain-Kind segments render identically
+	// either way and CommentSegments doesn't bother re-merging them.
+	comments := []Comment{{ID: "c1"}}
+	got := CommentSegments("see #99 for context", comments)
+	want := []CommentSegment{
+		{Text: "see "},
+		{Text: "#99"},
+		{Text: " for context"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("commentSegments = %+v, want %+v", got, want)
+	}
+}
+
+func TestCommentSegmentsRefWithNilCommentsFallsBackToPlainText(t *testing.T) {
+	got := CommentSegments("see #1 for context", nil)
+	want := []CommentSegment{
+		{Text: "see "},
+		{Text: "#1"},
+		{Text: " for context"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("commentSegments = %+v, want %+v", got, want)
+	}
+}
+
+func TestCommentSegmentsBoldItalicStrikethrough(t *testing.T) {
+	got := CommentSegments("this is **bold**, this is _italic_, this is ~~struck~~", nil)
+	want := []CommentSegment{
+		{Text: "this is "},
+		{Text: "bold", Kind: SegBold},
+		{Text: ", this is "},
+		{Text: "italic", Kind: SegItalic},
+		{Text: ", this is "},
+		{Text: "struck", Kind: SegStrike},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("commentSegments = %+v, want %+v", got, want)
+	}
+}
+
+func TestCommentSegmentsMarkdownLink(t *testing.T) {
+	got := CommentSegments("see [the spec](https://example.com/spec) for details", nil)
+	want := []CommentSegment{
+		{Text: "see "},
+		{Text: "the spec", Kind: SegLink, Href: "https://example.com/spec"},
+		{Text: " for details"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("commentSegments = %+v, want %+v", got, want)
+	}
+}
+
+func TestCommentSegmentsBareURLAutoLinksAndTrimsTrailingPunctuation(t *testing.T) {
+	got := CommentSegments("visit https://example.com/path. thanks", nil)
+	want := []CommentSegment{
+		{Text: "visit "},
+		{Text: "https://example.com/path", Kind: SegLink, Href: "https://example.com/path"},
+		{Text: ". thanks"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("commentSegments = %+v, want %+v", got, want)
+	}
+}
+
+func TestMentionsUserMatchesMeAndHereForAnySignedInViewer(t *testing.T) {
+	if !MentionsUser("cc @me", "alice@example.com") {
+		t.Fatalf("@me should mention any signed-in viewer")
+	}
+	if !MentionsUser("cc @here", "bob@example.com") {
+		t.Fatalf("@here should mention any signed-in viewer")
+	}
+	if MentionsUser("cc @me", "") {
+		t.Fatalf("@me should never match with nobody signed in")
 	}
 }
