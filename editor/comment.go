@@ -21,10 +21,20 @@
 // from OnMouseDown) round out the canvas-side half of the same
 // feature -- the reverse direction of renderComments' own existing
 // click-to-jump body (sidebar -> canvas), this is canvas -> sidebar.
+//
+// The Add Comment dialog itself opens anchored to the selection it's
+// commenting on (positionCommentPanel, called from openCommentPanel)
+// rather than sitting at .find-panel's own fixed viewport corner the
+// way find/table/footnote's dialogs do, and can be dragged anywhere
+// afterward via its own grip handle (#comment-panel-drag,
+// wireCommentPanelDrag) -- both exist so the dialog never has to sit
+// on top of the text it's about to annotate.
 package editor
 
 import (
 	"github.com/elaous/OnDesign/editor/model"
+	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/gojiberry/domrt/html"
 )
 
 // wireCommentUI wires the toolbar's Add Comment button, the Add
@@ -44,20 +54,188 @@ func (ed *editor) wireCommentUI() {
 		ed.element("comments-panel").ClassListAdd("hidden")
 	})
 	ed.wireCommentFilterTabs()
+	ed.wireCommentPanelDrag()
 }
 
-// openCommentPanel resets #comment-panel's own text field and shows
-// it -- a no-op with no selection, since a comment needs a real range
-// to anchor to (addComment's own guard would reject it anyway; this
-// just skips opening the dialog at all rather than opening one whose
-// own Add button would do nothing).
+// openCommentPanel resets #comment-panel's own text field, positions
+// it fresh against the current selection (positionCommentPanel), and
+// shows it -- a no-op with no selection, since a comment needs a real
+// range to anchor to (addComment's own guard would reject it anyway;
+// this just skips opening the dialog at all rather than opening one
+// whose own Add button would do nothing). Positioning runs after
+// ClassListRemove("hidden"), not before: it measures the panel's own
+// rendered width/height (OffsetWidth/OffsetHeight), both 0 while
+// "hidden" (display: none) still applies.
 func (ed *editor) openCommentPanel() {
 	if !ed.doc.HasSelection() {
 		return
 	}
 	ed.element("comment-text").SetValue("")
 	ed.element("comment-panel").ClassListRemove("hidden")
+	ed.positionCommentPanel()
 	ed.element("comment-text").Focus()
+}
+
+// positionCommentPanel sets #comment-panel's own left/top so it opens
+// at the bottom-right corner of the current selection's own bounding
+// box -- called fresh on every openCommentPanel, so wherever a
+// previous open was left after being dragged (wireCommentPanelDrag)
+// never carries over to anchor a different selection. Leaves
+// .find-panel's own CSS default (fixed, top-right of the viewport) in
+// place instead whenever the selection's own screen position can't be
+// computed (guard below) -- a coarse but safe fallback rather than
+// risking an off-screen or zero-sized panel.
+//
+// Anchored below the selection, not beside its top the way an earlier
+// revision of this function did: opening below every selected row
+// (rather than just clear of one particular row's own text) means the
+// dialog can never land on top of the selection at all, however many
+// lines it wraps across, without needing a second fallback to guess
+// where the empty space actually is -- a long or Select-All'd
+// multi-line selection no longer needs special-casing the way it did
+// when this anchored to the top-right corner instead.
+func (ed *editor) positionCommentPanel() {
+	lo, hi := ed.doc.Selection()
+	lay := ed.lastLayout
+	if lay == nil || lo < 0 || hi < lo || hi >= len(lay.Chars) {
+		return
+	}
+
+	// The selection's own bottom-right corner: the bottommost row it
+	// reaches (by baseline Y -- highest wins), then the rightmost X
+	// reached *within that same row specifically*, not the widest row
+	// anywhere in the selection -- otherwise a short last line below a
+	// much longer earlier one would anchor to the earlier line's own
+	// far-right edge while sitting vertically below the last one,
+	// landing well past the last line's own visible end. Two passes:
+	// the first finds bottomY (and that row's own height, for
+	// RowBoxTop below); the second, now that bottomY is known, finds
+	// rightX only among same-row characters. i runs through hi
+	// inclusive (not just hi-1) in both: lay.Chars has one extra
+	// trailing entry per document character (see Layout's own doc
+	// comment), so Chars[hi] is the caret position immediately after
+	// the last selected character -- exactly its own right edge, when
+	// hi's own row is the bottom one.
+	bottomY, bottomRH := lay.Chars[lo].Y, ed.doc.RowHeightAt(lo)
+	for i := lo; i <= hi; i++ {
+		if c := lay.Chars[i]; c.Y > bottomY {
+			bottomY, bottomRH = c.Y, ed.doc.RowHeightAt(i)
+		}
+	}
+	rightX := lay.Chars[lo].X
+	for i := lo; i <= hi; i++ {
+		if c := lay.Chars[i]; c.Y == bottomY && c.X > rightX {
+			rightX = c.X
+		}
+	}
+	rowBottom := model.RowBoxTop(bottomY, bottomRH) + bottomRH
+
+	rect := ed.canvasElem.BoundingRect()
+	anchorX := rect.Left + rightX*ed.zoom
+	anchorY := rect.Top + (rowBottom-ed.scrollY)*ed.zoom
+
+	panel := ed.element("comment-panel")
+	w, h := float64(panel.OffsetWidth()), float64(panel.OffsetHeight())
+	win := browser.Window()
+	vw, vh := float64(win.InnerWidth()), float64(win.InnerHeight())
+
+	// Opens extending right and down from that corner -- if that runs
+	// past the viewport's own right edge, flip to extend left instead
+	// (always safe here, unlike a top-anchored version would be: the
+	// dialog already starts below every selected row, so shifting it
+	// horizontally never brings it back over the text). Pinned to the
+	// viewport's bottom if it would run past that too, and clamped to
+	// 0 on both axes last, for a selection near the very edge where
+	// even the fallback position would otherwise go off-screen.
+	const gap = 8 // px between the selection's own corner and the panel
+	left := anchorX + gap
+	if left+w > vw {
+		left = anchorX - gap - w
+	}
+	if left < 0 {
+		left = 0
+	}
+	top := anchorY + gap
+	if top+h > vh {
+		top = vh - h
+	}
+	if top < 0 {
+		top = 0
+	}
+
+	// .find-panel's own base rule centers itself via left/top/
+	// transform (every sibling that isn't anchored to a selection --
+	// Find & Replace, Table/Footnote insert -- wants that default now,
+	// see its own doc comment) -- transform: none cancels that
+	// centering translate so this function's own left/top land as a
+	// plain top-left corner, not a center point offset by it.
+	panel.Style().Set("left", itoa(int(left))+"px")
+	panel.Style().Set("top", itoa(int(top))+"px")
+	panel.Style().Set("right", "auto")
+	panel.Style().Set("transform", "none")
+}
+
+// panelDragState is captured at #comment-panel-drag's own MouseDown
+// and read by every MouseMove until the matching MouseUp clears it --
+// mirrors main.gox's own dragFrameState shape, just for the comment
+// dialog's screen position instead of a Design-mode frame's document-
+// space geometry.
+type panelDragState struct {
+	StartClientX, StartClientY float64 // pointer position when the drag began
+	StartLeft, StartTop        float64 // panel's own left/top (px) at that same moment
+}
+
+// wireCommentPanelDrag wires #comment-panel-drag (a small grip glyph,
+// ui/commentpanel.gox) to let the whole comment dialog be dragged
+// anywhere on screen -- positionCommentPanel only sets its *initial*
+// position each time the dialog opens; this is what lets the user then
+// move it out of the way of the text it's commenting on. Registered
+// once (called from wireCommentUI, itself called once from wire), and
+// deliberately a single persistent MouseMove/MouseUp pair on the whole
+// document body guarded by ed.panelDrag's own nil check -- not a fresh
+// AddEventListener/RemoveEventListener pair added and torn down on
+// every individual drag, which is exactly the leak shape task #190/
+// #191 eliminated everywhere else in this codebase (a new js.Func
+// handed to AddEventListener on every MouseDown, over a dialog a user
+// might open/drag/close hundreds of times in a session). MouseMove is
+// wired on the body, not the panel itself: a fast drag can easily move
+// the pointer past the panel's own (fairly small) bounds mid-drag, and
+// this dialog isn't confined to the canvas the way dragFrame is.
+func (ed *editor) wireCommentPanelDrag() {
+	handle := ed.element("comment-panel-drag")
+	panel := ed.element("comment-panel")
+	handle.OnMouseDown(func(evt html.MouseEvent) {
+		if evt.Button != 0 {
+			return
+		}
+		evt.PreventDefault()
+		rect := panel.BoundingRect()
+		ed.panelDrag = &panelDragState{
+			StartClientX: evt.X, StartClientY: evt.Y,
+			StartLeft: rect.Left, StartTop: rect.Top,
+		}
+		panel.ClassListAdd("dragging")
+	})
+	body := ed.document.Body()
+	body.OnMouseMove(func(evt html.MouseEvent) {
+		if ed.panelDrag == nil {
+			return
+		}
+		st := ed.panelDrag
+		left := st.StartLeft + (evt.X - st.StartClientX)
+		top := st.StartTop + (evt.Y - st.StartClientY)
+		panel.Style().Set("left", itoa(int(left))+"px")
+		panel.Style().Set("top", itoa(int(top))+"px")
+		panel.Style().Set("right", "auto")
+		panel.Style().Set("transform", "none") // see positionCommentPanel's own doc comment on this
+	})
+	body.OnMouseUp(func(evt html.MouseEvent) {
+		if ed.panelDrag == nil {
+			return
+		}
+		ed.panelDrag = nil
+		panel.ClassListRemove("dragging")
+	})
 }
 
 // commitCommentPanel reads #comment-text and anchors a new comment to

@@ -194,6 +194,14 @@ type editor struct {
 	// nil whenever no such drag is active -- an ordinary text click/
 	// drag, or Design mode itself being off, never touches it at all.
 	dragFrame *dragFrameState
+	// panelDrag tracks an in-progress drag of the comment dialog by its
+	// own grip handle (see comment.go's panelDragState/
+	// wireCommentPanelDrag) -- the same "state captured at MouseDown,
+	// read every MouseMove, cleared at MouseUp" shape dragFrame already
+	// uses, just at the whole-page level instead of canvas-scoped,
+	// since this dialog floats above everything and isn't bounded by
+	// the canvas's own edges the way a Design-mode frame drag is.
+	panelDrag *panelDragState
 	// explodeMode is the Explode tool's own toggle, independent of
 	// designMode itself: turning it on doesn't leave Design mode (its
 	// borders/handles stay visible so the user can see what they're
@@ -605,6 +613,16 @@ type editor struct {
 	grammarLLMTimerActive bool
 	grammarLLMIssues      []model.GrammarIssue
 	grammarLLMIssuesText  string
+
+	// fontPickerCloseTimerID/fontPickerCloseTimerActive back
+	// wireFontPickerHoverClose's own auto-close debounce
+	// (fontpicker.go): the same restart-on-every-call shape
+	// grammarLLMTimerID/grammarLLMTimerActive give above, just for
+	// "close the picker fontPickerCloseDelayMs after the pointer last
+	// left both the toolbar button and the picker itself, unless it
+	// re-enters either one first" instead of a network debounce.
+	fontPickerCloseTimerID     int
+	fontPickerCloseTimerActive bool
 
 	// spellGrammarFilter is the dedicated Spelling & Grammar panel's
 	// own filter-tab state (spellgrammarpanel.go, task #160) -- one of
@@ -1318,23 +1336,20 @@ func (ed *editor) redrawImpl(followCursor bool) {
 		if next.Line != cl.Line || width <= 0 {
 			width = 8
 		}
-		if charFmt.CommentID != "" && charFmt.Highlight == "" {
+		if charFmt.CommentID != "" && charFmt.Highlight == "" && !commentResolved[charFmt.CommentID] {
 			// Task #80's own comment-anchor marker: a light amber wash so
 			// commented text reads as "under discussion" without fighting
 			// a user's own Highlight choice (Highlight, drawn right
 			// below, wins outright when both are set on the same
 			// character -- an edge case rare enough not to need a
-			// two-tone rect). A resolved comment stays markedly fainter
-			// than an open one -- still visible (so a reader can see what
-			// the resolved discussion was about, comment.go's own
-			// setCommentResolved doc comment), but visually
-			// de-emphasized against anything still open.
+			// two-tone rect). Resolved comments draw no wash at all --
+			// resolving is the explicit "this is settled" signal, and
+			// reopening it (comment.go's setCommentResolved) is the only
+			// way to bring the highlight back, the same way a resolved
+			// comment's own Reopen button is the only way to act on it
+			// again at all.
 			rh := rowHeightOfLine(lineOfChar, cl.Column)
-			fill := "rgba(255, 193, 7, 0.35)"
-			if commentResolved[charFmt.CommentID] {
-				fill = "rgba(255, 193, 7, 0.12)"
-			}
-			ed.ctx.SetFillStyle(fill)
+			ed.ctx.SetFillStyle("rgba(255, 193, 7, 0.35)")
 			ed.ctx.FillRect(cl.X, model.RowBoxTop(y, rh), width, rh)
 		}
 		if charFmt.Highlight != "" {

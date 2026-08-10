@@ -1199,14 +1199,31 @@ func (d *Document) clearSelectionFormat(lo, hi int) {
 
 // ClearSelectionFormatAllCursors applies clearSelectionFormat across
 // every live cursor's own selection (a no-op for any cursor with none)
-// -- the toolbar/menu "Clear Formatting" command's effect.
+// -- the toolbar/menu "Clear Formatting" command's effect. Also resets
+// every block that selection spans back to the "Normal" paragraph
+// style, the same way a real word processor's own "Clear Formatting"
+// clears paragraph-level formatting (heading level, and so on), not
+// just character-level Bold/Italic/etc. Scoped per cursor's own span
+// directly here rather than via SetBlockStyle (which collapses
+// multi-cursor state first, wrong for this multi-cursor-aware
+// command): each cursor's own selection resets its own spanned blocks
+// independently, the same shape clearSelectionFormat itself already
+// has.
 func (d *Document) ClearSelectionFormatAllCursors() {
+	lines := d.LogicalLines()
 	for _, c := range d.Cursors() {
 		lo, hi := c.Pos, c.Anchor
 		if lo > hi {
 			lo, hi = hi, lo
 		}
 		d.clearSelectionFormat(lo, hi)
+		if hi <= lo {
+			continue
+		}
+		first, last := LineContaining(lines, lo), LineContaining(lines, hi)
+		for li := first; li <= last; li++ {
+			d.Blocks[li].StyleName = "Normal"
+		}
 	}
 }
 

@@ -9,8 +9,22 @@ import "github.com/elaous/gojiberry/gox"
 // way TablePanel prompts for a row/column count -- see that file's
 // own doc comment for the shared shape. A textarea, not a plain text
 // input, since a comment's own text is prose, not a short label.
+//
+// #comment-panel-drag is a plain Unicode grip glyph (not iconSpan's
+// Material Symbols ligature -- that font is subset to just the names
+// this app's own icon buttons already use, and adding one more name
+// means re-running the subsetter, not just editing this file) that
+// comment.go's wireCommentPanelDrag hooks up to let the whole dialog
+// be dragged: unlike find/table/footnote's own dialogs, this one opens
+// anchored to wherever the current selection is (positionCommentPanel)
+// rather than a fixed viewport corner, so it needs a way to be moved
+// out of the way afterward.
 func CommentPanel() gox.Node {
 	return gox.El("div", []gox.Attr{gox.A("id", "comment-panel"), gox.A("class", "find-panel hidden")},
+		gox.El("span", []gox.Attr{
+			gox.A("id", "comment-panel-drag"), gox.A("class", "panel-drag-handle"),
+			gox.A("title", "Drag to move"), gox.A("aria-hidden", "true"),
+		}, gox.Text("⠿⠿")),
 		gox.El("label", nil,
 			gox.Text("Comment "),
 			gox.El("textarea", []gox.Attr{
