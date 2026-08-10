@@ -48,12 +48,6 @@ func TestFontPickerEndToEndCDP(t *testing.T) {
 	t.Cleanup(fontHTTP.Close)
 
 	ed := launchEditorCDP(t, filePort, "?fonts="+fontHTTP.URL)
-	// loadFonts' own background fetch to /local/fonts, matching
-	// verify_fontpicker.ts's own extra 500ms wait on top of
-	// launchEditor's baseline settle time.
-	if err := chromedp.Run(ed.ctx, chromedp.Sleep(500*time.Millisecond)); err != nil {
-		t.Fatalf("waiting for loadFonts: %v", err)
-	}
 
 	b := canvasBoxCDP(t, ed)
 	clickCanvasCDP(t, ed, b.X+10, b.Y+10)
@@ -70,12 +64,19 @@ func TestFontPickerEndToEndCDP(t *testing.T) {
 		t.Fatalf("opening/searching font picker: %v", err)
 	}
 
-	var itemCount int
+	// loadFonts' own background fetch to /local/fonts -- polled for
+	// rather than a fixed sleep before searching, since a fixed 500ms
+	// was observed to flake under the CPU contention of many parallel
+	// Chromium instances (editor_test.go's own TestEditorEndToEnd doc
+	// comment already documents this exact category of flakiness for
+	// the Playwright suite).
 	itemXPath := `//div[@id="font-picker-list"]//div[contains(@class,"font-picker-item") and text()="` + testFamily + `"]`
-	if err := chromedp.Run(ed.ctx, chromedp.EvaluateAsDevTools(
+	var itemCount int
+	if err := chromedp.Run(ed.ctx, chromedp.Poll(
 		`document.evaluate('`+itemXPath+`', document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null).snapshotLength`,
-		&itemCount)); err != nil {
-		t.Fatalf("counting font picker items: %v", err)
+		&itemCount, chromedp.WithPollingTimeout(10*time.Second),
+	)); err != nil {
+		t.Fatalf("waiting for the fontserver-scanned family to appear in the picker: %v", err)
 	}
 	checkCDP(t, itemCount == 1, `the fontserver-scanned family %q appeared in the picker after searching for it, got %d matches`, testFamily, itemCount)
 

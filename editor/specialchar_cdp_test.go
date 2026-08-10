@@ -6,6 +6,7 @@ package editor
 // comment for why this exists alongside (not instead of) the
 // Playwright version.
 import (
+	"fmt"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
@@ -45,9 +46,6 @@ func TestSpecialCharPickerFontBrowseEndToEndCDP(t *testing.T) {
 	t.Cleanup(fontHTTP.Close)
 
 	ed := launchEditorCDP(t, newFileServerCDP(t, "."), "?fonts="+fontHTTP.URL)
-	if err := chromedp.Run(ed.ctx, chromedp.Sleep(500*time.Millisecond)); err != nil {
-		t.Fatalf("waiting for loadFonts: %v", err)
-	}
 
 	b := canvasBoxCDP(t, ed)
 	clickCanvasCDP(t, ed, b.X+10, b.Y+10)
@@ -57,6 +55,18 @@ func TestSpecialCharPickerFontBrowseEndToEndCDP(t *testing.T) {
 		t.Fatalf("opening the Special Characters panel: %v", err)
 	}
 	checkCDP(t, isVisibleCDP(t, ed, "#specialchar-panel"), "toolbar button opened the Special Characters panel")
+
+	// loadFonts' own background fetch to /local/fonts -- polled for
+	// rather than a fixed sleep, since a fixed 500ms was observed to
+	// flake under the CPU contention of many parallel Chromium
+	// instances (editor_test.go's own TestEditorEndToEnd doc comment
+	// already documents this exact category of flakiness for the
+	// Playwright suite).
+	var fontOptionPresent bool
+	pollJS := fmt.Sprintf(`Array.from(document.querySelectorAll('#specialchar-font option')).some(o => o.textContent === %q)`, testFamily)
+	if err := chromedp.Run(ed.ctx, chromedp.Poll(pollJS, &fontOptionPresent, chromedp.WithPollingTimeout(10*time.Second))); err != nil {
+		t.Fatalf("waiting for the fontserver-scanned family to appear in the dropdown: %v", err)
+	}
 
 	fontOptions := allTextContentsCDP(t, ed, "#specialchar-font option")
 	checkCDP(t, slices.Contains(fontOptions, testFamily), `the fontserver-scanned family %q appeared in the font dropdown, got options: %v`, testFamily, fontOptions)

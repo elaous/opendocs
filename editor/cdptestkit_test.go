@@ -228,41 +228,93 @@ func launchEditorCDP(t *testing.T, port, querySuffix string) *cdpEditor {
 	return ed
 }
 
-// routeCDP intercepts every request matching urlPattern (Fetch domain
-// wildcard syntax: '*' zero-or-more, '?' exactly one) and fulfills it
-// with a fixed status/contentType/body -- the chromedp counterpart of
-// Playwright's page.route(pattern, route => route.fulfill(...)). The
-// returned counter's own Load() reports how many requests were
-// intercepted so far. Fulfillment happens from within chromedp's own
-// event-listener goroutine (chromedp.Run against the same long-lived
-// ed.ctx every other action in this harness already uses -- unlike a
-// bare cdproto params struct's own .Do(ctx), which needs an executor
-// chromedp.Run itself attaches, ed.ctx already carries one for its own
-// whole lifetime, so calling chromedp.Run(ed.ctx, ...) from any
-// goroutine works, not just the test's own).
+// routeResponseCDP is one fulfillment routeFuncCDP's own handler
+// returns: the counterpart of Playwright's route.fulfill({status,
+// contentType, body}).
+type routeResponseCDP struct {
+	Status      int64
+	ContentType string
+	Body        string
+}
+
+// routeFuncCDP intercepts every request matching urlPattern (Fetch
+// domain wildcard syntax: '*' zero-or-more, '?' exactly one) and calls
+// handler with the request's own method and URL for each one --
+// handler returns (response, true) to fulfill it, or (_, false) to let
+// it continue to the real network untouched (the counterpart of
+// Playwright's own route.fallback()/route.continue()). The returned
+// counter's own Load() reports how many requests matched the pattern
+// so far, fulfilled or not. handler may be called many times and must
+// be safe for concurrent use if the test itself mutates state it
+// reads (verify_saveerror.ts's own retry-until-recovery scenario does
+// exactly this).
 //
-// Only one routeCDP call per test is supported today: Fetch.enable's
-// own "patterns" list is replaced, not merged, on each call, so a
-// second routeCDP would silently stop intercepting the first pattern.
-// None of the scripts ported so far need more than one active route at
-// once; revisit (a shared per-editor pattern/handler registry) if one
-// does.
-func routeCDP(t *testing.T, ed *cdpEditor, urlPattern string, status int64, contentType, body string) *atomic.Int32 {
+// Fulfillment happens from within chromedp's own event-listener
+// goroutine (chromedp.Run against the same long-lived ed.ctx every
+// other action in this harness already uses -- unlike a bare cdproto
+// params struct's own .Do(ctx), which needs an executor chromedp.Run
+// itself attaches, ed.ctx already carries one for its own whole
+// lifetime, so calling chromedp.Run(ed.ctx, ...) from any goroutine
+// works, not just the test's own).
+//
+// Only one routeFuncCDP/routeCDP call per test is supported today:
+// Fetch.enable's own "patterns" list is replaced, not merged, on each
+// call, so a second one would silently stop intercepting the first
+// pattern. None of the scripts ported so far need more than one active
+// route at once; revisit (a shared per-editor pattern/handler
+// registry) if one does.
+func routeFuncCDP(t *testing.T, ed *cdpEditor, urlPattern string, handler func(method, url string) (routeResponseCDP, bool)) *atomic.Int32 {
 	t.Helper()
 	var calls atomic.Int32
 	if err := chromedp.Run(ed.ctx, fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: urlPattern}})); err != nil {
-		t.Fatalf("routeCDP(%q): enabling Fetch domain: %v", urlPattern, err)
+		t.Fatalf("routeFuncCDP(%q): enabling Fetch domain: %v", urlPattern, err)
 	}
 	chromedp.ListenTarget(ed.ctx, func(ev any) {
 		e, ok := ev.(*fetch.EventRequestPaused)
 		if !ok {
 			return
 		}
+		if e.Request.Method == "OPTIONS" {
+			// A cross-origin request using a method other than GET/HEAD/
+			// POST (a mocked PUT, say) is never "simple" under the CORS
+			// spec -- the real browser always sends a preflight OPTIONS
+			// request first, and won't attempt the real request at all
+			// until that preflight itself succeeds with permissive
+			// enough Access-Control-Allow-* headers. Against a fake
+			// domain (fakedocstore.test and friends) there's nothing to
+			// answer it, so it has to be answered here, transparently,
+			// before handler ever sees the real request -- found by a
+			// PUT-mocking test's own retry-after-recovery step never
+			// firing a second time: chromedp.Nodes/Evaluate showed
+			// exactly one intercepted request, an OPTIONS, and the real
+			// PUT never even reached this listener at all. Not counted
+			// toward calls or passed to handler: this is CORS plumbing,
+			// not a request any caller here actually wants to see or
+			// count.
+			preflight := fetch.FulfillRequest(e.RequestID, 200).WithResponseHeaders([]*fetch.HeaderEntry{
+				{Name: "Access-Control-Allow-Origin", Value: "*"},
+				{Name: "Access-Control-Allow-Methods", Value: "GET, POST, PUT, DELETE, PATCH, OPTIONS"},
+				{Name: "Access-Control-Allow-Headers", Value: "*"},
+			})
+			go func() {
+				if err := chromedp.Run(ed.ctx, preflight); err != nil {
+					ed.addError(fmt.Sprintf("routeFuncCDP(%q): answering CORS preflight: %v", urlPattern, err))
+				}
+			}()
+			return
+		}
 		calls.Add(1)
 		go func() {
-			fulfill := fetch.FulfillRequest(e.RequestID, status).
+			resp, fulfill := handler(e.Request.Method, e.Request.URL)
+			if !fulfill {
+				if err := chromedp.Run(ed.ctx, fetch.ContinueRequest(e.RequestID)); err != nil {
+					ed.addError(fmt.Sprintf("routeFuncCDP(%q): continuing request: %v", urlPattern, err))
+				}
+				return
+			}
+			action := fetch.FulfillRequest(e.RequestID, resp.Status).
 				WithResponseHeaders([]*fetch.HeaderEntry{
-					{Name: "Content-Type", Value: contentType},
+					{Name: "Content-Type", Value: resp.ContentType},
 					// Every mocked endpoint in this suite is a fake
 					// cross-origin domain (fakevoiceserver.test and
 					// friends) by design -- without this, the browser's
@@ -277,13 +329,24 @@ func routeCDP(t *testing.T, ed *cdpEditor, urlPattern string, status int64, cont
 					// domain interception does not.
 					{Name: "Access-Control-Allow-Origin", Value: "*"},
 				}).
-				WithBody(base64.StdEncoding.EncodeToString([]byte(body)))
-			if err := chromedp.Run(ed.ctx, fulfill); err != nil {
-				ed.addError(fmt.Sprintf("routeCDP(%q): fulfilling request: %v", urlPattern, err))
+				WithBody(base64.StdEncoding.EncodeToString([]byte(resp.Body)))
+			if err := chromedp.Run(ed.ctx, action); err != nil {
+				ed.addError(fmt.Sprintf("routeFuncCDP(%q): fulfilling request: %v", urlPattern, err))
 			}
 		}()
 	})
 	return &calls
+}
+
+// routeCDP is routeFuncCDP's fixed-response convenience wrapper --
+// every request matching urlPattern gets the exact same
+// status/contentType/body, the chromedp counterpart of Playwright's
+// page.route(pattern, route => route.fulfill(...)).
+func routeCDP(t *testing.T, ed *cdpEditor, urlPattern string, status int64, contentType, body string) *atomic.Int32 {
+	t.Helper()
+	return routeFuncCDP(t, ed, urlPattern, func(string, string) (routeResponseCDP, bool) {
+		return routeResponseCDP{Status: status, ContentType: contentType, Body: body}, true
+	})
 }
 
 // newFileServerCDP starts an httptest.Server rooted at dir (typically
