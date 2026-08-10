@@ -198,14 +198,6 @@ func textContentCDP(t *testing.T, ed *cdpEditor, sel string) string {
 	return s
 }
 
-// isVisibleCDP reports whether sel matches an element that's actually
-// visible (present, and not hidden via display:none on itself or an
-// ancestor) -- the chromedp counterpart of Playwright's
-// page.isVisible(sel). offsetParent is null both for a genuinely
-// unattached node and for one hidden via display:none anywhere in its
-// own ancestor chain (position:fixed is the one well-known exception,
-// not used anywhere this suite checks visibility), the same rough
-// definition Playwright's own isVisible uses.
 // awaitPromise is an EvaluateOption that tells chromedp to wait for an
 // async expression's own Promise to resolve before returning --
 // chromedp.Evaluate doesn't do this by default (unlike Playwright's
@@ -216,6 +208,14 @@ func awaitPromise(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 	return p.WithAwaitPromise(true)
 }
 
+// isVisibleCDP reports whether sel matches an element that's actually
+// visible (present, and not hidden via display:none on itself or an
+// ancestor) -- the chromedp counterpart of Playwright's
+// page.isVisible(sel). offsetParent is null both for a genuinely
+// unattached node and for one hidden via display:none anywhere in its
+// own ancestor chain (position:fixed is the one well-known exception,
+// not used anywhere this suite checks visibility), the same rough
+// definition Playwright's own isVisible uses.
 func isVisibleCDP(t *testing.T, ed *cdpEditor, sel string) bool {
 	t.Helper()
 	var visible bool
@@ -224,6 +224,60 @@ func isVisibleCDP(t *testing.T, ed *cdpEditor, sel string) bool {
 		t.Fatalf("isVisibleCDP(%q): %v", sel, err)
 	}
 	return visible
+}
+
+// hasClassCDP reports whether the element with id id has class cls in
+// its own classList -- the chromedp counterpart of the
+// classList(id).split(/\s+/).includes(cls) pattern several verify_*.ts
+// scripts use (most often for "hidden" or "active").
+func hasClassCDP(t *testing.T, ed *cdpEditor, id, cls string) bool {
+	t.Helper()
+	var has bool
+	js := fmt.Sprintf(`document.getElementById(%q).classList.contains(%q)`, id, cls)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &has)); err != nil {
+		t.Fatalf("hasClassCDP(%q, %q): %v", id, cls, err)
+	}
+	return has
+}
+
+// isDisabledCDP reports whether the element with id id has its own
+// disabled property set -- the chromedp counterpart of Playwright's
+// page.locator(...).isDisabled().
+func isDisabledCDP(t *testing.T, ed *cdpEditor, id string) bool {
+	t.Helper()
+	var disabled bool
+	js := fmt.Sprintf(`!!document.getElementById(%q).disabled`, id)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &disabled)); err != nil {
+		t.Fatalf("isDisabledCDP(%q): %v", id, err)
+	}
+	return disabled
+}
+
+// countCDP reports how many elements sel (a plain CSS selector) currently
+// matches -- the chromedp counterpart of Playwright's
+// page.locator(sel).count().
+func countCDP(t *testing.T, ed *cdpEditor, sel string) int {
+	t.Helper()
+	var n int
+	js := fmt.Sprintf(`document.querySelectorAll(%q).length`, sel)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &n)); err != nil {
+		t.Fatalf("countCDP(%q): %v", sel, err)
+	}
+	return n
+}
+
+// allTextContentsCDP returns the textContent of every element sel (a
+// plain CSS selector) currently matches, in document order -- the
+// chromedp counterpart of Playwright's
+// page.locator(sel).allTextContents().
+func allTextContentsCDP(t *testing.T, ed *cdpEditor, sel string) []string {
+	t.Helper()
+	var out []string
+	js := fmt.Sprintf(`Array.from(document.querySelectorAll(%q)).map(el => el.textContent)`, sel)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &out)); err != nil {
+		t.Fatalf("allTextContentsCDP(%q): %v", sel, err)
+	}
+	return out
 }
 
 // docStateCDP reads #doc-state's own text content, the only way to
