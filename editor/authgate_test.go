@@ -32,7 +32,15 @@ func buildWASMVariant(t *testing.T, ldflags string) (port string) {
 	if err := ensureWasmExecJS(t); err != nil {
 		t.Fatalf("staging wasm_exec.js: %v", err)
 	}
-	for _, name := range []string{"index.html", "wasm_exec.js"} {
+	// fonts.css/style.css (index.html's own two <link>s, since CSS
+	// moved out of an inline <style> block): missing here originally,
+	// which 404'd -- and Go's own http.NotFound response body is
+	// "text/plain", so the browser's own error ("Refused to apply
+	// style... because its MIME type ('text/plain') is not a supported
+	// stylesheet MIME type") read exactly like a real MIME
+	// misconfiguration rather than what it actually was, a missing
+	// file this helper's own curated copy list never got updated for.
+	for _, name := range []string{"index.html", "wasm_exec.js", "fonts.css", "style.css"} {
 		data, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatalf("reading %s: %v", name, err)
