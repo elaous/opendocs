@@ -42,7 +42,7 @@ func main() {
 }
 
 func run() error {
-	body, err := renderTopLevel(ui.Body())
+	body, err := gox.RenderIndented(ui.Body())
 	if err != nil {
 		return fmt.Errorf("rendering editor/ui.Body: %w", err)
 	}
@@ -58,41 +58,6 @@ func run() error {
 	}
 
 	return os.WriteFile(indexPath, []byte(spliced), 0o644)
-}
-
-// renderTopLevel renders root -- ui.Body()'s own shape, a gox.Frag of
-// ~30 top-level sibling elements (SignInGate, Toolbar, FindPanel, ...)
-// -- one child per line, rather than gox.RenderString's own single
-// unbroken line for the whole tree (previously the whole GENERATED
-// region: one ~60,000-character line, unreadable/unreviewable in
-// GitHub's own web UI or most editors). Safe specifically because it
-// only ever inserts a newline *between* these top-level siblings, never
-// inside any one child's own subtree: gox.RenderString itself is
-// untouched (not just here, but for every other caller in this repo
-// and gojiberry's own other consumers), so no single component's
-// internal markup changes by even one byte -- the real risk a blanket
-// "pretty-print every tag" pass would carry, since a newline between
-// two *inline* siblings (an icon span immediately followed by a label
-// span, say) renders as a real, visible gap in an ordinary browser,
-// where the only newlines added here sit between block-level `<div
-// id="...">` containers whose own inter-sibling whitespace was already
-// collapsed to nothing regardless. Falls back to gox.RenderString's
-// own single-line behavior for anything that isn't a plain fragment
-// (defensive -- not expected to trigger given ui.Body's own shape, but
-// this function has no business assuming it forever will).
-func renderTopLevel(root gox.Node) (string, error) {
-	if root.Kind != gox.KindFragment {
-		return gox.RenderString(root)
-	}
-	parts := make([]string, len(root.Children))
-	for i, child := range root.Children {
-		s, err := gox.RenderString(child)
-		if err != nil {
-			return "", err
-		}
-		parts[i] = s
-	}
-	return strings.Join(parts, "\n"), nil
 }
 
 // spliceGenerated replaces whatever sits between beginMarker and

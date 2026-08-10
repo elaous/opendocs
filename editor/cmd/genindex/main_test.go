@@ -31,43 +31,71 @@ func TestSpliceGeneratedMissingMarkers(t *testing.T) {
 	}
 }
 
-// TestRenderTopLevelSplitsOnTopLevelSiblingsOnly proves the one
-// property renderTopLevel actually needs: a newline lands between
-// each of a fragment's own top-level children (and nowhere inside any
-// one child's own subtree), and the concatenated, newline-stripped
-// result matches gox.RenderString's own plain single-line output byte
-// for byte -- this is a readability change, not a rendering one.
-func TestRenderTopLevelSplitsOnTopLevelSiblingsOnly(t *testing.T) {
-	root := gox.Frag(
-		gox.El("div", []gox.Attr{gox.A("id", "a")}, gox.Text("one")),
-		gox.El("div", []gox.Attr{gox.A("id", "b")},
-			gox.El("span", nil, gox.Text("nested")),
-			gox.El("span", nil, gox.Text("sibling")),
-		),
-	)
-	got, err := renderTopLevel(root)
+// TestUIBodyRendersOnManyLinesNotOne is a regression check for the
+// task that motivated gojiberry's own gox.RenderIndented (see that
+// package's pretty.go and pretty_test.go for the actual line-breaking
+// logic and its own thorough tests): ui.Body()'s rendered output --
+// what genindex splices into index.html -- must land on many lines,
+// not the single ~31,000/~60,000-character line earlier revisions of
+// this generator produced. This only checks the property genindex
+// itself cares about (many lines, none absurdly long); the breaking
+// rules themselves are gojiberry's own responsibility and already
+// covered there.
+func TestUIBodyRendersOnManyLinesNotOne(t *testing.T) {
+	body, err := gox.RenderIndented(ui.Body())
 	if err != nil {
-		t.Fatalf("renderTopLevel: %v", err)
+		t.Fatalf("gox.RenderIndented(ui.Body()): %v", err)
 	}
-	lines := strings.Split(got, "\n")
-	if len(lines) != 2 {
-		t.Fatalf("renderTopLevel: got %d lines, want 2 (one per top-level child): %q", len(lines), got)
+	lines := strings.Split(body, "\n")
+	if len(lines) < 100 {
+		t.Errorf("ui.Body() rendered onto only %d lines, want it broken up much further (regression toward one giant line)", len(lines))
 	}
-	if lines[0] != `<div id="a">one</div>` {
-		t.Errorf("line 1 = %q, want the first top-level child rendered whole on its own line", lines[0])
+	// The longest line actually observed once this test was written was
+	// SettingsPanel's own row of un-tooltip-wrapped <label> elements
+	// (~2,565 characters) -- well short of the original ~31,000/~60,000
+	// character single line this whole task started from. 3,500 leaves
+	// headroom for that panel growing a little without immediately
+	// failing this test, while still catching a real regression back
+	// toward one giant line.
+	const maxReasonableLineLen = 3500
+	for i, line := range lines {
+		if len(line) > maxReasonableLineLen {
+			t.Errorf("line %d is %d characters long (over the %d-character sanity cap): %.80q...", i, len(line), maxReasonableLineLen, line)
+		}
 	}
-	// The second child's own two <span> siblings must NOT have gained a
-	// newline between them -- only the top-level split matters.
-	if strings.Contains(lines[1], "\n") || !strings.Contains(lines[1], "<span>nested</span><span>sibling</span>") {
-		t.Errorf("line 2 = %q, want the second top-level child's own nested <span> siblings still adjacent, no newline introduced between them", lines[1])
-	}
+}
 
-	want, err := gox.RenderString(root)
+// TestUIBodyRenderIndentedHasNoFewerNonSpaceBytesThanRenderString is a
+// byte-fidelity check for the real tree genindex actually renders.
+// The naive "strip every newline and the run of spaces after it, then
+// compare" approach gojiberry/gox's own pretty_test.go uses for
+// synthetic trees doesn't work here: ui.Body() includes bootScript's
+// own <script> tag, whose Raw content is real multi-line JavaScript
+// source with genuine leading-space indentation of its own -- blindly
+// trimming leading spaces off every line would also eat that script's
+// real indentation, not just whitespace RenderIndented itself added,
+// producing a false mismatch despite RenderIndented correctly falling
+// back to RenderString verbatim for any subtree with a Text/Raw child
+// (which a <script> always has -- see pretty.go's own
+// hasTextOrRawChild). So instead this checks the one thing that would
+// actually catch RenderIndented corrupting real content: it must
+// never contain *fewer* non-space, non-newline bytes than
+// RenderString's own plain output (inserting pure whitespace can only
+// ever add bytes, never remove or alter any of the real ones).
+func TestUIBodyRenderIndentedHasNoFewerNonSpaceBytesThanRenderString(t *testing.T) {
+	indented, err := gox.RenderIndented(ui.Body())
 	if err != nil {
-		t.Fatalf("gox.RenderString: %v", err)
+		t.Fatalf("gox.RenderIndented(ui.Body()): %v", err)
 	}
-	if strings.Join(lines, "") != want {
-		t.Errorf("renderTopLevel with its newlines stripped = %q, want gox.RenderString's own plain output %q (same bytes, just split differently)", strings.Join(lines, ""), want)
+	plain, err := gox.RenderString(ui.Body())
+	if err != nil {
+		t.Fatalf("gox.RenderString(ui.Body()): %v", err)
+	}
+	strip := func(s string) string {
+		return strings.NewReplacer("\n", "", " ", "").Replace(s)
+	}
+	if strip(indented) != strip(plain) {
+		t.Errorf("gox.RenderIndented(ui.Body()) and gox.RenderString(ui.Body()) differ once every space and newline is removed from both -- RenderIndented changed real content, not just whitespace")
 	}
 }
 
