@@ -125,7 +125,7 @@ func TestCommentsPanelNodeRendersRealCommentsFilteredByTab(t *testing.T) {
 // per-segment loop (task #138).
 func TestCommentItemNodeHighlightsMentions(t *testing.T) {
 	c := model.Comment{ID: "c1", Author: "You", Text: "cc @sam@example.com please"}
-	n := commentItemNode(c)
+	n := commentItemNode(c, []model.Comment{c})
 	textNode, ok := findNodeByID(n, "comment-text-c1")
 	if !ok {
 		t.Fatal(`no node with id "comment-text-c1"`)
@@ -508,6 +508,53 @@ func TestWireCommentsPanelClickToJumpSelectsCommentRangeAndCloses(t *testing.T) 
 	}
 	if !closed {
 		t.Fatal("onClose never fired after a real click-to-jump")
+	}
+}
+
+// TestWireCommentsPanelRefClickSwitchesToAllFilterWithoutJumping proves
+// a #<N> ref span (task: rich comment text) fires its own separate
+// "comment-ref-<id>-<i>" click (switching cs.Filter to All, this
+// platform's own partial revealComment -- see commentSegmentNode's own
+// doc comment for the disclosed ScrollIntoView gap) rather than the
+// surrounding text div's "jump to my own anchor" handler: the nested
+// Clickable this relies on (layoutDivContent wrapping a div's own
+// children, including a nested clickable span, inside its own
+// Clickable) must not let the outer div's handler also fire for the
+// exact same click.
+func TestWireCommentsPanelRefClickSwitchesToAllFilterWithoutJumping(t *testing.T) {
+	w, err := headless.NewWindow(900, 400)
+	if err != nil {
+		t.Fatalf("headless.NewWindow: %v", err)
+	}
+	defer w.Release()
+
+	th := material.NewTheme()
+	renderer := goxgio.New()
+	doc := commentsPanelTestDoc("comments-ref-test")
+	firstID := doc.Doc.AddComment("the original point", commentAuthorName)
+	doc.Doc.Anchor, doc.Doc.Cursor = 0, 5 // "Hello" -- a fresh range for the second AddComment
+	secondID := doc.Doc.AddComment("see #1 for context", commentAuthorName)
+	_ = firstID
+
+	cs := &CommentsState{Filter: model.CommentFilterOpen}
+	WireCommentsPanel(renderer, doc, cs, &PromptState{}, func() {})
+
+	doc.Doc.Cursor, doc.Doc.Anchor = 0, 0 // so a wrongly-fired jump would be observable
+
+	var router input.Router
+	commentsPanelFrame(t, w, renderer, th, &router, doc, cs, false, true)
+
+	refID := "comment-ref-" + secondID + "-1" // segment index 1: "see " (0), "#1" (1), " for context" (2)
+	if !renderer.Click(refID) {
+		t.Fatalf("Click(%q): no clickable registered for that id", refID)
+	}
+	commentsPanelFrame(t, w, renderer, th, &router, doc, cs, false, true)
+
+	if cs.Filter != model.CommentFilterAll {
+		t.Fatalf("cs.Filter = %q after a #ref click, want %q", cs.Filter, model.CommentFilterAll)
+	}
+	if doc.Doc.Cursor != 0 || doc.Doc.Anchor != 0 {
+		t.Fatalf("Cursor/Anchor = %d/%d after a #ref click, want both 0 (the surrounding text's own jump-to-anchor handler must not also fire)", doc.Doc.Cursor, doc.Doc.Anchor)
 	}
 }
 
