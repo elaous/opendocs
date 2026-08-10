@@ -206,6 +206,16 @@ func textContentCDP(t *testing.T, ed *cdpEditor, sel string) string {
 // own ancestor chain (position:fixed is the one well-known exception,
 // not used anywhere this suite checks visibility), the same rough
 // definition Playwright's own isVisible uses.
+// awaitPromise is an EvaluateOption that tells chromedp to wait for an
+// async expression's own Promise to resolve before returning --
+// chromedp.Evaluate doesn't do this by default (unlike Playwright's
+// own page.evaluate, which always awaits an async function), so any
+// ported script whose original .ts used an async page.evaluate needs
+// this passed explicitly.
+func awaitPromise(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+	return p.WithAwaitPromise(true)
+}
+
 func isVisibleCDP(t *testing.T, ed *cdpEditor, sel string) bool {
 	t.Helper()
 	var visible bool
