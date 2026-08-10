@@ -148,6 +148,20 @@ body { font-family: sans-serif; margin: 1em; background: var(--bg); color: var(-
 .font-picker-item { padding: 0.35em 0.5em; cursor: pointer; border-radius: 3px; font-size: 1.05em; }
 .font-picker-item:hover { background: var(--hover-bg); }
 .font-picker-empty { padding: 0.35em 0.5em; color: var(--muted); font-style: italic; }
+/* "More..." (task: font repository manager): a distinct look from an
+   ordinary pickable family, and pinned to the bottom via border-top
+   rather than blending into the list above it -- it opens a
+   management panel, not a font, so it shouldn't read as just one more
+   item in the same list. */
+.font-picker-more { border-top: 1px solid var(--panel-border); margin-top: 0.3em; padding-top: 0.5em; font-style: italic; color: var(--muted); }
+/* #font-repo-panel (task: font repository manager) -- the download and
+   add-a-repository rows mirror sharepanel.gox's own #people-invite-row
+   shape, #font-repo-list its own #people-list/#people-item shape. */
+.font-repo-download-row, .font-repo-add-row { display: flex; gap: 0.4em; align-items: center; margin-bottom: 0.6em; }
+.font-repo-download-row input, .font-repo-add-row input { flex: 1; }
+#font-repo-download-status { font-size: 0.9em; color: var(--muted); }
+.font-repo-item { display: flex; align-items: center; justify-content: space-between; gap: 0.5em; padding: 0.3em 0; word-break: break-all; }
+.font-repo-empty { color: var(--muted); font-style: italic; }
 /* Toolbar button tooltips: gojiberry/components' own Tooltip
    (btn/btnNode/iconBtn/iconBtnNode/selectEl, ui/toolbar.gox) --
    reused for its class names/pure-CSS :hover/:focus-within

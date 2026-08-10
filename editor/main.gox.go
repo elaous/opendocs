@@ -248,14 +248,22 @@ type editor struct {
 	// needs the element.
 	images map[string]*html.ImageElement
 
-	// fontsBase/fonts/localVariants/fontFacesLoaded back the font
+	// fontsBases/fonts/localVariants/fontFacesLoaded back the font
 	// picker (fontpicker.go) -- see loadFonts's doc comment for how
-	// fonts is populated (the three built-ins always, plus whatever a
-	// ?fonts= fontserver reports) and ensureFontFaceLoaded for why
-	// fontFacesLoaded exists (each family's @font-face/<link> is
-	// injected into <head> at most once, the first time it's shown or
-	// picked).
-	fontsBase       string
+	// fonts is populated (the three built-ins always, plus whatever
+	// every configured fontsBases entry reports) and
+	// ensureFontFaceLoaded for why fontFacesLoaded exists (each
+	// family's @font-face/<link> is injected into <head> at most once,
+	// the first time it's shown or picked). fontsBases holds every
+	// configured fontserver base: the page's own ?fonts= query param
+	// (fontServerURL, always first if present) plus any the user has
+	// since added at runtime via the font picker's own "More..." panel
+	// (fontrepo.go's addFontRepoBase/loadExtraFontBases) -- task: font
+	// repository manager. A local fontVariant's own Base field (not
+	// this slice directly) is what injectLocalFontFace actually builds
+	// a @font-face src URL from, since two different bases can each
+	// report their own same-named family.
+	fontsBases      []string
 	fonts           []fontEntry
 	localVariants   map[string][]fontVariant
 	fontFacesLoaded map[string]bool
@@ -477,6 +485,10 @@ type editor struct {
 	// before it rebuilds the list (search keystroke, initial open, or
 	// loadFonts/loadSystemFonts landing asynchronously).
 	fontPickerFuncs []js.Func
+	// fontRepoListFuncs is the same bookkeeping for fontrepo.go's own
+	// #font-repo-list (task: font repository manager): released at the
+	// top of renderFontRepoList before it rebuilds the list.
+	fontRepoListFuncs []js.Func
 
 	// outlineFuncs is the same bookkeeping for outline.go's own
 	// #outline-list, released at the top of renderOutline before it
@@ -1384,12 +1396,20 @@ func (ed *editor) redrawImpl(followCursor bool) {
 			ed.ctx.SetFillStyle(charFmt.Highlight)
 			ed.ctx.FillRect(cl.X, model.RowBoxTop(y, rh), width, rh)
 		}
+		effStyle := ed.doc.EffectiveStyle(lineOfChar, i)
+		// A character's own explicit Color override always wins;
+		// failing that, a named character style's own color (e.g.
+		// "Link", task: link/anchor preview) already merged into
+		// effStyle by EffectiveStyle; failing that, the plain document
+		// default.
 		textColor := charFmt.Color
+		if textColor == "" {
+			textColor = effStyle.Color
+		}
 		if textColor == "" {
 			textColor = defaultTextColor
 		}
 		ed.ctx.SetFillStyle(textColor)
-		effStyle := ed.doc.EffectiveStyle(lineOfChar, i)
 		ed.ctx.SetFont(model.FontFor(ed.doc.Blocks[lineOfChar].Kind, effStyle, charFmt))
 		// Superscript raises the glyph visually and Subscript lowers it
 		// (both already shrink the font in fontFor/layoutDocument so
@@ -2709,6 +2729,7 @@ func (ed *editor) wire() {
 		ed.save()
 	})
 	ed.wireLinkPanel()
+	ed.wireFontRepoPanel()
 	ed.wireTablePanel()
 	ed.wireFormFieldPanel()
 	ed.wireFormulaButton()

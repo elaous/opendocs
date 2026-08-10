@@ -1021,7 +1021,12 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // without picking anything.
   await page.click('#toolbar-fontfamily-btn');
   await page.fill('#font-picker-search', 'Lora');
-  let visibleItems = await page.locator('#font-picker-list .font-picker-item').count();
+  // .font-picker-item alone also matches the list's own trailing
+  // "More…" entry (font-picker-item font-picker-more, task: font
+  // repository manager) -- unconditional and never filtered out by
+  // query, see appendFontPickerMoreItem's own doc comment -- so this
+  // excludes it to count only the actual, query-matched font entries.
+  let visibleItems = await page.locator('#font-picker-list .font-picker-item:not(.font-picker-more)').count();
   assert(visibleItems === 1, 'searching "Lora" narrowed the font picker to one matching item, got ' + visibleItems);
   await page.fill('#font-picker-search', 'zzz-no-such-font');
   const emptyState = await page.locator('#font-picker-list .font-picker-empty').count();
