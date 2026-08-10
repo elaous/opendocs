@@ -578,6 +578,23 @@ func (d *Document) ResetCursorTo(pos int) {
 	d.ExtraCursors = nil
 }
 
+// SelectRange collapses to a single cursor selecting [lo, hi) -- a
+// double/triple-click's effect (word/sentence selection, see
+// WordRangeAt/SentenceRangeAt), the selection-carrying counterpart to
+// ResetCursorTo's plain collapsed-cursor placement. lo/hi need not
+// already be ordered; Anchor/Cursor are assigned so hi ends up as
+// Cursor, matching a left-to-right selection's usual "caret at the
+// end" feel.
+func (d *Document) SelectRange(lo, hi int) {
+	if hi < lo {
+		lo, hi = hi, lo
+	}
+	lo = Clamp(lo, 0, d.Len())
+	hi = Clamp(hi, 0, d.Len())
+	d.Anchor, d.Cursor = lo, hi
+	d.ExtraCursors = nil
+}
+
 // CollapseCursors drops every ExtraCursor, keeping only the primary
 // (always the leftmost live cursor -- see setCursors) where it already
 // is -- Escape's effect, and the first step of any structurally

@@ -2267,9 +2267,24 @@ func (ed *editor) wire() {
 				return
 			}
 		}
-		if evt.AltKey {
+		switch {
+		case evt.Detail >= 3:
+			// Triple-click: select the whole sentence/phrase up to (and
+			// including) the next terminator -- evt.Detail is the DOM's
+			// own native click count, already timed/positioned by the
+			// browser itself (see gojiberry's MouseEvent.Detail doc
+			// comment), so no hand-rolled click-timer state is needed
+			// here.
+			lo, hi := model.SentenceRangeAt(ed.doc, idx)
+			ed.doc.SelectRange(lo, hi)
+		case evt.Detail == 2:
+			// Double-click: select the word (or, failing that, the
+			// punctuation/whitespace run) touching idx.
+			lo, hi := model.WordRangeAt(ed.doc, idx)
+			ed.doc.SelectRange(lo, hi)
+		case evt.AltKey:
 			ed.doc.AddCursorAt(idx)
-		} else {
+		default:
 			ed.doc.ResetCursorTo(idx)
 		}
 		// Clicking landed on commented text: also reveal it in the

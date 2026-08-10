@@ -953,6 +953,39 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   assert(field(state, 'pages') === '2', 'the same rows at 32px grew tall enough to overflow onto a second page, got pages=' + field(state, 'pages'));
 
 
+  // --- Multi-click selection (task: MultiClick): double-click selects
+  // the word under the pointer, triple-click selects the whole
+  // sentence up to (and including) its terminator. evt.Detail (the
+  // DOM's own native click count) drives this -- see main.gox's
+  // OnMouseDown and model's WordRangeAt/SentenceRangeAt. Clicks land
+  // via cursorX/cursorY (read back after placing the caret with
+  // Home+ArrowRight) rather than a hand-guessed pixel offset, the same
+  // pattern verify_comments.ts/verify_canvascontextmenu.ts already use
+  // for a click that has to land on a specific character.
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await clearDoc(page, box);
+  await page.keyboard.type('hello world. Second sentence.');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight'); // caret just before "world"
+  state = await docState(page);
+  const wordX = parseFloat(field(state, 'cursorX')!);
+  const wordY = parseFloat(field(state, 'cursorY')!);
+
+  await canvas.click({ position: { x: wordX, y: wordY }, clickCount: 2 });
+  state = await docState(page);
+  assert(field(state, 'sel') === '6-11', `double-click should select "world" (6-11), got sel=${field(state, 'sel')}`);
+
+  await canvas.click({ position: { x: wordX, y: wordY }, clickCount: 3 });
+  state = await docState(page);
+  assert(field(state, 'sel') === '0-12', `triple-click should select "hello world." (0-12), got sel=${field(state, 'sel')}`);
+
+  // A plain single click still just collapses the cursor, unaffected
+  // by the double/triple-click path above.
+  await canvas.click({ position: { x: wordX, y: wordY } });
+  await page.waitForTimeout(400); // let the browser's own click-count timer lapse
+  state = await docState(page);
+  assert(field(state, 'sel') === '6-6', `a later single click should collapse to a plain cursor at 6, got sel=${field(state, 'sel')}`);
+
   report(errors);
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });
