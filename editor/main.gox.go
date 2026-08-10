@@ -2926,6 +2926,18 @@ func Main() {
 	ed.applyFeatureConfig(ed.loadFeatureConfig())
 	ed.ensureLanguageLoaded(ed.config.SpellCheckLanguage)
 	ed.checkLanguageMismatch()
+	// #doc-state (index.html) defaults to display:none -- it's a
+	// machine-readable state dump for e2e/testkit.ts, not real UI, and
+	// left visible by default used to both leak raw internal state to
+	// real users and (via the extra height it added below the canvas,
+	// which resizeCanvas's own viewport-fit math never accounted for)
+	// let the whole page scroll past a document that easily fit on its
+	// own. Reusing debugLoggingEnabled's own ?debug=1 flag rather than
+	// adding a second one: this and its own console-logging effect are
+	// the same "debug mode," just two different outputs of it.
+	if debugLoggingEnabled() {
+		ed.element("doc-state").ClassListAdd("debug-visible")
+	}
 	ed.resizeCanvas()
 	ed.redraw()
 
