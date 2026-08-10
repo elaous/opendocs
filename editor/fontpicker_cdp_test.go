@@ -56,13 +56,10 @@ func TestFontPickerEndToEndCDP(t *testing.T) {
 	typeTextCDP(t, ed, "pick me")
 	pressKey(t, ed, "a", input.ModifierCtrl)
 
-	if err := chromedp.Run(ed.ctx,
-		chromedp.Click("#toolbar-fontfamily-btn", chromedp.ByID),
-		chromedp.SetValue("#font-picker-search", testFamily, chromedp.ByID),
-		chromedp.KeyEvent(" "), chromedp.KeyEvent(kb.Backspace), // fire the search box's own input listener, see pickFontCDP's own comment
-	); err != nil {
-		t.Fatalf("opening/searching font picker: %v", err)
+	if err := chromedp.Run(ed.ctx, chromedp.Click("#toolbar-fontfamily-btn", chromedp.ByID)); err != nil {
+		t.Fatalf("opening the font picker: %v", err)
 	}
+	setInputValueCDP(t, ed, "#font-picker-search", testFamily)
 
 	// loadFonts' own background fetch to /local/fonts -- polled for
 	// rather than a fixed sleep before searching, since a fixed 500ms

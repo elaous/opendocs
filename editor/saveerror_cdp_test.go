@@ -31,7 +31,7 @@ func TestSaveErrorEndToEndCDP(t *testing.T) {
 
 	var saveShouldFail atomic.Bool
 	saveShouldFail.Store(true)
-	putCalls := routeFuncCDP(t, ed, "*fakedocstore.test/docs/*", func(method, _ string) (routeResponseCDP, bool) {
+	putCalls := routeFuncCDP(t, ed, "*fakedocstore.test/docs/*", func(method, _, _ string) (routeResponseCDP, bool) {
 		if method != "PUT" {
 			return routeResponseCDP{}, false
 		}
@@ -45,9 +45,7 @@ func TestSaveErrorEndToEndCDP(t *testing.T) {
 		t.Fatalf("opening Settings: %v", err)
 	}
 	selectOptionCDP(t, ed, "#settings-storage-backend", "remote")
-	if err := chromedp.Run(ed.ctx, chromedp.SetValue("#settings-storage-remote-url", "https://fakedocstore.test", chromedp.ByID)); err != nil {
-		t.Fatalf("setting the remote storage URL: %v", err)
-	}
+	setInputValueCDP(t, ed, "#settings-storage-remote-url", "https://fakedocstore.test")
 	if err := chromedp.Run(ed.ctx, chromedp.Click("#settings-save", chromedp.ByID)); err != nil {
 		t.Fatalf("saving Settings: %v", err)
 	}

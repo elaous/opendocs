@@ -41,6 +41,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/page"
@@ -96,6 +97,16 @@ type cdpEditor struct {
 	dialogAccept     bool     // defaults to true (see launchEditorCDP)
 	dialogPromptText string
 	lastDialog       string
+
+	downloads     chan cdpDownload  // non-nil once enableDownloadsCDP has been called
+	downloadNames map[string]string // guid -> suggestedFilename, until EventDownloadProgress completes it
+}
+
+// cdpDownload is one completed download -- the chromedp counterpart of
+// Playwright's own Download object (suggestedFilename()/path()).
+type cdpDownload struct {
+	SuggestedFilename string
+	Path              string
 }
 
 // addError records a console/page error, safe for concurrent use
@@ -223,6 +234,24 @@ func launchEditorCDP(t *testing.T, port, querySuffix string) *cdpEditor {
 					ed.addError(fmt.Sprintf("handling dialog: %v", err))
 				}
 			}()
+		case *browser.EventDownloadWillBegin:
+			ed.mu.Lock()
+			if ed.downloadNames != nil {
+				ed.downloadNames[e.GUID] = e.SuggestedFilename
+			}
+			ed.mu.Unlock()
+		case *browser.EventDownloadProgress:
+			if e.State != browser.DownloadProgressStateCompleted {
+				return
+			}
+			ed.mu.Lock()
+			name := ed.downloadNames[e.GUID]
+			delete(ed.downloadNames, e.GUID)
+			ch := ed.downloads
+			ed.mu.Unlock()
+			if ch != nil {
+				ch <- cdpDownload{SuggestedFilename: name, Path: e.FilePath}
+			}
 		}
 	})
 
@@ -281,7 +310,7 @@ type routeResponseCDP struct {
 // pattern. None of the scripts ported so far need more than one active
 // route at once; revisit (a shared per-editor pattern/handler
 // registry) if one does.
-func routeFuncCDP(t *testing.T, ed *cdpEditor, urlPattern string, handler func(method, url string) (routeResponseCDP, bool)) *atomic.Int32 {
+func routeFuncCDP(t *testing.T, ed *cdpEditor, urlPattern string, handler func(method, url, postData string) (routeResponseCDP, bool)) *atomic.Int32 {
 	t.Helper()
 	var calls atomic.Int32
 	if err := chromedp.Run(ed.ctx, fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: urlPattern}})); err != nil {
@@ -323,7 +352,15 @@ func routeFuncCDP(t *testing.T, ed *cdpEditor, urlPattern string, handler func(m
 		}
 		calls.Add(1)
 		go func() {
-			resp, fulfill := handler(e.Request.Method, e.Request.URL)
+			var postData string
+			for _, entry := range e.Request.PostDataEntries {
+				raw, err := base64.StdEncoding.DecodeString(entry.Bytes)
+				if err != nil {
+					continue
+				}
+				postData += string(raw)
+			}
+			resp, fulfill := handler(e.Request.Method, e.Request.URL, postData)
 			if !fulfill {
 				if err := chromedp.Run(ed.ctx, fetch.ContinueRequest(e.RequestID)); err != nil {
 					ed.addError(fmt.Sprintf("routeFuncCDP(%q): continuing request: %v", urlPattern, err))
@@ -362,9 +399,52 @@ func routeFuncCDP(t *testing.T, ed *cdpEditor, urlPattern string, handler func(m
 // page.route(pattern, route => route.fulfill(...)).
 func routeCDP(t *testing.T, ed *cdpEditor, urlPattern string, status int64, contentType, body string) *atomic.Int32 {
 	t.Helper()
-	return routeFuncCDP(t, ed, urlPattern, func(string, string) (routeResponseCDP, bool) {
+	return routeFuncCDP(t, ed, urlPattern, func(string, string, string) (routeResponseCDP, bool) {
 		return routeResponseCDP{Status: status, ContentType: contentType, Body: body}, true
 	})
+}
+
+// enableDownloadsCDP arms real-file download capture for ed: every
+// completed download afterward lands on awaitDownloadCDP's own
+// channel, with the actual bytes readable from disk at the returned
+// directory. The chromedp counterpart of Playwright's own automatic
+// download-event support (nothing needs arming there); chromedp needs
+// explicit opt-in (browser.SetDownloadBehavior) since most tests never
+// trigger a download at all.
+func enableDownloadsCDP(t *testing.T, ed *cdpEditor) string {
+	t.Helper()
+	dir := t.TempDir()
+	ed.mu.Lock()
+	ed.downloads = make(chan cdpDownload, 4)
+	ed.downloadNames = map[string]string{}
+	ed.mu.Unlock()
+	behavior := browser.SetDownloadBehavior(browser.SetDownloadBehaviorBehaviorAllow).
+		WithDownloadPath(dir).
+		WithEventsEnabled(true)
+	if err := chromedp.Run(ed.ctx, behavior); err != nil {
+		t.Fatalf("enableDownloadsCDP: %v", err)
+	}
+	return dir
+}
+
+// awaitDownloadCDP blocks until the next download ed has seen since
+// enableDownloadsCDP completes, or timeout elapses -- the chromedp
+// counterpart of Playwright's own await page.waitForEvent('download').
+// Call enableDownloadsCDP before triggering the action that starts the
+// download (a click, say), then call this after -- the channel is
+// already buffered and listening from enableDownloadsCDP's own call,
+// so the ordering relative to the triggering click doesn't matter the
+// way a bare one-shot Promise-based listener's setup order would in
+// Playwright.
+func awaitDownloadCDP(t *testing.T, ed *cdpEditor, timeout time.Duration) cdpDownload {
+	t.Helper()
+	select {
+	case d := <-ed.downloads:
+		return d
+	case <-time.After(timeout):
+		t.Fatalf("awaitDownloadCDP: no download completed within %s", timeout)
+		return cdpDownload{}
+	}
 }
 
 // newFileServerCDP starts an httptest.Server rooted at dir (typically
@@ -566,6 +646,31 @@ func selectOptionCDP(t *testing.T, ed *cdpEditor, sel, value string) {
 	js := fmt.Sprintf(`(() => { const el = document.querySelector(%q); el.value = %q; el.dispatchEvent(new Event('change', {bubbles: true})); })()`, sel, value)
 	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, nil)); err != nil {
 		t.Fatalf("selectOptionCDP(%q, %q): %v", sel, value, err)
+	}
+}
+
+// setInputValueCDP sets sel's own .value DOM property and dispatches
+// real "input" and "change" events -- the chromedp counterpart of
+// Playwright's page.fill(sel, value), and the safe alternative to
+// chromedp.SetValue for anything that might set an *empty* string.
+//
+// chromedp.SetValue (SetJavascriptAttribute under the hood) passes
+// value as a CDP CallFunctionOn *argument*; found by a real "could not
+// set value on node" failure that an empty string specifically (never
+// a non-empty one) always: CDP/chromedp's own argument serialization
+// drops an empty-string argument's value entirely, so the JS function
+// receives `undefined`, not `""` -- for an <input>'s own .value
+// property, assigning `undefined` coerces to the literal four-
+// character string "undefined", not emptiness. This function sidesteps
+// the whole argument-passing path by embedding value directly into the
+// JS source text via %q (a real "" in the generated source, never
+// passed as a separate CDP argument at all), the same technique
+// selectOptionCDP above already uses for the same underlying reason.
+func setInputValueCDP(t *testing.T, ed *cdpEditor, sel, value string) {
+	t.Helper()
+	js := fmt.Sprintf(`(() => { const el = document.querySelector(%q); el.value = %q; el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true})); })()`, sel, value)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, nil)); err != nil {
+		t.Fatalf("setInputValueCDP(%q, %q): %v", sel, value, err)
 	}
 }
 

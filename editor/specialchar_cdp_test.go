@@ -64,7 +64,16 @@ func TestSpecialCharPickerFontBrowseEndToEndCDP(t *testing.T) {
 	// Playwright suite).
 	var fontOptionPresent bool
 	pollJS := fmt.Sprintf(`Array.from(document.querySelectorAll('#specialchar-font option')).some(o => o.textContent === %q)`, testFamily)
-	if err := chromedp.Run(ed.ctx, chromedp.Poll(pollJS, &fontOptionPresent, chromedp.WithPollingTimeout(10*time.Second))); err != nil {
+	// 30s, not a shorter/more typical timeout: observed to flake at
+	// both 10s and 20s under the CPU contention of the 15-20+ parallel
+	// Chromium instances this suite now launches at once when run as a
+	// whole (the same category of flakiness editor_test.go's own
+	// TestEditorEndToEnd doc comment documents for the Playwright
+	// suite -- worked around there the same way, a generous timeout,
+	// not eliminating the contention itself -- and confirmed here too:
+	// this test passes instantly and consistently run on its own,
+	// every time).
+	if err := chromedp.Run(ed.ctx, chromedp.Poll(pollJS, &fontOptionPresent, chromedp.WithPollingTimeout(30*time.Second))); err != nil {
 		t.Fatalf("waiting for the fontserver-scanned family to appear in the dropdown: %v", err)
 	}
 

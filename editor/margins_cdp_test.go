@@ -73,15 +73,15 @@ func TestMarginsEndToEndCDP(t *testing.T) {
 	checkCDP(t, field(state, "marginLeft") == "96", "expected marginLeft=96, got %s", field(state, "marginLeft"))
 
 	// --- Setting narrower/wider margins and saving applies them. ---
+	setInputValueCDP(t, ed, "#margins-left", "0.5")
+	setInputValueCDP(t, ed, "#margins-top", "0.75")
+	setInputValueCDP(t, ed, "#margins-right", "1.5")
+	setInputValueCDP(t, ed, "#margins-bottom", "1.25")
 	if err := chromedp.Run(ed.ctx,
-		chromedp.SetValue("#margins-left", "0.5", chromedp.ByID),
-		chromedp.SetValue("#margins-top", "0.75", chromedp.ByID),
-		chromedp.SetValue("#margins-right", "1.5", chromedp.ByID),
-		chromedp.SetValue("#margins-bottom", "1.25", chromedp.ByID),
 		chromedp.Click("#margins-save", chromedp.ByID),
 		chromedp.WaitNotVisible("#margins-panel", chromedp.ByID),
 	); err != nil {
-		t.Fatalf("setting and saving margins: %v", err)
+		t.Fatalf("saving margins: %v", err)
 	}
 
 	state = docStateCDP(t, ed)

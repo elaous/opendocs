@@ -47,9 +47,7 @@ func TestDictationEndToEndCDP(t *testing.T) {
 	if err := chromedp.Run(ed.ctx, chromedp.Click("#toolbar-settings", chromedp.ByID)); err != nil {
 		t.Fatalf("opening Settings: %v", err)
 	}
-	if err := chromedp.Run(ed.ctx, chromedp.SetValue("#settings-voice-backend-url", "https://fakevoiceserver.test", chromedp.ByID)); err != nil {
-		t.Fatalf("setting the voice backend URL: %v", err)
-	}
+	setInputValueCDP(t, ed, "#settings-voice-backend-url", "https://fakevoiceserver.test")
 	if err := chromedp.Run(ed.ctx, chromedp.Click("#settings-save", chromedp.ByID)); err != nil {
 		t.Fatalf("saving Settings: %v", err)
 	}
