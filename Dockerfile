@@ -36,8 +36,16 @@ RUN GOOS=js GOARCH=wasm go build -o main.wasm ./cmd/ondesign \
 # wasm (confirmed against the real image -- streaming
 # WebAssembly.instantiateStreaming needs that exact content type, or
 # wasm_exec.js falls back to the slower non-streaming path), so no
-# custom nginx.conf is needed here, just the three static files in the
-# default docroot.
+# custom nginx.conf is needed here, just the static files in the
+# default docroot -- listed individually (fonts.css/style.css,
+# index.html's own two <link>s, plus assets/ they and index.html's own
+# self-hosted-font <head> comment both reference) rather than a bare
+# `COPY editor/ ...`, which would also publish this directory's real Go
+# source. assets/ was missing here entirely until this same change
+# introduced fonts.css/style.css and made it impossible not to notice --
+# a real, pre-existing gap (self-hosted fonts, task #173, silently
+# 404ing in this exact image the whole time), not something new.
 FROM nginx:alpine
-COPY --from=build /repo/OnDesign/editor/index.html /repo/OnDesign/editor/main.wasm /repo/OnDesign/editor/wasm_exec.js /usr/share/nginx/html/
+COPY --from=build /repo/OnDesign/editor/index.html /repo/OnDesign/editor/main.wasm /repo/OnDesign/editor/wasm_exec.js /repo/OnDesign/editor/fonts.css /repo/OnDesign/editor/style.css /usr/share/nginx/html/
+COPY --from=build /repo/OnDesign/editor/assets/ /usr/share/nginx/html/assets/
 EXPOSE 80

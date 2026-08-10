@@ -117,11 +117,28 @@ func iconBtnNode(id, iconName, title string, content ...gox.Node) gox.Node {
 // the label text, and a real textContent setter on the button itself
 // would wipe the icon span out alongside it.
 func flatBtn(id, iconName, title, label string) gox.Node {
-	attrs := []gox.Attr{gox.A("id", id), gox.A("class", "flat-btn")}
-	if title != "" {
-		attrs = append(attrs, gox.A("title", title))
+	button := gox.El("button", []gox.Attr{gox.A("id", id), gox.A("class", "flat-btn")},
+		iconSpan(iconName), gox.El("span", []gox.Attr{gox.A("id", id+"-label")}, gox.Text(label)))
+	if title == "" {
+		return button
 	}
-	return gox.El("button", attrs, iconSpan(iconName), gox.El("span", []gox.Attr{gox.A("id", id+"-label")}, gox.Text(label)))
+	// TooltipRight, not withTooltip's own TooltipBottom: every one of
+	// these sits in a vertical list (File menu, canvas/document-manager
+	// context menus) with an adjacent item directly above and below,
+	// which Bottom (or Top) would overlap; Right opens into that list's
+	// own empty margin instead. The .flat-btn's own width:100% (it
+	// needs to fill its whole menu row, not just its own content, for
+	// the hover background/click target to span the full row) still
+	// works once wrapped in Tooltip's own inline-block span: every one
+	// of these menus is itself display:flex/flex-direction:column with
+	// no align-items override, so the *default* align-items: stretch
+	// already stretches this span (an ordinary flex item, "blockified"
+	// per the flex spec) to the container's own full width -- the same
+	// reason none of its plain-button siblings need an explicit width
+	// of their own either.
+	return components.Tooltip(components.TooltipProps{
+		Content: title, Placement: components.TooltipRight, Children: []gox.Node{button},
+	})
 }
 
 // mirroredIcon wraps iconSpan in .icon-mirror (index.html), flipping
