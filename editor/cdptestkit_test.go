@@ -209,17 +209,34 @@ func awaitPromise(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 }
 
 // isVisibleCDP reports whether sel matches an element that's actually
-// visible (present, and not hidden via display:none on itself or an
-// ancestor) -- the chromedp counterpart of Playwright's
-// page.isVisible(sel). offsetParent is null both for a genuinely
-// unattached node and for one hidden via display:none anywhere in its
-// own ancestor chain (position:fixed is the one well-known exception,
-// not used anywhere this suite checks visibility), the same rough
-// definition Playwright's own isVisible uses.
+// visible (present, laid out, and not hidden via display:none on
+// itself or an ancestor) -- the chromedp counterpart of Playwright's
+// page.isVisible(sel).
+//
+// Deliberately NOT el.offsetParent !== null (an earlier version of
+// this function used exactly that, and its own doc comment even
+// predicted the failure mode below without catching it): offsetParent
+// is null not only for a display:none element, but *also* for any
+// position:fixed element regardless of visibility -- and every modal
+// panel in this app (#specialchar-panel, #signin-gate, ...) is
+// position:fixed (style.css's own .style-editor/.signin-gate rules).
+// Found for real when TestSpecialCharPickerFontBrowseEndToEndCDP's own
+// "the panel opened" check failed despite the panel's own class list
+// and computed display both confirming it genuinely had. The one
+// earlier caller of this function (checking that #signin-gate, itself
+// also position:fixed, stayed *hidden*) happened to pass either way,
+// since a display:none position:fixed element reads as invisible under
+// both definitions -- only the "should be visible" direction actually
+// exposed the bug. getClientRects().length is the standard, position-
+// scheme-agnostic visibility proxy (empty for display:none anywhere in
+// the ancestor chain, non-empty for anything actually laid out,
+// regardless of its own position value) -- the same base check
+// widely-used visibility helpers (jQuery's :visible, Testing
+// Library's isVisible) build on.
 func isVisibleCDP(t *testing.T, ed *cdpEditor, sel string) bool {
 	t.Helper()
 	var visible bool
-	js := fmt.Sprintf(`(() => { const el = document.querySelector(%q); return el !== null && el.offsetParent !== null; })()`, sel)
+	js := fmt.Sprintf(`(() => { const el = document.querySelector(%q); return el !== null && el.getClientRects().length > 0; })()`, sel)
 	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &visible)); err != nil {
 		t.Fatalf("isVisibleCDP(%q): %v", sel, err)
 	}
@@ -278,6 +295,41 @@ func allTextContentsCDP(t *testing.T, ed *cdpEditor, sel string) []string {
 		t.Fatalf("allTextContentsCDP(%q): %v", sel, err)
 	}
 	return out
+}
+
+// nthCDP builds a CSS :nth-child-free "nth match" selector by simply
+// indexing sel's own matches via a small JS wrapper -- chromedp has no
+// direct counterpart to Playwright's own locator.nth(n), and CSS alone
+// can't express "the nth element matching this arbitrary selector"
+// (:nth-child counts *all* siblings, not just ones matching sel) --
+// nthTextContentCDP/nthAttrCDP below use this to read one specific
+// match's own textContent/attribute directly via document.querySelectorAll(sel)[n].
+func nthTextContentCDP(t *testing.T, ed *cdpEditor, sel string, n int) string {
+	t.Helper()
+	var v string
+	js := fmt.Sprintf(`document.querySelectorAll(%q)[%d].textContent`, sel, n)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &v)); err != nil {
+		t.Fatalf("nthTextContentCDP(%q, %d): %v", sel, n, err)
+	}
+	return v
+}
+
+func nthAttrCDP(t *testing.T, ed *cdpEditor, sel string, n int, name string) string {
+	t.Helper()
+	var v string
+	js := fmt.Sprintf(`document.querySelectorAll(%q)[%d].getAttribute(%q) || ""`, sel, n, name)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &v)); err != nil {
+		t.Fatalf("nthAttrCDP(%q, %d, %q): %v", sel, n, name, err)
+	}
+	return v
+}
+
+func nthClickCDP(t *testing.T, ed *cdpEditor, sel string, n int) {
+	t.Helper()
+	js := fmt.Sprintf(`document.querySelectorAll(%q)[%d].click()`, sel, n)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, nil)); err != nil {
+		t.Fatalf("nthClickCDP(%q, %d): %v", sel, n, err)
+	}
 }
 
 // attrCDP reads sel's own attribute name (getAttribute, so an unset
