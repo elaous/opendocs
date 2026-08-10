@@ -92,7 +92,8 @@ type cdpEditor struct {
 
 	mu           sync.Mutex
 	errors       []string
-	dialogAccept bool // defaults to true (see launchEditorCDP)
+	logs         []string // every console message, any type -- see addLog
+	dialogAccept bool     // defaults to true (see launchEditorCDP)
 	lastDialog   string
 }
 
@@ -103,6 +104,27 @@ func (e *cdpEditor) addError(s string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.errors = append(e.errors, s)
+}
+
+// addLog records one console message of *any* type (log/info/warn/
+// error/...), the counterpart of Playwright's own unfiltered
+// page.on('console', ...) listener -- unlike addError/snapshotErrors,
+// which only ever see type "error" (report's own filtering job).
+// Scripts that need to inspect ordinary console.log output directly
+// (verify_debuglog.ts's own ?debug=1 [doc-state] lines) read this via
+// snapshotLogs instead.
+func (e *cdpEditor) addLog(s string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.logs = append(e.logs, s)
+}
+
+// snapshotLogs returns a copy of every console message recorded so
+// far, in arrival order.
+func (e *cdpEditor) snapshotLogs() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.logs...)
 }
 
 // setDialogAccept (Playwright's own page.once('dialog', d =>
@@ -160,12 +182,14 @@ func launchEditorCDP(t *testing.T, port, querySuffix string) *cdpEditor {
 	chromedp.ListenTarget(ctx, func(ev any) {
 		switch e := ev.(type) {
 		case *runtime.EventConsoleAPICalled:
+			var parts []string
+			for _, a := range e.Args {
+				parts = append(parts, string(a.Value))
+			}
+			msg := strings.Join(parts, " ")
+			ed.addLog(msg)
 			if e.Type == "error" {
-				var parts []string
-				for _, a := range e.Args {
-					parts = append(parts, string(a.Value))
-				}
-				ed.addError(strings.Join(parts, " "))
+				ed.addError(msg)
 			}
 		case *runtime.EventExceptionThrown:
 			if e.ExceptionDetails != nil {
