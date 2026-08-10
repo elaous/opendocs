@@ -42,7 +42,7 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
   state = await docState(page);
   assert(field(state, 'sel') === '0-5', `right-clicking inside the selection should keep it, got sel=${field(state, 'sel')}`);
   let items = await page.locator('.canvas-contextmenu button').allTextContents();
-  assert(items.some(i => i.includes('Bold')) && items.some(i => i.includes('Select All')) && items.some(i => i.includes('Link…')),
+  assert(items.some(i => i.includes('Bold')) && items.some(i => i.includes('Select All')) && items.some(i => i.includes('Add Link')),
     `expected the text menu's own items, got ${JSON.stringify(items)}`);
   assert(!items.some(i => i.includes('Open Link')), 'no link under the cursor, so Open Link should not be offered');
   assert(!items.some(i => i.includes('Float:')), 'a text click should not offer the image menu');
@@ -121,12 +121,16 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
   assert(field(state, 'sel') === `0-${field(state, 'text')!.length}`,
     `Select All from the context menu should select the whole document, got sel=${field(state, 'sel')} text=${JSON.stringify(field(state, 'text'))}`);
 
-  // --- Link…: opens the same Insert Link dialog the toolbar button
-  // does. ---
+  // --- Add Link: opens the same Insert Link dialog the toolbar button
+  // does (labeled "Add Link" here since Select All above left the
+  // whole document selected, and this right-click at the very start
+  // of it stays inside that selection -- the same "right-click inside
+  // a selection keeps it" behavior this file's own first block
+  // already covers). ---
   await canvas.click({ position: { x: 10, y: 10 }, button: 'right' });
   await page.waitForSelector('.canvas-contextmenu');
-  await menuItem(menu, 'Link…').click();
-  assert(await page.locator('#link-panel').isVisible(), 'Link… from the context menu should open the Insert Link dialog');
+  await menuItem(menu, 'Add Link').click();
+  assert(await page.locator('#link-panel').isVisible(), 'Add Link from the context menu should open the Insert Link dialog');
   await page.click('#link-cancel');
   assert(await page.locator('#link-panel').isHidden(), 'Cancel closed the dialog without inserting anything');
 
@@ -426,7 +430,7 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
   items = await page.locator('.canvas-contextmenu button').allTextContents();
   assert(items.some(i => i.includes('Copy')) && items.some(i => i.includes('Select All')) &&
     items.some(i => i.includes('Define')) && items.some(i => i.includes('Search')) &&
-    items.some(i => i.includes('Link…')) && items.some(i => i.includes('Clear')),
+    items.some(i => i.includes('Add Link')) && items.some(i => i.includes('Clear')),
     `expected View mode's own always-available items, got ${JSON.stringify(items)}`);
   assert(!items.some(i => i.includes('Bold')) && !items.some(i => i.includes('Cut')) &&
     !items.some(i => i.includes('Paste')) && !items.some(i => i.includes('Translate')),
@@ -614,7 +618,7 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, report, launc
   // --- Pasting a URL over a selection (Ctrl/Cmd+V) inserts a link
   // instead of replacing the selection with the raw URL text -- the
   // one behavior task #133's own spec calls out as reachable through
-  // paste itself, not just the context menu's Link… item. Exercised
+  // paste itself, not just the context menu's own Add Link item. Exercised
   // via a real keyboard paste (dispatched through main.gox's own
   // "paste" listener), not the context menu's Paste item -- Paste
   // itself is a plain literal paste, by design (see clipboard.go). ---
