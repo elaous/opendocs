@@ -25,12 +25,9 @@ import "github.com/elaous/gojiberry/gox"
 // dialog is reused for both a destructive action (Delete, styled
 // like style-editor-delete) and a neutral one (Restore, Switch).
 func ConfirmPanel() gox.Node {
-	heading := panelHeading("confirm-close", "")
-	message := gox.El("p", []gox.Attr{gox.A("id", "confirm-message")})
-	actions := gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-		btn("confirm-cancel", "Cancel (Escape)", "Cancel"),
-		btn("confirm-ok", "Confirm (Enter)", ""),
+	children := append(panelHeading("confirm-close", ""),
+		gox.El("p", []gox.Attr{gox.A("id", "confirm-message")}),
+		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")}, gox.Child(btn("confirm-cancel", "Cancel (Escape)", "Cancel")), gox.Child(btn("confirm-ok", "Confirm (Enter)", ""))),
 	)
-	children := append(heading, message, actions)
 	return modalPanel("confirm-modal", "confirm-inner", children...)
 }

@@ -1552,6 +1552,7 @@ func (ed *editor) redrawImpl(followCursor bool) {
 	ed.updateWordCount()
 	ed.updateA11yLive()
 	ed.updateA11yDocumentText()
+	ed.updateBreadcrumb()
 }
 
 // drawPeerCursors paints task #92's own live collaborator presence:

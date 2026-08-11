@@ -40,12 +40,9 @@ func Body() gox.Node {
 			gox.A("style", "font-family: Lora, serif; position: absolute; visibility: hidden;"),
 			gox.A("aria-hidden", "true"),
 		}, gox.Text(".")),
-		gox.El("h1", []gox.Attr{gox.A("id", "app-header")},
-			gox.El("img", []gox.Attr{
-				gox.A("src", "assets/brand/wordmark.png"), gox.A("alt", "OpenDocs editor"),
-				gox.A("height", "32"),
-			}),
-		),
+		<h1 id="app-header">
+			<img src="assets/brand/wordmark.png" alt="OpenDocs editor" height="32"/>
+		</h1>,
 		gox.El("p", nil, gox.Text(introText)),
 
 		SignInGate(),
@@ -84,7 +81,15 @@ func Body() gox.Node {
 		PromptPanel(),
 		ConfirmPanel(),
 
-		gox.El("div", []gox.Attr{gox.A("id", "canvas-wrap")},
+		// breadcrumb-bar (task: cursor-position breadcrumb) shows the
+			// heading ancestor path at the primary cursor -- "How to Write >
+			// Writing Prologue" -- built from breadcrumb.go's own
+			// renderBreadcrumb against model.Document.Breadcrumb(). Hidden
+			// by default (the "hidden" class) since an empty document, or a
+			// cursor before any heading, has no path to show.
+			<div id="breadcrumb-bar" class="breadcrumb-bar hidden"></div>,
+
+			gox.El("div", []gox.Attr{gox.A("id", "canvas-wrap")},
 			gox.El("canvas", []gox.Attr{
 				gox.A("id", "editor-canvas"), gox.A("width", "720"), gox.A("height", "640"),
 			}),

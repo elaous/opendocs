@@ -103,17 +103,7 @@ func FileMenu() gox.Node {
 		// established, just triggered from a File menu item instead of a
 		// toolbar button. pdf-import-file-input (pdfimport_wire.go) is
 		// Import PDF…'s own equivalent, right alongside it.
-		gox.El("input", []gox.Attr{
-			gox.A("id", "docx-import-file-input"),
-			gox.A("class", "hidden-input"),
-			gox.A("type", "file"),
-			gox.A("accept", ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
-		}),
-		gox.El("input", []gox.Attr{
-			gox.A("id", "pdf-import-file-input"),
-			gox.A("class", "hidden-input"),
-			gox.A("type", "file"),
-			gox.A("accept", ".pdf,application/pdf"),
-		}),
+		gox.El("input", []gox.Attr{gox.A("id", "docx-import-file-input"), gox.A("class", "hidden-input"), gox.A("type", "file"), gox.A("accept", ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document")}),
+		gox.El("input", []gox.Attr{gox.A("id", "pdf-import-file-input"), gox.A("class", "hidden-input"), gox.A("type", "file"), gox.A("accept", ".pdf,application/pdf")}),
 	)
 }
