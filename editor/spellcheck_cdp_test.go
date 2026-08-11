@@ -41,7 +41,14 @@ import (
 // IndexedDB or model.LanguageDicts) -- callers proving a cache-hit
 // case use a plain settle sleep + single condition poll instead,
 // never this.
-func waitForLanguageDownloadCDP(t *testing.T, ed *cdpEditor, lang, urlSubstr string) {
+// Returns the exact #doc-state string that satisfied the wait,
+// captured atomically by the same poll that confirmed it -- callers
+// read fields off *that* string rather than issuing a fresh, separate
+// docStateCDP call afterward, which would reopen a (rarer, but still
+// real -- caught once in a 41-test full-suite run under heavier CPU
+// contention) window for something to shift between "poll succeeded"
+// and "the caller's own re-read" even after the fix above.
+func waitForLanguageDownloadCDP(t *testing.T, ed *cdpEditor, lang, urlSubstr string) string {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for countRequestsCDP(ed, urlSubstr) == 0 {
@@ -50,9 +57,12 @@ func waitForLanguageDownloadCDP(t *testing.T, ed *cdpEditor, lang, urlSubstr str
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	waitForConditionCDP(t, ed,
-		`(() => { const s = document.getElementById('doc-state').textContent || ''; return /spellLanguage=`+lang+`/.test(s) && /spellLanguageLoading=false/.test(s); })()`,
-		15*time.Second)
+	var state string
+	js := `(() => { const s = document.getElementById('doc-state').textContent || ''; return (/spellLanguage=` + lang + `/.test(s) && /spellLanguageLoading=false/.test(s)) ? s : ''; })()`
+	if err := chromedp.Run(ed.ctx, chromedp.Poll(js, &state, chromedp.WithPollingTimeout(15*time.Second))); err != nil {
+		t.Fatalf("waitForLanguageDownloadCDP(%q): %v", lang, err)
+	}
+	return state
 }
 
 // openLanguagePanelCDP opens #language-panel through its own real
@@ -196,9 +206,7 @@ func TestSpellCheckEndToEndCDP(t *testing.T) {
 	}
 	checkCDP(t, hasClassCDP(t, ed, "language-panel", "hidden"), "Save closed the Language panel")
 
-	waitForLanguageDownloadCDP(t, ed, "es", "dict/es.txt.gz")
-
-	state = docStateCDP(t, ed)
+	state = waitForLanguageDownloadCDP(t, ed, "es", "dict/es.txt.gz")
 	checkCDP(t, field(state, "spellLanguage") == "es", "expected the active language to switch to es, got %s", field(state, "spellLanguage"))
 	checkCDP(t, field(state, "spellLanguageLoading") == "false", "the Spanish pack should have finished downloading")
 	checkCDP(t, countRequestsCDP(ed, "dict/es.txt.gz") == 1, "expected exactly one network fetch for the Spanish pack, got %d", countRequestsCDP(ed, "dict/es.txt.gz"))
