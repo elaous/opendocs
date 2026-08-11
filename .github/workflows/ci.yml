@@ -145,9 +145,25 @@ jobs:
       # ci_test.go, and everything under model/storage/etc.); the e2e
       # and cdp suites run in their own job below, since both need a
       # real Chromium binary this fast job doesn't install.
-      - name: go test ./...
+      #
+      # Split into two steps (model/... alone, then every other
+      # package) rather than one -- model/ alone is ~90% of this
+      # suite's own line count (13,961 of 15,461), so this is the one
+      # split that's actually balanced. Deliberately NOT a separate
+      # matrix job the way e2e/cdp below are: this whole suite already
+      # runs in single-digit seconds (go test already parallelizes
+      # across packages on its own), so a second job would spend a
+      # full checkout+Go-setup (~1 minute) to save a few seconds --
+      # real cost against this workflow's own free-tier-minutes
+      # discipline for no real wall-clock benefit. Two steps in the
+      # same job get the requested split with none of that overhead.
+      - name: go test ./model/...
         working-directory: opendocs/editor
-        run: go test ./...
+        run: go test ./model/...
+
+      - name: go test ./... (everything else)
+        working-directory: opendocs/editor
+        run: go test $(go list ./... | grep -v /model$)
 
   native-tests:
     # opendocs/native (task #107's own mobile backend) is a wholly
@@ -264,14 +280,22 @@ jobs:
     # product bug (confirmed by re-running the same commit's own CI
     # twice: one pass, one failure, and reproducing the same class of
     # failure locally by running the full suite under load after it
-    # passed cleanly in isolation). Splitting into 4 parallel jobs
-    # (each its own runner, its own cores) fixes both problems at
-    # once: wall-clock time drops ~4x, and each shard's tests no
-    # longer share a machine with 50+ others. Every matrix entry below
-    # runs -tags cdp and -tags e2e each restricted to a size-balanced
-    # slice (by line count, a runtime proxy) of that suite's own
-    # tests/scripts -- cdp_run is a plain -run regex (top-level Test
-    # names only, no subtests in that suite); e2e_run is shaped
+    # passed cleanly in isolation). Splitting into parallel jobs (each
+    # its own runner, its own cores) fixes both problems at once:
+    # wall-clock time drops accordingly, and each shard's tests no
+    # longer share a machine with 50+ others. First split into 4
+    # shards; widened to 8 (halving each shard's own contention
+    # further) once the 4-shard version still showed one real,
+    # reproducible failure in a near-isolated shard (verify_spellcheck.ts:
+    # "expected exactly one network fetch for the Spanish pack, got 0"
+    # -- the same assertion that failed on the very first diagnosed
+    # run, recurring even at low contention, worth investigating on its
+    # own merits as a possible CI-environment-specific issue, not
+    # assumed away as more contention). Every matrix entry below runs
+    # -tags cdp and -tags e2e each restricted to a size-balanced slice
+    # (by line count, a runtime proxy) of that suite's own tests/
+    # scripts -- cdp_run is a plain -run regex (top-level Test names
+    # only, no subtests in that suite); e2e_run is shaped
     # `(Standalone1|Standalone2|TestEditorEndToEnd)/e2e/(script1\.ts|
     # script2\.ts|...)` -- go test's own -run splits on "/" into one
     # pattern per nesting depth applied uniformly to every test, so
@@ -280,26 +304,41 @@ jobs:
     # of its own to filter further) and narrows TestEditorEndToEnd
     # down to just its listed e2e/*.ts subtests -- verified against a
     # disposable non-browser test file mirroring the same nested-slash
-    # subtest-name shape before trusting it against the real suite.
-    # Regenerate all four regexes together if scripts/tests move
-    # between batches -- keeping them balanced by hand as the suite
-    # grows isn't a one-line change.
+    # subtest-name shape, then against the real suite, before trusting
+    # it here. Every regex was also cross-checked (scripted, not
+    # eyeballed) to cover all 52 cdp tests / 41 TestEditorEndToEnd
+    # subtests / 8 standalone e2e tests exactly once. Regenerate all
+    # sixteen regexes together if scripts/tests move between shards --
+    # keeping them balanced by hand as the suite grows isn't a
+    # one-line change.
     strategy:
       fail-fast: false
       matrix:
         include:
           - shard: 1
-            cdp_run: "TestEditingEndToEndCDP|TestGrammarCheckEndToEndCDP|TestBackgroundEndToEndCDP|TestGuardEndToEndCDP|TestFontRepoEndToEndCDP|TestKeybindingsEndToEndCDP|TestSyncEndToEndCDP|TestSigningEndToEndCDP|TestSaveErrorEndToEndCDP|TestDebugLogEndToEndCDP|TestPrintEndToEndCDP|TestDocxImportEndToEndCDP"
-            e2e_run: "(TestSpecialCharPickerFontBrowseEndToEnd|TestFontPickerEndToEnd|TestEditorEndToEnd)/e2e/(verify_editing\\.ts|verify_spellcheck\\.ts|verify_toc\\.ts|verify_grammarcheck\\.ts|verify_pluginexamples\\.ts|verify_telemetry\\.ts|verify_identity\\.ts|verify_selfhostedfonts\\.ts|verify_dictation\\.ts)"
+            cdp_run: "TestEditingEndToEndCDP|TestPDFImportEndToEndCDP|TestSelfHostedFontsEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_editing\\.ts)"
           - shard: 2
-            cdp_run: "TestLayoutEndToEndCDP|TestTagsEndToEndCDP|TestTablesEndToEndCDP|TestCollaboratorsEndToEndCDP|TestVersionsEndToEndCDP|TestTrashEndToEndCDP|TestTelemetryEndToEndCDP|TestSpecialCharPickerFontBrowseEndToEndCDP|TestBrailleEndToEndCDP|TestPDFImportEndToEndCDP|TestFontPickerEndToEndCDP|TestTemplatesEndToEndCDP|TestStorageQuotaEndToEndCDP|TestDevAuthBypassEndToEndCDP"
-            e2e_run: "(TestDevAuthBypassEndToEnd|TestEditorEndToEnd)/e2e/(verify_layout\\.ts|verify_tables\\.ts|verify_spellgrammarv2\\.ts|verify_versions\\.ts|verify_background\\.ts|verify_pageelements\\.ts|verify_voiceover\\.ts|verify_snippets\\.ts|verify_signing\\.ts|verify_i18n\\.ts|verify_i18n_ui\\.ts)"
+            cdp_run: "TestLayoutEndToEndCDP|TestFontRepoEndToEndCDP|TestSpecialCharPickerFontBrowseEndToEndCDP|TestDictationEndToEndCDP|TestTemplatesEndToEndCDP|TestDevAuthBypassEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_layout\\.ts|verify_saveerror\\.ts|verify_i18n_ui\\.ts|verify_storagequota\\.ts)"
           - shard: 3
-            cdp_run: "TestCanvasContextMenuEndToEndCDP|TestSpellCheckEndToEndCDP|TestFormFieldsEndToEndCDP|TestSpellGrammarV2EndToEndCDP|TestHyphenationEndToEndCDP|TestPluginExamplesEndToEndCDP|TestShareEndToEndCDP|TestIdentityEndToEndCDP|TestSignInGateEndToEndCDP|TestDictationEndToEndCDP|TestFetchTimeoutEndToEndCDP|TestSelfHostedFontsEndToEndCDP|TestFeatureConfigEndToEndCDP"
-            e2e_run: "(TestSyncEndToEnd|TestFontRepoEndToEnd|TestSignInGateEndToEnd|TestDocxImportEndToEnd|TestEditorEndToEnd)/e2e/(verify_canvascontextmenu\\.ts|verify_formfields\\.ts|verify_guard\\.ts|verify_hyphenation\\.ts|verify_export\\.ts|verify_share\\.ts|verify_margins\\.ts|verify_debuglog\\.ts|verify_print\\.ts)"
+            cdp_run: "TestCanvasContextMenuEndToEndCDP|TestTrashEndToEndCDP|TestIdentityEndToEndCDP|TestSnippetsEndToEndCDP|TestI18nUIEndToEndCDP|TestBreadcrumbEndToEndCDP"
+            e2e_run: "(TestSignInGateEndToEnd|TestSpecialCharPickerFontBrowseEndToEnd|TestEditorEndToEnd)/e2e/(verify_canvascontextmenu\\.ts|verify_telemetry\\.ts|verify_debuglog\\.ts)"
           - shard: 4
-            cdp_run: "TestToolbarStateEndToEndCDP|TestCommentsEndToEndCDP|TestDocManagerEndToEndCDP|TestTocEndToEndCDP|TestExportEndToEndCDP|TestVoiceoverEndToEndCDP|TestPageElementsEndToEndCDP|TestA11yEndToEndCDP|TestSnippetsEndToEndCDP|TestMarginsEndToEndCDP|TestI18nUIEndToEndCDP|TestI18nEndToEndCDP|TestBreadcrumbEndToEndCDP"
-            e2e_run: "(TestFeatureConfigEndToEnd|TestEditorEndToEnd)/e2e/(verify_toolbar_state\\.ts|verify_comments\\.ts|verify_docmanager\\.ts|verify_tags\\.ts|verify_collaborators\\.ts|verify_keybindings\\.ts|verify_a11y\\.ts|verify_fetchtimeout\\.ts|verify_braille\\.ts|verify_saveerror\\.ts|verify_templates\\.ts|verify_storagequota\\.ts)"
+            cdp_run: "TestToolbarStateEndToEndCDP|TestHyphenationEndToEndCDP|TestPageElementsEndToEndCDP|TestSyncEndToEndCDP|TestFontPickerEndToEndCDP|TestDocxImportEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_toolbar_state\\.ts|verify_share\\.ts|verify_fetchtimeout\\.ts|verify_snippets\\.ts|verify_dictation\\.ts)"
+          - shard: 5
+            cdp_run: "TestCommentsEndToEndCDP|TestTocEndToEndCDP|TestVersionsEndToEndCDP|TestShareEndToEndCDP|TestSigningEndToEndCDP|TestFetchTimeoutEndToEndCDP|TestStorageQuotaEndToEndCDP"
+            e2e_run: "(TestFontRepoEndToEnd|TestDevAuthBypassEndToEnd|TestEditorEndToEnd)/e2e/(verify_comments\\.ts|verify_tags\\.ts|verify_collaborators\\.ts|verify_keybindings\\.ts|verify_signing\\.ts|verify_templates\\.ts)"
+          - shard: 6
+            cdp_run: "TestSpellCheckEndToEndCDP|TestDocManagerEndToEndCDP|TestBackgroundEndToEndCDP|TestGuardEndToEndCDP|TestTelemetryEndToEndCDP|TestA11yEndToEndCDP|TestDebugLogEndToEndCDP|TestPrintEndToEndCDP"
+            e2e_run: "(TestDocxImportEndToEnd|TestFontPickerEndToEnd|TestEditorEndToEnd)/e2e/(verify_formfields\\.ts|verify_spellgrammarv2\\.ts|verify_versions\\.ts|verify_background\\.ts|verify_pageelements\\.ts|verify_identity\\.ts|verify_selfhostedfonts\\.ts)"
+          - shard: 7
+            cdp_run: "TestTagsEndToEndCDP|TestGrammarCheckEndToEndCDP|TestCollaboratorsEndToEndCDP|TestExportEndToEndCDP|TestKeybindingsEndToEndCDP|TestBrailleEndToEndCDP|TestMarginsEndToEndCDP|TestFeatureConfigEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_tables\\.ts|verify_docmanager\\.ts|verify_toc\\.ts|verify_grammarcheck\\.ts|verify_pluginexamples\\.ts|verify_a11y\\.ts|verify_braille\\.ts|verify_i18n\\.ts)"
+          - shard: 8
+            cdp_run: "TestFormFieldsEndToEndCDP|TestTablesEndToEndCDP|TestSpellGrammarV2EndToEndCDP|TestPluginExamplesEndToEndCDP|TestVoiceoverEndToEndCDP|TestSignInGateEndToEndCDP|TestSaveErrorEndToEndCDP|TestI18nEndToEndCDP"
+            e2e_run: "(TestSyncEndToEnd|TestFeatureConfigEndToEnd|TestEditorEndToEnd)/e2e/(verify_guard\\.ts|verify_spellcheck\\.ts|verify_hyphenation\\.ts|verify_export\\.ts|verify_voiceover\\.ts|verify_margins\\.ts|verify_print\\.ts)"
     # The full suite ran ~7.5 minutes even with a pre-installed
     # browser; a bare runner also pays for a browser-install step on
     # top of that. Running it on every incremental branch push would
