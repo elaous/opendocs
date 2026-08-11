@@ -9461,15 +9461,30 @@ depends on what:
   "fetched by a Makefile step before `go build`," not truly external
   at runtime.
 
-- **Split `main.gox`/`main.gox.go` (the largest source file in the
-  repo, ~3,000 lines each) into smaller pieces.** Cosmetic, not
-  urgent -- no build/CI benefit, just readability. Unlike every other
-  feature area (which already gets its own file, e.g. breadcrumb.go/
-  documentmanager.go), main.gox carries genuinely shared wiring (the
-  editor struct's own fields, `wire()`, `redrawImpl`) rather than one
-  feature, so the natural split is by concern -- e.g. struct+boot
-  staying in main.gox, `wire()`/`redrawImpl` moving to their own
-  files -- not by feature the way everything else already is.
+- **Done.** ~~Split `main.gox`/`main.gox.go` (the largest source file
+  in the repo, ~3,000 lines each) into smaller pieces.~~ Split by
+  concern (not by feature, since main.gox carried genuinely shared
+  wiring rather than one feature): main.gox itself now holds just the
+  editor struct, boot/construction (newEditor/loadDocument), and
+  Main() -- 3,016 lines down to 1,082. The rest moved to their own
+  plain (non-.gox -- none of it used JSX/gox.Node) files: save.go
+  (the debounced save()/flushSave() pipeline), redraw.go (the actual
+  Context2D repaint pass), uistate.go (updateDebugState/
+  updateToolbarState/refreshViewModeUI -- split a second time off
+  redraw.go once that reached 904 lines on its own), canvasgeom.go
+  (coordinate-space/viewport helpers), wire.go (the single largest
+  function in the package, every canvas/hidden-input event listener),
+  and syncwire.go (live CRDT collaboration's own push/pull tick and
+  presence). Pure code movement within the same package -- zero
+  behavior change, confirmed via a full build/vet/lint/test pass plus
+  targeted chromedp runs (editing, layout, toolbar state, sync) after
+  the split, and index.html regenerating byte-identical (no UI
+  markup touched). Along the way, moving syncTick/syncPresence out of
+  the `// Code generated ... DO NOT EDIT.` main.gox.go (which
+  golangci-lint silently excludes from analysis by default) into a
+  real hand-written file surfaced two genuine, previously-hidden
+  lint issues (two unchecked browser.FetchOpts errors, one
+  tagged-switch suggestion) -- fixed, not suppressed.
 
 - **`main.wasm` build-size reduction.** Not a git problem (already
   gitignored, a pure build artifact) -- purely about download size.
