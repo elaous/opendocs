@@ -696,6 +696,49 @@ func nthClickCDP(t *testing.T, ed *cdpEditor, sel string, n int) {
 	}
 }
 
+// clickButtonWithTextCDP clicks the first <button> whose own
+// textContent includes text, scoped within the nth element sel
+// matches -- the chromedp counterpart of Playwright's
+// page.locator(sel).nth(n).locator('button', { hasText: text
+// }).click(), used by list-item rows (version/tag/comment/document
+// entries, ...) whose action buttons share no id or CSS hook of their
+// own, only their own label text.
+func clickButtonWithTextCDP(t *testing.T, ed *cdpEditor, sel string, n int, text string) {
+	t.Helper()
+	js := fmt.Sprintf(`(() => {
+		const item = document.querySelectorAll(%q)[%d];
+		const btn = Array.from(item.querySelectorAll('button')).find(b => b.textContent.includes(%q));
+		if (!btn) throw new Error('no button with text ' + %q + ' found in item ' + %d);
+		btn.click();
+	})()`, sel, n, text, text, n)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, nil)); err != nil {
+		t.Fatalf("clickButtonWithTextCDP(%q, %d, %q): %v", sel, n, text, err)
+	}
+}
+
+// waitForCountCDP blocks until document.querySelectorAll(sel).length
+// equals want, or timeout elapses -- the chromedp counterpart of
+// Playwright's own page.waitForFunction(() =>
+// document.querySelectorAll(sel).length === want).
+func waitForCountCDP(t *testing.T, ed *cdpEditor, sel string, want int, timeout time.Duration) {
+	t.Helper()
+	js := fmt.Sprintf(`document.querySelectorAll(%q).length === %d`, sel, want)
+	waitForConditionCDP(t, ed, js, timeout)
+}
+
+// waitForConditionCDP blocks until the given JS boolean expression is
+// true, or timeout elapses -- the chromedp counterpart of Playwright's
+// own page.waitForFunction(exprAsFn), for conditions waitForCountCDP's
+// own fixed "count equals N" shape doesn't cover (>=, text content,
+// ...).
+func waitForConditionCDP(t *testing.T, ed *cdpEditor, jsBoolExpr string, timeout time.Duration) {
+	t.Helper()
+	var ok bool
+	if err := chromedp.Run(ed.ctx, chromedp.Poll(jsBoolExpr, &ok, chromedp.WithPollingTimeout(timeout))); err != nil {
+		t.Fatalf("waitForConditionCDP(%q): %v", jsBoolExpr, err)
+	}
+}
+
 // attrCDP reads sel's own attribute name (getAttribute, so an unset
 // attribute reads back as "" the same way Playwright's own
 // getAttribute returns null -> "" -- callers here always immediately
@@ -885,6 +928,44 @@ func boundingBoxCDP(t *testing.T, ed *cdpEditor, sel string) *box {
 	js := fmt.Sprintf(`(() => { const el = document.querySelector(%q); if (!el) return null; const r = el.getBoundingClientRect(); return {X: r.x, Y: r.y, W: r.width, H: r.height}; })()`, sel)
 	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &b)); err != nil {
 		t.Fatalf("boundingBoxCDP(%q): %v", sel, err)
+	}
+	return b
+}
+
+// clickBoxCDP clicks the center of a previously-read box (e.g. from
+// boxOfCardWithTitleCDP/boundingBoxCDP) -- opts forwards straight to
+// chromedp.MouseClickXY, so chromedp.Button("right") works here the
+// same as it does on clickCanvasCDP.
+func clickBoxCDP(t *testing.T, ed *cdpEditor, b *box, opts ...chromedp.MouseOption) {
+	t.Helper()
+	if b == nil {
+		t.Fatalf("clickBoxCDP: nil box")
+	}
+	if err := chromedp.Run(ed.ctx, chromedp.MouseClickXY(b.X+b.W/2, b.Y+b.H/2, opts...)); err != nil {
+		t.Fatalf("clickBoxCDP: %v", err)
+	}
+}
+
+// boxOfCardWithTitleCDP finds the first cardSel element whose own
+// titleSel descendant's textContent includes text and returns its
+// bounding box -- the chromedp counterpart of Playwright's
+// page.locator(cardSel, { has: page.locator(titleSel, { hasText: text
+// }) }), used by the document manager's own per-card interactions
+// (right-click for its context menu, ...) where cards share no id or
+// CSS hook of their own, only their own title text. nil if no card
+// matches.
+func boxOfCardWithTitleCDP(t *testing.T, ed *cdpEditor, cardSel, titleSel, text string) *box {
+	t.Helper()
+	var b *box
+	js := fmt.Sprintf(`(() => {
+		const cards = Array.from(document.querySelectorAll(%q));
+		const card = cards.find(c => (c.querySelector(%q)?.textContent || '').includes(%q));
+		if (!card) return null;
+		const r = card.getBoundingClientRect();
+		return {X: r.x, Y: r.y, W: r.width, H: r.height};
+	})()`, cardSel, titleSel, text)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &b)); err != nil {
+		t.Fatalf("boxOfCardWithTitleCDP(%q, %q, %q): %v", cardSel, titleSel, text, err)
 	}
 	return b
 }
