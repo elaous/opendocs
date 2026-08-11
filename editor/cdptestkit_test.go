@@ -100,6 +100,7 @@ type cdpEditor struct {
 	requests          []string // every network request URL since navigation began -- see addRequest
 	dialogAccept      bool     // defaults to true (see launchEditorCDP)
 	dialogPromptText  string
+	dialogResponder   func(message string) (accept bool, promptText string) // see setDialogResponder
 	lastDialog        string
 	lastDialogDefault string // DefaultPrompt of the most recent dialog -- Playwright's own d.defaultValue()
 
@@ -209,6 +210,24 @@ func (e *cdpEditor) setNextDialog(accept bool, promptText string) {
 	defer e.mu.Unlock()
 	e.dialogAccept = accept
 	e.dialogPromptText = promptText
+	e.dialogResponder = nil
+}
+
+// setDialogResponder installs fn as every subsequent dialog's own
+// answer source, called with that dialog's own message -- for a
+// sequence of *different* native prompt() calls in a row (Custom page
+// size's own width-then-height prompts, viewport.go's own
+// promptText("Custom page width (inches)", ...) chaining straight into
+// a second promptText("Custom page height (inches)", ...) the instant
+// the first's synchronous window.prompt() call returns, no event-loop
+// tick in between for a test to call setNextDialog again between them)
+// where setNextDialog's own single fixed answer can't tell the two
+// apart. Pass nil to go back to setNextDialog's own fixed-answer
+// behavior.
+func (e *cdpEditor) setDialogResponder(fn func(message string) (accept bool, promptText string)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.dialogResponder = fn
 }
 
 // lastDialogMessage returns the message text of the most recent
@@ -297,7 +316,11 @@ func newCdpEditorCDP(t *testing.T) *cdpEditor {
 			ed.lastDialog = e.Message
 			ed.lastDialogDefault = e.DefaultPrompt
 			accept, promptText := ed.dialogAccept, ed.dialogPromptText
+			responder := ed.dialogResponder
 			ed.mu.Unlock()
+			if responder != nil {
+				accept, promptText = responder(e.Message)
+			}
 			go func() {
 				handle := page.HandleJavaScriptDialog(accept)
 				if promptText != "" {
