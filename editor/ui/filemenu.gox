@@ -61,48 +61,50 @@ var fileMenuExportFormats = []struct{ Value, Label, Icon string }{
 // own arrival replaced the toolbar's old format <select> +
 // #toolbar-export button pair with.
 func FileMenu() gox.Node {
-	exportItems := make([]gox.Node, 0, len(fileMenuExportFormats))
-	for _, f := range fileMenuExportFormats {
-		exportItems = append(exportItems, flatBtn("file-menu-export-"+f.Value, f.Icon, "Export as "+f.Label, f.Label))
-	}
-	return gox.El("span", []gox.Attr{gox.A("class", "file-menu-wrap")},
-		iconBtn("toolbar-file-btn", "description", "File menu", ""),
-		gox.El("div", []gox.Attr{gox.A("id", "file-menu-backdrop"), gox.A("class", "file-menu-backdrop hidden")}),
-		gox.El("div", []gox.Attr{gox.A("id", "file-menu"), gox.A("class", "file-menu hidden")},
-			flatBtn("file-menu-new", "note_add", "Start a new blank document", "New Document"),
-			flatBtn("file-menu-templates", "dashboard_customize", "Start a new document from a built-in template", "New from Template…"),
-			flatBtn("file-menu-snippets", "content_paste", "Insert a built-in snippet (dictionary, bibliography, reference, or quote entry) at the cursor", "Insert Snippet…"),
-			flatBtn("file-menu-import-docx", "upload_file", "Start a new document from a .docx file (Word 365, or a Google Doc downloaded as Word)", "Import Word Document…"),
-			flatBtn("file-menu-import-pdf", "picture_as_pdf", "Start a new document from a PDF file's own extracted text (formatting/layout are not preserved)", "Import PDF…"),
-			flatBtn("file-menu-open", "folder_open", "Browse, open, or duplicate saved documents", "Open Documents…"),
-			flatBtn("file-menu-versions", "restore", "Save and restore versions of this document", "Version History…"),
-			flatBtn("file-menu-signing", "draw", "Sign this document, or check existing signatures", "Signatures…"),
-			flatBtn("file-menu-toc", "toc", "Insert a table of contents generated from this document's own headings", "Insert Table of Contents"),
-			flatBtn("file-menu-index", "bookmark_add", "Insert a back-of-book index from every term marked so far (canvas context menu's own Mark for Index…)", "Insert Index"),
-			flatBtn("file-menu-print", "print", "Open this document as a PDF in a new tab, ready to print", "Print…"),
-			flatBtn("file-menu-duplicate", "content_copy", "Duplicate the current document", "Duplicate"),
-			flatBtn("file-menu-share", "link", "Share this document by link", "Share…"),
-			flatBtn("file-menu-language", "language", "Spell check language and downloadable dictionaries", "Language…"),
-			flatBtn("file-menu-account", "account_circle", "Sign in, or manage your signed-in account", "Account…"),
-			gox.El("div", []gox.Attr{gox.A("class", "file-menu-submenu-wrap")},
-				gox.El("button", []gox.Attr{
-					gox.A("id", "file-menu-export-btn"),
-					gox.A("class", "flat-btn file-menu-has-submenu"),
-					gox.A("title", "Export the current document"),
-				}, iconSpan("ios_share"), gox.El("span", []gox.Attr{gox.A("id", "file-menu-export-btn-label")}, gox.Text("Export ▸"))),
-				gox.El("div", []gox.Attr{gox.A("id", "file-menu-export-submenu"), gox.A("class", "file-menu-submenu hidden")},
-					exportItems...,
-				),
-			),
-		),
-		// docx-import-file-input (task #171) is Import Word Document…'s
-		// own file picker -- the same hidden-<input type=file>-plus-
-		// visible-button trick image-file-input (toolbar.gox) already
-		// established, just triggered from a File menu item instead of a
-		// toolbar button. pdf-import-file-input (pdfimport_wire.go) is
-		// Import PDF…'s own equivalent, right alongside it.
-<input id="docx-import-file-input" class="hidden-input" type="file"
-				accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"/>,
-			<input id="pdf-import-file-input" class="hidden-input" type="file" accept=".pdf,application/pdf"/>,
-	)
+	exportItems := func() []gox.Node {
+		items := make([]gox.Node, 0, len(fileMenuExportFormats))
+		for _, f := range fileMenuExportFormats {
+			items = append(items, flatBtn("file-menu-export-"+f.Value, f.Icon, "Export as "+f.Label, f.Label))
+		}
+		return items
+	}()
+	// docx-import-file-input (task #171) is Import Word Document…'s own
+	// file picker -- the same hidden-<input type=file>-plus-visible-
+	// button trick image-file-input (toolbar.gox) already established,
+	// just triggered from a File menu item instead of a toolbar button.
+	// pdf-import-file-input (pdfimport_wire.go) is Import PDF…'s own
+	// equivalent, right alongside it.
+	return <span class="file-menu-wrap">
+		{iconBtn("toolbar-file-btn", "description", "File menu", "")}
+		<div id="file-menu-backdrop" class="file-menu-backdrop hidden"></div>
+		<div id="file-menu" class="file-menu hidden">
+			{flatBtn("file-menu-new", "note_add", "Start a new blank document", "New Document")}
+			{flatBtn("file-menu-templates", "dashboard_customize", "Start a new document from a built-in template", "New from Template…")}
+			{flatBtn("file-menu-snippets", "content_paste", "Insert a built-in snippet (dictionary, bibliography, reference, or quote entry) at the cursor", "Insert Snippet…")}
+			{flatBtn("file-menu-import-docx", "upload_file", "Start a new document from a .docx file (Word 365, or a Google Doc downloaded as Word)", "Import Word Document…")}
+			{flatBtn("file-menu-import-pdf", "picture_as_pdf", "Start a new document from a PDF file's own extracted text (formatting/layout are not preserved)", "Import PDF…")}
+			{flatBtn("file-menu-open", "folder_open", "Browse, open, or duplicate saved documents", "Open Documents…")}
+			{flatBtn("file-menu-versions", "restore", "Save and restore versions of this document", "Version History…")}
+			{flatBtn("file-menu-signing", "draw", "Sign this document, or check existing signatures", "Signatures…")}
+			{flatBtn("file-menu-toc", "toc", "Insert a table of contents generated from this document's own headings", "Insert Table of Contents")}
+			{flatBtn("file-menu-index", "bookmark_add", "Insert a back-of-book index from every term marked so far (canvas context menu's own Mark for Index…)", "Insert Index")}
+			{flatBtn("file-menu-print", "print", "Open this document as a PDF in a new tab, ready to print", "Print…")}
+			{flatBtn("file-menu-duplicate", "content_copy", "Duplicate the current document", "Duplicate")}
+			{flatBtn("file-menu-share", "link", "Share this document by link", "Share…")}
+			{flatBtn("file-menu-language", "language", "Spell check language and downloadable dictionaries", "Language…")}
+			{flatBtn("file-menu-account", "account_circle", "Sign in, or manage your signed-in account", "Account…")}
+			<div class="file-menu-submenu-wrap">
+				<button id="file-menu-export-btn" class="flat-btn file-menu-has-submenu" title="Export the current document">
+					{iconSpan("ios_share")}
+					<span id="file-menu-export-btn-label">Export ▸</span>
+				</button>
+				<div id="file-menu-export-submenu" class="file-menu-submenu hidden">
+					{exportItems}
+				</div>
+			</div>
+		</div>
+		<input id="docx-import-file-input" class="hidden-input" type="file"
+			accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"/>
+		<input id="pdf-import-file-input" class="hidden-input" type="file" accept=".pdf,application/pdf"/>
+	</span>
 }
