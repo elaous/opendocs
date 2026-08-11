@@ -1133,6 +1133,20 @@ func setCheckboxCDP(t *testing.T, ed *cdpEditor, sel string, checked bool) {
 	}
 }
 
+// checkboxCheckedCDP reads sel's own .checked DOM property -- the
+// chromedp counterpart of Playwright's page.locator(sel).isChecked().
+// Takes a bare id, matching isDisabledCDP/hasClassCDP's own
+// convention, not a "#"-prefixed selector.
+func checkboxCheckedCDP(t *testing.T, ed *cdpEditor, id string) bool {
+	t.Helper()
+	var checked bool
+	js := fmt.Sprintf(`!!document.getElementById(%q).checked`, id)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &checked)); err != nil {
+		t.Fatalf("checkboxCheckedCDP(%q): %v", id, err)
+	}
+	return checked
+}
+
 // resetScrollCDP wheels the editor's own internal scroll position back
 // to 0 -- the chromedp port of testkit.ts's resetScroll. Any test that
 // computes canvas-local Y coordinates by hand must call this first:
