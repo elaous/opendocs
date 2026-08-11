@@ -284,18 +284,28 @@ jobs:
     # its own runner, its own cores) fixes both problems at once:
     # wall-clock time drops accordingly, and each shard's tests no
     # longer share a machine with 50+ others. First split into 4
-    # shards; widened to 8 (halving each shard's own contention
-    # further) once the 4-shard version still showed one real,
-    # reproducible failure in a near-isolated shard (verify_spellcheck.ts:
-    # "expected exactly one network fetch for the Spanish pack, got 0"
-    # -- the same assertion that failed on the very first diagnosed
-    # run, recurring even at low contention, worth investigating on its
-    # own merits as a possible CI-environment-specific issue, not
-    # assumed away as more contention). Every matrix entry below runs
-    # -tags cdp and -tags e2e each restricted to a size-balanced slice
-    # (by line count, a runtime proxy) of that suite's own tests/
-    # scripts -- cdp_run is a plain -run regex (top-level Test names
-    # only, no subtests in that suite); e2e_run is shaped
+    # shards, then 8 -- widened again to 16 (~3 cdp tests per shard,
+    # down from ~6-8) after the 8-shard version still hung two
+    # different shards for 8+ minutes each (until go test's own 10m
+    # binary-level timeout killed them), on two entirely different
+    # tests each time (see docs/POSTMORTEMS.md's own "e2e/cdp suite
+    # flakiness" entry) -- every hang traced to a chromedp WaitVisible
+    # call stuck waiting on a real, unresponsive Chromium instance, and
+    # every implicated test passed cleanly and quickly (under 3
+    # minutes total) run alone, or as that exact shard's full batch, on
+    # a local machine with more headroom than a free-tier ubuntu-latest
+    # runner -- i.e. real resource pressure specific to that
+    # constrained hardware accumulating across a shard's own several
+    # sequential Chromium launches (no t.Parallel() within a shard, see
+    # cdptestkit_test.go's own doc comment), not a product bug or a
+    # single bad test. Fewer sequential launches per shard is the
+    # direct lever on that; if this ever needs widening again, that's
+    # confirmation the same pressure is building back up, not a sign
+    # the split itself is wrong. Every matrix entry below runs -tags
+    # cdp and -tags e2e each restricted to a size-balanced slice (by
+    # test/script count) of that suite's own tests/scripts -- cdp_run
+    # is a plain -run regex (top-level Test names only, no subtests in
+    # that suite); e2e_run is shaped
     # `(Standalone1|Standalone2|TestEditorEndToEnd)/e2e/(script1\.ts|
     # script2\.ts|...)` -- go test's own -run splits on "/" into one
     # pattern per nesting depth applied uniformly to every test, so
@@ -316,29 +326,53 @@ jobs:
       matrix:
         include:
           - shard: 1
-            cdp_run: "TestEditingEndToEndCDP|TestPDFImportEndToEndCDP|TestSelfHostedFontsEndToEndCDP"
-            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_editing\\.ts)"
+            cdp_run: "TestA11yEndToEndCDP|TestBackgroundEndToEndCDP|TestBrailleEndToEndCDP|TestBreadcrumbEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_a11y\\.ts|verify_background\\.ts|verify_braille\\.ts|verify_canvascontextmenu\\.ts)"
           - shard: 2
-            cdp_run: "TestLayoutEndToEndCDP|TestFontRepoEndToEndCDP|TestSpecialCharPickerFontBrowseEndToEndCDP|TestDictationEndToEndCDP|TestTemplatesEndToEndCDP|TestDevAuthBypassEndToEndCDP"
-            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_layout\\.ts|verify_saveerror\\.ts|verify_i18n_ui\\.ts|verify_storagequota\\.ts)"
+            cdp_run: "TestCanvasContextMenuEndToEndCDP|TestCollaboratorsEndToEndCDP|TestCommentsEndToEndCDP|TestDebugLogEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_collaborators\\.ts|verify_comments\\.ts|verify_debuglog\\.ts)"
           - shard: 3
-            cdp_run: "TestCanvasContextMenuEndToEndCDP|TestTrashEndToEndCDP|TestIdentityEndToEndCDP|TestSnippetsEndToEndCDP|TestI18nUIEndToEndCDP|TestBreadcrumbEndToEndCDP"
-            e2e_run: "(TestSignInGateEndToEnd|TestSpecialCharPickerFontBrowseEndToEnd|TestEditorEndToEnd)/e2e/(verify_canvascontextmenu\\.ts|verify_telemetry\\.ts|verify_debuglog\\.ts)"
+            cdp_run: "TestDevAuthBypassEndToEndCDP|TestDictationEndToEndCDP|TestDocManagerEndToEndCDP|TestDocxImportEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd|TestDevAuthBypassEndToEnd)/e2e/(verify_devauthbypass\\.ts|verify_dictation\\.ts|verify_docmanager\\.ts)"
           - shard: 4
-            cdp_run: "TestToolbarStateEndToEndCDP|TestHyphenationEndToEndCDP|TestPageElementsEndToEndCDP|TestSyncEndToEndCDP|TestFontPickerEndToEndCDP|TestDocxImportEndToEndCDP"
-            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_toolbar_state\\.ts|verify_share\\.ts|verify_fetchtimeout\\.ts|verify_snippets\\.ts|verify_dictation\\.ts)"
+            cdp_run: "TestEditingEndToEndCDP|TestExportEndToEndCDP|TestFeatureConfigEndToEndCDP|TestFetchTimeoutEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd|TestDocxImportEndToEnd)/e2e/(verify_docximport\\.ts|verify_editing\\.ts|verify_export\\.ts)"
           - shard: 5
-            cdp_run: "TestCommentsEndToEndCDP|TestTocEndToEndCDP|TestVersionsEndToEndCDP|TestShareEndToEndCDP|TestSigningEndToEndCDP|TestFetchTimeoutEndToEndCDP|TestStorageQuotaEndToEndCDP"
-            e2e_run: "(TestFontRepoEndToEnd|TestDevAuthBypassEndToEnd|TestEditorEndToEnd)/e2e/(verify_comments\\.ts|verify_tags\\.ts|verify_collaborators\\.ts|verify_keybindings\\.ts|verify_signing\\.ts|verify_templates\\.ts)"
+            cdp_run: "TestFontPickerEndToEndCDP|TestFontRepoEndToEndCDP|TestFormFieldsEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd|TestFeatureConfigEndToEnd|TestFontPickerEndToEnd)/e2e/(verify_featureconfig\\.ts|verify_fetchtimeout\\.ts|verify_fontpicker\\.ts)"
           - shard: 6
-            cdp_run: "TestSpellCheckEndToEndCDP|TestDocManagerEndToEndCDP|TestBackgroundEndToEndCDP|TestGuardEndToEndCDP|TestTelemetryEndToEndCDP|TestA11yEndToEndCDP|TestDebugLogEndToEndCDP|TestPrintEndToEndCDP"
-            e2e_run: "(TestDocxImportEndToEnd|TestFontPickerEndToEnd|TestEditorEndToEnd)/e2e/(verify_formfields\\.ts|verify_spellgrammarv2\\.ts|verify_versions\\.ts|verify_background\\.ts|verify_pageelements\\.ts|verify_identity\\.ts|verify_selfhostedfonts\\.ts)"
+            cdp_run: "TestGrammarCheckEndToEndCDP|TestGuardEndToEndCDP|TestHyphenationEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd|TestFontRepoEndToEnd)/e2e/(verify_fontrepo\\.ts|verify_formfields\\.ts|verify_grammarcheck\\.ts)"
           - shard: 7
-            cdp_run: "TestTagsEndToEndCDP|TestGrammarCheckEndToEndCDP|TestCollaboratorsEndToEndCDP|TestExportEndToEndCDP|TestKeybindingsEndToEndCDP|TestBrailleEndToEndCDP|TestMarginsEndToEndCDP|TestFeatureConfigEndToEndCDP"
-            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_tables\\.ts|verify_docmanager\\.ts|verify_toc\\.ts|verify_grammarcheck\\.ts|verify_pluginexamples\\.ts|verify_a11y\\.ts|verify_braille\\.ts|verify_i18n\\.ts)"
+            cdp_run: "TestI18nEndToEndCDP|TestI18nUIEndToEndCDP|TestIdentityEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_guard\\.ts|verify_hyphenation\\.ts|verify_i18n\\.ts)"
           - shard: 8
-            cdp_run: "TestFormFieldsEndToEndCDP|TestTablesEndToEndCDP|TestSpellGrammarV2EndToEndCDP|TestPluginExamplesEndToEndCDP|TestVoiceoverEndToEndCDP|TestSignInGateEndToEndCDP|TestSaveErrorEndToEndCDP|TestI18nEndToEndCDP"
-            e2e_run: "(TestSyncEndToEnd|TestFeatureConfigEndToEnd|TestEditorEndToEnd)/e2e/(verify_guard\\.ts|verify_spellcheck\\.ts|verify_hyphenation\\.ts|verify_export\\.ts|verify_voiceover\\.ts|verify_margins\\.ts|verify_print\\.ts)"
+            cdp_run: "TestKeybindingsEndToEndCDP|TestLayoutEndToEndCDP|TestMarginsEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_i18n_ui\\.ts|verify_identity\\.ts|verify_keybindings\\.ts)"
+          - shard: 9
+            cdp_run: "TestPDFImportEndToEndCDP|TestPageElementsEndToEndCDP|TestPluginExamplesEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_layout\\.ts|verify_margins\\.ts|verify_pageelements\\.ts)"
+          - shard: 10
+            cdp_run: "TestPrintEndToEndCDP|TestSaveErrorEndToEndCDP|TestSelfHostedFontsEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_pluginexamples\\.ts|verify_print\\.ts|verify_saveerror\\.ts)"
+          - shard: 11
+            cdp_run: "TestShareEndToEndCDP|TestSignInGateEndToEndCDP|TestSigningEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_selfhostedfonts\\.ts|verify_share\\.ts|verify_signing\\.ts)"
+          - shard: 12
+            cdp_run: "TestSnippetsEndToEndCDP|TestSpecialCharPickerFontBrowseEndToEndCDP|TestSpellCheckEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd|TestSignInGateEndToEnd|TestSpecialCharPickerFontBrowseEndToEnd)/e2e/(verify_signingate\\.ts|verify_snippets\\.ts|verify_specialchar\\.ts)"
+          - shard: 13
+            cdp_run: "TestSpellGrammarV2EndToEndCDP|TestStorageQuotaEndToEndCDP|TestSyncEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_spellcheck\\.ts|verify_spellgrammarv2\\.ts|verify_storagequota\\.ts)"
+          - shard: 14
+            cdp_run: "TestTablesEndToEndCDP|TestTagsEndToEndCDP|TestTelemetryEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd|TestSyncEndToEnd)/e2e/(verify_sync\\.ts|verify_tables\\.ts|verify_tags\\.ts)"
+          - shard: 15
+            cdp_run: "TestTemplatesEndToEndCDP|TestTocEndToEndCDP|TestToolbarStateEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_telemetry\\.ts|verify_templates\\.ts|verify_toc\\.ts)"
+          - shard: 16
+            cdp_run: "TestTrashEndToEndCDP|TestVersionsEndToEndCDP|TestVoiceoverEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_toolbar_state\\.ts|verify_versions\\.ts|verify_voiceover\\.ts)"
     # The full suite ran ~7.5 minutes even with a pre-installed
     # browser; a bare runner also pays for a browser-install step on
     # top of that. Running it on every incremental branch push would
