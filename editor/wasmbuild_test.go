@@ -31,7 +31,7 @@ import (
 // init registers .css's own MIME type explicitly, overriding whatever
 // (if anything) this host's own /etc/mime.types provides -- every e2e
 // and cdp test in this package serves index.html plus its sibling
-// fonts.css/style.css through a plain httptest.NewServer(http.
+// fonts.css/theme.css/app.css through a plain httptest.NewServer(http.
 // FileServer(http.Dir("."))), which asks Go's mime package for each
 // file's own Content-Type by extension. That package's own OS-specific
 // initMime loads whichever system mime.types file(s) it finds (Unix
@@ -126,7 +126,7 @@ func buildWASMVariant(t *testing.T, ldflags string) (port string) {
 	if err := ensureWasmExecJS(t); err != nil {
 		t.Fatalf("staging wasm_exec.js: %v", err)
 	}
-	// fonts.css/style.css (index.html's own two <link>s, since CSS
+	// fonts.css/theme.css/app.css (index.html's own <link>s, since CSS
 	// moved out of an inline <style> block): missing here originally,
 	// which 404'd -- and Go's own http.NotFound response body is
 	// "text/plain", so the browser's own error ("Refused to apply
@@ -134,7 +134,7 @@ func buildWASMVariant(t *testing.T, ldflags string) (port string) {
 	// stylesheet MIME type") read exactly like a real MIME
 	// misconfiguration rather than what it actually was, a missing
 	// file this helper's own curated copy list never got updated for.
-	for _, name := range []string{"index.html", "wasm_exec.js", "fonts.css", "style.css"} {
+	for _, name := range []string{"index.html", "wasm_exec.js", "fonts.css", "theme.css", "app.css"} {
 		data, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatalf("reading %s: %v", name, err)

@@ -38,7 +38,7 @@ import (
 // all) *instead of* a hardcoded built-in table when resolving a static
 // file's own Content-Type by extension, so a sufficiently minimal
 // container image could genuinely lack a .css entry, and NewHandler
-// below serves fonts.css/style.css (task: split index.html's inline
+// below serves fonts.css/theme.css/app.css (task: split index.html's inline
 // <style> into external files) through exactly the http.FileServer
 // path that would affect. Every modern browser's own strict MIME-type
 // checking refuses to apply a stylesheet served as anything other than

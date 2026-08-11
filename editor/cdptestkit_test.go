@@ -628,7 +628,7 @@ func awaitPromise(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 // is null not only for a display:none element, but *also* for any
 // position:fixed element regardless of visibility -- and every modal
 // panel in this app (#specialchar-panel, #signin-gate, ...) is
-// position:fixed (style.css's own .style-editor/.signin-gate rules).
+// position:fixed (app.css's own .style-editor/.signin-gate rules).
 // Found for real when TestSpecialCharPickerFontBrowseEndToEndCDP's own
 // "the panel opened" check failed despite the panel's own class list
 // and computed display both confirming it genuinely had. The one
@@ -878,7 +878,7 @@ func setInputValueCDP(t *testing.T, ed *cdpEditor, sel, value string) {
 // testkit.ts's own docState for the shared rationale.
 //
 // chromedp.TextContent, not chromedp.Text: #doc-state is deliberately
-// `display: none` (style.css) until a real person flips on
+// `display: none` (app.css) until a real person flips on
 // .debug-visible, and chromedp.Text reads the DOM's own innerText --
 // which, like a real screen's rendered text, is always empty for a
 // display:none element, regardless of its actual textContent.
