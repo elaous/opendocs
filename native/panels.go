@@ -92,7 +92,7 @@ func SpellGrammarPanelNode() gox.Node { return ui.SpellGrammarPanel() }
 
 func StyleEditorPanelNode() gox.Node { return ui.StyleEditorPanel() }
 
-// TablePanelNode's own real form is OnDesign's table-insert dialog
+// TablePanelNode's own real form is OpenDocs's table-insert dialog
 // (row/column count pickers), not a rendered table grid itself -- see
 // ShortcutsPanelNode's own doc comment for goxgio's actual <table>
 // handling, exercised there instead.

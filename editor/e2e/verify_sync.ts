@@ -1,4 +1,4 @@
-// verify_sync.ts drives OnDesign's CRDT collaboration end to end: two
+// verify_sync.ts drives OpenDocs's CRDT collaboration end to end: two
 // separate, storage-isolated browser contexts (so the *only* channel
 // between them is the sync relay, never shared localStorage) open the
 // same editor URL with the same ?sync= param, and an edit in one
@@ -51,7 +51,7 @@ async function waitForField(page: Page, name: string, want: (v: string | undefin
 
   // Separate contexts, not just separate pages/tabs: newPage() alone
   // would still share the same origin's localStorage, letting the
-  // "Welcome to OnDesign" seed or a saved doc leak between them
+  // "Welcome to OpenDocs" seed or a saved doc leak between them
   // outside of the sync relay this test means to exercise.
   const contextA = await browser.newContext({ viewport: { width: 900, height: 700 } });
   const contextB = await browser.newContext({ viewport: { width: 900, height: 700 } });
@@ -69,7 +69,7 @@ async function waitForField(page: Page, name: string, want: (v: string | undefin
   await pageB.waitForTimeout(800);
 
   // Both start blank -- loadDocument skips the demo welcome text
-  // whenever ?sync= is set, so there's no "Welcome to OnDesign" seed
+  // whenever ?sync= is set, so there's no "Welcome to OpenDocs" seed
   // from either side to confuse this test's assertions with.
   let stateA = await docState(pageA);
   let stateB = await docState(pageB);

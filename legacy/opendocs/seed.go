@@ -1,4 +1,4 @@
-package ondesign
+package opendocs
 
 import (
 	_ "embed"
@@ -17,7 +17,7 @@ var seedChapterJSON []byte
 func LoadSeedChapter() (*Chapter, error) {
 	var chapter Chapter
 	if err := json.Unmarshal(seedChapterJSON, &chapter); err != nil {
-		return nil, fmt.Errorf("ondesign: decoding seed chapter: %w", err)
+		return nil, fmt.Errorf("opendocs: decoding seed chapter: %w", err)
 	}
 	return &chapter, nil
 }

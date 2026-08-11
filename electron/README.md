@@ -1,4 +1,4 @@
-# OnDesign desktop (Electron)
+# OpenDocs desktop (Electron)
 
 Task #175's own packaging of the existing `editor/main.wasm`/
 `editor/index.html` bundle inside a real, installable Electron app.
@@ -34,7 +34,7 @@ the unmodified renderer, plus two real native-capability upgrades:
   folder -- needs no renderer changes at all, since Electron
   intercepts the download regardless of how the page triggered it.
 - `main.js`'s `'list-fonts'` IPC handler (backed by the `font-list`
-  npm package) plus `preload.js`'s `ondesignElectron.listFonts()`
+  npm package) plus `preload.js`'s `opendocsElectron.listFonts()`
   bridge feed `editor/fontpicker.go`'s own `loadSystemFonts`: every
   font actually installed on the user's machine shows up in the font
   picker (Source `"system"`), needing no `@font-face`/stylesheet --

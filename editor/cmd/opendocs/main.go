@@ -1,6 +1,6 @@
 //go:build js && wasm
 
-// Command ondesign is the WASM binary's own real entry point -- a
+// Command opendocs is the WASM binary's own real entry point -- a
 // thin shim satisfying Go's "the buildable binary's own package must
 // be named main" rule, so editor itself can stay an ordinary,
 // importable package (idiomatic Go keeps package main this thin;

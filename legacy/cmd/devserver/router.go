@@ -11,7 +11,7 @@ import (
 
 	"github.com/elaous/gojiberry/gox"
 
-	"github.com/elaous/opendocs/legacy/ondesign"
+	"github.com/elaous/opendocs/legacy/opendocs"
 )
 
 // perClientRateLimit returns Gin middleware rejecting a client (by
@@ -46,11 +46,11 @@ func perClientRateLimit(rps float64, burst int) gin.HandlerFunc {
 // newRouter builds the Gin engine cmd/devserver serves: the same
 // secure-headers/CORS/rate-limit middleware stack as
 // gojiberry/examples/gin-ssr-demo, fronting the two routes that mirror
-// ondesign/api.go's Encore raw handlers one-for-one (Home, ViewChapter)
+// opendocs/api.go's Encore raw handlers one-for-one (Home, ViewChapter)
 // -- both call the identical Store methods and gox pages, so the
 // routing layer is the only thing that differs between this dev server
 // and a real Encore deployment.
-func newRouter(store *ondesign.Store) *gin.Engine {
+func newRouter(store *opendocs.Store) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery())
@@ -83,12 +83,12 @@ func newRouter(store *ondesign.Store) *gin.Engine {
 			c.AbortWithStatus(http.StatusInternalServerError)
 			return
 		}
-		summaries := make([]ondesign.ChapterSummary, len(records))
+		summaries := make([]opendocs.ChapterSummary, len(records))
 		for i, rec := range records {
-			summaries[i] = ondesign.ChapterSummary{ID: rec.ID, Title: rec.Title}
+			summaries[i] = opendocs.ChapterSummary{ID: rec.ID, Title: rec.Title}
 		}
 		c.Header("Content-Type", "text/html; charset=utf-8")
-		if err := gox.Render(c.Writer, ondesign.HomePage(ondesign.HomePageProps{Chapters: summaries})); err != nil {
+		if err := gox.Render(c.Writer, opendocs.HomePage(opendocs.HomePageProps{Chapters: summaries})); err != nil {
 			c.AbortWithStatus(http.StatusInternalServerError)
 		}
 	})
@@ -101,7 +101,7 @@ func newRouter(store *ondesign.Store) *gin.Engine {
 			return
 		}
 		c.Header("Content-Type", "text/html; charset=utf-8")
-		if err := gox.Render(c.Writer, ondesign.ChapterPage(ondesign.ChapterPageProps{ID: id, Chapter: chapter})); err != nil {
+		if err := gox.Render(c.Writer, opendocs.ChapterPage(opendocs.ChapterPageProps{ID: id, Chapter: chapter})); err != nil {
 			c.AbortWithStatus(http.StatusInternalServerError)
 		}
 	})

@@ -1,8 +1,8 @@
+//go:build e2e
+
 package editor
 
 import (
-	"bytes"
-	"encoding/binary"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"unicode/utf16"
 
 	"github.com/elaous/gojiberry/fontserver"
 )
@@ -128,66 +127,5 @@ func TestFontRepoEndToEnd(t *testing.T) {
 	}
 }
 
-// writeMinimalTestFont writes a minimal, otherwise-empty sfnt file (an
-// offset table, a one-entry table directory, and a 'name' table
-// carrying just family/subfamily) to path -- exactly what
-// gojiberry/fontserver's own Repo.Scan reads, and a real enough .ttf
-// for it to accept without needing an actual font-authoring tool in
-// this test's dependency chain. Mirrors gojiberry/fontserver's own
-// (unexported, so not reusable from here) buildTestSFNT test helper.
-func writeMinimalTestFont(t *testing.T, path, family, subfamily string) {
-	t.Helper()
-
-	encodeUTF16BE := func(s string) []byte {
-		var b []byte
-		for _, u := range utf16.Encode([]rune(s)) {
-			b = append(b, byte(u>>8), byte(u))
-		}
-		return b
-	}
-	familyBytes := encodeUTF16BE(family)
-	subfamilyBytes := encodeUTF16BE(subfamily)
-
-	const nameFamily, nameSubfamily = 1, 2
-	const platformWindows, encodingWindowsBMP, langWindowsEnUS = 3, 1, 0x0409
-
-	var storage bytes.Buffer
-	familyOff := storage.Len()
-	storage.Write(familyBytes)
-	subfamilyOff := storage.Len()
-	storage.Write(subfamilyBytes)
-
-	var nameTable bytes.Buffer
-	_ = binary.Write(&nameTable, binary.BigEndian, uint16(0)) // format
-	_ = binary.Write(&nameTable, binary.BigEndian, uint16(2)) // count
-	headerLen := uint16(6 + 2*12)
-	_ = binary.Write(&nameTable, binary.BigEndian, headerLen) // stringOffset
-	writeRecord := func(nameID uint16, off, length int) {
-		_ = binary.Write(&nameTable, binary.BigEndian, uint16(platformWindows))
-		_ = binary.Write(&nameTable, binary.BigEndian, uint16(encodingWindowsBMP))
-		_ = binary.Write(&nameTable, binary.BigEndian, uint16(langWindowsEnUS))
-		_ = binary.Write(&nameTable, binary.BigEndian, nameID)
-		_ = binary.Write(&nameTable, binary.BigEndian, uint16(length))
-		_ = binary.Write(&nameTable, binary.BigEndian, uint16(off))
-	}
-	writeRecord(nameFamily, familyOff, len(familyBytes))
-	writeRecord(nameSubfamily, subfamilyOff, len(subfamilyBytes))
-	nameTable.Write(storage.Bytes())
-
-	var buf bytes.Buffer
-	_ = binary.Write(&buf, binary.BigEndian, uint32(0x00010000)) // sfntVersion
-	_ = binary.Write(&buf, binary.BigEndian, uint16(1))          // numTables
-	_ = binary.Write(&buf, binary.BigEndian, uint16(0))
-	_ = binary.Write(&buf, binary.BigEndian, uint16(0))
-	_ = binary.Write(&buf, binary.BigEndian, uint16(0))
-	nameOffset := uint32(12 + 16)
-	buf.WriteString("name")
-	_ = binary.Write(&buf, binary.BigEndian, uint32(0)) // checksum, unchecked by our reader
-	_ = binary.Write(&buf, binary.BigEndian, nameOffset)
-	_ = binary.Write(&buf, binary.BigEndian, uint32(nameTable.Len()))
-	buf.Write(nameTable.Bytes())
-
-	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
+// writeMinimalTestFont lives in wasmbuild_test.go, shared with the
+// cdp-tagged suite -- see that file's own doc comment for why.

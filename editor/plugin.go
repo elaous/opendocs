@@ -6,7 +6,7 @@
 // not eval'd in the main thread. A Worker has no access to this
 // page's DOM, window, or WASM memory at all; the *only* way it can
 // affect the document is by posting one of a small, fixed set of API
-// calls (pluginShimJS's own OnDesign.* methods below) across the
+// calls (pluginShimJS's own OpenDocs.* methods below) across the
 // postMessage boundary, which pluginAPIDispatch here validates and
 // executes -- "only the exposed API, nothing else" is a property of
 // the browser's own process/thread isolation, not just a convention
@@ -28,8 +28,8 @@ import (
 
 // pluginShimJS is prepended to whatever the user pastes before it
 // becomes the Worker's own script: it wraps the raw postMessage
-// protocol in an async, Promise-based `OnDesign.*` API a plugin author
-// can just call directly (`await OnDesign.insertText("hi")`) without
+// protocol in an async, Promise-based `OpenDocs.*` API a plugin author
+// can just call directly (`await OpenDocs.insertText("hi")`) without
 // knowing postMessage exists at all. `self.<name> = async function ()
 // {...}` is how a plugin defines a runnable command; `run` messages
 // from the host dispatch to it by name.
@@ -49,10 +49,10 @@ const pluginShimJS = `
       const fn = self[msg.command];
       if (typeof fn === 'function') {
         Promise.resolve().then(fn).catch(function(err) {
-          self.OnDesign.log('error: ' + (err && err.message ? err.message : err));
+          self.OpenDocs.log('error: ' + (err && err.message ? err.message : err));
         });
       } else {
-        self.OnDesign.log('error: no such command "' + msg.command + '"');
+        self.OpenDocs.log('error: no such command "' + msg.command + '"');
       }
     }
   });
@@ -63,7 +63,7 @@ const pluginShimJS = `
       self.postMessage({ type: 'api', id: id, method: method, args: args });
     });
   }
-  self.OnDesign = {
+  self.OpenDocs = {
     toggleFormat: function(kind) { return call('toggleFormat', [kind]); },
     transformCase: function(kind) { return call('transformCase', [kind]); },
     applyStyle: function(name) { return call('applyStyle', [name]); },
@@ -77,7 +77,7 @@ const pluginShimJS = `
 `
 
 // pluginCommand is one command a loaded plugin has announced via
-// OnDesign.registerCommand -- Name is what "run" messages address it
+// OpenDocs.registerCommand -- Name is what "run" messages address it
 // by, Label is what the Plugins panel's own Run button shows.
 type pluginCommand struct {
 	Name  string
@@ -146,7 +146,7 @@ func (ed *editor) pluginByID(id int) *editorPlugin {
 // memory over time.
 func (ed *editor) loadPlugin(source string) {
 	// pluginReadyJS runs after the user's own top-level code (which is
-	// what actually calls OnDesign.registerCommand), not before it, so
+	// what actually calls OpenDocs.registerCommand), not before it, so
 	// its "ready" message is guaranteed to arrive after every
 	// registerCommand message the plugin's own script posts
 	// synchronously at load time -- postMessage preserves order within
@@ -194,7 +194,7 @@ func (ed *editor) unloadPlugin(id int) {
 // own list, log appends to the panel's output, and api is the one
 // message type that actually reaches the document -- routed through
 // pluginAPIDispatch (the whitelist) and replied to with apiResult/
-// apiError so the plugin's own awaited OnDesign.* call resolves or
+// apiError so the plugin's own awaited OpenDocs.* call resolves or
 // rejects. pluginAPIDispatch itself is document-level, not
 // per-plugin -- every loaded plugin shares the same whitelist and
 // operates on the same document, the same way two toolbar buttons do.
@@ -342,7 +342,7 @@ func (ed *editor) renderPluginCommands() {
 }
 
 // appendPluginLog appends one line to #plugins-log -- the plugin's own
-// OnDesign.log calls, Worker startup exceptions (OnError), and a
+// OpenDocs.log calls, Worker startup exceptions (OnError), and a
 // couple of host-side status lines (loadPlugin's own "plugin loaded").
 func (ed *editor) appendPluginLog(message string) {
 	line := ed.document.CreateElement("div")

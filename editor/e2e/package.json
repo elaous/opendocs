@@ -1,5 +1,5 @@
 {
-  "name": "ondesign-e2e",
+  "name": "opendocs-e2e",
   "private": true,
   "type": "module",
   "devDependencies": {

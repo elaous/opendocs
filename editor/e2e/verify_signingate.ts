@@ -64,7 +64,7 @@ import { assert, report } from './testkit';
     }));
 
     await page.addInitScript((cfg) => {
-      localStorage.setItem('ondesign-editor-config', JSON.stringify(cfg));
+      localStorage.setItem('opendocs-editor-config', JSON.stringify(cfg));
     }, { storageRemoteURL: 'https://fakedocstore.test' });
 
     await page.goto(`http://localhost:${port}/index.html`, { waitUntil: 'networkidle' });

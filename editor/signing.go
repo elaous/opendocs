@@ -32,7 +32,7 @@ import (
 // key is this browser's own identity, not part of any one document's
 // saved content (Signature.PublicKey, embedded in the document itself,
 // is the only piece of key material a saved document ever carries).
-const signingKeyStorageKey = "ondesign-signing-key"
+const signingKeyStorageKey = "opendocs-signing-key"
 
 // ensureSigningKey returns this browser's own signing key, generating
 // and persisting a fresh one the first time it's ever needed. A

@@ -12,7 +12,7 @@ package model
 import "strings"
 
 // ParseFormatKind maps a plugin's own string argument (the "kind" it
-// passed to OnDesign.toggleFormat) to a formatKind -- the plugin API's
+// passed to OpenDocs.toggleFormat) to a formatKind -- the plugin API's
 // wire format for what's otherwise an internal enum. (false) for
 // anything else, so plugin.go's dispatcher can report the plugin's own
 // mistake back as an apiError instead of silently doing nothing.
@@ -35,7 +35,7 @@ func ParseFormatKind(name string) (formatKind, bool) {
 }
 
 // ParseCaseKind is parseFormatKind's counterpart for
-// OnDesign.transformCase's own "kind" argument.
+// OpenDocs.transformCase's own "kind" argument.
 func ParseCaseKind(name string) (caseKind, bool) {
 	switch name {
 	case "upper":

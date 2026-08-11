@@ -1,4 +1,4 @@
-//go:build !ondesign_no_hyphenation
+//go:build !opendocs_no_hyphenation
 
 // hyphenation_patterns.go holds HyphenatePositions's own real
 // implementation -- the embedded hyph-en-us pattern data (see

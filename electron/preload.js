@@ -6,12 +6,12 @@
 // cross that boundary safely (contextIsolation: true, set in
 // main.js's own BrowserWindow, keeps the page from touching Node/
 // Electron internals directly; this exposes exactly one narrow
-// surface instead). ondesignElectron.listFonts() is fontpicker.go's
+// surface instead). opendocsElectron.listFonts() is fontpicker.go's
 // own feature-detection hook (systemFontsAvailable) for local machine
 // font enumeration -- see main.js's own 'list-fonts' IPC handler for
 // where the actual font-list package call happens.
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('ondesignElectron', {
+contextBridge.exposeInMainWorld('opendocsElectron', {
   listFonts: () => ipcRenderer.invoke('list-fonts'),
 });

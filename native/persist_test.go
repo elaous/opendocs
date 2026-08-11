@@ -31,7 +31,7 @@ func TestMain(m *testing.M) {
 // no *testing.T to call that on) -- os.MkdirTemp is the same
 // underlying primitive t.TempDir() itself uses.
 func filepathJoinTemp() string {
-	dir, err := os.MkdirTemp("", "ondesign-native-test-config")
+	dir, err := os.MkdirTemp("", "opendocs-native-test-config")
 	if err != nil {
 		panic(err)
 	}

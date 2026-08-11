@@ -1,23 +1,23 @@
-# OnDesign dev workflow. Run `make run` for the full path from a clean
+# OpenDocs dev workflow. Run `make run` for the full path from a clean
 # checkout: starts Postgres, applies migrations via Atlas, regenerates
 # .go from .gox, and runs the Gin dev server.
 #
 # DATABASE_URL matches docker-compose.yml's mapped host port (5434).
-DATABASE_URL := postgres://ondesign:ondesign@127.0.0.1:5434/ondesign?sslmode=disable
+DATABASE_URL := postgres://opendocs:opendocs@127.0.0.1:5434/opendocs?sslmode=disable
 
 .PHONY: run
 run: generate db-up db-migrate
 	DATABASE_URL="$(DATABASE_URL)" go run ./cmd/devserver
 
 # generate assumes gojiberry is checked out as a sibling directory of
-# the OnDesign repo (../../gojiberry from here) -- the same assumption
+# the OpenDocs repo (../../gojiberry from here) -- the same assumption
 # go.mod's replace directive makes, and the layout this repo was
 # actually developed against. This package moved to legacy/ when
-# OnDesign's architecture changed to the Go/buf/sqlc-based Open IDE
+# OpenDocs's architecture changed to the Go/buf/sqlc-based Open IDE
 # rooted one directory up; see the root README.
 .PHONY: generate
 generate:
-	cd ../../gojiberry && go run ./cmd/goxc ../OnDesign/legacy
+	cd ../../gojiberry && go run ./cmd/goxc ../opendocs/legacy
 
 .PHONY: db-up
 db-up:

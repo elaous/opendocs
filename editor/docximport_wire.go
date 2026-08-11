@@ -1,4 +1,4 @@
-//go:build js && wasm && !ondesign_no_docx
+//go:build js && wasm && !opendocs_no_docx
 
 // docximport_wire.go is the browser-side half of task #171's document
 // import: Import Word Document… (File menu, filemenu.go's own doc
@@ -12,7 +12,7 @@
 // shape newDocumentFromTemplate (templates.go) already uses for
 // model.ApplyTemplate.
 //
-// Excluded from an ondesign_no_docx build (task #181's own build-time
+// Excluded from an opendocs_no_docx build (task #181's own build-time
 // feature config) -- docximport_wire_stub.go is the matching stub,
 // wiring the same menu item to an explanatory alert instead of a real
 // import, so editor/docximport (which, like DOCX export, depends on

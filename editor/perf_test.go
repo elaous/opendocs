@@ -1,3 +1,5 @@
+//go:build e2e
+
 // perf_test.go: a memory-growth benchmark driven by
 // e2e/perf_memory.ts -- see that file's own doc comment for why this
 // has to drive a real browser rather than being computed natively.
@@ -53,7 +55,7 @@ const perfSampleEvery = 10
 func BenchmarkMemoryGrowth(b *testing.B) {
 	bunPath, chromiumPath := requirePlaywrightForBench(b)
 
-	cmd := exec.Command("go", "build", "-o", "main.wasm", "./cmd/ondesign")
+	cmd := exec.Command("go", "build", "-o", "main.wasm", "./cmd/opendocs")
 	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		b.Fatalf("building main.wasm: %v\n%s", err, out)

@@ -363,7 +363,7 @@ func Toolbar() gox.Node {
 		),
 		iconBtn("toolbar-find", "search", "Find & Replace (Ctrl+F)", ""),
 		iconBtn("toolbar-settings", "settings", "Theme, autosave interval, default page size", ""),
-		iconBtn("toolbar-plugins", "extension", "Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OnDesign.* API", ""),
+		iconBtn("toolbar-plugins", "extension", "Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OpenDocs.* API", ""),
 		gox.El("span", []gox.Attr{
 			gox.A("id", "save-status"),
 			gox.A("title", "Autosaves to this browser's local storage a short pause after your last edit"),

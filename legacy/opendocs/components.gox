@@ -3,7 +3,7 @@
 // pattern gojiberry/components itself uses -- none of them import
 // domrt, so the identical component will also drive a WASM-mounted
 // live editor later with no changes.
-package ondesign
+package opendocs
 
 import (
 	"strings"

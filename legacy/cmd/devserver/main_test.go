@@ -11,7 +11,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/elaous/opendocs/legacy/ondesign"
+	"github.com/elaous/opendocs/legacy/opendocs"
 )
 
 // TestDevserverEndToEnd exercises the seed -> list -> view flow
@@ -21,7 +21,7 @@ import (
 func TestDevserverEndToEnd(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		dsn = "postgres://ondesign:ondesign@127.0.0.1:5434/ondesign?sslmode=disable"
+		dsn = "postgres://opendocs:opendocs@127.0.0.1:5434/opendocs?sslmode=disable"
 	}
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
@@ -33,7 +33,7 @@ func TestDevserverEndToEnd(t *testing.T) {
 	}
 	t.Cleanup(func() { db.Exec(`DELETE FROM chapters`) })
 
-	store := ondesign.NewStore(db)
+	store := opendocs.NewStore(db)
 	srv := httptest.NewServer(newRouter(store))
 	defer srv.Close()
 

@@ -41,7 +41,7 @@ import (
 // collide with an unrelated compose project (including a human
 // developer's own already-running `docker compose up` for manual
 // testing) on the same machine.
-const composeProjectName = "ondesign-integration-test"
+const composeProjectName = "opendocs-integration-test"
 
 func TestComposeStackRoundTrip(t *testing.T) {
 	repoRoot := requireComposeInfra(t)

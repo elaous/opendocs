@@ -1,4 +1,4 @@
-package ondesign
+package opendocs
 
 import (
 	"context"
@@ -50,14 +50,14 @@ type ChapterRecord struct {
 func (s *Store) CreateChapter(ctx context.Context, chapter Chapter) (string, error) {
 	content, err := json.Marshal(chapter)
 	if err != nil {
-		return "", fmt.Errorf("ondesign: encoding chapter: %w", err)
+		return "", fmt.Errorf("opendocs: encoding chapter: %w", err)
 	}
 	id := uuid.NewString()
 	query := sqlQuery(`//language=SQL
 		INSERT INTO chapters (id, content) VALUES ($1, $2)
 	`)
 	if _, err := s.db.ExecContext(ctx, query, id, content); err != nil {
-		return "", fmt.Errorf("ondesign: creating chapter: %w", err)
+		return "", fmt.Errorf("opendocs: creating chapter: %w", err)
 	}
 	return id, nil
 }
@@ -70,11 +70,11 @@ func (s *Store) GetChapter(ctx context.Context, id string) (*Chapter, error) {
 	`)
 	var content []byte
 	if err := s.db.QueryRowContext(ctx, query, id).Scan(&content); err != nil {
-		return nil, fmt.Errorf("ondesign: getting chapter %s: %w", id, err)
+		return nil, fmt.Errorf("opendocs: getting chapter %s: %w", id, err)
 	}
 	var chapter Chapter
 	if err := json.Unmarshal(content, &chapter); err != nil {
-		return nil, fmt.Errorf("ondesign: decoding chapter %s: %w", id, err)
+		return nil, fmt.Errorf("opendocs: decoding chapter %s: %w", id, err)
 	}
 	return &chapter, nil
 }
@@ -89,7 +89,7 @@ func (s *Store) ListChapters(ctx context.Context) ([]ChapterRecord, error) {
 	`)
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
-		return nil, fmt.Errorf("ondesign: listing chapters: %w", err)
+		return nil, fmt.Errorf("opendocs: listing chapters: %w", err)
 	}
 	defer rows.Close()
 
@@ -97,7 +97,7 @@ func (s *Store) ListChapters(ctx context.Context) ([]ChapterRecord, error) {
 	for rows.Next() {
 		var r ChapterRecord
 		if err := rows.Scan(&r.ID, &r.Title); err != nil {
-			return nil, fmt.Errorf("ondesign: listing chapters: %w", err)
+			return nil, fmt.Errorf("opendocs: listing chapters: %w", err)
 		}
 		out = append(out, r)
 	}
@@ -114,14 +114,14 @@ func (s *Store) SeedIfEmpty(ctx context.Context) error {
 		SELECT count(*) FROM chapters
 	`)
 	if err := s.db.QueryRowContext(ctx, query).Scan(&count); err != nil {
-		return fmt.Errorf("ondesign: counting chapters: %w", err)
+		return fmt.Errorf("opendocs: counting chapters: %w", err)
 	}
 	if count > 0 {
 		return nil
 	}
 	chapter, err := LoadSeedChapter()
 	if err != nil {
-		return fmt.Errorf("ondesign: loading seed chapter: %w", err)
+		return fmt.Errorf("opendocs: loading seed chapter: %w", err)
 	}
 	_, err = s.CreateChapter(ctx, *chapter)
 	return err

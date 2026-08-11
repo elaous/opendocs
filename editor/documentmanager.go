@@ -62,7 +62,7 @@ const docManagerLongPressSlop = 10.0
 // backend the document itself is saved through, since which document
 // is open is this browser's own bookkeeping, not something a Remote
 // backend's other clients should see or share.
-const docManagerStorageKey = "ondesign-current-doc"
+const docManagerStorageKey = "opendocs-current-doc"
 
 // loadCurrentDocID returns the last-open document's own ID, or
 // storage.DefaultDocID (the fixed single-document key every install

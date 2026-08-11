@@ -141,7 +141,7 @@
 // model.LayoutDocument's own footnoteReserved reserved for it.
 //
 // Real CRDT sync/live-collab (Phase 45, sync.go) is wired here too,
-// opt-in via the ONDESIGN_SYNC_URL environment variable (native has no
+// opt-in via the OPENDOCS_SYNC_URL environment variable (native has no
 // page URL to carry editor/main.gox.go's own ?sync= param) -- a
 // periodic doc.SyncTick call against a real gojiberry/syncserver relay
 // over plain net/http, driven by op.InvalidateCmd rather than a
@@ -160,7 +160,7 @@
 // FootnotePanel), no other panels mounted, no multi-cursor, no
 // blinking caret. It exists so the module has a real entry point to
 // grow from, not because this window
-// is a usable app yet (see OnDesign/docs/ROADMAP.md, task #107).
+// is a usable app yet (see opendocs/docs/ROADMAP.md, task #107).
 package main
 
 import (
@@ -190,7 +190,7 @@ const syncTickInterval = 1200 * time.Millisecond
 func main() {
 	go func() {
 		w := new(app.Window)
-		w.Option(app.Title("OnDesign native (preview)"))
+		w.Option(app.Title("OpenDocs native (preview)"))
 		if err := run(w); err != nil {
 			log.Fatal(err)
 		}
@@ -250,15 +250,15 @@ func run(w *app.Window) error {
 
 	// Sync (task #107, Phase 45) is opt-in only, the native counterpart
 	// to editor/main.gox.go's own ?sync=-URL-param gate -- native has
-	// no page URL to carry one, so ONDESIGN_SYNC_URL fills the
+	// no page URL to carry one, so OPENDOCS_SYNC_URL fills the
 	// identical role: unset (the common case), doc.SyncEnabled() stays
 	// false and every SyncTick call below is a real no-op, the same
 	// "no extra cost for a solo user" contract wireSync's own doc
 	// comment describes.
-	if syncURL := os.Getenv("ONDESIGN_SYNC_URL"); syncURL != "" {
+	if syncURL := os.Getenv("OPENDOCS_SYNC_URL"); syncURL != "" {
 		doc.EnableSync(syncURL)
 	}
-	syncDisplayName := os.Getenv("ONDESIGN_SYNC_NAME")
+	syncDisplayName := os.Getenv("OPENDOCS_SYNC_NAME")
 	if syncDisplayName == "" {
 		syncDisplayName = "Anonymous" // mirrors presenceDisplayName's own fallback
 	}
@@ -277,7 +277,7 @@ func run(w *app.Window) error {
 
 	// Grammar LLM (task #107, Phase 46) is opt-in via cfg's own
 	// GrammarBackendURL rather than a fresh env var -- unlike sync's
-	// ONDESIGN_SYNC_URL (native has no page URL to carry sync's own
+	// OPENDOCS_SYNC_URL (native has no page URL to carry sync's own
 	// ?sync= param), a real Grammar Backend URL field already exists on
 	// Settings (native.SettingsForm, wired by Phase 25's own
 	// WireSettingsPanel), so this is checked fresh every frame below

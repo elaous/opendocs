@@ -1,4 +1,4 @@
-// Package main implements OnDesign's canvas-rendered block editor:
+// Package main implements OpenDocs's canvas-rendered block editor:
 // the "Google Docs meets Notion" generic block model (paragraph,
 // heading, bullet/numbered list, quote, code), ported from
 // gojiberry/examples/canvas-editor-app and generalized from flat rich

@@ -20,7 +20,7 @@ import { assert, report, launchEditor } from './testkit';
   {
     const { browser, page, errors } = await launchEditor(port, chromiumPath, '#auth_token=test-token-abc123');
 
-    const stored = await page.evaluate(() => localStorage.getItem('ondesign-auth-token'));
+    const stored = await page.evaluate(() => localStorage.getItem('opendocs-auth-token'));
     assert(stored === 'test-token-abc123', `expected the auth token stored in localStorage, got ${JSON.stringify(stored)}`);
 
     const hash = await page.evaluate(() => window.location.hash);

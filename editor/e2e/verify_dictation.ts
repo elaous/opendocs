@@ -8,7 +8,7 @@
 // a synthetic fake audio track has no real speech in it to recognize
 // even if it were), so /transcribe is mocked via page.route the same
 // way verify_voiceover.ts's own /speak mock stands in for Piper --
-// this only exercises OnDesign's own capture/resample/encode/insert
+// this only exercises OpenDocs's own capture/resample/encode/insert
 // pipeline, not whisper.cpp's real recognition accuracy.
 import { assert, docState, field, clearDoc, clickCanvas, launchEditor, report } from './testkit';
 

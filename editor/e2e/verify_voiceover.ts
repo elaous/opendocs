@@ -6,7 +6,7 @@
 // Piper-backed gojiberry/voiceserver isn't reachable from this
 // sandboxed suite, so /speak is mocked via page.route the same way
 // verify_canvascontextmenu.ts's own configured-Translate-backend case
-// already mocks /translate -- this only exercises OnDesign's own
+// already mocks /translate -- this only exercises OpenDocs's own
 // request-shape/response-handling, not Piper's real audio quality.
 import { assert, clearDoc, clickCanvas, launchEditor, report } from './testkit';
 

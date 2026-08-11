@@ -1,6 +1,6 @@
 # `editor/` — architecture notes
 
-A file-by-file walkthrough of OnDesign's editor package: the
+A file-by-file walkthrough of OpenDocs's editor package: the
 document model, layout engine, rendering, and every feature built
 on top of them. See the top-level [README](../README.md) for the
 project overview, [TESTING.md](TESTING.md) for how this is

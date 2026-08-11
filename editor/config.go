@@ -28,7 +28,7 @@ import (
 	"github.com/elaous/opendocs/editor/storage"
 )
 
-const configStorageKey = "ondesign-editor-config"
+const configStorageKey = "opendocs-editor-config"
 
 // loadConfig restores settings saved by an earlier session via
 // parseConfig -- see its own doc comment for the missing-field/

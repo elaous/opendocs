@@ -3,9 +3,9 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ondesign
-      POSTGRES_PASSWORD: ondesign
-      POSTGRES_DB: ondesign
+      POSTGRES_USER: opendocs
+      POSTGRES_PASSWORD: opendocs
+      POSTGRES_DB: opendocs
     ports:
       # Host port 5434: gojiberry/examples/canvas-app already claims
       # 5433 for its own Postgres, and a native install usually claims
@@ -13,15 +13,15 @@ services:
       # ever running at once.
       - "5434:5432"
     volumes:
-      - ondesign-db-data:/var/lib/postgresql/data
+      - opendocs-db-data:/var/lib/postgresql/data
       # No docker-entrypoint-initdb.d mount: Atlas (atlas.hcl) owns
       # applying migrations, via `make db-migrate`, and tracks what's
       # applied in its own atlas_schema_revisions table.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ondesign -d ondesign"]
+      test: ["CMD-SHELL", "pg_isready -U opendocs -d opendocs"]
       interval: 2s
       timeout: 3s
       retries: 20
 
 volumes:
-  ondesign-db-data:
+  opendocs-db-data:

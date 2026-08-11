@@ -8,6 +8,11 @@
    every variable below it; nothing else in this file needs to know
    which theme is active. */
 :root {
+  /* OpenDocs brand colors (editor/assets/brand) -- sampled directly
+     from wordmark.svg's own fill/stroke values, not eyeballed, so
+     any CSS use of the brand stays in sync with the logo itself. */
+  --brand-blue: #057efe;
+  --brand-cyan: #0cc0df;
   --bg: #fff;
   --text: #111827;
   --muted: #6b7280;
@@ -16,7 +21,7 @@
   --panel-border: #d1d5db;
   --panel-divider: #e5e7eb;
   --hover-bg: #f3f4f6;
-  --active-bg: #e0e7ff;
+  --active-bg: #daecff;
 }
 body.dark {
   --bg: #1a1d24;
@@ -27,7 +32,7 @@ body.dark {
   --panel-border: #3f4654;
   --panel-divider: #3f4654;
   --hover-bg: #333a48;
-  --active-bg: #3730a3;
+  --active-bg: #175090;
 }
 /* overflow: hidden on html -- not just the #doc-state fix just
    above -- is the real belt-and-suspenders fix for the page
@@ -45,6 +50,12 @@ body.dark {
    keeps on scrolling" behavior this is for.  */
 html { overflow: hidden; }
 body { font-family: sans-serif; margin: 1em; background: var(--bg); color: var(--text); }
+/* The wordmark logo (editor/assets/brand/wordmark.svg) stands in for
+   the plain-text "OpenDocs editor" title this <h1> used to hold;
+   img's own alt text still carries that same string for the
+   accessible name/heading structure. */
+#app-header { margin: 0 0 0.4em; line-height: 0; }
+#app-header img { display: block; }
 /* flex-wrap so a narrow window stacks the buttons into more rows
    instead of overflowing the page horizontally (which would give
    the page itself a sideways scrollbar). */
@@ -165,7 +176,7 @@ body { font-family: sans-serif; margin: 1em; background: var(--bg); color: var(-
 /* Toolbar button tooltips: gojiberry/components' own Tooltip
    (btn/btnNode/iconBtn/iconBtnNode/selectEl, ui/toolbar.gox) --
    reused for its class names/pure-CSS :hover/:focus-within
-   mechanism, not its own tooltip.css, so this can use OnDesign's
+   mechanism, not its own tooltip.css, so this can use OpenDocs's
    own --panel-bg/--text/--panel-border tokens (light+dark) instead
    of gojiberry's separate --gj-* ones. Exists specifically because
    the plain title="..." attribute it replaces relies on the

@@ -1,4 +1,4 @@
-// Package ondesign is the OnDesign domain: a schema-first content
+// Package opendocs is the OpenDocs domain: a schema-first content
 // model for RPG rulebooks/adventures, plus the gox components, store,
 // and API/dev-server handlers that render it. The schema below is
 // deliberately system-agnostic -- it models what a stat block, roll
@@ -7,7 +7,7 @@
 // any one ruleset's field names (AD&D 2e's AC/THAC0 vs. 5e's AC/DC),
 // so a new game system's own house style needs new content, not a
 // schema change.
-package ondesign
+package opendocs
 
 // StatLine is one entry on a stat block's summary line, e.g. {"AC",
 // "5"} or {"MV", "12"}. Kept as an ordered slice rather than a map:

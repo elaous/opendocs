@@ -177,7 +177,7 @@ var UITranslations = map[string]map[string]string{
 		"Dictate -- speech to text (needs a configured Voice backend)":               "Dictar: voz a texto (requiere un backend de voz configurado)",
 		"Find & Replace (Ctrl+F)":                     "Buscar y reemplazar (Ctrl+F)",
 		"Theme, autosave interval, default page size": "Tema, intervalo de autoguardado, tamaño de página predeterminado",
-		"Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OnDesign.* API": "Cargar un plugin JS aislado: se ejecuta en un Worker aislado sin acceso al DOM/window, solo la API OnDesign.* expuesta",
+		"Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OpenDocs.* API": "Cargar un plugin JS aislado: se ejecuta en un Worker aislado sin acceso al DOM/window, solo la API OpenDocs.* expuesta",
 		"Saved": "Guardado",
 		"Autosaves to this browser's local storage a short pause after your last edit":                     "Se autoguarda en el almacenamiento local de este navegador poco después de su última edición",
 		"Word/character/page count -- switches to the active selection's own counts whenever there is one": "Recuento de palabras/caracteres/páginas: cambia al recuento de la selección activa cuando hay una",

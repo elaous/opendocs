@@ -115,7 +115,7 @@ wired to a real canvas.
     constructor parameter rather than a package-level constant since
     it's this app's own legacy key, not something a generic storage
     package should hardcode); any other ID gets its own
-    `"ondesign-doc-"`-prefixed key instead, ready for a future
+    `"opendocs-doc-"`-prefixed key instead, ready for a future
     document manager to use without a redesign.
   - **IndexedDB** (`IndexedDBAdapter`) -- built directly on
     `gojiberry/domrt/browser`'s existing `OpenDatabase`/`Database`/
@@ -294,11 +294,11 @@ wired to a real canvas.
   `postMessage` boundary. `pluginShimJS` (a Go string constant,
   prepended to whatever the user pastes before it becomes the Worker's
   own script) wraps the raw `postMessage` protocol in an async,
-  Promise-based `OnDesign.*` API a plugin author calls directly --
-  `await OnDesign.insertText("hi")` -- without needing to know
+  Promise-based `OpenDocs.*` API a plugin author calls directly --
+  `await OpenDocs.insertText("hi")` -- without needing to know
   `postMessage` exists; `self.<name> = async function () {...}` is how
   a plugin defines a runnable command, announced to the host via
-  `OnDesign.registerCommand(name, label)` (rendered as a "Run: label"
+  `OpenDocs.registerCommand(name, label)` (rendered as a "Run: label"
   button in the panel) and invoked by a `{type: "run", command: name}`
   message when clicked. `pluginAPIDispatch` (`plugin.go`) is the
   whitelist itself: `toggleFormat`/`transformCase`/`applyStyle`/
@@ -325,7 +325,7 @@ wired to a real canvas.
   several Workers, there's just one slot's worth of panel today.
   `loadPlugin` appends a trailing `self.postMessage({type:'ready'})` to
   the Worker's own script, after the user's own top-level code (where
-  `OnDesign.registerCommand` calls actually happen) -- `"plugin
+  `OpenDocs.registerCommand` calls actually happen) -- `"plugin
   loaded"` is only logged once that `"ready"` message arrives
   (`handlePluginMessage`'s own case for it), not synchronously inside
   `loadPlugin` itself. `postMessage` preserves delivery order within

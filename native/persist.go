@@ -65,7 +65,7 @@ const docFileName = "document.json"
 // docDir resolves the directory persist.go's own file lives in:
 // os.UserConfigDir() (respecting $XDG_CONFIG_HOME on Linux, the
 // platform-appropriate equivalent elsewhere) joined with
-// "ondesign-native", created if it doesn't exist yet. A function, not
+// "opendocs-native", created if it doesn't exist yet. A function, not
 // a package-level var, so a test can override HOME/XDG_CONFIG_HOME in
 // its own environment and get a fresh answer each call rather than one
 // resolved at package-init time.
@@ -74,7 +74,7 @@ func docDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(base, "ondesign-native")
+	dir := filepath.Join(base, "opendocs-native")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}

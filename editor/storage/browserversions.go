@@ -1,8 +1,8 @@
 //go:build js && wasm
 
 // browserversions.go implements VersionStore (versions.go) via its own
-// dedicated IndexedDB database -- "ondesign-versions", entirely separate
-// from IndexedDBAdapter's own "ondesign" database above, precisely
+// dedicated IndexedDB database -- "opendocs-versions", entirely separate
+// from IndexedDBAdapter's own "opendocs" database above, precisely
 // because version history doesn't follow a document's own configurable
 // live storage.Adapter choice (see versions.go's own doc comment for
 // why). Mirrors IndexedDBAdapter's ensureOpen/Transaction/ObjectStore
@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	indexedDBVersionsName      = "ondesign-versions"
+	indexedDBVersionsName      = "opendocs-versions"
 	indexedDBVersionsVersion   = 1
 	indexedDBVersionsStoreName = "versions"
 	indexedDBVersionsStoreKey  = "key"

@@ -1,8 +1,8 @@
-//go:build js && wasm && ondesign_no_docx
+//go:build js && wasm && opendocs_no_docx
 
 // docximport_wire_stub.go is docximport_wire.go's excluded-build
 // counterpart -- task #181's build-time feature config. Built with
-// `-tags ondesign_no_docx`, this keeps File menu > Import Word
+// `-tags opendocs_no_docx`, this keeps File menu > Import Word
 // Document… clickable (the .gox-rendered menu item itself isn't
 // conditionally compiled, so it's still there) but explains why
 // nothing happens instead of silently doing nothing, the same

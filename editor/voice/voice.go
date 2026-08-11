@@ -1,7 +1,7 @@
 //go:build js && wasm
 
 // Package voice is task #116/#117's own thin fetch wrapper around a
-// gojiberry/voiceserver deployment -- the same "OnDesign defines its
+// gojiberry/voiceserver deployment -- the same "OpenDocs defines its
 // own simple contract, a small standalone gojiberry server hides the
 // real tool behind it" shape editor/translate takes for DeepL, kept as
 // a single flat wasm-only file (like translate, not split into a pure

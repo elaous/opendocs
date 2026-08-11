@@ -13,7 +13,7 @@
 # running on localhost:11434, callable straight from the browser (no
 # API key to hold, unlike TranslateBackendURL's own hosted-service
 # case) -- not attempted here beyond standing the service itself up;
-# OnDesign's own client-side integration (an AppConfig field, the
+# OpenDocs's own client-side integration (an AppConfig field, the
 # actual /api/generate call) is still open, tracked there.
 #
 # Model selection, in priority order:

@@ -2,7 +2,8 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <title>OnDesign editor</title>
+  <title>OpenDocs editor</title>
+  <link rel="icon" type="image/svg+xml" href="assets/brand/icon.svg">
   <!-- A real web font for the toolbar's Font picker (canvas text uses
        whatever fonts the page has loaded, same as DOM text), and the
        toolbar/menu icon font (Material Symbols) -- both self-hosted
@@ -42,7 +43,9 @@
 <body>
   <!-- GENERATED:BEGIN via `go run ./cmd/genindex` from editor/ui/*.gox -- DO NOT EDIT below, edit editor/ui/*.gox instead -->
 <span style="font-family: Lora, serif; position: absolute; visibility: hidden;" aria-hidden="true">.</span>
-<h1>OnDesign editor</h1>
+<h1 id="app-header">
+  <img src="assets/brand/wordmark.png" alt="OpenDocs editor" height="32">
+</h1>
 <p>Click into the canvas to place the cursor, type to insert text, drag to select, then format it with the toolbar or Ctrl/Cmd+B/I/U (Bold/Italic/Underline), Ctrl/Cmd+. (Superscript), or Ctrl/Cmd+Shift+U/L (upper/lowercase). Shift+Enter inserts a soft line break within the current block; plain Enter starts a new one. Type &#34;# &#34;, &#34;## &#34;, &#34;### &#34;, &#34;- &#34;/&#34;* &#34;, &#34;1. &#34;, &#34;&gt; &#34;, or &#34;```&#34; at the start of a line to turn it into a heading, bullet/numbered list item, quote, or code block -- the same Markdown-shortcut convention Notion and Google Docs use. Everything below the toolbar is drawn with Context2D -- there is no contenteditable or &lt;textarea&gt; anywhere.</p>
 <div id="signin-gate" class="signin-gate hidden">
   <div class="signin-gate-inner">
@@ -349,7 +352,7 @@
   </span><span class="gj-tooltip">
     <button id="toolbar-settings" aria-label="Theme, autosave interval, default page size"><span class="material-symbols-outlined" aria-hidden="true">settings</span></button><span class="gj-tooltip-bubble gj-tooltip-bottom" role="tooltip">Theme, autosave interval, default page size</span>
   </span><span class="gj-tooltip">
-    <button id="toolbar-plugins" aria-label="Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OnDesign.* API"><span class="material-symbols-outlined" aria-hidden="true">extension</span></button><span class="gj-tooltip-bubble gj-tooltip-bottom" role="tooltip">Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OnDesign.* API</span>
+    <button id="toolbar-plugins" aria-label="Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OpenDocs.* API"><span class="material-symbols-outlined" aria-hidden="true">extension</span></button><span class="gj-tooltip-bubble gj-tooltip-bottom" role="tooltip">Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OpenDocs.* API</span>
   </span><span id="save-status" title="Autosaves to this browser&#39;s local storage a short pause after your last edit">Saved</span><span id="wc-count" title="Word/character/page count -- switches to the active selection&#39;s own counts whenever there is one"></span>
 </div>
 <div id="find-panel" class="find-panel hidden">
@@ -816,11 +819,11 @@
   <div class="style-editor-inner settings-inner plugins-inner">
     <button id="plugins-close" class="style-editor-closebtn" title="Close">×</button>
     <h3 id="plugins-heading">Plugins</h3>
-    <p class="plugins-hint">Runs in a sandboxed Worker -- no DOM/window access, only <code>OnDesign.*</code>: <code>toggleFormat</code>, <code>transformCase</code>, <code>applyStyle</code>, <code>findReplace</code>, <code>insertText</code>, <code>getText</code>, <code>registerCommand</code>, <code>log</code>.</p>
-    <textarea id="plugins-source" rows="8" placeholder="OnDesign.registerCommand(&#39;shout&#39;, &#39;Uppercase selection&#39;);
+    <p class="plugins-hint">Runs in a sandboxed Worker -- no DOM/window access, only <code>OpenDocs.*</code>: <code>toggleFormat</code>, <code>transformCase</code>, <code>applyStyle</code>, <code>findReplace</code>, <code>insertText</code>, <code>getText</code>, <code>registerCommand</code>, <code>log</code>.</p>
+    <textarea id="plugins-source" rows="8" placeholder="OpenDocs.registerCommand(&#39;shout&#39;, &#39;Uppercase selection&#39;);
 self.shout = async function () {
-  await OnDesign.transformCase(&#39;upper&#39;);
-  OnDesign.log(&#39;done&#39;);
+  await OpenDocs.transformCase(&#39;upper&#39;);
+  OpenDocs.log(&#39;done&#39;);
 };"></textarea>
     <div class="style-editor-actions">
       <span class="gj-tooltip">

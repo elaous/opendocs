@@ -17,7 +17,7 @@ import (
 	"github.com/elaous/opendocs/editor/model"
 )
 
-const keyBindingsStorageKey = "ondesign-keybindings"
+const keyBindingsStorageKey = "opendocs-keybindings"
 
 // loadKeyBindings restores a saved table via model.ParseKeyBindings --
 // see its own doc comment for the missing/corrupt-save fallback

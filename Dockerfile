@@ -1,4 +1,4 @@
-# The OnDesign client's own container image: builds the WASM bundle
+# The OpenDocs client's own container image: builds the WASM bundle
 # (same three artifacts `make wasm`/`make run` -- editor/Makefile --
 # produce for local dev: main.wasm, wasm_exec.js, and the already-
 # checked-in editor/index.html) and serves it as static files.
@@ -8,7 +8,7 @@
 # /home/user with /home/user/opendocs and /home/user/gojiberry both
 # present, run:
 #
-#   docker build -f opendocs/Dockerfile -t ondesign-editor .
+#   docker build -f opendocs/Dockerfile -t opendocs-editor .
 #
 # not `docker build .` from inside opendocs itself. This mirrors
 # go.mod's own `replace github.com/elaous/gojiberry => ../gojiberry`
@@ -29,7 +29,7 @@ WORKDIR /repo
 COPY gojiberry/ ./gojiberry/
 COPY opendocs/ ./opendocs/
 WORKDIR /repo/opendocs/editor
-RUN GOOS=js GOARCH=wasm go build -o main.wasm ./cmd/ondesign \
+RUN GOOS=js GOARCH=wasm go build -o main.wasm ./cmd/opendocs \
 	&& cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" .
 
 # nginx's own default mime.types already maps .wasm to application/

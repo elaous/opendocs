@@ -1,4 +1,4 @@
-//go:build !ondesign_no_docx
+//go:build !opendocs_no_docx
 
 // exportsnapshot_docx.go holds ExportDOCX's own real implementation,
 // split out of exportsnapshot.go so it (and, with it, the

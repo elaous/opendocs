@@ -1,42 +1,17 @@
+//go:build e2e
+
 package editor
 
 import (
 	"fmt"
-	"mime"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 )
-
-// init registers .css's own MIME type explicitly, overriding whatever
-// (if anything) this host's own /etc/mime.types provides -- every one
-// of this package's own e2e tests serves index.html plus its sibling
-// fonts.css/style.css through a plain httptest.NewServer(http.
-// FileServer(http.Dir("."))), which asks Go's mime package for each
-// file's own Content-Type by extension. That package's own OS-specific
-// initMime loads whichever system mime.types file(s) it finds (Unix
-// only, and only if present at all) *instead of* a hardcoded built-in
-// table, so a sufficiently minimal host's own mime.types could
-// genuinely lack a .css entry -- http.FileServer would then fall back
-// to content-sniffing, read plain CSS text, and serve it as
-// "text/plain", which every modern browser's own strict MIME-type
-// checking refuses to apply as a stylesheet at all. Defensive, not a
-// fix for a failure actually traced to this cause here (this
-// package's own e2e failures after fonts.css/style.css were
-// introduced turned out to be a *different* bug, buildWASMVariant's
-// own curated file-copy list not yet including them at all -- a plain
-// 404, whose own response body also happens to read "text/plain",
-// looking deceptively similar) -- kept anyway since it's a real,
-// possible gap and costs nothing to close. mime.AddExtensionType is
-// idempotent and safe to call unconditionally.
-func init() {
-	_ = mime.AddExtensionType(".css", "text/css; charset=utf-8")
-}
 
 // editorE2EScripts is the set of independent, parallel-runnable
 // scripts a plain verify.js once was, split (per family: core
@@ -235,63 +210,5 @@ func requirePlaywright(t *testing.T) (bunPath, chromiumPath string) {
 	return bunExePath, chromiumExePath
 }
 
-// wasmBuildOnce/wasmBuildErr and wasmExecJSOnce/wasmExecJSErr guard
-// buildWASM/ensureWasmExecJS so the actual build/copy work happens at
-// most once per test binary run, however many of this package's own
-// e2e Test functions (TestEditorEndToEnd, TestFontPickerEndToEnd,
-// TestSpecialCharPickerFontBrowseEndToEnd) call them -- each still
-// calls buildWASM/ensureWasmExecJS itself, since a test file shouldn't
-// have to know whether some other file's test already did, but with
-// `go test`'s own top-level tests (and now TestEditorEndToEnd's own
-// subtests) able to run in parallel via t.Parallel(), two of them
-// racing to `go build -o main.wasm ./cmd/ondesign` at once would otherwise risk one
-// truncating the file mid-read by an httptest server already serving
-// it to a live browser page.
-var (
-	wasmBuildOnce sync.Once
-	wasmBuildErr  error
-
-	wasmExecJSOnce sync.Once
-	wasmExecJSErr  error
-)
-
-// buildWASM cross-compiles cmd/ondesign (the thin package main shim
-// over this package) for GOOS=js GOARCH=wasm into main.wasm, the same
-// build a real `make wasm` performs.
-func buildWASM(t *testing.T) error {
-	t.Helper()
-	wasmBuildOnce.Do(func() {
-		cmd := exec.Command("go", "build", "-o", "main.wasm", "./cmd/ondesign")
-		cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Logf("go build output:\n%s", out)
-		}
-		wasmBuildErr = err
-	})
-	return wasmBuildErr
-}
-
-// ensureWasmExecJS copies the Go toolchain's own wasm_exec.js next to
-// main.wasm if it isn't already there.
-func ensureWasmExecJS(t *testing.T) error {
-	t.Helper()
-	wasmExecJSOnce.Do(func() {
-		if _, err := os.Stat("wasm_exec.js"); err == nil {
-			return
-		}
-		out, err := exec.Command("go", "env", "GOROOT").Output()
-		if err != nil {
-			wasmExecJSErr = err
-			return
-		}
-		src := filepath.Join(strings.TrimSpace(string(out)), "lib", "wasm", "wasm_exec.js")
-		data, err := os.ReadFile(src)
-		if err != nil {
-			wasmExecJSErr = err
-			return
-		}
-		wasmExecJSErr = os.WriteFile("wasm_exec.js", data, 0o644)
-	})
-	return wasmExecJSErr
-}
+// buildWASM/ensureWasmExecJS live in wasmbuild_test.go, shared with
+// the cdp-tagged suite -- see that file's own doc comment for why.

@@ -8,9 +8,9 @@ import (
 )
 
 // buildtags_test.go covers task #181's own build-time feature config:
-// a real Go build tag per excludable subsystem (ondesign_no_docx,
-// ondesign_no_hyphenation), each paired with a matching stub file
-// under the negated tag so cmd/ondesign never needs conditional logic
+// a real Go build tag per excludable subsystem (opendocs_no_docx,
+// opendocs_no_hyphenation), each paired with a matching stub file
+// under the negated tag so cmd/opendocs never needs conditional logic
 // of its own, the same "one file compiles in, a matching stub
 // compiles out" shape task #170's own authgate.go established with
 // ldflags-set build variables (buildWASMVariant, authgate_test.go),
@@ -30,7 +30,7 @@ import (
 func buildWASMTagged(t *testing.T, tags string) {
 	t.Helper()
 	dir := t.TempDir()
-	cmd := exec.Command("go", "build", "-tags", tags, "-o", filepath.Join(dir, "main.wasm"), "./cmd/ondesign")
+	cmd := exec.Command("go", "build", "-tags", tags, "-o", filepath.Join(dir, "main.wasm"), "./cmd/opendocs")
 	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("building main.wasm with -tags %q: %v\n%s", tags, err, out)
@@ -39,9 +39,9 @@ func buildWASMTagged(t *testing.T, tags string) {
 
 func TestBuildTagsCompile(t *testing.T) {
 	for _, tags := range []string{
-		"ondesign_no_docx",
-		"ondesign_no_hyphenation",
-		"ondesign_no_docx ondesign_no_hyphenation",
+		"opendocs_no_docx",
+		"opendocs_no_hyphenation",
+		"opendocs_no_docx opendocs_no_hyphenation",
 	} {
 		tags := tags
 		t.Run(tags, func(t *testing.T) {

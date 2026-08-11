@@ -120,7 +120,7 @@ func TestEncodeWAV16ClampsOutOfRangeSamples(t *testing.T) {
 
 // decodeWAV16PCM reads a WAV file EncodeWAV16 produced back into
 // float32 samples in [-1, 1] -- a private test-only inverse, since
-// nothing outside this test file needs to decode a WAV OnDesign itself
+// nothing outside this test file needs to decode a WAV OpenDocs itself
 // only ever writes, never reads.
 func decodeWAV16PCM(t *testing.T, wav []byte) []float32 {
 	t.Helper()
