@@ -457,6 +457,25 @@ jobs:
 
       # go test itself builds main.wasm, stages wasm_exec.js, and runs
       # every e2e/*.ts script through bun + the Chromium resolved
+      # The chromedp suite (cdptestkit_test.go's own doc comment: a
+      # from-scratch Go port of the same e2e/*.ts scenarios, purely
+      # additive) reuses the exact same Chromium binary resolved above
+      # -- no bun/Playwright install of its own needed. Runs first:
+      # it's pure Go (no bun/Playwright/network-dependent dictionary
+      # fetch involved at all), so a failure here is never confused
+      # with the Playwright suite's own separate flakiness sources.
+      # Sequential within a shard (no t.Parallel()): see
+      # cdptestkit_test.go's own doc comment for why real headless
+      # Chromium instances contend badly under limited CPU counts --
+      # the matrix split above is what actually parallelizes this
+      # suite now, across isolated runners rather than within one
+      # process.
+      - name: go test -tags cdp ./... (shard ${{ matrix.shard }})
+        working-directory: opendocs/editor
+        run: go test -tags cdp -run "${{ matrix.cdp_run }}" ./... -count=1
+
+      # go test itself builds main.wasm, stages wasm_exec.js, and runs
+      # every e2e/*.ts script through bun + the Chromium resolved
       # above (editor_test.go's own requirePlaywright/PLAYWRIGHT_CHROMIUM).
       # -tags e2e, not a bare go test ./... -- the browser-driven e2e
       # and cdp suites are opt-in (see editor/Makefile's own
@@ -464,22 +483,10 @@ jobs:
       # already covers everything that builds untagged. -run restricts
       # this shard to its own matrix.e2e_run slice -- see this job's
       # own top-level doc comment for exactly what that pattern
-      # matches and why.
+      # matches and why. Runs second (after cdp): if this shard is
+      # going to fail, cdp's own pure-Go, no-network-dependency run
+      # already told us so before paying for bun/Playwright/Chromium
+      # setup here too.
       - name: go test -tags e2e ./... (shard ${{ matrix.shard }})
         working-directory: opendocs/editor
         run: go test -tags e2e -run "${{ matrix.e2e_run }}" ./...
-
-      # The chromedp suite (cdptestkit_test.go's own doc comment: a
-      # from-scratch Go port of the same e2e/*.ts scenarios, purely
-      # additive) reuses the exact same Chromium binary resolved above
-      # -- no bun/Playwright install of its own needed -- so it runs
-      # here rather than paying for a second job's worth of checkout/
-      # Go-setup/Chromium-install. Sequential within a shard (no
-      # t.Parallel()): see cdptestkit_test.go's own doc comment for
-      # why real headless Chromium instances contend badly under
-      # limited CPU counts -- the matrix split above is what actually
-      # parallelizes this suite now, across isolated runners rather
-      # than within one process.
-      - name: go test -tags cdp ./... (shard ${{ matrix.shard }})
-        working-directory: opendocs/editor
-        run: go test -tags cdp -run "${{ matrix.cdp_run }}" ./... -count=1
