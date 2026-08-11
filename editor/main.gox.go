@@ -2959,6 +2959,7 @@ func Main() {
 	ed.wireDocumentManager()
 	ed.wireFileMenu()
 	ed.wireDocxImport()
+	ed.wirePDFImport()
 	ed.wireTableOfContents()
 	ed.wireIndex()
 	ed.wirePrint()

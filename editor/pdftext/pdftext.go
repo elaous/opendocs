@@ -1,54 +1,80 @@
-// Package pdftext extracts a PDF file's own plain text via an
-// adapter-pattern chain: dslipak/pdf (github.com/dslipak/pdf, a
-// pure-Go, BSD-3-Clause-licensed fork of Russ Cox's rsc.io/pdf) as the
-// default, always-available backend, with pdftotext (Poppler's own
-// CLI) kept as a cross-check/fallback option for whichever environment
-// has poppler-utils installed and dslipak/pdf's own considerably
-// simpler parser trips on. Native-Go only -- exec.Command has no
-// js/wasm equivalent, and dslipak/pdf itself has no reason to run
-// inside the editor's own wasm build either, since nothing in the app
-// reads a PDF back in (only editor/export writes one out via gopdf) --
-// this package exists for editor/export_cdp_test.go's own PDF-export
-// round-trip check (verify_export.ts's own pdftotext assertion) to
-// import, not for main.gox's own Main() to ever reach.
+// Package pdftext extracts a PDF's own plain text. ExtractBytes and
+// ExtractPagesBytes (this file) are the package's wasm-safe entry
+// points: pure Go, in-memory, no external binary or filesystem access
+// -- dslipak/pdf (github.com/dslipak/pdf, a BSD-3-Clause-licensed fork
+// of Russ Cox's rsc.io/pdf) parses PDF bytes directly out of a
+// bytes.Reader. This is what pdfimport_wire.go's own Import PDF…
+// feature calls from inside the editor's wasm build, and what
+// extractfile.go's own adapter chain (ExtractFile's second option,
+// pdftotext -- Poppler's CLI, a cross-check where installed) is
+// layered on top of for the test suite's own use.
 package pdftext
 
 import (
+	"bytes"
 	"fmt"
-	"os/exec"
-	"strings"
 
 	"github.com/dslipak/pdf"
 )
 
-// Adapter extracts path's own plain text, or an error if it can't.
-type Adapter func(path string) (string, error)
-
-// Adapters is the ordered list Extract tries, first success wins.
-var Adapters = []struct {
-	Name string
-	Fn   Adapter
-}{
-	{"dslipak/pdf", DslipakPDF},
-	{"pdftotext", PdftotextCLI},
+// ExtractPagesBytes parses data (a whole PDF file's own bytes, already
+// read into memory -- e.g. via a browser File's ReadAsArrayBuffer) and
+// returns each page's own plain text, in order. dslipak/pdf's parser
+// doesn't reconstruct inter-glyph whitespace from PDF positioning data
+// the way Poppler's pdftotext -layout does -- a bullet glyph
+// immediately followed by a word (no literal space character between
+// them in the PDF's own content stream) comes back with no space in
+// between. Callers matching exact substrings, or wanting readable
+// prose out of pdfimport_wire.go's own Import PDF… feature, need to
+// account for that gap themselves.
+func ExtractPagesBytes(data []byte) ([]string, error) {
+	r, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, err
+	}
+	return extractPages(r)
 }
 
-// DslipakPDF is Adapters' own default: opens path via dslipak/pdf's
-// Reader and concatenates every page's own GetPlainText output. Unlike
-// PdftotextCLI's own -layout flag, dslipak/pdf's parser doesn't
-// reconstruct inter-glyph whitespace from PDF positioning data -- a
-// bullet glyph immediately followed by a word (no literal space
-// character between them in the PDF's own content stream) comes back
-// with no space, where PdftotextCLI's own -layout pass would insert
-// one. Callers matching exact substrings across both adapters need to
-// account for that gap themselves (see export_cdp_test.go's own
-// comment on its own bullet-item assertion).
+// ExtractBytes is ExtractPagesBytes with every page's own text
+// concatenated into one string.
+func ExtractBytes(data []byte) (string, error) {
+	pages, err := ExtractPagesBytes(data)
+	if err != nil {
+		return "", err
+	}
+	var buf bytes.Buffer
+	for _, p := range pages {
+		buf.WriteString(p)
+	}
+	return buf.String(), nil
+}
+
+// DslipakPDF opens path directly (os.Open, so native-only in practice,
+// though nothing here is itself js/wasm-unsafe) and returns its
+// concatenated plain text -- extractfile.go's own default adapter, and
+// any native caller that already has a file path rather than bytes in
+// hand.
 func DslipakPDF(path string) (string, error) {
 	r, err := pdf.Open(path)
 	if err != nil {
 		return "", err
 	}
-	var buf strings.Builder
+	pages, err := extractPages(r)
+	if err != nil {
+		return "", err
+	}
+	var buf bytes.Buffer
+	for _, p := range pages {
+		buf.WriteString(p)
+	}
+	return buf.String(), nil
+}
+
+// extractPages walks every page in r, in order, collecting each one's
+// own GetPlainText output -- the shared core ExtractPagesBytes/
+// DslipakPDF both build on, whether r was opened from bytes or a file.
+func extractPages(r *pdf.Reader) ([]string, error) {
+	pages := make([]string, 0, r.NumPage())
 	for i := 1; i <= r.NumPage(); i++ {
 		page := r.Page(i)
 		if page.V.IsNull() {
@@ -56,39 +82,9 @@ func DslipakPDF(path string) (string, error) {
 		}
 		text, err := page.GetPlainText(nil)
 		if err != nil {
-			return "", fmt.Errorf("page %d: %w", i, err)
+			return nil, fmt.Errorf("page %d: %w", i, err)
 		}
-		buf.WriteString(text)
+		pages = append(pages, text)
 	}
-	return buf.String(), nil
-}
-
-// PdftotextCLI shells out to Poppler's own pdftotext -layout -- Adapters'
-// second option, tried only if DslipakPDF itself errors (a $PATH miss
-// for the pdftotext binary is exactly that kind of error, and is
-// expected -- see Extract's own doc comment).
-func PdftotextCLI(path string) (string, error) {
-	out, err := exec.Command("pdftotext", "-layout", path, "-").Output()
-	if err != nil {
-		return "", err
-	}
-	return string(out), nil
-}
-
-// Extract runs Adapters in order against path, returning the first
-// one's successful output. Fails only if every adapter itself errored
-// out -- DslipakPDF never needs a $PATH lookup and is expected to
-// always succeed first; PdftotextCLI's own "executable file not found"
-// is a normal, silently-tolerated outcome in any environment without
-// poppler-utils installed, not a failure worth surfacing on its own.
-func Extract(path string) (string, error) {
-	var errs []string
-	for _, a := range Adapters {
-		text, err := a.Fn(path)
-		if err == nil {
-			return text, nil
-		}
-		errs = append(errs, fmt.Sprintf("%s: %v", a.Name, err))
-	}
-	return "", fmt.Errorf("every PDF text adapter failed: %s", strings.Join(errs, "; "))
+	return pages, nil
 }

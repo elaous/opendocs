@@ -278,9 +278,9 @@ func TestExportPDFContentTextRendersCorrectly(t *testing.T) {
 		t.Fatalf("write pdf: %v", err)
 	}
 
-	text, err := pdftext.Extract(pdfPath)
+	text, err := pdftext.ExtractFile(pdfPath)
 	if err != nil {
-		t.Fatalf("pdftext.Extract: %v", err)
+		t.Fatalf("pdftext.ExtractFile: %v", err)
 	}
 
 	for _, want := range []string{
@@ -292,7 +292,7 @@ func TestExportPDFContentTextRendersCorrectly(t *testing.T) {
 		"gojiberry",
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("pdftext.Extract output missing %q; full output:\n%s", want, text)
+			t.Fatalf("pdftext.ExtractFile output missing %q; full output:\n%s", want, text)
 		}
 	}
 }

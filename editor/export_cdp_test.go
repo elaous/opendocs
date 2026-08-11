@@ -25,7 +25,7 @@ import (
 // doc comment), failing the test only if every adapter itself errored.
 func pdfPlainTextCDP(t *testing.T, path string) string {
 	t.Helper()
-	text, err := pdftext.Extract(path)
+	text, err := pdftext.ExtractFile(path)
 	if err != nil {
 		t.Fatalf("pdfPlainTextCDP(%q): %v", path, err)
 	}
