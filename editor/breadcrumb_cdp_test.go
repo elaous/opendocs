@@ -5,8 +5,8 @@ package editor
 // breadcrumb_cdp_test.go is the browser-driven counterpart of
 // model/breadcrumb_test.go's pure-logic coverage: confirms
 // #breadcrumb-bar (breadcrumb.go's updateBreadcrumb) actually renders
-// the right text and hidden/visible state in a real page, not just
-// that Document.Breadcrumb() returns the right data.
+// the right text in a real page, not just that Document.Breadcrumb()
+// returns the right data.
 import (
 	"testing"
 
@@ -26,10 +26,15 @@ func TestBreadcrumbEndToEndCDP(t *testing.T) {
 	b := canvasBoxCDP(t, ed)
 	clearDocCDP(t, ed, b)
 
-	checkCDP(t, !isVisibleCDP(t, ed, "#breadcrumb-bar"), "expected #breadcrumb-bar hidden on an empty document")
+	// #breadcrumb-bar always keeps its own fixed height (empty text
+	// rather than display:none) precisely so the canvas below it never
+	// shifts position as headings come in and out of the cursor's own
+	// ancestor path -- see app.css's own doc comment on why a
+	// collapsing bar was a real bug, not just cosmetic.
+	checkCDP(t, isVisibleCDP(t, ed, "#breadcrumb-bar"), "expected #breadcrumb-bar to always stay laid out, even empty")
+	checkCDP(t, textContentCDP(t, ed, "#breadcrumb-bar") == "", "expected #breadcrumb-bar empty on an empty document")
 
 	typeTextCDP(t, ed, "# How to Write")
-	checkCDP(t, isVisibleCDP(t, ed, "#breadcrumb-bar"), "expected #breadcrumb-bar visible with the cursor inside the heading it names")
 	text := textContentCDP(t, ed, "#breadcrumb-bar")
 	checkCDP(t, text == "How to Write", `expected the path to be just the one heading the cursor sits in, got %q`, text)
 
@@ -38,7 +43,6 @@ func TestBreadcrumbEndToEndCDP(t *testing.T) {
 	pressKey(t, ed, kb.Enter)
 	typeTextCDP(t, ed, "some body text")
 
-	checkCDP(t, isVisibleCDP(t, ed, "#breadcrumb-bar"), "expected #breadcrumb-bar visible with the cursor under two headings")
 	text = textContentCDP(t, ed, "#breadcrumb-bar")
 	checkCDP(t, text == "How to Write > Writing Prologue",
 		`expected the full ancestor path, got %q`, text)

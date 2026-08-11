@@ -363,20 +363,17 @@ input.invalid:focus-visible, input:invalid:focus-visible, select.invalid:focus-v
    theme-aware either (see this block's own top-of-file comment). */
 /* breadcrumb-bar (task: cursor-position breadcrumb) sits between the
    toolbar and the canvas, showing the heading ancestor path at the
-   primary cursor -- "How to Write > Writing Prologue". Hidden
-   (breadcrumb.go's updateBreadcrumb) whenever there's no path to show,
-   so it never reserves empty space above the canvas. */
-.breadcrumb-bar {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 0.35em 0.75em;
-  font-size: 0.85em;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.breadcrumb-bar.hidden { display: none; }
+   primary cursor -- "How to Write > Writing Prologue". Deliberately a
+   fixed `height` (never display:none, never left to `min-height`
+   alone) so the canvas below it never shifts position as headings
+   come in and out of the cursor's own path while typing -- an earlier
+   version toggled a "hidden" class instead, and a bare `min-height`
+   still let an empty string collapse below a populated one's real
+   line-box height, both of which moved #editor-canvas's own Y by
+   enough to land a coordinate-based click (canvasBoxCDP-style tests
+   across the suite) on the wrong row; a real bug, not just cosmetic,
+   since a human typing near a heading would see the same jump. */
+.breadcrumb-bar { max-width: 720px; margin: 0 auto; height: 2.2em; line-height: 1.5em; padding: 0.35em 0.75em; box-sizing: border-box; font-size: 0.85em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #canvas-wrap { background: var(--canvas-wrap-bg); padding: 16px 0; }
 #editor-canvas { border: 1px solid #d1d5db; display: block; margin: 0 auto; }
 .hidden-input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }

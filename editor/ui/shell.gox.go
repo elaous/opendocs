@@ -84,10 +84,11 @@ func Body() gox.Node {
 		// breadcrumb-bar (task: cursor-position breadcrumb) shows the
 		// heading ancestor path at the primary cursor -- "How to Write >
 		// Writing Prologue" -- built from breadcrumb.go's own
-		// renderBreadcrumb against model.Document.Breadcrumb(). Hidden
-		// by default (the "hidden" class) since an empty document, or a
-		// cursor before any heading, has no path to show.
-		gox.El("div", []gox.Attr{gox.A("id", "breadcrumb-bar"), gox.A("class", "breadcrumb-bar hidden")}),
+		// updateBreadcrumb against model.Document.Breadcrumb(). Never
+		// display:none (app.css's own #breadcrumb-bar rule fixes its
+		// height instead) -- see that rule's own doc comment for why a
+		// collapsing bar was a real layout-shift bug, not just cosmetic.
+		gox.El("div", []gox.Attr{gox.A("id", "breadcrumb-bar"), gox.A("class", "breadcrumb-bar")}),
 
 		gox.El("div", []gox.Attr{gox.A("id", "canvas-wrap")},
 			gox.El("canvas", []gox.Attr{

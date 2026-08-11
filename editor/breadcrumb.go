@@ -11,15 +11,19 @@ package editor
 
 // updateBreadcrumb refreshes #breadcrumb-bar from ed.doc.Breadcrumb().
 // An empty path (no heading above the cursor, or an empty document)
-// hides the bar entirely rather than showing it blank -- the same
-// "don't show empty chrome" posture the outline panel's own empty
-// state takes, just via hiding instead of a placeholder message,
-// since a breadcrumb with nothing to say has no useful placeholder.
+// clears the text but never hides the bar itself -- app.css's own
+// #breadcrumb-bar rule fixes its height regardless of content, so the
+// canvas below it never shifts position as headings come in and out
+// of the cursor's own path while typing. An earlier version toggled a
+// "hidden" class here instead, which moved #editor-canvas's own Y
+// enough to break coordinate-based clicks (both real ones, and
+// canvasBoxCDP-style test helpers across the suite) -- see app.css's
+// own doc comment for the full story.
 func (ed *editor) updateBreadcrumb() {
 	path := ed.doc.Breadcrumb()
 	bar := ed.element("breadcrumb-bar")
 	if len(path) == 0 {
-		bar.ClassListAdd("hidden")
+		bar.SetTextContent("")
 		return
 	}
 	text := path[0].Text
@@ -27,5 +31,4 @@ func (ed *editor) updateBreadcrumb() {
 		text += " > " + e.Text
 	}
 	bar.SetTextContent(text)
-	bar.ClassListRemove("hidden")
 }
