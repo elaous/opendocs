@@ -94,13 +94,14 @@ type cdpEditor struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu               sync.Mutex
-	errors           []string
-	logs             []string // every console message, any type -- see addLog
-	requests         []string // every network request URL since navigation began -- see addRequest
-	dialogAccept     bool     // defaults to true (see launchEditorCDP)
-	dialogPromptText string
-	lastDialog       string
+	mu                sync.Mutex
+	errors            []string
+	logs              []string // every console message, any type -- see addLog
+	requests          []string // every network request URL since navigation began -- see addRequest
+	dialogAccept      bool     // defaults to true (see launchEditorCDP)
+	dialogPromptText  string
+	lastDialog        string
+	lastDialogDefault string // DefaultPrompt of the most recent dialog -- Playwright's own d.defaultValue()
 
 	downloads     chan cdpDownload  // non-nil once enableDownloadsCDP has been called
 	downloadNames map[string]string // guid -> suggestedFilename, until EventDownloadProgress completes it
@@ -196,6 +197,16 @@ func (e *cdpEditor) lastDialogMessage() string {
 	return e.lastDialog
 }
 
+// lastDialogDefaultValue returns the DefaultPrompt of the most recent
+// native prompt() dialog this editor has seen, "" if none yet or the
+// most recent dialog wasn't a prompt() -- the chromedp counterpart of
+// Playwright's own d.defaultValue().
+func (e *cdpEditor) lastDialogDefaultValue() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.lastDialogDefault
+}
+
 // snapshotErrors returns a copy of every error recorded so far.
 func (e *cdpEditor) snapshotErrors() []string {
 	e.mu.Lock()
@@ -262,6 +273,7 @@ func newCdpEditorCDP(t *testing.T) *cdpEditor {
 		case *page.EventJavascriptDialogOpening:
 			ed.mu.Lock()
 			ed.lastDialog = e.Message
+			ed.lastDialogDefault = e.DefaultPrompt
 			accept, promptText := ed.dialogAccept, ed.dialogPromptText
 			ed.mu.Unlock()
 			go func() {
