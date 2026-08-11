@@ -15,9 +15,23 @@ import "github.com/elaous/gojiberry/gox"
 // #docmanager-list is populated live by main.gox's own
 // renderDocumentManagerList/applyDocumentManagerFilter/
 // renderDocumentManagerCards.
+//
+// docmanager-trash-toggle (the soft-delete/trash system) flips
+// between this same list showing live documents and showing trashed
+// ones (documentmanager.go's own toggleDocManagerTrash) -- Delete
+// moves a document here instead of removing it, so a trashed card's
+// own context menu offers Restore/Delete Permanently instead of
+// Duplicate/Edit Tags/Delete; docmanager-empty-trash (hidden outside
+// the trash view) bulk-permanently-deletes everything in it.
 func DocManagerPanel() gox.Node {
 	toolbar := gox.El("div", []gox.Attr{gox.A("class", "docmanager-toolbar")},
 		btn("docmanager-new", "Create a new, empty document", "New Document"),
+		iconBtn("docmanager-trash-toggle", "delete", "View trash", ""),
+		gox.El("button", []gox.Attr{
+			gox.A("id", "docmanager-empty-trash"),
+			gox.A("class", "hidden"),
+			gox.A("title", "Permanently delete every document in the trash"),
+		}, gox.Text("Empty Trash")),
 		gox.El("input", []gox.Attr{
 			gox.A("id", "docmanager-search"),
 			gox.A("type", "text"),

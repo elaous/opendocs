@@ -716,7 +716,9 @@
     <div class="docmanager-toolbar">
       <span class="gj-tooltip">
         <button id="docmanager-new">New Document</button><span class="gj-tooltip-bubble gj-tooltip-bottom" role="tooltip">Create a new, empty document</span>
-      </span><input id="docmanager-search" type="text" placeholder="Search documents..."><span class="gj-tooltip">
+      </span><span class="gj-tooltip">
+        <button id="docmanager-trash-toggle" aria-label="View trash"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button><span class="gj-tooltip-bubble gj-tooltip-bottom" role="tooltip">View trash</span>
+      </span><button id="docmanager-empty-trash" class="hidden" title="Permanently delete every document in the trash">Empty Trash</button><input id="docmanager-search" type="text" placeholder="Search documents..."><span class="gj-tooltip">
         <select id="docmanager-sort">
           <option value="modified" selected="selected">Last modified</option><option value="name">Name</option>
         </select><span class="gj-tooltip-bubble gj-tooltip-bottom" role="tooltip">Sort by</span>

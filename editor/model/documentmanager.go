@@ -35,6 +35,13 @@ type DocumentSummary struct {
 	// as a small chip list on each card (documentmanager.go's own
 	// renderDocumentManagerCards).
 	Tags []string
+	// Deleted/DeletedAt mirror the summarized document's own
+	// d.Deleted/d.DeletedAt (trash.go) -- consumed by
+	// ActiveDocumentSummaries/TrashedDocumentSummaries/IsTrashExpired
+	// (trash.go) and rendered as a red "Trashed" tag on the card
+	// itself (documentmanager.go's own renderDocumentManagerCards).
+	Deleted   bool
+	DeletedAt string
 }
 
 // documentTitleMaxRunes caps how much of a document's first line
@@ -135,12 +142,19 @@ func SummarizeDocument(meta storage.Meta, data []byte) DocumentSummary {
 	title := "Untitled"
 	preview := ""
 	var tags []string
+	var deleted bool
+	var deletedAt string
 	if d, err := UnmarshalDocument(string(data), "docmanager-summary"); err == nil {
 		title = DocumentTitle(d)
 		preview = documentPreview(d)
 		tags = d.Tags
+		deleted = d.Deleted
+		deletedAt = d.DeletedAt
 	}
-	return DocumentSummary{ID: meta.ID, Title: title, Preview: preview, UpdatedAt: meta.UpdatedAt, Size: meta.Size, Tags: tags}
+	return DocumentSummary{
+		ID: meta.ID, Title: title, Preview: preview, UpdatedAt: meta.UpdatedAt, Size: meta.Size, Tags: tags,
+		Deleted: deleted, DeletedAt: deletedAt,
+	}
 }
 
 // FilterDocumentSummaries returns the entries whose own Title contains

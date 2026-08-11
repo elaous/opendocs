@@ -175,12 +175,14 @@ button#plugins-load:hover:not(:disabled) {
   border-color: var(--accent-hover);
 }
 
-button[id$="-delete"] {
+button[id$="-delete"],
+button#docmanager-empty-trash {
   border-color: var(--danger);
   background: transparent;
   color: var(--danger);
 }
-button[id$="-delete"]:hover:not(:disabled) {
+button[id$="-delete"]:hover:not(:disabled),
+button#docmanager-empty-trash:hover:not(:disabled) {
   background: var(--danger);
   border-color: var(--danger);
   color: var(--danger-ink);
@@ -682,12 +684,37 @@ body.dark .comment-ref, body.dark .comment-link { color: #93c5fd; }
    not a 360-420px list. */
 .docmanager-inner { width: 720px; max-width: 90vw; max-height: 80vh; overflow-y: auto; }
 .docmanager-toolbar { display: flex; gap: 0.5em; align-items: center; margin-bottom: 0.8em; }
+/* docmanager-new/docmanager-empty-trash toggle opposite each other
+   between the normal and trash views (toggleDocManagerTrash) -- New
+   Document makes no sense while looking at the trash, and vice versa
+   for Empty Trash. No generic .hidden rule exists app-wide (every
+   other panel's own hidden state is scoped to that panel's own class,
+   e.g. .style-editor.hidden), so these two need their own. */
+#docmanager-new.hidden, #docmanager-empty-trash.hidden { display: none; }
 #docmanager-search { flex: 1; box-sizing: border-box; padding: 0.35em 0.5em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); }
 #docmanager-sort, #docmanager-tag-filter { padding: 0.35em 0.5em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); }
 .docmanager-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.9em; }
 .docmanager-card { display: flex; flex-direction: column; border: 1px solid var(--panel-border); border-radius: var(--radius-md); overflow: hidden; background: var(--bg); cursor: pointer; transition: border-color 0.12s ease, box-shadow 0.12s ease; }
 .docmanager-card:hover { border-color: var(--accent); box-shadow: var(--shadow-sm); }
 .docmanager-card.docmanager-current { border-color: var(--accent); box-shadow: 0 0 0 2px var(--focus-ring); cursor: default; }
+/* A trashed card (soft-delete/trash system) reads as red at a glance
+   -- a tinted border plus the "Trashed" tag overlay below -- and
+   doesn't open on click (renderDocumentManagerCards), so cursor stays
+   the plain default rather than the pointer every other card gets. */
+.docmanager-card.docmanager-trashed { position: relative; border-color: var(--danger); cursor: default; }
+.docmanager-card.docmanager-trashed:hover { border-color: var(--danger); box-shadow: none; }
+.docmanager-trashed-tag {
+  position: absolute;
+  top: 0.4em;
+  right: 0.4em;
+  z-index: 1;
+  padding: 0.15em 0.5em;
+  border-radius: 10px;
+  font-size: 0.7em;
+  font-weight: 600;
+  background: var(--danger);
+  color: var(--danger-ink);
+}
 /* A small "page" preview -- a peek at the document's own real text
    (documentPreview), not a filename, the same "content over chrome"
    idea Google Drive's own card thumbnails take, scaled down to

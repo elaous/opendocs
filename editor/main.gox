@@ -452,6 +452,13 @@ type editor struct {
 	// (task #83); "" (its default, "All tags") matches every document
 	// (see filterDocumentSummariesByTag).
 	docManagerTagFilter string
+	// docManagerShowTrash selects which slice of ed.docManagerSummaries
+	// applyDocumentManagerFilter starts from: false (the default) is
+	// model.ActiveDocumentSummaries (trashed documents excluded, except
+	// as search matches -- see that function's own doc comment), true
+	// is model.TrashedDocumentSummaries (the trash view, toggled by the
+	// document manager's own trash icon).
+	docManagerShowTrash bool
 
 	// docManagerCardFuncs/docManagerMenuFuncs hold every js.Func
 	// currently attached to, respectively, #docmanager-list's own

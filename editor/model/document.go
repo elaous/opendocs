@@ -327,6 +327,20 @@ type Document struct {
 	// "no tags" state round-trips unchanged.
 	Tags []string
 
+	// Deleted/DeletedAt are the soft-delete/trash system's own state:
+	// a "deleted" document is never actually removed from storage by
+	// deleteDocument (documentmanager.go) -- it stays saved under its
+	// own ID with Deleted set true and DeletedAt recording when, so the
+	// document manager's own trash view can list it, restore it
+	// (clearing both back), or permanently delete it (a real
+	// storage.Delete, the one case that still needs a confirmation
+	// dialog -- see confirm.go). DeletedAt is meaningful only when
+	// Deleted is true; TrashRetentionDays (documentmanager.go) is how
+	// long a document sits in the trash before an automatic sweep
+	// hard-deletes it for good.
+	Deleted   bool
+	DeletedAt string
+
 	// PageNumberPosition/PageNumberFormat and HeaderText/FooterText
 	// are task #84's own page elements (pageelements.go) -- a
 	// per-document setting like PageSize/BackgroundMode, not a
@@ -1435,6 +1449,11 @@ type serializedDocument struct {
 	// direct pass-through (BlockMeta has no separate serialized form
 	// the way per-character Runs do) -- no extra wiring needed there.
 	Tags []string `json:"tags,omitempty"`
+	// Deleted/DeletedAt round-trip document.Deleted/DeletedAt (the
+	// soft-delete/trash system) -- both omitted for a document that's
+	// never been trashed, so older saves load unchanged.
+	Deleted   bool   `json:"deleted,omitempty"`
+	DeletedAt string `json:"deletedAt,omitempty"`
 	// PageNumberPosition/PageNumberFormat/HeaderText/FooterText
 	// round-trip task #84's own page elements -- each omitted for a
 	// document that's never touched that particular field, so older
@@ -1514,6 +1533,8 @@ func MarshalDocument(d *Document) (string, error) {
 		BackgroundMode:     d.BackgroundMode,
 		BackgroundImages:   d.BackgroundImages,
 		Tags:               d.Tags,
+		Deleted:            d.Deleted,
+		DeletedAt:          d.DeletedAt,
 		PageNumberPosition: d.PageNumberPosition,
 		PageNumberFormat:   d.PageNumberFormat,
 		HeaderText:         d.HeaderText,
@@ -1566,6 +1587,8 @@ func UnmarshalDocument(data, replica string) (*Document, error) {
 	d.BackgroundMode = sd.BackgroundMode
 	d.BackgroundImages = sd.BackgroundImages
 	d.Tags = sd.Tags
+	d.Deleted = sd.Deleted
+	d.DeletedAt = sd.DeletedAt
 	d.PageNumberPosition = sd.PageNumberPosition
 	d.PageNumberFormat = sd.PageNumberFormat
 	d.HeaderText = sd.HeaderText
