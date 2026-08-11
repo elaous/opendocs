@@ -170,6 +170,28 @@ func (e *cdpEditor) snapshotRequests() []string {
 	return append([]string(nil), e.requests...)
 }
 
+// countRequestsCDP counts how many network requests seen so far
+// (snapshotRequests) contain substr -- for tests proving something
+// was fetched exactly once (or never re-fetched), where routeFuncCDP's
+// own Fetch-domain interception would work too but is the wrong tool:
+// interception requires a live paused-request handshake per match,
+// and enabling it late (mid-test, right before the action that
+// triggers the request) leaves a real, sometimes-losing race against
+// that very next request -- confirmed by exactly this flaking 2 of 5
+// runs in TestSpellCheckEndToEndCDP before switching to this. Network
+// domain observation (snapshotRequests' own doc comment) carries none
+// of that risk: it's enabled unconditionally at launch, well before
+// any test-specific action.
+func countRequestsCDP(ed *cdpEditor, substr string) int {
+	n := 0
+	for _, u := range ed.snapshotRequests() {
+		if strings.Contains(u, substr) {
+			n++
+		}
+	}
+	return n
+}
+
 // setNextDialog controls how the *next* native
 // confirm()/alert()/prompt() dialog is handled -- the chromedp
 // counterpart of Playwright's own one-shot page.once('dialog', d =>
