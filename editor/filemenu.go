@@ -16,9 +16,9 @@
 // needs no independent close handling of its own.
 //
 // Every item here calls a function that already existed before this
-// file: New/Open/Duplicate reuse the document manager's own
-// newDocumentFromManager/openDocumentManager/duplicateDocument
-// (documentmanager.go), and Export's own items reuse exportAs
+// file: New/Open/Duplicate reuse the document manager panel's own
+// NewDocument/Open/Duplicate (editor/docmanager, reached as
+// ed.docManager.*), and Export's own items reuse exportAs
 // (export.go) -- this menu is a second entry point onto the same
 // logic, not new document-lifecycle or export behavior. Language…,
 // Account…, and Share… are the deliberate exceptions: Language… opens
@@ -70,7 +70,7 @@ func (ed *editor) wireFileMenu() {
 
 	ed.on("file-menu-new", "click", func() {
 		ed.closeFileMenu()
-		ed.newDocumentFromManager()
+		ed.docManager.NewDocument()
 	})
 	ed.on("file-menu-templates", "click", func() {
 		ed.closeFileMenu()
@@ -82,11 +82,11 @@ func (ed *editor) wireFileMenu() {
 	})
 	ed.on("file-menu-open", "click", func() {
 		ed.closeFileMenu()
-		ed.openDocumentManager()
+		ed.docManager.Open()
 	})
 	ed.on("file-menu-duplicate", "click", func() {
 		ed.closeFileMenu()
-		ed.duplicateDocument(ed.docID)
+		ed.docManager.Duplicate(ed.docID)
 	})
 	ed.on("file-menu-versions", "click", func() {
 		ed.closeFileMenu()

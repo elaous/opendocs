@@ -75,8 +75,8 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 	// a real double-click can still synchronously dispatch a second
 	// time on the same, by-then-detached-but-still-listening button
 	// before Go's event loop gets a turn, which would then be calling
-	// an already-Released func -- see documentmanager.go's own
-	// docManagerMenuFuncs doc comment for the concrete test
+	// an already-Released func -- see editor/docmanager's own
+	// menuFuncs doc comment for the concrete test
 	// (verify_guard.ts) that caught this exact shape of bug there.
 	releaseJSFuncs(ed.canvasContextMenuFuncs)
 	ed.canvasContextMenuFuncs = nil

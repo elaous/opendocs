@@ -183,7 +183,7 @@ func FilterDocumentSummaries(summaries []DocumentSummary, query string) []Docume
 // exactly (case-sensitive, matching AddDocumentTag's own exact-string
 // footing) -- the document manager's own tag filter dropdown, applied
 // alongside filterDocumentSummaries' text search rather than instead
-// of it (applyDocumentManagerFilter runs both). An empty tag matches
+// of it (editor/docmanager's own applyFilter runs both). An empty tag matches
 // everything, the same "no filter selected" convention
 // filterDocumentSummaries' own empty query takes.
 func FilterDocumentSummariesByTag(summaries []DocumentSummary, tag string) []DocumentSummary {

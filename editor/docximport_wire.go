@@ -47,8 +47,9 @@ func (ed *editor) wireDocxImport() {
 // importDocxFile reads file, parses it as a .docx (editor/docximport),
 // and -- on success -- replaces the current session with a brand new
 // document populated from it, the same flush-current/fresh-ID-and-
-// replica/save-immediately shape newDocumentFromManager/
-// newDocumentFromTemplate already share. Runs in its own goroutine --
+// replica/save-immediately shape the document manager panel's own
+// NewDocument (editor/docmanager) and newDocumentFromTemplate already
+// share. Runs in its own goroutine --
 // File.ReadAsArrayBuffer blocks on a real FileReader round trip, see
 // copySelection's own doc comment (clipboard.go) for why that can
 // never happen directly inside a DOM event callback. Guarded by
@@ -99,6 +100,6 @@ func (ed *editor) importDocxFile(file browser.File, done func()) {
 		ed.setSaveStatus(saveStatusPending)
 		ed.resizeCanvas()
 		ed.redraw()
-		ed.flushSave() // saved immediately, not debounced -- see newDocumentFromManager's own doc comment
+		ed.flushSave() // saved immediately, not debounced -- see docmanager.Manager.NewDocument's own doc comment
 	}()
 }

@@ -40,7 +40,7 @@ func (d *Document) Restore() {
 // ActiveDocumentSummaries returns every entry that isn't in the trash
 // -- the document manager's own default (non-trash) view, and the
 // base a text search widens to include trashed matches from (see
-// documentmanager.go's own applyDocumentManagerFilter).
+// editor/docmanager's own applyFilter).
 func ActiveDocumentSummaries(summaries []DocumentSummary) []DocumentSummary {
 	var out []DocumentSummary
 	for _, s := range summaries {

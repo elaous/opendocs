@@ -66,8 +66,9 @@ func (ed *editor) renderTemplatesList() {
 	}
 }
 
-// newDocumentFromTemplate is newDocumentFromManager's template-aware
-// sibling: same flush-current/fresh-ID-and-replica/save-immediately
+// newDocumentFromTemplate is the document manager panel's own
+// NewDocument (editor/docmanager)'s template-aware sibling: same
+// flush-current/fresh-ID-and-replica/save-immediately
 // shape, just populated via model.ApplyTemplate instead of staying the
 // usual single empty paragraph, with the cursor reset to the very top
 // (position 0) afterward -- the natural place to start filling a

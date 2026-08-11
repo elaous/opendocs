@@ -5,7 +5,7 @@ package ui
 import "github.com/elaous/gojiberry/gox"
 
 // DocManagerPanel renders #docmanager-panel: the document manager
-// (documentmanager.go/model/documentmanager.go, task #81) -- a
+// (editor/docmanager/model/documentmanager.go, task #81) -- a
 // Google-Drive-style grid of every document the configured
 // StorageAdapter holds (a text preview, title, and size/last-modified
 // caption per card), a search box, a sort-order picker, and a New
@@ -13,14 +13,13 @@ import "github.com/elaous/gojiberry/gox"
 // directly; Duplicate/Delete live in a context menu opened by a
 // right-click (desktop) or long-press (touch), rendered into the
 // otherwise-empty #docmanager-contextmenu (task #126) -- see
-// documentmanager.go's own openDocManagerMenu/closeDocManagerMenu.
-// #docmanager-list is populated live by main.gox's own
-// renderDocumentManagerList/applyDocumentManagerFilter/
-// renderDocumentManagerCards.
+// editor/docmanager's own openMenu/closeMenu.
+// #docmanager-list is populated live by editor/docmanager's own
+// load/applyFilter/renderCards.
 //
 // docmanager-trash-toggle (the soft-delete/trash system) flips
 // between this same list showing live documents and showing trashed
-// ones (documentmanager.go's own toggleDocManagerTrash) -- Delete
+// ones (editor/docmanager's own toggleTrash) -- Delete
 // moves a document here instead of removing it, so a trashed card's
 // own context menu offers Restore/Delete Permanently instead of
 // Duplicate/Edit Tags/Delete; docmanager-empty-trash (hidden outside

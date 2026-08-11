@@ -57,8 +57,8 @@ var fileMenuExportFormats = []struct{ Value, Label, Icon string }{
 // same pattern task #126's own #docmanager-contextmenu-backdrop
 // already established. Every item is wired in filemenu.go to a
 // function that already existed before this component -- New/Open/
-// Duplicate reuse the document manager's own
-// newDocumentFromManager/openDocumentManager/duplicateDocument, and
+// Duplicate reuse the document manager panel's own
+// NewDocument/Open/Duplicate (editor/docmanager), and
 // Export's own items reuse exportAs (export.go), which this menu's
 // own arrival replaced the toolbar's old format <select> +
 // #toolbar-export button pair with.
