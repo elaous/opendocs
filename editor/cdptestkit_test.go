@@ -827,6 +827,27 @@ func selectOptionCDP(t *testing.T, ed *cdpEditor, sel, value string) {
 	}
 }
 
+// selectOptionByLabelCDP selects the <option> whose own visible text
+// (not its value attribute) exactly equals label and dispatches a real
+// "change" event -- the chromedp counterpart of Playwright's
+// page.selectOption(sel, { label }), needed wherever an option's own
+// value is an opaque internal id the test can't predict (link.go's own
+// #link-anchor picker, whose value is an anchor id, not the anchor's
+// own display text) and only the label is known ahead of time.
+func selectOptionByLabelCDP(t *testing.T, ed *cdpEditor, sel, label string) {
+	t.Helper()
+	js := fmt.Sprintf(`(() => {
+		const el = document.querySelector(%q);
+		const opt = Array.from(el.options).find(o => o.textContent === %q);
+		if (!opt) throw new Error('no option with label ' + %q);
+		el.value = opt.value;
+		el.dispatchEvent(new Event('change', {bubbles: true}));
+	})()`, sel, label, label)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, nil)); err != nil {
+		t.Fatalf("selectOptionByLabelCDP(%q, %q): %v", sel, label, err)
+	}
+}
+
 // setInputValueCDP sets sel's own .value DOM property and dispatches
 // real "input" and "change" events -- the chromedp counterpart of
 // Playwright's page.fill(sel, value), and the safe alternative to

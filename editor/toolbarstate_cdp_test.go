@@ -22,17 +22,19 @@ import (
 
 // pickFontCDP opens the font-family picker, searches for name, and
 // clicks the exact-matching item -- the chromedp counterpart of
-// testkit.ts's own pickFont.
+// testkit.ts's own pickFont. name == "" picks the "Default" entry
+// (clears the family override), the same as testkit.ts's own version.
 func pickFontCDP(t *testing.T, ed *cdpEditor, name string) {
 	t.Helper()
 	if err := chromedp.Run(ed.ctx, chromedp.Click("#toolbar-fontfamily-btn", chromedp.ByID)); err != nil {
 		t.Fatalf("opening the font picker: %v", err)
 	}
-	setInputValueCDP(t, ed, "#font-picker-search", name)
-	xpath := `//div[@id="font-picker-list"]//div[contains(@class,"font-picker-item")][text()="` + name + `"]`
-	if err := chromedp.Run(ed.ctx, chromedp.Click(xpath)); err != nil {
-		t.Fatalf("clicking the font picker item %q: %v", name, err)
+	query := name
+	if query == "" {
+		query = "Default"
 	}
+	setInputValueCDP(t, ed, "#font-picker-search", query)
+	clickExactTextCDP(t, ed, "#font-picker-list .font-picker-item", query)
 }
 
 // dragSelectCDP presses at (x0,y0), moves to (x1,y1), and releases --
