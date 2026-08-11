@@ -1,39 +1,8 @@
-/* Theme variables (config.go's settings panel, the Dark theme
-   checkbox): only the app's own *chrome* (toolbar, panels,
-   backdrop, debug text) is themed -- the canvas/page itself always
-   stays white paper, the way Google Docs/Word's own dark modes
-   leave the document itself alone, matching what printing/export
-   will eventually produce regardless of which theme you were
-   looking at it in. body.dark (toggled by applyConfig) overrides
-   every variable below it; nothing else in this file needs to know
-   which theme is active. */
-:root {
-  /* OpenDocs brand colors (editor/assets/brand) -- sampled directly
-     from wordmark.svg's own fill/stroke values, not eyeballed, so
-     any CSS use of the brand stays in sync with the logo itself. */
-  --brand-blue: #057efe;
-  --brand-cyan: #0cc0df;
-  --bg: #fff;
-  --text: #111827;
-  --muted: #6b7280;
-  --canvas-wrap-bg: rgb(229, 231, 235);
-  --panel-bg: #fff;
-  --panel-border: #d1d5db;
-  --panel-divider: #e5e7eb;
-  --hover-bg: #f3f4f6;
-  --active-bg: #daecff;
-}
-body.dark {
-  --bg: #1a1d24;
-  --text: #e5e7eb;
-  --muted: #9ca3af;
-  --canvas-wrap-bg: #0f1115;
-  --panel-bg: #262b36;
-  --panel-border: #3f4654;
-  --panel-divider: #3f4654;
-  --hover-bg: #333a48;
-  --active-bg: #175090;
-}
+/* app.css (née style.css): the app's own structural/component rules.
+   The theme variables (--bg/--text/--panel-bg/... and body.dark's own
+   overrides) that used to open this file now live in theme.css,
+   loaded first in index.html -- component rules below consume them
+   via var(--...) exactly as before, just from a separate file. */
 /* overflow: hidden on html -- not just the #doc-state fix just
    above -- is the real belt-and-suspenders fix for the page
    itself ever being scrollable: resizeCanvas's own availH math
