@@ -85,6 +85,31 @@ fixed core count) and touched zero application code. Bisecting commits
 for a contention-driven flake wastes time looking for a bug that
 was never there.
 
+**Update -- the 8-shard split wasn't the end of it.** Two of the 8
+shards started hanging outright: 8+ minutes stuck on a chromedp
+`WaitVisible` call before `go test`'s own 10-minute binary timeout
+killed the whole shard, on a *different* test each time
+(`TestTemplatesEndToEndCDP` once, `TestDevAuthBypassEndToEndCDP`
+another time) -- the same "no single consistent culprit" signature as
+before, one level down. Also easy to miss entirely: this only ever
+showed up on the `pull_request`-triggered CI run for this branch, a
+*separate* run from the `push`-triggered one for the same commit (both
+fire on every push to a branch with an open PR) -- and the
+`pull_request` one is the one that actually gates the PR. Checking
+only the run whose title matched the commit message (the `push` one)
+looked like a clean, permanently-green CI the whole time it wasn't.
+Confirmed not a deterministic bug the same way as the original entry:
+every implicated test passed cleanly alone, and the exact failing
+shard's full multi-test batch also passed cleanly (~100s total) run
+locally, on a machine with more headroom than a free-tier
+`ubuntu-latest` runner. Widened 8 shards to 16 (~3 cdp tests per shard,
+down from ~6-8) -- see `.github/workflows/ci.yml`'s own matrix
+comment. Same underlying lesson, reapplied: when a parallel split
+still isn't enough, split further rather than debugging a "hang" that
+turns out to be pressure, not a stuck test -- and check *every*
+triggered CI run for a branch, not just the one whose name happens to
+match what you're looking for.
+
 ---
 
 _Adding an entry: keep it to the four parts above (looked like /
