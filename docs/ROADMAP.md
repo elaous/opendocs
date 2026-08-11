@@ -9438,3 +9438,58 @@ depends on what:
   turn out to have real per-caller differences (MIME type, filename,
   window features) that make a shared helper worse than the
   duplication.
+
+- **Move `editor/dict/{de,es,fr}.txt.gz` (6.9MB) off same-origin git
+  tracking onto external hosting.** These three language packs are
+  already fetched on demand at runtime (langpack.go's
+  `ensureLanguageLoaded`, first-selection-only, cached in IndexedDB
+  after) -- the open question is purely about git, not load
+  performance: they're currently committed as ordinary static files
+  served alongside `index.html`/`main.wasm`, and the ask is to stop
+  keeping ~7MB of binary blobs in the repo. Decided: external hosting
+  (CDN/object storage), not Git LFS or a fetch-at-build-time script;
+  git *history* stays as-is (each file was committed once, so a
+  filter-repo rewrite would only reclaim ~7.2MB for a genuinely
+  destructive, every-SHA-changes operation -- not worth it here).
+  Hosting target itself still undecided -- GitHub Releases (plain or
+  fronted by jsDelivr) is the no-new-infra option, versus an existing
+  bucket/CDN if one gets set up. Once picked: upload the three files
+  there, point `langpack.go`'s fetch URL at it instead of the
+  same-origin `dict/<code>.txt.gz` path, then stop tracking
+  `editor/dict/*.gz` in git. `editor/model/dict/en_US.{aff,dic}.gz`/
+  `hyph-en-us.txt.gz` are a different case -- go:embed requires them
+  present as real files at build time, so at most they could move to
+  "fetched by a Makefile step before `go build`," not truly external
+  at runtime.
+
+- **Split `main.gox`/`main.gox.go` (the largest source file in the
+  repo, ~3,000 lines each) into smaller pieces.** Cosmetic, not
+  urgent -- no build/CI benefit, just readability. Unlike every other
+  feature area (which already gets its own file, e.g. breadcrumb.go/
+  documentmanager.go), main.gox carries genuinely shared wiring (the
+  editor struct's own fields, `wire()`, `redrawImpl`) rather than one
+  feature, so the natural split is by concern -- e.g. struct+boot
+  staying in main.gox, `wire()`/`redrawImpl` moving to their own
+  files -- not by feature the way everything else already is.
+
+- **`main.wasm` build-size reduction.** Not a git problem (already
+  gitignored, a pure build artifact) -- purely about download size.
+  Measured here: `-ldflags="-s -w"` only saves ~2% (14.68MB ->
+  14.37MB raw; Go's wasm output carries its runtime/GC/scheduler
+  regardless of stripped debug symbols). `wasm-opt -Oz` (binaryen,
+  not installed in this dev environment to measure directly) would
+  likely add another real 10-20% on top and is a safe, standalone
+  build-step addition worth doing. TinyGo would be the big win (wasm
+  output commonly 5-10x smaller) but this app leans on full
+  goroutines/channels/reflection-heavy JSON marshaling that TinyGo's
+  stdlib doesn't fully support -- a real research spike (compatibility
+  audit first), not a quick swap. True code-splitting/lazy-loading a
+  feature (e.g. PDF import) as a separate wasm chunk has no supported
+  path in the Go toolchain today -- no dynamic multi-module linking,
+  and naively building separate binaries per feature would duplicate
+  the whole Go runtime per chunk, likely a net loss. The single
+  highest-leverage, zero-code-risk lever nobody's confirmed yet: make
+  sure the actual deploy/serving layer compresses with brotli/gzip --
+  gzip alone already gets the measured binary down to ~3.9MB over the
+  wire, which is the number that actually matters to a user's first
+  load.
