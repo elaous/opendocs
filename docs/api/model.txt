@@ -133,6 +133,17 @@ and native_stub.go's no-op func main -- build and unit-test natively via a plain
 real, GOOS=js GOARCH=wasm-built binary through Playwright for true end-to-end
 coverage.
 
+documentedit.go holds document.go's own text-editing primitives --
+Insert/InsertPlain/InsertText, ReplaceRange, Backspace, Delete -- split out of
+that file alongside documentformat.go/ documentserialize.go, the same "split by
+concern" approach blocks.go was split by.
+
+documentformat.go holds document.go's own character-formatting setters
+(bold/italic/underline/strikethrough/superscript/subscript, font size/family,
+color/highlight, case transforms) and their toolbar-facing query counterpart
+(Uniform/FormatState/ CurrentFormat) -- split out of document.go alongside
+documentedit.go/ documentserialize.go.
+
 documentmanager.go holds the document manager's pure logic -- deriving a
 display title from a document's own text, ordering the list a document manager
 panel shows, and generating fresh document IDs -- with no js/wasm build tag,
@@ -140,6 +151,11 @@ the same "pure logic gets a plain native unit test" split outline.go's own doc
 comment establishes for outline.go. documentmanager.go (wasm-only) is the panel
 wiring: rendering the list against whatever storage.Adapter is configured,
 and the open/duplicate/delete/new-document actions themselves.
+
+documentserialize.go holds document.go's own JSON persistence -- Run
+(the run-length-encoded wire format), serializedDocument, Runs(),
+MarshalDocument, UnmarshalDocument -- split out of document.go alongside
+documentedit.go/documentformat.go.
 
 exportsnapshot.go is document's own half of task #72's export feature:
 exportSnapshot walks a document exactly once into an editor/export.Snapshot
