@@ -16,13 +16,34 @@
    will eventually produce regardless of which theme you were
    looking at it in. body.dark (toggled by applyConfig) overrides
    every variable below it; nothing else needs to know which theme
-   is active. */
+   is active. This is a deliberate, explicit, user-driven toggle (a
+   checkbox in Settings), not prefers-color-scheme -- there is no
+   "follow the OS" mode, so every token below is defined exactly
+   once per theme, with no separate media-query layer to keep in
+   sync. */
 :root {
   /* OpenDocs brand colors (editor/assets/brand) -- sampled directly
      from wordmark.svg's own fill/stroke values, not eyeballed, so
-     any CSS use of the brand stays in sync with the logo itself. */
+     any CSS use of the brand stays in sync with the logo itself.
+     --accent/--accent-hover/--accent-ink are the restyle's own
+     semantic layer on top: every "this is the one thing to press"
+     control (Save, Insert, a toggled-on toolbar button, a focus
+     ring) reads off --accent so the whole app commits to one blue,
+     replacing what used to be a second, unrelated indigo
+     (#6366f1) the document manager's own card hover/selection
+     border picked on its own. */
   --brand-blue: #057efe;
   --brand-cyan: #0cc0df;
+  --accent: var(--brand-blue);
+  --accent-hover: #0468d1;
+  --accent-ink: #ffffff;
+  --danger: #dc2626;
+  --danger-hover: #b91c1c;
+  --danger-ink: #ffffff;
+  --danger-bg: #fef2f2;
+  --success: #16a34a;
+  --success-bg: #f0fdf4;
+
   --bg: #fff;
   --text: #111827;
   --muted: #6b7280;
@@ -32,6 +53,38 @@
   --panel-divider: #e5e7eb;
   --hover-bg: #f3f4f6;
   --active-bg: #daecff;
+
+  /* Restyle-only additions: a second, sunken surface for "a control
+     inside a panel" (inputs, the docmanager preview strip) distinct
+     from --panel-bg itself, a stronger border for things that need
+     to stand out against --panel-border's own subtle default, and a
+     focus ring color (--accent at reduced alpha, not a solid
+     border) that reads as a glow rather than a second border
+     fighting the control's own. */
+  --surface-sunken: #f7f8fa;
+  --border-strong: #b9c0cb;
+  --focus-ring: rgba(5, 126, 254, 0.35);
+
+  /* One radius/shadow scale, used consistently instead of the
+     3px/4px/6px/10px and differently-tuned rgba() shadows that used
+     to be picked per rule: sm for compact controls (buttons,
+     inputs, tags), md for floating chrome (dropdowns, context
+     menus, the font picker, tooltips), lg for modals -- each next
+     shadow step both larger and softer, the way a taller element
+     casts a bigger, more diffuse shadow in real light. */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.06), 0 1px 1px rgba(17, 24, 39, 0.04);
+  --shadow-md: 0 4px 12px rgba(17, 24, 39, 0.12), 0 2px 4px rgba(17, 24, 39, 0.06);
+  --shadow-lg: 0 16px 40px rgba(17, 24, 39, 0.18), 0 4px 10px rgba(17, 24, 39, 0.08);
+
+  /* The app's own chrome typeface -- a system-native stack (no
+     network fetch, no risk of a silent-fallback flash) rather than
+     the bare `sans-serif` generic body used to declare. Lora
+     (fonts.css) stays exactly what it was: the *document* body's
+     own default font, unrelated to this. */
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 body.dark {
   --bg: #1a1d24;
@@ -43,4 +96,17 @@ body.dark {
   --panel-divider: #3f4654;
   --hover-bg: #333a48;
   --active-bg: #175090;
+
+  --accent-hover: #2b93ff;
+  --danger: #f87171;
+  --danger-hover: #ef4444;
+  --danger-bg: #3a1a1a;
+  --success: #4ade80;
+  --success-bg: #142a1c;
+  --surface-sunken: #1f232c;
+  --border-strong: #4b5363;
+  --focus-ring: rgba(43, 147, 255, 0.4);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 1px 1px rgba(0, 0, 0, 0.2);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.55), 0 6px 14px rgba(0, 0, 0, 0.35);
 }

@@ -125,6 +125,7 @@ func (ed *editor) signCurrentDocument() {
 //
 // Deliberately does NOT release ed.signingFuncs before its own
 // renderSigningList call, unlike openSigningPanel/signCurrentDocument:
+// under the common case (confirmAction's own tryNativeConfirm path),
 // this runs synchronously inside the very "Remove" button's own click
 // handler (renderSigningList's own removeBtn below), which is itself
 // one of the funcs tracked in ed.signingFuncs -- releasing here would
@@ -133,17 +134,21 @@ func (ed *editor) signCurrentDocument() {
 // in more detail. Left for the next openSigningPanel/
 // signCurrentDocument to release instead, bounding rather than
 // eliminating the leak from repeated Remove clicks within one open
-// session.
+// session. (Under confirmAction's own in-app-modal fallback -- native
+// confirm() unsupported, e.g. Electron -- this callback instead runs
+// later, from #confirm-ok's own separate click handler, well after
+// the Remove button's own handler has already returned; the same
+// non-release choice is still correct there, just no longer load-
+// bearing for the reason above.)
 func (ed *editor) removeSignatureAt(index int) {
-	if !browser.Window().Confirm("Remove this signature? This can't be undone.") {
-		return
-	}
-	if !model.RemoveSignature(ed.doc, index) {
-		return
-	}
-	ed.renderSigningList()
-	ed.redraw()
-	ed.save()
+	ed.confirmAction("Remove signature", "Remove this signature? This can't be undone.", "Remove", true, func() {
+		if !model.RemoveSignature(ed.doc, index) {
+			return
+		}
+		ed.renderSigningList()
+		ed.redraw()
+		ed.save()
+	})
 }
 
 // renderSigningList rebuilds #signing-fingerprint and #signing-list

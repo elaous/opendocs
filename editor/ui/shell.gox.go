@@ -84,6 +84,7 @@ func Body() gox.Node {
 		PluginsPanel(),
 		StyleEditorPanel(),
 		PromptPanel(),
+		ConfirmPanel(),
 
 		gox.El("div", []gox.Attr{gox.A("id", "canvas-wrap")},
 			gox.El("canvas", []gox.Attr{

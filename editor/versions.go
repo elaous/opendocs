@@ -25,7 +25,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/opendocs/editor/model"
 	"github.com/elaous/opendocs/editor/storage"
 )
@@ -254,45 +253,43 @@ func (ed *editor) renderVersionItems(metas []storage.VersionMeta) {
 // (see this file's own top doc comment for why that extra step is
 // necessary here but not there).
 func (ed *editor) restoreVersion(versionID string) {
-	if !browser.Window().Confirm("Restore this version? Your current content will be replaced (though still saved in its own version history).") {
-		return
-	}
-	ed.flushSave()
-	versions := ed.versions
-	docID := ed.docID
-	go func() {
-		data, ok, err := versions.LoadVersion(docID, versionID)
-		if err != nil || !ok {
-			return
-		}
-		d, err := model.UnmarshalDocument(string(data), newReplicaID())
-		if err != nil {
-			return
-		}
-		d.Cursor = d.Len()
-		d.Anchor = d.Cursor
-		ed.doc = d
-		ed.initUndo()
-		ed.element("version-panel").ClassListAdd("hidden")
-		ed.resizeCanvas()
-		ed.redraw()
-		ed.save()
-	}()
+	ed.confirmAction("Restore version", "Restore this version? Your current content will be replaced (though still saved in its own version history).", "Restore", false, func() {
+		ed.flushSave()
+		versions := ed.versions
+		docID := ed.docID
+		go func() {
+			data, ok, err := versions.LoadVersion(docID, versionID)
+			if err != nil || !ok {
+				return
+			}
+			d, err := model.UnmarshalDocument(string(data), newReplicaID())
+			if err != nil {
+				return
+			}
+			d.Cursor = d.Len()
+			d.Anchor = d.Cursor
+			ed.doc = d
+			ed.initUndo()
+			ed.element("version-panel").ClassListAdd("hidden")
+			ed.resizeCanvas()
+			ed.redraw()
+			ed.save()
+		}()
+	})
 }
 
-// deleteVersion removes one saved version after a confirmation prompt
+// deleteVersion removes one saved version after a confirmation dialog
 // -- the same destructive-action posture deleteDocument's own doc
 // comment describes.
 func (ed *editor) deleteVersion(versionID string) {
-	if !browser.Window().Confirm("Delete this version? This can't be undone.") {
-		return
-	}
-	versions := ed.versions
-	docID := ed.docID
-	go func() {
-		if err := versions.DeleteVersion(docID, versionID); err != nil {
-			return
-		}
-		ed.renderVersionList()
-	}()
+	ed.confirmAction("Delete version", "Delete this version? This can't be undone.", "Delete", true, func() {
+		versions := ed.versions
+		docID := ed.docID
+		go func() {
+			if err := versions.DeleteVersion(docID, versionID); err != nil {
+				return
+			}
+			ed.renderVersionList()
+		}()
+	})
 }

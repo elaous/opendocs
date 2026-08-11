@@ -75,6 +75,7 @@ func FileMenu() gox.Node {
 			flatBtn("file-menu-templates", "dashboard_customize", "Start a new document from a built-in template", "New from Template…"),
 			flatBtn("file-menu-snippets", "content_paste", "Insert a built-in snippet (dictionary, bibliography, reference, or quote entry) at the cursor", "Insert Snippet…"),
 			flatBtn("file-menu-import-docx", "upload_file", "Start a new document from a .docx file (Word 365, or a Google Doc downloaded as Word)", "Import Word Document…"),
+			flatBtn("file-menu-import-pdf", "picture_as_pdf", "Start a new document from a PDF file's own extracted text (formatting/layout are not preserved)", "Import PDF…"),
 			flatBtn("file-menu-open", "folder_open", "Browse, open, or duplicate saved documents", "Open Documents…"),
 			flatBtn("file-menu-versions", "restore", "Save and restore versions of this document", "Version History…"),
 			flatBtn("file-menu-signing", "draw", "Sign this document, or check existing signatures", "Signatures…"),
@@ -100,12 +101,19 @@ func FileMenu() gox.Node {
 		// own file picker -- the same hidden-<input type=file>-plus-
 		// visible-button trick image-file-input (toolbar.gox) already
 		// established, just triggered from a File menu item instead of a
-		// toolbar button.
+		// toolbar button. pdf-import-file-input (pdfimport_wire.go) is
+		// Import PDF…'s own equivalent, right alongside it.
 		gox.El("input", []gox.Attr{
 			gox.A("id", "docx-import-file-input"),
 			gox.A("class", "hidden-input"),
 			gox.A("type", "file"),
 			gox.A("accept", ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+		}),
+		gox.El("input", []gox.Attr{
+			gox.A("id", "pdf-import-file-input"),
+			gox.A("class", "hidden-input"),
+			gox.A("type", "file"),
+			gox.A("accept", ".pdf,application/pdf"),
 		}),
 	)
 }

@@ -750,6 +750,12 @@ type editor struct {
 	// prompt modal is ever open at a time, so a single field (not a
 	// stack) is enough. nil whenever the modal is closed/idle.
 	promptOnSubmit func(value string, ok bool)
+
+	// confirmOnConfirm is confirmOnSubmit's own counterpart for
+	// confirmAction (confirm.go) -- same single-field, at-most-one-
+	// open-at-a-time shape as promptOnSubmit above, nil whenever
+	// #confirm-modal is closed/idle.
+	confirmOnConfirm func()
 }
 
 func newEditor(doc *html.Document) *editor {
@@ -2946,6 +2952,7 @@ func Main() {
 	ed.initUndo()
 	ed.wire()
 	ed.wirePromptModal()
+	ed.wireConfirmModal()
 	ed.wireStyleEditor()
 	ed.wireConfig()
 	ed.applyConfig()
@@ -2957,6 +2964,7 @@ func Main() {
 	ed.wireDocumentManager()
 	ed.wireFileMenu()
 	ed.wireDocxImport()
+	ed.wirePDFImport()
 	ed.wireTableOfContents()
 	ed.wireIndex()
 	ed.wirePrint()

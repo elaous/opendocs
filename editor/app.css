@@ -18,22 +18,297 @@
    -- exactly the "hit a real top/bottom limit, not a page that
    keeps on scrolling" behavior this is for.  */
 html { overflow: hidden; }
-body { font-family: sans-serif; margin: 1em; background: var(--bg); color: var(--text); }
+body { font-family: var(--font-ui); margin: 1em; background: var(--bg); color: var(--text); }
 /* The wordmark logo (editor/assets/brand/wordmark.svg) stands in for
    the plain-text "OpenDocs editor" title this <h1> used to hold;
    img's own alt text still carries that same string for the
    accessible name/heading structure. */
-#app-header { margin: 0 0 0.4em; line-height: 0; }
+#app-header { margin: 0 0 0.5em; line-height: 0; }
 #app-header img { display: block; }
-/* flex-wrap so a narrow window stacks the buttons into more rows
-   instead of overflowing the page horizontally (which would give
-   the page itself a sideways scrollbar). */
-#toolbar { margin-bottom: 0.5em; display: flex; flex-wrap: wrap; gap: 0.5em; align-items: center; }
-#toolbar button { padding: 0.4em 0.9em; cursor: pointer; display: inline-flex; align-items: center; gap: 0.3em; }
+/* The intro paragraph right below the wordmark (index.html's own
+   hand-authored usage instructions) -- a plain <p> otherwise reads as
+   dense, unstyled body copy at the very top of the page; capping its
+   own width and lightening it to --muted lets the toolbar (the
+   actual point of visual weight below it) read first. */
+body > p { max-width: 68ch; color: var(--muted); font-size: 0.92em; line-height: 1.55; margin: 0 0 0.9em; }
+/* The toolbar as one cohesive surface (a card, not a bare row of
+   buttons floating on the page background) -- flex-wrap so a narrow
+   window stacks the buttons into more rows instead of overflowing
+   the page horizontally (which would give the page itself a
+   sideways scrollbar). */
+#toolbar {
+  margin-bottom: 0.75em;
+  padding: 0.5em 0.6em;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25em;
+  align-items: center;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+#toolbar button {
+  padding: 0.4em 0.6em;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95em;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+#toolbar button:hover:not(:disabled) { background: var(--hover-bg); }
 /* A toggle button (Bold/Italic/.../Link) currently on across the
    whole selection -- same "active" look style-editor-item.active
-   already uses for its own currently-loaded-style highlight. */
-#toolbar button.active { background: var(--active-bg); font-weight: bold; }
+   already uses for its own currently-loaded-style highlight, now
+   tinted with --accent's own ink instead of just a plain bold
+   weight so it reads as "this control is on" at a glance, not just
+   "this text got heavier". */
+#toolbar button.active { background: var(--active-bg); color: var(--accent-hover); font-weight: 600; }
+#toolbar button:disabled { opacity: 0.4; cursor: not-allowed; }
+#toolbar select { font: inherit; }
+
+/* --- One button hierarchy, app-wide ------------------------------
+   Every <button> outside the toolbar (#toolbar's own icon buttons,
+   styled above) and outside .flat-btn (menu items, styled further
+   down) used to render with whatever the browser's own default
+   button chrome happened to look like -- no shared padding, radius,
+   hover, focus, or disabled state anywhere. This gives every one of
+   them a real base, then layers three purpose-built kinds on top,
+   selected structurally (id suffix) rather than by adding a class
+   to every button in editor/ui/*.gox's generated markup:
+
+     - default (no extra selector needed): a neutral, bordered
+       "secondary" action -- Cancel, Close, a list item's own Edit/
+       Reopen, anything that isn't the one thing a dialog wants you
+       to press.
+     - primary (id ends in -save/-save-now/-insert/-add/-download,
+       or is one of the handful of one-off actions -- Insert, Save,
+       Add, Download, docmanager-new's own "＋ New Document", etc.):
+       filled with --accent, the one visually loudest control in
+       whatever panel it's in.
+     - danger (id ends in -delete): filled with --danger, for the
+       one style-editor-delete button that exists today and any
+       future one following the same naming convention.
+
+   Deliberately excludes .style-editor-closebtn/#find-close and the
+   ×-glyph cancel buttons inside a .find-panel-shaped dialog
+   (#link-cancel, #table-cancel, #formfield-cancel, #comment-cancel,
+   #footnote-cancel) -- those are icon-only close affordances, not
+   text actions, and get their own compact circular treatment right
+   after this block. */
+button {
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+#toolbar button:focus-visible { border-radius: var(--radius-sm); }
+/* :not(:where(...)), not a plain chain of :not(...): :where()'s own
+   specificity is always zero by spec, so wrapping the exclusion list
+   in it keeps this whole selector's specificity down at plain
+   `button` (0,0,1) -- a first attempt using a bare chain of six
+   :not() clauses (three of them id-based, via #toolbar/#find-close)
+   summed to specificity (2 ids, 4 classes, 2 types), which silently
+   beat button[id$="-insert"] and friends further down (each just
+   (0,1,1): a type plus one attribute selector) regardless of source
+   order -- every Insert/Save/Add button rendered in this rule's own
+   plain neutral look instead of --accent, caught by actually
+   screenshotting #link-insert rather than trusting the cascade by
+   eye. */
+button:not(:where(#toolbar button, .flat-btn, .style-editor-closebtn, #find-close, .find-toggle, .comment-filter-tab)) {
+  padding: 0.45em 0.9em;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-bg);
+  color: var(--text);
+}
+button:not(:where(#toolbar button, .flat-btn, .style-editor-closebtn, #find-close, .find-toggle, .comment-filter-tab)):hover:not(:disabled) {
+  background: var(--hover-bg);
+  border-color: var(--border-strong);
+}
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+button[id$="-save"],
+button[id$="-save-now"],
+button[id$="-insert"],
+button[id$="-add"],
+button[id$="-download"],
+button#docmanager-new,
+button#style-editor-new,
+button#prompt-ok,
+button#confirm-ok,
+button#signing-sign-now,
+button#share-copy,
+button#plugins-load {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+button[id$="-save"]:hover:not(:disabled),
+button[id$="-save-now"]:hover:not(:disabled),
+button[id$="-insert"]:hover:not(:disabled),
+button[id$="-add"]:hover:not(:disabled),
+button[id$="-download"]:hover:not(:disabled),
+button#docmanager-new:hover:not(:disabled),
+button#style-editor-new:hover:not(:disabled),
+button#prompt-ok:hover:not(:disabled),
+button#confirm-ok:hover:not(:disabled):not(.danger),
+button#signing-sign-now:hover:not(:disabled),
+button#share-copy:hover:not(:disabled),
+button#plugins-load:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+button[id$="-delete"] {
+  border-color: var(--danger);
+  background: transparent;
+  color: var(--danger);
+}
+button[id$="-delete"]:hover:not(:disabled) {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--danger-ink);
+}
+
+/* The ×-glyph icon-only close/cancel affordance: the round corner
+   button every .style-editor-shaped modal uses (.style-editor-
+   closebtn), #find-close (the one .find-panel close button with no
+   shared class -- see this file's own header), and the ×-cancel
+   buttons the selection-anchored dialogs (Insert Link/Table/Form
+   Field/Comment/Footnote) use in place of a text "Cancel". Same
+   circular hover treatment for all of them: a neutral hover
+   normally, a --danger tint once focus/hover signals "this closes
+   the dialog" is about to be acted on the same way a real OS
+   window's own close button reddens. */
+.style-editor-closebtn,
+#find-close,
+#link-cancel,
+#table-cancel,
+#formfield-cancel,
+#comment-cancel,
+#footnote-cancel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.8em;
+  height: 1.8em;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  font-size: 1.15em;
+  line-height: 1;
+  color: var(--muted);
+  padding: 0;
+}
+.style-editor-closebtn:hover,
+#find-close:hover,
+#link-cancel:hover,
+#table-cancel:hover,
+#formfield-cancel:hover,
+#comment-cancel:hover,
+#footnote-cancel:hover {
+  background: var(--hover-bg);
+  color: var(--danger);
+}
+
+/* --- One form-control look, app-wide -----------------------------
+   Every text/number/url input, <select>, and <textarea> across every
+   panel used to repeat its own copy of the same border/radius/
+   padding/background/color declarations -- one shared base here,
+   with a visible focus state (none existed before at all: every
+   field's own default browser focus outline had already been
+   fighting this app's own layout, clipped by whichever panel's own
+   overflow: hidden/auto happened to crop it). Per-panel rules
+   further down keep their own width/box-sizing/margin specifics
+   layered on top; #toolbar select's own already-narrower rule above
+   simply wins the cascade on the couple of properties it repeats
+   (higher specificity, an id selector), no exclusion needed here.
+   Checkboxes are native, styled via accent-color below instead of a
+   border/background rebuild; .find-toggle keeps its own pressed-
+   icon-button look untouched. */
+input[type=text],
+input[type=number],
+input[type=url],
+input[type=password],
+select,
+textarea {
+  font: inherit;
+  padding: 0.4em 0.55em;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+}
+input[type=text]:hover:not(:disabled),
+input[type=number]:hover:not(:disabled),
+input[type=url]:hover:not(:disabled),
+input[type=password]:hover:not(:disabled),
+select:hover:not(:disabled),
+textarea:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+input:disabled, select:disabled, textarea:disabled { opacity: 0.55; cursor: not-allowed; }
+/* A modern, theme-matching tick without a hand-built replacement
+   control -- every browser shipping Chromium/Firefox/Safari-current
+   respects accent-color on a native checkbox, so this is the one
+   property that gets every "Dark theme"/"Grammar check"/... toggle
+   throughout Settings and friends to stop rendering as a stock OS
+   grey/blue checkbox that ignored --accent entirely. */
+input[type=checkbox] { accent-color: var(--accent); width: 1.05em; height: 1.05em; vertical-align: -0.15em; cursor: pointer; }
+
+/* --- Error/success feedback, app-wide -----------------------------
+   Two shapes covering what this app needs to surface: .field-error
+   (a short line right under one control -- an invalid URL, a
+   rejected value) and .error-banner/.success-banner (a whole-width
+   panel-level message -- a failed save, a plugin that threw, a
+   backend that rejected a request). Both key off the same --danger/
+   --success tokens #find-error and .signing-item-status-* already
+   moved onto just above, so a themed red/green never has to be
+   picked twice. Nothing wires these onto a specific element yet --
+   this is the shared vocabulary for whichever future error surface
+   reaches for it, the same way .comment-filter-tab existed as a
+   ready-made pattern before every panel that now uses it did. */
+.field-error { display: block; margin-top: 0.3em; font-size: 0.85em; color: var(--danger); }
+.error-banner, .success-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5em;
+  padding: 0.6em 0.75em;
+  margin-bottom: 0.8em;
+  border-radius: var(--radius-sm);
+  font-size: 0.9em;
+  line-height: 1.4;
+}
+.error-banner { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger); }
+.success-banner { background: var(--success-bg); color: var(--success); border: 1px solid var(--success); }
+/* Pairs with a real HTML5 :invalid state or a script-added .invalid
+   class alike -- whichever a future form ends up using -- so a
+   rejected field's own border reads as an error without needing a
+   whole separate .field-error line every time (e.g. a live-typing
+   URL field that's simply not valid yet). */
+input.invalid, input:invalid, select.invalid, textarea.invalid {
+  border-color: var(--danger);
+}
+input.invalid:focus-visible, input:invalid:focus-visible, select.invalid:focus-visible, textarea.invalid:focus-visible {
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.25);
+}
+
 /* Material Symbols ligature spans (ui/toolbar.gox's iconSpan,
    filemenu.gox's own equivalent, and the imperatively-built
    canvas/document-manager context menus). Base rules
@@ -121,7 +396,7 @@ body { font-family: sans-serif; margin: 1em; background: var(--bg); color: var(-
    from inside the style editor's own font field (styleeditor.go's
    pickFontForStyleEditor), and needs to render above that modal's
    full-viewport backdrop rather than underneath it. */
-.font-picker { position: absolute; top: 100%; left: 0; z-index: 30; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); width: 260px; padding: 0.5em; }
+.font-picker { position: absolute; top: 100%; left: 0; z-index: 30; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: var(--radius-md); box-shadow: var(--shadow-md); width: 260px; padding: 0.5em; }
 .font-picker.hidden { display: none; }
 #font-picker-search { width: 100%; box-sizing: border-box; padding: 0.35em 0.5em; margin-bottom: 0.4em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); }
 #font-picker-list { max-height: 16em; overflow-y: auto; }
@@ -163,11 +438,11 @@ body { font-family: sans-serif; margin: 1em; background: var(--bg); color: var(-
   position: absolute;
   z-index: 40;
   padding: 0.3em 0.55em;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--panel-bg);
   color: var(--text);
   border: 1px solid var(--panel-border);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-md);
   font-size: 0.8em;
   font-weight: normal;
   white-space: nowrap;
@@ -202,7 +477,7 @@ body { font-family: sans-serif; margin: 1em; background: var(--bg); color: var(-
    selector regardless of what its default is -- centering it here
    only matters for the split second before that inline override
    lands, and is a reasonable one either way. */
-.find-panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 25; background: var(--panel-bg); color: var(--text); border: 1px solid var(--panel-border); border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); padding: 0.5em 0.6em; display: flex; align-items: center; gap: 0.4em; flex-wrap: wrap; max-width: 90vw; }
+.find-panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 25; background: var(--panel-bg); color: var(--text); border: 1px solid var(--panel-border); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); padding: 0.6em 0.7em; display: flex; align-items: center; gap: 0.4em; flex-wrap: wrap; max-width: 90vw; }
 .find-panel.hidden { display: none; }
 .find-panel input[type=text] { padding: 0.3em 0.5em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); }
 #find-count { font-size: 0.85em; color: var(--muted); min-width: 3.5em; text-align: center; }
@@ -221,15 +496,16 @@ body { font-family: sans-serif; margin: 1em; background: var(--bg); color: var(-
    widget icon-toggle convention, not checkboxes: a pressed look
    (matching #toolbar button.active's own "active" styling) rather
    than an adjacent checkbox+label pair. */
-.find-toggle { padding: 0.25em 0.45em; font-size: 0.8em; font-weight: bold; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); cursor: pointer; }
-.find-toggle.active { background: var(--active-bg); }
+.find-toggle { padding: 0.3em 0.5em; font-size: 0.8em; font-weight: 600; border: 1px solid var(--panel-border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); cursor: pointer; transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease; }
+.find-toggle:hover:not(:disabled):not(.active) { background: var(--hover-bg); }
+.find-toggle.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .find-toggle:disabled { opacity: 0.4; cursor: not-allowed; }
-#find-error { font-size: 0.85em; color: #dc2626; }
+#find-error { font-size: 0.85em; color: var(--danger); }
 #link-panel select { padding: 0.3em 0.5em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); max-width: 14em; }
 /* A small, non-interactive tooltip following the pointer -- shown/
    hidden per mousemove by link.go's showLinkPreview/hideLinkPreview,
    not a panel the user opens/closes themselves. */
-#link-preview, #comment-preview, #spellgrammar-preview { position: fixed; z-index: 30; background: var(--panel-bg); color: var(--text); border: 1px solid var(--panel-border); border-radius: 4px; padding: 0.25em 0.5em; font-size: 0.8em; pointer-events: none; max-width: 24em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#link-preview, #comment-preview, #spellgrammar-preview { position: fixed; z-index: 30; background: var(--panel-bg); color: var(--text); border: 1px solid var(--panel-border); border-radius: var(--radius-sm); box-shadow: var(--shadow-sm); padding: 0.3em 0.55em; font-size: 0.8em; pointer-events: none; max-width: 24em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #link-preview.hidden, #comment-preview.hidden, #spellgrammar-preview.hidden { display: none; }
 /* Comment's own tooltip gets a yellowish tint (matching the amber
    comment-anchor wash redrawImpl paints under commented text
@@ -263,9 +539,40 @@ body.dark #link-preview.link-preview-internal { background: #1a2a44; color: #8ab
    shared class is a general dialog, not tied to any particular
    spot in the document the way Comment/Link's own selection-
    anchored positioning is. */
-.style-editor { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.35); display: flex; justify-content: center; align-items: center; }
+.style-editor { position: fixed; inset: 0; z-index: 20; background: rgba(15, 17, 21, 0.45); backdrop-filter: blur(2px); display: flex; justify-content: center; align-items: center; }
 .style-editor.hidden { display: none; }
-.style-editor-inner { position: relative; background: var(--panel-bg); color: var(--text); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); width: 480px; max-width: 90vw; max-height: 80vh; display: flex; overflow: hidden; }
+.style-editor-inner { position: relative; background: var(--panel-bg); color: var(--text); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); width: 480px; max-width: 90vw; max-height: 80vh; display: flex; overflow: hidden; }
+/* Every modal's own *title* h3 (settings-heading, outline-heading,
+   ...) sits right after .style-editor-closebtn as its very next
+   sibling in the generated markup -- targeted via that adjacency
+   rather than a bare ".style-editor-inner h3", which would also
+   catch the Keyboard Shortcuts panel's own second, in-content
+   "Other Shortcuts (not rebindable)" <h3> further down the same
+   panel and bleed *that* one out to the edges too. #style-editor-name
+   is the one exception (nested inside .style-editor-form-col, not a
+   direct sibling of the close button at all -- the style editor's
+   own two-column layout puts them in different flex children), so
+   it's listed alongside explicitly.
+
+   The negative margin bleeds each title back out to its own padded
+   column's edges (.settings-inner's own padding: 1em, shared by
+   every simple single-column panel, or .style-editor-form-col's own
+   equivalent) so the border-bottom spans edge-to-edge like a real
+   dialog header bar, rather than stopping wherever the column's own
+   1em inset happens to end; padding puts the text back where it'd
+   have sat anyway (extra room on the right so it never runs under
+   .style-editor-closebtn's own fixed top-right spot). Safe only
+   because both contexts are always exactly 1em of padding -- see
+   this file's own .style-editor-actions comment for a panel where
+   the equivalent trick on the *bottom* edge isn't safe. */
+.style-editor-closebtn + h3,
+#style-editor-name {
+  margin: -1em -1em 0.75em;
+  padding: 0.9em 2.4em 0.75em 1em;
+  font-size: 1.05em;
+  font-weight: 650;
+  border-bottom: 1px solid var(--panel-divider);
+}
 /* signin-gate (task #170) is a deployment-opt-in, non-dismissible
    overlay -- no close button, unlike every other .style-editor-
    shaped panel, since the whole point is blocking use until
@@ -314,8 +621,8 @@ body.dark #link-preview.link-preview-internal { background: #1a2a44; color: #8ab
 .signing-item { padding: 0.35em 0.5em; border-bottom: 1px solid var(--panel-divider); display: flex; align-items: center; justify-content: space-between; gap: 0.5em; }
 .signing-item-label { font-weight: bold; }
 .signing-item-meta { font-size: 0.8em; color: var(--muted); }
-.signing-item-status-valid { color: #16a34a; font-weight: bold; }
-.signing-item-status-invalid { color: #dc2626; font-weight: bold; }
+.signing-item-status-valid { color: var(--success); font-weight: bold; }
+.signing-item-status-invalid { color: var(--danger); font-weight: bold; }
 .signing-empty { padding: 0.35em 0.5em; color: var(--muted); font-style: italic; }
 .comments-inner { width: 360px; max-height: 80vh; overflow-y: auto; }
 .comment-item { padding: 0.5em; border-radius: 3px; margin-bottom: 0.5em; border: 1px solid var(--panel-border); }
@@ -332,8 +639,9 @@ body.dark #link-preview.link-preview-internal { background: #1a2a44; color: #8ab
 .comment-actions { display: flex; gap: 0.5em; margin-top: 0.4em; }
 #comment-text { display: block; width: 100%; box-sizing: border-box; }
 .comments-filter-tabs { display: flex; gap: 0.3em; margin-bottom: 0.6em; flex-wrap: wrap; }
-.comment-filter-tab { padding: 0.25em 0.6em; font-size: 0.85em; }
-.comment-filter-tab.active { background: var(--active-bg); font-weight: bold; }
+.comment-filter-tab { padding: 0.3em 0.75em; font-size: 0.85em; border: 1px solid var(--panel-border); border-radius: 999px; background: var(--bg); color: var(--text); }
+.comment-filter-tab:hover:not(.active) { background: var(--hover-bg); }
+.comment-filter-tab.active { background: var(--accent); color: var(--accent-ink); font-weight: 600; border-color: var(--accent); }
 .comment-mention { color: #2563eb; font-weight: bold; }
 body.dark .comment-mention { color: #93c5fd; }
 /* @me/@here (task: rich comment text): a distinct tint from a named
@@ -364,9 +672,9 @@ body.dark .comment-ref, body.dark .comment-link { color: #93c5fd; }
 #docmanager-search { flex: 1; box-sizing: border-box; padding: 0.35em 0.5em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); }
 #docmanager-sort, #docmanager-tag-filter { padding: 0.35em 0.5em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); }
 .docmanager-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.9em; }
-.docmanager-card { display: flex; flex-direction: column; border: 1px solid var(--panel-border); border-radius: 6px; overflow: hidden; background: var(--bg); cursor: pointer; }
-.docmanager-card:hover { border-color: #6366f1; }
-.docmanager-card.docmanager-current { border-color: #6366f1; box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.35); cursor: default; }
+.docmanager-card { display: flex; flex-direction: column; border: 1px solid var(--panel-border); border-radius: var(--radius-md); overflow: hidden; background: var(--bg); cursor: pointer; transition: border-color 0.12s ease, box-shadow 0.12s ease; }
+.docmanager-card:hover { border-color: var(--accent); box-shadow: var(--shadow-sm); }
+.docmanager-card.docmanager-current { border-color: var(--accent); box-shadow: 0 0 0 2px var(--focus-ring); cursor: default; }
 /* A small "page" preview -- a peek at the document's own real text
    (documentPreview), not a filename, the same "content over chrome"
    idea Google Drive's own card thumbnails take, scaled down to
@@ -392,7 +700,7 @@ body.dark .comment-ref, body.dark .comment-link { color: #93c5fd; }
    tier #font-picker/#link-preview already use for "float above
    every modal" panels. */
 .docmanager-contextmenu-backdrop { position: fixed; inset: 0; z-index: 29; }
-.docmanager-contextmenu { position: fixed; z-index: 30; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); display: flex; flex-direction: column; min-width: 9em; padding: 0.25em; }
+.docmanager-contextmenu { position: fixed; z-index: 30; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: var(--radius-md); box-shadow: var(--shadow-md); display: flex; flex-direction: column; min-width: 9em; max-width: 18em; padding: 0.3em; }
 /* File menu (task #127): an anchored dropdown under its own
    #toolbar-file-btn, the same position: relative wrap + position:
    absolute panel shape .font-picker-wrap/.font-picker already use,
@@ -405,10 +713,10 @@ body.dark .comment-ref, body.dark .comment-link { color: #93c5fd; }
 .file-menu-wrap { position: relative; display: inline-block; }
 .file-menu-backdrop { position: fixed; inset: 0; z-index: 29; }
 .file-menu-backdrop.hidden { display: none; }
-.file-menu { position: absolute; top: 100%; left: 0; z-index: 30; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); display: flex; flex-direction: column; min-width: 11em; padding: 0.25em; }
+.file-menu { position: absolute; top: 100%; left: 0; z-index: 30; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: var(--radius-md); box-shadow: var(--shadow-md); display: flex; flex-direction: column; min-width: 11em; max-width: 20em; padding: 0.3em; }
 .file-menu.hidden { display: none; }
 .file-menu-submenu-wrap { position: relative; }
-.file-menu-submenu { position: absolute; top: 0; left: 100%; z-index: 31; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); display: flex; flex-direction: column; min-width: 10em; padding: 0.25em; }
+.file-menu-submenu { position: absolute; top: 0; left: 100%; z-index: 31; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: var(--radius-md); box-shadow: var(--shadow-md); display: flex; flex-direction: column; min-width: 10em; max-width: 18em; padding: 0.3em; }
 .file-menu-submenu.hidden { display: none; }
 /* Canvas/editor-surface context menu (task #112): a right-click
    fixed at the click point, the same shape .docmanager-contextmenu
@@ -422,7 +730,7 @@ body.dark .comment-ref, body.dark .comment-link { color: #93c5fd; }
    "hidden" class needed on the container the way #file-menu needs,
    since emptiness already is the closed state. */
 .canvas-contextmenu-backdrop { position: fixed; inset: 0; z-index: 29; }
-.canvas-contextmenu { position: fixed; z-index: 30; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); display: flex; flex-direction: column; min-width: 10em; padding: 0.25em; }
+.canvas-contextmenu { position: fixed; z-index: 30; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: var(--radius-md); box-shadow: var(--shadow-md); display: flex; flex-direction: column; min-width: 10em; max-width: 18em; padding: 0.3em; }
 /* .flat-btn (task: "menus use a flat button") is the one shared
    menu-item style every dropdown/context menu in this app uses --
    File menu (flatBtn, ui/toolbar.gox), the canvas context menu
@@ -437,8 +745,8 @@ body.dark .comment-ref, body.dark .comment-link { color: #93c5fd; }
    tag and so don't care either way, but a real class is what makes
    this a genuinely reusable, composable style rather than one
    that only works by accident of DOM position. */
-.flat-btn { display: flex; align-items: center; gap: 0.35em; width: 100%; text-align: left; padding: 0.4em 0.6em; border: none; background: none; border-radius: 3px; color: var(--text); }
-.flat-btn:hover { background: var(--panel-border); }
+.flat-btn { display: flex; align-items: center; gap: 0.5em; width: 100%; min-width: 0; text-align: left; padding: 0.45em 0.7em; border: none; background: none; border-radius: var(--radius-sm); color: var(--text); font-size: 0.95em; transition: background-color 0.12s ease; overflow-wrap: anywhere; }
+.flat-btn:hover { background: var(--hover-bg); }
 .specialchar-inner { width: 360px; max-height: 80vh; overflow-y: auto; }
 #specialchar-font { width: 100%; box-sizing: border-box; padding: 0.3em 0.5em; margin-bottom: 0.5em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); }
 #specialchar-search { width: 100%; box-sizing: border-box; padding: 0.3em 0.5em; margin-bottom: 0.6em; border: 1px solid var(--panel-border); border-radius: 3px; background: var(--bg); color: var(--text); }
@@ -449,6 +757,30 @@ body.dark .comment-ref, body.dark .comment-link { color: #93c5fd; }
 .specialchar-empty { padding: 0.35em 0.5em; color: var(--muted); font-style: italic; grid-column: 1 / -1; }
 /* Plugins reuses .settings-inner's single-column block layout but
    needs real width for the source textarea. */
+/* #confirm-modal (confirm.go's own confirmAction, ui/confirmpanel.gox)
+   -- the in-app yes/no dialog replacing every browser.Window().
+   Confirm() call site (deleteDocument, deleteVersion/restoreVersion,
+   removeSignatureAt, checkLanguageMismatch's own switch-language
+   offer). Narrower than the default 480px modal width: a short
+   message plus two buttons doesn't need nearly as much room as a
+   field-heavy form. #confirm-ok has no id-suffix this file's own
+   automatic primary/danger button rules recognize (the same button
+   id is reused for both a destructive action, e.g. Delete, and a
+   neutral one, e.g. Restore/Switch), so confirmAction toggles its own
+   .danger class directly instead -- same visual weight as
+   button[id$="-delete"], just triggered by a runtime class rather
+   than a static id. */
+.confirm-inner { width: 360px; }
+#confirm-message { margin: 0; line-height: 1.5; }
+#confirm-ok.danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--danger-ink);
+}
+#confirm-ok.danger:hover:not(:disabled) {
+  background: var(--danger-hover);
+  border-color: var(--danger-hover);
+}
 .plugins-inner { width: 480px; max-height: 80vh; overflow-y: auto; }
 .plugins-hint { font-size: 0.85em; color: var(--muted); margin: 0.5em 0; }
 .plugins-hint code { background: var(--hover-bg); padding: 0.1em 0.3em; border-radius: 3px; }
@@ -457,8 +789,11 @@ body.dark .comment-ref, body.dark .comment-link { color: #93c5fd; }
 .plugin-group { border: 1px solid var(--panel-divider); border-radius: 4px; padding: 0.5em; display: flex; flex-wrap: wrap; gap: 0.4em; align-items: center; }
 .plugin-group-header { width: 100%; display: flex; justify-content: space-between; align-items: center; font-size: 0.85em; color: var(--muted); }
 .plugins-log { margin-top: 0.8em; max-height: 8em; overflow-y: auto; font-family: monospace; font-size: 0.85em; color: var(--muted); border-top: 1px solid var(--panel-divider); padding-top: 0.5em; }
-.style-editor-closebtn { position: absolute; top: 0.4em; right: 0.5em; border: none; background: none; font-size: 1.3em; line-height: 1; cursor: pointer; color: var(--muted); padding: 0.2em 0.4em; }
-.style-editor-closebtn:hover { color: var(--text); }
+/* Positioning only -- the icon-button look itself (size, radius,
+   hover) is the shared rule this file's own button-hierarchy block
+   defines up top, right alongside #find-close and the .find-panel
+   family's own ×-cancel buttons. */
+.style-editor-closebtn { position: absolute; top: 0.5em; right: 0.5em; }
 .style-editor-list-col { width: 160px; border-right: 1px solid var(--panel-divider); display: flex; flex-direction: column; padding: 0.5em; }
 #style-editor-list { flex: 1; overflow-y: auto; }
 .style-editor-item { padding: 0.35em 0.5em; cursor: pointer; border-radius: 3px; font-size: 0.95em; }
@@ -472,7 +807,18 @@ body.dark .comment-ref, body.dark .comment-link { color: #93c5fd; }
 .shortcuts-table .keybinding-change { font-size: 0.85em; }
 #style-editor-form.hidden, #style-editor-empty.hidden { display: none; }
 #style-editor-empty { color: var(--muted); font-style: italic; }
-.style-editor-actions { margin-top: 1em; display: flex; gap: 0.5em; }
+/* Right-aligned, the same convention most dialogs use for their own
+   action row, with a top border to visually separate it from the
+   form fields above. Deliberately NOT bled out to the panel's own
+   edges the way the h3 header above is: unlike the header (always
+   first, right after the close button), this isn't always the last
+   thing in its own panel -- Keyboard Shortcuts' own "Other Shortcuts"
+   table, Share's own People list, and Plugins' own command/log
+   panes all keep going after their panel's own .style-editor-actions
+   row, so an edge-bleeding negative margin here would cut into
+   content that comes after it instead of the panel's own outer
+   edge. */
+.style-editor-actions { margin-top: 1.25em; padding-top: 0.85em; display: flex; justify-content: flex-end; gap: 0.5em; border-top: 1px solid var(--panel-divider); }
 #account-content { display: flex; flex-direction: column; gap: 0.5em; align-items: flex-start; }
 #share-unavailable.hidden, #share-available.hidden, #share-copied-hint.hidden { display: none; }
 #share-link { width: 100%; }
@@ -483,3 +829,17 @@ body.dark .comment-ref, body.dark .comment-link { color: #93c5fd; }
 .people-item { display: flex; align-items: center; justify-content: space-between; gap: 0.5em; padding: 0.2em 0; }
 .people-invite-row { display: flex; gap: 0.4em; align-items: center; margin-top: 0.5em; }
 .people-invite-row input { flex: 1; }
+
+/* A thin, unobtrusive scrollbar for every panel's own overflow-y:
+   auto column (outline/history/version/comments/docmanager/.../
+   .style-editor-form-col) -- WebKit/Chromium/Edge-only (no Firefox
+   equivalent as of this writing beyond the coarser scrollbar-width/
+   scrollbar-color pair, added alongside for it as a same-intent
+   fallback), purely cosmetic either way: the browser's own bulky
+   default scrollbar was the last visibly "un-styled OS chrome"
+   surface left once every panel/button/field above it had a real
+   look of its own. */
+.style-editor-inner *::-webkit-scrollbar { width: 10px; height: 10px; }
+.style-editor-inner *::-webkit-scrollbar-track { background: transparent; }
+.style-editor-inner *::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; border: 2px solid var(--panel-bg); }
+.style-editor-inner * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }

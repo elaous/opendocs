@@ -634,7 +634,7 @@ func (ed *editor) editDocumentTags(id string) {
 	}()
 }
 
-// deleteDocument removes id from storage after a confirmation prompt
+// deleteDocument removes id from storage after a confirmation dialog
 // -- a destructive, unrecoverable action deserves one, the same
 // posture the page-size picker's own custom-size prompt takes for a
 // different kind of "ask before acting" moment. Deleting the
@@ -644,24 +644,24 @@ func (ed *editor) editDocumentTags(id string) {
 // doesn't close that editor.
 //
 // Guarded by tryBeginAsync/endAsync (task #164, key "doc-delete")
-// after the confirmation itself -- Confirm already blocks a second
-// click from opening its own dialog, but two already-confirmed clicks
-// queued up before the first Delete lands could otherwise both fire.
+// inside the confirmation's own callback -- confirmAction already
+// blocks a second click from opening its own dialog while one is
+// showing, but two already-confirmed clicks queued up before the
+// first Delete lands could otherwise both fire.
 func (ed *editor) deleteDocument(id string) {
-	if !browser.Window().Confirm("Delete this document? This can't be undone.") {
-		return
-	}
-	if !ed.tryBeginAsync("doc-delete") {
-		return
-	}
-	storage := ed.storage
-	go func() {
-		defer ed.endAsync("doc-delete")
-		if err := storage.Delete(id); err != nil {
+	ed.confirmAction("Delete document", "Delete this document? This can't be undone.", "Delete", true, func() {
+		if !ed.tryBeginAsync("doc-delete") {
 			return
 		}
-		ed.renderDocumentManagerList()
-	}()
+		storage := ed.storage
+		go func() {
+			defer ed.endAsync("doc-delete")
+			if err := storage.Delete(id); err != nil {
+				return
+			}
+			ed.renderDocumentManagerList()
+		}()
+	})
 }
 
 // newDocumentFromManager starts a brand new, blank document: flushes
