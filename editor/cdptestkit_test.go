@@ -960,6 +960,34 @@ func clearDocCDP(t *testing.T, ed *cdpEditor, b box) {
 	pressKey(t, ed, kb.Backspace)
 }
 
+// refocusCDP restores keyboard focus to #editor-hidden-input -- the
+// chromedp port of testkit.ts's refocus. Needed after closing a panel
+// (Settings, say) whose own Save/Close button leaves focus wherever it
+// was, not back on the canvas's own hidden capture input.
+func refocusCDP(t *testing.T, ed *cdpEditor) {
+	t.Helper()
+	if err := chromedp.Run(ed.ctx, chromedp.Focus("#editor-hidden-input", chromedp.ByID)); err != nil {
+		t.Fatalf("refocusCDP: %v", err)
+	}
+}
+
+// setCheckboxCDP sets sel's own .checked DOM property directly and
+// dispatches a real "change" event -- idempotent, unlike toggling via
+// chromedp.Click, so it matches Playwright's page.check()/
+// page.uncheck() semantics (a no-op if already in the wanted state)
+// rather than a plain click's unconditional toggle.
+func setCheckboxCDP(t *testing.T, ed *cdpEditor, sel string, checked bool) {
+	t.Helper()
+	js := fmt.Sprintf(`(() => {
+		const el = document.querySelector(%q);
+		el.checked = %t;
+		el.dispatchEvent(new Event('change', {bubbles: true}));
+	})()`, sel, checked)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, nil)); err != nil {
+		t.Fatalf("setCheckboxCDP(%q, %t): %v", sel, checked, err)
+	}
+}
+
 // resetScrollCDP wheels the editor's own internal scroll position back
 // to 0 -- the chromedp port of testkit.ts's resetScroll. Any test that
 // computes canvas-local Y coordinates by hand must call this first:
