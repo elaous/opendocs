@@ -1,6 +1,6 @@
 # Mobile backend (task #107)
 
-A genuine native mobile/desktop backend for OnDesign -- "one Go/gox
+A genuine native mobile/desktop backend for OpenDocs -- "one Go/gox
 codebase, ship everywhere" via [Gio](https://gioui.org), not a WebView
 wrapper around the WASM build. This file tracks what's actually done,
 what's left, and how it's tested. See `native/README.md` for
@@ -657,7 +657,7 @@ selection needs exactly what Phase 18 just added.
     on native's own UI. As of Phase 45, sync/live-collab is done: a new
     `native/sync.go` (`SyncClient`, `DocState.EnableSync`/
     `SyncEnabled`/`SyncTick`) reaches a real `gojiberry/syncserver`
-    relay over plain `net/http`, opt-in via `ONDESIGN_SYNC_URL`
+    relay over plain `net/http`, opt-in via `OPENDOCS_SYNC_URL`
     (native has no page URL to carry the web build's own `?sync=`),
     with a real periodic tick driven by `gtx.Execute(op.InvalidateCmd{...})`
     in `cmd/native/main.go` -- `editor/model/sync.go`'s own `DocSync`
@@ -750,10 +750,10 @@ selection needs exactly what Phase 18 just added.
   pre-existing Phase 16 pixel-diff tests fail the same way without it.
   Also confirmed `.github/workflows/ci.yml` never ran `native/`'s own
   `go test` at all (`fast-checks` only builds/vets/lints
-  `OnDesign/editor`; `e2e` only runs Playwright against
-  `OnDesign/editor`) -- a real gap closed as of Phase 54: a new
+  `opendocs/editor`; `e2e` only runs Playwright against
+  `opendocs/editor`) -- a real gap closed as of Phase 54: a new
   `native-tests` job now builds/vets/gofmt-checks/tests
-  `OnDesign/native` on every push, mirroring `fast-checks`' own
+  `opendocs/native` on every push, mirroring `fast-checks`' own
   sibling-checkout dance for `gojiberry` and running `go test` under
   `xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless`
   (a bare `ubuntu-latest` runner has no `/dev/dri` either, the same

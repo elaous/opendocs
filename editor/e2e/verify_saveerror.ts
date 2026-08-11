@@ -55,7 +55,7 @@ import { assert, docState, field, clearDoc, clickCanvas, launchEditor, report } 
   // string -- confirms handleSaveFailure's own LocalStorageAdapter.Save
   // call actually landed the bytes, not merely that it was attempted.
   const fallbackStored = await page.evaluate(() =>
-    Object.keys(localStorage).some(k => k.startsWith('ondesign-doc-') && (localStorage.getItem(k) || '').includes('will this survive a backend outage')));
+    Object.keys(localStorage).some(k => k.startsWith('opendocs-doc-') && (localStorage.getItem(k) || '').includes('will this survive a backend outage')));
   assert(fallbackStored, 'expected the failed save\'s own bytes to actually be sitting in LocalStorage as a fallback');
 
   // --- Once the backend recovers, the next automatic retry (no

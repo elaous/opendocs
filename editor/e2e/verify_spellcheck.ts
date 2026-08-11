@@ -32,7 +32,7 @@ async function openLanguagePanel(page: Page) {
   // silently, the same "don't assume, verify/force a clean starting
   // state" reasoning clearDoc already applies to document content.
   await page.evaluate(() => new Promise<void>(resolve => {
-    const req = indexedDB.deleteDatabase('ondesign-dictcache');
+    const req = indexedDB.deleteDatabase('opendocs-dictcache');
     req.onsuccess = () => resolve();
     req.onerror = () => resolve();
     req.onblocked = () => resolve();

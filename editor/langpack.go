@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	dictCacheDBName    = "ondesign-dictcache"
+	dictCacheDBName    = "opendocs-dictcache"
 	dictCacheDBVersion = 1
 	dictCacheStoreName = "packs"
 	dictCacheStoreKey  = "lang"

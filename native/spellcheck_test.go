@@ -46,13 +46,13 @@ func TestSpellDictForEnglishReturnsARealDictionary(t *testing.T) {
 // still matches a differently-cased occurrence later.
 func TestSpellDictForLowercasesCustomWords(t *testing.T) {
 	cfg := model.DefaultConfig()
-	cfg.SpellCheckCustomWords = []string{"Gojiberry", "ONDESIGN"}
+	cfg.SpellCheckCustomWords = []string{"Gojiberry", "OPENDOCS"}
 	_, custom := SpellDictFor(&cfg)
 	if _, ok := custom["gojiberry"]; !ok {
 		t.Errorf(`custom["gojiberry"] missing, got %v`, custom)
 	}
-	if _, ok := custom["ondesign"]; !ok {
-		t.Errorf(`custom["ondesign"] missing, got %v`, custom)
+	if _, ok := custom["opendocs"]; !ok {
+		t.Errorf(`custom["opendocs"] missing, got %v`, custom)
 	}
 }
 

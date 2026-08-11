@@ -1,4 +1,4 @@
-# OnDesign
+# OpenDocs
 
 A narrative-first, "layout-as-code" publishing engine for RPG
 rulebooks and adventures: change a stat once, every page rendering it
@@ -22,7 +22,7 @@ the same layout this repo was actually developed and verified against.
 
 ## What's here
 
-- **`ondesign/schema.go`** -- the content model: `StatBlock` (a name,
+- **`opendocs/schema.go`** -- the content model: `StatBlock` (a name,
   ordered `StatLine`s for the summary line, ordered `StatSection`s for
   labeled prose like `SA`/`SD`/`SW` or a spell list by level),
   `RollTable`, `ReadAloud` (boxed narration), `Section` (heading +
@@ -34,7 +34,7 @@ the same layout this repo was actually developed and verified against.
   `Block` is a tagged union over all of the above (a `Kind` string plus
   one populated pointer field) so a `Chapter`'s ordered content can mix
   every block type and round-trip through JSON directly.
-- **`ondesign/components.gox`** -- one gox component per block kind
+- **`opendocs/components.gox`** -- one gox component per block kind
   (`StatBlockView`, `RollTableView`, `ReadAloudView`, `SectionView`,
   `EncounterView`, `LootView`) plus `BlockView`, which dispatches on
   `Kind`. `StatBlockView` renders through
@@ -45,20 +45,20 @@ the same layout this repo was actually developed and verified against.
   component will drive a WASM-mounted live editor later with no
   changes, the same principle every component in `gojiberry/components`
   itself follows.
-- **`ondesign/static/style.css`** -- OnDesign's own parchment/book
+- **`opendocs/static/style.css`** -- OpenDocs's own parchment/book
   presentational layer, on top of `gojiberry/components`' shared
   `--gj-*` tokens.
-- **`ondesign/pages.gox`** -- `HomePage` (chapter list) and
+- **`opendocs/pages.gox`** -- `HomePage` (chapter list) and
   `ChapterPage` (renders one chapter's blocks in order), both
   `@stylesheets`-annotated to pull in gojiberry's `base.css`/
-  `accordion.css`/`chip.css` plus OnDesign's own `static/style.css`
+  `accordion.css`/`chip.css` plus OpenDocs's own `static/style.css`
   automatically.
-- **`ondesign/store.go`** -- plain `database/sql` business logic
+- **`opendocs/store.go`** -- plain `database/sql` business logic
   (create/get/list a chapter). A chapter's entire content (title +
   ordered blocks) is one JSONB column -- `schema.go` is the single
   source of truth for shape, so there's no separate SQL column per
   field to keep in sync as the content model grows.
-- **`ondesign/seed/seed_chapter.json`** + **`ondesign/seed.go`** -- a
+- **`opendocs/seed/seed_chapter.json`** + **`opendocs/seed.go`** -- a
   real adventure draft ("Elven Dreams"), transcribed verbatim into this
   schema, `go:embed`ded and inserted the first time the `chapters`
   table is empty (`Store.SeedIfEmpty`). Exercises every block kind: 15
@@ -79,7 +79,7 @@ the same layout this repo was actually developed and verified against.
 - **`docker-compose.yml`** -- Postgres 16 for local dev (host port
   5434, chosen to avoid colliding with gojiberry's own `canvas-app`
   example on 5433 or a natively-installed Postgres on 5432).
-- **`ondesign/api.go`** -- the same `Store` wired into
+- **`opendocs/api.go`** -- the same `Store` wired into
   `//encore:api`-annotated raw handlers, for a real Encore deployment.
 - **`cmd/devserver`** -- the same `Store`/pages served over a real Gin
   engine (secure-headers/CORS/rate-limit middleware, matching
@@ -106,18 +106,18 @@ Without Docker/Atlas (this sandbox's actual path, since neither was
 available in it -- see below), against a natively-installed Postgres:
 
 ```
-cd ../gojiberry && go run ./cmd/goxc ../OnDesign && cd ../OnDesign
+cd ../gojiberry && go run ./cmd/goxc ../OpenDocs && cd ../OpenDocs
 
-createuser ondesign --pwprompt
-createdb -O ondesign ondesign
-psql -h 127.0.0.1 -U ondesign -d ondesign -f migrations/1_create_chapters.up.sql
+createuser opendocs --pwprompt
+createdb -O opendocs opendocs
+psql -h 127.0.0.1 -U opendocs -d opendocs -f migrations/1_create_chapters.up.sql
 
-DATABASE_URL="postgres://ondesign:ondesign@127.0.0.1:5432/ondesign?sslmode=disable" go run ./cmd/devserver
+DATABASE_URL="postgres://opendocs:opendocs@127.0.0.1:5432/opendocs?sslmode=disable" go run ./cmd/devserver
 ```
 
 ## What's actually verified, and how
 
-- **`go build ./...`** -- the whole module, including `ondesign/api.go`,
+- **`go build ./...`** -- the whole module, including `opendocs/api.go`,
   compiles against the real, published `encore.dev` module.
 - **`go generate`/`goxc`** genuinely transpiles `components.gox`/
   `pages.gox` into gofmt-clean `.gox.go`, including a real cross-repo
@@ -152,7 +152,7 @@ DATABASE_URL="postgres://ondesign:ondesign@127.0.0.1:5432/ondesign?sslmode=disab
   README describes.
 - **Encore** -- the Encore CLI installer was blocked by this sandbox's
   network policy the same way gojiberry's own `canvas-app` README
-  documents; `ondesign/api.go`'s `//encore:api` handlers compile
+  documents; `opendocs/api.go`'s `//encore:api` handlers compile
   against the real `encore.dev` module but have never run under
   `encore run`.
 
@@ -173,6 +173,6 @@ DATABASE_URL="postgres://ondesign:ondesign@127.0.0.1:5432/ondesign?sslmode=disab
 - Electron and Gio (mobile/desktop) targets: gojiberry's own
   `examples/gio-counter-demo` already proves the same
   props-in/`gox.Node`-out component shape drives a native Gio window,
-  so `ondesign/components.gox`'s components need no changes to reach
+  so `opendocs/components.gox`'s components need no changes to reach
   either target -- only a new renderer entry point, the same relationship
   `domrt` and `goxgio` already have to `gox.Node` today.

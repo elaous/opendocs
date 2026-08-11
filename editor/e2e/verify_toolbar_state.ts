@@ -1,4 +1,4 @@
-// verify_toolbar_state.ts drives the OnDesign editor through a real
+// verify_toolbar_state.ts drives the OpenDocs editor through a real
 // headless Chromium (via Playwright) and asserts on #doc-state -- the
 // toolbar-reflection/persistence/collaboration slice of what was once
 // one ~2000-line verify.js: the toolbar reflecting live selection/
@@ -359,7 +359,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   // flush moments later. An init script instead runs on the *new*
   // page, after the old page's beforeunload has already landed but
   // before the new page's own loadDocument reads the key.
-  await page.addInitScript(() => localStorage.removeItem('ondesign-editor-doc'));
+  await page.addInitScript(() => localStorage.removeItem('opendocs-editor-doc'));
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForTimeout(800);
   state = await docState(page);
@@ -393,7 +393,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   );
 
   const idbHasDoc = await page.evaluate(() => new Promise<boolean>((resolve) => {
-    const req = indexedDB.open('ondesign', 1);
+    const req = indexedDB.open('opendocs', 1);
     req.onsuccess = () => {
       const tx = req.result.transaction(['documents'], 'readonly');
       const getReq = tx.objectStore('documents').get('default');
@@ -432,7 +432,7 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
   assert(!(await isDarkThemeActive()), 'settings reset back to the light theme for cleanliness');
 
   // --- Plugins: a sandboxed Worker running plain JS, reachable only
-  // through the fixed OnDesign.* API (plugin.go) -- proven here both
+  // through the fixed OpenDocs.* API (plugin.go) -- proven here both
   // by real API round trips (insertText/findReplace/an invalid-kind
   // error) and by the plugin's own script confirming it has no
   // window/document at all (real Worker isolation, not just
@@ -444,28 +444,28 @@ const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM || '/opt/pw-browsers/chromi
 
   await page.click('#toolbar-plugins');
   await page.fill('#plugins-source', `
-OnDesign.registerCommand('sandboxCheck', 'Check Sandbox');
+OpenDocs.registerCommand('sandboxCheck', 'Check Sandbox');
 self.sandboxCheck = async function () {
-  OnDesign.log('sandbox: window=' + (typeof window !== 'undefined') + ' document=' + (typeof document !== 'undefined'));
+  OpenDocs.log('sandbox: window=' + (typeof window !== 'undefined') + ' document=' + (typeof document !== 'undefined'));
 };
 
-OnDesign.registerCommand('greet', 'Insert Greeting');
+OpenDocs.registerCommand('greet', 'Insert Greeting');
 self.greet = async function () {
-  await OnDesign.insertText(' greeting');
+  await OpenDocs.insertText(' greeting');
 };
 
-OnDesign.registerCommand('shout', 'Replace hi with hey');
+OpenDocs.registerCommand('shout', 'Replace hi with hey');
 self.shout = async function () {
-  const n = await OnDesign.findReplace('hi', 'hey');
-  OnDesign.log('replaced ' + n);
+  const n = await OpenDocs.findReplace('hi', 'hey');
+  OpenDocs.log('replaced ' + n);
 };
 
-OnDesign.registerCommand('badKind', 'Try an invalid format kind');
+OpenDocs.registerCommand('badKind', 'Try an invalid format kind');
 self.badKind = async function () {
   try {
-    await OnDesign.toggleFormat('not-a-real-kind');
+    await OpenDocs.toggleFormat('not-a-real-kind');
   } catch (e) {
-    OnDesign.log('caught: ' + e.message);
+    OpenDocs.log('caught: ' + e.message);
   }
 };
 `);
@@ -498,7 +498,7 @@ self.badKind = async function () {
     () => { const t = document.querySelector('#doc-state')!.textContent!.match(/^text=([\s\S]*) cursor=/); return t && t[1] === 'start hi hi greeting'; },
     null, { timeout: 10000 }
   );
-  console.log('ok: the "Insert Greeting" plugin command inserted text through the real OnDesign.insertText API round trip');
+  console.log('ok: the "Insert Greeting" plugin command inserted text through the real OpenDocs.insertText API round trip');
 
   await page.click('#plugins-commands button:text-is("Run: Replace hi with hey")');
   await page.waitForFunction(

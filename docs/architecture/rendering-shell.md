@@ -216,7 +216,7 @@ either.
   no timer, no network call, no `crdt.Doc` even allocated. The demo
   welcome text is skipped whenever syncing is enabled and nothing's
   saved locally yet, since every participant injecting their own
-  "Welcome to OnDesign..." intro would genuinely corrupt a shared
+  "Welcome to OpenDocs..." intro would genuinely corrupt a shared
   document, not just look untidy.
 
   Design mode (the toolbar's own toggle button, `editor.designMode`) is

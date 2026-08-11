@@ -25,7 +25,7 @@ import (
 // localStorageDocPrefix is the key prefix every document besides
 // LegacyDefaultKey's own ID is stored under, so it never collides
 // with a caller's own other LocalStorage keys.
-const localStorageDocPrefix = "ondesign-doc-"
+const localStorageDocPrefix = "opendocs-doc-"
 
 // LocalStorageAdapter is the simplest Adapter: one LocalStorage key
 // per document.
@@ -127,7 +127,7 @@ func (a LocalStorageAdapter) List() ([]Meta, error) {
 // ---------------------------------------------------------------
 
 const (
-	indexedDBName      = "ondesign"
+	indexedDBName      = "opendocs"
 	indexedDBVersion   = 1
 	indexedDBStoreName = "documents"
 	indexedDBStoreKey  = "id"

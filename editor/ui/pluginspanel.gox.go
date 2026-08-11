@@ -8,10 +8,10 @@ func code(s string) gox.Node {
 	return gox.El("code", nil, gox.Text(s))
 }
 
-const pluginsSourcePlaceholder = `OnDesign.registerCommand('shout', 'Uppercase selection');
+const pluginsSourcePlaceholder = `OpenDocs.registerCommand('shout', 'Uppercase selection');
 self.shout = async function () {
-  await OnDesign.transformCase('upper');
-  OnDesign.log('done');
+  await OpenDocs.transformCase('upper');
+  OpenDocs.log('done');
 };`
 
 // PluginsPanel renders #plugins-panel: the sandboxed-Worker plugin
@@ -19,7 +19,7 @@ self.shout = async function () {
 func PluginsPanel() gox.Node {
 	hint := gox.El("p", []gox.Attr{gox.A("class", "plugins-hint")},
 		gox.Text("Runs in a sandboxed Worker -- no DOM/window access, only "),
-		code("OnDesign.*"), gox.Text(": "),
+		code("OpenDocs.*"), gox.Text(": "),
 		code("toggleFormat"), gox.Text(", "),
 		code("transformCase"), gox.Text(", "),
 		code("applyStyle"), gox.Text(", "),

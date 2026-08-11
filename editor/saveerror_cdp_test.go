@@ -64,7 +64,7 @@ func TestSaveErrorEndToEndCDP(t *testing.T) {
 	}
 	checkCDP(t, putCalls.Load() >= 1, "expected at least one failed PUT attempt, got %d", putCalls.Load())
 
-	const storedJS = `Object.keys(localStorage).some(k => k.startsWith('ondesign-doc-') && (localStorage.getItem(k) || '').includes('will this survive a backend outage'))`
+	const storedJS = `Object.keys(localStorage).some(k => k.startsWith('opendocs-doc-') && (localStorage.getItem(k) || '').includes('will this survive a backend outage'))`
 	var stored bool
 	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(storedJS, &stored)); err != nil {
 		t.Fatalf("checking LocalStorage: %v", err)

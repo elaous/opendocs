@@ -55,7 +55,7 @@ const perfSampleEvery = 10
 func BenchmarkMemoryGrowth(b *testing.B) {
 	bunPath, chromiumPath := requirePlaywrightForBench(b)
 
-	cmd := exec.Command("go", "build", "-o", "main.wasm", "./cmd/ondesign")
+	cmd := exec.Command("go", "build", "-o", "main.wasm", "./cmd/opendocs")
 	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		b.Fatalf("building main.wasm: %v\n%s", err, out)

@@ -64,7 +64,7 @@ func TestSignInGateEndToEndCDP(t *testing.T) {
 		return routeResponseCDP{Status: 200, ContentType: "text/html", Body: "<html><body>mock provider login page</body></html>"}, true
 	})
 
-	initJS := `localStorage.setItem('ondesign-editor-config', JSON.stringify({storageRemoteURL: 'https://fakedocstore.test'}));`
+	initJS := `localStorage.setItem('opendocs-editor-config', JSON.stringify({storageRemoteURL: 'https://fakedocstore.test'}));`
 	if err := chromedp.Run(ed2.ctx, chromedp.ActionFunc(func(ctx context.Context) error {
 		_, err := page.AddScriptToEvaluateOnNewDocument(initJS).Do(ctx)
 		return err

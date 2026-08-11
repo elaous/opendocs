@@ -22,10 +22,10 @@ jobs:
       # already points at -- the same layout local dev assumes
       # (../gojiberry next to this repo), which go.mod's own `replace`
       # directive requires.
-      - name: Checkout OnDesign
+      - name: Checkout OpenDocs
         uses: actions/checkout@v4
         with:
-          path: OnDesign
+          path: opendocs
 
       - name: Checkout gojiberry (matching branch)
         id: checkout-gojiberry-branch
@@ -45,10 +45,10 @@ jobs:
           # branch (pull_request events), falling back to
           # github.ref_name (the pushed branch, push events). Real bug
           # found on a live CI run, not caught locally: gojiberry and
-          # OnDesign are developed in lockstep on matching session
+          # OpenDocs are developed in lockstep on matching session
           # branches (this repo's own git-workflow convention, see
           # AGENTS.md-equivalent instructions), so gojiberry's own
-          # main lags behind whatever a given OnDesign branch actually
+          # main lags behind whatever a given OpenDocs branch actually
           # needs -- hardcoding ref: main here checked out a gojiberry
           # without FetchOptions.Timeout/EstimateStorage, both only on
           # the matching branch, and the build failed with "unknown
@@ -58,7 +58,7 @@ jobs:
           # cross-repo change are still in flight together -- but a
           # session branch routinely outlives its own gojiberry-side
           # counterpart (that half merges into gojiberry's own main
-          # and gets deleted there first, while the OnDesign branch
+          # and gets deleted there first, while the OpenDocs branch
           # keeps going): a real CI run on this exact PR hit that,
           # "couldn't find remote ref" failing the whole job even
           # though gojiberry's own main already had everything this
@@ -68,7 +68,7 @@ jobs:
           ref: ${{ github.head_ref || github.ref_name }}
           # elaous/gojiberry is a private repo -- the default
           # `${{ github.token }}` a workflow run gets is scoped only to
-          # the repository it's running in (OnDesign), so it can't see
+          # the repository it's running in (OpenDocs), so it can't see
           # a second, different private repo even in the same org.
           # A deploy key, not a personal access token, is the intended
           # fix: it's inherently scoped to exactly this one repository
@@ -76,7 +76,7 @@ jobs:
           # actions/checkout has first-class support for it via
           # ssh-key. One-time setup for a repo admin (not something
           # this workflow, or an agent editing it, can do on its own):
-          #   1. ssh-keygen -t ed25519 -C "OnDesign CI -> gojiberry" -f gojiberry-ci-key -N ""
+          #   1. ssh-keygen -t ed25519 -C "OpenDocs CI -> gojiberry" -f gojiberry-ci-key -N ""
           #   2. On elaous/gojiberry: Settings -> Deploy keys -> Add
           #      deploy key -> paste gojiberry-ci-key.pub, leave "Allow
           #      write access" unchecked.
@@ -103,29 +103,29 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: OnDesign/go.mod
+          go-version-file: opendocs/go.mod
           cache-dependency-path: |
-            OnDesign/go.sum
+            opendocs/go.sum
             gojiberry/go.sum
 
       - name: go build (native)
-        working-directory: OnDesign/editor
+        working-directory: opendocs/editor
         run: go build ./...
 
       - name: go build (wasm)
-        working-directory: OnDesign/editor
+        working-directory: opendocs/editor
         run: GOOS=js GOARCH=wasm go build ./...
 
       - name: go vet (native)
-        working-directory: OnDesign/editor
+        working-directory: opendocs/editor
         run: go vet ./...
 
       - name: go vet (wasm)
-        working-directory: OnDesign/editor
+        working-directory: opendocs/editor
         run: GOOS=js GOARCH=wasm go vet ./...
 
       - name: gofmt
-        working-directory: OnDesign/editor
+        working-directory: opendocs/editor
         run: |
           fmt_out="$(gofmt -l .)"
           if [ -n "$fmt_out" ]; then
@@ -135,7 +135,7 @@ jobs:
           fi
 
       - name: make lint
-        working-directory: OnDesign/editor
+        working-directory: opendocs/editor
         run: make lint
 
       # go test -tags test (not a bare go test ./...): every *_test.go
@@ -147,12 +147,12 @@ jobs:
       # since both need a real Chromium binary this fast job doesn't
       # install.
       - name: go test -tags test ./...
-        working-directory: OnDesign/editor
+        working-directory: opendocs/editor
         run: go test -tags test ./...
 
   native-tests:
-    # OnDesign/native (task #107's own mobile backend) is a wholly
-    # separate Go module from OnDesign/editor above -- fast-checks'
+    # opendocs/native (task #107's own mobile backend) is a wholly
+    # separate Go module from opendocs/editor above -- fast-checks'
     # own "native"/"wasm" step names refer to editor's own two build
     # targets (plain vs GOOS=js GOARCH=wasm), not this module, so
     # native/'s real test suite (50+ phases' worth, as of this job's
@@ -162,10 +162,10 @@ jobs:
     name: Build, vet, gofmt, test (native/)
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout OnDesign
+      - name: Checkout OpenDocs
         uses: actions/checkout@v4
         with:
-          path: OnDesign
+          path: opendocs
 
       - name: Checkout gojiberry (matching branch)
         id: checkout-gojiberry-branch
@@ -197,9 +197,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: OnDesign/native/go.mod
+          go-version-file: opendocs/native/go.mod
           cache-dependency-path: |
-            OnDesign/native/go.sum
+            opendocs/native/go.sum
             gojiberry/go.sum
             gojiberry/goxgio/go.sum
 
@@ -235,15 +235,15 @@ jobs:
             libgl1-mesa-dri libglx-mesa0 xvfb
 
       - name: go build
-        working-directory: OnDesign/native
+        working-directory: opendocs/native
         run: go build ./...
 
       - name: go vet
-        working-directory: OnDesign/native
+        working-directory: opendocs/native
         run: go vet ./...
 
       - name: gofmt
-        working-directory: OnDesign/native
+        working-directory: opendocs/native
         run: |
           fmt_out="$(gofmt -l .)"
           if [ -n "$fmt_out" ]; then
@@ -253,7 +253,7 @@ jobs:
           fi
 
       - name: go test ./... (headless GPU via Xvfb + software Mesa)
-        working-directory: OnDesign/native
+        working-directory: opendocs/native
         run: xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless go test ./... -count=1
 
   e2e:
@@ -267,10 +267,10 @@ jobs:
     # confirming main itself stays green.
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     steps:
-      - name: Checkout OnDesign
+      - name: Checkout OpenDocs
         uses: actions/checkout@v4
         with:
-          path: OnDesign
+          path: opendocs
 
       - name: Checkout gojiberry (matching branch)
         id: checkout-gojiberry-branch
@@ -290,10 +290,10 @@ jobs:
           # branch (pull_request events), falling back to
           # github.ref_name (the pushed branch, push events). Real bug
           # found on a live CI run, not caught locally: gojiberry and
-          # OnDesign are developed in lockstep on matching session
+          # OpenDocs are developed in lockstep on matching session
           # branches (this repo's own git-workflow convention, see
           # AGENTS.md-equivalent instructions), so gojiberry's own
-          # main lags behind whatever a given OnDesign branch actually
+          # main lags behind whatever a given OpenDocs branch actually
           # needs -- hardcoding ref: main here checked out a gojiberry
           # without FetchOptions.Timeout/EstimateStorage, both only on
           # the matching branch, and the build failed with "unknown
@@ -303,7 +303,7 @@ jobs:
           # cross-repo change are still in flight together -- but a
           # session branch routinely outlives its own gojiberry-side
           # counterpart (that half merges into gojiberry's own main
-          # and gets deleted there first, while the OnDesign branch
+          # and gets deleted there first, while the OpenDocs branch
           # keeps going): a real CI run on this exact PR hit that,
           # "couldn't find remote ref" failing the whole job even
           # though gojiberry's own main already had everything this
@@ -313,7 +313,7 @@ jobs:
           ref: ${{ github.head_ref || github.ref_name }}
           # elaous/gojiberry is a private repo -- the default
           # `${{ github.token }}` a workflow run gets is scoped only to
-          # the repository it's running in (OnDesign), so it can't see
+          # the repository it's running in (OpenDocs), so it can't see
           # a second, different private repo even in the same org.
           # A deploy key, not a personal access token, is the intended
           # fix: it's inherently scoped to exactly this one repository
@@ -321,7 +321,7 @@ jobs:
           # actions/checkout has first-class support for it via
           # ssh-key. One-time setup for a repo admin (not something
           # this workflow, or an agent editing it, can do on its own):
-          #   1. ssh-keygen -t ed25519 -C "OnDesign CI -> gojiberry" -f gojiberry-ci-key -N ""
+          #   1. ssh-keygen -t ed25519 -C "OpenDocs CI -> gojiberry" -f gojiberry-ci-key -N ""
           #   2. On elaous/gojiberry: Settings -> Deploy keys -> Add
           #      deploy key -> paste gojiberry-ci-key.pub, leave "Allow
           #      write access" unchecked.
@@ -348,9 +348,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: OnDesign/go.mod
+          go-version-file: opendocs/go.mod
           cache-dependency-path: |
-            OnDesign/go.sum
+            opendocs/go.sum
             gojiberry/go.sum
 
       - name: Set up Bun
@@ -365,13 +365,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y poppler-utils
 
       - name: Install e2e dependencies
-        working-directory: OnDesign/editor/e2e
+        working-directory: opendocs/editor/e2e
         run: |
           bun install
           bunx playwright install --with-deps chromium
 
       - name: Resolve installed Chromium path
-        working-directory: OnDesign/editor/e2e
+        working-directory: opendocs/editor/e2e
         run: |
           echo "PLAYWRIGHT_CHROMIUM=$(bun -e "import { chromium } from 'playwright'; console.log(chromium.executablePath())")" >> "$GITHUB_ENV"
 
@@ -382,7 +382,7 @@ jobs:
       # own test/test-e2e/test-cdp targets for why none of this
       # package's *_test.go files build untagged anymore.
       - name: go test -tags e2e ./...
-        working-directory: OnDesign/editor
+        working-directory: opendocs/editor
         run: go test -tags e2e ./...
 
       # The chromedp suite (cdptestkit_test.go's own doc comment: a
@@ -394,5 +394,5 @@ jobs:
       # cdptestkit_test.go's own doc comment for why real headless
       # Chromium instances contend badly under limited CPU counts.
       - name: go test -tags cdp ./...
-        working-directory: OnDesign/editor
+        working-directory: opendocs/editor
         run: go test -tags cdp ./... -count=1

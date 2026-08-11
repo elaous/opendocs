@@ -1,9 +1,9 @@
 //go:build js && wasm
 
 // featureconfig.go is the client-side half of task #244's own
-// deployment-time feature gating: cmd/ondesignserver parses a
+// deployment-time feature gating: cmd/opendocsserver parses a
 // features.toml at process startup (once, before it ever serves "/")
-// and injects the result as a JSON <script id="ondesign-features">
+// and injects the result as a JSON <script id="opendocs-features">
 // tag into the index.html it serves; this file reads that tag back
 // out and hides or disables each named feature's own toolbar/menu
 // trigger accordingly. A page served any other way (make serve's
@@ -141,8 +141,8 @@ var featureElementIDs = map[string][]string{
 	},
 }
 
-// loadFeatureConfig reads cmd/ondesignserver's own injected
-// #ondesign-features script tag (a JSON object of feature name ->
+// loadFeatureConfig reads cmd/opendocsserver's own injected
+// #opendocs-features script tag (a JSON object of feature name ->
 // "hidden"/"disabled"/"none"). Returns nil if the tag is absent or
 // doesn't parse as JSON.
 func (ed *editor) loadFeatureConfig() map[string]string {
@@ -152,7 +152,7 @@ func (ed *editor) loadFeatureConfig() map[string]string {
 	// `== nil` check here would never trigger and GetTextContent would
 	// panic calling into a null element. QuerySelector already does
 	// the IsNull/IsUndefined check itself and returns a real nil.
-	el := ed.document.QuerySelector("#ondesign-features")
+	el := ed.document.QuerySelector("#opendocs-features")
 	if el == nil {
 		return nil
 	}

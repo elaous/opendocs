@@ -1,6 +1,6 @@
 # Manual testing
 
-Task #122. A human-walkable checklist for exercising OnDesign feature
+Task #122. A human-walkable checklist for exercising OpenDocs feature
 by feature in a real browser, plus feature *combinations* worth
 testing together -- distinct from [TESTING.md](TESTING.md), which
 documents the automated `go test`/Playwright coverage. Automated tests
@@ -188,7 +188,7 @@ real, not just mocked.
 
 - [ ] Export to PDF, Markdown, TXT, RTF, DOCX, HTML, and EPUB; open
       each in its own real reader/viewer (not just re-import into
-      OnDesign) and confirm formatting, images, and tables survive.
+      OpenDocs) and confirm formatting, images, and tables survive.
 - [ ] Print… opens a correctly paginated PDF in a new tab, matching
       the document's real page geometry (not whatever's on screen).
 - [ ] Insert each form field type (text/number/checkbox/select/number
@@ -218,7 +218,7 @@ real, not just mocked.
 ## Plugins and scripting
 
 - [ ] Load a real plugin file via the Plugins panel; confirm it can
-      call `OnDesign.insertText`/`findReplace` and that the Worker
+      call `OpenDocs.insertText`/`findReplace` and that the Worker
       genuinely has no `window`/`document` access (sandboxed).
 - [ ] Unload a plugin and confirm its registered commands disappear
       from the panel.

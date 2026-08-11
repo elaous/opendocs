@@ -1,19 +1,19 @@
-// Package featureserver is cmd/ondesignserver's own real logic (the
+// Package featureserver is cmd/opendocsserver's own real logic (the
 // same "thin cmd/ shim over a real, importable package" shape
-// cmd/ondesign takes over editor.Main and cmd/genindex takes over
+// cmd/opendocs takes over editor.Main and cmd/genindex takes over
 // editor/ui, so this package's own tests -- and, more importantly,
 // editor's own e2e test suite -- can drive it directly through
 // httptest.NewServer instead of needing to build and exec a real
 // subprocess binary just to test HTTP handler logic).
 //
-// It serves the compiled OnDesign client (index.html, main.wasm,
+// It serves the compiled OpenDocs client (index.html, main.wasm,
 // wasm_exec.js) as static files -- the same docroot the Dockerfile's
 // own nginx stage and `make serve`'s own `python3 -m http.server`
 // already serve -- but injects task #244's own deployment-time
 // feature config (a name -> "hidden"/"disabled"/"none" mapping,
 // parsed once from a TOML file at process startup, before ever
 // serving a single request) into every "/" response as a JSON
-// <script id="ondesign-features"> tag. editor/featureconfig.go's own
+// <script id="opendocs-features"> tag. editor/featureconfig.go's own
 // loadFeatureConfig reads that tag back out client-side to hide or
 // disable each named feature's own toolbar/menu trigger. A nil config
 // (LoadConfig's own result when no path is given) leaves index.html
@@ -91,7 +91,7 @@ func NewHandler(dir string, cfg map[string]string) http.Handler {
 	if err != nil {
 		cfgJSON = []byte("null")
 	}
-	script := `<script id="ondesign-features" type="application/json">` + string(cfgJSON) + `</script>` + featureScriptAnchor
+	script := `<script id="opendocs-features" type="application/json">` + string(cfgJSON) + `</script>` + featureScriptAnchor
 
 	fileServer := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

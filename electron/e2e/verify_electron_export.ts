@@ -60,7 +60,7 @@ async function waitForFile(filePath: string, timeoutMs: number): Promise<boolean
   // --- Happy path: the mocked dialog "picks" a real temp path, the
   // download completes there, and its content is the real exported
   // text. ---
-  const savePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ondesign-export-')), 'chosen-name.txt');
+  const savePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'opendocs-export-')), 'chosen-name.txt');
   await app.evaluate(async ({ dialog }, target) => {
     dialog.showSaveDialogSync = () => target;
   }, savePath);

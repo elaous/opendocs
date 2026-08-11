@@ -106,7 +106,7 @@ func requireElectronInfra(t *testing.T) (nodePath, xvfbRunPath string) {
 	return nodePath, xvfbRunPath
 }
 
-// buildWASM cross-compiles editor/cmd/ondesign into editor/main.wasm
+// buildWASM cross-compiles editor/cmd/opendocs into editor/main.wasm
 // if it isn't already built -- the same build editor_test.go's own
 // buildWASM performs, duplicated rather than shared since it's this
 // package's only user of it and importing an internal test helper
@@ -117,7 +117,7 @@ func buildWASM(t *testing.T, editorDir string) error {
 	if _, err := os.Stat(wasmPath); err == nil {
 		return nil
 	}
-	cmd := exec.Command("go", "build", "-o", "main.wasm", "./cmd/ondesign")
+	cmd := exec.Command("go", "build", "-o", "main.wasm", "./cmd/opendocs")
 	cmd.Dir = editorDir
 	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	out, err := cmd.CombinedOutput()

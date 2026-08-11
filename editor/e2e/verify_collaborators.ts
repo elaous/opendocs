@@ -14,7 +14,7 @@ import { assert, report, launchEditor } from './testkit';
 import type { Page } from 'playwright';
 
 async function configureRemoteAndSignIn(page: Page, port: string): Promise<void> {
-  await page.evaluate(() => localStorage.setItem('ondesign-auth-token', 'fake-token'));
+  await page.evaluate(() => localStorage.setItem('opendocs-auth-token', 'fake-token'));
   await page.click('#toolbar-settings');
   await page.selectOption('#settings-storage-backend', 'remote');
   await page.fill('#settings-storage-remote-url', 'https://fakedocstore.test');

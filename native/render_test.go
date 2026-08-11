@@ -18,10 +18,10 @@ import (
 )
 
 // TestOutlinePanelRendersThroughGoxgio drives ui.OutlinePanel() --
-// a real, unmodified OnDesign UI component, not a synthetic node built
+// a real, unmodified OpenDocs UI component, not a synthetic node built
 // for this test -- through goxgio.Renderer via Gio's own headless GPU
 // backend, so it runs without a display server or compositor. This is
-// the first genuine proof that OnDesign's real UI renders through
+// the first genuine proof that OpenDocs's real UI renders through
 // goxgio at all, closing the gap the mobile-backend ROADMAP entry
 // flagged: every prior phase proved goxgio itself worked (against
 // synthetic nodes or the gio-counter-demo example's own Counter), but
@@ -75,7 +75,7 @@ func TestOutlinePanelRendersThroughGoxgio(t *testing.T) {
 }
 
 // TestSpecialCharPanelRendersThroughGoxgio drives ui.SpecialCharPanel()
-// -- the second real, unmodified OnDesign UI component tried on
+// -- the second real, unmodified OpenDocs UI component tried on
 // native. OutlinePanel only exercised div/button/h3; SpecialCharPanel
 // additionally has a real <select>+<option> (goxgio's own custom
 // dropdown widget, the one tag with no widget/material equivalent)
@@ -126,7 +126,7 @@ func TestSpecialCharPanelRendersThroughGoxgio(t *testing.T) {
 
 // TestOutlineCloseButtonFiresThroughRealClick proves the interactivity
 // WireOutlinePanelClose adds actually works end to end against
-// OutlinePanelNode() -- OnDesign's real, still-unmodified outline
+// OutlinePanelNode() -- OpenDocs's real, still-unmodified outline
 // panel -- driven through goxgio's Renderer.On (ID-based delegation,
 // since OutlinePanel has no onClick prop of its own to wire directly),
 // using the same real-click mechanism (Renderer.Click, Gio's own
@@ -178,7 +178,7 @@ func TestOutlineCloseButtonFiresThroughRealClick(t *testing.T) {
 
 // TestSpecialCharFontChangeFiresThroughRealClick proves
 // WireSpecialCharPanelFont works end to end against
-// SpecialCharPanelNode() -- OnDesign's real, still-unmodified
+// SpecialCharPanelNode() -- OpenDocs's real, still-unmodified
 // special-character panel. Its font picker ships with a single
 // "Common Symbols" option (value ""), so this drives the exact same
 // open-then-select-a-row mechanism gojiberry's own
@@ -242,7 +242,7 @@ func TestSpecialCharFontChangeFiresThroughRealClick(t *testing.T) {
 
 // TestSpecialCharSearchFiresThroughRealTyping proves
 // WireSpecialCharPanelSearch works end to end against
-// SpecialCharPanelNode() -- OnDesign's real, still-unmodified
+// SpecialCharPanelNode() -- OpenDocs's real, still-unmodified
 // special-character panel -- using goxgio's Renderer.Focus (since,
 // unlike the font select, a text field can't be driven by identity
 // alone: it needs real input focus before a typed key.EditEvent means
@@ -306,7 +306,7 @@ func TestSpecialCharSearchFiresThroughRealTyping(t *testing.T) {
 }
 
 // TestLanguagePanelRendersThroughGoxgio drives ui.LanguagePanel() --
-// the third real, unmodified OnDesign UI component tried on native.
+// the third real, unmodified OpenDocs UI component tried on native.
 // Neither OutlinePanel nor SpecialCharPanel has a checkbox, a <label>
 // wrapping other elements, or a <select> with more than one real
 // option; LanguagePanel has all three.

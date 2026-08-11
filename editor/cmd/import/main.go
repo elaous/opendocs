@@ -47,7 +47,7 @@ func main() {
 
 func run(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("import", flag.ContinueOnError)
-	out := fs.String("out", "", "write the imported document's OnDesign-native JSON here (default: stdout)")
+	out := fs.String("out", "", "write the imported document's OpenDocs-native JSON here (default: stdout)")
 	remote := fs.String("remote", "", "PUT the imported document straight to a docstore server at this base URL (e.g. http://localhost:8090) instead of writing it out")
 	docID := fs.String("docid", "", "document ID to use with -remote (default: a fresh generated one)")
 	pageSize := fs.String("page-size", "letter", `page size for the new document: "letter" or "a4"`)

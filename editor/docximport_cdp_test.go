@@ -58,7 +58,7 @@ func TestDocxImportEndToEndCDP(t *testing.T) {
 	// A real new document, not just new text in the old one --
 	// flushSave (docximport_wire.go's importDocxFile reuses it) writes
 	// it to LocalStorage right away.
-	const storedJS = `Object.keys(localStorage).some(k => k.startsWith('ondesign-doc-') && (localStorage.getItem(k) || '').includes('Imported Title'))`
+	const storedJS = `Object.keys(localStorage).some(k => k.startsWith('opendocs-doc-') && (localStorage.getItem(k) || '').includes('Imported Title'))`
 	var stored bool
 	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(storedJS, &stored)); err != nil {
 		t.Fatalf("checking LocalStorage: %v", err)

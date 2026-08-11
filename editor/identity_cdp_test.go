@@ -35,7 +35,7 @@ func TestIdentityEndToEndCDP(t *testing.T) {
 		ed := launchEditorCDP(t, port, "#auth_token=test-token-abc123")
 
 		var stored string
-		if err := chromedp.Run(ed.ctx, chromedp.Evaluate(`localStorage.getItem('ondesign-auth-token')`, &stored)); err != nil {
+		if err := chromedp.Run(ed.ctx, chromedp.Evaluate(`localStorage.getItem('opendocs-auth-token')`, &stored)); err != nil {
 			t.Fatalf("reading the stored auth token: %v", err)
 		}
 		checkCDP(t, stored == "test-token-abc123", "expected the auth token stored in localStorage, got %q", stored)

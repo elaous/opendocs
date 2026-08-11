@@ -1,4 +1,4 @@
-# OnDesign
+<img src="editor/assets/brand/wordmark.png" alt="OpenDocs" height="48">
 
 [![CI](https://github.com/elaous/opendocs/actions/workflows/ci.yml/badge.svg)](https://github.com/elaous/opendocs/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/badge/coverage-81%25-yellowgreen)](docs/TESTING.md)
@@ -135,7 +135,7 @@ out as siblings (the same layout `go.mod`'s own `replace` directive
 already assumes):
 
 ```
-docker compose -f OnDesign/docker-compose.yml up --build
+docker compose -f opendocs/docker-compose.yml up --build
 # client:         http://localhost:8888
 # docstore:       http://localhost:8090
 # fontserver:     http://localhost:8082

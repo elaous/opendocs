@@ -134,7 +134,7 @@ import { assert, docState, field, clearDoc, clickCanvas, menuItem, resetScroll, 
   // the same pre-seed-then-reload shape verify_identity.ts's own
   // #auth_token fragment case uses. ---
   await page.evaluate(() => {
-    localStorage.setItem('ondesign-editor-config', JSON.stringify({ storageBackend: 'indexeddb' }));
+    localStorage.setItem('opendocs-editor-config', JSON.stringify({ storageBackend: 'indexeddb' }));
   });
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForTimeout(800);

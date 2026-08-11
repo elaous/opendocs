@@ -1,5 +1,5 @@
 {
-  "name": "ondesign-electron-e2e",
+  "name": "opendocs-electron-e2e",
   "private": true,
   "type": "module",
   "devDependencies": {

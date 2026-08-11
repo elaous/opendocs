@@ -1,8 +1,8 @@
 # Example plugins
 
-Three real, working plugins for OnDesign's own scripting system (task
+Three real, working plugins for OpenDocs's own scripting system (task
 #71, `plugin.go`) — plain JavaScript, no build step, each demonstrating
-a different slice of the `OnDesign.*` API a plugin runs against inside
+a different slice of the `OpenDocs.*` API a plugin runs against inside
 its own isolated Worker (see `plugin.go`'s own doc comment for what
 that API actually is and why it's the *only* thing a plugin can touch).
 
@@ -21,11 +21,11 @@ for why that's a deliberate scope limit, not a technical ceiling).
 ## What each one does
 
 - **`word-stats.js`** — reports word count, character count, and an
-  estimated reading time, computed from `OnDesign.getText()` alone.
+  estimated reading time, computed from `OpenDocs.getText()` alone.
   The read-only half of the API: doesn't touch the document at all.
 - **`straighten-quotes.js`** — normalizes "smart"/curly quotes and
   en/em dashes back to their plain ASCII equivalents throughout the
-  document, via a few `OnDesign.findReplace()` calls. Useful before
+  document, via a few `OpenDocs.findReplace()` calls. Useful before
   pasting a document somewhere that mishandles Unicode punctuation
   (pasted-from-Word text is the usual source of it).
 - **`clippy.js`** — task #109's own just-for-fun plugin: a Clippy
@@ -40,12 +40,12 @@ registered by name:
 
 ```js
 self.myCommand = function () {
-  return self.OnDesign.insertText('Hello from a plugin!');
+  return self.OpenDocs.insertText('Hello from a plugin!');
 };
-self.OnDesign.registerCommand('myCommand', 'Say Hello');
+self.OpenDocs.registerCommand('myCommand', 'Say Hello');
 ```
 
-The full `OnDesign.*` surface (`plugin.go`'s own `pluginAPIDispatch`
+The full `OpenDocs.*` surface (`plugin.go`'s own `pluginAPIDispatch`
 is the authoritative whitelist): `toggleFormat(kind)` (`"bold"`/
 `"italic"`/`"underline"`/`"strikethrough"`/`"superscript"`/
 `"subscript"`), `transformCase(kind)` (`"upper"`/`"lower"`/`"title"`/

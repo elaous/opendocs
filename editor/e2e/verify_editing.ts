@@ -1,4 +1,4 @@
-// verify_editing.ts drives the OnDesign editor through a real headless
+// verify_editing.ts drives the OpenDocs editor through a real headless
 // Chromium (via Playwright) and asserts on #doc-state -- the
 // core editing/formatting slice of what was once one ~2000-line
 // verify.js: regression basics, Markdown shortcuts, multi-cursor,

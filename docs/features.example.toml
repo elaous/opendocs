@@ -1,7 +1,7 @@
-# Example feature config for cmd/ondesignserver (task #244).
+# Example feature config for cmd/opendocsserver (task #244).
 #
 # Run with:
-#   go run ./cmd/ondesignserver -dir . -config docs/features.example.toml
+#   go run ./cmd/opendocsserver -dir . -config docs/features.example.toml
 #
 # Each entry under [features] is one of the feature names
 # editor/featureconfig.go's own featureElementIDs map recognizes, set

@@ -8019,6 +8019,54 @@ depends on what:
   deliberately left alone this pass rather than cherry-picked, to avoid
   landing a half-renamed product identity.
 
+  **(3) done.** The owner asked for it directly, judgment call and all:
+  every remaining prose/brand occurrence of "OnDesign" renamed to
+  "OpenDocs" (files) / "opendocs" (paths, slugs, package names) --
+  including the two things called out above as deliberately deferred,
+  the `OnDesign.*` plugin API namespace (now `OpenDocs.*` in
+  `editor/plugin.go`'s `pluginShimJS` and every example plugin under
+  `editor/examples/plugins/`) and every `ondesign-*`-prefixed
+  localStorage/IndexedDB key (now `opendocs-*`). Both are real breaking
+  changes, not cosmetic: existing third-party plugin scripts calling
+  `OnDesign.registerCommand` etc. need updating to `OpenDocs.*`, and
+  anyone with documents/settings/signing keys already saved under the
+  old `ondesign-*` keys won't see them under the new `opendocs-*` ones
+  (no migration shim written -- out of scope unless asked for). Also
+  renamed: `editor/cmd/ondesign` -> `editor/cmd/opendocs`,
+  `editor/cmd/ondesignserver` -> `editor/cmd/opendocsserver`,
+  `legacy/ondesign` -> `legacy/opendocs` (package `ondesign` ->
+  `opendocs`), and the `editor/index.html` `<title>`/header, which now
+  carries the OpenDocs wordmark/icon assets under the new
+  `editor/assets/brand/` directory (also wired into a new favicon
+  `<link>` -- there wasn't one before at all -- and the toolbar's
+  active/selected-state color, previously a generic indigo, now a tint
+  of the wordmark's own brand blue via two new `--brand-blue`/
+  `--brand-cyan` CSS variables). This entry's and CHANGELOG.md's own
+  historical narration above (and everywhere else in both files)
+  deliberately keeps saying "OnDesign" throughout, per the "leaning
+  toward leaving past narration as-is" call flagged as pending back
+  when (3) was first deferred -- both files are chronological logs of
+  what shipped and under what name at the time, not living
+  documentation, so rewriting old entries to a name the product didn't
+  carry yet would misrepresent the history rather than merely restate
+  it. A first pass at this rename did exactly that everywhere
+  (blind find/replace across every file including these two logs) and
+  had to be reverted here once re-diffed against the original text and
+  caught turning this very entry's own "(2) done" writeup into
+  nonsense -- literally "rename the repo from `OpenDocs` to
+  `opendocs`", both sides the same name once "OnDesign" no longer
+  appeared anywhere to tell them apart. Every other file in the tree
+  (README, docs/ARCHITECTURE.md, docs/TESTING.md, docs/MANUAL_TESTING.md,
+  docs/USERGUIDE.md, MOBILE.md, and all source/config) describes
+  current state, not history, so the rename applies there in full.
+  Verified: `gofmt -l .`/`go build ./...`/`GOOS=js GOARCH=wasm go build
+  ./...`/`make lint` all clean; full `test`+`cdp` suites re-run clean
+  (36/36 chromedp tests, all native tests); a handful of representative
+  `e2e` (Playwright) tests spot-checked directly rather than the full
+  suite, since nothing about a prose/asset rename should affect
+  Playwright-vs-chromedp behavior differently from any other change
+  already covered by the full suites above.
+
 - **Bugs found during manual testing, reported by the owner (tasks
   #213-#218, #220-#239). Not started -- recorded as reported, not yet
   investigated or reproduced against the code**, except where a stack

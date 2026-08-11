@@ -229,7 +229,7 @@ func TestExportEPUBUniqueIdentifierUsesReplica(t *testing.T) {
 		t.Fatalf("ExportEPUB: %v", err)
 	}
 	files := epubFiles(t, data)
-	if !strings.Contains(files["OEBPS/content.opf"], "urn:ondesign:test-replica-42") {
+	if !strings.Contains(files["OEBPS/content.opf"], "urn:opendocs:test-replica-42") {
 		t.Fatalf("content.opf = %q, want dc:identifier derived from the document's replica", files["OEBPS/content.opf"])
 	}
 }

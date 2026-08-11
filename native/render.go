@@ -1,20 +1,20 @@
 // Package native is the first genuine (not just proven-in-isolation)
-// consumer of gojiberry/goxgio: it mounts real OnDesign editor/ui/
+// consumer of gojiberry/goxgio: it mounts real OpenDocs editor/ui/
 // *.gox components through goxgio.Renderer, proving the actual
 // cross-repo wiring works end to end -- a real component, unmodified,
 // rendering through a real Gio window -- not just that both pieces
 // separately compile and pass their own tests.
 //
-// It's a separate Go module from the rest of OnDesign (mirroring
-// OnDesign's own existing legacy/ module, which isolates a different
+// It's a separate Go module from the rest of OpenDocs (mirroring
+// OpenDocs's own existing legacy/ module, which isolates a different
 // dependency profile the same way), replace-ing both
 // github.com/elaous/opendocs (for editor/ui) and
 // github.com/elaous/gojiberry/goxgio with local sibling checkouts, so
 // gioui.org (and the cgo/EGL/Vulkan/X11/Wayland bindings that pulls
-// in) never lands in OnDesign's own root go.mod -- every other
-// OnDesign build (the real web/wasm app, Electron, CLI tools, ...)
+// in) never lands in OpenDocs's own root go.mod -- every other
+// OpenDocs build (the real web/wasm app, Electron, CLI tools, ...)
 // stays exactly as light as it already is. See gojiberry's own
-// goxgio/README.md for how the renderer itself works, and OnDesign's
+// goxgio/README.md for how the renderer itself works, and OpenDocs's
 // docs/ROADMAP.md task #107 entry for the fuller mobile-backend
 // design this is one increment of.
 package native
@@ -28,7 +28,7 @@ import (
 	"github.com/elaous/opendocs/editor/ui"
 )
 
-// OutlinePanelNode returns ui.OutlinePanel() -- OnDesign's own document
+// OutlinePanelNode returns ui.OutlinePanel() -- OpenDocs's own document
 // outline/navigator panel, the smallest real panel in editor/ui (13
 // lines: a close button, a heading, and an empty div main.gox itself
 // populates with outline entries at runtime), completely unmodified.

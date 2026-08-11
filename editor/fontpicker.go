@@ -229,14 +229,14 @@ func (ed *editor) fontBaseFor(family string) string {
 	return ""
 }
 
-// systemFontsAvailable reports whether ondesignElectron.listFonts is
+// systemFontsAvailable reports whether opendocsElectron.listFonts is
 // present -- electron/preload.js's own contextBridge, wired up only
 // when this build is actually running inside the Electron shell (task
 // #175's own follow-on): a plain browser tab has no such global, so
 // this degrades to the same "no system fonts offered" posture as an
 // unconfigured fontserver, not an error.
 func systemFontsAvailable() bool {
-	bridge := js.Global().Get("ondesignElectron")
+	bridge := js.Global().Get("opendocsElectron")
 	return bridge.Truthy() && bridge.Get("listFonts").Truthy()
 }
 
@@ -260,7 +260,7 @@ func (ed *editor) loadSystemFonts() {
 	}
 	go func() {
 		defer ed.endAsync("load-system-fonts")
-		promise := js.Global().Get("ondesignElectron").Call("listFonts")
+		promise := js.Global().Get("opendocsElectron").Call("listFonts")
 		result, err := domrt.Await(promise)
 		if err != nil {
 			return

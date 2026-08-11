@@ -1,4 +1,4 @@
-// verify_layout.ts drives the OnDesign editor through a real headless
+// verify_layout.ts drives the OpenDocs editor through a real headless
 // Chromium (via Playwright) and asserts on #doc-state -- the
 // layout/pagination slice of what was once one ~2000-line verify.js:
 // image insertion (float placement, contour wrap), soft line breaks,

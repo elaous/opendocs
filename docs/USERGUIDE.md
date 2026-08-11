@@ -1,6 +1,6 @@
 # User Guide
 
-A tour of OnDesign for people using the app, not developing it — see
+A tour of OpenDocs for people using the app, not developing it — see
 [ARCHITECTURE.md](ARCHITECTURE.md) instead for a file-by-file
 walkthrough of how it's built. Screenshots below are real, captured
 against a running build (`editor/e2e/screenshots.ts` — a one-off
@@ -15,7 +15,7 @@ more depth, including the features not pictured here.
 
 ## Getting started
 
-OnDesign is a canvas-rendered, block-based document editor —
+OpenDocs is a canvas-rendered, block-based document editor —
 Notion/Google Docs-style writing, with a design/layout layer on top.
 Click into the page to place the cursor, then type. There's no
 `contenteditable` or `<textarea>` anywhere: everything you see below

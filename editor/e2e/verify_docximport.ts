@@ -48,7 +48,7 @@ import { assert, docState, field, launchEditor, report } from './testkit';
   // docximport_wire.go's importDocxFile reuses) writes it to
   // LocalStorage right away.
   const stored = await page.evaluate(() =>
-    Object.keys(localStorage).some(k => k.startsWith('ondesign-doc-') && (localStorage.getItem(k) || '').includes('Imported Title')));
+    Object.keys(localStorage).some(k => k.startsWith('opendocs-doc-') && (localStorage.getItem(k) || '').includes('Imported Title')));
   assert(stored, 'expected the imported document to have been saved as a real new document');
 
   report(errors);

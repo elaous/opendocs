@@ -53,7 +53,7 @@ func init() {
 // ensureWasmExecJS itself, since a test file shouldn't have to know
 // whether some other file's test already did, but with `go test`'s
 // own top-level tests able to run in parallel via t.Parallel(), two of
-// them racing to `go build -o main.wasm ./cmd/ondesign` at once would
+// them racing to `go build -o main.wasm ./cmd/opendocs` at once would
 // otherwise risk one truncating the file mid-read by an httptest
 // server already serving it to a live browser page.
 var (
@@ -64,13 +64,13 @@ var (
 	wasmExecJSErr  error
 )
 
-// buildWASM cross-compiles cmd/ondesign (the thin package main shim
+// buildWASM cross-compiles cmd/opendocs (the thin package main shim
 // over this package) for GOOS=js GOARCH=wasm into main.wasm, the same
 // build a real `make wasm` performs.
 func buildWASM(t *testing.T) error {
 	t.Helper()
 	wasmBuildOnce.Do(func() {
-		cmd := exec.Command("go", "build", "-o", "main.wasm", "./cmd/ondesign")
+		cmd := exec.Command("go", "build", "-o", "main.wasm", "./cmd/opendocs")
 		cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -105,7 +105,7 @@ func ensureWasmExecJS(t *testing.T) error {
 	return wasmExecJSErr
 }
 
-// buildWASMVariant builds cmd/ondesign into a fresh temp directory
+// buildWASMVariant builds cmd/opendocs into a fresh temp directory
 // with the given -ldflags, copies index.html/wasm_exec.js alongside
 // it, and serves that directory from its own httptest.Server --
 // unlike buildWASM's own single shared build, task #170's
@@ -117,7 +117,7 @@ func buildWASMVariant(t *testing.T, ldflags string) (port string) {
 	t.Helper()
 	dir := t.TempDir()
 
-	cmd := exec.Command("go", "build", "-ldflags", ldflags, "-o", filepath.Join(dir, "main.wasm"), "./cmd/ondesign")
+	cmd := exec.Command("go", "build", "-ldflags", ldflags, "-o", filepath.Join(dir, "main.wasm"), "./cmd/opendocs")
 	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("building main.wasm with ldflags %q: %v\n%s", ldflags, err, out)

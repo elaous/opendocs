@@ -1,4 +1,4 @@
-/* OnDesign's own presentational layer: a parchment/book aesthetic
+/* OpenDocs's own presentational layer: a parchment/book aesthetic
    layered on top of gojiberry/components' --gj-* tokens (base.css),
    which this stylesheet is always loaded alongside (see pages.gox's
    @stylesheets list) so both sets of custom properties are in scope. */

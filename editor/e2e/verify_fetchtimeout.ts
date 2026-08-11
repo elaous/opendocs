@@ -71,7 +71,7 @@ import { assert, clearDoc, clickCanvas, launchEditor, report } from './testkit';
     null, { timeout: 20000 },
   );
   const fallbackStored = await page.evaluate(() =>
-    Object.keys(localStorage).some(k => k.startsWith('ondesign-doc-') &&
+    Object.keys(localStorage).some(k => k.startsWith('opendocs-doc-') &&
       (localStorage.getItem(k) || '').includes('will this ever get an answer from a backend that never answers')));
   assert(fallbackStored, 'expected the timed-out save\'s own bytes to have landed in the LocalStorage fallback');
 

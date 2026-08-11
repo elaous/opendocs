@@ -1,8 +1,8 @@
 {
-  "name": "ondesign-electron",
+  "name": "opendocs-electron",
   "private": true,
   "version": "0.1.0",
-  "description": "Electron desktop shell for OnDesign's canvas-rendered editor (task #175) -- packages the existing editor/main.wasm + editor/index.html bundle unmodified, with a thin main-process integration layer.",
+  "description": "Electron desktop shell for OpenDocs's canvas-rendered editor (task #175) -- packages the existing editor/main.wasm + editor/index.html bundle unmodified, with a thin main-process integration layer.",
   "main": "main.js",
   "scripts": {
     "start": "electron ."

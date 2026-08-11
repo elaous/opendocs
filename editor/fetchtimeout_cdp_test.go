@@ -77,7 +77,7 @@ func TestFetchTimeoutEndToEndCDP(t *testing.T) {
 		t.Fatalf("waiting for the automatic fallback: %v", err)
 	}
 
-	const storedJS = `Object.keys(localStorage).some(k => k.startsWith('ondesign-doc-') && (localStorage.getItem(k) || '').includes('will this ever get an answer from a backend that never answers'))`
+	const storedJS = `Object.keys(localStorage).some(k => k.startsWith('opendocs-doc-') && (localStorage.getItem(k) || '').includes('will this ever get an answer from a backend that never answers'))`
 	var stored bool
 	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(storedJS, &stored)); err != nil {
 		t.Fatalf("checking LocalStorage: %v", err)

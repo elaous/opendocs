@@ -40,7 +40,12 @@ func Body() gox.Node {
 			gox.A("style", "font-family: Lora, serif; position: absolute; visibility: hidden;"),
 			gox.A("aria-hidden", "true"),
 		}, gox.Text(".")),
-		gox.El("h1", nil, gox.Text("OnDesign editor")),
+		gox.El("h1", []gox.Attr{gox.A("id", "app-header")},
+			gox.El("img", []gox.Attr{
+				gox.A("src", "assets/brand/wordmark.png"), gox.A("alt", "OpenDocs editor"),
+				gox.A("height", "32"),
+			}),
+		),
 		gox.El("p", nil, gox.Text(introText)),
 
 		SignInGate(),

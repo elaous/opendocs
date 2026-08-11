@@ -1,4 +1,4 @@
-# OnDesign editor dev workflow. Run `make run` for the full path from a
+# OpenDocs editor dev workflow. Run `make run` for the full path from a
 # clean checkout: regenerates .go from .gox, builds the WASM client,
 # and serves it -- then open http://localhost:8080/.
 .PHONY: run
@@ -11,12 +11,12 @@ run: generate wasm
 # genindex, which imports editor/ui, has something to build against.
 .PHONY: generate
 generate:
-	cd ../../gojiberry && go run ./cmd/goxc ../OnDesign/editor
+	cd ../../gojiberry && go run ./cmd/goxc ../opendocs/editor
 	go run ./cmd/genindex
 
 .PHONY: wasm
 wasm:
-	GOOS=js GOARCH=wasm go build -o main.wasm ./cmd/ondesign
+	GOOS=js GOARCH=wasm go build -o main.wasm ./cmd/opendocs
 	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" .
 
 # wasm-signin-required is task #170's own deployment-opt-in build: the
@@ -28,7 +28,7 @@ wasm:
 # it -- see docs/ROADMAP.md's own entry for the fuller design.
 .PHONY: wasm-signin-required
 wasm-signin-required:
-	GOOS=js GOARCH=wasm go build -ldflags "-X github.com/elaous/opendocs/editor.requireSignInBuildFlag=1" -o main.wasm ./cmd/ondesign
+	GOOS=js GOARCH=wasm go build -ldflags "-X github.com/elaous/opendocs/editor.requireSignInBuildFlag=1" -o main.wasm ./cmd/opendocs
 	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" .
 
 # wasm-dev is wasm-signin-required's own local dev/test/CI
@@ -40,7 +40,7 @@ wasm-signin-required:
 # config file someone forgot to flip back.
 .PHONY: wasm-dev
 wasm-dev:
-	GOOS=js GOARCH=wasm go build -ldflags "-X github.com/elaous/opendocs/editor.requireSignInBuildFlag=1 -X github.com/elaous/opendocs/editor.devAuthBypassBuildFlag=1" -o main.wasm ./cmd/ondesign
+	GOOS=js GOARCH=wasm go build -ldflags "-X github.com/elaous/opendocs/editor.requireSignInBuildFlag=1 -X github.com/elaous/opendocs/editor.devAuthBypassBuildFlag=1" -o main.wasm ./cmd/opendocs
 	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" .
 
 # wasm-minimal is task #181's own build-time feature config: a
@@ -50,11 +50,11 @@ wasm-dev:
 # ldflags -- see model/exportsnapshot_docx_stub.go and
 # model/hyphenation_patterns_stub.go for what each flag excludes and
 # its own measured main.wasm size saving. Combine or drop tags freely
-# for a deployment that only wants one: `-tags ondesign_no_docx` alone,
+# for a deployment that only wants one: `-tags opendocs_no_docx` alone,
 # say.
 .PHONY: wasm-minimal
 wasm-minimal:
-	GOOS=js GOARCH=wasm go build -tags "ondesign_no_docx ondesign_no_hyphenation" -o main.wasm ./cmd/ondesign
+	GOOS=js GOARCH=wasm go build -tags "opendocs_no_docx opendocs_no_hyphenation" -o main.wasm ./cmd/opendocs
 	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" .
 
 .PHONY: serve
@@ -64,7 +64,7 @@ serve:
 
 # serve-config is task #244's own deployment-time feature gating for
 # isolated manual testing: like serve above, but through
-# cmd/ondesignserver instead of python's plain http.server, so a
+# cmd/opendocsserver instead of python's plain http.server, so a
 # features.toml (CONFIG=, default docs/features.example.toml) actually
 # takes effect -- see that file's own comments for the three per-
 # feature states ("none"/"hidden"/"disabled") and
@@ -74,7 +74,7 @@ CONFIG ?= ../docs/features.example.toml
 .PHONY: serve-config
 serve-config:
 	@echo "open http://localhost:8080/ (feature config: $(CONFIG))"
-	go run ./cmd/ondesignserver -dir . -config $(CONFIG) -addr :8080
+	go run ./cmd/opendocsserver -dir . -config $(CONFIG) -addr :8080
 
 # import-cli builds task #172's own native import CLI -- a plain
 # `go build`/`go install ./cmd/import` also works, this is just a
@@ -119,7 +119,7 @@ test-cdp: generate
 # against the native build, once against GOOS=js GOARCH=wasm --
 # ../.golangci.yml's own doc comment explains why one pass alone can't
 # see both (main.gox, and anything only it references -- including
-# cmd/ondesign's own thin main package -- is invisible to a plain
+# cmd/opendocs's own thin main package -- is invisible to a plain
 # native-build type-check). The wasm pass needs a host-native
 # golangci-lint binary with GOOS/GOARCH set in its own environment,
 # not `go tool` directly -- `go tool` would try to cross-compile the
@@ -134,9 +134,9 @@ test-cdp: generate
 # from tagged callers) as unused dead code.
 lint:
 	go tool golangci-lint run --build-tags "e2e cdp test" ./...
-	go build -o /tmp/ondesign-golangci-lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint
-	GOOS=js GOARCH=wasm /tmp/ondesign-golangci-lint run --build-tags "e2e cdp test" ./...
-	rm -f /tmp/ondesign-golangci-lint
+	go build -o /tmp/opendocs-golangci-lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint
+	GOOS=js GOARCH=wasm /tmp/opendocs-golangci-lint run --build-tags "e2e cdp test" ./...
+	rm -f /tmp/opendocs-golangci-lint
 
 .PHONY: clean
 clean:

@@ -32,7 +32,7 @@ import (
 	"github.com/elaous/opendocs/editor/model"
 )
 
-const authTokenStorageKey = "ondesign-auth-token"
+const authTokenStorageKey = "opendocs-auth-token"
 
 // authBaseURL is the document server's own base URL -- the same one
 // config.StorageRemoteURL already names for /docs/*, since docstore

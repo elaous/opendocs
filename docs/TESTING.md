@@ -1,6 +1,6 @@
 # Testing
 
-How OnDesign's editor is verified — native `go test` coverage
+How OpenDocs's editor is verified — native `go test` coverage
 plus real headless-Chromium Playwright end-to-end runs. See the
 top-level [README](../README.md) for the project overview and
 [quick start](../README.md#running-it), [ARCHITECTURE.md](ARCHITECTURE.md)

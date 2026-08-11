@@ -115,7 +115,7 @@ func releaseJSFuncs(funcs []js.Func) {
 	}
 }
 
-const storageKey = "ondesign-editor-doc"
+const storageKey = "opendocs-editor-doc"
 
 type editor struct {
 	document   *html.Document
@@ -897,7 +897,7 @@ func versionAutosaveIntervalMs() int {
 // when collaboration is enabled, this document is about to pull
 // whatever the shared document already contains from the sync relay
 // (or from whichever other participant got there first), and every
-// participant injecting their own "Welcome to OnDesign..." intro text
+// participant injecting their own "Welcome to OpenDocs..." intro text
 // would genuinely corrupt a shared document, not just look untidy --
 // unlike the solo case, there's no such thing as "nothing saved yet"
 // once other replicas might already hold real content.
@@ -916,7 +916,7 @@ func loadDocument(storage storage.Adapter, docID, replica string, syncing bool, 
 	}
 	d := model.NewDocumentWithReplica(replica)
 	d.PageSize = defaultPageSize
-	d.Insert("Welcome to OnDesign")
+	d.Insert("Welcome to OpenDocs")
 	d.Blocks[0].Kind = model.BlockHeading1
 	d.NewlineSmart()
 
@@ -2917,7 +2917,7 @@ func peerNamesJoined(peers []model.PresencePeer) string {
 }
 
 // Main is the WASM binary's real entry point -- called by
-// editor/cmd/ondesign's own package main, which exists purely to
+// editor/cmd/opendocs's own package main, which exists purely to
 // satisfy Go's "the binary's package must be named main" rule so this
 // package itself can stay a normal, importable, non-main package
 // (idiomatic Go keeps package main to a thin shim; everything else,

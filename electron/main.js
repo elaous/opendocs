@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const fontList = require('font-list');
 
-// OnDesign's own canvas-rendered editor is served over a real local
+// OpenDocs's own canvas-rendered editor is served over a real local
 // HTTP server here, not loaded via a bare file:// URL, for the same
 // reason editor_test.go's own e2e suite serves it over
 // httptest.NewServer rather than opening index.html directly:
@@ -90,7 +90,7 @@ function wireNativeSaveDialog(win) {
   });
 }
 
-// 'list-fonts' backs preload.js's own ondesignElectron.listFonts()
+// 'list-fonts' backs preload.js's own opendocsElectron.listFonts()
 // bridge -- fontpicker.go's loadSystemFonts merges whatever comes back
 // into the picker's own list (Source: "system"), alongside the
 // existing builtin/local/google entries. font-list shells out to each

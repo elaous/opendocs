@@ -24,7 +24,7 @@ import (
 	"github.com/elaous/gojiberry/domrt/browser"
 )
 
-const extraFontBasesStorageKey = "ondesign-font-repos"
+const extraFontBasesStorageKey = "opendocs-font-repos"
 
 // loadExtraFontBases restores every fontserver base URL the user has
 // added at runtime (addFontRepoBase) across sessions -- a plain JSON

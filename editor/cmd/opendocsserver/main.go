@@ -1,6 +1,6 @@
-// Command ondesignserver is a thin shim over editor/featureserver (the
+// Command opendocsserver is a thin shim over editor/featureserver (the
 // same "package main exists only to satisfy Go's own build-a-binary
-// rule" shape cmd/ondesign takes over editor.Main and cmd/genindex
+// rule" shape cmd/opendocs takes over editor.Main and cmd/genindex
 // takes over editor/ui) -- see that package's own doc comment for
 // what this server actually does and why.
 package main
@@ -21,8 +21,8 @@ func main() {
 
 	cfg, err := featureserver.LoadConfig(*configPath)
 	if err != nil {
-		log.Fatalf("ondesignserver: %v", err)
+		log.Fatalf("opendocsserver: %v", err)
 	}
-	log.Printf("ondesignserver: serving %s on %s (feature config: %q)", *dir, *addr, *configPath)
+	log.Printf("opendocsserver: serving %s on %s (feature config: %q)", *dir, *addr, *configPath)
 	log.Fatal(http.ListenAndServe(*addr, featureserver.NewHandler(*dir, cfg)))
 }

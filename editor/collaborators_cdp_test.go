@@ -23,7 +23,7 @@ import (
 // ed.currentUser -- opening Share alone never calls it.
 func configureRemoteAndSignInCDP(t *testing.T, ed *cdpEditor) {
 	t.Helper()
-	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(`localStorage.setItem('ondesign-auth-token', 'fake-token')`, nil)); err != nil {
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(`localStorage.setItem('opendocs-auth-token', 'fake-token')`, nil)); err != nil {
 		t.Fatalf("seeding the auth token: %v", err)
 	}
 	if err := chromedp.Run(ed.ctx, chromedp.Click("#toolbar-settings", chromedp.ByID)); err != nil {

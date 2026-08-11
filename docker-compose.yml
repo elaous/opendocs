@@ -1,6 +1,6 @@
 # Runs the whole app: the five gojiberry backend services (docstore,
 # fontserver, syncserver, translateserver, voiceserver) plus the
-# OnDesign client itself, served as static files. See docs/ROADMAP.md's
+# OpenDocs client itself, served as static files. See docs/ROADMAP.md's
 # own "Docker container (or compose stack)" entry for the fuller design
 # writeup, and each service's own Dockerfile (gojiberry/cmd/*/
 # Dockerfile, ./Dockerfile) for how its own image is built.

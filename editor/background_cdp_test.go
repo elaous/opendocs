@@ -156,7 +156,7 @@ func TestBackgroundEndToEndCDP(t *testing.T) {
 	// earlier group -- one real, and much bigger, symptom that was
 	// only caught by running against a live browser: Ctrl+Z below
 	// jumped all the way back to the pre-clearDoc "Welcome to
-	// OnDesign" seed text (and cleared the background along with it)
+	// OpenDocs" seed text (and cleared the background along with it)
 	// instead of undoing only the 'x'. A real Playwright run naturally
 	// clears this window through its own round-trip latency across the
 	// panel/upload/select steps above; chromedp's speed doesn't, so it

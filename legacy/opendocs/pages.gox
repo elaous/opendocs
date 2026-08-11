@@ -2,13 +2,13 @@
 // Encore-annotated raw handlers (api.go) and the Gin dev server
 // (cmd/devserver). Both call these directly, so the markup only
 // exists in one place -- the same split canvas-app uses.
-package ondesign
+package opendocs
 
 import "github.com/elaous/gojiberry/gox"
 
 // DefaultTitle is what an annotated page falls back to when it
 // doesn't set its own @title.
-var DefaultTitle = "OnDesign"
+var DefaultTitle = "OpenDocs"
 
 // ChapterSummary is one row of the home page's chapter list.
 type ChapterSummary struct {
@@ -23,14 +23,14 @@ type HomePageProps struct {
 
 // HomePage lists existing chapters.
 //
-// @title OnDesign
+// @title OpenDocs
 // @stylesheets ../../../gojiberry/components/base.css
 // @stylesheets ../../../gojiberry/components/accordion.css
 // @stylesheets ../../../gojiberry/components/chip.css
 // @stylesheets static/style.css
 func HomePage(props HomePageProps) gox.Node {
 	return <>
-		<h1>OnDesign</h1>
+		<h1>OpenDocs</h1>
 		<p class="od-tagline">A narrative-first, data-first layout engine for RPG rulebooks and adventures.</p>
 		<ul class="od-chapters">{func() []gox.Node {
 			var items []gox.Node

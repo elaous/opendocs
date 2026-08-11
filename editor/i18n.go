@@ -124,7 +124,7 @@ var uiTextTargets = []uiTextTarget{
 	{"toolbar-dictate", "title", "Dictate -- speech to text (needs a configured Voice backend)"},
 	{"toolbar-find", "title", "Find & Replace (Ctrl+F)"},
 	{"toolbar-settings", "title", "Theme, autosave interval, default page size"},
-	{"toolbar-plugins", "title", "Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OnDesign.* API"},
+	{"toolbar-plugins", "title", "Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OpenDocs.* API"},
 	{"save-status", "title", "Autosaves to this browser's local storage a short pause after your last edit"},
 	{"save-status", "text", "Saved"},
 	{"wc-count", "title", "Word/character/page count -- switches to the active selection's own counts whenever there is one"},

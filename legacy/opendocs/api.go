@@ -1,4 +1,4 @@
-package ondesign
+package opendocs
 
 import (
 	"net/http"
@@ -23,7 +23,7 @@ var (
 
 func encoreStore() *Store {
 	encoreStoreOnce.Do(func() {
-		db := sqldb.NewDatabase("ondesign", sqldb.DatabaseConfig{Migrations: "migrations"})
+		db := sqldb.NewDatabase("opendocs", sqldb.DatabaseConfig{Migrations: "migrations"})
 		encoreStoreVal = NewStore(db.Stdlib())
 	})
 	return encoreStoreVal

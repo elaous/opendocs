@@ -71,7 +71,7 @@ func TestHandlerInjectsFeatureConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(body)
-	if !strings.Contains(got, `id="ondesign-features"`) {
+	if !strings.Contains(got, `id="opendocs-features"`) {
 		t.Fatalf("response missing injected script tag, got: %s", got)
 	}
 	if !strings.Contains(got, `"comments":"hidden"`) {

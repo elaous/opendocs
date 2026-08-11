@@ -17,7 +17,7 @@
 // manager" for this app: domrt.Mount still needs a live container to
 // append into (mountOnce below gives it a throwaway, never-attached
 // <div>), and nothing here ever calls the returned Root's own Update.
-// This file -- like every other OnDesign panel/menu file -- owns
+// This file -- like every other OpenDocs panel/menu file -- owns
 // every state change after creation itself; a pressed/disabled toggle
 // or label swap goes through the returned *html.Element directly, the
 // same ClassListAdd/SetAttribute callers already use on any other

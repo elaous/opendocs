@@ -5,16 +5,16 @@ The first genuine (not just proven-in-isolation) consumer of
 it mounts a real, unmodified `editor/ui/*.gox` component --
 `ui.OutlinePanel()`, the smallest real panel in `editor/ui` -- through
 `goxgio.Renderer`, proving the actual cross-repo design works end to
-end for OnDesign's own UI, not just for `gojiberry`'s own
+end for OpenDocs's own UI, not just for `gojiberry`'s own
 `gio-counter-demo` example or synthetic test nodes.
 
-It's a separate Go module from the rest of OnDesign (mirroring
-OnDesign's own existing `legacy/` module, which isolates a different
+It's a separate Go module from the rest of OpenDocs (mirroring
+OpenDocs's own existing `legacy/` module, which isolates a different
 dependency profile the same way), `replace`-ing both
 `github.com/elaous/opendocs` (to reach `editor/ui`) and
 `github.com/elaous/gojiberry/goxgio` with local sibling checkouts, so
 `gioui.org` (and the cgo/EGL/Vulkan/X11/Wayland bindings that pulls in)
-never lands in OnDesign's own root `go.mod` -- every other OnDesign
+never lands in OpenDocs's own root `go.mod` -- every other OpenDocs
 build (the real web/wasm app, Electron, CLI tools, ...) stays exactly
 as light as it already is.
 
@@ -379,5 +379,5 @@ paints `DocState`'s own document through the real
 click-to-place-caret, no keyboard typing, no selection, and none of
 `redrawImpl`'s other real layers (spellcheck squiggles, comments,
 presence cursors, floating images, hyphen glyphs) paint here either.
-See OnDesign's own `docs/ROADMAP.md`, task #107, for the fuller
+See OpenDocs's own `docs/ROADMAP.md`, task #107, for the fuller
 picture.
