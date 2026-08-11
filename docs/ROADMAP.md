@@ -9750,6 +9750,44 @@ depends on what:
   same-package file split from the entry above; revisit only alongside
   that larger types-package restructuring, not as a standalone task.
 
+- **Not started.** Create a `model/layout` package that
+  `Document`'s own layout methods (`PageDimensions`,
+  `ColumnContentWidth`, `ColumnLeft`, `ColumnWidthAt`, `ColumnLeftAt`,
+  `PageAt`, `PageTop`, `PageContentBottom`, `PagesSpanning`,
+  `TableGeometryOK`, `TableRowHeightsAt`, `MaxFontSizeByLine`, and
+  `blocks.go`'s `RowHeightAt`/`CaretHeightAt`) delegate into, passing
+  plain values rather than `*Document`/`BlockMeta`/`Style` -- the fix
+  for the import-cycle entry directly above: a `layout` package that
+  takes only `float64`/`int`/`string`/slice arguments (no `model`
+  types at all) can be imported by `model` in one direction with
+  nothing importing back, so `Document`'s own public API
+  (`d.PageDimensions()` etc.) stays byte-identical and every external
+  call site (rendering.go, native/render_document.go, ~30 files) needs
+  zero changes -- only the method *bodies*, inside `model`, change to
+  unpack whatever fields they need and call the pure function.
+  `layoutalign.go`/`layoutfloat.go`/`layoutmetrics.go`/
+  `layoutresult.go`'s own free functions (`FontFor`, `HitTest`,
+  `ImageDisplaySize`, etc.) and the `CharLayout`/`Layout`/`HyphenMark`/
+  `ZoomMode`/`AlphaBand` types are already pure/self-contained (no
+  `*Document` dependency) and could move into the same package
+  wholesale, with `model` keeping type aliases (`type Layout =
+  layout.Layout`) and thin same-named wrapper functions so those
+  external call sites don't need to change either.
+  Two concrete snags spotted while scoping this, both solvable but
+  worth knowing going in: (1) `BlockMeta`-heavy functions
+  (`ImageDisplaySize`/`ImageRowHeight`/`TableCellRect`/
+  `ContourExclusions`/`FloatExclusion`) need their few actually-used
+  fields exploded into separate primitive parameters rather than
+  passed as a struct (e.g. `ImageDisplaySize(imgW, imgH, clipLeft,
+  clipRight, clipTop, clipBottom, rotation, availWidth float64)`) --
+  mechanical but has to be done field-by-field, not a blind struct
+  pass-through; (2) `TableCellRect` calls `equalColWidths` (an
+  unexported `blocktables.go` helper) as its own fallback when
+  `TableColWidths` doesn't match `TableCols` -- that one has to either
+  move to `layout` too (it's pure: `func(cols int) []float64`) or get
+  inlined, since `layout` can't call back into an unexported `model`
+  symbol.
+
 - **Done.** ~~Make it possible to run CI locally, at least the
   tests -- needed while GitHub Actions itself is blocked (billing).~~
   Added a `check`/`check-full` target to `editor/Makefile` mirroring
