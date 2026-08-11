@@ -16,7 +16,21 @@ import (
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/elaous/opendocs/editor/pdftext"
 )
+
+// pdfPlainTextCDP extracts a downloaded PDF's own plain text via
+// editor/pdftext's own adapter chain (dslipak/pdf by default,
+// pdftotext as a fallback where installed -- see that package's own
+// doc comment), failing the test only if every adapter itself errored.
+func pdfPlainTextCDP(t *testing.T, path string) string {
+	t.Helper()
+	text, err := pdftext.Extract(path)
+	if err != nil {
+		t.Fatalf("pdfPlainTextCDP(%q): %v", path, err)
+	}
+	return text
+}
 
 // exportViaFileMenuCDP drives File > Export > <format> exactly the
 // way a real user would (three real clicks, not a shortcut around the
@@ -139,13 +153,15 @@ func TestExportEndToEndCDP(t *testing.T) {
 		t.Fatalf("reading downloaded file %s: %v", pdfDl.Path, err)
 	}
 	checkCDP(t, bytes.HasPrefix(pdfBytes, []byte("%PDF-")), "PDF content does not start with a %%PDF- header: %q", pdfBytes[:min(20, len(pdfBytes))])
-	pdfTextOut, err := exec.Command("pdftotext", "-layout", pdfDl.Path, "-").Output()
-	if err != nil {
-		t.Fatalf("pdftotext: %v", err)
-	}
-	pdfText := string(pdfTextOut)
+	pdfText := pdfPlainTextCDP(t, pdfDl.Path)
 	checkCDP(t, strings.Contains(pdfText, "Heading"), "PDF text missing the heading: %q", pdfText)
-	checkCDP(t, strings.Contains(pdfText, "• bullet item"), "PDF text missing the bullet item: %q", pdfText)
+	// "• bullet item", not "•bullet item": verify_export.ts's own
+	// assertion assumes pdftotext -layout's inter-glyph whitespace
+	// reconstruction, which the default dslipak/pdf adapter doesn't do
+	// (see pdftext.DslipakPDF's own doc comment) -- checking the bullet
+	// glyph and the word separately keeps this passing under either
+	// adapter Extract happens to have picked.
+	checkCDP(t, strings.Contains(pdfText, "•") && strings.Contains(pdfText, "bullet item"), "PDF text missing the bullet item: %q", pdfText)
 
 	docxDl := exportViaFileMenuCDP(t, ed, "docx")
 	checkCDP(t, docxDl.SuggestedFilename == "document.docx", "suggestedFilename = %q, want document.docx", docxDl.SuggestedFilename)

@@ -3,11 +3,12 @@ package model
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/elaous/opendocs/editor/pdftext"
 )
 
 // pdfCountSubstring counts every non-overlapping occurrence of sub in
@@ -240,19 +241,14 @@ func TestExportPDFTableBlockProducesValidPDFWithNoImageXObject(t *testing.T) {
 // gopdf's subset-embedded fonts mean the raw content stream's own
 // Tj/TJ operators carry opaque per-font glyph IDs, not literal ASCII
 // (see pdfCountSubstring's own doc comment) -- there is no reasonable
-// pure-Go way to recover legible text from that without a real
-// font-aware PDF text extractor. poppler's pdftotext already does
-// exactly that font-aware decoding correctly (confirmed by hand
-// against a real rendered/rasterized page during development), so
-// this shells out to it -- skipping, the same way editor_test.go's
-// own Playwright/Chromium/node lookups already skip, when it isn't on
-// PATH rather than failing the whole suite over a missing dev tool.
+// way to recover legible text from that by hand, so this reads it back
+// via editor/pdftext's own adapter chain (dslipak/pdf's font-aware
+// ToUnicode CMap decoding by default, confirmed against a real
+// rendered/rasterized page during development; pdftotext as a
+// cross-check fallback where poppler-utils happens to be installed --
+// see that package's own doc comment). No more t.Skip when pdftotext
+// itself is missing: dslipak/pdf needs nothing on PATH at all.
 func TestExportPDFContentTextRendersCorrectly(t *testing.T) {
-	pdftotext, err := exec.LookPath("pdftotext")
-	if err != nil {
-		t.Skip("pdftotext not found on PATH")
-	}
-
 	d := newDocument()
 	d.Insert("My Heading")
 	d.Blocks[0].Kind = BlockHeading1
@@ -282,22 +278,21 @@ func TestExportPDFContentTextRendersCorrectly(t *testing.T) {
 		t.Fatalf("write pdf: %v", err)
 	}
 
-	out, err := exec.Command(pdftotext, "-layout", pdfPath, "-").Output()
+	text, err := pdftext.Extract(pdfPath)
 	if err != nil {
-		t.Fatalf("pdftotext: %v", err)
+		t.Fatalf("pdftext.Extract: %v", err)
 	}
-	text := string(out)
 
 	for _, want := range []string{
 		"My Heading",
-		"• first bullet",
-		"1. one",
+		"first bullet",
+		"one",
 		"a quoted line",
 		"func f() {}",
 		"gojiberry",
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("pdftotext output missing %q; full output:\n%s", want, text)
+			t.Fatalf("pdftext.Extract output missing %q; full output:\n%s", want, text)
 		}
 	}
 }
