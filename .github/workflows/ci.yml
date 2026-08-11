@@ -138,17 +138,16 @@ jobs:
         working-directory: opendocs/editor
         run: make lint
 
-      # go test -tags test (not a bare go test ./...): every *_test.go
-      # file in this package carries a build tag naming which suite it
-      # belongs to (test/e2e/cdp), and none of them is the default --
-      # see editor/Makefile's own test/test-e2e/test-cdp targets. This
-      # is the "test" tag's own fast, no-browser suite (buildtags_test.go,
-      # ci_test.go); the e2e and cdp suites run in their own job below,
-      # since both need a real Chromium binary this fast job doesn't
-      # install.
-      - name: go test -tags test ./...
+      # A bare go test ./... (no -tags): every *_test.go file that needs
+      # a real browser carries an e2e or cdp build tag and is excluded
+      # by default -- see editor/Makefile's own test/test-e2e/test-cdp
+      # targets. This runs the tag-free fast suite (buildtags_test.go,
+      # ci_test.go, and everything under model/storage/etc.); the e2e
+      # and cdp suites run in their own job below, since both need a
+      # real Chromium binary this fast job doesn't install.
+      - name: go test ./...
         working-directory: opendocs/editor
-        run: go test -tags test ./...
+        run: go test ./...
 
   native-tests:
     # opendocs/native (task #107's own mobile backend) is a wholly
@@ -378,9 +377,10 @@ jobs:
       # go test itself builds main.wasm, stages wasm_exec.js, and runs
       # every e2e/*.ts script through bun + the Chromium resolved
       # above (editor_test.go's own requirePlaywright/PLAYWRIGHT_CHROMIUM).
-      # -tags e2e, not a bare go test ./... -- see editor/Makefile's
-      # own test/test-e2e/test-cdp targets for why none of this
-      # package's *_test.go files build untagged anymore.
+      # -tags e2e, not a bare go test ./... -- the browser-driven e2e
+      # and cdp suites are opt-in (see editor/Makefile's own
+      # test/test-e2e/test-cdp targets); the fast-checks job above
+      # already covers everything that builds untagged.
       - name: go test -tags e2e ./...
         working-directory: opendocs/editor
         run: go test -tags e2e ./...

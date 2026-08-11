@@ -84,19 +84,19 @@ import-cli:
 	go build -o import ./cmd/import
 
 .PHONY: test test-e2e test-cdp
-# Every *_test.go file in this package carries a build tag naming
-# which suite it belongs to -- test (fast, no browser: pure-logic/
-# config/CI-shape checks), e2e (Playwright/bun-driven, e2e/*.ts),
-# or cdp (chromedp-driven, a from-scratch Go port of the same
-# scenarios -- see cdptestkit_test.go's own doc comment for why
-# that suite exists alongside, not instead of, e2e). None of these
-# tags is the default: a bare `go test ./...` with no -tags compiles
-# zero test files in this package, deliberately, so it's always
-# explicit which suite (or combination, e.g. `-tags "e2e cdp"`)
-# a given run means -- there's no silently-mixed-together bag of
-# fast and slow tests the way an untagged split left this before.
+# Every *_test.go file in this package that needs a real browser
+# carries a build tag naming which suite it belongs to -- e2e
+# (Playwright/bun-driven, e2e/*.ts) or cdp (chromedp-driven, a
+# from-scratch Go port of the same scenarios -- see
+# cdptestkit_test.go's own doc comment for why that suite exists
+# alongside, not instead of, e2e). Neither is the default: a bare
+# `go test ./...` never launches a browser, only the fast,
+# dependency-free suite (pure-logic/config/CI-shape checks, no build
+# tag of its own) -- the same tag-free default every other package
+# in this module already used, now consistent here too. `test` below
+# is a thin, explicit alias for that default run.
 test: generate
-	go test -tags test ./...
+	go test ./...
 
 # test-e2e drives the Playwright/bun suite (e2e/*.ts) -- needs bun,
 # its e2e/node_modules/playwright install, and a Chromium binary
@@ -126,16 +126,15 @@ test-cdp: generate
 # linter itself into wasm and then fail to execute it (wasm isn't
 # directly runnable on the host OS).
 .PHONY: lint
-# --build-tags "e2e cdp test": every *_test.go file in this package
-# now carries one of these three tags (test/test-e2e/test-cdp above),
-# none of them the default -- without this, golangci-lint's own
-# untagged pass never sees the tagged files at all, and misreports
-# wasmbuild_test.go's own helpers (buildWASM and friends, called only
-# from tagged callers) as unused dead code.
+# --build-tags "e2e cdp": the e2e/cdp suites' own *_test.go files
+# carry those tags and aren't part of the default build -- without
+# this, golangci-lint's own untagged pass never sees them at all, and
+# misreports wasmbuild_test.go's own helpers (buildWASM and friends,
+# called only from tagged callers) as unused dead code.
 lint:
-	go tool golangci-lint run --build-tags "e2e cdp test" ./...
+	go tool golangci-lint run --build-tags "e2e cdp" ./...
 	go build -o /tmp/opendocs-golangci-lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint
-	GOOS=js GOARCH=wasm /tmp/opendocs-golangci-lint run --build-tags "e2e cdp test" ./...
+	GOOS=js GOARCH=wasm /tmp/opendocs-golangci-lint run --build-tags "e2e cdp" ./...
 	rm -f /tmp/opendocs-golangci-lint
 
 .PHONY: clean
