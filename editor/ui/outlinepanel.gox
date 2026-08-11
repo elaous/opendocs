@@ -7,7 +7,7 @@ import "github.com/elaous/gojiberry/gox"
 // #outline-list.
 func OutlinePanel() gox.Node {
 	children := append(panelHeading("outline-close", "Outline"),
-		gox.El("div", []gox.Attr{gox.A("id", "outline-list")}),
+		<div id="outline-list"></div>,
 	)
 	return modalPanel("outline-panel", "outline-inner", children...)
 }

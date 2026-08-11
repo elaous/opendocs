@@ -11,9 +11,7 @@ import "github.com/elaous/gojiberry/gox"
 // document-level action button above a live list, populated by
 // editor/signing.go's own renderSigningList).
 func SigningPanel() gox.Node {
-	toolbar := gox.El("div", []gox.Attr{gox.A("class", "signing-toolbar")},
-		btn("signing-sign-now", "Sign this document with your digital signature", "Sign Document"),
-	)
+	toolbar := gox.El("div", []gox.Attr{gox.A("class", "signing-toolbar")}, gox.Child(btn("signing-sign-now", "Sign this document with your digital signature", "Sign Document")))
 	children := append(panelHeading("signing-close", "Signatures"),
 		toolbar,
 		gox.El("div", []gox.Attr{gox.A("id", "signing-fingerprint")}),

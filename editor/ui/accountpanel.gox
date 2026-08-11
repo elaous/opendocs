@@ -15,7 +15,7 @@ import "github.com/elaous/gojiberry/gox"
 // no way to know ahead of time.
 func AccountPanel() gox.Node {
 	children := append(panelHeading("account-close", "Account"),
-		gox.El("div", []gox.Attr{gox.A("id", "account-content")}),
+		<div id="account-content"></div>,
 	)
 	return modalPanel("account-panel", "", children...)
 }

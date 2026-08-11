@@ -18,14 +18,8 @@ import "github.com/elaous/gojiberry/gox"
 // caller's own title/default value rather than one modal per feature.
 func PromptPanel() gox.Node {
 	heading := panelHeading("prompt-close", "")
-	input := gox.El("input", []gox.Attr{
-		gox.A("id", "prompt-input"),
-		gox.A("type", "text"),
-	})
-	actions := gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-		btn("prompt-cancel", "Cancel (Escape)", "Cancel"),
-		btn("prompt-ok", "Confirm (Enter)", "OK"),
-	)
+	input := gox.El("input", []gox.Attr{gox.A("id", "prompt-input"), gox.A("type", "text")})
+	actions := gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")}, gox.Child(btn("prompt-cancel", "Cancel (Escape)", "Cancel")), gox.Child(btn("prompt-ok", "Confirm (Enter)", "OK")))
 	children := append(heading, input, actions)
 	return modalPanel("prompt-modal", "prompt-inner", children...)
 }

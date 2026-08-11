@@ -26,11 +26,7 @@ import (
 // to dismiss itself -- id varies per panel (e.g. "shortcuts-close"),
 // everything else about it is identical.
 func closeButton(id string) gox.Node {
-	return gox.El("button", []gox.Attr{
-		gox.A("id", id),
-		gox.A("class", "style-editor-closebtn"),
-		gox.A("title", "Close"),
-	}, gox.Text("×"))
+	return gox.El("button", []gox.Attr{gox.A("id", gox.AttrVal(id)), gox.A("class", "style-editor-closebtn"), gox.A("title", "Close")}, gox.Text("×"))
 }
 
 // modalPanel wraps children in the ".style-editor hidden" backdrop +
@@ -68,6 +64,6 @@ func panelHeading(closeID, title string) []gox.Node {
 	headingID := strings.TrimSuffix(closeID, "-close") + "-heading"
 	return []gox.Node{
 		closeButton(closeID),
-		gox.El("h3", []gox.Attr{gox.A("id", headingID)}, gox.Text(title)),
+		gox.El("h3", []gox.Attr{gox.A("id", gox.AttrVal(headingID))}, gox.Child(title)),
 	}
 }

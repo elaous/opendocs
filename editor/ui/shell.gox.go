@@ -38,12 +38,9 @@ func Body() gox.Node {
 		// Forces the Lora web font to actually download: a @font-face is
 		// only fetched once some rendered text uses it, and canvas text
 		// doesn't count as usage.
-		gox.El("span", []gox.Attr{
-			gox.A("style", "font-family: Lora, serif; position: absolute; visibility: hidden;"),
-			gox.A("aria-hidden", "true"),
-		}, gox.Text(".")),
+		gox.El("span", []gox.Attr{gox.A("style", "font-family: Lora, serif; position: absolute; visibility: hidden;"), gox.A("aria-hidden", "true")}, gox.Text(".")),
 		gox.El("h1", []gox.Attr{gox.A("id", "app-header")}, gox.El("img", []gox.Attr{gox.A("src", "assets/brand/wordmark.png"), gox.A("alt", "OpenDocs editor"), gox.A("height", "32")})),
-		gox.El("p", nil, gox.Text(introText)),
+		gox.El("p", nil, gox.Child(introText)),
 
 		SignInGate(),
 		Toolbar(),
@@ -90,11 +87,7 @@ func Body() gox.Node {
 		// collapsing bar was a real layout-shift bug, not just cosmetic.
 		gox.El("div", []gox.Attr{gox.A("id", "breadcrumb-bar"), gox.A("class", "breadcrumb-bar")}),
 
-		gox.El("div", []gox.Attr{gox.A("id", "canvas-wrap")},
-			gox.El("canvas", []gox.Attr{
-				gox.A("id", "editor-canvas"), gox.A("width", "720"), gox.A("height", "640"),
-			}),
-		),
+		gox.El("div", []gox.Attr{gox.A("id", "canvas-wrap")}, gox.El("canvas", []gox.Attr{gox.A("id", "editor-canvas"), gox.A("width", "720"), gox.A("height", "640")})),
 		gox.El("div", []gox.Attr{gox.A("id", "canvas-contextmenu")}),
 		// voiceover-audio (task #116) is Read Aloud's own playback
 		// element -- voiceover.go sets its src to a Blob URL built from
@@ -104,12 +97,7 @@ func Body() gox.Node {
 		// would just be a second, redundant transport this app's own
 		// toolbar button already is).
 		gox.El("audio", []gox.Attr{gox.A("id", "voiceover-audio"), gox.A("class", "hidden-input")}),
-		gox.El("input", []gox.Attr{
-			gox.A("id", "editor-hidden-input"), gox.A("class", "hidden-input"),
-			gox.A("type", "text"), gox.A("autocomplete", "off"),
-			gox.A("role", "textbox"), gox.A("aria-multiline", "true"),
-			gox.A("aria-label", "Document text"),
-		}),
+		gox.El("input", []gox.Attr{gox.A("id", "editor-hidden-input"), gox.A("class", "hidden-input"), gox.A("type", "text"), gox.A("autocomplete", "off"), gox.A("role", "textbox"), gox.A("aria-multiline", "true"), gox.A("aria-label", "Document text")}),
 		// a11y-live (task #88) is the canvas-rendered document's own
 		// screen-reader story: a dedicated, visually-hidden aria-live
 		// region a11y.go's updateA11yLive keeps in sync with whatever a
@@ -122,10 +110,7 @@ func Body() gox.Node {
 		// corrupt the document instead of merely announcing it.
 		// aria-atomic="true" so a screen reader reads the whole updated
 		// string, not just whatever changed within it.
-		gox.El("div", []gox.Attr{
-			gox.A("id", "a11y-live"), gox.A("class", "hidden-input"),
-			gox.A("aria-live", "polite"), gox.A("aria-atomic", "true"),
-		}),
+		gox.El("div", []gox.Attr{gox.A("id", "a11y-live"), gox.A("class", "hidden-input"), gox.A("aria-live", "polite"), gox.A("aria-atomic", "true")}),
 		// a11y-document-text (task #179) is a real, navigable
 		// accessible text surface -- what a11y-live above deliberately
 		// doesn't provide: a stable block of the document's own full
@@ -140,10 +125,7 @@ func Body() gox.Node {
 		// "Regions"/landmark navigation), not just incidentally
 		// present in the page; no aria-live here at all, since unlike
 		// a11y-live this is meant to be *read*, not *announced*.
-		gox.El("div", []gox.Attr{
-			gox.A("id", "a11y-document-text"), gox.A("class", "hidden-input"),
-			gox.A("role", "region"), gox.A("aria-label", "Document text (read-only)"),
-		}),
+		gox.El("div", []gox.Attr{gox.A("id", "a11y-document-text"), gox.A("class", "hidden-input"), gox.A("role", "region"), gox.A("aria-label", "Document text (read-only)")}),
 
 		gox.El("span", []gox.Attr{gox.A("id", "doc-state")}, gox.Text("(pending)")),
 

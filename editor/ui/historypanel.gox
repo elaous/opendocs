@@ -8,7 +8,7 @@ import "github.com/elaous/gojiberry/gox"
 // same shape OutlinePanel gives its own #outline-list.
 func HistoryPanel() gox.Node {
 	children := append(panelHeading("history-close", "History"),
-		gox.El("div", []gox.Attr{gox.A("id", "history-list")}),
+		<div id="history-list"></div>,
 	)
 	return modalPanel("history-panel", "history-inner", children...)
 }

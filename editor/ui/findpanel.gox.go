@@ -5,34 +5,11 @@ package ui
 import "github.com/elaous/gojiberry/gox"
 
 func findToggle(id, title, label string) gox.Node {
-	return gox.El("button", []gox.Attr{
-		gox.A("id", id),
-		gox.A("class", "find-toggle"),
-		gox.A("title", title),
-	}, gox.Text(label))
+	return gox.El("button", []gox.Attr{gox.A("id", gox.AttrVal(id)), gox.A("class", "find-toggle"), gox.A("title", gox.AttrVal(title))}, gox.Child(label))
 }
 
 // FindPanel renders #find-panel: the Ctrl+F floating Find & Replace
 // bar (findreplace.go/model/findreplace.go).
 func FindPanel() gox.Node {
-	return gox.El("div", []gox.Attr{gox.A("id", "find-panel"), gox.A("class", "find-panel hidden")},
-		gox.El("input", []gox.Attr{
-			gox.A("type", "text"), gox.A("id", "find-query"),
-			gox.A("placeholder", "Find"), gox.A("size", "14"),
-		}),
-		findToggle("find-match-case", "Match Case (Alt+C)", "Aa"),
-		findToggle("find-whole-word", "Match Whole Word (Alt+W)", "ab"),
-		findToggle("find-regex", "Use Regular Expression (Alt+R)", ".*"),
-		findToggle("find-scope-selection", "Find in Selection", "Sel"),
-		gox.El("span", []gox.Attr{gox.A("id", "find-count")}, gox.Text("0/0")),
-		gox.El("span", []gox.Attr{gox.A("id", "find-error")}),
-		btn("find-prev", "Previous match (Shift+Enter)", "↑"),
-		btn("find-next", "Next match (Enter)", "↓"),
-		gox.El("input", []gox.Attr{
-			gox.A("type", "text"), gox.A("id", "find-replacement"), gox.A("placeholder", "Replace"),
-		}),
-		btn("find-replace-one", "Replace the current match", "Replace"),
-		btn("find-replace-all", "Replace every match", "Replace All"),
-		btn("find-close", "Close (Esc)", "×"),
-	)
+	return gox.El("div", []gox.Attr{gox.A("id", "find-panel"), gox.A("class", "find-panel hidden")}, gox.El("input", []gox.Attr{gox.A("type", "text"), gox.A("id", "find-query"), gox.A("placeholder", "Find"), gox.A("size", "14")}), gox.Child(findToggle("find-match-case", "Match Case (Alt+C)", "Aa")), gox.Child(findToggle("find-whole-word", "Match Whole Word (Alt+W)", "ab")), gox.Child(findToggle("find-regex", "Use Regular Expression (Alt+R)", ".*")), gox.Child(findToggle("find-scope-selection", "Find in Selection", "Sel")), gox.El("span", []gox.Attr{gox.A("id", "find-count")}, gox.Text("0/0")), gox.El("span", []gox.Attr{gox.A("id", "find-error")}), gox.Child(btn("find-prev", "Previous match (Shift+Enter)", "↑")), gox.Child(btn("find-next", "Next match (Enter)", "↓")), gox.El("input", []gox.Attr{gox.A("type", "text"), gox.A("id", "find-replacement"), gox.A("placeholder", "Replace")}), gox.Child(btn("find-replace-one", "Replace the current match", "Replace")), gox.Child(btn("find-replace-all", "Replace every match", "Replace All")), gox.Child(btn("find-close", "Close (Esc)", "×")))
 }

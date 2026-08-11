@@ -5,10 +5,7 @@ package ui
 import "github.com/elaous/gojiberry/gox"
 
 func shortcutRow(shortcut, action string) gox.Node {
-	return gox.El("tr", nil,
-		gox.El("td", nil, gox.Text(shortcut)),
-		gox.El("td", nil, gox.Text(action)),
-	)
+	return gox.El("tr", nil, gox.El("td", nil, gox.Child(shortcut)), gox.El("td", nil, gox.Child(action)))
 }
 
 // keyBindingRow renders one rebindable command's own row in the
@@ -21,15 +18,7 @@ func shortcutRow(shortcut, action string) gox.Node {
 // this row's own id suffix and the data attribute the click handler
 // reads to know which command it's rebinding.
 func keyBindingRow(command, label string) gox.Node {
-	return gox.El("tr", nil,
-		gox.El("td", nil, gox.Text(label)),
-		gox.El("td", []gox.Attr{gox.A("id", "keybinding-"+command+"-value")}),
-		gox.El("td", nil, gox.El("button", []gox.Attr{
-			gox.A("id", "keybinding-"+command+"-change"),
-			gox.A("data-command", command),
-			gox.A("class", "keybinding-change"),
-		}, gox.Text("Change"))),
-	)
+	return gox.El("tr", nil, gox.El("td", nil, gox.Child(label)), gox.El("td", []gox.Attr{gox.A("id", gox.AttrVal("keybinding-"+command+"-value"))}), gox.El("td", nil, gox.El("button", []gox.Attr{gox.A("id", gox.AttrVal("keybinding-"+command+"-change")), gox.A("data-command", gox.AttrVal(command)), gox.A("class", "keybinding-change")}, gox.Text("Change"))))
 }
 
 // ShortcutsPanel renders #shortcuts-panel: task #125's own editable
@@ -41,50 +30,11 @@ func keyBindingRow(command, label string) gox.Node {
 func ShortcutsPanel() gox.Node {
 	heading := panelHeading("shortcuts-close", "Keyboard Shortcuts")
 
-	commandsTable := gox.El("table", []gox.Attr{gox.A("class", "shortcuts-table")},
-		gox.El("tr", nil, gox.El("th", nil, gox.Text("Command")), gox.El("th", nil, gox.Text("Binding")), gox.El("th", nil)),
-		keyBindingRow("selectAll", "Select all"),
-		keyBindingRow("bold", "Bold"),
-		keyBindingRow("italic", "Italic"),
-		keyBindingRow("underline", "Underline"),
-		keyBindingRow("superscript", "Superscript"),
-		keyBindingRow("subscript", "Subscript"),
-		keyBindingRow("clearFormatting", "Clear Formatting"),
-		keyBindingRow("copyFormat", "Copy Formatting"),
-		keyBindingRow("uppercase", "UPPERCASE selection"),
-		keyBindingRow("lowercase", "lowercase selection"),
-		keyBindingRow("undo", "Undo"),
-		keyBindingRow("redo", "Redo"),
-		keyBindingRow("openFindPanel", "Open Find & Replace"),
-		keyBindingRow("moveLineUp", "Move current line up"),
-		keyBindingRow("moveLineDown", "Move current line down"),
-		keyBindingRow("duplicateLine", "Duplicate current line"),
-		keyBindingRow("addCursorsToLineEnds", "Add cursors to selected lines' ends"),
-		keyBindingRow("selectNextOccurrence", "Add selection to next occurrence"),
-		keyBindingRow("selectAllOccurrences", "Select all occurrences"),
-	)
-	resetRow := gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-		btn("keybindings-reset", "Restore every command above to its original binding", "Reset to Defaults"),
-	)
-	recordingHint := gox.El("p", []gox.Attr{gox.A("id", "keybinding-recording-hint"), gox.A("class", "keybinding-hint hidden")},
-		gox.Text("Press the new key combination for this command (Escape to cancel)…"),
-	)
+	commandsTable := gox.El("table", []gox.Attr{gox.A("class", "shortcuts-table")}, gox.El("tr", nil, gox.El("th", nil, gox.Text("Command")), gox.El("th", nil, gox.Text("Binding")), gox.El("th", nil)), gox.Child(keyBindingRow("selectAll", "Select all")), gox.Child(keyBindingRow("bold", "Bold")), gox.Child(keyBindingRow("italic", "Italic")), gox.Child(keyBindingRow("underline", "Underline")), gox.Child(keyBindingRow("superscript", "Superscript")), gox.Child(keyBindingRow("subscript", "Subscript")), gox.Child(keyBindingRow("clearFormatting", "Clear Formatting")), gox.Child(keyBindingRow("copyFormat", "Copy Formatting")), gox.Child(keyBindingRow("uppercase", "UPPERCASE selection")), gox.Child(keyBindingRow("lowercase", "lowercase selection")), gox.Child(keyBindingRow("undo", "Undo")), gox.Child(keyBindingRow("redo", "Redo")), gox.Child(keyBindingRow("openFindPanel", "Open Find & Replace")), gox.Child(keyBindingRow("moveLineUp", "Move current line up")), gox.Child(keyBindingRow("moveLineDown", "Move current line down")), gox.Child(keyBindingRow("duplicateLine", "Duplicate current line")), gox.Child(keyBindingRow("addCursorsToLineEnds", "Add cursors to selected lines' ends")), gox.Child(keyBindingRow("selectNextOccurrence", "Add selection to next occurrence")), gox.Child(keyBindingRow("selectAllOccurrences", "Select all occurrences")))
+	resetRow := gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")}, gox.Child(btn("keybindings-reset", "Restore every command above to its original binding", "Reset to Defaults")))
+	recordingHint := gox.El("p", []gox.Attr{gox.A("id", "keybinding-recording-hint"), gox.A("class", "keybinding-hint hidden")}, gox.Text("Press the new key combination for this command (Escape to cancel)…"))
 
-	referenceTable := gox.El("table", []gox.Attr{gox.A("class", "shortcuts-table")},
-		gox.El("tr", nil, gox.El("th", nil, gox.Text("Shortcut")), gox.El("th", nil, gox.Text("Action"))),
-		shortcutRow("Ctrl/Cmd+Y", "Redo (fixed alternate binding)"),
-		shortcutRow("Alt+C / Alt+W / Alt+R (in the Find field)", "Toggle Match Case / Whole Word / Regex"),
-		shortcutRow("Ctrl/Cmd+Left/Right", "Jump by word (hold Shift to select)"),
-		shortcutRow("Alt+Click", "Add another cursor"),
-		shortcutRow("Escape", "Collapse to one cursor, or close an open panel"),
-		shortcutRow("Shift+Enter", "Soft line break within a paragraph"),
-		shortcutRow("Tab / Shift+Tab", "Nest/un-nest a bullet list item"),
-		shortcutRow("# / ## / ### then space", "Heading 1 / 2 / 3"),
-		shortcutRow("- or * then space", "Bullet list item"),
-		shortcutRow("1. then space", "Numbered list item"),
-		shortcutRow("> then space", "Quote block"),
-		shortcutRow("``` ", "Code block"),
-	)
+	referenceTable := gox.El("table", []gox.Attr{gox.A("class", "shortcuts-table")}, gox.El("tr", nil, gox.El("th", nil, gox.Text("Shortcut")), gox.El("th", nil, gox.Text("Action"))), gox.Child(shortcutRow("Ctrl/Cmd+Y", "Redo (fixed alternate binding)")), gox.Child(shortcutRow("Alt+C / Alt+W / Alt+R (in the Find field)", "Toggle Match Case / Whole Word / Regex")), gox.Child(shortcutRow("Ctrl/Cmd+Left/Right", "Jump by word (hold Shift to select)")), gox.Child(shortcutRow("Alt+Click", "Add another cursor")), gox.Child(shortcutRow("Escape", "Collapse to one cursor, or close an open panel")), gox.Child(shortcutRow("Shift+Enter", "Soft line break within a paragraph")), gox.Child(shortcutRow("Tab / Shift+Tab", "Nest/un-nest a bullet list item")), gox.Child(shortcutRow("# / ## / ### then space", "Heading 1 / 2 / 3")), gox.Child(shortcutRow("- or * then space", "Bullet list item")), gox.Child(shortcutRow("1. then space", "Numbered list item")), gox.Child(shortcutRow("> then space", "Quote block")), gox.Child(shortcutRow("``` ", "Code block")))
 
 	children := append(heading,
 		commandsTable,

@@ -9,22 +9,5 @@ import "github.com/elaous/gojiberry/gox"
 // LinkPanel prompts for a label/href -- see that file's own doc
 // comment for the shared shape.
 func TablePanel() gox.Node {
-	return gox.El("div", []gox.Attr{gox.A("id", "table-panel"), gox.A("class", "find-panel hidden")},
-		gox.El("label", nil,
-			gox.Text("Rows "),
-			gox.El("input", []gox.Attr{
-				gox.A("type", "number"), gox.A("id", "table-rows"),
-				gox.A("min", "1"), gox.A("value", "3"), gox.A("size", "3"),
-			}),
-		),
-		gox.El("label", nil,
-			gox.Text("Columns "),
-			gox.El("input", []gox.Attr{
-				gox.A("type", "number"), gox.A("id", "table-cols"),
-				gox.A("min", "1"), gox.A("value", "3"), gox.A("size", "3"),
-			}),
-		),
-		btn("table-insert", "Insert this table", "Insert"),
-		btn("table-cancel", "Close", "×"),
-	)
+	return gox.El("div", []gox.Attr{gox.A("id", "table-panel"), gox.A("class", "find-panel hidden")}, gox.El("label", nil, gox.Text("Rows "), gox.El("input", []gox.Attr{gox.A("type", "number"), gox.A("id", "table-rows"), gox.A("min", "1"), gox.A("value", "3"), gox.A("size", "3")})), gox.El("label", nil, gox.Text("Columns "), gox.El("input", []gox.Attr{gox.A("type", "number"), gox.A("id", "table-cols"), gox.A("min", "1"), gox.A("value", "3"), gox.A("size", "3")})), gox.Child(btn("table-insert", "Insert this table", "Insert")), gox.Child(btn("table-cancel", "Close", "×")))
 }

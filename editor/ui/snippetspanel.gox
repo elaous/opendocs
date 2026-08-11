@@ -13,7 +13,7 @@ import "github.com/elaous/gojiberry/gox"
 // the document already open, rather than starting a brand new one.
 func SnippetsPanel() gox.Node {
 	children := append(panelHeading("snippets-close", "Insert Snippet"),
-		gox.El("div", []gox.Attr{gox.A("id", "snippets-list")}),
+		<div id="snippets-list"></div>,
 	)
 	return modalPanel("snippets-panel", "version-inner", children...)
 }
