@@ -143,6 +143,45 @@ on the same source line as that tag; reach for `{" "}` (an explicit Go
 string expression, never subject to the trim rule) if the line
 genuinely needs to break there.
 
+## An apostrophe in JSX text swallowed a real tag
+
+**Looked like:** converting `sharepanel.gox` to JSX, `go build ./...`
+passed cleanly (the generated Go was entirely valid), but `genindex`'s
+regenerated `index.html` came out corrupted: `#people-owner-only`'s
+paragraph rendered as `...manage sharing.&lt;/p&gt;\n\t\t\t&lt;p
+id=&#34;people-error&#34;...&gt;Couldn't...` -- the literal source text
+of the *next* tag, HTML-escaped, sitting inside the *previous*
+paragraph's own text.
+
+**Actually was:** a real bug in gojiberry's own transpiler
+(`internal/transpile/transpile.go`'s `parseChildren`, which scans
+literal JSX child text -- not Go source). It called
+`skipStringLiteral` -- a helper meant for skipping over real Go
+string/rune literals while scanning actual Go expressions (correct in
+`transpileChunk`, `findMatchingBrace`, and attribute-value parsing) --
+on plain prose text too. The apostrophe in "document's" was treated as
+opening a rune literal, so the scanner blindly skipped every character
+-- including the real `</p>` and `<p id="people-error"...>` tags in
+between -- up to the next `'`, which happened to be the one in
+"Couldn't" two paragraphs later. Both paragraphs and the tag boundary
+between them were merged into a single `gox.Text(...)` call. The
+immediately preceding paragraph, which has no apostrophe in its own
+text (only a `→` arrow character), rendered fine -- which is what made
+this take a while to localize to "apostrophes specifically," not
+"any non-ASCII character."
+
+**Lesson:** same lesson as the whitespace-trimming entry above --
+diff the *rendered output*, not just confirm the code builds, when
+converting hand-written `gox.El`/`gox.Text` calls (which are just Go
+string literals, so `'`/`"` inside them are inert) to JSX text (which
+is scanned character-by-character by a parser that, it turned out, was
+reusing Go-string-literal-skipping logic somewhere it didn't belong).
+Fixed at the source in `gojiberry` (`parseChildren` no longer calls
+`skipStringLiteral`) rather than worked around in `sharepanel.gox`,
+since any prose apostrophe followed by another quote character
+anywhere later in the same tag's children could have hit this, not
+just this one file.
+
 ---
 
 _Adding an entry: keep it to the four parts above (looked like /

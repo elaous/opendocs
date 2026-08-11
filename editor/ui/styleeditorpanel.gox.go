@@ -5,10 +5,7 @@ package ui
 import "github.com/elaous/gojiberry/gox"
 
 func checkboxField(id, label string) gox.Node {
-	return gox.El("label", nil,
-		gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", id)}),
-		gox.Text(" "+label),
-	)
+	return gox.El("label", nil, gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", gox.AttrVal(id))}), gox.Text(" "), gox.Child(label))
 }
 
 // numberField renders "<label>Text <input type=number id=... step=...
@@ -29,13 +26,10 @@ func numberField(id, label, step, min string) gox.Node {
 
 // selectField renders "<label>Text <select id=...>opts</select></label>",
 // the style editor's own equivalent of numberField/checkboxField for a
-// fixed-choice property -- used for Outline level (opt/selectEl are
+// fixed-choice property -- used for Outline level (Opt/SelectEl are
 // toolbar.gox's own, same package).
 func selectField(id, label string, opts ...gox.Node) gox.Node {
-	return gox.El("label", nil,
-		gox.Text(label+" "),
-		selectEl(id, "", opts...),
-	)
+	return gox.El("label", nil, gox.Child(label), gox.Text(" "), gox.Child(SelectEl(SelectElProps{Id: id, Children: opts})))
 }
 
 // StyleEditorPanel renders #style-editor: the named paragraph/
@@ -44,56 +38,23 @@ func selectField(id, label string, opts ...gox.Node) gox.Node {
 // single-column modalPanel layout, so it's built directly here rather
 // than through that helper.
 func StyleEditorPanel() gox.Node {
-	listCol := gox.El("div", []gox.Attr{gox.A("class", "style-editor-list-col")},
-		gox.El("div", []gox.Attr{gox.A("id", "style-editor-list")}),
-		btn("style-editor-new", "Create a new named style", "+ New Style"),
-	)
+	listCol := gox.El("div", []gox.Attr{gox.A("class", "style-editor-list-col")}, gox.El("div", []gox.Attr{gox.A("id", "style-editor-list")}), gox.Child(btn("style-editor-new", "Create a new named style", "+ New Style")))
 
-	form := gox.El("div", []gox.Attr{gox.A("id", "style-editor-form"), gox.A("class", "hidden")},
-		gox.El("h3", []gox.Attr{gox.A("id", "style-editor-name")}),
-		checkboxField("style-editor-charstyle", "Character style (applies via Link-style toggle, not to a whole paragraph)"),
-		checkboxField("style-editor-bold", "Bold"),
-		checkboxField("style-editor-italic", "Italic"),
-		checkboxField("style-editor-underline", "Underline"),
-		selectField("style-editor-outlinelevel", "Outline level",
-			opt("0", "None"),
-			opt("1", "Level 1"),
-			opt("2", "Level 2"),
-			opt("3", "Level 3"),
-			opt("4", "Level 4"),
-			opt("5", "Level 5"),
-			opt("6", "Level 6"),
-		),
-		gox.El("label", nil,
-			gox.Text("Font: "),
-			gox.El("button", []gox.Attr{gox.A("id", "style-editor-font-btn"), gox.A("type", "button"), gox.A("title", "Choose a font for this style")}, gox.Text("Default")),
-		),
-		numberField("style-editor-sizemult", "Size ×", "0.05", "0.1"),
-		numberField("style-editor-lineheight", "Line height ×", "0.05", "0.1"),
-		numberField("style-editor-indent", "Extra indent (px)", "1", ""),
-		numberField("style-editor-spacebefore", "Space before (px)", "1", ""),
-		numberField("style-editor-spaceafter", "Space after (px)", "1", ""),
-		numberField("style-editor-firstlineindent", "First-line indent (px)", "1", ""),
-		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-			btn("style-editor-save", "Save changes to this style", "Save"),
-			btn("style-editor-delete", "Delete this style", "Delete"),
-		),
-	)
+	form := gox.El("div", []gox.Attr{gox.A("id", "style-editor-form"), gox.A("class", "hidden")}, gox.El("h3", []gox.Attr{gox.A("id", "style-editor-name")}), gox.Child(checkboxField("style-editor-charstyle", "Character style (applies via Link-style toggle, not to a whole paragraph)")), gox.Child(checkboxField("style-editor-bold", "Bold")), gox.Child(checkboxField("style-editor-italic", "Italic")), gox.Child(checkboxField("style-editor-underline", "Underline")), gox.Child(selectField("style-editor-outlinelevel", "Outline level",
+		Opt(OptProps{Value: "0", Children: []gox.Node{gox.Text("None")}}),
+		Opt(OptProps{Value: "1", Children: []gox.Node{gox.Text("Level 1")}}),
+		Opt(OptProps{Value: "2", Children: []gox.Node{gox.Text("Level 2")}}),
+		Opt(OptProps{Value: "3", Children: []gox.Node{gox.Text("Level 3")}}),
+		Opt(OptProps{Value: "4", Children: []gox.Node{gox.Text("Level 4")}}),
+		Opt(OptProps{Value: "5", Children: []gox.Node{gox.Text("Level 5")}}),
+		Opt(OptProps{Value: "6", Children: []gox.Node{gox.Text("Level 6")}}),
+	)), gox.El("label", nil, gox.Text("Font: "), gox.El("button", []gox.Attr{gox.A("id", "style-editor-font-btn"), gox.A("type", "button"), gox.A("title", "Choose a font for this style")}, gox.Text("Default"))), gox.Child(numberField("style-editor-sizemult", "Size ×", "0.05", "0.1")), gox.Child(numberField("style-editor-lineheight", "Line height ×", "0.05", "0.1")), gox.Child(numberField("style-editor-indent", "Extra indent (px)", "1", "")), gox.Child(numberField("style-editor-spacebefore", "Space before (px)", "1", "")), gox.Child(numberField("style-editor-spaceafter", "Space after (px)", "1", "")), gox.Child(numberField("style-editor-firstlineindent", "First-line indent (px)", "1", "")), gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")}, gox.Child(btn("style-editor-save", "Save changes to this style", "Save")), gox.Child(btn("style-editor-delete", "Delete this style", "Delete"))))
 
-	formCol := gox.El("div", []gox.Attr{gox.A("class", "style-editor-form-col")},
-		gox.El("div", []gox.Attr{gox.A("id", "style-editor-empty")}, gox.Text("Select a style on the left to edit it, or create a new one.")),
-		form,
-	)
+	formCol := gox.El("div", []gox.Attr{gox.A("class", "style-editor-form-col")}, gox.El("div", []gox.Attr{gox.A("id", "style-editor-empty")}, gox.Text("Select a style on the left to edit it, or create a new one.")), gox.Child(form))
 
-	return gox.El("div", []gox.Attr{gox.A("id", "style-editor"), gox.A("class", "style-editor hidden")},
-		gox.El("div", []gox.Attr{gox.A("class", "style-editor-inner")},
-			// A modal-level control, not nested in listCol/formCol: it has
-			// to stay clickable regardless of which of style-editor-form/
-			// style-editor-empty the panel is currently showing (e.g. right
-			// after Delete empties the form back out).
-			closeButton("style-editor-close"),
-			listCol,
-			formCol,
-		),
-	)
+	// A modal-level control, not nested in listCol/formCol: it has to
+	// stay clickable regardless of which of style-editor-form/
+	// style-editor-empty the panel is currently showing (e.g. right
+	// after Delete empties the form back out).
+	return gox.El("div", []gox.Attr{gox.A("id", "style-editor"), gox.A("class", "style-editor hidden")}, gox.El("div", []gox.Attr{gox.A("class", "style-editor-inner")}, gox.Child(closeButton("style-editor-close")), gox.Child(listCol), gox.Child(formCol)))
 }

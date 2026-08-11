@@ -24,31 +24,23 @@ import "github.com/elaous/gojiberry/gox"
 // Duplicate/Edit Tags/Delete; docmanager-empty-trash (hidden outside
 // the trash view) bulk-permanently-deletes everything in it.
 func DocManagerPanel() gox.Node {
-	toolbar := gox.El("div", []gox.Attr{gox.A("class", "docmanager-toolbar")},
-		btn("docmanager-new", "Create a new, empty document", "New Document"),
-		iconBtn("docmanager-trash-toggle", "delete", "View trash", ""),
-		gox.El("button", []gox.Attr{
-			gox.A("id", "docmanager-empty-trash"),
-			gox.A("class", "hidden"),
-			gox.A("title", "Permanently delete every document in the trash"),
-		}, gox.Text("Empty Trash")),
-		gox.El("input", []gox.Attr{
-			gox.A("id", "docmanager-search"),
-			gox.A("type", "text"),
-			gox.A("placeholder", "Search documents..."),
-		}),
-		selectEl("docmanager-sort", "Sort by",
-			optSelected("modified", "Last modified"),
-			opt("name", "Name"),
-		),
-		selectEl("docmanager-tag-filter", "Filter by tag",
-			optSelected("", "All tags"),
-		),
-	)
+	toolbar := <div class="docmanager-toolbar">
+		{btn("docmanager-new", "Create a new, empty document", "New Document")}
+		<IconBtn id="docmanager-trash-toggle" iconName="delete" title="View trash"/>
+		<button id="docmanager-empty-trash" class="hidden" title="Permanently delete every document in the trash">Empty Trash</button>
+		<input id="docmanager-search" type="text" placeholder="Search documents..."/>
+		<SelectEl id="docmanager-sort" title="Sort by">
+			<Opt value="modified" selected>Last modified</Opt>
+			<Opt value="name">Name</Opt>
+		</SelectEl>
+		<SelectEl id="docmanager-tag-filter" title="Filter by tag">
+			<Opt value="" selected>All tags</Opt>
+		</SelectEl>
+	</div>
 	children := append(panelHeading("docmanager-close", "Documents"),
 		toolbar,
-		gox.El("div", []gox.Attr{gox.A("id", "docmanager-list"), gox.A("class", "docmanager-grid")}),
-		gox.El("div", []gox.Attr{gox.A("id", "docmanager-contextmenu")}),
+		<div id="docmanager-list" class="docmanager-grid"></div>,
+		<div id="docmanager-contextmenu"></div>,
 	)
 	return modalPanel("docmanager-panel", "docmanager-inner", children...)
 }

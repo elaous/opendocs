@@ -9604,6 +9604,41 @@ depends on what:
   rather than in one more pass, the same posture this entry's own
   earlier version already took.
 
+- **Done.** ~~Turn `toolbar.gox`'s own repeated helpers (`iconBtn`,
+  `flatBtn`, `selectEl`, `opt`) and `filemenu.gox`'s `FileMenu` into
+  real gojiberry JSX components, then continue the `.gox`-to-JSX
+  conversion pass (`formfieldpanel.gox`, `sharepanel.gox`,
+  `styleeditorpanel.gox`, and the rest of the still-unconverted
+  files).~~ `toolbar.gox` now defines `IconBtn`/`FlatBtn`/`SelectEl`/
+  `Opt` (each a `NameProps` struct + `func Name(NameProps) gox.Node`,
+  called as `<IconBtn id="..." iconName="..." title="..."/>` etc. --
+  gojiberry's own documented component convention); `filemenu.gox`'s
+  `FileMenu` became a real (prop-less) component the same way, called
+  as a plain `<FileMenu/>` tag from `toolbar.gox`. `iconBtnNode`/
+  `mirroredIcon`/`withTooltip` stayed plain functions -- genuinely
+  variadic/conditional call shapes a fixed `NameProps` struct doesn't
+  fit any better than the function it already was. Converted 11 more
+  panel files to use the new components and plain JSX tags:
+  `backgroundpanel.gox`, `docmanagerpanel.gox`, `formfieldpanel.gox`,
+  `languagepanel.gox`, `linkpanel.gox`, `pageelementspanel.gox`,
+  `sharepanel.gox`, `settingspanel.gox` (mechanically, its 30
+  `opt(...)` calls to `<Opt>`), `specialcharpanel.gox`,
+  `styleeditorpanel.gox`. Along the way, found and fixed a real bug in
+  gojiberry's own transpiler (not just another `validHTMLAttrs` gap
+  this time): `parseChildren` -- which scans literal JSX text content,
+  not Go source -- was calling `skipStringLiteral` (meant only for
+  real Go string/rune literals inside actual Go expressions), so a
+  plain apostrophe in prose text (`sharepanel.gox`'s "document's") got
+  treated as opening a rune literal and silently swallowed everything
+  up to the next quote character -- including a real `<p>` tag in
+  between. Full writeup in `docs/POSTMORTEMS.md`; fixed upstream in
+  `gojiberry` (`internal/transpile/transpile.go`, plus a regression
+  test), not worked around in `sharepanel.gox`'s own source. Verified
+  the whole batch renders byte-identical `index.html` output against a
+  pre-conversion snapshot, not just that it builds.
+  `shortcutspanel.gox`, `shell.gox`, and the remaining ~15 smaller
+  files are still unconverted.
+
 - **Done.** ~~Split `model/document.go` (1,700 lines, the largest
   source file after the `blocks.go` split above) into smaller
   pieces.~~ Same split-by-concern approach: `document.go` itself now

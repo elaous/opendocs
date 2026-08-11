@@ -15,58 +15,28 @@ import "github.com/elaous/gojiberry/gox"
 // group matching the selected kind, regardless of what's visible.
 func FormFieldPanel() gox.Node {
 	children := append(panelHeading("formfield-close", "Insert Form Field"),
-		gox.El("label", nil,
-			gox.Text("Label "),
-			gox.El("input", []gox.Attr{gox.A("type", "text"), gox.A("id", "formfield-label")}),
-		),
-		gox.El("label", nil,
-			gox.Text("Type "),
-			selectEl("formfield-type", "",
-				optSelected("text", "Text"),
-				opt("number", "Number"),
-				opt("checkbox", "Checkbox"),
-				opt("select", "Select"),
-				opt("numberRange", "Number range (slider)"),
-			),
-		),
-		gox.El("div", []gox.Attr{gox.A("id", "formfield-group-text")},
-			gox.El("label", nil,
-				gox.Text("Placeholder "),
-				gox.El("input", []gox.Attr{gox.A("type", "text"), gox.A("id", "formfield-placeholder")}),
-			),
-			gox.El("label", nil,
-				gox.Text("Min length "),
-				gox.El("input", []gox.Attr{gox.A("type", "number"), gox.A("id", "formfield-minlen"), gox.A("min", "0")}),
-			),
-			gox.El("label", nil,
-				gox.Text("Max length "),
-				gox.El("input", []gox.Attr{gox.A("type", "number"), gox.A("id", "formfield-maxlen"), gox.A("min", "0")}),
-			),
-			gox.El("label", nil,
-				gox.Text("Autocomplete "),
-				gox.El("input", []gox.Attr{gox.A("type", "text"), gox.A("id", "formfield-autocomplete")}),
-			),
-		),
-		gox.El("div", []gox.Attr{gox.A("id", "formfield-group-number")},
-			gox.El("label", nil,
-				gox.Text("Min "),
-				gox.El("input", []gox.Attr{gox.A("type", "number"), gox.A("id", "formfield-min")}),
-			),
-			gox.El("label", nil,
-				gox.Text("Max "),
-				gox.El("input", []gox.Attr{gox.A("type", "number"), gox.A("id", "formfield-max")}),
-			),
-			gox.El("label", nil,
-				gox.Text("Step "),
-				gox.El("input", []gox.Attr{gox.A("type", "number"), gox.A("id", "formfield-step"), gox.A("value", "1")}),
-			),
-		),
-		gox.El("div", []gox.Attr{gox.A("id", "formfield-group-select")},
-			gox.El("label", nil,
-				gox.Text("Options (comma-separated) "),
-				gox.El("input", []gox.Attr{gox.A("type", "text"), gox.A("id", "formfield-options")}),
-			),
-		),
+		<label>Label <input type="text" id="formfield-label"/></label>,
+		<label>Type <SelectEl id="formfield-type" title="">
+			<Opt value="text" selected>Text</Opt>
+			<Opt value="number">Number</Opt>
+			<Opt value="checkbox">Checkbox</Opt>
+			<Opt value="select">Select</Opt>
+			<Opt value="numberRange">Number range (slider)</Opt>
+		</SelectEl></label>,
+		<div id="formfield-group-text">
+			<label>Placeholder <input type="text" id="formfield-placeholder"/></label>
+			<label>Min length <input type="number" id="formfield-minlen" min="0"/></label>
+			<label>Max length <input type="number" id="formfield-maxlen" min="0"/></label>
+			<label>Autocomplete <input type="text" id="formfield-autocomplete"/></label>
+		</div>,
+		<div id="formfield-group-number">
+			<label>Min <input type="number" id="formfield-min"/></label>
+			<label>Max <input type="number" id="formfield-max"/></label>
+			<label>Step <input type="number" id="formfield-step" value="1"/></label>
+		</div>,
+		<div id="formfield-group-select">
+			<label>Options (comma-separated) <input type="text" id="formfield-options"/></label>
+		</div>,
 		btn("formfield-insert", "Insert this form field", "Insert"),
 		btn("formfield-cancel", "Close", "×"),
 	)

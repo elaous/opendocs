@@ -26,27 +26,7 @@ import "github.com/elaous/gojiberry/gox"
 // Duplicate/Edit Tags/Delete; docmanager-empty-trash (hidden outside
 // the trash view) bulk-permanently-deletes everything in it.
 func DocManagerPanel() gox.Node {
-	toolbar := gox.El("div", []gox.Attr{gox.A("class", "docmanager-toolbar")},
-		btn("docmanager-new", "Create a new, empty document", "New Document"),
-		iconBtn("docmanager-trash-toggle", "delete", "View trash", ""),
-		gox.El("button", []gox.Attr{
-			gox.A("id", "docmanager-empty-trash"),
-			gox.A("class", "hidden"),
-			gox.A("title", "Permanently delete every document in the trash"),
-		}, gox.Text("Empty Trash")),
-		gox.El("input", []gox.Attr{
-			gox.A("id", "docmanager-search"),
-			gox.A("type", "text"),
-			gox.A("placeholder", "Search documents..."),
-		}),
-		selectEl("docmanager-sort", "Sort by",
-			optSelected("modified", "Last modified"),
-			opt("name", "Name"),
-		),
-		selectEl("docmanager-tag-filter", "Filter by tag",
-			optSelected("", "All tags"),
-		),
-	)
+	toolbar := gox.El("div", []gox.Attr{gox.A("class", "docmanager-toolbar")}, gox.Child(btn("docmanager-new", "Create a new, empty document", "New Document")), IconBtn(IconBtnProps{Id: "docmanager-trash-toggle", IconName: "delete", Title: "View trash"}), gox.El("button", []gox.Attr{gox.A("id", "docmanager-empty-trash"), gox.A("class", "hidden"), gox.A("title", "Permanently delete every document in the trash")}, gox.Text("Empty Trash")), gox.El("input", []gox.Attr{gox.A("id", "docmanager-search"), gox.A("type", "text"), gox.A("placeholder", "Search documents...")}), SelectEl(SelectElProps{Id: "docmanager-sort", Title: "Sort by", Children: []gox.Node{Opt(OptProps{Value: "modified", Selected: true, Children: []gox.Node{gox.Text("Last modified")}}), Opt(OptProps{Value: "name", Children: []gox.Node{gox.Text("Name")}})}}), SelectEl(SelectElProps{Id: "docmanager-tag-filter", Title: "Filter by tag", Children: []gox.Node{Opt(OptProps{Value: "", Selected: true, Children: []gox.Node{gox.Text("All tags")}})}}))
 	children := append(panelHeading("docmanager-close", "Documents"),
 		toolbar,
 		gox.El("div", []gox.Attr{gox.A("id", "docmanager-list"), gox.A("class", "docmanager-grid")}),

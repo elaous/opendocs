@@ -33,47 +33,33 @@ import "github.com/elaous/gojiberry/gox"
 // collaborators.go's own showPeopleState.
 func SharePanel() gox.Node {
 	children := append(panelHeading("share-close", "Share"),
-		gox.El("p", []gox.Attr{gox.A("id", "share-unavailable"), gox.A("class", "hidden")},
-			gox.Text("Switch to a Remote server in Settings to share this document by link."),
-		),
-		gox.El("div", []gox.Attr{gox.A("id", "share-available")},
-			gox.El("label", nil,
-				gox.Text("Access "),
-				gox.El("select", []gox.Attr{gox.A("id", "share-mode")},
-					opt("view", "View only"),
-					opt("edit", "Can edit"),
-				),
-			),
-			gox.El("label", nil,
-				gox.Text("Link "),
-				gox.El("input", []gox.Attr{gox.A("id", "share-link"), gox.A("type", "text"), gox.A("readonly", "readonly")}),
-			),
-			gox.El("p", []gox.Attr{gox.A("id", "share-copied-hint"), gox.A("class", "hidden")}, gox.Text("Copied to clipboard.")),
-			gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-				btn("share-copy", "Copy the share link to the clipboard", "Copy Link"),
-			),
-			gox.El("p", []gox.Attr{gox.A("class", "share-people-heading")}, gox.Text("People with access")),
-			gox.El("p", []gox.Attr{gox.A("id", "people-signin-required"), gox.A("class", "hidden")},
-				gox.Text("Sign in (File menu → Account) to manage who has access."),
-			),
-			gox.El("p", []gox.Attr{gox.A("id", "people-owner-only"), gox.A("class", "hidden")},
-				gox.Text("Only this document's own Owner can manage sharing."),
-			),
-			gox.El("p", []gox.Attr{gox.A("id", "people-error"), gox.A("class", "hidden")},
-				gox.Text("Couldn't load sharing info -- try again."),
-			),
-			gox.El("div", []gox.Attr{gox.A("id", "people-content"), gox.A("class", "hidden")},
-				gox.El("div", []gox.Attr{gox.A("id", "people-list")}),
-				gox.El("div", []gox.Attr{gox.A("class", "people-invite-row")},
-					gox.El("input", []gox.Attr{gox.A("id", "people-invite-email"), gox.A("type", "email"), gox.A("placeholder", "Email address")}),
-					gox.El("select", []gox.Attr{gox.A("id", "people-invite-role")},
-						opt("editor", "Editor"),
-						opt("viewer", "Viewer"),
-					),
-					btn("people-invite-add", "Invite this person with the selected access level", "Invite"),
-				),
-			),
-		),
+		<p id="share-unavailable" class="hidden">Switch to a Remote server in Settings to share this document by link.</p>,
+		<div id="share-available">
+			<label>Access <select id="share-mode">
+				<Opt value="view">View only</Opt>
+				<Opt value="edit">Can edit</Opt>
+			</select></label>
+			<label>Link <input id="share-link" type="text" readonly="readonly"/></label>
+			<p id="share-copied-hint" class="hidden">Copied to clipboard.</p>
+			<div class="style-editor-actions">
+				{btn("share-copy", "Copy the share link to the clipboard", "Copy Link")}
+			</div>
+			<p class="share-people-heading">People with access</p>
+			<p id="people-signin-required" class="hidden">Sign in (File menu → Account) to manage who has access.</p>
+			<p id="people-owner-only" class="hidden">Only this document's own Owner can manage sharing.</p>
+			<p id="people-error" class="hidden">Couldn't load sharing info -- try again.</p>
+			<div id="people-content" class="hidden">
+				<div id="people-list"></div>
+				<div class="people-invite-row">
+					<input id="people-invite-email" type="email" placeholder="Email address"/>
+					<select id="people-invite-role">
+						<Opt value="editor">Editor</Opt>
+						<Opt value="viewer">Viewer</Opt>
+					</select>
+					{btn("people-invite-add", "Invite this person with the selected access level", "Invite")}
+				</div>
+			</div>
+		</div>,
 	)
 	return modalPanel("share-panel", "", children...)
 }

@@ -14,18 +14,18 @@ func SettingsPanel() gox.Node {
 	children := append(panelHeading("settings-close", "Settings"),
 		<label><input type="checkbox" id="settings-theme-dark"/> Dark theme</label>,
 		<label>UI language <select id="settings-ui-language">
-			{opt("", "English")}
-			{opt("es", "Español")}
+			<Opt value="">English</Opt>
+			<Opt value="es">Español</Opt>
 		</select></label>,
 		<label>Autosave interval (seconds) <input type="number" id="settings-autosave-seconds" step="0.5" min="0.5"/></label>,
 		<label>Default page size for new documents <select id="settings-default-pagesize">
-			{opt("letter", "Letter")}
-			{opt("a4", "A4")}
+			<Opt value="letter">Letter</Opt>
+			<Opt value="a4">A4</Opt>
 		</select></label>,
 		<label>Storage backend <select id="settings-storage-backend">
-			{opt("localstorage", "Browser (LocalStorage)")}
-			{opt("indexeddb", "Browser (IndexedDB)")}
-			{opt("remote", "Remote server")}
+			<Opt value="localstorage">Browser (LocalStorage)</Opt>
+			<Opt value="indexeddb">Browser (IndexedDB)</Opt>
+			<Opt value="remote">Remote server</Opt>
 		</select></label>,
 		<label>Remote server URL <input type="text" id="settings-storage-remote-url" placeholder="https://example.com"/></label>,
 		// settings-storage-quota (task #177) reports the *currently
@@ -42,29 +42,29 @@ func SettingsPanel() gox.Node {
 		<label>Default bullet symbol <input type="text" id="settings-default-bullet" maxlength="4" size="2"/></label>,
 		<label>Translate backend URL <input type="text" id="settings-translate-backend-url" placeholder="https://example.com"/></label>,
 		<label>Translate target language <select id="settings-translate-target-lang">
-			{opt("EN-US", "English (US)")}
-			{opt("EN-GB", "English (UK)")}
-			{opt("ES", "Spanish")}
-			{opt("FR", "French")}
-			{opt("DE", "German")}
-			{opt("IT", "Italian")}
-			{opt("PT-BR", "Portuguese (Brazil)")}
-			{opt("PT-PT", "Portuguese (Portugal)")}
-			{opt("NL", "Dutch")}
-			{opt("PL", "Polish")}
-			{opt("RU", "Russian")}
-			{opt("JA", "Japanese")}
-			{opt("KO", "Korean")}
-			{opt("ZH", "Chinese")}
-			{opt("AR", "Arabic")}
-			{opt("TR", "Turkish")}
-			{opt("SV", "Swedish")}
-			{opt("DA", "Danish")}
-			{opt("NB", "Norwegian (Bokmål)")}
-			{opt("FI", "Finnish")}
-			{opt("CS", "Czech")}
-			{opt("EL", "Greek")}
-			{opt("UK", "Ukrainian")}
+			<Opt value="EN-US">English (US)</Opt>
+			<Opt value="EN-GB">English (UK)</Opt>
+			<Opt value="ES">Spanish</Opt>
+			<Opt value="FR">French</Opt>
+			<Opt value="DE">German</Opt>
+			<Opt value="IT">Italian</Opt>
+			<Opt value="PT-BR">Portuguese (Brazil)</Opt>
+			<Opt value="PT-PT">Portuguese (Portugal)</Opt>
+			<Opt value="NL">Dutch</Opt>
+			<Opt value="PL">Polish</Opt>
+			<Opt value="RU">Russian</Opt>
+			<Opt value="JA">Japanese</Opt>
+			<Opt value="KO">Korean</Opt>
+			<Opt value="ZH">Chinese</Opt>
+			<Opt value="AR">Arabic</Opt>
+			<Opt value="TR">Turkish</Opt>
+			<Opt value="SV">Swedish</Opt>
+			<Opt value="DA">Danish</Opt>
+			<Opt value="NB">Norwegian (Bokmål)</Opt>
+			<Opt value="FI">Finnish</Opt>
+			<Opt value="CS">Czech</Opt>
+			<Opt value="EL">Greek</Opt>
+			<Opt value="UK">Ukrainian</Opt>
 		</select></label>,
 		<label title="Removes EXIF/XMP metadata (GPS location, camera info, ...) from an image's own file before inserting it"><input type="checkbox" id="settings-strip-image-metadata"/> Strip image metadata (GPS, camera info) when inserting</label>,
 		<label title="Flags repeated words, extra spaces, and missing capitalization at the start of a sentence with a blue squiggly underline"><input type="checkbox" id="settings-grammar-check-enabled"/> Grammar check</label>,

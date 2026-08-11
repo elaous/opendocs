@@ -10,22 +10,14 @@ import "github.com/elaous/gojiberry/gox"
 // with its own Remove button.
 func BackgroundPanel() gox.Node {
 	children := append(panelHeading("background-close", "Background Images"),
-		gox.El("label", nil,
-			gox.Text("Mode "),
-			selectEl("background-mode", "Background image mode",
-				opt("", "None"),
-				opt("fixed", "Fixed (always the first image)"),
-				opt("random", "Random per page"),
-			),
-		),
+		<label>Mode <SelectEl id="background-mode" title="Background image mode">
+			<Opt value="">None</Opt>
+			<Opt value="fixed">Fixed (always the first image)</Opt>
+			<Opt value="random">Random per page</Opt>
+		</SelectEl></label>,
 		btn("background-add", "Add a background image to this document", "Add Image"),
-		gox.El("input", []gox.Attr{
-			gox.A("id", "background-file-input"),
-			gox.A("class", "hidden-input"),
-			gox.A("type", "file"),
-			gox.A("accept", "image/*"),
-		}),
-		gox.El("div", []gox.Attr{gox.A("id", "background-list")}),
+		<input id="background-file-input" class="hidden-input" type="file" accept="image/*"/>,
+		<div id="background-list"></div>,
 	)
 	return modalPanel("background-panel", "background-inner", children...)
 }
