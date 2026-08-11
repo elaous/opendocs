@@ -960,6 +960,34 @@ func clearDocCDP(t *testing.T, ed *cdpEditor, b box) {
 	pressKey(t, ed, kb.Backspace)
 }
 
+// regionHasInkCDP scans a w x h canvas-local rectangle centered on
+// (x, y) for any non-white pixel -- the chromedp port of
+// verify_margins.ts's/verify_pageelements.ts's own regionHasInk, used
+// wherever a canvas-rendered guide/stroke/text needs checking with no
+// DOM element of its own to query. w/h are the caller's own choice:
+// a tall thin strip for a vertical guide line (verify_margins.ts's
+// own 10x200), a wide short band for a line of antialiased text
+// (verify_pageelements.ts's own 120x20 -- a single exact-pixel sample
+// is too fragile for text, which can leave the one literal pixel a
+// TextAlign="center" FillText call lands its anchor point on only
+// lightly tinted, or in a glyph's own gap).
+func regionHasInkCDP(t *testing.T, ed *cdpEditor, w, h int, x, y float64) bool {
+	t.Helper()
+	var hasInk bool
+	js := fmt.Sprintf(`(() => {
+		const canvas = document.getElementById('editor-canvas');
+		const d = canvas.getContext('2d').getImageData(%f - %d / 2, %f - %d / 2, %d, %d).data;
+		for (let i = 0; i < d.length; i += 4) {
+			if (d[i] !== 255 || d[i + 1] !== 255 || d[i + 2] !== 255) return true;
+		}
+		return false;
+	})()`, x, w, y, h, w, h)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &hasInk)); err != nil {
+		t.Fatalf("regionHasInkCDP(%v, %v): %v", x, y, err)
+	}
+	return hasInk
+}
+
 // refocusCDP restores keyboard focus to #editor-hidden-input -- the
 // chromedp port of testkit.ts's refocus. Needed after closing a panel
 // (Settings, say) whose own Save/Close button leaves focus wherever it

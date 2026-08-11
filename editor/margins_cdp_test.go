@@ -4,35 +4,11 @@ package editor
 // see cdptestkit_test.go's own doc comment for why this exists
 // alongside (not instead of) the Playwright version.
 import (
-	"fmt"
 	"testing"
 	"time"
 
 	"github.com/chromedp/chromedp"
 )
-
-// regionHasInkCDP scans a small canvas-local rectangle centered on
-// (x, y) for any non-white pixel -- the chromedp port of
-// verify_margins.ts's own regionHasInk, used wherever a canvas-
-// rendered guide/stroke needs checking with no DOM element of its own
-// to query.
-func regionHasInkCDP(t *testing.T, ed *cdpEditor, x, y float64) bool {
-	t.Helper()
-	var hasInk bool
-	js := fmt.Sprintf(`(() => {
-		const canvas = document.getElementById('editor-canvas');
-		const w = 10, h = 200;
-		const d = canvas.getContext('2d').getImageData(%f - w / 2, %f - h / 2, w, h).data;
-		for (let i = 0; i < d.length; i += 4) {
-			if (d[i] !== 255 || d[i + 1] !== 255 || d[i + 2] !== 255) return true;
-		}
-		return false;
-	})()`, x, y)
-	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &hasInk)); err != nil {
-		t.Fatalf("regionHasInkCDP(%v, %v): %v", x, y, err)
-	}
-	return hasInk
-}
 
 // TestMarginsEndToEndCDP mirrors verify_margins.ts: the margins panel's
 // four inch fields round-trip through the document correctly (read
@@ -112,8 +88,8 @@ func TestMarginsEndToEndCDP(t *testing.T) {
 	if err := chromedp.Run(ed.ctx, chromedp.Click("#toolbar-view-margins", chromedp.ByID), chromedp.Sleep(150*time.Millisecond)); err != nil {
 		t.Fatalf("enabling View Margins: %v", err)
 	}
-	checkCDP(t, regionHasInkCDP(t, ed, 48, 200), "expected the View Margins guide at the new 48px left margin")
-	checkCDP(t, !regionHasInkCDP(t, ed, 96, 200), "expected no guide left over at the old 96px default left margin")
+	checkCDP(t, regionHasInkCDP(t, ed, 10, 200, 48, 200), "expected the View Margins guide at the new 48px left margin")
+	checkCDP(t, !regionHasInkCDP(t, ed, 10, 200, 96, 200), "expected no guide left over at the old 96px default left margin")
 
 	reportCDP(t, ed)
 }
