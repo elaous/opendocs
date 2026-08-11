@@ -9507,3 +9507,71 @@ depends on what:
   gzip alone already gets the measured binary down to ~3.9MB over the
   wire, which is the number that actually matters to a user's first
   load.
+
+- **Done.** ~~Split `model/blocks.go` (2,037 lines, the largest
+  source file left after the `main.gox`/`main.gox.go` split above)
+  into smaller pieces.~~ Same "split by concern, not by feature"
+  approach: `blocks.go` itself now holds just `BlockKind`/`ImageFloat`/
+  `BlockMeta` and the page-size/row-height/caret-height/numbered-item
+  queries -- 2,037 lines down to 507. The rest moved to
+  `blockshortcuts.go` (Markdown/script/table typing shortcuts,
+  `NewlineSmart`), `blockcolumns.go` (multi-column count/gap/width
+  resolution), `blockformat.go` (per-block style/indent/alignment
+  setters plus the toolbar's format-state query), `blockimages.go`
+  (`BlockImage` insert/float/wrap/caption/rotate/crop/delete), and
+  `blocktables.go` (`BlockTableCell` insert/retag/row+column edit/
+  delete/scheme/Tab navigation). Pure code movement within the same
+  package -- confirmed via a full `go build`/`vet`/test pass across
+  every build tag (untagged, `cdp`, `e2e`) plus a `TestLayoutEndToEndCDP`
+  run (the suite most likely to touch tables/images/columns).
+
+- **Roadmap cleanup.** This file is ~9,500 lines, almost entirely
+  because "Done" entries accumulate the same depth of implementation
+  narrative as open ones (see the `main.gox` split entry above for a
+  representative example) even though the file's own top note already
+  says implementation detail for shipped work belongs in
+  `CHANGELOG.md`, not here. Worth an editing pass that trims every
+  `**Done.**` entry down to a couple of sentences (what shipped, and a
+  pointer to the file/commit for detail) and either deletes or
+  verifies each remaining open entry is still accurate -- not attempted
+  in one sitting here, since correctly summarizing ~9,500 lines of
+  existing narrative without silently losing real open-work context is
+  its own careful pass, not a mechanical one.
+
+- **Code comment cleanup + a standing "keep it essential" guideline.**
+  This codebase's doc comments routinely run longer than the code they
+  describe (this file's own entries, and most `.go` files' own
+  top-of-file/top-of-function comments, are representative). Two
+  separate things worth doing: (1) an audit pass moving comment content
+  that's really a *business/product decision* (e.g. "decided: external
+  hosting, not Git LFS" in the dict-hosting entry above, or a scope cut
+  explained at length inline) out of code and into README.md instead --
+  code comments should explain how/why the code itself is written the
+  way it is (a non-obvious constraint, an invariant, a workaround),
+  README.md should carry decisions about product direction and
+  tradeoffs, and ROADMAP.md/CHANGELOG.md stay the log of open/shipped
+  work; (2) going forward, keep new code comments to the essential --
+  the WHY that isn't already obvious from well-named identifiers, not
+  a restatement of the WHAT or a running narrative of how a piece of
+  code got to its current shape. Not attempted wholesale here for the
+  same reason the roadmap-cleanup entry above isn't: this codebase's
+  existing comments carry real, load-bearing context (invariants,
+  gotchas, prior-attempt history) that a mechanical trim risks losing
+  -- needs a careful, file-by-file pass, not a sweep.
+
+- **Done.** ~~Create a postmortem doc for old/hard-to-diagnose bugs.~~
+  `docs/POSTMORTEMS.md` added, seeded with two real entries from this
+  project's own history (the `verify_spellcheck.ts` doc-state race and
+  the CI e2e-suite Chromium-contention flakiness) as a template for
+  future ones.
+
+- **Done.** ~~Create a "fofoca" (informal running notes) doc for
+  gojiberry and opendocs.~~ `docs/FOFOCA.md` added here and in
+  `gojiberry/docs/FOFOCA.md` -- an informal, low-ceremony running log
+  for things worth knowing that don't fit anywhere else (ROADMAP.md is
+  formal future work, CHANGELOG.md is formal shipped work,
+  POSTMORTEMS.md is formal bug analysis): quirks, near-misses, "found
+  this out the hard way" notes, not yet fully decided ideas. Ambiguous
+  request (this is a best-effort interpretation of the term, not a
+  confirmed spec) -- flagged for the requester to correct if this
+  isn't what was meant.

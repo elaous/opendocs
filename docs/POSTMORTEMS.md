@@ -1,0 +1,95 @@
+# Postmortems
+
+A running log of bugs that were genuinely hard to pin down -- not
+every fix, just the ones where the root cause was surprising, took
+real back-and-forth to isolate, or is likely to bite again in a
+different shape if the underlying lesson gets forgotten. See
+[ROADMAP.md](ROADMAP.md) for open work and [CHANGELOG.md](CHANGELOG.md)
+for shipped-feature writeups -- this file is neither: it's about *why
+a bug was hard*, kept short enough that skimming it before debugging
+something that smells similar is actually worth the two minutes.
+
+Newest first. Each entry: what it looked like, what it actually was,
+and the one-line lesson.
+
+## `verify_spellcheck.ts`'s phantom "0 fetches" failure
+
+**Looked like:** the Playwright e2e script's own network-mock
+assertion ("expected exactly one network fetch for the Spanish pack,
+got 0") failing intermittently in CI, and then -- after mocking the
+dictionary download to remove the real ~1.4MB network fetch as a
+flakiness source -- failing *every single time* instead, even though
+the preceding assertions (`spellLanguage=es`, `spellLanguageLoading=
+false`) had just passed, implying the language had finished loading.
+
+**Actually was:** a genuine race, not a mocking bug. `config.
+SpellCheckLanguage` (`langpack.go`'s `saveLanguagePanel`) updates
+synchronously, on the main JS/WASM thread, the moment Save is clicked
+-- well before `ensureLanguageLoaded`'s own `go func(){...}()`
+goroutine is even scheduled to run. `spellLanguageLoading`'s zero
+value is already `false`. So polling `#doc-state` for `spellLanguage=
+es && spellLanguageLoading=false` can trivially satisfy itself the
+instant Save's synchronous half returns, before the goroutine -- and
+therefore the actual network fetch -- has done anything at all. A real
+network round-trip usually (not always) took long enough for the
+goroutine to get a scheduling turn before the test's own poll fired,
+masking the race; a mocked, near-instant `route.fulfill` almost never
+did, which is why the failure went from "occasional" to "always" the
+moment the real fetch was removed -- the mock didn't introduce the
+bug, it just stopped hiding it.
+
+The chromedp twin test (`spellcheck_cdp_test.go`'s
+`waitForLanguageDownloadCDP`) had already hit and fixed this exact
+race, and says so in its own doc comment -- the fix (wait for the
+network request to actually land *before* trusting the `#doc-state`
+poll) had just never been ported back to the Playwright script that
+inspired it.
+
+**Lesson:** a UI-state string a synchronous handler can write to
+directly is not proof an async operation gated behind it has even
+started, let alone finished -- gate on the async operation's own
+observable side effect (here: the network request landing) first, then
+trust the UI-state poll. And when two test suites cover the same
+scenario from different frameworks, a race fixed in one hasn't been
+fixed everywhere -- check the other one too, or leave a comment that
+says explicitly it hasn't been.
+
+## e2e/cdp suite flakiness that looked like a regression
+
+**Looked like:** CI's browser-driven test suites (Playwright `e2e/
+*.ts` and the chromedp `cdp` Go tests) failing intermittently, a
+different handful of unrelated scripts each run, with timeouts and
+"element not visible" errors that had no consistent single culprit --
+the kind of failure pattern that invites bisecting recent commits
+looking for what broke it.
+
+**Actually was:** not a regression at all -- real Chromium-process
+contention. Every `e2e/*.ts` script and every top-level chromedp test
+function launches its own real (if headless) Chromium instance, and
+CI was running dozens of them concurrently against a runner with a
+small, fixed core count. Real browser processes contend for CPU the
+same way any other heavyweight process does; past a certain
+concurrency, actions that are normally instant start missing
+Playwright's/chromedp's own fixed per-action timeouts, and which
+scripts lose that race is inherently non-deterministic run to run --
+exactly the "different handful each time" signature that made it look
+like flaky product code rather than test-infrastructure contention.
+
+**Lesson:** intermittent failures with no single consistent culprit,
+across otherwise-unrelated tests, are worth checking against resource
+contention (CPU, memory, concurrent heavyweight processes) before
+assuming a product regression -- the fix here was purely at the CI
+level (splitting the suites across a parallel job matrix, so real
+concurrency comes from isolated runners instead of one process's
+fixed core count) and touched zero application code. Bisecting commits
+for a contention-driven flake wastes time looking for a bug that
+was never there.
+
+---
+
+_Adding an entry: keep it to the four parts above (looked like /
+actually was / lesson, plus enough concrete detail -- file names,
+error text -- that someone hitting something similar can pattern-match
+against it). If a comment in the code already explains the fix in
+full, don't duplicate that explanation here -- link to the file/commit
+and keep this entry to the summary._
