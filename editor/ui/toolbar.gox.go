@@ -43,10 +43,7 @@ func iconSpan(name string) gox.Node {
 	if name == "" {
 		return gox.Frag()
 	}
-	return gox.El("span", []gox.Attr{
-		gox.A("class", "material-symbols-outlined"),
-		gox.A("aria-hidden", "true"),
-	}, gox.Text(name))
+	return gox.El("span", []gox.Attr{gox.A("class", "material-symbols-outlined"), gox.A("aria-hidden", "true")}, gox.Child(name))
 }
 
 // btn renders a plain text toolbar button. title may be "" to omit
@@ -59,13 +56,13 @@ func iconSpan(name string) gox.Node {
 // other panel's own btn call sites don't all need touching just to
 // give this toolbar row icons.
 func btn(id, title, label string) gox.Node {
-	return withTooltip(title, gox.El("button", []gox.Attr{gox.A("id", id)}, gox.Text(label)))
+	return withTooltip(title, gox.El("button", []gox.Attr{gox.A("id", gox.AttrVal(id))}, gox.Child(label)))
 }
 
 // btnNode is btn's counterpart for a button whose content is itself
 // markup (e.g. <b>Bold</b>) rather than plain text.
 func btnNode(id, title string, content ...gox.Node) gox.Node {
-	return withTooltip(title, gox.El("button", []gox.Attr{gox.A("id", id)}, content...))
+	return withTooltip(title, gox.El("button", []gox.Attr{gox.A("id", gox.AttrVal(id))}, gox.Child(content)))
 }
 
 // iconBtn is btn's Material Symbols-aware counterpart: an optional
@@ -148,19 +145,19 @@ func flatBtn(id, iconName, title, label string) gox.Node {
 // legible at a glance without needing its own entry in the Material
 // Symbols subset.
 func mirroredIcon(name string) gox.Node {
-	return gox.El("span", []gox.Attr{gox.A("class", "icon-mirror")}, iconSpan(name))
+	return gox.El("span", []gox.Attr{gox.A("class", "icon-mirror")}, gox.Child(iconSpan(name)))
 }
 
 func opt(value, label string) gox.Node {
-	return gox.El("option", []gox.Attr{gox.A("value", value)}, gox.Text(label))
+	return gox.El("option", []gox.Attr{gox.A("value", gox.AttrVal(value))}, gox.Child(label))
 }
 
 func optSelected(value, label string) gox.Node {
-	return gox.El("option", []gox.Attr{gox.A("value", value), gox.A("selected", "selected")}, gox.Text(label))
+	return gox.El("option", []gox.Attr{gox.A("value", gox.AttrVal(value)), gox.A("selected", "selected")}, gox.Child(label))
 }
 
 func selectEl(id, title string, opts ...gox.Node) gox.Node {
-	return withTooltip(title, gox.El("select", []gox.Attr{gox.A("id", id)}, opts...))
+	return withTooltip(title, gox.El("select", []gox.Attr{gox.A("id", gox.AttrVal(id))}, gox.Child(opts)))
 }
 
 // Toolbar renders the #toolbar bar: every formatting/layout/document
@@ -181,198 +178,72 @@ func selectEl(id, title string, opts ...gox.Node) gox.Node {
 // <option> doesn't render as an icon in any browser), so those keep
 // just a tooltip, same as before this pass.
 func Toolbar() gox.Node {
-	return gox.El("div", []gox.Attr{gox.A("id", "toolbar"), gox.A("role", "toolbar"), gox.A("aria-label", "Formatting toolbar")},
-		FileMenu(),
-		iconBtn("toolbar-undo", "undo", "Undo (Ctrl/Cmd+Z)", ""),
-		iconBtn("toolbar-redo", "redo", "Redo (Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y)", ""),
-		selectEl("toolbar-style", "Paragraph style",
-			opt("Normal", "Normal"),
-			opt("Title", "Title"),
-			opt("Subtitle", "Subtitle"),
-			opt("Heading 1", "Heading 1"),
-			opt("Heading 2", "Heading 2"),
-			opt("Heading 3", "Heading 3"),
-			opt("Heading 4", "Heading 4"),
-			opt("Heading 5", "Heading 5"),
-			opt("Heading 6", "Heading 6"),
-		),
-		iconBtn("toolbar-styleeditor", "style", "Edit or create named styles", ""),
-		selectEl("toolbar-fontsize", "Font size",
-			opt("0", "Size"),
-			opt("12", "12"),
-			opt("14", "14"),
-			opt("18", "18"),
-			opt("24", "24"),
-			opt("32", "32"),
-		),
-		gox.El("span", []gox.Attr{gox.A("class", "font-picker-wrap")},
-			iconBtn("toolbar-fontfamily-btn", "brand_family", "Font family", ""),
-			gox.El("div", []gox.Attr{gox.A("id", "font-picker"), gox.A("class", "font-picker hidden")},
-				gox.El("input", []gox.Attr{
-					gox.A("id", "font-picker-search"),
-					gox.A("type", "text"),
-					gox.A("placeholder", "Search fonts..."),
-				}),
-				gox.El("div", []gox.Attr{gox.A("id", "font-picker-list")}),
-			),
-		),
-		iconBtn("toolbar-bold", "format_bold", "Bold (Ctrl/Cmd+B)", ""),
-		iconBtn("toolbar-italic", "format_italic", "Italic (Ctrl/Cmd+I)", ""),
-		iconBtn("toolbar-underline", "format_underlined", "Underline (Ctrl/Cmd+U)", ""),
-		iconBtn("toolbar-strikethrough", "strikethrough_s", "Strikethrough", ""),
-		iconBtn("toolbar-superscript", "superscript", "Superscript (Ctrl/Cmd+.)", ""),
-		iconBtn("toolbar-subscript", "subscript", "Subscript (Ctrl/Cmd+,)", ""),
-		iconBtn("toolbar-clearformat", "format_clear", "Clear Formatting (Ctrl/Cmd+\\)", ""),
-		iconBtn("toolbar-copyformat", "format_paint", "Copy Formatting (Ctrl/Cmd+Alt+C): click a selection to copy its formatting, then drag-select new text to apply it", ""),
-		iconBtn("toolbar-link", "link", "Insert or edit a link", ""),
-		gox.El("label", []gox.Attr{gox.A("title", "Text color")},
-			iconSpan("format_color_text"),
-			gox.El("input", []gox.Attr{gox.A("type", "color"), gox.A("id", "toolbar-color"), gox.A("value", "#111827")}),
-		),
-		iconBtn("toolbar-color-clear", "format_color_reset", "Clear text color", ""),
-		gox.El("label", []gox.Attr{gox.A("title", "Highlight color")},
-			iconSpan("format_color_fill"),
-			gox.El("input", []gox.Attr{gox.A("type", "color"), gox.A("id", "toolbar-highlight"), gox.A("value", "#fff59d")}),
-		),
-		iconBtn("toolbar-highlight-clear", "layers_clear", "Clear highlight", ""),
-		iconBtn("toolbar-titlecase", "title", "Title Case", ""),
-		iconBtn("toolbar-sentencecase", "abc", "Sentence case", ""),
-		iconBtn("toolbar-bullet", "format_list_bulleted", "Bullet list", ""),
-		iconBtn("toolbar-numbered", "format_list_numbered", "Numbered list", ""),
-		selectEl("toolbar-lineheight", "Line spacing",
-			opt("0", "Line spacing"),
-			opt("1", "1"),
-			opt("1.15", "1.15"),
-			opt("1.5", "1.5"),
-			opt("2", "2"),
-		),
-		iconBtn("toolbar-indent-decrease", "format_indent_decrease", "Decrease left indent", ""),
-		iconBtn("toolbar-indent-increase", "format_indent_increase", "Increase left indent", ""),
-		iconBtnNode("toolbar-indentright-decrease", "", "Decrease right indent", mirroredIcon("format_indent_decrease")),
-		iconBtnNode("toolbar-indentright-increase", "", "Increase right indent", mirroredIcon("format_indent_increase")),
-		iconBtn("toolbar-align-left", "format_align_left", "Align left", ""),
-		iconBtn("toolbar-align-center", "format_align_center", "Align center", ""),
-		iconBtn("toolbar-align-right", "format_align_right", "Align right", ""),
-		iconBtn("toolbar-align-justify", "format_align_justify", "Justify", ""),
-		selectEl("toolbar-spacebefore", "Space before paragraph",
-			opt("0", "Space before"),
-			opt("8", "8"),
-			opt("16", "16"),
-			opt("24", "24"),
-			opt("32", "32"),
-		),
-		selectEl("toolbar-firstlineindent", "First-line indent (how far the paragraph's first line differs from the rest -- negative is a hanging indent)",
-			opt("0", "First-line indent"),
-			opt("24", "24"),
-			opt("48", "48"),
-			opt("-24", "Hanging -24"),
-		),
-		gox.El("span", nil, gox.Text("Columns:")),
-		iconBtn("toolbar-columns-1", "", "1 column", "1"),
-		iconBtn("toolbar-columns-2", "", "2 columns", "2"),
-		iconBtn("toolbar-columns-3", "", "3 columns", "3"),
-		iconBtn("toolbar-columns-4", "", "4 columns", "4"),
-		iconBtn("toolbar-columns-2-1", "", "2 columns, wide then narrow (2:1 width ratio)", "2+1"),
-		iconBtn("toolbar-columns-1-2", "", "2 columns, narrow then wide (1:2 width ratio)", "1+2"),
-		selectEl("toolbar-columngap", "Space between columns",
-			opt("24", "Column gap"),
-			opt("12", "12"),
-			opt("36", "36"),
-			opt("48", "48"),
-		),
-		iconBtn("toolbar-design", "design_services", "Design mode -- move and resize frames directly", ""),
-		iconBtn("toolbar-explode", "grid_view", "Explode the selected frame into 4 (Design mode only)", ""),
-		iconBtn("toolbar-pageless", "view_agenda", "Continuous scroll instead of paginated view", ""),
-		iconBtn("toolbar-view-margins", "margin", "Show a light guide line at each page's margin boundary", ""),
-		iconBtn("toolbar-shortcuts", "keyboard", "Keyboard shortcut reference", ""),
-		iconBtn("toolbar-outline", "toc", "Document outline -- jump to a heading", ""),
-		iconBtn("toolbar-spellgrammar", "spellcheck", "Spelling & Grammar -- every flagged issue in this document", ""),
-		iconBtn("toolbar-history", "history", "Command history -- what changed and when", ""),
-		iconBtn("toolbar-add-comment", "add_comment", "Add a comment on the selected text", ""),
-		iconBtn("toolbar-comments", "comment", "Comments -- view, resolve, or delete", ""),
-		iconBtn("toolbar-insert-footnote", "superscript", "Insert a footnote at the cursor", ""),
-		iconBtn("toolbar-tag", "sell", "Tag this paragraph", ""),
-		iconBtnNode("toolbar-bullet-decrease", "", "Decrease bullet nesting level (Shift+Tab)", mirroredIcon("keyboard_tab")),
-		iconBtn("toolbar-bullet-increase", "keyboard_tab", "Increase bullet nesting level (Tab)", ""),
-		iconBtn("toolbar-bulletlist", "tune", "Bullet list levels -- customize each nesting level's own symbol", ""),
-		iconBtn("toolbar-specialchar", "text_fields", "Insert a special character or symbol", ""),
-		selectEl("toolbar-pagesize", "Page size",
-			opt("letter", "Letter"),
-			opt("a4", "A4"),
-			opt("custom", "Custom…"),
-		),
-		selectEl("toolbar-zoom", "Zoom",
-			opt("fit-width", "Fit Width"),
-			opt("fit-height", "Fit Height"),
-			optSelected("1", "100%"),
-			opt("0.5", "50%"),
-		),
-		iconBtn("toolbar-insert-image", "add_photo_alternate", "Insert image", ""),
-		iconBtn("toolbar-insert-table", "table", "Insert table", ""),
-		iconBtn("toolbar-insert-formfield", "input", "Insert a form field", ""),
-		iconBtn("toolbar-insert-formula", "functions", "Insert formula (or type \"$$ \" at the start of a line)", ""),
-		iconBtn("toolbar-form-fill-mode", "checklist", "Form fill mode -- click a form field to fill it in instead of editing the document", ""),
-		iconBtn("toolbar-background", "wallpaper", "Background images -- fixed or random per page", ""),
-		iconBtn("toolbar-pageelements", "numbers", "Page numbers, header & footer", ""),
-		iconBtn("toolbar-margins", "margin", "Page margins", ""),
-		selectEl("toolbar-float", "Image float (with the cursor on an image)",
-			opt("none", "Float"),
-			opt("left", "Left"),
-			opt("right", "Right"),
-			opt("center", "Center"),
-		),
-		selectEl("toolbar-wrap", "Text wrap shape for a floating image",
-			opt("box", "Wrap: Box"),
-			opt("contour", "Wrap: Contour"),
-		),
-		gox.El("input", []gox.Attr{
-			gox.A("id", "image-file-input"),
-			gox.A("class", "hidden-input"),
-			gox.A("type", "file"),
-			gox.A("accept", "image/*"),
-		}),
-		// image-replace-file-input (task #119) has no toolbar button of
-		// its own -- it's only ever opened from the canvas context
-		// menu's own "Replace Image…" item (canvascontextmenu.go), the
-		// same "no dedicated toolbar control, context-menu only" posture
-		// Rotate/Crop (task #108) already took for this same submenu.
-		gox.El("input", []gox.Attr{
-			gox.A("id", "image-replace-file-input"),
-			gox.A("class", "hidden-input"),
-			gox.A("type", "file"),
-			gox.A("accept", "image/*"),
-		}),
-		iconBtnNode("toolbar-viewmode", "", "Edit mode (click to switch to View/read-only mode)",
-			gox.El("span", []gox.Attr{
-				gox.A("id", "toolbar-viewmode-icon"),
-				gox.A("class", "material-symbols-outlined"),
-				gox.A("aria-hidden", "true"),
-			}, gox.Text("edit")),
-		),
-		iconBtnNode("toolbar-readaloud", "", "Read the document (or selection) aloud -- needs a configured Voice backend",
-			gox.El("span", []gox.Attr{
-				gox.A("id", "toolbar-readaloud-icon"),
-				gox.A("class", "material-symbols-outlined"),
-				gox.A("aria-hidden", "true"),
-			}, gox.Text("record_voice_over")),
-		),
-		iconBtnNode("toolbar-dictate", "", "Dictate -- speech to text (needs a configured Voice backend)",
-			gox.El("span", []gox.Attr{
-				gox.A("id", "toolbar-dictate-icon"),
-				gox.A("class", "material-symbols-outlined"),
-				gox.A("aria-hidden", "true"),
-			}, gox.Text("mic")),
-		),
-		iconBtn("toolbar-find", "search", "Find & Replace (Ctrl+F)", ""),
-		iconBtn("toolbar-settings", "settings", "Theme, autosave interval, default page size", ""),
-		iconBtn("toolbar-plugins", "extension", "Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OpenDocs.* API", ""),
-		gox.El("span", []gox.Attr{
-			gox.A("id", "save-status"),
-			gox.A("title", "Autosaves to this browser's local storage a short pause after your last edit"),
-		}, gox.Text("Saved")),
-		gox.El("span", []gox.Attr{
-			gox.A("id", "wc-count"),
-			gox.A("title", "Word/character/page count -- switches to the active selection's own counts whenever there is one"),
-		}),
-	)
+	// image-replace-file-input (task #119) has no toolbar button of its
+	// own -- it's only ever opened from the canvas context menu's own
+	// "Replace Image…" item (canvascontextmenu.go), the same "no
+	// dedicated toolbar control, context-menu only" posture Rotate/Crop
+	// (task #108) already took for this same submenu.
+	return gox.El("div", []gox.Attr{gox.A("id", "toolbar"), gox.A("role", "toolbar"), gox.A("aria-label", "Formatting toolbar")}, gox.Child(FileMenu()), gox.Child(iconBtn("toolbar-undo", "undo", "Undo (Ctrl/Cmd+Z)", "")), gox.Child(iconBtn("toolbar-redo", "redo", "Redo (Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y)", "")), gox.Child(selectEl("toolbar-style", "Paragraph style",
+		opt("Normal", "Normal"),
+		opt("Title", "Title"),
+		opt("Subtitle", "Subtitle"),
+		opt("Heading 1", "Heading 1"),
+		opt("Heading 2", "Heading 2"),
+		opt("Heading 3", "Heading 3"),
+		opt("Heading 4", "Heading 4"),
+		opt("Heading 5", "Heading 5"),
+		opt("Heading 6", "Heading 6"),
+	)), gox.Child(iconBtn("toolbar-styleeditor", "style", "Edit or create named styles", "")), gox.Child(selectEl("toolbar-fontsize", "Font size",
+		opt("0", "Size"),
+		opt("12", "12"),
+		opt("14", "14"),
+		opt("18", "18"),
+		opt("24", "24"),
+		opt("32", "32"),
+	)), gox.El("span", []gox.Attr{gox.A("class", "font-picker-wrap")}, gox.Child(iconBtn("toolbar-fontfamily-btn", "brand_family", "Font family", "")), gox.El("div", []gox.Attr{gox.A("id", "font-picker"), gox.A("class", "font-picker hidden")}, gox.El("input", []gox.Attr{gox.A("id", "font-picker-search"), gox.A("type", "text"), gox.A("placeholder", "Search fonts...")}), gox.El("div", []gox.Attr{gox.A("id", "font-picker-list")}))), gox.Child(iconBtn("toolbar-bold", "format_bold", "Bold (Ctrl/Cmd+B)", "")), gox.Child(iconBtn("toolbar-italic", "format_italic", "Italic (Ctrl/Cmd+I)", "")), gox.Child(iconBtn("toolbar-underline", "format_underlined", "Underline (Ctrl/Cmd+U)", "")), gox.Child(iconBtn("toolbar-strikethrough", "strikethrough_s", "Strikethrough", "")), gox.Child(iconBtn("toolbar-superscript", "superscript", "Superscript (Ctrl/Cmd+.)", "")), gox.Child(iconBtn("toolbar-subscript", "subscript", "Subscript (Ctrl/Cmd+,)", "")), gox.Child(iconBtn("toolbar-clearformat", "format_clear", "Clear Formatting (Ctrl/Cmd+\\)", "")), gox.Child(iconBtn("toolbar-copyformat", "format_paint", "Copy Formatting (Ctrl/Cmd+Alt+C): click a selection to copy its formatting, then drag-select new text to apply it", "")), gox.Child(iconBtn("toolbar-link", "link", "Insert or edit a link", "")), gox.El("label", []gox.Attr{gox.A("title", "Text color")}, gox.Child(iconSpan("format_color_text")), gox.El("input", []gox.Attr{gox.A("type", "color"), gox.A("id", "toolbar-color"), gox.A("value", "#111827")})), gox.Child(iconBtn("toolbar-color-clear", "format_color_reset", "Clear text color", "")), gox.El("label", []gox.Attr{gox.A("title", "Highlight color")}, gox.Child(iconSpan("format_color_fill")), gox.El("input", []gox.Attr{gox.A("type", "color"), gox.A("id", "toolbar-highlight"), gox.A("value", "#fff59d")})), gox.Child(iconBtn("toolbar-highlight-clear", "layers_clear", "Clear highlight", "")), gox.Child(iconBtn("toolbar-titlecase", "title", "Title Case", "")), gox.Child(iconBtn("toolbar-sentencecase", "abc", "Sentence case", "")), gox.Child(iconBtn("toolbar-bullet", "format_list_bulleted", "Bullet list", "")), gox.Child(iconBtn("toolbar-numbered", "format_list_numbered", "Numbered list", "")), gox.Child(selectEl("toolbar-lineheight", "Line spacing",
+		opt("0", "Line spacing"),
+		opt("1", "1"),
+		opt("1.15", "1.15"),
+		opt("1.5", "1.5"),
+		opt("2", "2"),
+	)), gox.Child(iconBtn("toolbar-indent-decrease", "format_indent_decrease", "Decrease left indent", "")), gox.Child(iconBtn("toolbar-indent-increase", "format_indent_increase", "Increase left indent", "")), gox.Child(iconBtnNode("toolbar-indentright-decrease", "", "Decrease right indent", mirroredIcon("format_indent_decrease"))), gox.Child(iconBtnNode("toolbar-indentright-increase", "", "Increase right indent", mirroredIcon("format_indent_increase"))), gox.Child(iconBtn("toolbar-align-left", "format_align_left", "Align left", "")), gox.Child(iconBtn("toolbar-align-center", "format_align_center", "Align center", "")), gox.Child(iconBtn("toolbar-align-right", "format_align_right", "Align right", "")), gox.Child(iconBtn("toolbar-align-justify", "format_align_justify", "Justify", "")), gox.Child(selectEl("toolbar-spacebefore", "Space before paragraph",
+		opt("0", "Space before"),
+		opt("8", "8"),
+		opt("16", "16"),
+		opt("24", "24"),
+		opt("32", "32"),
+	)), gox.Child(selectEl("toolbar-firstlineindent", "First-line indent (how far the paragraph's first line differs from the rest -- negative is a hanging indent)",
+		opt("0", "First-line indent"),
+		opt("24", "24"),
+		opt("48", "48"),
+		opt("-24", "Hanging -24"),
+	)), gox.El("span", nil, gox.Text("Columns:")), gox.Child(iconBtn("toolbar-columns-1", "", "1 column", "1")), gox.Child(iconBtn("toolbar-columns-2", "", "2 columns", "2")), gox.Child(iconBtn("toolbar-columns-3", "", "3 columns", "3")), gox.Child(iconBtn("toolbar-columns-4", "", "4 columns", "4")), gox.Child(iconBtn("toolbar-columns-2-1", "", "2 columns, wide then narrow (2:1 width ratio)", "2+1")), gox.Child(iconBtn("toolbar-columns-1-2", "", "2 columns, narrow then wide (1:2 width ratio)", "1+2")), gox.Child(selectEl("toolbar-columngap", "Space between columns",
+		opt("24", "Column gap"),
+		opt("12", "12"),
+		opt("36", "36"),
+		opt("48", "48"),
+	)), gox.Child(iconBtn("toolbar-design", "design_services", "Design mode -- move and resize frames directly", "")), gox.Child(iconBtn("toolbar-explode", "grid_view", "Explode the selected frame into 4 (Design mode only)", "")), gox.Child(iconBtn("toolbar-pageless", "view_agenda", "Continuous scroll instead of paginated view", "")), gox.Child(iconBtn("toolbar-view-margins", "margin", "Show a light guide line at each page's margin boundary", "")), gox.Child(iconBtn("toolbar-shortcuts", "keyboard", "Keyboard shortcut reference", "")), gox.Child(iconBtn("toolbar-outline", "toc", "Document outline -- jump to a heading", "")), gox.Child(iconBtn("toolbar-spellgrammar", "spellcheck", "Spelling & Grammar -- every flagged issue in this document", "")), gox.Child(iconBtn("toolbar-history", "history", "Command history -- what changed and when", "")), gox.Child(iconBtn("toolbar-add-comment", "add_comment", "Add a comment on the selected text", "")), gox.Child(iconBtn("toolbar-comments", "comment", "Comments -- view, resolve, or delete", "")), gox.Child(iconBtn("toolbar-insert-footnote", "superscript", "Insert a footnote at the cursor", "")), gox.Child(iconBtn("toolbar-tag", "sell", "Tag this paragraph", "")), gox.Child(iconBtnNode("toolbar-bullet-decrease", "", "Decrease bullet nesting level (Shift+Tab)", mirroredIcon("keyboard_tab"))), gox.Child(iconBtn("toolbar-bullet-increase", "keyboard_tab", "Increase bullet nesting level (Tab)", "")), gox.Child(iconBtn("toolbar-bulletlist", "tune", "Bullet list levels -- customize each nesting level's own symbol", "")), gox.Child(iconBtn("toolbar-specialchar", "text_fields", "Insert a special character or symbol", "")), gox.Child(selectEl("toolbar-pagesize", "Page size",
+		opt("letter", "Letter"),
+		opt("a4", "A4"),
+		opt("custom", "Custom…"),
+	)), gox.Child(selectEl("toolbar-zoom", "Zoom",
+		opt("fit-width", "Fit Width"),
+		opt("fit-height", "Fit Height"),
+		optSelected("1", "100%"),
+		opt("0.5", "50%"),
+	)), gox.Child(iconBtn("toolbar-insert-image", "add_photo_alternate", "Insert image", "")), gox.Child(iconBtn("toolbar-insert-table", "table", "Insert table", "")), gox.Child(iconBtn("toolbar-insert-formfield", "input", "Insert a form field", "")), gox.Child(iconBtn("toolbar-insert-formula", "functions", "Insert formula (or type \"$$ \" at the start of a line)", "")), gox.Child(iconBtn("toolbar-form-fill-mode", "checklist", "Form fill mode -- click a form field to fill it in instead of editing the document", "")), gox.Child(iconBtn("toolbar-background", "wallpaper", "Background images -- fixed or random per page", "")), gox.Child(iconBtn("toolbar-pageelements", "numbers", "Page numbers, header & footer", "")), gox.Child(iconBtn("toolbar-margins", "margin", "Page margins", "")), gox.Child(selectEl("toolbar-float", "Image float (with the cursor on an image)",
+		opt("none", "Float"),
+		opt("left", "Left"),
+		opt("right", "Right"),
+		opt("center", "Center"),
+	)), gox.Child(selectEl("toolbar-wrap", "Text wrap shape for a floating image",
+		opt("box", "Wrap: Box"),
+		opt("contour", "Wrap: Contour"),
+	)), gox.El("input", []gox.Attr{gox.A("id", "image-file-input"), gox.A("class", "hidden-input"), gox.A("type", "file"), gox.A("accept", "image/*")}), gox.El("input", []gox.Attr{gox.A("id", "image-replace-file-input"), gox.A("class", "hidden-input"), gox.A("type", "file"), gox.A("accept", "image/*")}), gox.Child(iconBtnNode("toolbar-viewmode", "", "Edit mode (click to switch to View/read-only mode)",
+		gox.El("span", []gox.Attr{gox.A("id", "toolbar-viewmode-icon"), gox.A("class", "material-symbols-outlined"), gox.A("aria-hidden", "true")}, gox.Text("edit")),
+	)), gox.Child(iconBtnNode("toolbar-readaloud", "", "Read the document (or selection) aloud -- needs a configured Voice backend",
+		gox.El("span", []gox.Attr{gox.A("id", "toolbar-readaloud-icon"), gox.A("class", "material-symbols-outlined"), gox.A("aria-hidden", "true")}, gox.Text("record_voice_over")),
+	)), gox.Child(iconBtnNode("toolbar-dictate", "", "Dictate -- speech to text (needs a configured Voice backend)",
+		gox.El("span", []gox.Attr{gox.A("id", "toolbar-dictate-icon"), gox.A("class", "material-symbols-outlined"), gox.A("aria-hidden", "true")}, gox.Text("mic")),
+	)), gox.Child(iconBtn("toolbar-find", "search", "Find & Replace (Ctrl+F)", "")), gox.Child(iconBtn("toolbar-settings", "settings", "Theme, autosave interval, default page size", "")), gox.Child(iconBtn("toolbar-plugins", "extension", "Load a sandboxed JS plugin -- runs in an isolated Worker with no DOM/window access, only the exposed OpenDocs.* API", "")), gox.El("span", []gox.Attr{gox.A("id", "save-status"), gox.A("title", "Autosaves to this browser's local storage a short pause after your last edit")}, gox.Text("Saved")), gox.El("span", []gox.Attr{gox.A("id", "wc-count"), gox.A("title", "Word/character/page count -- switches to the active selection's own counts whenever there is one")}))
 }
