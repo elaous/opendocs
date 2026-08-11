@@ -1,0 +1,29 @@
+package voice // import "github.com/elaous/opendocs/editor/voice"
+
+Package voice is task #116/#117's own thin fetch wrapper around a
+gojiberry/voiceserver deployment -- the same "OpenDocs defines its own simple
+contract, a small standalone gojiberry server hides the real tool behind it"
+shape editor/translate takes for DeepL, kept as a single flat wasm-only file
+(like translate, not split into a pure half the way editor/grammarllm is)
+since there's no meaningfully complex parsing here to unit test independent
+of the network call -- just a JSON request and a couple of response shapes.
+See gojiberry/voiceserver's own doc comment for why a server is needed here
+at all (unlike task #160's Ollama, which speaks HTTP itself, neither Piper nor
+whisper.cpp does).
+
+FUNCTIONS
+
+func Speak(backend, text string) ([]byte, error)
+    Speak POSTs text to backend's own /speak endpoint and returns the spoken
+    result as WAV bytes -- ready to hand straight to voiceover.go's own <audio>
+    playback via a Blob/object URL, the same pattern print.go already uses for
+    a generated PDF. Blocks on a real JS Promise (browser.FetchOpts) -- callers
+    must run this from its own goroutine, never directly inside a DOM event
+    callback, the same deadlock rule every other blocking network call in this
+    app follows.
+
+func Transcribe(backend string, wav []byte) (string, error)
+    Transcribe POSTs a 16kHz mono WAV clip (dictation.go's own model.ResamplePCM
+    + model.EncodeWAV16 output) to backend's own /transcribe endpoint as a
+    multipart "audio" file field, and returns the recognized text.
+

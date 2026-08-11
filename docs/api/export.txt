@@ -1,0 +1,292 @@
+package export // import "github.com/elaous/opendocs/editor/export"
+
+Package export turns a document's own Snapshot -- a plain, format-agnostic
+view of its content built by the editor package's own document.exportSnapshot
+-- into a specific file format. Each format (Markdown, plain text, HTML, RTF,
+EPUB, PDF, DOCX) is its own Exporter implementation, so a new format is a new
+type satisfying this one-method interface, not a new case threaded through an
+existing switch.
+
+This package deliberately knows nothing about document, editor's own live
+document/buffer type: document's own internal representation (a gap buffer
+plus per-character formatting, walked with runeAt/ fmtAt) is exactly the
+kind of implementation detail an exporter shouldn't need to reach into,
+and document itself is unexported (an editor package internal), so nothing here
+*could* import it even if it wanted to -- Go forbids importing an unexported
+identifier across package boundaries, and document, defined in package main,
+can't be imported by any other package at all. Snapshot is the deliberate seam:
+document.exportSnapshot walks the live document exactly once, producing a
+plain data structure built from this package's own exported types, which every
+Exporter then consumes independently.
+
+TYPES
+
+type BRF struct {
+	Braille string
+}
+    BRF renders Braille Ready Format output (task #180) -- plain ASCII braille
+    text, the standard, embosser/braille-display-consumable on-the-wire
+    representation real transcription tools (liblouis's own lou_translate CLI)
+    already emit by default. Unlike every other Exporter in this package,
+    real transcription can't happen inside Export itself: correctly applying
+    Grade 1/Grade 2 contraction rules needs liblouis, a C library with no
+    Go binding in this stack, reachable only via a network round trip to a
+    configured gojiberry/brailleserver deployment (editor/braille's own Fetch,
+    one level up in the editor package). Braille is populated by that round trip
+    before Export is ever called -- the same "carries its own struct fields,
+    set before Export is called" shape this package's own Exporter doc
+    comment already anticipates for a future format needing configuration,
+    just populated by an async fetch instead of a UI dialog.
+
+func (b BRF) Export(snap Snapshot) ([]byte, error)
+    Export returns b.Braille's own bytes verbatim and a nil error -- snap
+    is unused (present only to satisfy the Exporter interface): the real
+    transcription work already happened by the time this is called.
+
+type Block struct {
+	Kind          BlockKind
+	Level         int
+	ImageSrc      string
+	ImageW        float64
+	ImageH        float64
+	ImageCaption  string
+	TableRow      int
+	TableCol      int
+	NumberedIndex int
+	Segments      []Segment
+}
+    Block is one of a document's own blocks -- BlockMeta plus its
+    already-resolved Segments and (for a numbered item) its own
+    already- computed 1-based position within its consecutive numbered
+    run (NumberedIndex, editor's own numberedItemIndex called once by
+    document.exportSnapshot rather than by each Exporter separately).
+    TableRow/TableCol/ImageW/ImageH/ImageSrc/ImageCaption are meaningful
+    only for their own matching Kind (TableCell/Image respectively) and zero
+    otherwise, mirroring BlockMeta's own "fields only some kinds use" shape.
+
+type BlockKind int
+    BlockKind mirrors editor's own document.BlockMeta.Kind, translated to this
+    package's own type by document.exportSnapshot -- kept as a separate type
+    (not editor's own BlockKind) so this package has no dependency on editor's
+    internal block-kind numbering at all, only on the meaning of each value.
+
+const (
+	Paragraph BlockKind = iota
+	Heading1
+	Heading2
+	Heading3
+	BulletItem
+	NumberedItem
+	Quote
+	Code
+	Image
+	TableCell
+)
+type DOCX struct{}
+    DOCX renders a Snapshot to a DOCX document. Unlike RTF/EPUB -- both of
+    which turned out to be plain-text/zip-of-small-files formats the standard
+    library already covers -- DOCX's OOXML schema is real complexity, so this
+    reaches for github.com/gomutex/godocx, a real third-party dependency like
+    PDF's own gopdf. Unlike gopdf, godocx's own API is paragraph/run-oriented,
+    not coordinate-based: a Word reader still does its own line-wrapping,
+    so (like RTF/HTML/ Markdown, and unlike PDF) this needs no wrapping or
+    pagination logic of its own -- one call per block, one call per inline run.
+
+    Two features RTF/EPUB/PDF all support have no working public API in this
+    version of godocx (v0.1.5), confirmed by reading its own source rather than
+    assumed: Paragraph.AddLink is commented out entirely (dead code, never wired
+    to the addLinkRelation it would need), and Paragraph.AddPicture only reads
+    an image from a real filesystem path (internal.FileToByte -> os.Open) --
+    this editor's own wasm_exec.js provides no filesystem shim at all (every
+    fs.* call is a stubbed ENOSYS), so a path-based read can never succeed in
+    the browser this actually runs in. Both degrade rather than silently drop
+    content: a link becomes "text (href)" in Word's own standard hyperlink blue
+    with an underline (visually reads as a link, just not a clickable field),
+    and an image becomes the same "Image" placeholder RTF/EPUB already use for
+    their own harder image-embedding case.
+
+func (DOCX) Export(snap Snapshot) ([]byte, error)
+
+type EPUB struct{}
+    EPUB renders a Snapshot to a minimal, valid EPUB3 package -- the first
+    genuinely binary format: an EPUB file is a zip archive with a required
+    internal structure (the OCF container plus the OPF package format),
+    not plain text the way Markdown/PlainText/HTML/RTF all are. It still
+    needs no third-party dependency, though -- EPUB's own content is just a
+    handful of small XML files plus one XHTML chapter, and archive/zip already
+    covers the container itself. The document becomes a single-chapter book:
+    nav.xhtml (the EPUB3-required table of contents) links to content.xhtml,
+    which reuses HTML's own renderHTMLDocument (xhtml=true) rather than a second
+    parallel block-walking loop.
+
+func (EPUB) Export(snap Snapshot) ([]byte, error)
+
+type Exporter interface {
+	// Export renders snap in this Exporter's own format. The returned
+	// bytes are the complete file content -- valid UTF-8 text for the
+	// plain-text formats (Markdown/PlainText/HTML/RTF), a real binary
+	// container for EPUB/PDF/DOCX. An error is only ever returned by
+	// the formats with a real third-party encoding step that can fail
+	// (PDF/DOCX/EPUB); the hand-written text formats can't fail on any
+	// Snapshot and always return a nil error.
+	Export(snap Snapshot) ([]byte, error)
+}
+    Exporter converts a Snapshot into one format's own file bytes. Every
+    implementation in this package (Markdown, PlainText, HTML, RTF, EPUB, PDF,
+    DOCX) is a zero-size struct -- Export needs nothing but the Snapshot it's
+    given -- but the interface itself doesn't assume that: a future format
+    needing configuration (a page-size override, a font choice) would carry it
+    as its own struct fields, set before Export is called, the same shape PDF's
+    own eventual per-export options would take if this package grew any.
+
+type Format struct {
+	Bold, Italic, Underline, Strikethrough, Superscript, Subscript bool
+	Href                                                           string
+}
+    Format is one character run's own formatting -- editor's own
+    charFormat, reduced to only the fields any Exporter actually reads
+    (Color/Highlight/FontSize/FontFamily/CommentID are real charFormat
+    fields with no Exporter in this package that renders them, matching every
+    hand-written format's own long-standing "content over presentation" scope
+    -- see the individual Exporter doc comments). Href non-empty means this run
+    is a hyperlink -- document. exportSnapshot only ever sets it when the run's
+    own StyleName is "Link", the same condition every exporter used to check
+    directly against charFormat before Snapshot existed.
+
+type HTML struct{}
+    HTML renders a Snapshot to a standalone HTML document. Unlike
+    Markdown/PlainText, bullet/numbered lists need *real* nested <ul>/<ol>
+    markup (a browser or any other HTML consumer expects valid nesting,
+    not Markdown's flat " - " indent convention), so this walks blocks with a
+    stack of currently-open list tags -- one entry per nesting depth -- instead
+    of Markdown's simple per-line prefix: openList/closeList/closeItem below are
+    the standard flat-leveled-items-to-nested-list machinery.
+
+func (HTML) Export(snap Snapshot) ([]byte, error)
+
+type Markdown struct{}
+    Markdown renders a Snapshot to Markdown, one block at a time. Markdown was
+    a natural first export format: this editor's own Markdown-shortcut input
+    already establishes headings/bullets/numbered items/quotes/code blocks
+    as "#"/"-"/"1."/">"/"```", so exporting is close to the inverse of that
+    existing parse, not a new format to design from scratch. Block-level layout
+    properties with no Markdown equivalent (alignment, indent, column count,
+    line spacing) are intentionally dropped: Markdown captures structure and
+    inline formatting, not visual layout, the same "content over presentation"
+    line PlainText draws even more starkly.
+
+func (Markdown) Export(snap Snapshot) ([]byte, error)
+
+type PDF struct{}
+    PDF renders a Snapshot to a paginated PDF document -- the first format
+    that genuinely needs a third-party library: PDF is a real fixed-layout
+    page-description format (fonts must be embedded as real glyph programs,
+    text is drawn at explicit coordinates, pagination is the exporter's own
+    job) with nothing in the standard library covering it, unlike RTF and EPUB
+    which turned out to be plain-text/zip-of-small-files formats stdlib already
+    covers. Uses github.com/signintech/gopdf (confirmed to build under both
+    native and GOOS=js GOARCH=wasm), plus the Go project's own "Go" TrueType
+    family (golang.org/x/image/font/gofont/...) embedded directly as Go byte
+    slices -- gopdf always needs a real TTF registered (it has no built-in
+    standard-14 font glyphs the way some PDF libraries do), and there is no font
+    file anywhere in this repo to point it at, so this sidesteps needing one
+    entirely.
+
+    Unlike the canvas-rendered editor view, this does its own word-wrapping and
+    pagination from scratch: the editor's own line-breaking is fundamentally
+    tied to a real DOM Context2D's own MeasureText, not reusable against
+    gopdf's own TTF-glyph metrics. The wrapping/drawing pipeline here
+    (pdfTokenize/wrapPDFTokens/ drawPDFWrappedBlock) is deliberately simple
+    -- greedy space- delimited wrap, no hyphenation, no justification --
+    proportionate to every other format's own "content over presentation,
+    not a layout-engine reimplementation" scope. Multi-column blocks render as
+    plain single-column text: real multi-column PDF layout is a meaningfully
+    separate feature, not attempted here.
+
+    Inline fidelity is intentionally narrower than Markdown/HTML/RTF's
+    own: Bold/Italic (via the four registered "go" style variants),
+    Underline/Strikethrough (drawn as a manual Line() under/through each run's
+    own measured span, since gopdf's Text/Cell draw glyphs only, no built-in
+    decoration), and Link (a real clickable AddExternalLink annotation over the
+    run's own bounding box) are all supported; Superscript/Subscript render
+    as plain same-size, same- baseline text -- real superscript/subscript need
+    accurate font- metric-based baseline shifting this package doesn't attempt
+    to compute, so both are dropped rather than approximated badly, the same
+    "flag what's simplified" posture RTF's own image-placeholder tradeoff
+    already takes.
+
+func (PDF) Export(snap Snapshot) ([]byte, error)
+
+type PlainText struct{}
+    PlainText renders a Snapshot to plain text -- the simplest format by design:
+    no concept of headings, lists, quotes, code fences, or inline formatting
+    (bold/italic/links/...), so every one of those is dropped outright rather
+    than approximated with some plain-text stand-in syntax, leaving just each
+    block's own characters and a blank line between blocks. A soft line break
+    becomes a plain newline (plain text has no separate "hard break" concept
+    the way Markdown's own two-trailing-spaces convention needs) -- including
+    inside a code block, unlike every other format here: PlainText applies this
+    conversion uniformly across every block kind, it never special-cases Code
+    the way Markdown/HTML/RTF/DOCX's own verbatim-reconstruction does.
+
+func (PlainText) Export(snap Snapshot) ([]byte, error)
+
+type RTF struct{}
+    RTF renders a Snapshot to RTF -- the last plain-text format written by hand:
+    RTF is fundamentally ASCII text with backslash "control words" rather
+    than a binary format, so no third-party dependency is needed. Each block
+    becomes its own `{\pard ... \par}` group -- RTF scopes a formatting control
+    word (`\b`, `\i`, ...) to the enclosing `{}` group, so closing a block's
+    own group already resets its formatting for whatever comes after, with no
+    explicit "\b0"-style reset needed. Unlike Markdown/HTML, list items get no
+    real nesting or native list numbering (RTF's own `\pn` list machinery is
+    real complexity this editor's bullet/numbered blocks don't need): a bullet
+    item is a hanging-indent paragraph with a literal `\bullet` character,
+    and a numbered item writes its own literal "N." the same way Markdown
+    already does, both indented by Level. Image blocks don't embed the actual
+    image data (real RTF image embedding is a hex dump of the raw decoded bytes
+    plus width/height in twips -- a meaningfully separate feature, not attempted
+    here) and fall back to the same "Image" placeholder PlainText uses.
+
+func (RTF) Export(snap Snapshot) ([]byte, error)
+
+type Segment struct {
+	Text      string
+	SoftBreak bool
+	Format    Format
+}
+    Segment is one contiguous run of a block's own text sharing one Format, or a
+    single soft line break standing in place of one (SoftBreak true, Text/Format
+    both zero) -- document.exportSnapshot does this maximal-run splitting once,
+    so every Exporter consumes the same pre-split sequence instead of each
+    re-walking the live document's own characters to rediscover it (five formats
+    used to each do this walk independently before Snapshot existed).
+
+    A Code block's own Segments is the one exception: exactly one Segment
+    carrying the block's raw, unsplit text with a zero Format and SoftBreak
+    false, regardless of any soft breaks or formatting the live text actually
+    has -- code content is verbatim by definition (every Exporter already
+    treated it that way), and different formats disagree on what to do with
+    an embedded soft break inside one (RTF/ DOCX/PDF leave it as a literal
+    character via their own escaping, Markdown's fenced block does too,
+    PlainText alone converts it to a real newline), so a single raw segment lets
+    each Exporter keep deciding that for itself rather than Snapshot forcing one
+    answer.
+
+type Snapshot struct {
+	Title  string
+	ID     string
+	Blocks []Block
+
+	PageWidth, PageHeight                            float64
+	MarginLeft, MarginTop, MarginRight, MarginBottom float64
+}
+    Snapshot is a complete, self-contained, point-in-time view of
+    one document -- everything every Exporter in this package needs,
+    and nothing more. ID is document.replica (EPUB's own dc:identifier
+    wants a stable-enough-for-one-export unique string); PageWidth/
+    PageHeight/Margin* are PDF's own page geometry, in the same CSS-px units
+    document.pageDimensions/marginLeft etc. already use -- unused by every other
+    format, but cheap enough to always populate rather than making Snapshot's
+    own shape depend on which Exporter the caller happens to want.
+

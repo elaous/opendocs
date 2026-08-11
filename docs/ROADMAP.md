@@ -9565,13 +9565,17 @@ depends on what:
   the CI e2e-suite Chromium-contention flakiness) as a template for
   future ones.
 
-- **Done.** ~~Create a "fofoca" (informal running notes) doc for
-  gojiberry and opendocs.~~ `docs/FOFOCA.md` added here and in
-  `gojiberry/docs/FOFOCA.md` -- an informal, low-ceremony running log
-  for things worth knowing that don't fit anywhere else (ROADMAP.md is
-  formal future work, CHANGELOG.md is formal shipped work,
-  POSTMORTEMS.md is formal bug analysis): quirks, near-misses, "found
-  this out the hard way" notes, not yet fully decided ideas. Ambiguous
-  request (this is a best-effort interpretation of the term, not a
-  confirmed spec) -- flagged for the requester to correct if this
-  isn't what was meant.
+- **Done.** ~~Generate `go doc`/package documentation.~~
+  `docs/api/*.txt` added -- a plain-text `go doc -all` dump per
+  `editor/` package, mirroring gojiberry's own existing `docs/*.txt`
+  convention exactly (that repo's `docs/README.md` already documents
+  the pattern this one now follows). `editor/Makefile`'s new `apidocs`
+  target regenerates all of them; `GOOS=js GOARCH=wasm` where a
+  package builds entirely from `js && wasm`-tagged files (the
+  top-level `editor` package itself, `voice`, `braille`, `translate`),
+  plain `go doc` everywhere else. Along the way, fixed a real doc bug
+  this surfaced: `model/document.go`'s own package-level doc comment
+  announced "Package main" while sitting on `package model` -- `go
+  doc` (and godoc) key the package synopsis off that first line
+  matching the real package name, so the mismatch meant `model`'s own
+  generated doc silently carried no synopsis at all.

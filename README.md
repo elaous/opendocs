@@ -35,8 +35,8 @@ verified and how), [docs/MANUAL_TESTING.md](docs/MANUAL_TESTING.md)
 to assert on), [docs/ROADMAP.md](docs/ROADMAP.md) (known gaps, not
 oversights), [docs/POSTMORTEMS.md](docs/POSTMORTEMS.md) (bugs that
 were genuinely hard to pin down, and the lesson each one left),
-[docs/FOFOCA.md](docs/FOFOCA.md) (informal running notes -- quirks and
-near-misses that don't fit anywhere else), [docs/LIMITS.md](docs/LIMITS.md)
+[docs/api/](docs/api/) (generated `go doc -all` output per package),
+[docs/LIMITS.md](docs/LIMITS.md)
 (what actually bounds document/page/table/image size today, checked
 against the code), and [docs/PRIVACY.md](docs/PRIVACY.md) (an honest
 check of this project's own "safe, ad-free, private, no tracking"
