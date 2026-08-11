@@ -9414,30 +9414,29 @@ depends on what:
   and opportunistically for existing ones when they're next touched
   for another reason -- not a wholesale rewrite on its own.
 
-- **Inventory raw `syscall/js`/`js.Global()` calls from Go/WASM by
-  similarity, looking for DRY-able helpers.** 43 files reach past
-  `domrt`/`browser` into raw `js.Global()`/`js.Value` calls directly
-  today, and at least two shapes already repeat verbatim across
-  unrelated files rather than sharing a helper: a `Uint8Array` ->
-  `Blob` construction (`export.go`, `plugin.go`, `voice/voice.go`,
-  each building `js.Global().Get("Uint8Array").New(...)` then
-  `js.Global().Get("Blob").New(...)` by hand), and
-  `js.Global().Call("open", href, "_blank", "noopener")` for opening a
-  link in a new tab (`print.go`, `canvascontextmenu.go`, `comment.go`
-  -- `canvascontextmenu.go`'s own `openLinkHref` doc comment already
-  flags the export.go/plugin.go duplication as a known "reaches
-  js.Global() for" pattern without a shared helper). No inventory has
-  actually been done yet -- this is that: grep every `js.Global()`/
-  `js.Value`/`syscall/js` call site, group by what they're actually
-  doing (blob-from-bytes, open-in-new-tab, DOM query fallbacks
-  outside `domrt`, etc.), and see which groups are common enough to
-  pull into a shared helper (a natural home would be alongside
-  `domrt/browser`, or a new small package if `domrt` shouldn't own
-  app-specific helpers like blob-from-bytes). Inventory-first, not
-  implementation-first -- some near-identical-looking call sites may
-  turn out to have real per-caller differences (MIME type, filename,
-  window features) that make a shared helper worse than the
-  duplication.
+- **Done.** ~~Inventory raw `syscall/js`/`js.Global()` calls from
+  Go/WASM by similarity, looking for DRY-able helpers.~~ Grepped every
+  `js.Global()`/`js.Value`/`syscall/js` call site across the package
+  (14 non-test files) and grouped by what they're actually doing. One
+  real, safe DRY candidate turned up: `js.Global().Get("Uint8Array").
+  New(...)` + `js.CopyBytesToJS(...)` and `js.Global().Get("Blob").
+  New(...)` were byte-for-byte identical across `export.go`
+  (downloadFile/downloadBinaryFile), `print.go` (printDocument),
+  `plugin.go` (loading a plugin's own Worker script), and
+  `voiceover.go` (Read Aloud's own Speak flow) -- `editor/voice`'s own
+  jsUint8ArrayFrom/jsNewBlob already existed as a package-local mirror
+  of the same shape, its own doc comment explicitly naming print.go as
+  precedent. Pulled the editor-package copies into `jsblob.go`
+  (`jsUint8ArrayFromBytes`/`jsNewBlob`); `editor/voice`'s own copies
+  stayed local since a separate package can't reach unexported funcs
+  across the boundary and two small lines weren't worth a third shared
+  location. The other candidate this entry originally flagged --
+  `window.open(...)` for opening a link -- turned out to be a real
+  per-caller difference, not true duplication: `canvascontextmenu.go`/
+  `comment.go` pass `"noopener"` (untrusted external hrefs need it),
+  `print.go` doesn't (a same-origin blob: URL it generated itself) --
+  left alone rather than forcing a shared helper that has to grow a
+  parameter for a single caller's own security-relevant omission.
 
 - **Move `editor/dict/{de,es,fr}.txt.gz` (6.9MB) off same-origin git
   tracking onto external hosting.** These three language packs are

@@ -13,8 +13,6 @@
 package editor
 
 import (
-	"syscall/js"
-
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/opendocs/editor/voice"
 )
@@ -67,9 +65,7 @@ func (ed *editor) toggleReadAloud() {
 		if err != nil {
 			return
 		}
-		array := js.Global().Get("Uint8Array").New(len(wav))
-		js.CopyBytesToJS(array, wav)
-		blob := js.Global().Get("Blob").New([]any{array}, map[string]any{"type": "audio/wav"})
+		blob := jsNewBlob(jsUint8ArrayFromBytes(wav), "audio/wav")
 		url := browser.CreateObjectURL(browser.WrapFile(blob))
 
 		audio := ed.element("voiceover-audio")

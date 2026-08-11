@@ -47,12 +47,7 @@ func (ed *editor) printDocument() {
 	if err != nil {
 		return
 	}
-	array := js.Global().Get("Uint8Array").New(len(data))
-	js.CopyBytesToJS(array, data)
-	blob := js.Global().Get("Blob").New(
-		[]any{array},
-		map[string]any{"type": "application/pdf"},
-	)
+	blob := jsNewBlob(jsUint8ArrayFromBytes(data), "application/pdf")
 	url := browser.CreateObjectURL(browser.WrapFile(blob))
 	js.Global().Call("open", url, "_blank")
 }

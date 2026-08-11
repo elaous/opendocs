@@ -157,10 +157,7 @@ func (ed *editor) loadPlugin(source string) {
 	// message: "plugin loaded" could appear in the log before a single
 	// registerCommand call had been processed, which the Plugins panel
 	// e2e test would only sometimes catch depending on scheduling.
-	blob := js.Global().Get("Blob").New(
-		[]any{pluginShimJS + "\n" + source + "\nself.postMessage({type:'ready'});\n"},
-		map[string]any{"type": "application/javascript"},
-	)
+	blob := jsNewBlob(pluginShimJS+"\n"+source+"\nself.postMessage({type:'ready'});\n", "application/javascript")
 	url := browser.CreateObjectURL(browser.WrapFile(blob))
 
 	id := ed.nextPluginID
