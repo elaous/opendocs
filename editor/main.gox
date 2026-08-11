@@ -40,6 +40,7 @@ import (
 	"strconv"
 	"syscall/js"
 
+	"github.com/elaous/opendocs/editor/docmanager"
 	"github.com/elaous/opendocs/editor/model"
 	"github.com/elaous/opendocs/editor/storage"
 	"github.com/elaous/opendocs/editor/telemetry"
@@ -97,8 +98,8 @@ func jsFuncOf(fn func()) js.Func {
 // entire session (the ordinary ed.on/wire* pattern almost everything
 // else in this package uses) -- but any feature that rebuilds a
 // dynamic set of elements from scratch (SetInnerHTML(""), then fresh
-// AddEventListener calls per new child -- documentmanager.go's own
-// cards and context menu, see docManagerCardFuncs/docManagerMenuFuncs)
+// AddEventListener calls per new child -- the document manager panel's
+// own cards and context menu, editor/docmanager's cardFuncs/menuFuncs)
 // must release the *previous* render's own funcs first, or every
 // rebuild leaks that render's whole set of listener closures forever.
 // See docs/ROADMAP.md's own "Performance/memory-leak testing" entry
@@ -421,55 +422,22 @@ type editor struct {
 
 	// docID is the currently-open document's own storage identity --
 	// storage.DefaultDocID until the document manager panel
-	// (documentmanager.go, task #81) opens or creates a different one.
+	// (editor/docmanager, task #81) opens or creates a different one.
 	// Persisted separately from the document's own content (see
-	// docManagerStorageKey's doc comment) so a reload resumes on the
-	// same document rather than snapping back to the default.
+	// docManagerStorageKey's doc comment, currentdoc.go) so a reload
+	// resumes on the same document rather than snapping back to the
+	// default.
 	docID string
 
-	// docManagerSummaries is the document manager panel's own last
-	// List/Load round trip, cached so its search box and sort control
-	// (docManagerQuery/docManagerSortByName) can re-filter/re-sort
-	// in place on every keystroke/change instead of re-hitting storage
-	// each time -- the same "filter what's already in memory" approach
-	// the font/special-character pickers' own search boxes take. Reset
-	// to a fresh load every time the panel opens (renderDocumentManagerList).
-	docManagerSummaries []model.DocumentSummary
-	// docManagerQuery is the search box's own live value; "" matches
-	// every document (see filterDocumentSummaries).
-	docManagerQuery string
-	// docManagerSortByName selects the document manager's sort order:
-	// false (the default) is most-recently-updated first
-	// (sortDocumentSummariesByModified), true is alphabetical by title
-	// (sortDocumentSummariesByName).
-	docManagerSortByName bool
-	// docManagerTagFilter is the tag filter dropdown's own live value
-	// (task #83); "" (its default, "All tags") matches every document
-	// (see filterDocumentSummariesByTag).
-	docManagerTagFilter string
-	// docManagerShowTrash selects which slice of ed.docManagerSummaries
-	// applyDocumentManagerFilter starts from: false (the default) is
-	// model.ActiveDocumentSummaries (trashed documents excluded, except
-	// as search matches -- see that function's own doc comment), true
-	// is model.TrashedDocumentSummaries (the trash view, toggled by the
-	// document manager's own trash icon).
-	docManagerShowTrash bool
-
-	// docManagerCardFuncs/docManagerMenuFuncs hold every js.Func
-	// currently attached to, respectively, #docmanager-list's own
-	// cards (click-to-open, right-click/long-press context menu) and
-	// #docmanager-contextmenu's own backdrop/Duplicate/Edit Tags/
-	// Delete buttons -- see releaseJSFuncs's own doc comment for why
-	// these need explicit tracking at all: SetInnerHTML("") (every one
-	// of documentmanager.go's own render* functions rebuilds its
-	// container this way) detaches the DOM nodes these were
-	// registered on, but leaves the js.Func values themselves --  and
-	// everything their closures capture -- alive forever unless
-	// Release is called first. Reset (via releaseJSFuncs) at the top
-	// of every function that's about to discard the elements these are
-	// attached to.
-	docManagerCardFuncs []js.Func
-	docManagerMenuFuncs []js.Func
+	// docManager owns the document manager panel's own state (its
+	// last List/Load result, search/sort/tag-filter/trash-view
+	// controls, and every js.Func its dynamically rebuilt card grid
+	// and context menu currently have attached) and logic -- see
+	// editor/docmanager's own package doc comment. Injected with ed
+	// itself (which satisfies docmanager.Host, see
+	// docmanager_host.go) right after construction below, since ed
+	// doesn't exist yet at the point this struct literal builds.
+	docManager *docmanager.Manager
 
 	// canvasContextMenuFuncs is the same bookkeeping for
 	// canvascontextmenu.go's own #canvas-contextmenu: its backdrop and
@@ -807,6 +775,7 @@ func newEditor(doc *html.Document) *editor {
 		keyBindings:     loadKeyBindings(),
 		debugLogging:    debugLoggingEnabled(),
 	}
+	ed.docManager = docmanager.New(ed)
 	if syncURL != "" {
 		ed.docSync = model.NewDocSync(replica)
 		ed.syncURL = syncURL
@@ -1035,7 +1004,7 @@ func Main() {
 	ed.wireFindReplace()
 	ed.wireBulletListEditor()
 	ed.wireSpecialCharPicker()
-	ed.wireDocumentManager()
+	ed.docManager.Wire()
 	ed.wireFileMenu()
 	ed.wireDocxImport()
 	ed.wirePDFImport()

@@ -57,7 +57,8 @@ func (ed *editor) openVersionPanel() {
 // as "no label" rather than "abort".
 //
 // Marshals ed.doc directly rather than loading id back from storage --
-// the same race duplicateDocument's own doc comment describes
+// the same race the document manager panel's own Duplicate
+// (editor/docmanager) doc comment describes
 // (flushSave's own write is debounced/asynchronous, so a Load right
 // after it could still pick up stale content) -- reading the live
 // in-memory document sidesteps that race entirely.
@@ -147,7 +148,8 @@ func (ed *editor) autoSaveVersionIfDirty() {
 
 // renderVersionList shows a loading placeholder synchronously (the
 // IndexedDB round trip isn't genuinely synchronous -- see
-// renderDocumentManagerList's own doc comment for the same reasoning),
+// the document manager panel's own load (editor/docmanager) doc
+// comment for the same reasoning),
 // then rebuilds #version-list from ed.versions.ListVersions's own
 // newest-first result once it resolves.
 func (ed *editor) renderVersionList() {

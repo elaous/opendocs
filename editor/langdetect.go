@@ -17,7 +17,8 @@ import (
 // the active spell-check language, offers to switch via a real
 // Confirm dialog -- called once right after the initial document
 // loads (main.gox's own main()) and again after switching to a
-// different one (openDocument/newDocumentFromManager), the same "on
+// different one (the document manager panel's own OpenDocument/
+// NewDocument, editor/docmanager), the same "on
 // load, not per-keystroke" scope docs/ROADMAP.md's own entry
 // describes; deliberately not wired into the ongoing-typing save()
 // debounce, since re-prompting mid-edit on every pause would be more

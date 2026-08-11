@@ -56,7 +56,7 @@ func SpellGrammarPreviewNode() gox.Node { return ui.SpellGrammarPreview() }
 
 func DocManagerPanelNode() gox.Node { return ui.DocManagerPanel() }
 
-func FileMenuNode() gox.Node { return ui.FileMenu() }
+func FileMenuNode() gox.Node { return ui.FileMenu(ui.FileMenuProps{}) }
 
 func FormFieldPanelNode() gox.Node { return ui.FormFieldPanel() }
 

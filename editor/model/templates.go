@@ -1,8 +1,9 @@
 // templates.go is task #94's own document templates: a handful of
 // built-in starting points (Meeting Notes, Resume, Business Letter,
 // Project Report) an otherwise-blank new document can be pre-filled
-// from, the same "New Document" flow (documentmanager.go's
-// newDocumentFromManager) just given a non-empty starting Blocks/text
+// from, the same "New Document" flow (the document manager panel's
+// own NewDocument, editor/docmanager) just given a non-empty starting
+// Blocks/text
 // instead of the usual single empty paragraph. No user-authored/saved
 // templates here -- v1 scope is the fixed built-in set below, the same
 // "ship a curated list, not a whole subsystem" cut task #73's default

@@ -9669,3 +9669,153 @@ depends on what:
   code movement -- confirmed via a full build/vet/test pass across
   every build tag plus `TestEditingEndToEndCDP`/`TestSyncEndToEndCDP`/
   `TestSaveErrorEndToEndCDP`.
+
+- **Done.** ~~Split `model/layout.go` (1,028 lines) and
+  `documentmanager.go` (894 lines) into smaller pieces.~~ Same
+  split-by-concern approach as `document.go` above, both staying in
+  their own original package (see the "should `documentmanager.go`
+  become its own package?" question this entry also answers, below):
+  `model/layout.go` (page/column geometry: page-size presets,
+  `PageDimensions`, `Column*`) shed `layoutmetrics.go` (font/row/
+  image/table sizing: `FontFor`, `RowHeightForLine`, `ImageRowHeight`,
+  `TableCellRect`, and friends), `layoutfloat.go` (floating-image
+  text-wrap exclusions: `RowIntervals`, `AlphaBand`,
+  `ContourExclusions`, `FloatExclusion`), `layoutresult.go` (the
+  `Layout`/`CharLayout` result types plus `HitTest`/`LineStart`/
+  `LineEnd`/`ResolveZoom`), and `layoutalign.go` (`ApplyRowAlignment`
+  and its own center/right/justify helpers) -- 1,028 lines down to
+  239, five files in place of one. `editor/documentmanager.go` (all
+  21 functions methods on the unexported `*editor` struct -- DOM/wasm
+  wiring, not a self-contained data type the way `document.go`'s own
+  `*Document`/`*Cursor` methods are) shed `documentmanagermenu.go`
+  (the per-card right-click/long-press context menu:
+  `wireDocManagerLongPress`/`openDocManagerMenu`/`closeDocManagerMenu`)
+  and `documentmanageractions.go` (the actual document actions those
+  menu items trigger: `openDocument`/`duplicateDocument`/
+  `editDocumentTags`/`deleteDocument`/`restoreDocument`/
+  `permanentlyDeleteDocument`/`emptyTrash`/`newDocumentFromManager`)
+  -- 894 lines down to 383, three files in place of one; the panel's
+  own list-loading/filtering/rendering stayed in `documentmanager.go`
+  itself at the time. Pure code movement -- confirmed via a full
+  build/vet/gofmt/test pass (native + wasm) plus
+  `TestDocManagerEndToEndCDP`/`TestLayoutEndToEndCDP`.
+
+- **Done.** ~~Extract `documentmanager` into its own Go package.~~
+  Superseded the same-package split above: moved the whole panel
+  (`documentmanager.go`/`documentmanagermenu.go`/
+  `documentmanageractions.go`) into a new `editor/docmanager` package,
+  state and all (`docmanager.Manager`, replacing the `editor` struct's
+  own `docManager*` fields). The earlier split's own objection --
+  every function was a method on the same unexported `*editor` struct
+  every other wiring file shares, so a real package boundary would
+  mean exporting a large chunk of `editor`'s own internals just to
+  satisfy file organization -- turned out to be solvable with
+  dependency injection rather than a reason to give up on it: a
+  `docmanager.Host` interface names exactly the ~20 calls the panel
+  actually makes back into `editor` (DOM access, storage, save/undo/
+  redraw, dialogs), `*editor` satisfies it structurally
+  (`editor/docmanager_host.go`, all one-line forwarding wrappers), and
+  `newEditor` injects `ed` itself via `docmanager.New(ed)` -- so the
+  panel gets exactly the surface it needs without either package
+  reaching into the other's internals. `loadCurrentDocID`/
+  `saveCurrentDocID` stayed behind in `editor` (`editor/currentdoc.go`)
+  since `templates.go`/`docximport_wire.go`/`pdfimport_wire.go` all
+  call them too for their own "start a fresh document" flows, not just
+  the panel. Confirmed via `make check` (native + wasm build/vet/lint/
+  test).
+
+- **Considered, not done.** Extract `model/layout*.go` into its own Go
+  package the same way, following the `documentmanager` example above.
+  Unlike `documentmanager`, this doesn't have one clean dependency
+  edge a `Host` interface can name: it's genuinely bidirectional.
+  Core document bookkeeping that has to stay in `model`
+  (`blocks.go`'s `RowHeightAt`/`CaretHeightAt`, `blockformat.go`,
+  `frames.go`, `exportsnapshot.go`) calls into the layout math
+  (`ImageRowHeight`, `RowHeightForLine`, `NormalizeAlignment`,
+  `Document.ColumnContentWidth`, `Document.MaxFontSizeByLine`, and
+  more), and that math in turn operates on `BlockMeta`/`Style`/
+  `Frame`/`CharFormat`/`AlphaBand` -- types `blocks.go` itself uses
+  everywhere, so they can't move out of `model` either.
+  `Document.Contours` (`document.go`) being typed
+  `map[string][]AlphaBand` directly on the struct makes this concrete:
+  a `layout` package would need to import `model` for those types,
+  while `blocks.go`/`blockformat.go` (staying in `model`) would need
+  to import `layout` back for the math -- an import cycle. The only
+  real fix would be pulling `BlockMeta`/`Style`/`Frame`/`AlphaBand`/
+  `CharFormat` themselves into a third, lower-level types package both
+  `model` and `layout` import -- but those types are used pervasively
+  by nearly every file in `model`, and by `model.BlockMeta` etc.
+  everywhere outside it too, so that's a multi-hundred-file mechanical
+  rename, not a natural extension of this task. Left as the
+  same-package file split from the entry above; revisit only alongside
+  that larger types-package restructuring, not as a standalone task.
+
+- **Not started.** Create a `model/layout` package that
+  `Document`'s own layout methods (`PageDimensions`,
+  `ColumnContentWidth`, `ColumnLeft`, `ColumnWidthAt`, `ColumnLeftAt`,
+  `PageAt`, `PageTop`, `PageContentBottom`, `PagesSpanning`,
+  `TableGeometryOK`, `TableRowHeightsAt`, `MaxFontSizeByLine`, and
+  `blocks.go`'s `RowHeightAt`/`CaretHeightAt`) delegate into, passing
+  plain values rather than `*Document`/`BlockMeta`/`Style` -- the fix
+  for the import-cycle entry directly above: a `layout` package that
+  takes only `float64`/`int`/`string`/slice arguments (no `model`
+  types at all) can be imported by `model` in one direction with
+  nothing importing back, so `Document`'s own public API
+  (`d.PageDimensions()` etc.) stays byte-identical and every external
+  call site (rendering.go, native/render_document.go, ~30 files) needs
+  zero changes -- only the method *bodies*, inside `model`, change to
+  unpack whatever fields they need and call the pure function.
+  `layoutalign.go`/`layoutfloat.go`/`layoutmetrics.go`/
+  `layoutresult.go`'s own free functions (`FontFor`, `HitTest`,
+  `ImageDisplaySize`, etc.) and the `CharLayout`/`Layout`/`HyphenMark`/
+  `ZoomMode`/`AlphaBand` types are already pure/self-contained (no
+  `*Document` dependency) and could move into the same package
+  wholesale, with `model` keeping type aliases (`type Layout =
+  layout.Layout`) and thin same-named wrapper functions so those
+  external call sites don't need to change either.
+  Two concrete snags spotted while scoping this, both solvable but
+  worth knowing going in: (1) `BlockMeta`-heavy functions
+  (`ImageDisplaySize`/`ImageRowHeight`/`TableCellRect`/
+  `ContourExclusions`/`FloatExclusion`) need their few actually-used
+  fields exploded into separate primitive parameters rather than
+  passed as a struct (e.g. `ImageDisplaySize(imgW, imgH, clipLeft,
+  clipRight, clipTop, clipBottom, rotation, availWidth float64)`) --
+  mechanical but has to be done field-by-field, not a blind struct
+  pass-through; (2) `TableCellRect` calls `equalColWidths` (an
+  unexported `blocktables.go` helper) as its own fallback when
+  `TableColWidths` doesn't match `TableCols` -- that one has to either
+  move to `layout` too (it's pure: `func(cols int) []float64`) or get
+  inlined, since `layout` can't call back into an unexported `model`
+  symbol.
+
+- **Done.** ~~Make it possible to run CI locally, at least the
+  tests -- needed while GitHub Actions itself is blocked (billing).~~
+  Added a `check`/`check-full` target to `editor/Makefile` mirroring
+  `.github/workflows/ci.yml`'s own `fast-checks` job (build/vet native
+  + wasm, gofmt, lint, test) plus, for `check-full`, the `e2e` job's
+  own `test-cdp`/`test-e2e` (unsharded -- CI's own 16-way shard split
+  is purely a wall-clock/runner-contention mitigation, not a
+  correctness requirement, see that job's own doc comment). Added
+  `native/Makefile` from scratch (didn't exist before this) mirroring
+  the `native-tests` job (build/vet/gofmt, then the headless-GPU test
+  suite under Xvfb + Mesa's software rasterizer -- see that file's own
+  doc comment for the Linux build deps a fresh machine needs, already
+  present in this sandbox's own dev image). Added
+  `scripts/ci-local.sh` at the repo root, running gojiberry's own
+  `make check`, then `editor`'s, then `native`'s, then `editor`'s
+  `test-cdp` (add `--full` for `test-e2e` too; `--skip-native`/
+  `--skip-cdp` to narrow it) -- every stage runs even if an earlier
+  one fails, with a pass/fail summary table at the end, so one run
+  gives the full picture rather than stopping at the first red stage.
+  Two real bugs this surfaced, both fixed: (1) `native/panels.go`
+  called `ui.FileMenu()` with no arguments -- a real build break from
+  this session's own earlier `FileMenu` component-ification (it now
+  takes a `FileMenuProps`), never caught because `native/`'s own CI
+  job needs Xvfb/Mesa and wasn't part of that work's own verification
+  pass; (2) gojiberry's own `make check` (its root Makefile's own doc
+  comment already calls it "the full local CI") never ran
+  `grammar-test-setup` before `grammar-test`, so it failed outright on
+  any checkout that had never run setup by hand first -- CI itself
+  never hit this since its separate `grammar-test` job always runs
+  both steps in order; fixed by adding `grammar-test-setup` as a
+  prerequisite of `check` (see that repo's own `Makefile`).

@@ -52,7 +52,8 @@ func (ed *editor) wirePDFImport() {
 // (editor/pdftext), and -- on success -- replaces the current session
 // with a brand new document populated from it, the same flush-current/
 // fresh-ID-and-replica/save-immediately shape importDocxFile
-// (docximport_wire.go) already shares with newDocumentFromManager/
+// (docximport_wire.go) already shares with the document manager
+// panel's own NewDocument (editor/docmanager) and
 // newDocumentFromTemplate. Runs in its own goroutine -- see
 // copySelection's own doc comment (clipboard.go) for why
 // File.ReadAsArrayBuffer can never be awaited directly inside a DOM
@@ -103,6 +104,6 @@ func (ed *editor) importPDFFile(file browser.File, done func()) {
 		ed.setSaveStatus(saveStatusPending)
 		ed.resizeCanvas()
 		ed.redraw()
-		ed.flushSave() // saved immediately, not debounced -- see newDocumentFromManager's own doc comment
+		ed.flushSave() // saved immediately, not debounced -- see docmanager.Manager.NewDocument's own doc comment
 	}()
 }

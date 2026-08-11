@@ -103,8 +103,8 @@ func (ed *editor) showPeopleState(state string, acl model.AclData) {
 // own email is untrusted server-supplied text.
 func (ed *editor) renderPeopleList(acl model.AclData) {
 	// Safe to release unconditionally here, unlike some of this
-	// package's other dynamic lists (documentmanager.go's own
-	// docManagerMenuFuncs, say): every caller that reaches this
+	// app's other dynamic lists (editor/docmanager's own
+	// menuFuncs, say): every caller that reaches this
 	// (refreshPeopleSection, saveACL) does so from inside its own
 	// goroutine, never synchronously nested inside one of this list's
 	// own still-executing Remove-button funcs -- inviteCollaborator/
