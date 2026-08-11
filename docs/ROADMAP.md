@@ -9636,8 +9636,24 @@ depends on what:
   test), not worked around in `sharepanel.gox`'s own source. Verified
   the whole batch renders byte-identical `index.html` output against a
   pre-conversion snapshot, not just that it builds.
-  `shortcutspanel.gox`, `shell.gox`, and the remaining ~15 smaller
-  files are still unconverted.
+
+- **Done.** ~~Convert the remaining `.gox` files (`shortcutspanel.gox`,
+  `shell.gox`, and the rest) from `gox.El(...)` calls to JSX.~~ Finished
+  the sweep: `shortcutspanel.gox`, `shell.gox`, `commentpanel.gox`,
+  `findpanel.gox`, `fontrepopanel.gox`, `footnotepanel.gox`,
+  `historypanel.gox`, `marginspanel.gox`, `outlinepanel.gox`,
+  `pluginspanel.gox`, `promptpanel.gox`, `signingate.gox`,
+  `signingpanel.gox`, `snippetspanel.gox`, `spellgrammarpanel.gox`,
+  `tablepanel.gox`, `templatespanel.gox`, `versionpanel.gox`,
+  `accountpanel.gox`, and `common.gox`'s own `closeButton`/
+  `panelHeading` helpers -- every `editor/ui/*.gox` file now uses JSX
+  tags. `modalPanel` (`common.gox`) is the one deliberate holdout: its
+  dynamic class string and variadic `children ...gox.Node` don't fit
+  JSX's fixed-attribute/fixed-children shape, the same reasoning
+  already applied to `toolbar.gox`'s `iconBtnNode`/`mirroredIcon`/
+  `withTooltip`. Verified the same way as every conversion in this
+  series: build/vet/wasm build clean, and `genindex`'s regenerated
+  `index.html` byte-identical to the pre-conversion snapshot.
 
 - **Done.** ~~Split `model/document.go` (1,700 lines, the largest
   source file after the `blocks.go` split above) into smaller
