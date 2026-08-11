@@ -137,6 +137,43 @@ lint:
 	GOOS=js GOARCH=wasm /tmp/opendocs-golangci-lint run --build-tags "e2e cdp" ./...
 	rm -f /tmp/opendocs-golangci-lint
 
+.PHONY: check
+# check runs everything the GitHub Actions "fast-checks" job runs, in
+# the same order -- see .github/workflows/ci.yml's own fast-checks job
+# for the CI-side mirror of every step below. Meant to be run locally
+# when CI itself is unavailable (billing/rate-limited, or just to
+# check before pushing) -- doesn't include test-cdp/test-e2e (the
+# browser-driven suites, CI's own separate "e2e" job): those take
+# several minutes even sharded, so they're not part of every check
+# run. Use check-full below (or test-cdp/test-e2e directly) when you
+# want those too.
+check: generate
+	go build ./...
+	GOOS=js GOARCH=wasm go build ./...
+	go vet ./...
+	GOOS=js GOARCH=wasm go vet ./...
+	@fmt_out="$$(gofmt -l .)"; \
+	if [ -n "$$fmt_out" ]; then \
+		echo "gofmt would reformat:"; \
+		echo "$$fmt_out"; \
+		exit 1; \
+	fi
+	$(MAKE) lint
+	go test ./model/...
+	go test $$(go list ./... | grep -v /model$$)
+
+.PHONY: check-full
+# check-full adds the browser-driven suites on top of check -- the
+# local equivalent of CI's own fast-checks + e2e jobs combined,
+# unsharded (CI splits e2e into 16 parallel shards purely for wall-
+# clock/runner-contention reasons -- see .github/workflows/ci.yml's
+# own e2e job doc comment; running it unsharded here is slower but no
+# less correct). test-cdp first (pure Go, no bun/Playwright/network
+# dependency), same ordering CI's own e2e job uses and for the same
+# reason: if this is going to fail, cdp's own run says so first,
+# before paying for the Playwright suite too.
+check-full: check test-cdp test-e2e
+
 .PHONY: clean
 clean:
 	rm -f main.wasm wasm_exec.js
