@@ -9309,3 +9309,107 @@ depends on what:
   canvas new users see today; that first-run copy/design isn't written
   yet. No implementation started -- this is scoping the decision, not
   a spec for it.
+
+- **"Typewriter" scrolling mode.** Instead of the page scrolling
+  underneath a fixed cursor, the page itself shifts left as you type
+  (keeping the cursor pinned toward the right edge of the viewport),
+  returns back right when you press Enter, and shifts right again on
+  Backspace/Delete -- a horizontal analog of the vertical "typewriter
+  scrolling" some editors (iA Writer, several vim configs) offer, where
+  the insertion point stays fixed on screen and the document moves
+  around it instead of the other way around. No design started -- open
+  questions include whether this is optional (a toolbar/settings
+  toggle, off by default) given it's a significant departure from
+  every other editor's default feel, how it interacts with
+  multi-cursor (task allows `ExtraCursors`; a shared single anchor
+  point likely only makes sense for the primary cursor, the same
+  "top cursor" scoping the breadcrumb feature below uses), and how it
+  behaves at page/column boundaries where "left" doesn't have room to
+  give.
+
+- **Full mobile/native (Gio) parity for every web feature.**
+  `native/` (the Gio-based proof-of-concept app) is currently far
+  behind the web (`editor/`, the js/wasm build) -- confirmed while
+  wiring up the confirm-dialog system: `confirm.go`/`prompt.go` are
+  both `//go:build js && wasm`-gated, and neither `ui.ConfirmPanel()`
+  nor the pre-existing `ui.PromptPanel()` are mounted in
+  `native/panels.go` at all, despite `goxgio` (`gojiberry/goxgio`)
+  proving the same `editor/ui/*.gox`-produced `gox.Node` trees *can*
+  render onto a native Gio window -- only the markup/layout layer is
+  shared cross-platform today; every bit of application logic (click/
+  change wiring, actual document mutations) is separate per platform
+  and native's own copy hasn't kept up. Every web feature shipped
+  going forward should get a corresponding native port, not accumulate
+  further as a second backlog -- this entry is a placeholder for that
+  general gap rather than one feature-sized task.
+
+- **Design guideline: every modal/confirm dialog needs a real title.**
+  Worth stating explicitly now that `confirm.go`'s `confirmAction`
+  takes a `title` argument (rendered via each panel's own
+  `panelHeading`) for exactly this reason -- new dialogs should follow
+  the same shape rather than reusing a generic heading or omitting one,
+  so this is a standing requirement for anything added later, not
+  a gap in what exists today.
+
+- **Maximize icon on the Style Editor / other small modals.** The
+  compact modal-panel treatment (`.style-editor-inner`) reads well as
+  a small dialog, but some panels -- the document manager in
+  particular -- would benefit from an explicit "pop out" affordance: a
+  maximize icon in the modal's own top-left corner that reopens just
+  that panel's content in its own `_blank` tab/window instead of the
+  small in-app modal. For the document manager specifically, this
+  ties into the "document manager becomes the app's own entrypoint"
+  item above -- a maximized, standalone document manager tab is close
+  to what that entrypoint screen would look like on its own, so the
+  two are worth designing together rather than separately.
+
+- **Soft-delete (trash) for documents, with a 30-day retention
+  window.** Deleting a document should move it to a trash state
+  instead of immediately removing it, and only hard-delete it after 30
+  days there. Once this lands, `documentmanager.go`'s `deleteDocument`
+  -- which currently opens the `confirmAction` dialog built in this
+  PR -- no longer needs a confirmation step for *this* action, since
+  moving to trash is itself non-destructive and reversible; the
+  confirm dialog moves downstream, to the trash's own permanent-delete
+  action below.
+
+- **Trash view.** A trash icon (document manager, and/or the File
+  menu) opens a view listing every soft-deleted document, each
+  individually deletable (permanently) or with a "delete all" bulk
+  action -- this is where `confirmAction`'s confirmation step
+  actually belongs once soft-delete exists, since permanent deletion
+  from trash is the truly irreversible action, not the initial delete.
+
+- **Document manager: context menu, folder explorer.** The document
+  manager's card grid (`documentmanager.go`) has no right-click
+  context menu today (unlike the canvas and comment/link surfaces,
+  which already have their own via `canvascontextmenu.go`), and no
+  concept of folders/subfolders to browse -- just a flat, filterable
+  grid. Needs a real folder/tree navigation model, not just a filter
+  chip.
+
+- **Trash search, with a visible "trashed" indicator.** Document
+  manager search should also match against trashed documents (not
+  just live ones), with matches rendered visually distinct -- red,
+  with a "trashed" text overlay/tag -- so a trashed result is never
+  confused with a live one in the same result list.
+
+- **Folder creation in the document manager.** Once folders exist
+  (see the context-menu/folder-explorer item above), users need to be
+  able to create new ones directly from the document manager, not just
+  browse/file into folders that already exist.
+
+- **`.gox` authoring convention: prefer the JSX-style tag syntax over
+  explicit `gox.El(...)` calls when there's no interpolation to
+  justify the extra verbosity.** `.gox` files support writing real
+  `<div class="...">...</div>` tags directly as Go expressions
+  (transpiled by `goxc`/`cmd/goxc` into the equivalent `gox.El`/
+  `gox.Text` calls -- see `gojiberry/README.md`'s own "Why tags can
+  just be Go expressions" section), and `gojiberry/examples/` already
+  uses this throughout, but no `.gox` file under `editor/ui/` does yet
+  -- every one of them (including this PR's own new
+  `ui/confirmpanel.gox`) still uses explicit `gox.El(...)` calls
+  end-to-end, matching the convention already established by their
+  siblings. Worth adopting for new files/components going forward,
+  and opportunistically for existing ones when they're next touched
+  for another reason -- not a wholesale rewrite on its own.
