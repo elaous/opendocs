@@ -9579,3 +9579,42 @@ depends on what:
   doc` (and godoc) key the package synopsis off that first line
   matching the real package name, so the mismatch meant `model`'s own
   generated doc silently carried no synopsis at all.
+
+- **Done.** ~~Convert more `.gox` files from explicit `gox.El(...)`
+  calls to JSX-style tags.~~ Converted `filemenu.gox`, `settingspanel.gox`,
+  and `toolbar.gox` (the three biggest remaining offenders) --
+  `toolbar.gox`'s conversion also shrank it by ~160 lines (many
+  `gox.El`/`gox.A`/`gox.Text` wrapper calls collapse into plain tags),
+  though that's incidental -- the point is readability, not size, and
+  `filemenu.gox` actually grew by 2 lines. One real pitfall found along
+  the way, now documented in POSTMORTEMS.md: gox's JSX whitespace
+  handling (same as real JSX) drops a text run's leading/trailing space
+  when it sits right at a line break inside a multi-line tag -- keep
+  text that needs a literal adjacent space on the same source line as
+  its neighboring tag. Also surfaced two real, narrow gaps in
+  gojiberry's own JSX transpiler (fixed upstream, sibling commits):
+  `size` (on `<input>`/`<select>`) and `selected` (on `<option>`) are
+  both real, standard HTML attributes that were missing from its
+  `validHTMLAttrs` allowlist -- the raw `gox.A(...)` form these files
+  used before bypassed that validator entirely, so the gap was
+  invisible until the JSX conversion actually hit it.
+  ~20 smaller `.gox` files (1-22 `gox.El` calls each -- formfieldpanel.gox,
+  sharepanel.gox, styleeditorpanel.gox, shortcutspanel.gox, shell.gox,
+  and the rest) are still unconverted; worth finishing opportunistically
+  rather than in one more pass, the same posture this entry's own
+  earlier version already took.
+
+- **Done.** ~~Split `model/document.go` (1,700 lines, the largest
+  source file after the `blocks.go` split above) into smaller
+  pieces.~~ Same split-by-concern approach: `document.go` itself now
+  holds just the core types (`CharFormat`/`Char`/`Cursor`/`Document`),
+  constructors, buffer/string accessors, and cursor/selection
+  management -- 1,700 lines down to 745. The rest moved to
+  `documentedit.go` (`Insert`/`InsertPlain`/`InsertText`/`ReplaceRange`/
+  `Backspace`/`Delete`), `documentformat.go` (character-formatting
+  setters plus their toolbar-facing query counterpart `Uniform`/
+  `FormatState`/`CurrentFormat`), and `documentserialize.go` (`Run`,
+  `serializedDocument`, `Runs()`, `Marshal`/`UnmarshalDocument`). Pure
+  code movement -- confirmed via a full build/vet/test pass across
+  every build tag plus `TestEditingEndToEndCDP`/`TestSyncEndToEndCDP`/
+  `TestSaveErrorEndToEndCDP`.

@@ -110,6 +110,39 @@ turns out to be pressure, not a stuck test -- and check *every*
 triggered CI run for a branch, not just the one whose name happens to
 match what you're looking for.
 
+## A JSX conversion silently ate a space between a tag and its text
+
+**Looked like:** converting `settingspanel.gox` from explicit
+`gox.El(...)` calls to JSX-style tags, `genindex`'s regenerated
+`index.html` came out *almost* byte-identical to the pre-conversion
+output -- except a handful of labels rendered as
+`Grammar LLM backend URL<input ...>` instead of
+`Grammar LLM backend URL <input ...>`, and
+`<input ...>Strip image metadata...` instead of
+`<input ...> Strip image metadata...`. Cosmetic-looking, easy to wave
+off as "the diff tool being fussy about whitespace."
+
+**Actually was:** gox's JSX whitespace handling works the same way
+real JSX's does -- a text run's leading/trailing space gets trimmed
+when it sits right at a line break inside a multi-line tag, even when
+that space was directly adjacent (same source line) to a neighboring
+tag. Every affected label had a `title` attribute too long to fit on
+one line, so its opening tag, content, and closing tag ended up on
+three separate source lines -- purely a formatting choice, with no
+intended change in meaning -- and that alone was enough to drop the
+space. The unaffected labels in the same file were the ones written
+entirely on one line.
+
+**Lesson:** when converting `gox.El(...)`/`gox.Text(...)` calls (which
+preserve every character of a string literal verbatim) to JSX tags,
+diff the *rendered output* (here: `genindex`'s regenerated
+`index.html`), not just confirm the code builds -- a build error would
+never have caught this, since the transpiled Go is entirely valid, just
+subtly wrong. And: keep text that needs a literal space next to a tag
+on the same source line as that tag; reach for `{" "}` (an explicit Go
+string expression, never subject to the trim rule) if the line
+genuinely needs to break there.
+
 ---
 
 _Adding an entry: keep it to the four parts above (looked like /
