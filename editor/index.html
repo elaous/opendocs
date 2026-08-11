@@ -77,6 +77,10 @@
           <span class="material-symbols-outlined" aria-hidden="true">upload_file</span><span id="file-menu-import-docx-label">Import Word Document…</span>
         </button><span class="gj-tooltip-bubble gj-tooltip-right" role="tooltip">Start a new document from a .docx file (Word 365, or a Google Doc downloaded as Word)</span>
       </span><span class="gj-tooltip">
+        <button id="file-menu-import-pdf" class="flat-btn">
+          <span class="material-symbols-outlined" aria-hidden="true">picture_as_pdf</span><span id="file-menu-import-pdf-label">Import PDF…</span>
+        </button><span class="gj-tooltip-bubble gj-tooltip-right" role="tooltip">Start a new document from a PDF file's own extracted text (formatting/layout are not preserved)</span>
+      </span><span class="gj-tooltip">
         <button id="file-menu-open" class="flat-btn">
           <span class="material-symbols-outlined" aria-hidden="true">folder_open</span><span id="file-menu-open-label">Open Documents…</span>
         </button><span class="gj-tooltip-bubble gj-tooltip-right" role="tooltip">Browse, open, or duplicate saved documents</span>
@@ -159,6 +163,7 @@
       </div>
     </div>
     <input id="docx-import-file-input" class="hidden-input" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+    <input id="pdf-import-file-input" class="hidden-input" type="file" accept=".pdf,application/pdf">
   </span><span class="gj-tooltip">
     <button id="toolbar-undo" aria-label="Undo (Ctrl/Cmd+Z)"><span class="material-symbols-outlined" aria-hidden="true">undo</span></button><span class="gj-tooltip-bubble gj-tooltip-bottom" role="tooltip">Undo (Ctrl/Cmd+Z)</span>
   </span><span class="gj-tooltip">

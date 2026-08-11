@@ -100,6 +100,7 @@ type cdpEditor struct {
 	requests          []string // every network request URL since navigation began -- see addRequest
 	dialogAccept      bool     // defaults to true (see launchEditorCDP)
 	dialogPromptText  string
+	dialogResponder   func(message string) (accept bool, promptText string) // see setDialogResponder
 	lastDialog        string
 	lastDialogDefault string // DefaultPrompt of the most recent dialog -- Playwright's own d.defaultValue()
 
@@ -170,6 +171,28 @@ func (e *cdpEditor) snapshotRequests() []string {
 	return append([]string(nil), e.requests...)
 }
 
+// countRequestsCDP counts how many network requests seen so far
+// (snapshotRequests) contain substr -- for tests proving something
+// was fetched exactly once (or never re-fetched), where routeFuncCDP's
+// own Fetch-domain interception would work too but is the wrong tool:
+// interception requires a live paused-request handshake per match,
+// and enabling it late (mid-test, right before the action that
+// triggers the request) leaves a real, sometimes-losing race against
+// that very next request -- confirmed by exactly this flaking 2 of 5
+// runs in TestSpellCheckEndToEndCDP before switching to this. Network
+// domain observation (snapshotRequests' own doc comment) carries none
+// of that risk: it's enabled unconditionally at launch, well before
+// any test-specific action.
+func countRequestsCDP(ed *cdpEditor, substr string) int {
+	n := 0
+	for _, u := range ed.snapshotRequests() {
+		if strings.Contains(u, substr) {
+			n++
+		}
+	}
+	return n
+}
+
 // setNextDialog controls how the *next* native
 // confirm()/alert()/prompt() dialog is handled -- the chromedp
 // counterpart of Playwright's own one-shot page.once('dialog', d =>
@@ -187,6 +210,24 @@ func (e *cdpEditor) setNextDialog(accept bool, promptText string) {
 	defer e.mu.Unlock()
 	e.dialogAccept = accept
 	e.dialogPromptText = promptText
+	e.dialogResponder = nil
+}
+
+// setDialogResponder installs fn as every subsequent dialog's own
+// answer source, called with that dialog's own message -- for a
+// sequence of *different* native prompt() calls in a row (Custom page
+// size's own width-then-height prompts, viewport.go's own
+// promptText("Custom page width (inches)", ...) chaining straight into
+// a second promptText("Custom page height (inches)", ...) the instant
+// the first's synchronous window.prompt() call returns, no event-loop
+// tick in between for a test to call setNextDialog again between them)
+// where setNextDialog's own single fixed answer can't tell the two
+// apart. Pass nil to go back to setNextDialog's own fixed-answer
+// behavior.
+func (e *cdpEditor) setDialogResponder(fn func(message string) (accept bool, promptText string)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.dialogResponder = fn
 }
 
 // lastDialogMessage returns the message text of the most recent
@@ -275,7 +316,11 @@ func newCdpEditorCDP(t *testing.T) *cdpEditor {
 			ed.lastDialog = e.Message
 			ed.lastDialogDefault = e.DefaultPrompt
 			accept, promptText := ed.dialogAccept, ed.dialogPromptText
+			responder := ed.dialogResponder
 			ed.mu.Unlock()
+			if responder != nil {
+				accept, promptText = responder(e.Message)
+			}
 			go func() {
 				handle := page.HandleJavaScriptDialog(accept)
 				if promptText != "" {
@@ -782,6 +827,27 @@ func selectOptionCDP(t *testing.T, ed *cdpEditor, sel, value string) {
 	}
 }
 
+// selectOptionByLabelCDP selects the <option> whose own visible text
+// (not its value attribute) exactly equals label and dispatches a real
+// "change" event -- the chromedp counterpart of Playwright's
+// page.selectOption(sel, { label }), needed wherever an option's own
+// value is an opaque internal id the test can't predict (link.go's own
+// #link-anchor picker, whose value is an anchor id, not the anchor's
+// own display text) and only the label is known ahead of time.
+func selectOptionByLabelCDP(t *testing.T, ed *cdpEditor, sel, label string) {
+	t.Helper()
+	js := fmt.Sprintf(`(() => {
+		const el = document.querySelector(%q);
+		const opt = Array.from(el.options).find(o => o.textContent === %q);
+		if (!opt) throw new Error('no option with label ' + %q);
+		el.value = opt.value;
+		el.dispatchEvent(new Event('change', {bubbles: true}));
+	})()`, sel, label, label)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, nil)); err != nil {
+		t.Fatalf("selectOptionByLabelCDP(%q, %q): %v", sel, label, err)
+	}
+}
+
 // setInputValueCDP sets sel's own .value DOM property and dispatches
 // real "input" and "change" events -- the chromedp counterpart of
 // Playwright's page.fill(sel, value), and the safe alternative to
@@ -1109,6 +1175,20 @@ func setCheckboxCDP(t *testing.T, ed *cdpEditor, sel string, checked bool) {
 	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, nil)); err != nil {
 		t.Fatalf("setCheckboxCDP(%q, %t): %v", sel, checked, err)
 	}
+}
+
+// checkboxCheckedCDP reads sel's own .checked DOM property -- the
+// chromedp counterpart of Playwright's page.locator(sel).isChecked().
+// Takes a bare id, matching isDisabledCDP/hasClassCDP's own
+// convention, not a "#"-prefixed selector.
+func checkboxCheckedCDP(t *testing.T, ed *cdpEditor, id string) bool {
+	t.Helper()
+	var checked bool
+	js := fmt.Sprintf(`!!document.getElementById(%q).checked`, id)
+	if err := chromedp.Run(ed.ctx, chromedp.Evaluate(js, &checked)); err != nil {
+		t.Fatalf("checkboxCheckedCDP(%q): %v", id, err)
+	}
+	return checked
 }
 
 // resetScrollCDP wheels the editor's own internal scroll position back
