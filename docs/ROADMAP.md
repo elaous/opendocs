@@ -9413,3 +9413,28 @@ depends on what:
   siblings. Worth adopting for new files/components going forward,
   and opportunistically for existing ones when they're next touched
   for another reason -- not a wholesale rewrite on its own.
+
+- **Inventory raw `syscall/js`/`js.Global()` calls from Go/WASM by
+  similarity, looking for DRY-able helpers.** 43 files reach past
+  `domrt`/`browser` into raw `js.Global()`/`js.Value` calls directly
+  today, and at least two shapes already repeat verbatim across
+  unrelated files rather than sharing a helper: a `Uint8Array` ->
+  `Blob` construction (`export.go`, `plugin.go`, `voice/voice.go`,
+  each building `js.Global().Get("Uint8Array").New(...)` then
+  `js.Global().Get("Blob").New(...)` by hand), and
+  `js.Global().Call("open", href, "_blank", "noopener")` for opening a
+  link in a new tab (`print.go`, `canvascontextmenu.go`, `comment.go`
+  -- `canvascontextmenu.go`'s own `openLinkHref` doc comment already
+  flags the export.go/plugin.go duplication as a known "reaches
+  js.Global() for" pattern without a shared helper). No inventory has
+  actually been done yet -- this is that: grep every `js.Global()`/
+  `js.Value`/`syscall/js` call site, group by what they're actually
+  doing (blob-from-bytes, open-in-new-tab, DOM query fallbacks
+  outside `domrt`, etc.), and see which groups are common enough to
+  pull into a shared helper (a natural home would be alongside
+  `domrt/browser`, or a new small package if `domrt` shouldn't own
+  app-specific helpers like blob-from-bytes). Inventory-first, not
+  implementation-first -- some near-identical-looking call sites may
+  turn out to have real per-caller differences (MIME type, filename,
+  window features) that make a shared helper worse than the
+  duplication.
