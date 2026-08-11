@@ -1,3 +1,5 @@
+//go:build e2e
+
 package editor
 
 import (
@@ -5,46 +7,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/gomutex/godocx"
 )
 
-// buildDocxFixture writes a small, real .docx file (a heading and a
-// paragraph with a bold run) to a fresh temp directory and returns its
-// path -- built via godocx's own public Paragraph/Run API (the same
-// package editor/docximport parses, and editor/export/docx.go already
-// writes with), not editor/docximport itself, so this fixture is
-// genuinely independent of the code under test: a bug that made
-// FromBytes silently accept its own broken output wouldn't be caught
-// by a fixture built the same broken way.
-func buildDocxFixture(t *testing.T) string {
-	t.Helper()
-	doc, err := godocx.NewDocument()
-	if err != nil {
-		t.Fatalf("godocx.NewDocument() error = %v", err)
-	}
-	heading := doc.AddEmptyParagraph()
-	heading.Style("Heading1")
-	heading.AddText("Imported Title")
-	p := doc.AddEmptyParagraph()
-	p.AddText("plain ")
-	p.AddText("bold").Bold(true)
-
-	dir := t.TempDir()
-	path := filepath.Join(dir, "fixture.docx")
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatalf("os.Create(%s) error = %v", path, err)
-	}
-	defer func() { _ = f.Close() }()
-	if err := doc.Write(f); err != nil {
-		t.Fatalf("doc.Write() error = %v", err)
-	}
-	return path
-}
+// buildDocxFixture lives in wasmbuild_test.go, shared with the
+// cdp-tagged suite -- see that file's own doc comment for why.
 
 // TestDocxImportEndToEnd drives task #171's own Import Word Document…
 // flow against a real .docx file built by buildDocxFixture above --

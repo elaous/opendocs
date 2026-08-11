@@ -1,3 +1,5 @@
+//go:build cdp
+
 package editor
 
 // debuglog_cdp_test.go is the chromedp port of e2e/verify_debuglog.ts

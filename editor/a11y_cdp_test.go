@@ -1,3 +1,5 @@
+//go:build cdp
+
 package editor
 
 // a11y_cdp_test.go is the chromedp port of e2e/verify_a11y.ts -- see

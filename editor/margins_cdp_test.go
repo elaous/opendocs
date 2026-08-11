@@ -1,3 +1,5 @@
+//go:build cdp
+
 package editor
 
 // margins_cdp_test.go is the chromedp port of e2e/verify_margins.ts --

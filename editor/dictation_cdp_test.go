@@ -1,3 +1,5 @@
+//go:build cdp
+
 package editor
 
 // dictation_cdp_test.go is the chromedp port of e2e/verify_dictation.ts

@@ -138,6 +138,18 @@ jobs:
         working-directory: OnDesign/editor
         run: make lint
 
+      # go test -tags test (not a bare go test ./...): every *_test.go
+      # file in this package carries a build tag naming which suite it
+      # belongs to (test/e2e/cdp), and none of them is the default --
+      # see editor/Makefile's own test/test-e2e/test-cdp targets. This
+      # is the "test" tag's own fast, no-browser suite (buildtags_test.go,
+      # ci_test.go); the e2e and cdp suites run in their own job below,
+      # since both need a real Chromium binary this fast job doesn't
+      # install.
+      - name: go test -tags test ./...
+        working-directory: OnDesign/editor
+        run: go test -tags test ./...
+
   native-tests:
     # OnDesign/native (task #107's own mobile backend) is a wholly
     # separate Go module from OnDesign/editor above -- fast-checks'
@@ -245,7 +257,7 @@ jobs:
         run: xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless go test ./... -count=1
 
   e2e:
-    name: Playwright e2e suite
+    name: Playwright + chromedp e2e suites
     runs-on: ubuntu-latest
     # The full suite takes ~7.5 minutes even with a pre-installed
     # browser; a bare runner also pays for a browser-install step on
@@ -366,6 +378,21 @@ jobs:
       # go test itself builds main.wasm, stages wasm_exec.js, and runs
       # every e2e/*.ts script through bun + the Chromium resolved
       # above (editor_test.go's own requirePlaywright/PLAYWRIGHT_CHROMIUM).
-      - name: go test ./...
+      # -tags e2e, not a bare go test ./... -- see editor/Makefile's
+      # own test/test-e2e/test-cdp targets for why none of this
+      # package's *_test.go files build untagged anymore.
+      - name: go test -tags e2e ./...
         working-directory: OnDesign/editor
-        run: go test ./...
+        run: go test -tags e2e ./...
+
+      # The chromedp suite (cdptestkit_test.go's own doc comment: a
+      # from-scratch Go port of the same e2e/*.ts scenarios, purely
+      # additive) reuses the exact same Chromium binary resolved above
+      # -- no bun/Playwright install of its own needed -- so it runs
+      # here rather than paying for a second job's worth of checkout/
+      # Go-setup/Chromium-install. Sequential (no t.Parallel()): see
+      # cdptestkit_test.go's own doc comment for why real headless
+      # Chromium instances contend badly under limited CPU counts.
+      - name: go test -tags cdp ./...
+        working-directory: OnDesign/editor
+        run: go test -tags cdp ./... -count=1

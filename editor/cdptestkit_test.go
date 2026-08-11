@@ -1,3 +1,5 @@
+//go:build cdp
+
 package editor
 
 // cdptestkit_test.go is the chromedp counterpart of e2e/testkit.ts: the

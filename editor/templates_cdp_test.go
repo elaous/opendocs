@@ -1,3 +1,5 @@
+//go:build cdp
+
 package editor
 
 // templates_cdp_test.go is the chromedp port of e2e/verify_templates.ts

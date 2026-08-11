@@ -1,3 +1,5 @@
+//go:build cdp
+
 package editor
 
 // selfhostedfonts_cdp_test.go is the chromedp port of

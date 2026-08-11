@@ -1,3 +1,5 @@
+//go:build e2e
+
 // perf_test.go: a memory-growth benchmark driven by
 // e2e/perf_memory.ts -- see that file's own doc comment for why this
 // has to drive a real browser rather than being computed natively.

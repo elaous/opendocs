@@ -1,3 +1,5 @@
+//go:build cdp
+
 package editor
 
 // pluginexamples_cdp_test.go is the chromedp port of

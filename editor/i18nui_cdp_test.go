@@ -1,3 +1,5 @@
+//go:build cdp
+
 package editor
 
 // i18nui_cdp_test.go is the chromedp port of e2e/verify_i18n_ui.ts --
