@@ -36,16 +36,31 @@ RUN GOOS=js GOARCH=wasm go build -o main.wasm ./cmd/opendocs \
 # wasm (confirmed against the real image -- streaming
 # WebAssembly.instantiateStreaming needs that exact content type, or
 # wasm_exec.js falls back to the slower non-streaming path), so no
-# custom nginx.conf is needed here, just the static files in the
-# default docroot -- listed individually (fonts.css/style.css,
-# index.html's own two <link>s, plus assets/ they and index.html's own
-# self-hosted-font <head> comment both reference) rather than a bare
-# `COPY editor/ ...`, which would also publish this directory's real Go
-# source. assets/ was missing here entirely until this same change
-# introduced fonts.css/style.css and made it impossible not to notice --
-# a real, pre-existing gap (self-hosted fonts, task #173, silently
-# 404ing in this exact image the whole time), not something new.
+# custom nginx.conf is needed here -- just the static files in the
+# default docroot, listed individually (fonts.css/theme.css/app.css,
+# index.html's own three <link>s, plus assets/ they and index.html's
+# own self-hosted-font <head> comment both reference) rather than a
+# bare `COPY editor/ ...`, which would also publish this directory's
+# real Go source. theme.css/app.css replace what used to be a single
+# style.css (task: split style.css into app.css + theme.css) -- keep
+# this list in sync with index.html's own <link> tags if that ever
+# changes again. assets/ was missing here entirely until an earlier
+# change introduced fonts.css/style.css and made it impossible not to
+# notice -- a real, pre-existing gap (self-hosted fonts, task #173,
+# silently 404ing in this exact image the whole time), not something
+# new.
+#
+# conf.d/gzip.conf (below) turns on gzip for every text-ish asset this
+# image serves, main.wasm included -- wasm bytecode isn't already
+# compressed the way a JPEG/video is (it's still full of repeated
+# opcodes/symbol patterns), so it compresses about as well as any
+# other structured binary: measured on this app's own main.wasm,
+# `gzip -9` alone took it from ~14.7MB to ~4.1MB, a ~72% cut nginx's
+# own on-the-fly gzip gets for free on every request, no build step
+# needed. text/html isn't in the default nginx.conf's own gzip_types
+# unless enabled explicitly, so index.html benefits here too.
 FROM nginx:alpine
-COPY --from=build /repo/opendocs/editor/index.html /repo/opendocs/editor/main.wasm /repo/opendocs/editor/wasm_exec.js /repo/opendocs/editor/fonts.css /repo/opendocs/editor/style.css /usr/share/nginx/html/
+COPY --from=build /repo/opendocs/editor/index.html /repo/opendocs/editor/main.wasm /repo/opendocs/editor/wasm_exec.js /repo/opendocs/editor/fonts.css /repo/opendocs/editor/theme.css /repo/opendocs/editor/app.css /usr/share/nginx/html/
 COPY --from=build /repo/opendocs/editor/assets/ /usr/share/nginx/html/assets/
+COPY opendocs/deploy/nginx-gzip.conf /etc/nginx/conf.d/gzip.conf
 EXPOSE 80
