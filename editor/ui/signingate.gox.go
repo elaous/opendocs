@@ -15,13 +15,5 @@ import "github.com/elaous/gojiberry/gox"
 // painted content" split AccountPanel's own #account-content already
 // uses.
 func SignInGate() gox.Node {
-	return gox.El("div", []gox.Attr{
-		gox.A("id", "signin-gate"),
-		gox.A("class", "signin-gate hidden"),
-	},
-		gox.El("div", []gox.Attr{gox.A("class", "signin-gate-inner")},
-			gox.El("h2", nil, gox.Text("Sign in required")),
-			gox.El("div", []gox.Attr{gox.A("id", "signin-gate-content")}),
-		),
-	)
+	return gox.El("div", []gox.Attr{gox.A("id", "signin-gate"), gox.A("class", "signin-gate hidden")}, gox.El("div", []gox.Attr{gox.A("class", "signin-gate-inner")}, gox.El("h2", nil, gox.Text("Sign in required")), gox.El("div", []gox.Attr{gox.A("id", "signin-gate-content")})))
 }

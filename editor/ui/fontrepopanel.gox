@@ -14,24 +14,18 @@ import "github.com/elaous/gojiberry/gox"
 // invite-row shape).
 func FontRepoPanel() gox.Node {
 	children := append(panelHeading("font-repo-close", "Font Repository"),
-		gox.El("p", nil, gox.Text("Download a Google Fonts family for local, offline-capable hosting.")),
-		gox.El("div", []gox.Attr{gox.A("class", "font-repo-download-row")},
-			gox.El("input", []gox.Attr{
-				gox.A("id", "font-repo-download-name"), gox.A("type", "text"),
-				gox.A("placeholder", "Font family name, e.g. \"Open Sans\""),
-			}),
-			btn("font-repo-download", "Download this family to the primary font repository", "Download"),
-		),
-		gox.El("p", []gox.Attr{gox.A("id", "font-repo-download-status"), gox.A("class", "hidden")}),
-		gox.El("p", nil, gox.Text("Additional font repositories")),
-		gox.El("div", []gox.Attr{gox.A("id", "font-repo-list")}),
-		gox.El("div", []gox.Attr{gox.A("class", "font-repo-add-row")},
-			gox.El("input", []gox.Attr{
-				gox.A("id", "font-repo-url"), gox.A("type", "text"),
-				gox.A("placeholder", "https://fonts.example.com"),
-			}),
-			btn("font-repo-add", "Add this font repository URL", "Add"),
-		),
+		<p>Download a Google Fonts family for local, offline-capable hosting.</p>,
+		<div class="font-repo-download-row">
+			<input id="font-repo-download-name" type="text" placeholder={"Font family name, e.g. \"Open Sans\""}/>
+			{btn("font-repo-download", "Download this family to the primary font repository", "Download")}
+		</div>,
+		<p id="font-repo-download-status" class="hidden"></p>,
+		<p>Additional font repositories</p>,
+		<div id="font-repo-list"></div>,
+		<div class="font-repo-add-row">
+			<input id="font-repo-url" type="text" placeholder="https://fonts.example.com"/>
+			{btn("font-repo-add", "Add this font repository URL", "Add")}
+		</div>,
 	)
 	return modalPanel("font-repo-panel", "", children...)
 }

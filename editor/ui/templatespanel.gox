@@ -11,7 +11,7 @@ import "github.com/elaous/gojiberry/gox"
 // save here, only to pick.
 func TemplatesPanel() gox.Node {
 	children := append(panelHeading("templates-close", "New from Template"),
-		gox.El("div", []gox.Attr{gox.A("id", "templates-list")}),
+		<div id="templates-list"></div>,
 	)
 	return modalPanel("templates-panel", "version-inner", children...)
 }

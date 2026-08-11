@@ -13,18 +13,16 @@ import "github.com/elaous/gojiberry/gox"
 // form already takes.
 func MarginsPanel() gox.Node {
 	numInput := func(id string) gox.Node {
-		return gox.El("input", []gox.Attr{
-			gox.A("id", id), gox.A("type", "number"), gox.A("step", "0.1"), gox.A("min", "0.1"),
-		})
+		return <input id={id} type="number" step="0.1" min="0.1"/>
 	}
 	children := append(panelHeading("margins-close", "Margins"),
-		gox.El("label", nil, gox.Text("Left (in) "), numInput("margins-left")),
-		gox.El("label", nil, gox.Text("Top (in) "), numInput("margins-top")),
-		gox.El("label", nil, gox.Text("Right (in) "), numInput("margins-right")),
-		gox.El("label", nil, gox.Text("Bottom (in) "), numInput("margins-bottom")),
-		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-			btn("margins-save", "Save these margins", "Save"),
-		),
+		<label>Left (in) {numInput("margins-left")}</label>,
+		<label>Top (in) {numInput("margins-top")}</label>,
+		<label>Right (in) {numInput("margins-right")}</label>,
+		<label>Bottom (in) {numInput("margins-bottom")}</label>,
+		<div class="style-editor-actions">
+			{btn("margins-save", "Save these margins", "Save")}
+		</div>,
 	)
 	return modalPanel("margins-panel", "", children...)
 }

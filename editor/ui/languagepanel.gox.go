@@ -19,30 +19,12 @@ import "github.com/elaous/gojiberry/gox"
 // hardcoded too.
 func LanguagePanel() gox.Node {
 	children := append(panelHeading("language-close", "Language"),
-		gox.El("label", nil,
-			gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", "settings-spellcheck-enabled")}),
-			gox.Text(" Check spelling"),
-		),
-		gox.El("label", nil,
-			gox.Text("Spell check language "),
-			gox.El("select", []gox.Attr{gox.A("id", "settings-spellcheck-language")},
-				opt("en", "English"),
-				opt("es", "Spanish (Español)"),
-				opt("fr", "French (Français)"),
-				opt("de", "German (Deutsch)"),
-			),
-		),
-		gox.El("p", nil,
-			gox.Text("Status: "),
-			gox.El("span", []gox.Attr{gox.A("id", "settings-spellcheck-language-status")}, gox.Text("")),
-		),
-		gox.El("p", []gox.Attr{gox.A("class", "language-panel-hint")},
-			gox.Text("English is built in and always available offline. Every other language "+
-				"downloads the first time it's selected, then stays cached in this browser."),
-		),
-		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-			btn("settings-spellcheck-save", "Save language settings", "Save"),
-		),
+		gox.El("label", nil, gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", "settings-spellcheck-enabled")}), gox.Text(" Check spelling")),
+		gox.El("label", nil, gox.Text("Spell check language "), gox.El("select", []gox.Attr{gox.A("id", "settings-spellcheck-language")}, Opt(OptProps{Value: "en", Children: []gox.Node{gox.Text("English")}}), Opt(OptProps{Value: "es", Children: []gox.Node{gox.Text("Spanish (Español)")}}), Opt(OptProps{Value: "fr", Children: []gox.Node{gox.Text("French (Français)")}}), Opt(OptProps{Value: "de", Children: []gox.Node{gox.Text("German (Deutsch)")}}))),
+		gox.El("p", nil, gox.Text("Status: "), gox.El("span", []gox.Attr{gox.A("id", "settings-spellcheck-language-status")})),
+		gox.El("p", []gox.Attr{gox.A("class", "language-panel-hint")}, gox.Child(gox.Text("English is built in and always available offline. Every other language "+
+			"downloads the first time it's selected, then stays cached in this browser."))),
+		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")}, gox.Child(btn("settings-spellcheck-save", "Save language settings", "Save"))),
 	)
 	return modalPanel("language-panel", "", children...)
 }

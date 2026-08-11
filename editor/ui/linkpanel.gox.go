@@ -17,31 +17,7 @@ import "github.com/elaous/gojiberry/gox"
 // heading" picker, which had no anchor of its own to survive edits
 // above it the way a real Anchor does.
 func LinkPanel() gox.Node {
-	return gox.El("div", []gox.Attr{gox.A("id", "link-panel"), gox.A("class", "find-panel hidden")},
-		gox.El("span", []gox.Attr{
-			gox.A("id", "link-panel-drag"), gox.A("class", "panel-drag-handle"),
-			gox.A("title", "Drag to move"), gox.A("aria-hidden", "true"),
-		}, gox.Text("⠿⠿")),
-		gox.El("label", nil,
-			gox.Text("Text "),
-			gox.El("input", []gox.Attr{
-				gox.A("type", "text"), gox.A("id", "link-label"),
-				gox.A("placeholder", "Link text"), gox.A("size", "14"),
-			}),
-		),
-		gox.El("label", nil,
-			gox.Text("URL "),
-			gox.El("input", []gox.Attr{
-				gox.A("type", "text"), gox.A("id", "link-href"),
-				gox.A("placeholder", "https://..."), gox.A("size", "20"),
-			}),
-		),
-		gox.El("select", []gox.Attr{gox.A("id", "link-anchor")},
-			opt("", "Link to an anchor in this document…"),
-		),
-		btn("link-insert", "Insert this link", "Insert"),
-		btn("link-cancel", "Close", "×"),
-	)
+	return gox.El("div", []gox.Attr{gox.A("id", "link-panel"), gox.A("class", "find-panel hidden")}, gox.El("span", []gox.Attr{gox.A("id", "link-panel-drag"), gox.A("class", "panel-drag-handle"), gox.A("title", "Drag to move"), gox.A("aria-hidden", "true")}, gox.Text("⠿⠿")), gox.El("label", nil, gox.Text("Text "), gox.El("input", []gox.Attr{gox.A("type", "text"), gox.A("id", "link-label"), gox.A("placeholder", "Link text"), gox.A("size", "14")})), gox.El("label", nil, gox.Text("URL "), gox.El("input", []gox.Attr{gox.A("type", "text"), gox.A("id", "link-href"), gox.A("placeholder", "https://..."), gox.A("size", "20")})), gox.El("select", []gox.Attr{gox.A("id", "link-anchor")}, Opt(OptProps{Value: "", Children: []gox.Node{gox.Text("Link to an anchor in this document…")}})), gox.Child(btn("link-insert", "Insert this link", "Insert")), gox.Child(btn("link-cancel", "Close", "×")))
 }
 
 // LinkPreview renders #link-preview: the pointer-following hover

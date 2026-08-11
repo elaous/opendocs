@@ -62,50 +62,24 @@ var fileMenuExportFormats = []struct{ Value, Label, Icon string }{
 // Export's own items reuse exportAs (export.go), which this menu's
 // own arrival replaced the toolbar's old format <select> +
 // #toolbar-export button pair with.
-func FileMenu() gox.Node {
-	exportItems := make([]gox.Node, 0, len(fileMenuExportFormats))
-	for _, f := range fileMenuExportFormats {
-		exportItems = append(exportItems, flatBtn("file-menu-export-"+f.Value, f.Icon, "Export as "+f.Label, f.Label))
-	}
-	return gox.El("span", []gox.Attr{gox.A("class", "file-menu-wrap")},
-		iconBtn("toolbar-file-btn", "description", "File menu", ""),
-		gox.El("div", []gox.Attr{gox.A("id", "file-menu-backdrop"), gox.A("class", "file-menu-backdrop hidden")}),
-		gox.El("div", []gox.Attr{gox.A("id", "file-menu"), gox.A("class", "file-menu hidden")},
-			flatBtn("file-menu-new", "note_add", "Start a new blank document", "New Document"),
-			flatBtn("file-menu-templates", "dashboard_customize", "Start a new document from a built-in template", "New from Template…"),
-			flatBtn("file-menu-snippets", "content_paste", "Insert a built-in snippet (dictionary, bibliography, reference, or quote entry) at the cursor", "Insert Snippet…"),
-			flatBtn("file-menu-import-docx", "upload_file", "Start a new document from a .docx file (Word 365, or a Google Doc downloaded as Word)", "Import Word Document…"),
-			flatBtn("file-menu-open", "folder_open", "Browse, open, or duplicate saved documents", "Open Documents…"),
-			flatBtn("file-menu-versions", "restore", "Save and restore versions of this document", "Version History…"),
-			flatBtn("file-menu-signing", "draw", "Sign this document, or check existing signatures", "Signatures…"),
-			flatBtn("file-menu-toc", "toc", "Insert a table of contents generated from this document's own headings", "Insert Table of Contents"),
-			flatBtn("file-menu-index", "bookmark_add", "Insert a back-of-book index from every term marked so far (canvas context menu's own Mark for Index…)", "Insert Index"),
-			flatBtn("file-menu-print", "print", "Open this document as a PDF in a new tab, ready to print", "Print…"),
-			flatBtn("file-menu-duplicate", "content_copy", "Duplicate the current document", "Duplicate"),
-			flatBtn("file-menu-share", "link", "Share this document by link", "Share…"),
-			flatBtn("file-menu-language", "language", "Spell check language and downloadable dictionaries", "Language…"),
-			flatBtn("file-menu-account", "account_circle", "Sign in, or manage your signed-in account", "Account…"),
-			gox.El("div", []gox.Attr{gox.A("class", "file-menu-submenu-wrap")},
-				gox.El("button", []gox.Attr{
-					gox.A("id", "file-menu-export-btn"),
-					gox.A("class", "flat-btn file-menu-has-submenu"),
-					gox.A("title", "Export the current document"),
-				}, iconSpan("ios_share"), gox.El("span", []gox.Attr{gox.A("id", "file-menu-export-btn-label")}, gox.Text("Export ▸"))),
-				gox.El("div", []gox.Attr{gox.A("id", "file-menu-export-submenu"), gox.A("class", "file-menu-submenu hidden")},
-					exportItems...,
-				),
-			),
-		),
-		// docx-import-file-input (task #171) is Import Word Document…'s
-		// own file picker -- the same hidden-<input type=file>-plus-
-		// visible-button trick image-file-input (toolbar.gox) already
-		// established, just triggered from a File menu item instead of a
-		// toolbar button.
-		gox.El("input", []gox.Attr{
-			gox.A("id", "docx-import-file-input"),
-			gox.A("class", "hidden-input"),
-			gox.A("type", "file"),
-			gox.A("accept", ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
-		}),
-	)
+// FileMenuProps is empty -- FileMenu takes no real props today, but
+// every JSX component tag (<FileMenu/>, in Toolbar) compiles to
+// Name(NameProps{...}) regardless, so the type still needs to exist.
+type FileMenuProps struct{}
+
+func FileMenu(FileMenuProps) gox.Node {
+	exportItems := func() []gox.Node {
+		items := make([]gox.Node, 0, len(fileMenuExportFormats))
+		for _, f := range fileMenuExportFormats {
+			items = append(items, FlatBtn(FlatBtnProps{Id: "file-menu-export-" + f.Value, IconName: f.Icon, Title: "Export as " + f.Label, Label: f.Label}))
+		}
+		return items
+	}()
+	// docx-import-file-input (task #171) is Import Word Document…'s own
+	// file picker -- the same hidden-<input type=file>-plus-visible-
+	// button trick image-file-input (toolbar.gox) already established,
+	// just triggered from a File menu item instead of a toolbar button.
+	// pdf-import-file-input (pdfimport_wire.go) is Import PDF…'s own
+	// equivalent, right alongside it.
+	return gox.El("span", []gox.Attr{gox.A("class", "file-menu-wrap")}, IconBtn(IconBtnProps{Id: "toolbar-file-btn", IconName: "description", Title: "File menu"}), gox.El("div", []gox.Attr{gox.A("id", "file-menu-backdrop"), gox.A("class", "file-menu-backdrop hidden")}), gox.El("div", []gox.Attr{gox.A("id", "file-menu"), gox.A("class", "file-menu hidden")}, FlatBtn(FlatBtnProps{Id: "file-menu-new", IconName: "note_add", Title: "Start a new blank document", Label: "New Document"}), FlatBtn(FlatBtnProps{Id: "file-menu-templates", IconName: "dashboard_customize", Title: "Start a new document from a built-in template", Label: "New from Template…"}), FlatBtn(FlatBtnProps{Id: "file-menu-snippets", IconName: "content_paste", Title: "Insert a built-in snippet (dictionary, bibliography, reference, or quote entry) at the cursor", Label: "Insert Snippet…"}), FlatBtn(FlatBtnProps{Id: "file-menu-import-docx", IconName: "upload_file", Title: "Start a new document from a .docx file (Word 365, or a Google Doc downloaded as Word)", Label: "Import Word Document…"}), FlatBtn(FlatBtnProps{Id: "file-menu-import-pdf", IconName: "picture_as_pdf", Title: "Start a new document from a PDF file's own extracted text (formatting/layout are not preserved)", Label: "Import PDF…"}), FlatBtn(FlatBtnProps{Id: "file-menu-open", IconName: "folder_open", Title: "Browse, open, or duplicate saved documents", Label: "Open Documents…"}), FlatBtn(FlatBtnProps{Id: "file-menu-versions", IconName: "restore", Title: "Save and restore versions of this document", Label: "Version History…"}), FlatBtn(FlatBtnProps{Id: "file-menu-signing", IconName: "draw", Title: "Sign this document, or check existing signatures", Label: "Signatures…"}), FlatBtn(FlatBtnProps{Id: "file-menu-toc", IconName: "toc", Title: "Insert a table of contents generated from this document's own headings", Label: "Insert Table of Contents"}), FlatBtn(FlatBtnProps{Id: "file-menu-index", IconName: "bookmark_add", Title: "Insert a back-of-book index from every term marked so far (canvas context menu's own Mark for Index…)", Label: "Insert Index"}), FlatBtn(FlatBtnProps{Id: "file-menu-print", IconName: "print", Title: "Open this document as a PDF in a new tab, ready to print", Label: "Print…"}), FlatBtn(FlatBtnProps{Id: "file-menu-duplicate", IconName: "content_copy", Title: "Duplicate the current document", Label: "Duplicate"}), FlatBtn(FlatBtnProps{Id: "file-menu-share", IconName: "link", Title: "Share this document by link", Label: "Share…"}), FlatBtn(FlatBtnProps{Id: "file-menu-language", IconName: "language", Title: "Spell check language and downloadable dictionaries", Label: "Language…"}), FlatBtn(FlatBtnProps{Id: "file-menu-account", IconName: "account_circle", Title: "Sign in, or manage your signed-in account", Label: "Account…"}), gox.El("div", []gox.Attr{gox.A("class", "file-menu-submenu-wrap")}, gox.El("button", []gox.Attr{gox.A("id", "file-menu-export-btn"), gox.A("class", "flat-btn file-menu-has-submenu"), gox.A("title", "Export the current document")}, gox.Child(iconSpan("ios_share")), gox.El("span", []gox.Attr{gox.A("id", "file-menu-export-btn-label")}, gox.Text("Export ▸"))), gox.El("div", []gox.Attr{gox.A("id", "file-menu-export-submenu"), gox.A("class", "file-menu-submenu hidden")}, gox.Child(exportItems)))), gox.El("input", []gox.Attr{gox.A("id", "docx-import-file-input"), gox.A("class", "hidden-input"), gox.A("type", "file"), gox.A("accept", ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document")}), gox.El("input", []gox.Attr{gox.A("id", "pdf-import-file-input"), gox.A("class", "hidden-input"), gox.A("type", "file"), gox.A("accept", ".pdf,application/pdf")}))
 }

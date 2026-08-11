@@ -12,46 +12,22 @@ import "github.com/elaous/gojiberry/gox"
 // rather than as two more fields lost in this general form.
 func SettingsPanel() gox.Node {
 	children := append(panelHeading("settings-close", "Settings"),
-		gox.El("label", nil,
-			gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", "settings-theme-dark")}),
-			gox.Text(" Dark theme"),
-		),
-		gox.El("label", nil,
-			gox.Text("UI language "),
-			gox.El("select", []gox.Attr{gox.A("id", "settings-ui-language")},
-				opt("", "English"),
-				opt("es", "Español"),
-			),
-		),
-		gox.El("label", nil,
-			gox.Text("Autosave interval (seconds) "),
-			gox.El("input", []gox.Attr{
-				gox.A("type", "number"), gox.A("id", "settings-autosave-seconds"),
-				gox.A("step", "0.5"), gox.A("min", "0.5"),
-			}),
-		),
-		gox.El("label", nil,
-			gox.Text("Default page size for new documents "),
-			gox.El("select", []gox.Attr{gox.A("id", "settings-default-pagesize")},
-				opt("letter", "Letter"),
-				opt("a4", "A4"),
-			),
-		),
-		gox.El("label", nil,
-			gox.Text("Storage backend "),
-			gox.El("select", []gox.Attr{gox.A("id", "settings-storage-backend")},
-				opt("localstorage", "Browser (LocalStorage)"),
-				opt("indexeddb", "Browser (IndexedDB)"),
-				opt("remote", "Remote server"),
-			),
-		),
-		gox.El("label", nil,
-			gox.Text("Remote server URL "),
-			gox.El("input", []gox.Attr{
-				gox.A("type", "text"), gox.A("id", "settings-storage-remote-url"),
-				gox.A("placeholder", "https://example.com"),
-			}),
-		),
+		<label><input type="checkbox" id="settings-theme-dark"/> Dark theme</label>,
+		<label>UI language <select id="settings-ui-language">
+			<Opt value="">English</Opt>
+			<Opt value="es">Español</Opt>
+		</select></label>,
+		<label>Autosave interval (seconds) <input type="number" id="settings-autosave-seconds" step="0.5" min="0.5"/></label>,
+		<label>Default page size for new documents <select id="settings-default-pagesize">
+			<Opt value="letter">Letter</Opt>
+			<Opt value="a4">A4</Opt>
+		</select></label>,
+		<label>Storage backend <select id="settings-storage-backend">
+			<Opt value="localstorage">Browser (LocalStorage)</Opt>
+			<Opt value="indexeddb">Browser (IndexedDB)</Opt>
+			<Opt value="remote">Remote server</Opt>
+		</select></label>,
+		<label>Remote server URL <input type="text" id="settings-storage-remote-url" placeholder="https://example.com"/></label>,
 		// settings-storage-quota (task #177) reports the *currently
 		// saved* backend's own "how much space is left" answer, if it
 		// has one -- config.go's openSettingsPanel refreshes it (a
@@ -62,108 +38,54 @@ func SettingsPanel() gox.Node {
 		// retroactively update it -- it always describes the backend
 		// actually in effect right now, not whatever the picker
 		// happens to show unsaved.
-		gox.El("div", []gox.Attr{gox.A("id", "settings-storage-quota")}),
-		gox.El("label", nil,
-			gox.Text("Default bullet symbol "),
-			gox.El("input", []gox.Attr{
-				gox.A("type", "text"), gox.A("id", "settings-default-bullet"),
-				gox.A("maxlength", "4"), gox.A("size", "2"),
-			}),
-		),
-		gox.El("label", nil,
-			gox.Text("Translate backend URL "),
-			gox.El("input", []gox.Attr{
-				gox.A("type", "text"), gox.A("id", "settings-translate-backend-url"),
-				gox.A("placeholder", "https://example.com"),
-			}),
-		),
-		gox.El("label", nil,
-			gox.Text("Translate target language "),
-			gox.El("select", []gox.Attr{gox.A("id", "settings-translate-target-lang")},
-				opt("EN-US", "English (US)"),
-				opt("EN-GB", "English (UK)"),
-				opt("ES", "Spanish"),
-				opt("FR", "French"),
-				opt("DE", "German"),
-				opt("IT", "Italian"),
-				opt("PT-BR", "Portuguese (Brazil)"),
-				opt("PT-PT", "Portuguese (Portugal)"),
-				opt("NL", "Dutch"),
-				opt("PL", "Polish"),
-				opt("RU", "Russian"),
-				opt("JA", "Japanese"),
-				opt("KO", "Korean"),
-				opt("ZH", "Chinese"),
-				opt("AR", "Arabic"),
-				opt("TR", "Turkish"),
-				opt("SV", "Swedish"),
-				opt("DA", "Danish"),
-				opt("NB", "Norwegian (Bokmål)"),
-				opt("FI", "Finnish"),
-				opt("CS", "Czech"),
-				opt("EL", "Greek"),
-				opt("UK", "Ukrainian"),
-			),
-		),
-		gox.El("label", []gox.Attr{gox.A("title", "Removes EXIF/XMP metadata (GPS location, camera info, ...) from an image's own file before inserting it")},
-			gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", "settings-strip-image-metadata")}),
-			gox.Text(" Strip image metadata (GPS, camera info) when inserting"),
-		),
-		gox.El("label", []gox.Attr{gox.A("title", "Flags repeated words, extra spaces, and missing capitalization at the start of a sentence with a blue squiggly underline")},
-			gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", "settings-grammar-check-enabled")}),
-			gox.Text(" Grammar check"),
-		),
-		gox.El("label", []gox.Attr{gox.A("title", "A local Ollama server's own base URL (scripts/start-ollama.sh) -- catches context-dependent agreement mistakes the offline grammar rules above can't, on top of them, not instead")},
-			gox.Text("Grammar LLM backend URL "),
-			gox.El("input", []gox.Attr{
-				gox.A("type", "text"), gox.A("id", "settings-grammar-backend-url"),
-				gox.A("placeholder", "http://localhost:11434"),
-			}),
-		),
-		gox.El("label", nil,
-			gox.Text("Grammar LLM model "),
-			gox.El("input", []gox.Attr{
-				gox.A("type", "text"), gox.A("id", "settings-grammar-backend-model"),
-				gox.A("placeholder", "llama3.2"),
-			}),
-		),
-			gox.El("label", []gox.Attr{gox.A("title", "A gojiberry/voiceserver deployment's own base URL, fronting a local Piper install for Read Aloud (toolbar) and a local whisper.cpp-compatible install for Dictation (toolbar) -- both run fully locally, no API key or third-party network call involved")},
-				gox.Text("Voice backend URL "),
-				gox.El("input", []gox.Attr{
-					gox.A("type", "text"), gox.A("id", "settings-voice-backend-url"),
-					gox.A("placeholder", "http://localhost:8084"),
-				}),
-			),
-		gox.El("label", nil,
-			gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", "settings-telemetry-enabled")}),
-			gox.Text(" Send anonymous usage telemetry"),
-		),
+		<div id="settings-storage-quota"></div>,
+		<label>Default bullet symbol <input type="text" id="settings-default-bullet" maxlength="4" size="2"/></label>,
+		<label>Translate backend URL <input type="text" id="settings-translate-backend-url" placeholder="https://example.com"/></label>,
+		<label>Translate target language <select id="settings-translate-target-lang">
+			<Opt value="EN-US">English (US)</Opt>
+			<Opt value="EN-GB">English (UK)</Opt>
+			<Opt value="ES">Spanish</Opt>
+			<Opt value="FR">French</Opt>
+			<Opt value="DE">German</Opt>
+			<Opt value="IT">Italian</Opt>
+			<Opt value="PT-BR">Portuguese (Brazil)</Opt>
+			<Opt value="PT-PT">Portuguese (Portugal)</Opt>
+			<Opt value="NL">Dutch</Opt>
+			<Opt value="PL">Polish</Opt>
+			<Opt value="RU">Russian</Opt>
+			<Opt value="JA">Japanese</Opt>
+			<Opt value="KO">Korean</Opt>
+			<Opt value="ZH">Chinese</Opt>
+			<Opt value="AR">Arabic</Opt>
+			<Opt value="TR">Turkish</Opt>
+			<Opt value="SV">Swedish</Opt>
+			<Opt value="DA">Danish</Opt>
+			<Opt value="NB">Norwegian (Bokmål)</Opt>
+			<Opt value="FI">Finnish</Opt>
+			<Opt value="CS">Czech</Opt>
+			<Opt value="EL">Greek</Opt>
+			<Opt value="UK">Ukrainian</Opt>
+		</select></label>,
+		<label title="Removes EXIF/XMP metadata (GPS location, camera info, ...) from an image's own file before inserting it"><input type="checkbox" id="settings-strip-image-metadata"/> Strip image metadata (GPS, camera info) when inserting</label>,
+		<label title="Flags repeated words, extra spaces, and missing capitalization at the start of a sentence with a blue squiggly underline"><input type="checkbox" id="settings-grammar-check-enabled"/> Grammar check</label>,
+		<label title="A local Ollama server's own base URL (scripts/start-ollama.sh) -- catches context-dependent agreement mistakes the offline grammar rules above can't, on top of them, not instead">Grammar LLM backend URL <input type="text" id="settings-grammar-backend-url" placeholder="http://localhost:11434"/></label>,
+		<label>Grammar LLM model <input type="text" id="settings-grammar-backend-model" placeholder="llama3.2"/></label>,
+		<label title="A gojiberry/voiceserver deployment's own base URL, fronting a local Piper install for Read Aloud (toolbar) and a local whisper.cpp-compatible install for Dictation (toolbar) -- both run fully locally, no API key or third-party network call involved">Voice backend URL <input type="text" id="settings-voice-backend-url" placeholder="http://localhost:8084"/></label>,
+		<label><input type="checkbox" id="settings-telemetry-enabled"/> Send anonymous usage telemetry</label>,
 		// The exact payload shape, shown here rather than only in a
 		// hover tooltip (task #178's own roadmap entry calls for this
 		// explicitly) -- "opt-in" for a self-hosted, possibly
 		// multi-user deployment has to mean the person using the
 		// editor can actually see what they're agreeing to, not just
 		// an operator's own build-time flag.
-		gox.El("p", []gox.Attr{gox.A("class", "telemetry-payload-shape")},
-			gox.Text("When on, sends which built-in commands you used and how often (e.g. \"bold\", \"undo\", \"export-pdf\") in periodic batches to the URL below. Never sends keystrokes, document content, document names/tags, or your account identity."),
-		),
-		gox.El("label", nil,
-			gox.Text("Telemetry backend URL "),
-			gox.El("input", []gox.Attr{
-				gox.A("type", "text"), gox.A("id", "settings-telemetry-backend-url"),
-				gox.A("placeholder", "https://example.com"),
-			}),
-		),
-		gox.El("label", []gox.Attr{gox.A("title", "A gojiberry/brailleserver deployment's own base URL, fronting a local liblouis install (lou_translate) for File > Export > Braille (.brf) -- real Grade 1/Grade 2 transcription, since liblouis has no Go binding and can only run server-side")},
-			gox.Text("Braille backend URL "),
-			gox.El("input", []gox.Attr{
-				gox.A("type", "text"), gox.A("id", "settings-braille-backend-url"),
-				gox.A("placeholder", "http://localhost:8085"),
-			}),
-		),
-		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-			btn("settings-save", "Save these settings", "Save"),
-		),
+		<p class="telemetry-payload-shape">
+			{gox.Text("When on, sends which built-in commands you used and how often (e.g. \"bold\", \"undo\", \"export-pdf\") in periodic batches to the URL below. Never sends keystrokes, document content, document names/tags, or your account identity.")}
+		</p>,
+		<label>Telemetry backend URL <input type="text" id="settings-telemetry-backend-url" placeholder="https://example.com"/></label>,
+		<label title="A gojiberry/brailleserver deployment's own base URL, fronting a local liblouis install (lou_translate) for File > Export > Braille (.brf) -- real Grade 1/Grade 2 transcription, since liblouis has no Go binding and can only run server-side">Braille backend URL <input type="text" id="settings-braille-backend-url" placeholder="http://localhost:8085"/></label>,
+		<div class="style-editor-actions">
+			{btn("settings-save", "Save these settings", "Save")}
+		</div>,
 	)
 	return modalPanel("settings-panel", "", children...)
 }

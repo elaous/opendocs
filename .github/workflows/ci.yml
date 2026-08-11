@@ -145,9 +145,25 @@ jobs:
       # ci_test.go, and everything under model/storage/etc.); the e2e
       # and cdp suites run in their own job below, since both need a
       # real Chromium binary this fast job doesn't install.
-      - name: go test ./...
+      #
+      # Split into two steps (model/... alone, then every other
+      # package) rather than one -- model/ alone is ~90% of this
+      # suite's own line count (13,961 of 15,461), so this is the one
+      # split that's actually balanced. Deliberately NOT a separate
+      # matrix job the way e2e/cdp below are: this whole suite already
+      # runs in single-digit seconds (go test already parallelizes
+      # across packages on its own), so a second job would spend a
+      # full checkout+Go-setup (~1 minute) to save a few seconds --
+      # real cost against this workflow's own free-tier-minutes
+      # discipline for no real wall-clock benefit. Two steps in the
+      # same job get the requested split with none of that overhead.
+      - name: go test ./model/...
         working-directory: opendocs/editor
-        run: go test ./...
+        run: go test ./model/...
+
+      - name: go test ./... (everything else)
+        working-directory: opendocs/editor
+        run: go test $(go list ./... | grep -v /model$)
 
   native-tests:
     # opendocs/native (task #107's own mobile backend) is a wholly
@@ -256,9 +272,108 @@ jobs:
         run: xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless go test ./... -count=1
 
   e2e:
-    name: Playwright + chromedp e2e suites
+    name: e2e (shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    # The full suite takes ~7.5 minutes even with a pre-installed
+    # The full suite ran ~7.5 minutes as a single job, and real,
+    # reproducible CI flakiness traced back to exactly that -- Chromium
+    # instances contending for the runner's own limited cores, not a
+    # product bug (confirmed by re-running the same commit's own CI
+    # twice: one pass, one failure, and reproducing the same class of
+    # failure locally by running the full suite under load after it
+    # passed cleanly in isolation). Splitting into parallel jobs (each
+    # its own runner, its own cores) fixes both problems at once:
+    # wall-clock time drops accordingly, and each shard's tests no
+    # longer share a machine with 50+ others. First split into 4
+    # shards, then 8 -- widened again to 16 (~3 cdp tests per shard,
+    # down from ~6-8) after the 8-shard version still hung two
+    # different shards for 8+ minutes each (until go test's own 10m
+    # binary-level timeout killed them), on two entirely different
+    # tests each time (see docs/POSTMORTEMS.md's own "e2e/cdp suite
+    # flakiness" entry) -- every hang traced to a chromedp WaitVisible
+    # call stuck waiting on a real, unresponsive Chromium instance, and
+    # every implicated test passed cleanly and quickly (under 3
+    # minutes total) run alone, or as that exact shard's full batch, on
+    # a local machine with more headroom than a free-tier ubuntu-latest
+    # runner -- i.e. real resource pressure specific to that
+    # constrained hardware accumulating across a shard's own several
+    # sequential Chromium launches (no t.Parallel() within a shard, see
+    # cdptestkit_test.go's own doc comment), not a product bug or a
+    # single bad test. Fewer sequential launches per shard is the
+    # direct lever on that; if this ever needs widening again, that's
+    # confirmation the same pressure is building back up, not a sign
+    # the split itself is wrong. Every matrix entry below runs -tags
+    # cdp and -tags e2e each restricted to a size-balanced slice (by
+    # test/script count) of that suite's own tests/scripts -- cdp_run
+    # is a plain -run regex (top-level Test names only, no subtests in
+    # that suite); e2e_run is shaped
+    # `(Standalone1|Standalone2|TestEditorEndToEnd)/e2e/(script1\.ts|
+    # script2\.ts|...)` -- go test's own -run splits on "/" into one
+    # pattern per nesting depth applied uniformly to every test, so
+    # this both runs every standalone *_test.go's own top-level Test
+    # (matched by the first component alone, since it has no subtests
+    # of its own to filter further) and narrows TestEditorEndToEnd
+    # down to just its listed e2e/*.ts subtests -- verified against a
+    # disposable non-browser test file mirroring the same nested-slash
+    # subtest-name shape, then against the real suite, before trusting
+    # it here. Every regex was also cross-checked (scripted, not
+    # eyeballed) to cover all 52 cdp tests / 41 TestEditorEndToEnd
+    # subtests / 8 standalone e2e tests exactly once. Regenerate all
+    # sixteen regexes together if scripts/tests move between shards --
+    # keeping them balanced by hand as the suite grows isn't a
+    # one-line change.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            cdp_run: "TestA11yEndToEndCDP|TestBackgroundEndToEndCDP|TestBrailleEndToEndCDP|TestBreadcrumbEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_a11y\\.ts|verify_background\\.ts|verify_braille\\.ts|verify_canvascontextmenu\\.ts)"
+          - shard: 2
+            cdp_run: "TestCanvasContextMenuEndToEndCDP|TestCollaboratorsEndToEndCDP|TestCommentsEndToEndCDP|TestDebugLogEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_collaborators\\.ts|verify_comments\\.ts|verify_debuglog\\.ts)"
+          - shard: 3
+            cdp_run: "TestDevAuthBypassEndToEndCDP|TestDictationEndToEndCDP|TestDocManagerEndToEndCDP|TestDocxImportEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd|TestDevAuthBypassEndToEnd)/e2e/(verify_devauthbypass\\.ts|verify_dictation\\.ts|verify_docmanager\\.ts)"
+          - shard: 4
+            cdp_run: "TestEditingEndToEndCDP|TestExportEndToEndCDP|TestFeatureConfigEndToEndCDP|TestFetchTimeoutEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd|TestDocxImportEndToEnd)/e2e/(verify_docximport\\.ts|verify_editing\\.ts|verify_export\\.ts)"
+          - shard: 5
+            cdp_run: "TestFontPickerEndToEndCDP|TestFontRepoEndToEndCDP|TestFormFieldsEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd|TestFeatureConfigEndToEnd|TestFontPickerEndToEnd)/e2e/(verify_featureconfig\\.ts|verify_fetchtimeout\\.ts|verify_fontpicker\\.ts)"
+          - shard: 6
+            cdp_run: "TestGrammarCheckEndToEndCDP|TestGuardEndToEndCDP|TestHyphenationEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd|TestFontRepoEndToEnd)/e2e/(verify_fontrepo\\.ts|verify_formfields\\.ts|verify_grammarcheck\\.ts)"
+          - shard: 7
+            cdp_run: "TestI18nEndToEndCDP|TestI18nUIEndToEndCDP|TestIdentityEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_guard\\.ts|verify_hyphenation\\.ts|verify_i18n\\.ts)"
+          - shard: 8
+            cdp_run: "TestKeybindingsEndToEndCDP|TestLayoutEndToEndCDP|TestMarginsEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_i18n_ui\\.ts|verify_identity\\.ts|verify_keybindings\\.ts)"
+          - shard: 9
+            cdp_run: "TestPDFImportEndToEndCDP|TestPageElementsEndToEndCDP|TestPluginExamplesEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_layout\\.ts|verify_margins\\.ts|verify_pageelements\\.ts)"
+          - shard: 10
+            cdp_run: "TestPrintEndToEndCDP|TestSaveErrorEndToEndCDP|TestSelfHostedFontsEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_pluginexamples\\.ts|verify_print\\.ts|verify_saveerror\\.ts)"
+          - shard: 11
+            cdp_run: "TestShareEndToEndCDP|TestSignInGateEndToEndCDP|TestSigningEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_selfhostedfonts\\.ts|verify_share\\.ts|verify_signing\\.ts)"
+          - shard: 12
+            cdp_run: "TestSnippetsEndToEndCDP|TestSpecialCharPickerFontBrowseEndToEndCDP|TestSpellCheckEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd|TestSignInGateEndToEnd|TestSpecialCharPickerFontBrowseEndToEnd)/e2e/(verify_signingate\\.ts|verify_snippets\\.ts|verify_specialchar\\.ts)"
+          - shard: 13
+            cdp_run: "TestSpellGrammarV2EndToEndCDP|TestStorageQuotaEndToEndCDP|TestSyncEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_spellcheck\\.ts|verify_spellgrammarv2\\.ts|verify_storagequota\\.ts)"
+          - shard: 14
+            cdp_run: "TestTablesEndToEndCDP|TestTagsEndToEndCDP|TestTelemetryEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd|TestSyncEndToEnd)/e2e/(verify_sync\\.ts|verify_tables\\.ts|verify_tags\\.ts)"
+          - shard: 15
+            cdp_run: "TestTemplatesEndToEndCDP|TestTocEndToEndCDP|TestToolbarStateEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_telemetry\\.ts|verify_templates\\.ts|verify_toc\\.ts)"
+          - shard: 16
+            cdp_run: "TestTrashEndToEndCDP|TestVersionsEndToEndCDP|TestVoiceoverEndToEndCDP"
+            e2e_run: "(TestEditorEndToEnd)/e2e/(verify_toolbar_state\\.ts|verify_versions\\.ts|verify_voiceover\\.ts)"
+    # The full suite ran ~7.5 minutes even with a pre-installed
     # browser; a bare runner also pays for a browser-install step on
     # top of that. Running it on every incremental branch push would
     # burn through a private repo's free-minutes budget fast, so it's
@@ -376,23 +491,36 @@ jobs:
 
       # go test itself builds main.wasm, stages wasm_exec.js, and runs
       # every e2e/*.ts script through bun + the Chromium resolved
+      # The chromedp suite (cdptestkit_test.go's own doc comment: a
+      # from-scratch Go port of the same e2e/*.ts scenarios, purely
+      # additive) reuses the exact same Chromium binary resolved above
+      # -- no bun/Playwright install of its own needed. Runs first:
+      # it's pure Go (no bun/Playwright/network-dependent dictionary
+      # fetch involved at all), so a failure here is never confused
+      # with the Playwright suite's own separate flakiness sources.
+      # Sequential within a shard (no t.Parallel()): see
+      # cdptestkit_test.go's own doc comment for why real headless
+      # Chromium instances contend badly under limited CPU counts --
+      # the matrix split above is what actually parallelizes this
+      # suite now, across isolated runners rather than within one
+      # process.
+      - name: go test -tags cdp ./... (shard ${{ matrix.shard }})
+        working-directory: opendocs/editor
+        run: go test -tags cdp -run "${{ matrix.cdp_run }}" ./... -count=1
+
+      # go test itself builds main.wasm, stages wasm_exec.js, and runs
+      # every e2e/*.ts script through bun + the Chromium resolved
       # above (editor_test.go's own requirePlaywright/PLAYWRIGHT_CHROMIUM).
       # -tags e2e, not a bare go test ./... -- the browser-driven e2e
       # and cdp suites are opt-in (see editor/Makefile's own
       # test/test-e2e/test-cdp targets); the fast-checks job above
-      # already covers everything that builds untagged.
-      - name: go test -tags e2e ./...
+      # already covers everything that builds untagged. -run restricts
+      # this shard to its own matrix.e2e_run slice -- see this job's
+      # own top-level doc comment for exactly what that pattern
+      # matches and why. Runs second (after cdp): if this shard is
+      # going to fail, cdp's own pure-Go, no-network-dependency run
+      # already told us so before paying for bun/Playwright/Chromium
+      # setup here too.
+      - name: go test -tags e2e ./... (shard ${{ matrix.shard }})
         working-directory: opendocs/editor
-        run: go test -tags e2e ./...
-
-      # The chromedp suite (cdptestkit_test.go's own doc comment: a
-      # from-scratch Go port of the same e2e/*.ts scenarios, purely
-      # additive) reuses the exact same Chromium binary resolved above
-      # -- no bun/Playwright install of its own needed -- so it runs
-      # here rather than paying for a second job's worth of checkout/
-      # Go-setup/Chromium-install. Sequential (no t.Parallel()): see
-      # cdptestkit_test.go's own doc comment for why real headless
-      # Chromium instances contend badly under limited CPU counts.
-      - name: go test -tags cdp ./...
-        working-directory: opendocs/editor
-        run: go test -tags cdp ./... -count=1
+        run: go test -tags e2e -run "${{ matrix.e2e_run }}" ./...

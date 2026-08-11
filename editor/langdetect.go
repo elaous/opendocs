@@ -9,7 +9,6 @@
 package editor
 
 import (
-	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/opendocs/editor/model"
 )
 
@@ -33,13 +32,12 @@ func (ed *editor) checkLanguageMismatch() {
 	if !ok {
 		return
 	}
-	if !browser.Window().Confirm("This document looks like it's written in " + pack.Name + ". Switch the spell-check language to match?") {
-		return
-	}
-	ed.config.SpellCheckLanguage = detected
-	ed.spellLanguageError = ""
-	ed.ensureLanguageLoaded(detected)
-	ed.saveConfig()
-	ed.refreshSpellLanguageStatus()
-	ed.redraw()
+	ed.confirmAction("Switch spell-check language", "This document looks like it's written in "+pack.Name+". Switch the spell-check language to match?", "Switch", false, func() {
+		ed.config.SpellCheckLanguage = detected
+		ed.spellLanguageError = ""
+		ed.ensureLanguageLoaded(detected)
+		ed.saveConfig()
+		ed.refreshSpellLanguageStatus()
+		ed.redraw()
+	})
 }

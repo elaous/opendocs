@@ -9309,3 +9309,363 @@ depends on what:
   canvas new users see today; that first-run copy/design isn't written
   yet. No implementation started -- this is scoping the decision, not
   a spec for it.
+
+- **"Typewriter" scrolling mode.** Instead of the page scrolling
+  underneath a fixed cursor, the page itself shifts left as you type
+  (keeping the cursor pinned toward the right edge of the viewport),
+  returns back right when you press Enter, and shifts right again on
+  Backspace/Delete -- a horizontal analog of the vertical "typewriter
+  scrolling" some editors (iA Writer, several vim configs) offer, where
+  the insertion point stays fixed on screen and the document moves
+  around it instead of the other way around. No design started -- open
+  questions include whether this is optional (a toolbar/settings
+  toggle, off by default) given it's a significant departure from
+  every other editor's default feel, how it interacts with
+  multi-cursor (task allows `ExtraCursors`; a shared single anchor
+  point likely only makes sense for the primary cursor, the same
+  "top cursor" scoping the breadcrumb feature below uses), and how it
+  behaves at page/column boundaries where "left" doesn't have room to
+  give.
+
+- **Full mobile/native (Gio) parity for every web feature.**
+  `native/` (the Gio-based proof-of-concept app) is currently far
+  behind the web (`editor/`, the js/wasm build) -- confirmed while
+  wiring up the confirm-dialog system: `confirm.go`/`prompt.go` are
+  both `//go:build js && wasm`-gated, and neither `ui.ConfirmPanel()`
+  nor the pre-existing `ui.PromptPanel()` are mounted in
+  `native/panels.go` at all, despite `goxgio` (`gojiberry/goxgio`)
+  proving the same `editor/ui/*.gox`-produced `gox.Node` trees *can*
+  render onto a native Gio window -- only the markup/layout layer is
+  shared cross-platform today; every bit of application logic (click/
+  change wiring, actual document mutations) is separate per platform
+  and native's own copy hasn't kept up. Every web feature shipped
+  going forward should get a corresponding native port, not accumulate
+  further as a second backlog -- this entry is a placeholder for that
+  general gap rather than one feature-sized task.
+
+- **Design guideline: every modal/confirm dialog needs a real title.**
+  Worth stating explicitly now that `confirm.go`'s `confirmAction`
+  takes a `title` argument (rendered via each panel's own
+  `panelHeading`) for exactly this reason -- new dialogs should follow
+  the same shape rather than reusing a generic heading or omitting one,
+  so this is a standing requirement for anything added later, not
+  a gap in what exists today.
+
+- **Maximize icon on the Style Editor / other small modals.** The
+  compact modal-panel treatment (`.style-editor-inner`) reads well as
+  a small dialog, but some panels -- the document manager in
+  particular -- would benefit from an explicit "pop out" affordance: a
+  maximize icon in the modal's own top-left corner that reopens just
+  that panel's content in its own `_blank` tab/window instead of the
+  small in-app modal. For the document manager specifically, this
+  ties into the "document manager becomes the app's own entrypoint"
+  item above -- a maximized, standalone document manager tab is close
+  to what that entrypoint screen would look like on its own, so the
+  two are worth designing together rather than separately.
+
+- **Soft-delete (trash) for documents, with a 30-day retention
+  window.** Deleting a document should move it to a trash state
+  instead of immediately removing it, and only hard-delete it after 30
+  days there. Once this lands, `documentmanager.go`'s `deleteDocument`
+  -- which currently opens the `confirmAction` dialog built in this
+  PR -- no longer needs a confirmation step for *this* action, since
+  moving to trash is itself non-destructive and reversible; the
+  confirm dialog moves downstream, to the trash's own permanent-delete
+  action below.
+
+- **Trash view.** A trash icon (document manager, and/or the File
+  menu) opens a view listing every soft-deleted document, each
+  individually deletable (permanently) or with a "delete all" bulk
+  action -- this is where `confirmAction`'s confirmation step
+  actually belongs once soft-delete exists, since permanent deletion
+  from trash is the truly irreversible action, not the initial delete.
+
+- **Document manager: context menu, folder explorer.** The document
+  manager's card grid (`documentmanager.go`) has no right-click
+  context menu today (unlike the canvas and comment/link surfaces,
+  which already have their own via `canvascontextmenu.go`), and no
+  concept of folders/subfolders to browse -- just a flat, filterable
+  grid. Needs a real folder/tree navigation model, not just a filter
+  chip.
+
+- **Trash search, with a visible "trashed" indicator.** Document
+  manager search should also match against trashed documents (not
+  just live ones), with matches rendered visually distinct -- red,
+  with a "trashed" text overlay/tag -- so a trashed result is never
+  confused with a live one in the same result list.
+
+- **Folder creation in the document manager.** Once folders exist
+  (see the context-menu/folder-explorer item above), users need to be
+  able to create new ones directly from the document manager, not just
+  browse/file into folders that already exist.
+
+- **`.gox` authoring convention: prefer the JSX-style tag syntax over
+  explicit `gox.El(...)` calls when there's no interpolation to
+  justify the extra verbosity.** `.gox` files support writing real
+  `<div class="...">...</div>` tags directly as Go expressions
+  (transpiled by `goxc`/`cmd/goxc` into the equivalent `gox.El`/
+  `gox.Text` calls -- see `gojiberry/README.md`'s own "Why tags can
+  just be Go expressions" section), and `gojiberry/examples/` already
+  uses this throughout, but no `.gox` file under `editor/ui/` does yet
+  -- every one of them (including this PR's own new
+  `ui/confirmpanel.gox`) still uses explicit `gox.El(...)` calls
+  end-to-end, matching the convention already established by their
+  siblings. Worth adopting for new files/components going forward,
+  and opportunistically for existing ones when they're next touched
+  for another reason -- not a wholesale rewrite on its own.
+
+- **Done.** ~~Inventory raw `syscall/js`/`js.Global()` calls from
+  Go/WASM by similarity, looking for DRY-able helpers.~~ Grepped every
+  `js.Global()`/`js.Value`/`syscall/js` call site across the package
+  (14 non-test files) and grouped by what they're actually doing. One
+  real, safe DRY candidate turned up: `js.Global().Get("Uint8Array").
+  New(...)` + `js.CopyBytesToJS(...)` and `js.Global().Get("Blob").
+  New(...)` were byte-for-byte identical across `export.go`
+  (downloadFile/downloadBinaryFile), `print.go` (printDocument),
+  `plugin.go` (loading a plugin's own Worker script), and
+  `voiceover.go` (Read Aloud's own Speak flow) -- `editor/voice`'s own
+  jsUint8ArrayFrom/jsNewBlob already existed as a package-local mirror
+  of the same shape, its own doc comment explicitly naming print.go as
+  precedent. Pulled the editor-package copies into `jsblob.go`
+  (`jsUint8ArrayFromBytes`/`jsNewBlob`); `editor/voice`'s own copies
+  stayed local since a separate package can't reach unexported funcs
+  across the boundary and two small lines weren't worth a third shared
+  location. The other candidate this entry originally flagged --
+  `window.open(...)` for opening a link -- turned out to be a real
+  per-caller difference, not true duplication: `canvascontextmenu.go`/
+  `comment.go` pass `"noopener"` (untrusted external hrefs need it),
+  `print.go` doesn't (a same-origin blob: URL it generated itself) --
+  left alone rather than forcing a shared helper that has to grow a
+  parameter for a single caller's own security-relevant omission.
+
+- **Move `editor/dict/{de,es,fr}.txt.gz` (6.9MB) off same-origin git
+  tracking onto external hosting.** These three language packs are
+  already fetched on demand at runtime (langpack.go's
+  `ensureLanguageLoaded`, first-selection-only, cached in IndexedDB
+  after) -- the open question is purely about git, not load
+  performance: they're currently committed as ordinary static files
+  served alongside `index.html`/`main.wasm`, and the ask is to stop
+  keeping ~7MB of binary blobs in the repo. Decided: external hosting
+  (CDN/object storage), not Git LFS or a fetch-at-build-time script;
+  git *history* stays as-is (each file was committed once, so a
+  filter-repo rewrite would only reclaim ~7.2MB for a genuinely
+  destructive, every-SHA-changes operation -- not worth it here).
+  Hosting target itself still undecided -- GitHub Releases (plain or
+  fronted by jsDelivr) is the no-new-infra option, versus an existing
+  bucket/CDN if one gets set up. Once picked: upload the three files
+  there, point `langpack.go`'s fetch URL at it instead of the
+  same-origin `dict/<code>.txt.gz` path, then stop tracking
+  `editor/dict/*.gz` in git. `editor/model/dict/en_US.{aff,dic}.gz`/
+  `hyph-en-us.txt.gz` are a different case -- go:embed requires them
+  present as real files at build time, so at most they could move to
+  "fetched by a Makefile step before `go build`," not truly external
+  at runtime.
+
+- **Done.** ~~Split `main.gox`/`main.gox.go` (the largest source file
+  in the repo, ~3,000 lines each) into smaller pieces.~~ Split by
+  concern (not by feature, since main.gox carried genuinely shared
+  wiring rather than one feature): main.gox itself now holds just the
+  editor struct, boot/construction (newEditor/loadDocument), and
+  Main() -- 3,016 lines down to 1,082. The rest moved to their own
+  plain (non-.gox -- none of it used JSX/gox.Node) files: save.go
+  (the debounced save()/flushSave() pipeline), redraw.go (the actual
+  Context2D repaint pass), uistate.go (updateDebugState/
+  updateToolbarState/refreshViewModeUI -- split a second time off
+  redraw.go once that reached 904 lines on its own), canvasgeom.go
+  (coordinate-space/viewport helpers), wire.go (the single largest
+  function in the package, every canvas/hidden-input event listener),
+  and syncwire.go (live CRDT collaboration's own push/pull tick and
+  presence). Pure code movement within the same package -- zero
+  behavior change, confirmed via a full build/vet/lint/test pass plus
+  targeted chromedp runs (editing, layout, toolbar state, sync) after
+  the split, and index.html regenerating byte-identical (no UI
+  markup touched). Along the way, moving syncTick/syncPresence out of
+  the `// Code generated ... DO NOT EDIT.` main.gox.go (which
+  golangci-lint silently excludes from analysis by default) into a
+  real hand-written file surfaced two genuine, previously-hidden
+  lint issues (two unchecked browser.FetchOpts errors, one
+  tagged-switch suggestion) -- fixed, not suppressed.
+
+- **`main.wasm` build-size reduction.** Not a git problem (already
+  gitignored, a pure build artifact) -- purely about download size.
+  Measured here: `-ldflags="-s -w"` only saves ~2% (14.68MB ->
+  14.37MB raw; Go's wasm output carries its runtime/GC/scheduler
+  regardless of stripped debug symbols). `wasm-opt -Oz` (binaryen,
+  not installed in this dev environment to measure directly) would
+  likely add another real 10-20% on top and is a safe, standalone
+  build-step addition worth doing. TinyGo would be the big win (wasm
+  output commonly 5-10x smaller) but this app leans on full
+  goroutines/channels/reflection-heavy JSON marshaling that TinyGo's
+  stdlib doesn't fully support -- a real research spike (compatibility
+  audit first), not a quick swap. True code-splitting/lazy-loading a
+  feature (e.g. PDF import) as a separate wasm chunk has no supported
+  path in the Go toolchain today -- no dynamic multi-module linking,
+  and naively building separate binaries per feature would duplicate
+  the whole Go runtime per chunk, likely a net loss. The single
+  highest-leverage, zero-code-risk lever nobody's confirmed yet: make
+  sure the actual deploy/serving layer compresses with brotli/gzip --
+  gzip alone already gets the measured binary down to ~3.9MB over the
+  wire, which is the number that actually matters to a user's first
+  load.
+
+- **Done.** ~~Split `model/blocks.go` (2,037 lines, the largest
+  source file left after the `main.gox`/`main.gox.go` split above)
+  into smaller pieces.~~ Same "split by concern, not by feature"
+  approach: `blocks.go` itself now holds just `BlockKind`/`ImageFloat`/
+  `BlockMeta` and the page-size/row-height/caret-height/numbered-item
+  queries -- 2,037 lines down to 507. The rest moved to
+  `blockshortcuts.go` (Markdown/script/table typing shortcuts,
+  `NewlineSmart`), `blockcolumns.go` (multi-column count/gap/width
+  resolution), `blockformat.go` (per-block style/indent/alignment
+  setters plus the toolbar's format-state query), `blockimages.go`
+  (`BlockImage` insert/float/wrap/caption/rotate/crop/delete), and
+  `blocktables.go` (`BlockTableCell` insert/retag/row+column edit/
+  delete/scheme/Tab navigation). Pure code movement within the same
+  package -- confirmed via a full `go build`/`vet`/test pass across
+  every build tag (untagged, `cdp`, `e2e`) plus a `TestLayoutEndToEndCDP`
+  run (the suite most likely to touch tables/images/columns).
+
+- **Roadmap cleanup.** This file is ~9,500 lines, almost entirely
+  because "Done" entries accumulate the same depth of implementation
+  narrative as open ones (see the `main.gox` split entry above for a
+  representative example) even though the file's own top note already
+  says implementation detail for shipped work belongs in
+  `CHANGELOG.md`, not here. Worth an editing pass that trims every
+  `**Done.**` entry down to a couple of sentences (what shipped, and a
+  pointer to the file/commit for detail) and either deletes or
+  verifies each remaining open entry is still accurate -- not attempted
+  in one sitting here, since correctly summarizing ~9,500 lines of
+  existing narrative without silently losing real open-work context is
+  its own careful pass, not a mechanical one.
+
+- **Code comment cleanup + a standing "keep it essential" guideline.**
+  This codebase's doc comments routinely run longer than the code they
+  describe (this file's own entries, and most `.go` files' own
+  top-of-file/top-of-function comments, are representative). Two
+  separate things worth doing: (1) an audit pass moving comment content
+  that's really a *business/product decision* (e.g. "decided: external
+  hosting, not Git LFS" in the dict-hosting entry above, or a scope cut
+  explained at length inline) out of code and into README.md instead --
+  code comments should explain how/why the code itself is written the
+  way it is (a non-obvious constraint, an invariant, a workaround),
+  README.md should carry decisions about product direction and
+  tradeoffs, and ROADMAP.md/CHANGELOG.md stay the log of open/shipped
+  work; (2) going forward, keep new code comments to the essential --
+  the WHY that isn't already obvious from well-named identifiers, not
+  a restatement of the WHAT or a running narrative of how a piece of
+  code got to its current shape. Not attempted wholesale here for the
+  same reason the roadmap-cleanup entry above isn't: this codebase's
+  existing comments carry real, load-bearing context (invariants,
+  gotchas, prior-attempt history) that a mechanical trim risks losing
+  -- needs a careful, file-by-file pass, not a sweep.
+
+- **Done.** ~~Create a postmortem doc for old/hard-to-diagnose bugs.~~
+  `docs/POSTMORTEMS.md` added, seeded with two real entries from this
+  project's own history (the `verify_spellcheck.ts` doc-state race and
+  the CI e2e-suite Chromium-contention flakiness) as a template for
+  future ones.
+
+- **Done.** ~~Generate `go doc`/package documentation.~~
+  `docs/api/*.txt` added -- a plain-text `go doc -all` dump per
+  `editor/` package, mirroring gojiberry's own existing `docs/*.txt`
+  convention exactly (that repo's `docs/README.md` already documents
+  the pattern this one now follows). `editor/Makefile`'s new `apidocs`
+  target regenerates all of them; `GOOS=js GOARCH=wasm` where a
+  package builds entirely from `js && wasm`-tagged files (the
+  top-level `editor` package itself, `voice`, `braille`, `translate`),
+  plain `go doc` everywhere else. Along the way, fixed a real doc bug
+  this surfaced: `model/document.go`'s own package-level doc comment
+  announced "Package main" while sitting on `package model` -- `go
+  doc` (and godoc) key the package synopsis off that first line
+  matching the real package name, so the mismatch meant `model`'s own
+  generated doc silently carried no synopsis at all.
+
+- **Done.** ~~Convert more `.gox` files from explicit `gox.El(...)`
+  calls to JSX-style tags.~~ Converted `filemenu.gox`, `settingspanel.gox`,
+  and `toolbar.gox` (the three biggest remaining offenders) --
+  `toolbar.gox`'s conversion also shrank it by ~160 lines (many
+  `gox.El`/`gox.A`/`gox.Text` wrapper calls collapse into plain tags),
+  though that's incidental -- the point is readability, not size, and
+  `filemenu.gox` actually grew by 2 lines. One real pitfall found along
+  the way, now documented in POSTMORTEMS.md: gox's JSX whitespace
+  handling (same as real JSX) drops a text run's leading/trailing space
+  when it sits right at a line break inside a multi-line tag -- keep
+  text that needs a literal adjacent space on the same source line as
+  its neighboring tag. Also surfaced two real, narrow gaps in
+  gojiberry's own JSX transpiler (fixed upstream, sibling commits):
+  `size` (on `<input>`/`<select>`) and `selected` (on `<option>`) are
+  both real, standard HTML attributes that were missing from its
+  `validHTMLAttrs` allowlist -- the raw `gox.A(...)` form these files
+  used before bypassed that validator entirely, so the gap was
+  invisible until the JSX conversion actually hit it.
+  ~20 smaller `.gox` files (1-22 `gox.El` calls each -- formfieldpanel.gox,
+  sharepanel.gox, styleeditorpanel.gox, shortcutspanel.gox, shell.gox,
+  and the rest) are still unconverted; worth finishing opportunistically
+  rather than in one more pass, the same posture this entry's own
+  earlier version already took.
+
+- **Done.** ~~Turn `toolbar.gox`'s own repeated helpers (`iconBtn`,
+  `flatBtn`, `selectEl`, `opt`) and `filemenu.gox`'s `FileMenu` into
+  real gojiberry JSX components, then continue the `.gox`-to-JSX
+  conversion pass (`formfieldpanel.gox`, `sharepanel.gox`,
+  `styleeditorpanel.gox`, and the rest of the still-unconverted
+  files).~~ `toolbar.gox` now defines `IconBtn`/`FlatBtn`/`SelectEl`/
+  `Opt` (each a `NameProps` struct + `func Name(NameProps) gox.Node`,
+  called as `<IconBtn id="..." iconName="..." title="..."/>` etc. --
+  gojiberry's own documented component convention); `filemenu.gox`'s
+  `FileMenu` became a real (prop-less) component the same way, called
+  as a plain `<FileMenu/>` tag from `toolbar.gox`. `iconBtnNode`/
+  `mirroredIcon`/`withTooltip` stayed plain functions -- genuinely
+  variadic/conditional call shapes a fixed `NameProps` struct doesn't
+  fit any better than the function it already was. Converted 11 more
+  panel files to use the new components and plain JSX tags:
+  `backgroundpanel.gox`, `docmanagerpanel.gox`, `formfieldpanel.gox`,
+  `languagepanel.gox`, `linkpanel.gox`, `pageelementspanel.gox`,
+  `sharepanel.gox`, `settingspanel.gox` (mechanically, its 30
+  `opt(...)` calls to `<Opt>`), `specialcharpanel.gox`,
+  `styleeditorpanel.gox`. Along the way, found and fixed a real bug in
+  gojiberry's own transpiler (not just another `validHTMLAttrs` gap
+  this time): `parseChildren` -- which scans literal JSX text content,
+  not Go source -- was calling `skipStringLiteral` (meant only for
+  real Go string/rune literals inside actual Go expressions), so a
+  plain apostrophe in prose text (`sharepanel.gox`'s "document's") got
+  treated as opening a rune literal and silently swallowed everything
+  up to the next quote character -- including a real `<p>` tag in
+  between. Full writeup in `docs/POSTMORTEMS.md`; fixed upstream in
+  `gojiberry` (`internal/transpile/transpile.go`, plus a regression
+  test), not worked around in `sharepanel.gox`'s own source. Verified
+  the whole batch renders byte-identical `index.html` output against a
+  pre-conversion snapshot, not just that it builds.
+
+- **Done.** ~~Convert the remaining `.gox` files (`shortcutspanel.gox`,
+  `shell.gox`, and the rest) from `gox.El(...)` calls to JSX.~~ Finished
+  the sweep: `shortcutspanel.gox`, `shell.gox`, `commentpanel.gox`,
+  `findpanel.gox`, `fontrepopanel.gox`, `footnotepanel.gox`,
+  `historypanel.gox`, `marginspanel.gox`, `outlinepanel.gox`,
+  `pluginspanel.gox`, `promptpanel.gox`, `signingate.gox`,
+  `signingpanel.gox`, `snippetspanel.gox`, `spellgrammarpanel.gox`,
+  `tablepanel.gox`, `templatespanel.gox`, `versionpanel.gox`,
+  `accountpanel.gox`, and `common.gox`'s own `closeButton`/
+  `panelHeading` helpers -- every `editor/ui/*.gox` file now uses JSX
+  tags. `modalPanel` (`common.gox`) is the one deliberate holdout: its
+  dynamic class string and variadic `children ...gox.Node` don't fit
+  JSX's fixed-attribute/fixed-children shape, the same reasoning
+  already applied to `toolbar.gox`'s `iconBtnNode`/`mirroredIcon`/
+  `withTooltip`. Verified the same way as every conversion in this
+  series: build/vet/wasm build clean, and `genindex`'s regenerated
+  `index.html` byte-identical to the pre-conversion snapshot.
+
+- **Done.** ~~Split `model/document.go` (1,700 lines, the largest
+  source file after the `blocks.go` split above) into smaller
+  pieces.~~ Same split-by-concern approach: `document.go` itself now
+  holds just the core types (`CharFormat`/`Char`/`Cursor`/`Document`),
+  constructors, buffer/string accessors, and cursor/selection
+  management -- 1,700 lines down to 745. The rest moved to
+  `documentedit.go` (`Insert`/`InsertPlain`/`InsertText`/`ReplaceRange`/
+  `Backspace`/`Delete`), `documentformat.go` (character-formatting
+  setters plus their toolbar-facing query counterpart `Uniform`/
+  `FormatState`/`CurrentFormat`), and `documentserialize.go` (`Run`,
+  `serializedDocument`, `Runs()`, `Marshal`/`UnmarshalDocument`). Pure
+  code movement -- confirmed via a full build/vet/test pass across
+  every build tag plus `TestEditingEndToEndCDP`/`TestSyncEndToEndCDP`/
+  `TestSaveErrorEndToEndCDP`.

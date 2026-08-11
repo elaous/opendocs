@@ -18,20 +18,12 @@ import "github.com/elaous/gojiberry/gox"
 // rather than a fixed viewport corner, so it needs a way to be moved
 // out of the way afterward.
 func CommentPanel() gox.Node {
-	return gox.El("div", []gox.Attr{gox.A("id", "comment-panel"), gox.A("class", "find-panel hidden")},
-		gox.El("span", []gox.Attr{
-			gox.A("id", "comment-panel-drag"), gox.A("class", "panel-drag-handle"),
-			gox.A("title", "Drag to move"), gox.A("aria-hidden", "true"),
-		}, gox.Text("⠿⠿")),
-		gox.El("label", nil,
-			gox.Text("Comment "),
-			gox.El("textarea", []gox.Attr{
-				gox.A("id", "comment-text"), gox.A("rows", "3"), gox.A("placeholder", "Add a comment..."),
-			}),
-		),
-		btn("comment-insert", "Add this comment", "Add"),
-		btn("comment-cancel", "Close", "×"),
-	)
+	return <div id="comment-panel" class="find-panel hidden">
+		<span id="comment-panel-drag" class="panel-drag-handle" title="Drag to move" aria-hidden="true">⠿⠿</span>
+		<label>Comment <textarea id="comment-text" rows="3" placeholder="Add a comment..."></textarea></label>
+		{btn("comment-insert", "Add this comment", "Add")}
+		{btn("comment-cancel", "Close", "×")}
+	</div>
 }
 
 // CommentsPanel renders #comments-panel: the review-comments sidebar
@@ -47,19 +39,19 @@ func CommentPanel() gox.Node {
 // empty-state message instead of a blank list.
 func CommentsPanel() gox.Node {
 	children := append(panelHeading("comments-close", "Comments"),
-		gox.El("div", []gox.Attr{gox.A("id", "comments-filter-tabs"), gox.A("class", "comments-filter-tabs")},
-			commentFilterTab("comments-filter-all", "All"),
-			commentFilterTab("comments-filter-tome", "To Me"),
-			commentFilterTab("comments-filter-open", "Open"),
-			commentFilterTab("comments-filter-resolved", "Resolved"),
-		),
-		gox.El("div", []gox.Attr{gox.A("id", "comments-list")}),
+		<div id="comments-filter-tabs" class="comments-filter-tabs">
+			{commentFilterTab("comments-filter-all", "All")}
+			{commentFilterTab("comments-filter-tome", "To Me")}
+			{commentFilterTab("comments-filter-open", "Open")}
+			{commentFilterTab("comments-filter-resolved", "Resolved")}
+		</div>,
+		<div id="comments-list"></div>,
 	)
 	return modalPanel("comments-panel", "comments-inner", children...)
 }
 
 func commentFilterTab(id, label string) gox.Node {
-	return gox.El("button", []gox.Attr{gox.A("id", id), gox.A("class", "comment-filter-tab")}, gox.Text(label))
+	return <button id={id} class="comment-filter-tab">{label}</button>
 }
 
 // CommentPreview renders #comment-preview: the pointer-following hover
@@ -67,7 +59,7 @@ func commentFilterTab(id, label string) gox.Node {
 // (task #139) -- shares #link-preview's own CSS rule in index.html,
 // the same positioning/look for both.
 func CommentPreview() gox.Node {
-	return gox.El("div", []gox.Attr{gox.A("id", "comment-preview"), gox.A("class", "hidden")})
+	return <div id="comment-preview" class="hidden"></div>
 }
 
 // SpellGrammarPreview renders #spellgrammar-preview: the pointer-
@@ -76,5 +68,5 @@ func CommentPreview() gox.Node {
 // own CSS rule too, the same positioning/look every hover tooltip in
 // this app uses.
 func SpellGrammarPreview() gox.Node {
-	return gox.El("div", []gox.Attr{gox.A("id", "spellgrammar-preview"), gox.A("class", "hidden")})
+	return <div id="spellgrammar-preview" class="hidden"></div>
 }

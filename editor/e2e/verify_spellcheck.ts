@@ -4,9 +4,24 @@
 // Tab-autocomplete (main.gox's OnKeyDown Tab case, spellcheck.go's
 // tryAutocomplete) and the Settings panel's own "Spell check language"
 // picker (langpack.go's download-then-cache flow, spellmodel.go's
-// availableLanguages).
+// availableLanguages). The Spanish pack itself is mocked (mockEsDictGz
+// below) rather than fetched for real -- see that const's own doc
+// comment for why.
 import type { Page } from 'playwright';
+import { gzipSync } from 'node:zlib';
 import { assert, docState, field, clearDoc, clickCanvas, report, launchEditor } from './testkit';
+
+// mockEsDictGz is a tiny stand-in for the real dict/es.txt.gz (the
+// real one is ~1.4MB, sourced from lorenbrichter/Words -- see
+// dict/README.md) -- just enough words for this script's own
+// assertions ("hola" flagged clean, everything else not a Spanish
+// word) to hold. Mocked at the network layer (page.route below)
+// rather than fetching the real file: a multi-hundred-KB download is
+// real, CI-runner-network-dependent latency this script's own
+// "exactly one fetch, and it finished" assertions have no business
+// depending on -- langpack.go's own fetch-decompress-cache pipeline
+// (the actual thing under test) doesn't care how big the payload is.
+const mockEsDictGz = gzipSync(Buffer.from('hola\nadios\ngracias\n', 'utf8'));
 
 // openLanguagePanel opens #language-panel through its own real entry
 // point -- the File menu's "Language…" item -- rather than reaching
@@ -108,7 +123,7 @@ async function openLanguagePanel(page: Page) {
   let esFetches = 0;
   await page.route('**/dict/es.txt.gz', route => {
     esFetches++;
-    route.continue();
+    route.fulfill({ status: 200, contentType: 'application/gzip', body: mockEsDictGz });
   });
 
   await openLanguagePanel(page);
@@ -116,6 +131,22 @@ async function openLanguagePanel(page: Page) {
   await page.selectOption('#settings-spellcheck-language', 'es');
   await page.click('#settings-spellcheck-save');
   assert(await page.locator('#language-panel').isHidden(), 'Save closed the Language panel');
+
+  // config.SpellCheckLanguage (langpack.go's saveLanguagePanel) updates
+  // synchronously, well before ensureLanguageLoaded's own goroutine is
+  // even scheduled, so polling #doc-state's own "spellLanguage=es &&
+  // spellLanguageLoading=false" alone can trivially satisfy itself the
+  // instant Save's synchronous half returns -- spellLanguageLoading's
+  // zero-value is already false. Waiting for the mocked network request
+  // to actually land first (spellcheck_cdp_test.go's own
+  // waitForLanguageDownloadCDP hit this same race first; see its doc
+  // comment) closes that window: only once the real fetch is confirmed
+  // issued is the very next #doc-state poll trustworthy.
+  const fetchDeadline = Date.now() + 15000;
+  while (esFetches === 0) {
+    if (Date.now() > fetchDeadline) throw new Error('no request for dict/es.txt.gz observed within 15s');
+    await page.waitForTimeout(20);
+  }
 
   await page.waitForFunction(() => {
     const s = document.getElementById('doc-state')!.textContent || '';

@@ -18,8 +18,6 @@
 package editor
 
 import (
-	"syscall/js"
-
 	"github.com/elaous/gojiberry/domrt/browser"
 )
 
@@ -85,10 +83,7 @@ func (ed *editor) exportAs(format string) {
 // nothing else should still be holding this one open by the time this
 // returns.
 func (ed *editor) downloadFile(name, mimeType, content string) {
-	blob := js.Global().Get("Blob").New(
-		[]any{content},
-		map[string]any{"type": mimeType},
-	)
+	blob := jsNewBlob(content, mimeType)
 	url := browser.CreateObjectURL(browser.WrapFile(blob))
 	defer browser.RevokeObjectURL(url)
 
@@ -109,12 +104,7 @@ func (ed *editor) downloadFile(name, mimeType, content string) {
 // accepts directly with no string/UTF-16 step in between. Otherwise
 // this is the same object-URL/<a download> dance downloadFile uses.
 func (ed *editor) downloadBinaryFile(name, mimeType string, content []byte) {
-	array := js.Global().Get("Uint8Array").New(len(content))
-	js.CopyBytesToJS(array, content)
-	blob := js.Global().Get("Blob").New(
-		[]any{array},
-		map[string]any{"type": mimeType},
-	)
+	blob := jsNewBlob(jsUint8ArrayFromBytes(content), mimeType)
 	url := browser.CreateObjectURL(browser.WrapFile(blob))
 	defer browser.RevokeObjectURL(url)
 

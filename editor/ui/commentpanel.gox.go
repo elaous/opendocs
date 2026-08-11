@@ -20,20 +20,7 @@ import "github.com/elaous/gojiberry/gox"
 // rather than a fixed viewport corner, so it needs a way to be moved
 // out of the way afterward.
 func CommentPanel() gox.Node {
-	return gox.El("div", []gox.Attr{gox.A("id", "comment-panel"), gox.A("class", "find-panel hidden")},
-		gox.El("span", []gox.Attr{
-			gox.A("id", "comment-panel-drag"), gox.A("class", "panel-drag-handle"),
-			gox.A("title", "Drag to move"), gox.A("aria-hidden", "true"),
-		}, gox.Text("⠿⠿")),
-		gox.El("label", nil,
-			gox.Text("Comment "),
-			gox.El("textarea", []gox.Attr{
-				gox.A("id", "comment-text"), gox.A("rows", "3"), gox.A("placeholder", "Add a comment..."),
-			}),
-		),
-		btn("comment-insert", "Add this comment", "Add"),
-		btn("comment-cancel", "Close", "×"),
-	)
+	return gox.El("div", []gox.Attr{gox.A("id", "comment-panel"), gox.A("class", "find-panel hidden")}, gox.El("span", []gox.Attr{gox.A("id", "comment-panel-drag"), gox.A("class", "panel-drag-handle"), gox.A("title", "Drag to move"), gox.A("aria-hidden", "true")}, gox.Text("⠿⠿")), gox.El("label", nil, gox.Text("Comment "), gox.El("textarea", []gox.Attr{gox.A("id", "comment-text"), gox.A("rows", "3"), gox.A("placeholder", "Add a comment...")})), gox.Child(btn("comment-insert", "Add this comment", "Add")), gox.Child(btn("comment-cancel", "Close", "×")))
 }
 
 // CommentsPanel renders #comments-panel: the review-comments sidebar
@@ -49,19 +36,14 @@ func CommentPanel() gox.Node {
 // empty-state message instead of a blank list.
 func CommentsPanel() gox.Node {
 	children := append(panelHeading("comments-close", "Comments"),
-		gox.El("div", []gox.Attr{gox.A("id", "comments-filter-tabs"), gox.A("class", "comments-filter-tabs")},
-			commentFilterTab("comments-filter-all", "All"),
-			commentFilterTab("comments-filter-tome", "To Me"),
-			commentFilterTab("comments-filter-open", "Open"),
-			commentFilterTab("comments-filter-resolved", "Resolved"),
-		),
+		gox.El("div", []gox.Attr{gox.A("id", "comments-filter-tabs"), gox.A("class", "comments-filter-tabs")}, gox.Child(commentFilterTab("comments-filter-all", "All")), gox.Child(commentFilterTab("comments-filter-tome", "To Me")), gox.Child(commentFilterTab("comments-filter-open", "Open")), gox.Child(commentFilterTab("comments-filter-resolved", "Resolved"))),
 		gox.El("div", []gox.Attr{gox.A("id", "comments-list")}),
 	)
 	return modalPanel("comments-panel", "comments-inner", children...)
 }
 
 func commentFilterTab(id, label string) gox.Node {
-	return gox.El("button", []gox.Attr{gox.A("id", id), gox.A("class", "comment-filter-tab")}, gox.Text(label))
+	return gox.El("button", []gox.Attr{gox.A("id", gox.AttrVal(id)), gox.A("class", "comment-filter-tab")}, gox.Child(label))
 }
 
 // CommentPreview renders #comment-preview: the pointer-following hover

@@ -224,15 +224,16 @@ func TestDocManagerEndToEndCDP(t *testing.T) {
 	checkCDP(t, countCDP(t, ed, "#docmanager-contextmenu button") == 0,
 		"the context menu should close itself after an action, not stay open")
 
-	// Delete (after accepting the confirmation dialog it raises)
-	// removes the second document entirely.
-	ed.setNextDialog(true, "")
+	// Delete moves the second document to the trash (no confirmation
+	// dialog -- that's a reversible move now, see trash_cdp_test.go for
+	// the trash view itself) -- it drops out of this normal view
+	// immediately, the same as if it were really gone.
 	openCardMenu("Second document")
 	clickDocMenuItem("Delete")
 	waitForCountCDP(t, ed, ".docmanager-card", 2, 5*time.Second)
 	checkCDP(t, countCDP(t, ed, ".docmanager-card") == 2, "expected 2 listed documents after Delete, got %d", countCDP(t, ed, ".docmanager-card"))
 	checkCDP(t, boxOfCardWithTitleCDP(t, ed, ".docmanager-card", ".docmanager-title", "Second document") == nil,
-		"the deleted document should no longer be listed")
+		"the deleted document should no longer be listed in the normal view")
 
 	reportCDP(t, ed)
 }

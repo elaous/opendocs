@@ -17,30 +17,21 @@ import "github.com/elaous/gojiberry/gox"
 // hardcoded too.
 func LanguagePanel() gox.Node {
 	children := append(panelHeading("language-close", "Language"),
-		gox.El("label", nil,
-			gox.El("input", []gox.Attr{gox.A("type", "checkbox"), gox.A("id", "settings-spellcheck-enabled")}),
-			gox.Text(" Check spelling"),
-		),
-		gox.El("label", nil,
-			gox.Text("Spell check language "),
-			gox.El("select", []gox.Attr{gox.A("id", "settings-spellcheck-language")},
-				opt("en", "English"),
-				opt("es", "Spanish (Español)"),
-				opt("fr", "French (Français)"),
-				opt("de", "German (Deutsch)"),
-			),
-		),
-		gox.El("p", nil,
-			gox.Text("Status: "),
-			gox.El("span", []gox.Attr{gox.A("id", "settings-spellcheck-language-status")}, gox.Text("")),
-		),
-		gox.El("p", []gox.Attr{gox.A("class", "language-panel-hint")},
-			gox.Text("English is built in and always available offline. Every other language "+
-				"downloads the first time it's selected, then stays cached in this browser."),
-		),
-		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-			btn("settings-spellcheck-save", "Save language settings", "Save"),
-		),
+		<label><input type="checkbox" id="settings-spellcheck-enabled"/> Check spelling</label>,
+		<label>Spell check language <select id="settings-spellcheck-language">
+			<Opt value="en">English</Opt>
+			<Opt value="es">Spanish (Español)</Opt>
+			<Opt value="fr">French (Français)</Opt>
+			<Opt value="de">German (Deutsch)</Opt>
+		</select></label>,
+		<p>Status: <span id="settings-spellcheck-language-status"></span></p>,
+		<p class="language-panel-hint">
+			{gox.Text("English is built in and always available offline. Every other language " +
+				"downloads the first time it's selected, then stays cached in this browser.")}
+		</p>,
+		<div class="style-editor-actions">
+			{btn("settings-spellcheck-save", "Save language settings", "Save")}
+		</div>,
 	)
 	return modalPanel("language-panel", "", children...)
 }

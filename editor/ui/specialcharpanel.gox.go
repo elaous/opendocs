@@ -9,14 +9,8 @@ import "github.com/elaous/gojiberry/gox"
 // #specialchar-font font-browse picker alongside the curated table.
 func SpecialCharPanel() gox.Node {
 	children := append(panelHeading("specialchar-close", "Special Characters"),
-		gox.El("select", []gox.Attr{
-			gox.A("id", "specialchar-font"),
-			gox.A("title", "Browse a specific font's own real symbols, instead of the curated list"),
-		}, opt("", "Common Symbols")),
-		gox.El("input", []gox.Attr{
-			gox.A("type", "text"), gox.A("id", "specialchar-search"),
-			gox.A("placeholder", "Search by name (e.g. arrow, euro)"),
-		}),
+		gox.El("select", []gox.Attr{gox.A("id", "specialchar-font"), gox.A("title", "Browse a specific font's own real symbols, instead of the curated list")}, Opt(OptProps{Value: "", Children: []gox.Node{gox.Text("Common Symbols")}})),
+		gox.El("input", []gox.Attr{gox.A("type", "text"), gox.A("id", "specialchar-search"), gox.A("placeholder", "Search by name (e.g. arrow, euro)")}),
 		gox.El("div", []gox.Attr{gox.A("id", "specialchar-grid"), gox.A("class", "specialchar-grid")}),
 	)
 	return modalPanel("specialchar-panel", "specialchar-inner", children...)

@@ -10,14 +10,5 @@ import "github.com/elaous/gojiberry/gox"
 // (task #80), a textarea rather than a plain text input since a
 // footnote's own note is prose, not a short label.
 func FootnotePanel() gox.Node {
-	return gox.El("div", []gox.Attr{gox.A("id", "footnote-panel"), gox.A("class", "find-panel hidden")},
-		gox.El("label", nil,
-			gox.Text("Footnote "),
-			gox.El("textarea", []gox.Attr{
-				gox.A("id", "footnote-text"), gox.A("rows", "3"), gox.A("placeholder", "Add a footnote..."),
-			}),
-		),
-		btn("footnote-insert", "Insert this footnote", "Insert"),
-		btn("footnote-cancel", "Close", "×"),
-	)
+	return gox.El("div", []gox.Attr{gox.A("id", "footnote-panel"), gox.A("class", "find-panel hidden")}, gox.El("label", nil, gox.Text("Footnote "), gox.El("textarea", []gox.Attr{gox.A("id", "footnote-text"), gox.A("rows", "3"), gox.A("placeholder", "Add a footnote...")})), gox.Child(btn("footnote-insert", "Insert this footnote", "Insert")), gox.Child(btn("footnote-cancel", "Close", "×")))
 }

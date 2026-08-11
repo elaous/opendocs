@@ -80,7 +80,7 @@
       </span><span class="gj-tooltip">
         <button id="file-menu-import-pdf" class="flat-btn">
           <span class="material-symbols-outlined" aria-hidden="true">picture_as_pdf</span><span id="file-menu-import-pdf-label">Import PDF…</span>
-        </button><span class="gj-tooltip-bubble gj-tooltip-right" role="tooltip">Start a new document from a PDF file's own extracted text (formatting/layout are not preserved)</span>
+        </button><span class="gj-tooltip-bubble gj-tooltip-right" role="tooltip">Start a new document from a PDF file&#39;s own extracted text (formatting/layout are not preserved)</span>
       </span><span class="gj-tooltip">
         <button id="file-menu-open" class="flat-btn">
           <span class="material-symbols-outlined" aria-hidden="true">folder_open</span><span id="file-menu-open-label">Open Documents…</span>
@@ -163,8 +163,7 @@
         </div>
       </div>
     </div>
-    <input id="docx-import-file-input" class="hidden-input" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
-    <input id="pdf-import-file-input" class="hidden-input" type="file" accept=".pdf,application/pdf">
+    <input id="docx-import-file-input" class="hidden-input" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"><input id="pdf-import-file-input" class="hidden-input" type="file" accept=".pdf,application/pdf">
   </span><span class="gj-tooltip">
     <button id="toolbar-undo" aria-label="Undo (Ctrl/Cmd+Z)"><span class="material-symbols-outlined" aria-hidden="true">undo</span></button><span class="gj-tooltip-bubble gj-tooltip-bottom" role="tooltip">Undo (Ctrl/Cmd+Z)</span>
   </span><span class="gj-tooltip">
@@ -717,7 +716,9 @@
     <div class="docmanager-toolbar">
       <span class="gj-tooltip">
         <button id="docmanager-new">New Document</button><span class="gj-tooltip-bubble gj-tooltip-bottom" role="tooltip">Create a new, empty document</span>
-      </span><input id="docmanager-search" type="text" placeholder="Search documents..."><span class="gj-tooltip">
+      </span><span class="gj-tooltip">
+        <button id="docmanager-trash-toggle" aria-label="View trash"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button><span class="gj-tooltip-bubble gj-tooltip-bottom" role="tooltip">View trash</span>
+      </span><button id="docmanager-empty-trash" class="hidden" title="Permanently delete every document in the trash">Empty Trash</button><input id="docmanager-search" type="text" placeholder="Search documents..."><span class="gj-tooltip">
         <select id="docmanager-sort">
           <option value="modified" selected="selected">Last modified</option><option value="name">Name</option>
         </select><span class="gj-tooltip-bubble gj-tooltip-bottom" role="tooltip">Sort by</span>
@@ -879,6 +880,21 @@ self.shout = async function () {
     </div>
   </div>
 </div>
+<div id="confirm-modal" class="style-editor hidden">
+  <div class="style-editor-inner settings-inner confirm-inner">
+    <button id="confirm-close" class="style-editor-closebtn" title="Close">×</button>
+    <h3 id="confirm-heading"></h3>
+    <p id="confirm-message"></p>
+    <div class="style-editor-actions">
+      <span class="gj-tooltip">
+        <button id="confirm-cancel">Cancel</button><span class="gj-tooltip-bubble gj-tooltip-bottom" role="tooltip">Cancel (Escape)</span>
+      </span><span class="gj-tooltip">
+        <button id="confirm-ok"></button><span class="gj-tooltip-bubble gj-tooltip-bottom" role="tooltip">Confirm (Enter)</span>
+      </span>
+    </div>
+  </div>
+</div>
+<div id="breadcrumb-bar" class="breadcrumb-bar"></div>
 <div id="canvas-wrap">
   <canvas id="editor-canvas" width="720" height="640"></canvas>
 </div>

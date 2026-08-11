@@ -13,9 +13,7 @@ import "github.com/elaous/gojiberry/gox"
 // itself automatically while a named version only ever exists because
 // someone asked for one.
 func VersionPanel() gox.Node {
-	toolbar := gox.El("div", []gox.Attr{gox.A("class", "version-toolbar")},
-		btn("version-save-now", "Save the current state as a new named version", "Save Version Now"),
-	)
+	toolbar := gox.El("div", []gox.Attr{gox.A("class", "version-toolbar")}, gox.Child(btn("version-save-now", "Save the current state as a new named version", "Save Version Now")))
 	children := append(panelHeading("version-close", "Version History"),
 		toolbar,
 		gox.El("div", []gox.Attr{gox.A("id", "version-list")}),

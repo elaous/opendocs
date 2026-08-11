@@ -5,7 +5,7 @@ package ui
 import "github.com/elaous/gojiberry/gox"
 
 func code(s string) gox.Node {
-	return gox.El("code", nil, gox.Text(s))
+	return gox.El("code", nil, gox.Child(s))
 }
 
 const pluginsSourcePlaceholder = `OpenDocs.registerCommand('shout', 'Uppercase selection');
@@ -17,27 +17,11 @@ self.shout = async function () {
 // PluginsPanel renders #plugins-panel: the sandboxed-Worker plugin
 // loader (pluginapi.go/plugin.go).
 func PluginsPanel() gox.Node {
-	hint := gox.El("p", []gox.Attr{gox.A("class", "plugins-hint")},
-		gox.Text("Runs in a sandboxed Worker -- no DOM/window access, only "),
-		code("OpenDocs.*"), gox.Text(": "),
-		code("toggleFormat"), gox.Text(", "),
-		code("transformCase"), gox.Text(", "),
-		code("applyStyle"), gox.Text(", "),
-		code("findReplace"), gox.Text(", "),
-		code("insertText"), gox.Text(", "),
-		code("getText"), gox.Text(", "),
-		code("registerCommand"), gox.Text(", "),
-		code("log"), gox.Text("."),
-	)
+	hint := gox.El("p", []gox.Attr{gox.A("class", "plugins-hint")}, gox.Text("Runs in a sandboxed Worker -- no DOM/window access, only "), gox.Child(code("OpenDocs.*")), gox.Text(": "), gox.Child(code("toggleFormat")), gox.Text(", "), gox.Child(code("transformCase")), gox.Text(", "), gox.Child(code("applyStyle")), gox.Text(", "), gox.Child(code("findReplace")), gox.Text(", "), gox.Child(code("insertText")), gox.Text(", "), gox.Child(code("getText")), gox.Text(", "), gox.Child(code("registerCommand")), gox.Text(", "), gox.Child(code("log")), gox.Text("."))
 	children := append(panelHeading("plugins-close", "Plugins"),
 		hint,
-		gox.El("textarea", []gox.Attr{
-			gox.A("id", "plugins-source"), gox.A("rows", "8"),
-			gox.A("placeholder", pluginsSourcePlaceholder),
-		}),
-		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")},
-			btn("plugins-load", "Load the plugin script below -- more than one plugin can be loaded at once", "Load Plugin"),
-		),
+		gox.El("textarea", []gox.Attr{gox.A("id", "plugins-source"), gox.A("rows", "8"), gox.A("placeholder", gox.AttrVal(pluginsSourcePlaceholder))}),
+		gox.El("div", []gox.Attr{gox.A("class", "style-editor-actions")}, gox.Child(btn("plugins-load", "Load the plugin script below -- more than one plugin can be loaded at once", "Load Plugin"))),
 		gox.El("div", []gox.Attr{gox.A("id", "plugins-commands"), gox.A("class", "plugins-commands")}),
 		gox.El("div", []gox.Attr{gox.A("id", "plugins-log"), gox.A("class", "plugins-log")}),
 	)

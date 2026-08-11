@@ -140,3 +140,25 @@ lint:
 .PHONY: clean
 clean:
 	rm -f main.wasm wasm_exec.js
+
+# apidocs regenerates docs/api/*.txt, a plain-text `go doc -all` dump
+# per package -- gojiberry's own docs/*.txt already establish this
+# convention (see that repo's own docs/README.md); this mirrors it
+# here. Packages built entirely from `js && wasm`-tagged files (the
+# top-level editor package itself, voice/braille/translate) need
+# GOOS=js GOARCH=wasm to resolve at all; the rest build natively.
+.PHONY: apidocs
+apidocs:
+	GOOS=js GOARCH=wasm go doc -all . > ../docs/api/editor.txt
+	go doc -all ./model > ../docs/api/model.txt
+	go doc -all ./export > ../docs/api/export.txt
+	go doc -all ./docximport > ../docs/api/docximport.txt
+	go doc -all ./featureserver > ../docs/api/featureserver.txt
+	go doc -all ./grammarllm > ../docs/api/grammarllm.txt
+	go doc -all ./pdftext > ../docs/api/pdftext.txt
+	go doc -all ./storage > ../docs/api/storage.txt
+	go doc -all ./telemetry > ../docs/api/telemetry.txt
+	go doc -all ./ui > ../docs/api/ui.txt
+	GOOS=js GOARCH=wasm go doc -all ./voice > ../docs/api/voice.txt
+	GOOS=js GOARCH=wasm go doc -all ./braille > ../docs/api/braille.txt
+	GOOS=js GOARCH=wasm go doc -all ./translate > ../docs/api/translate.txt

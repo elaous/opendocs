@@ -35,6 +35,7 @@ import (
 	"fmt"
 	"strings"
 	"syscall/js"
+	"time"
 
 	"github.com/elaous/gojiberry/domrt/browser"
 	"github.com/elaous/gojiberry/domrt/html"
@@ -111,6 +112,28 @@ func (ed *editor) wireDocumentManager() {
 		ed.docManagerTagFilter = tagFilter.GetValue()
 		ed.applyDocumentManagerFilter()
 	})
+	ed.on("docmanager-trash-toggle", "click", ed.toggleDocManagerTrash)
+	ed.on("docmanager-empty-trash", "click", ed.emptyTrash)
+}
+
+// toggleDocManagerTrash flips between the document manager's own
+// normal view and its trash view, updating the panel's own heading
+// (#docmanager-heading, panelHeading's own id) and New Document/Empty
+// Trash buttons' visibility to match -- New Document makes no sense
+// while looking at the trash, and Empty Trash makes no sense outside
+// it.
+func (ed *editor) toggleDocManagerTrash() {
+	ed.docManagerShowTrash = !ed.docManagerShowTrash
+	if ed.docManagerShowTrash {
+		ed.element("docmanager-heading").SetTextContent("Trash")
+		ed.element("docmanager-new").ClassListAdd("hidden")
+		ed.element("docmanager-empty-trash").ClassListRemove("hidden")
+	} else {
+		ed.element("docmanager-heading").SetTextContent("Documents")
+		ed.element("docmanager-new").ClassListRemove("hidden")
+		ed.element("docmanager-empty-trash").ClassListAdd("hidden")
+	}
+	ed.applyDocumentManagerFilter()
 }
 
 // openDocumentManager shows the panel, resets its search box to empty
@@ -124,6 +147,10 @@ func (ed *editor) openDocumentManager() {
 	ed.element("docmanager-search").SetValue("")
 	ed.docManagerTagFilter = ""
 	ed.element("docmanager-tag-filter").SetValue("")
+	ed.docManagerShowTrash = false
+	ed.element("docmanager-heading").SetTextContent("Documents")
+	ed.element("docmanager-new").ClassListRemove("hidden")
+	ed.element("docmanager-empty-trash").ClassListAdd("hidden")
 	ed.renderDocumentManagerList()
 }
 
@@ -162,9 +189,30 @@ func (ed *editor) renderDocumentManagerList() {
 			}
 			summaries = append(summaries, model.SummarizeDocument(meta, data))
 		}
-		ed.docManagerSummaries = summaries
+		ed.docManagerSummaries = ed.sweepExpiredTrash(summaries)
 		ed.applyDocumentManagerFilter()
 	}()
+}
+
+// sweepExpiredTrash permanently removes (a real storage.Delete, no
+// confirmation dialog -- the 30-day wait in the trash already served
+// as the confirmation) every entry that's sat in the trash past
+// model.TrashRetentionDays, returning summaries with those entries
+// dropped. Runs once per renderDocumentManagerList (every time the
+// panel is opened) -- the closest a client-only app with no
+// server-side cron of its own can get to "check on a schedule,"
+// short of a storage backend that enforces retention itself.
+func (ed *editor) sweepExpiredTrash(summaries []model.DocumentSummary) []model.DocumentSummary {
+	now := time.Now()
+	var out []model.DocumentSummary
+	for _, s := range summaries {
+		if model.IsTrashExpired(s, now) {
+			_ = ed.storage.Delete(s.ID) // best-effort; a failure just leaves it for the next sweep to retry
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // applyDocumentManagerFilter re-filters/re-sorts ed.docManagerSummaries
@@ -173,9 +221,27 @@ func (ed *editor) renderDocumentManagerList() {
 // re-renders. No storage round trip -- see filterDocumentSummaries's
 // own doc comment for why re-filtering what's already in memory, not
 // a fresh List/Load, is what runs on every keystroke/change here.
+//
+// The base list this filters from depends on the view: the trash view
+// always starts from model.TrashedDocumentSummaries; the normal view
+// starts from model.ActiveDocumentSummaries (trash excluded) with an
+// empty query, but widens to every summary -- active and trashed
+// alike -- the moment there's a real search query, so a trashed
+// document a user is looking for still turns up (tagged red by
+// renderDocumentManagerCards) instead of looking like it never
+// existed.
 func (ed *editor) applyDocumentManagerFilter() {
 	ed.populateDocManagerTagFilterOptions()
-	filtered := model.FilterDocumentSummaries(ed.docManagerSummaries, ed.docManagerQuery)
+	var base []model.DocumentSummary
+	switch {
+	case ed.docManagerShowTrash:
+		base = model.TrashedDocumentSummaries(ed.docManagerSummaries)
+	case ed.docManagerQuery != "":
+		base = ed.docManagerSummaries
+	default:
+		base = model.ActiveDocumentSummaries(ed.docManagerSummaries)
+	}
+	filtered := model.FilterDocumentSummaries(base, ed.docManagerQuery)
 	filtered = model.FilterDocumentSummariesByTag(filtered, ed.docManagerTagFilter)
 	// filterDocumentSummaries*'s own doc comments: both return their
 	// input slice as-is when the filter is empty -- sort a copy
@@ -245,22 +311,33 @@ func (ed *editor) renderDocumentManagerCards(summaries []model.DocumentSummary) 
 	releaseJSFuncs(ed.docManagerCardFuncs)
 	ed.docManagerCardFuncs = nil
 	if len(summaries) == 0 {
-		if ed.docManagerQuery != "" {
+		switch {
+		case ed.docManagerQuery != "":
 			ed.renderDocumentManagerMessage("No documents match \"" + ed.docManagerQuery + "\"")
-		} else {
+		case ed.docManagerShowTrash:
+			ed.renderDocumentManagerMessage("Trash is empty")
+		default:
 			ed.renderDocumentManagerMessage("No saved documents yet")
 		}
 		return
 	}
 	currentID := ed.docID
+	now := time.Now()
 	grid := ed.element("docmanager-list")
 	grid.SetInnerHTML("")
 	for _, s := range summaries {
-		id := s.ID
+		id, trashed := s.ID, s.Deleted
 		card := ed.document.CreateElement("div")
 		card.ClassListAdd("docmanager-card")
 		if id == currentID {
 			card.ClassListAdd("docmanager-current")
+		}
+		if trashed {
+			card.ClassListAdd("docmanager-trashed")
+			tag := ed.document.CreateElement("span")
+			tag.ClassListAdd("docmanager-trashed-tag")
+			tag.SetTextContent("Trashed")
+			card.AppendChild(tag)
 		}
 
 		preview := ed.document.CreateElement("div")
@@ -276,7 +353,11 @@ func (ed *editor) renderDocumentManagerCards(summaries []model.DocumentSummary) 
 		info.AppendChild(title)
 		meta := ed.document.CreateElement("div")
 		meta.ClassListAdd("docmanager-meta")
-		meta.SetTextContent(model.DocumentManagerMetaText(s))
+		if trashed {
+			meta.SetTextContent(model.TrashExpiryText(s, now))
+		} else {
+			meta.SetTextContent(model.DocumentManagerMetaText(s))
+		}
 		info.AppendChild(meta)
 		if len(s.Tags) > 0 {
 			tags := ed.document.CreateElement("div")
@@ -291,14 +372,18 @@ func (ed *editor) renderDocumentManagerCards(summaries []model.DocumentSummary) 
 		}
 		card.AppendChild(info)
 
-		if id != currentID {
+		// A trashed card doesn't open on click -- restoring it first
+		// (the context menu's own Restore) is the deliberate extra
+		// step, the same "not directly usable until you take it out of
+		// the trash" behavior a real file manager's own trash gives.
+		if id != currentID && !trashed {
 			openFn := jsFuncOf(func() { ed.openDocument(id) })
 			card.AddEventListener("click", openFn)
 			ed.docManagerCardFuncs = append(ed.docManagerCardFuncs, openFn)
 		}
-		ctxFn := card.OnContextMenu(func(x, y float64) { ed.openDocManagerMenu(id, x, y) })
+		ctxFn := card.OnContextMenu(func(x, y float64) { ed.openDocManagerMenu(id, trashed, x, y) })
 		ed.docManagerCardFuncs = append(ed.docManagerCardFuncs, ctxFn)
-		ed.docManagerCardFuncs = append(ed.docManagerCardFuncs, ed.wireDocManagerLongPress(card, id)...)
+		ed.docManagerCardFuncs = append(ed.docManagerCardFuncs, ed.wireDocManagerLongPress(card, id, trashed)...)
 
 		grid.AppendChild(card)
 	}
@@ -321,7 +406,7 @@ func (ed *editor) renderDocumentManagerCards(summaries []model.DocumentSummary) 
 // (touchstart/touchmove/touchend) so the caller can track them
 // alongside card's own other listeners for release on the next
 // rebuild -- see docManagerCardFuncs's own doc comment.
-func (ed *editor) wireDocManagerLongPress(card *html.Element, id string) []js.Func {
+func (ed *editor) wireDocManagerLongPress(card *html.Element, id string, trashed bool) []js.Func {
 	window := browser.Window()
 	timerActive := false
 	var timerID int
@@ -350,7 +435,7 @@ func (ed *editor) wireDocManagerLongPress(card *html.Element, id string) []js.Fu
 		timerID = window.SetTimeout(func() {
 			timerActive = false
 			fired = true
-			ed.openDocManagerMenu(id, startX, startY)
+			ed.openDocManagerMenu(id, trashed, startX, startY)
 		}, docManagerLongPressMS)
 		return nil
 	})
@@ -392,7 +477,7 @@ func (ed *editor) wireDocManagerLongPress(card *html.Element, id string) []js.Fu
 // container), so opening a second menu implicitly closes whatever was
 // already showing -- at most one is ever open. The full-viewport
 // backdrop underneath closes it on any outside click.
-func (ed *editor) openDocManagerMenu(id string, x, y float64) {
+func (ed *editor) openDocManagerMenu(id string, trashed bool, x, y float64) {
 	releaseJSFuncs(ed.docManagerMenuFuncs)
 	ed.docManagerMenuFuncs = nil
 	root := ed.element("docmanager-contextmenu")
@@ -422,9 +507,14 @@ func (ed *editor) openDocManagerMenu(id string, x, y float64) {
 		menu.AppendChild(btn)
 	}
 
-	item("content_copy", "Duplicate", "Duplicate this document", func() { ed.duplicateDocument(id) })
-	item("sell", "Edit Tags…", "Edit this document's own tags", func() { ed.editDocumentTags(id) })
-	item("delete", "Delete", "Delete this document", func() { ed.deleteDocument(id) })
+	if trashed {
+		item("restore_from_trash", "Restore", "Move this document out of the trash", func() { ed.restoreDocument(id) })
+		item("delete_forever", "Delete Permanently", "Permanently delete this document -- this can't be undone", func() { ed.permanentlyDeleteDocument(id) })
+	} else {
+		item("content_copy", "Duplicate", "Duplicate this document", func() { ed.duplicateDocument(id) })
+		item("sell", "Edit Tags…", "Edit this document's own tags", func() { ed.editDocumentTags(id) })
+		item("delete", "Delete", "Move this document to the trash", func() { ed.deleteDocument(id) })
+	}
 
 	root.AppendChild(menu)
 }
@@ -634,21 +724,21 @@ func (ed *editor) editDocumentTags(id string) {
 	}()
 }
 
-// deleteDocument removes id from storage after a confirmation prompt
-// -- a destructive, unrecoverable action deserves one, the same
-// posture the page-size picker's own custom-size prompt takes for a
-// different kind of "ask before acting" moment. Deleting the
-// currently-open document leaves it open in the editor itself
-// (nothing forces a switch away); it just disappears from storage and
-// the list, the same way deleting a file a text editor still has open
-// doesn't close that editor.
-//
-// Guarded by tryBeginAsync/endAsync (task #164, key "doc-delete")
-// after the confirmation itself -- Confirm already blocks a second
-// click from opening its own dialog, but two already-confirmed clicks
-// queued up before the first Delete lands could otherwise both fire.
+// deleteDocument moves id to the trash (model.Document.SoftDelete) --
+// no confirmation dialog, since this step is fully reversible via
+// restoreDocument below. The document's own content is untouched,
+// just re-saved with Deleted/DeletedAt set, so it round-trips back
+// exactly. permanentlyDeleteDocument (below) is where the old
+// confirmAction dialog this function used to show moved to, since
+// that's the one truly irreversible step left in the trash system.
+// Deleting the currently-open document leaves it open in the editor
+// itself (nothing forces a switch away), the same posture this
+// function always took, just via a save rather than a real removal.
 func (ed *editor) deleteDocument(id string) {
-	if !browser.Window().Confirm("Delete this document? This can't be undone.") {
+	if id == ed.docID {
+		ed.doc.SoftDelete()
+		ed.save()
+		ed.setDocManagerSummaryTrashed(id, true, ed.doc.DeletedAt)
 		return
 	}
 	if !ed.tryBeginAsync("doc-delete") {
@@ -657,11 +747,127 @@ func (ed *editor) deleteDocument(id string) {
 	storage := ed.storage
 	go func() {
 		defer ed.endAsync("doc-delete")
-		if err := storage.Delete(id); err != nil {
+		data, ok, err := storage.Load(id)
+		if err != nil || !ok {
 			return
 		}
-		ed.renderDocumentManagerList()
+		d, err := model.UnmarshalDocument(string(data), "docmanager-trash")
+		if err != nil {
+			return
+		}
+		d.SoftDelete()
+		out, err := model.MarshalDocument(d)
+		if err != nil {
+			return
+		}
+		if err := storage.Save(id, []byte(out)); err != nil {
+			return
+		}
+		ed.setDocManagerSummaryTrashed(id, true, d.DeletedAt)
 	}()
+}
+
+// restoreDocument takes id back out of the trash -- the trash view's
+// own Restore action, the mirror image of deleteDocument. No
+// confirmation dialog: like the delete itself, this is fully
+// reversible (deleteDocument again).
+func (ed *editor) restoreDocument(id string) {
+	if id == ed.docID {
+		ed.doc.Restore()
+		ed.save()
+		ed.setDocManagerSummaryTrashed(id, false, "")
+		return
+	}
+	if !ed.tryBeginAsync("doc-restore") {
+		return
+	}
+	storage := ed.storage
+	go func() {
+		defer ed.endAsync("doc-restore")
+		data, ok, err := storage.Load(id)
+		if err != nil || !ok {
+			return
+		}
+		d, err := model.UnmarshalDocument(string(data), "docmanager-restore")
+		if err != nil {
+			return
+		}
+		d.Restore()
+		out, err := model.MarshalDocument(d)
+		if err != nil {
+			return
+		}
+		if err := storage.Save(id, []byte(out)); err != nil {
+			return
+		}
+		ed.setDocManagerSummaryTrashed(id, false, "")
+	}()
+}
+
+// setDocManagerSummaryTrashed patches ed.docManagerSummaries in place
+// -- deleteDocument/restoreDocument's own shared tail -- rather than a
+// full renderDocumentManagerList reload, the same "already know the
+// new value, just re-filter/re-sort what's in memory" posture
+// editDocumentTags's own live-doc branch takes for a tag edit.
+func (ed *editor) setDocManagerSummaryTrashed(id string, deleted bool, deletedAt string) {
+	for i := range ed.docManagerSummaries {
+		if ed.docManagerSummaries[i].ID == id {
+			ed.docManagerSummaries[i].Deleted = deleted
+			ed.docManagerSummaries[i].DeletedAt = deletedAt
+			break
+		}
+	}
+	ed.applyDocumentManagerFilter()
+}
+
+// permanentlyDeleteDocument removes id from storage for real, after a
+// confirmation dialog -- the one truly irreversible step the trash
+// system has left, the same "ask before acting" posture the old
+// deleteDocument (now just a soft, reversible move to the trash) used
+// to take for every delete. Guarded by tryBeginAsync/endAsync (task
+// #164) inside the confirmation's own callback, the same reasoning
+// the old deleteDocument's own doc comment gave: confirmAction already
+// blocks a second click from opening its own dialog while one is
+// showing, but two already-confirmed clicks queued up before the
+// first lands could otherwise both fire.
+func (ed *editor) permanentlyDeleteDocument(id string) {
+	ed.confirmAction("Delete permanently", "Permanently delete this document? This can't be undone.", "Delete Permanently", true, func() {
+		if !ed.tryBeginAsync("doc-delete-permanent") {
+			return
+		}
+		storage := ed.storage
+		go func() {
+			defer ed.endAsync("doc-delete-permanent")
+			if err := storage.Delete(id); err != nil {
+				return
+			}
+			ed.renderDocumentManagerList()
+		}()
+	})
+}
+
+// emptyTrash permanently deletes every currently-trashed document at
+// once, after a single confirmation dialog -- the trash view's own
+// bulk action, alongside permanentlyDeleteDocument's per-item one. A
+// no-op with nothing to confirm when the trash is already empty.
+func (ed *editor) emptyTrash() {
+	trashed := model.TrashedDocumentSummaries(ed.docManagerSummaries)
+	if len(trashed) == 0 {
+		return
+	}
+	ed.confirmAction("Empty trash", "Permanently delete all "+itoa(len(trashed))+" documents in the trash? This can't be undone.", "Empty Trash", true, func() {
+		if !ed.tryBeginAsync("doc-empty-trash") {
+			return
+		}
+		storage := ed.storage
+		go func() {
+			defer ed.endAsync("doc-empty-trash")
+			for _, s := range trashed {
+				_ = storage.Delete(s.ID) // best-effort; one failure shouldn't block the rest
+			}
+			ed.renderDocumentManagerList()
+		}()
+	})
 }
 
 // newDocumentFromManager starts a brand new, blank document: flushes

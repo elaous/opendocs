@@ -18,16 +18,12 @@ import "github.com/elaous/gojiberry/gox"
 // way a comment's own author gives Comments).
 func SpellGrammarPanel() gox.Node {
 	children := append(panelHeading("spellgrammar-close", "Spelling & Grammar"),
-		gox.El("div", []gox.Attr{gox.A("id", "spellgrammar-filter-tabs"), gox.A("class", "comments-filter-tabs")},
-			spellGrammarFilterTab("spellgrammar-filter-all", "All"),
-			spellGrammarFilterTab("spellgrammar-filter-spelling", "Spelling"),
-			spellGrammarFilterTab("spellgrammar-filter-grammar", "Grammar"),
-		),
+		gox.El("div", []gox.Attr{gox.A("id", "spellgrammar-filter-tabs"), gox.A("class", "comments-filter-tabs")}, gox.Child(spellGrammarFilterTab("spellgrammar-filter-all", "All")), gox.Child(spellGrammarFilterTab("spellgrammar-filter-spelling", "Spelling")), gox.Child(spellGrammarFilterTab("spellgrammar-filter-grammar", "Grammar"))),
 		gox.El("div", []gox.Attr{gox.A("id", "spellgrammar-list")}),
 	)
 	return modalPanel("spellgrammar-panel", "comments-inner", children...)
 }
 
 func spellGrammarFilterTab(id, label string) gox.Node {
-	return gox.El("button", []gox.Attr{gox.A("id", id), gox.A("class", "comment-filter-tab")}, gox.Text(label))
+	return gox.El("button", []gox.Attr{gox.A("id", gox.AttrVal(id)), gox.A("class", "comment-filter-tab")}, gox.Child(label))
 }
