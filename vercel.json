@@ -1,0 +1,10 @@
+{
+  "headers": [
+    {
+      "source": "/main.wasm",
+      "headers": [
+        { "key": "Content-Type", "value": "application/wasm" }
+      ]
+    }
+  ]
+}
