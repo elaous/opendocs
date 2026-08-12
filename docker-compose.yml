@@ -14,7 +14,10 @@
 # not `docker compose up` from inside opendocs itself -- every
 # `build.context` below is relative to *this file's own directory*
 # (Compose's own rule), so `..` means the shared parent, exactly the
-# layout the build contexts below assume.
+# layout the build contexts below assume. On a host that doesn't
+# already have gojiberry checked out there (a CI runner, a deploy
+# platform's build sandbox), run scripts/docker-prep.sh first -- see
+# that script's own doc comment and Dockerfile's own top comment.
 #
 # Every backend service is reachable at its own host port once up --
 # point the client at whichever ones you want:

@@ -1693,6 +1693,26 @@ depends on what:
   against whatever address the deployer actually exposes -- not
   attempted in this v1, which stays local-only (no `/auth/*` wired up
   in `docker-compose.yml` at all).
+
+  **Follow-up, done:** added `scripts/docker-prep.sh` for building
+  `editor`'s own image on a host that doesn't already have gojiberry
+  (a private repo) checked out as a sibling -- a CI runner, a deploy
+  platform's build sandbox. It clones/fetches gojiberry to `../
+  gojiberry` on the host *before* `docker build`/`docker compose
+  build` ever runs, using an ssh-agent-held deploy key (or
+  `GOJIBERRY_DEPLOY_KEY_PATH` for a non-interactive run), so
+  `Dockerfile`'s own `COPY gojiberry/ ./gojiberry/` and
+  `docker-compose.yml`'s own `context: ..`/`context: ../gojiberry`
+  entries stay exactly as they already were -- no Dockerfile/compose
+  changes, no BuildKit secret/ssh-mount plumbing inside the image
+  build itself. (An earlier version of this fix tried cloning
+  gojiberry *inside* the Dockerfile instead, via a BuildKit SSH mount
+  -- reverted in favor of this simpler host-side-prep-step split:
+  keeping the Dockerfile itself credential-free and exactly as
+  originally written is worth more than saving one extra script
+  invocation.) Not run against a real deploy key/build in this
+  session (no Docker daemon, no real gojiberry deploy key available
+  here) -- reviewed by hand and `bash -n`-checked for syntax only.
 - **Real, multi-service integration tests (task #161) and save-error
   fallback (task #161) are both Done** -- see CHANGELOG.md for the
   full writeup, including a real Dockerfile bug the integration test

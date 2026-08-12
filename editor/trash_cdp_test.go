@@ -9,6 +9,18 @@ package editor
 // trashed match (also tagged), Restore brings one back, and Delete
 // Permanently/Empty Trash (both behind a real confirm.go dialog,
 // unlike the now-instant soft Delete) remove one for good.
+//
+// Delete Permanently/Empty Trash's own confirm dialog is driven via
+// setNextDialog, not an in-app #confirm-modal wait: confirmAction
+// (confirm.go) tries a real window.confirm() first and only falls
+// back to #confirm-modal if that call *panics* (the Electron-under-
+// task-#175 case, where window.confirm() isn't implemented at all).
+// Headless Chromium's own window.confirm() is fully functional --
+// cdptestkit_test.go's own dialog listener answers it over CDP
+// (defaulting to accept, the same as every other native dialog this
+// suite drives) -- so it never panics here, and the in-app modal
+// fallback is consequently never reachable; waiting on #confirm-modal
+// instead of setNextDialog would hang forever.
 import (
 	"strings"
 	"testing"
@@ -52,14 +64,6 @@ func TestTrashEndToEndCDP(t *testing.T) {
 		xpath := `//*[@id="docmanager-contextmenu"]//button[contains(text(),"` + label + `")]`
 		if err := chromedp.Run(ed.ctx, chromedp.Click(xpath)); err != nil {
 			t.Fatalf("clicking document context menu item %q: %v", label, err)
-		}
-	}
-	confirmDialog := func() {
-		if err := chromedp.Run(ed.ctx,
-			chromedp.WaitVisible(`#confirm-modal:not(.hidden)`),
-			chromedp.Click("#confirm-ok", chromedp.ByID),
-		); err != nil {
-			t.Fatalf("accepting the confirm dialog: %v", err)
 		}
 	}
 
@@ -138,8 +142,8 @@ func TestTrashEndToEndCDP(t *testing.T) {
 	}
 	waitForCountCDP(t, ed, ".docmanager-card", 1, 5*time.Second)
 	openCardMenu("Doc A")
+	ed.setNextDialog(true, "")
 	clickDocMenuItem("Delete Permanently")
-	confirmDialog()
 	waitForCountCDP(t, ed, ".docmanager-card", 0, 5*time.Second)
 	checkCDP(t, strings.Contains(textContentCDP(t, ed, "#docmanager-list"), "Trash is empty"),
 		`expected "Trash is empty" once the last trashed document is permanently deleted`)
@@ -161,10 +165,10 @@ func TestTrashEndToEndCDP(t *testing.T) {
 		t.Fatalf("clicking the trash toggle: %v", err)
 	}
 	waitForCountCDP(t, ed, ".docmanager-card", 1, 5*time.Second)
+	ed.setNextDialog(true, "")
 	if err := chromedp.Run(ed.ctx, chromedp.Click("#docmanager-empty-trash", chromedp.ByID)); err != nil {
 		t.Fatalf("clicking Empty Trash: %v", err)
 	}
-	confirmDialog()
 	waitForCountCDP(t, ed, ".docmanager-card", 0, 5*time.Second)
 	checkCDP(t, strings.Contains(textContentCDP(t, ed, "#docmanager-list"), "Trash is empty"),
 		"expected the trash empty after Empty Trash")

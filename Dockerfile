@@ -18,6 +18,15 @@
 # already assumes. See docker-compose.yml, which sets this build
 # context up automatically as part of the full stack.
 #
+# On a host that doesn't already have gojiberry checked out next to
+# this repo (a CI runner, a deploy platform's build sandbox) --
+# gojiberry is a private repo, so that's a credentialed git clone, not
+# something this Dockerfile takes on itself -- run
+# scripts/docker-prep.sh first (needs an ssh-agent holding a deploy
+# key with read access to gojiberry, or GOJIBERRY_DEPLOY_KEY_PATH
+# pointing at one) to fetch it into place, then the `docker build`
+# above runs completely unmodified.
+#
 # No `go generate`/goxc/genindex step here: editor/*.gox.go and
 # editor/index.html's own GENERATED:BEGIN/END body are committed
 # source, kept in sync with their *.gox inputs by this repo's own
