@@ -489,6 +489,24 @@ func TestResetBlockIfEmptyDocClearsColumnGap(t *testing.T) {
 	}
 }
 
+// TestResetBlockIfEmptyDocClearsStyleName mirrors
+// TestResetBlockIfEmptyDocClearsColumnCount: a named paragraph style
+// (applied via the Style Editor) must not survive deleting the whole
+// document either, the same "clean blank slate" reasoning the other
+// fields here already get -- left alone, StyleForBlock would keep
+// applying it to whatever gets typed next regardless of Kind having
+// already reset to Paragraph. Found investigating task #216/OPE-63.
+func TestResetBlockIfEmptyDocClearsStyleName(t *testing.T) {
+	d := newTestDoc("hello")
+	d.Blocks[0].StyleName = "Heading 1"
+	d.Cursor, d.Anchor = 0, d.Len()
+	d.Backspace()
+
+	if got := d.Blocks[0].StyleName; got != "" {
+		t.Fatalf("Blocks[0].StyleName = %q, want \"\" after deleting the whole document", got)
+	}
+}
+
 // TestEffectiveColumnGapInheritsBackward mirrors
 // TestEffectiveColumnCountInheritsBackward exactly, resolving
 // ColumnGap (task #136) instead of ColumnCount.

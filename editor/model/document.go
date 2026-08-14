@@ -504,9 +504,22 @@ func (d *Document) deleteRange(lo, hi int) {
 // longer exists. Called once after insert/backspace/delete fan out
 // across every cursor, rather than per-cursor, since only the
 // *document's* final emptiness matters, not any single cursor's edit.
+//
+// StyleName resets too, for the same "clean blank slate" reason: left
+// alone, a named paragraph style (applied via the Style Editor, e.g. a
+// custom "Heading 1" with its own size/weight/outline level) survives
+// deleting everything and silently applies to whatever gets typed next
+// -- StyleForBlock only falls back to the block's own Kind when
+// StyleName is empty, so a leftover name wins outright regardless of
+// Kind having already been reset to Paragraph above. Found investigating
+// task #216/OPE-63 (typed text reportedly invisible after backspacing to
+// empty): ruled out as that bug's own cause -- no built-in paragraph
+// style sets Color -- but a real, separately confirmed gap against this
+// function's own doc comment, which already claimed StyleName was reset.
 func (d *Document) resetBlockIfEmptyDoc() {
 	if d.Len() == 0 && len(d.Blocks) > 0 {
 		d.Blocks[0].Kind = BlockParagraph
+		d.Blocks[0].StyleName = ""
 		d.Blocks[0].ColumnCount = 0
 		d.Blocks[0].ColumnGap = 0
 		d.Blocks[0].ColumnWidths = nil
