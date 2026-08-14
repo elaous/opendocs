@@ -336,6 +336,24 @@ type editor struct {
 	saveRetryTimerID     int
 	saveRetryTimerActive bool
 
+	// lastSyncedRemoteText/haveSyncedBaseline are flushSave's own
+	// reconciliation baseline (task OPE-44): the exact serialized text
+	// this client knows for a fact ed.storage actually holds, refreshed
+	// on the initial load and on every successful save. When a save-
+	// failure fallback is recovering (ed.saveFallbackActive) and the
+	// backend becomes reachable again, flushSave compares the backend's
+	// current content against this baseline before overwriting it -- a
+	// mismatch means something else wrote to the backend while this
+	// client was in fallback mode (another replica, docstore restored
+	// from an older snapshot, ...), which a blind overwrite would
+	// silently clobber (see handleSaveConflict). haveSyncedBaseline is
+	// false until a real baseline exists -- a fresh/never-synced
+	// document has nothing to compare against yet, so the very first
+	// save failure ever hit just falls back and retries as before this
+	// existed, with no conflict check possible.
+	lastSyncedRemoteText string
+	haveSyncedBaseline   bool
+
 	// config is the settings panel's own persisted state (theme,
 	// autosave interval, default page size for a new document) -- see
 	// config.go's own doc comment.
@@ -751,6 +769,7 @@ func newEditor(doc *html.Document) *editor {
 			adapter = &storage.RemoteAdapter{BaseURL: sharedServer, AuthHeaders: remoteAuthHeaders}
 		}
 	}
+	loadedDoc, syncedBaseline := loadDocument(adapter, docID, replica, syncURL != "", cfg.DefaultPageSize)
 	ed := &editor{
 		document:     doc,
 		canvas:       canvas,
@@ -758,7 +777,7 @@ func newEditor(doc *html.Document) *editor {
 		ctx:          canvas.GetContext2D(),
 		hidden:       doc.GetElementByID("editor-hidden-input"),
 		elementCache: map[string]*html.Element{},
-		doc:          loadDocument(adapter, docID, replica, syncURL != "", cfg.DefaultPageSize),
+		doc:          loadedDoc,
 		docID:        docID,
 		viewMode:     sharedMode == model.ShareModeView,
 		images:       map[string]*html.ImageElement{},
@@ -776,6 +795,9 @@ func newEditor(doc *html.Document) *editor {
 		commentsFilter:  model.DefaultCommentFilter,
 		keyBindings:     loadKeyBindings(),
 		debugLogging:    debugLoggingEnabled(),
+
+		lastSyncedRemoteText: syncedBaseline,
+		haveSyncedBaseline:   syncedBaseline != "",
 	}
 	ed.docManager = docmanager.New(ed)
 	if syncURL != "" {
@@ -880,18 +902,28 @@ func versionAutosaveIntervalMs() int {
 // would genuinely corrupt a shared document, not just look untidy --
 // unlike the solo case, there's no such thing as "nothing saved yet"
 // once other replicas might already hold real content.
-func loadDocument(storage storage.Adapter, docID, replica string, syncing bool, defaultPageSize string) *model.Document {
+// loadDocument also returns the raw serialized text the document was
+// actually restored from ("" when nothing was restored -- a fresh
+// document, or a corrupt/unparsable save): newEditor's own starting
+// reconciliation baseline (editor.lastSyncedRemoteText's doc comment).
+// Returning storage's own raw bytes rather than a fresh
+// MarshalDocument(d) of the just-unmarshaled result means flushSave's
+// later comparison is against exactly what the backend gave us, not a
+// re-encoding of it -- immune to a shape that happens to marshal
+// slightly differently (map key order, float formatting, ...) ever
+// manufacturing a false conflict.
+func loadDocument(storage storage.Adapter, docID, replica string, syncing bool, defaultPageSize string) (*model.Document, string) {
 	if data, ok, err := storage.Load(docID); err == nil && ok && len(data) > 0 {
 		if d, err := model.UnmarshalDocument(string(data), replica); err == nil {
 			d.Cursor = d.Len()
 			d.Anchor = d.Cursor
-			return d
+			return d, string(data)
 		}
 	}
 	if syncing {
 		d := model.NewDocumentWithReplica(replica)
 		d.PageSize = defaultPageSize
-		return d
+		return d, ""
 	}
 	d := model.NewDocumentWithReplica(replica)
 	d.PageSize = defaultPageSize
@@ -930,7 +962,7 @@ func loadDocument(storage storage.Adapter, docID, replica string, syncing bool, 
 		f.Italic = true
 		d.SetFmtAt(i, f)
 	}
-	return d
+	return d, ""
 }
 
 func itoa(n int) string {

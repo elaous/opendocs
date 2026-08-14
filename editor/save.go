@@ -14,6 +14,7 @@ const (
 	saveStatusSaved    = "Saved"
 	saveStatusFallback = "Not saved -- using local backup"
 	saveStatusFailed   = "Not saved -- edits may be lost"
+	saveStatusConflict = "Not saved -- remote changed while offline, edits kept locally"
 )
 
 // saveRetryDelayMs is how often flushSave retries the real configured
@@ -78,6 +79,16 @@ func (ed *editor) save() {
 // see docs/ROADMAP.md's own former writeup of this exact gap. It now
 // falls back to a plain LocalStorageAdapter (handleSaveFailure) and
 // reports a status that actually says so.
+//
+// Task OPE-44: once a fallback retry (scheduleSaveRetry) finds the
+// backend reachable again, it used to call backend.Save unconditionally
+// -- a blind overwrite that would silently clobber any write the
+// backend received from somewhere else (another replica, docstore
+// restored from an older snapshot, ...) during the outage. Recovering
+// from an active fallback now re-Loads the backend's current content
+// first and compares it against ed.lastSyncedRemoteText, the last
+// content this client knows for a fact the backend actually held; a
+// mismatch is handed to handleSaveConflict instead of being overwritten.
 func (ed *editor) flushSave() {
 	s, err := model.MarshalDocument(ed.doc)
 	if err != nil {
@@ -87,23 +98,39 @@ func (ed *editor) flushSave() {
 	data := []byte(s)
 	backend := ed.storage
 	docID := ed.docID
+	recovering := ed.saveFallbackActive && ed.haveSyncedBaseline
+	baseline := ed.lastSyncedRemoteText
 	go func() {
+		if recovering {
+			if remote, ok, err := backend.Load(docID); err == nil && ok && string(remote) != baseline {
+				ed.handleSaveConflict(docID, data)
+				return
+			}
+			// A failed Load, or one reporting nothing stored, just
+			// means the backend is still unreachable (or genuinely has
+			// nothing yet) -- fall through to the ordinary Save attempt
+			// below, which fails too and re-arms the retry exactly as
+			// before this check existed.
+		}
 		if err := backend.Save(docID, data); err != nil {
 			ed.handleSaveFailure(docID, data)
 			return
 		}
-		ed.handleSaveSuccess()
+		ed.handleSaveSuccess(s)
 	}()
 }
 
 // handleSaveSuccess clears any prior fallback state (canceling its own
-// retry timer, if one was running) and reports the normal "Saved"
-// status.
-func (ed *editor) handleSaveSuccess() {
+// retry timer, if one was running), records text as the new
+// reconciliation baseline (see flushSave's own doc comment), and
+// reports the normal "Saved" status.
+func (ed *editor) handleSaveSuccess(text string) {
 	if ed.saveFallbackActive {
 		ed.saveFallbackActive = false
 		ed.cancelSaveRetryTimer()
 	}
+	ed.lastSyncedRemoteText = text
+	ed.haveSyncedBaseline = true
 	ed.setSaveStatus(saveStatusSaved)
 }
 
@@ -119,12 +146,14 @@ func (ed *editor) handleSaveSuccess() {
 // real) and arms scheduleSaveRetry either way, so a transient primary-
 // backend failure recovers on its own once conditions improve.
 //
-// Deliberately v1-scoped: how this interacts with the opt-in CRDT
-// sync path (?sync=, a different replication mechanism from
-// storage.Save entirely) if both are active on the same document, and
-// flagging a local-fallback write so a later reconnect can tell "this
-// local copy is newer than the remote" apart from an ordinary save,
-// are both still open -- see docs/ROADMAP.md's own entry.
+// Deliberately still v1-scoped: how this interacts with the opt-in
+// CRDT sync path (?sync=, a different replication mechanism from
+// storage.Save entirely) if both are active on the same document
+// remains open -- see docs/ROADMAP.md's own entry. A reconnect no
+// longer blindly overwrites a backend that moved on during the outage
+// (see handleSaveConflict), but there's still no merge: a genuine
+// conflict just stays flagged, kept safe locally, until it resolves
+// itself or a future UI lets the user pick a side.
 func (ed *editor) handleSaveFailure(docID string, data []byte) {
 	fallback := storage.LocalStorageAdapter{}
 	if err := fallback.Save(docID, data); err != nil {
@@ -135,6 +164,34 @@ func (ed *editor) handleSaveFailure(docID string, data []byte) {
 	}
 	ed.saveFallbackActive = true
 	ed.setSaveStatus(saveStatusFallback)
+	ed.scheduleSaveRetry()
+}
+
+// handleSaveConflict is flushSave's own reconciliation-failure path
+// (task OPE-44): reached only while recovering from a prior save
+// failure, once the backend is reachable again but its current content
+// no longer matches ed.lastSyncedRemoteText -- something else wrote to
+// it during the outage, so overwriting it with this client's own local
+// edits would silently discard that write. Keeps the local copy safe in
+// LocalStorage (the same backstop handleSaveFailure already writes) and
+// reports a status distinct from both "Saved" and the plain offline
+// fallback, so the user can tell "your edits are safe locally, but
+// haven't been reconciled with the remote copy" apart from an ordinary
+// save or a simple connectivity failure. Keeps retrying
+// (scheduleSaveRetry): there's no automatic merge or forced overwrite
+// here, on purpose (see handleSaveFailure's own doc comment), but a
+// conflict that resolves itself -- the remote reverting to this same
+// baseline -- recovers on its own rather than staying stuck.
+func (ed *editor) handleSaveConflict(docID string, data []byte) {
+	fallback := storage.LocalStorageAdapter{}
+	if err := fallback.Save(docID, data); err != nil {
+		ed.saveFallbackActive = true
+		ed.setSaveStatus(saveStatusFailed)
+		ed.scheduleSaveRetry()
+		return
+	}
+	ed.saveFallbackActive = true
+	ed.setSaveStatus(saveStatusConflict)
 	ed.scheduleSaveRetry()
 }
 
