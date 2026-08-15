@@ -48,13 +48,15 @@ const (
 	// plus the table's own shared TableRows/TableCols/TableColWidths
 	// (duplicated onto every cell rather than referenced from one
 	// "table header" block, so a cell's own row/column geometry is
-	// recoverable from itself alone -- see tableBoundsAt). Cell text is
-	// deliberately single-row (no word-wrap within a cell, v1's scope
-	// boundary -- see layoutDocument's table branch): the row/column
-	// grid this implies is what a shared, per-row height and per-column
-	// width need to stay simple math instead of a wrap pre-pass. See
-	// InsertTable for how a table is created and BlockMeta's own
-	// TableRow doc comment for the rest of the fields.
+	// recoverable from itself alone -- see tableBoundsAt). Cell text
+	// word-wraps within its own column width the same character-by-
+	// character way an ordinary paragraph does (TableCellWrapLineCount,
+	// layoutmetrics.go); a row's shared height is the tallest wrapped
+	// cell in it (TableRowHeightsAt), computed as its own wrap pre-pass
+	// before that row's Y is reserved in the outer flow -- see
+	// layoutDocument's table branch. See InsertTable for how a table is
+	// created and BlockMeta's own TableRow doc comment for the rest of
+	// the fields.
 	BlockTableCell
 	// BlockFormField is a line whose content is an interactive form
 	// widget, not text: the same "empty logical line, real content on

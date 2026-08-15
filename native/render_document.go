@@ -1062,7 +1062,9 @@ func drawBlockDecorations(canvas *GioCanvas, d *model.Document, lay *model.Layou
 		widths := lineWidths[li]
 		if kind == model.BlockTableCell {
 			if start, rows, tblCols, ok := d.TableBoundsAt(li); ok && d.TableGeometryOK(start, rows, tblCols) {
-				rh = d.TableRowHeightsAt(start, rows, tblCols, lineMaxSizes)[d.Blocks[li].TableRow]
+				frameX := d.ColumnLeftAt(lineCols[li], cl.Column, gap, widths)
+				frameW := d.ColumnWidthAt(lineCols[li], cl.Column, gap, widths)
+				rh = d.TableRowHeightsAt(canvas, start, rows, tblCols, frameX, frameW, lineMaxSizes)[d.Blocks[li].TableRow]
 			}
 		}
 		if kind == model.BlockFormField {

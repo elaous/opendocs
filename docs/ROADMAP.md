@@ -373,24 +373,32 @@ depends on what:
   a broader invariant check on every `insert`/`deleteRange` call, not
   a few targeted per-command guards.
 
-  Layout (`layout.go`'s `layoutDocument`, `model/layout.go`'s
-  `tableCellRect`/`tableRowHeightsAt`/`tableGeometryOK`) treats a
+  Layout (`layout.go`'s `layoutDocument`, `model/layoutmetrics.go`'s
+  `TableCellRect`/`TableRowHeightsAt`/`TableGeometryOK`) treats a
   table row as one reservation in the outer row/page/column flow
   (`advanceRow`, the same mechanism an image row already uses) sized
-  to the *tallest* cell in that row, then positions every cell in the
-  row at its own X (`tableCellRect`, an even `TableColWidths` split of
-  the table's own frame width) without reserving any additional
-  outer-flow space for cells after the first -- a table's own rows
-  paginate exactly the way an ordinary tall row already would. **v1
-  cells don't word-wrap**: this is the deliberate scope cut that keeps
-  the whole feature tractable -- a real word-wrap-within-a-cell needs
-  a wrap pre-pass no other part of this layout engine has a precedent
-  for (a grid whose own row heights depend on each cell's *wrapped*
-  content, computed before that content can be positioned), which
-  `docs/ROADMAP.md`'s own pre-existing "doesn't fit today's block
-  model" callout for tables was gesturing at. Overflowing text simply
-  renders past its cell's own nominal width
-  (`tableCellOverflowSlack`) rather than wrapping or clipping.
+  to the *tallest wrapped* cell in that row, then positions every cell
+  in the row at its own X (`TableCellRect`, an even `TableColWidths`
+  split of the table's own frame width) without reserving any
+  additional outer-flow space for cells after the first -- a table's
+  own rows paginate exactly the way an ordinary tall row already
+  would. **Cells word-wrap** (task OPE-23/24) the same character-by-
+  character way an ordinary paragraph does by default (no word-
+  boundary lookahead beyond the opt-in `Hyphenatable` path, same as
+  everywhere else): `TableRowHeightsAt` is the wrap pre-pass this
+  needed -- for each cell in a row, `TableCellWrapLineCount` simulates
+  the exact same overflow rule `layoutDocument`'s own per-character
+  loop uses (word-boundary-free, `Hyphenatable`-lookahead aside) against
+  that cell's real column width, and the row's shared height becomes
+  the tallest cell's own (line height x wrapped line count) *before*
+  that row's Y is reserved in the outer flow -- resolving the "grid
+  whose own row heights depend on each cell's wrapped content, computed
+  before that content can be positioned" gap this entry used to flag as
+  the reason v1 skipped word-wrap entirely. The main per-character loop
+  itself wraps a cell's own overflow to a new line *within that same
+  cell* (`cellNewline`, `inTableCell`/`cellLeft`/`cellLineHeight`)
+  rather than through `advanceRow`'s outer-flow pagination, since the
+  row's first cell already reserved the whole row's height up front.
   Rendering (`main.gox`'s `drawBlockDecorations`) draws each cell's
   own bordered/shaded background before the shared glyph-drawing loop
   paints its text on top, the same background-then-glyphs order
@@ -408,8 +416,11 @@ depends on what:
   line every other block gets, and `outline()`'s own `default:
   continue` already skips any non-heading Kind.
 
-  Still open beyond word-wrap: cell merge/split, per-cell background
-  color or border styling, and (like `BlockImage`'s own `ImageSrc`
+  Still open: cell merge/split, per-cell background color or border
+  styling, alignment (`ApplyRowAlignment`) not accounting for a table
+  cell's own narrower column width (its `rowWidth` is still computed
+  from the whole frame, a pre-existing gap this word-wrap work didn't
+  touch), and (like `BlockImage`'s own `ImageSrc`
   already) a table's own `TableRow`/`TableCol`/`TableRows`/`TableCols`/
   `TableColWidths` fields don't survive a live sync merge with a
   remote peer -- `sync.go`'s `docSync` only carries `ID`/`Kind`
@@ -1418,7 +1429,7 @@ depends on what:
   `EffectiveFrames`' own chain is user-authored geometry a computed
   reservation has no business silently mutating. Both match this
   codebase's own established "accepted, disclosed v1 scope cut" pattern
-  (`ApplyRowAlignment`/`TableCellOverflowSlack`'s own doc comments take
+  (`ApplyRowAlignment`'s own doc comment on floats-plus-alignment takes
   the identical posture elsewhere).
 
   New `editor/footnote.go` (wasm): `wireFootnoteUI` wires a new

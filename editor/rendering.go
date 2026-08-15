@@ -317,7 +317,9 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 			// table branch applies when reserving the row's vertical
 			// space in the outer flow.
 			if start, rows, tblCols, ok := ed.doc.TableBoundsAt(li); ok && ed.doc.TableGeometryOK(start, rows, tblCols) {
-				rh = ed.doc.TableRowHeightsAt(start, rows, tblCols, lineMaxSizes)[ed.doc.Blocks[li].TableRow]
+				frameX := ed.doc.ColumnLeftAt(lineCols[li], cl.Column, gap, widths)
+				frameW := ed.doc.ColumnWidthAt(lineCols[li], cl.Column, gap, widths)
+				rh = ed.doc.TableRowHeightsAt(ed.ctx, start, rows, tblCols, frameX, frameW, lineMaxSizes)[ed.doc.Blocks[li].TableRow]
 			}
 		}
 		if kind == model.BlockFormField {

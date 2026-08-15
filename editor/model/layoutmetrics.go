@@ -252,26 +252,14 @@ func ImageDisplaySize(meta BlockMeta, availWidth float64) (w, h float64) {
 	return croppedW * scale, croppedH * scale
 }
 
-// TableCellOverflowSlack is how far past a table cell's own nominal
-// right edge layoutDocument lets a character land before it would
-// otherwise trigger the ordinary word-wrap-to-a-new-row path -- v1's
-// cells don't wrap (BlockMeta's own TableRow doc comment), so text
-// longer than its cell is simply allowed to render past the cell's
-// nominal bounds rather than forcing a spurious extra outer-flow row;
-// main.gox's own table-drawing step clips each cell's own text to its
-// real rect instead, so the visual result still reads as "this cell,"
-// just without a hard content limit inside the layout math itself.
-const TableCellOverflowSlack = 1e7
-
 // TableCellRect returns cell (meta.TableRow, meta.TableCol)'s own X
 // offset and width within a table frame frameX/frameW wide --
 // TableColWidths' own fractions (falling back to an even split when
 // they don't match TableCols, the same defensive fallback retagTable
 // itself uses) scaled against the table's frame, left to right by
-// column index. Pure geometry, no text measurement: v1's table cells
-// don't word-wrap (see BlockTableCell's own doc comment on
-// blocks.go), so a cell's width never depends on its own content, the
-// same reasoning that lets imageDisplaySize be pure math too.
+// column index. Pure geometry, no text measurement -- a cell's own
+// column width never depends on its content (TableCellWrapLineCount
+// below is what depends on the width, not the other way around).
 func TableCellRect(meta BlockMeta, frameX, frameW float64) (x, w float64) {
 	widths := meta.TableColWidths
 	if len(widths) != meta.TableCols {
@@ -300,16 +288,60 @@ func (d *Document) TableGeometryOK(start, rows, cols int) bool {
 	return start >= 0 && rows > 0 && cols > 0 && start+rows*cols <= len(d.Blocks)
 }
 
+// TableCellWrapLineCount returns how many wrapped visual lines cell li
+// needs once its own text is laid out at width cellW -- the exact
+// character-by-character overflow rule layoutDocument's own paragraph
+// wrap already applies by default (this codebase's wrap is
+// character-granular, not word-boundary-aware, except where the
+// opt-in Hyphenatable lookahead picks a linguistically valid break
+// point -- see LayoutDocument's own doc comment), just scoped to one
+// cell's own text run instead of the whole document flow. A soft
+// break (Shift+Enter, NewlineSmart's own doc comment on why that's
+// what Enter inside a cell inserts) forces a line the same way it does
+// in an ordinary paragraph. Always at least 1, even for an empty
+// cell or a degenerate (<=0) width, so a table row is never
+// zero-height.
+func (d *Document) TableCellWrapLineCount(ctx TextMeasurer, li int, cellW float64) int {
+	lines := d.LogicalLines()
+	if li < 0 || li >= len(lines) || cellW <= 0 {
+		return 1
+	}
+	ln := lines[li]
+	lineCount := 1
+	x := 0.0
+	for i := ln.Start; i < ln.End; i++ {
+		ch := d.RuneAt(i)
+		if ch == SoftLineBreak {
+			lineCount++
+			x = 0
+			continue
+		}
+		ctx.SetFont(FontFor(BlockTableCell, d.EffectiveStyle(li, i), d.FmtAt(i)))
+		w := ctx.MeasureTextWidth(string(ch))
+		if x+w > cellW && x > 0 {
+			lineCount++
+			x = 0
+		}
+		x += w
+	}
+	return lineCount
+}
+
 // TableRowHeightsAt computes, for the table of rows*cols cells
-// starting at block index start, the shared height each row needs --
-// the max rowHeightForLine across that row's own cols cells, the same
-// "the tallest thing on the row sets the row's height" rule
-// rowHeightForLine itself already applies within a single line, now
-// applied across a table row's cells sharing one Y instead of one
-// line's own characters sharing one baseline. lineMaxSizes is
-// maxFontSizeByLine's own result -- computed once by the caller
-// (layoutDocument) and reused here rather than recomputed per table.
-func (d *Document) TableRowHeightsAt(start, rows, cols int, lineMaxSizes []float64) []float64 {
+// starting at block index start, the shared height each row needs:
+// each cell's own line height (RowHeightForLine, from that cell's
+// tallest font size) times how many lines it wraps to at its own
+// column width (TableCellWrapLineCount) -- the max across that row's
+// own cols cells, the same "the tallest thing on the row sets the
+// row's height" rule RowHeightForLine itself already applies within a
+// single line, now applied across a table row's cells sharing one Y
+// instead of one line's own characters sharing one baseline.
+// lineMaxSizes is maxFontSizeByLine's own result -- computed once by
+// the caller (layoutDocument) and reused here rather than recomputed
+// per table. frameX/frameW are the table's own frame geometry
+// (TableCellRect's own arguments), needed now that a cell's height
+// depends on its content wrapped at its own real width.
+func (d *Document) TableRowHeightsAt(ctx TextMeasurer, start, rows, cols int, frameX, frameW float64, lineMaxSizes []float64) []float64 {
 	heights := make([]float64, rows)
 	for r := 0; r < rows; r++ {
 		h := 0.0
@@ -319,7 +351,10 @@ func (d *Document) TableRowHeightsAt(start, rows, cols int, lineMaxSizes []float
 			if li < len(lineMaxSizes) {
 				maxSize = lineMaxSizes[li]
 			}
-			if ch := RowHeightForLine(d.StyleForBlock(li), maxSize); ch > h {
+			lineHeight := RowHeightForLine(d.StyleForBlock(li), maxSize)
+			_, cellW := TableCellRect(d.Blocks[li], frameX, frameW)
+			ch := lineHeight * float64(d.TableCellWrapLineCount(ctx, li, cellW))
+			if ch > h {
 				h = ch
 			}
 		}

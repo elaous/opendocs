@@ -313,3 +313,142 @@ func TestLayoutDocumentReservesRoomForAFootnoteAndPushesLaterRowsOnward(t *testi
 		t.Fatalf("Pages with a footnote = %d, want strictly more than the baseline's %d (the footnote's own reserved height should have pushed at least one row onto a later page)", footLay.Pages, baseLay.Pages)
 	}
 }
+
+// TestTableCellWrapLineCountWrapsAtCellWidth pins down
+// TableCellWrapLineCount's own character-by-character overflow rule
+// (matching LayoutDocument's default, non-hyphenated paragraph wrap --
+// see that function's own doc comment) against a fixedWidthMeasurer,
+// where the exact wrap point is fully predictable: 10 digits at 10px
+// each against a 55px cell wrap after the 5th (50 <= 55, the 6th would
+// be 60 > 55), landing on exactly 2 lines.
+func TestTableCellWrapLineCountWrapsAtCellWidth(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(1, 1)
+	setCellText(t, d, 0, 0, "1234567890")
+
+	m := &fixedWidthMeasurer{charWidth: 10}
+	if got := d.TableCellWrapLineCount(m, 0, 55); got != 2 {
+		t.Fatalf("TableCellWrapLineCount = %d, want 2", got)
+	}
+}
+
+// TestTableCellWrapLineCountFitsOnOneLine mirrors the wrapping case
+// above with a cell wide enough that the same text never overflows.
+func TestTableCellWrapLineCountFitsOnOneLine(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(1, 1)
+	setCellText(t, d, 0, 0, "1234567890")
+
+	m := &fixedWidthMeasurer{charWidth: 10}
+	if got := d.TableCellWrapLineCount(m, 0, 1000); got != 1 {
+		t.Fatalf("TableCellWrapLineCount = %d, want 1 (cell is wide enough that nothing should wrap)", got)
+	}
+}
+
+// TestTableCellWrapLineCountEmptyCellIsOneLine: a table row is never
+// zero-height, even for a cell with no text at all.
+func TestTableCellWrapLineCountEmptyCellIsOneLine(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(1, 1)
+
+	m := &fixedWidthMeasurer{charWidth: 10}
+	if got := d.TableCellWrapLineCount(m, 0, 1000); got != 1 {
+		t.Fatalf("TableCellWrapLineCount = %d, want 1 for an empty cell", got)
+	}
+}
+
+// TestTableCellWrapLineCountCountsExplicitSoftBreak proves a manual
+// soft break (Shift+Enter, NewlineSmart's own doc comment on why
+// that's what Enter inside a cell inserts) forces an extra line the
+// same way it does in an ordinary paragraph, even when the cell is far
+// wider than anything that would wrap on its own.
+func TestTableCellWrapLineCountCountsExplicitSoftBreak(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(1, 1)
+	setCellText(t, d, 0, 0, "ab")
+	d.Cursor, d.Anchor = 1, 1
+	d.NewlineSmart()
+
+	m := &fixedWidthMeasurer{charWidth: 10}
+	if got := d.TableCellWrapLineCount(m, 0, 1000); got != 2 {
+		t.Fatalf("TableCellWrapLineCount = %d, want 2 (one explicit soft break)", got)
+	}
+}
+
+// TestTableRowHeightsAtUsesTallestWrappedCellInRow proves
+// TableRowHeightsAt's own wrap pre-pass (task: table cell word-wrap)
+// sizes a row from whichever cell needs the most *wrapped* lines, not
+// just whichever cell has the biggest font -- cell (0,0) wraps to 2
+// lines at this table's own 55px-wide columns, cell (0,1) fits on 1,
+// so the row's height must be exactly 2 plain text lines tall.
+func TestTableRowHeightsAtUsesTallestWrappedCellInRow(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(1, 2) // equalColWidths(2): each column is half the frame
+	setCellText(t, d, 0, 0, "1234567890")
+	setCellText(t, d, 0, 1, "x")
+
+	m := &fixedWidthMeasurer{charWidth: 10}
+	lineMaxSizes := d.MaxFontSizeByLine()
+	// frameW=110 makes each of the 2 equal columns 55px wide, the exact
+	// width TestTableCellWrapLineCountWrapsAtCellWidth already pins to a
+	// 2-line wrap for "1234567890".
+	heights := d.TableRowHeightsAt(m, 0, 1, 2, 0, 110, lineMaxSizes)
+	if len(heights) != 1 {
+		t.Fatalf("len(heights) = %d, want 1", len(heights))
+	}
+	want := RowHeightForLine(NormalStyle(), 0) * 2
+	if heights[0] != want {
+		t.Fatalf("heights[0] = %v, want %v (2x a plain text line, from cell (0,0)'s own 2-line wrap)", heights[0], want)
+	}
+}
+
+// TestLayoutDocumentWrapsTextWithinTableCell is the full-stack
+// integration proof: a single-cell, single-column table whose own text
+// overflows its cell's width lays that text onto more than one visual
+// row, and the block *after* the table (InsertTable's own trailing
+// paragraph) lands far enough below the table's first row to prove the
+// row's reserved height actually grew to fit the wrap, rather than the
+// pre-fix behavior of a fixed one-line-tall row regardless of content.
+func TestLayoutDocumentWrapsTextWithinTableCell(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(1, 1)
+	// Long enough to overflow a single-column table's own cell width
+	// (a large fraction of the whole page's content width) many times
+	// over at 10px/char, regardless of the page's real dimensions.
+	w, _ := d.PageDimensions()
+	contentWidth := w - d.EffectiveMarginLeft() - d.EffectiveMarginRight()
+	charsToOverflow := int(contentWidth/10) + 50
+	text := ""
+	for len(text) < charsToOverflow {
+		text += "cell "
+	}
+	setCellText(t, d, 0, 0, text)
+
+	m := &fixedWidthMeasurer{charWidth: 10}
+	lay := LayoutDocument(m, d)
+
+	cellLines := d.LogicalLines()
+	cellRange := cellLines[0]
+	firstY := lay.Chars[cellRange.Start].Y
+	sawWrap := false
+	for i := cellRange.Start; i < cellRange.End; i++ {
+		if lay.Chars[i].Y != firstY {
+			sawWrap = true
+			break
+		}
+	}
+	if !sawWrap {
+		t.Fatal("every character in the overflowing cell shares the same Y -- it never wrapped within the cell")
+	}
+
+	// Block 1 is InsertTable's own trailing paragraph, right after the
+	// table's one cell -- its own first character's Y must be well past
+	// a single ordinary text row below the cell's first line, proving
+	// the row's reserved height (TableRowHeightsAt) grew to fit the
+	// wrap rather than staying pinned to one line.
+	trailingStart := cellLines[1].Start
+	trailingY := lay.Chars[trailingStart].Y
+	if trailingY < firstY+2*LineHeight {
+		t.Fatalf("trailing paragraph's Y = %v, want at least %v (firstY + 2*LineHeight) -- the row after a wrapped cell must reserve room for every wrapped line, not just one", trailingY, firstY+2*LineHeight)
+	}
+}
