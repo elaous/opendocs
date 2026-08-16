@@ -381,6 +381,26 @@ type BlockMeta struct {
 	// tablescheme.go's own doc comment. Shared across every cell the
 	// same way TableRows/TableCols/TableColWidths already are.
 	TableScheme string
+	// TableColSpan/TableRowSpan/TableMergeOwner back cell merge/split
+	// (MergeTableCells/SplitTableCell, blocktables.go): every cell in a
+	// table is still exactly one BlockTableCell line, in the same dense
+	// TableRows*TableCols row-major grid TableBoundsAt/retagTable
+	// already assume -- merging never removes or adds blocks, it only
+	// marks which grid positions a merge's own top-left "owner" cell now
+	// visually claims. TableColSpan/TableRowSpan (0, the Go zero value,
+	// treated as 1 -- EffectiveTableSpan) are >1 only on an owner cell,
+	// meaningless (left at the zero value) everywhere else; every other
+	// cell an owner's own span covers sets TableMergeOwner to that
+	// owner's BlockMeta.ID instead, marking itself as absorbed rather
+	// than an independently editable/renderable cell of its own --
+	// layout, rendering, and cell navigation all skip a covered cell
+	// entirely and defer to its owner. At most one of "is an owner"
+	// (TableColSpan/TableRowSpan > 1) or "is covered" (TableMergeOwner
+	// != "") is ever true for a given cell; an ordinary, unmerged cell
+	// is neither.
+	TableColSpan    int
+	TableRowSpan    int
+	TableMergeOwner string
 
 	// Tag is this block's own free-text label (task #83's Tag system,
 	// tag.go) -- at most one per block, the same "singular per-
