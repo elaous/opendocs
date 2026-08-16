@@ -416,16 +416,27 @@ depends on what:
   line every other block gets, and `outline()`'s own `default:
   continue` already skips any non-heading Kind.
 
-  Still open: cell merge/split, per-cell background color or border
-  styling, alignment (`ApplyRowAlignment`) not accounting for a table
-  cell's own narrower column width (its `rowWidth` is still computed
-  from the whole frame, a pre-existing gap this word-wrap work didn't
-  touch), and (like `BlockImage`'s own `ImageSrc`
-  already) a table's own `TableRow`/`TableCol`/`TableRows`/`TableCols`/
-  `TableColWidths` fields don't survive a live sync merge with a
-  remote peer -- `sync.go`'s `docSync` only carries `ID`/`Kind`
-  (string)/`Content`/`Order` into a `gojiberry/crdt.Block`, a
-  pre-existing, documented gap this simply inherits.
+  Still open: cell merge/split, and per-cell background color or border
+  styling. Alignment now does account for a table cell's own narrower
+  column width (`ApplyRowAlignment`'s own `rowWidth`, `openRow`'s
+  `inTableCell` branch, `textlayout.go`) -- fixed alongside word-wrap
+  above. A table's own `TableRow`/`TableCol`/`TableRows`/`TableCols`/
+  `TableColWidths` fields (like `BlockImage`'s own `ImageSrc`) now
+  survive a live sync merge with a remote peer *for a block ID this
+  replica already knew about* -- `PullRemoteChanges` (`sync.go`) keeps
+  a known block's own prior `BlockMeta` instead of resetting it to a
+  bare `{ID,Kind}` zero value the moment any block anywhere in the
+  document merges. Onboarding a brand-new replica for the first time
+  is still lossy, though: there's no prior local metadata on that side
+  to preserve, and `gojiberry/crdt.Block` still only carries `ID`/`Kind`
+  (string)/`Content`/`Order` over the wire at all -- a table's own
+  extra fields (or an image's `ImageSrc`, a comment's own `CommentID`,
+  ...) genuinely never reach a peer that's never seen that block ID
+  before. Extending `crdt.Block` itself to carry a generic metadata
+  payload would close that remaining half properly; out of scope here,
+  the same "wiring up the engine that already exists, not extending
+  it" footing this file's own package doc comment already takes for the
+  character-formatting side of the identical trade-off.
 - **Language.** A spell checker is **Done** (task #79): `spell.go`
   (no build tag, the same "pure logic gets a plain native unit test"
   split `layout.go`/`config.go` establish) embeds
@@ -1073,11 +1084,16 @@ depends on what:
   with no natural "this page's tag" query yet, and building that
   resolution logic with no real consumer yet (the by-tag background
   mode itself, not yet built) would be speculative infrastructure
-  ahead of the feature that actually needs it. Neither a document's
-  own tags nor a block's own tag survive a live sync merge with a
-  remote peer, the same pre-existing `sync.go`/`docSync` gap every
-  other document-level or block-level field added this session already
-  inherits.
+  ahead of the feature that actually needs it. A document's own Tags
+  field (document-level, entirely outside `sync.go`'s own per-block
+  scope, like `BackgroundMode`/`BackgroundImages` above) still never
+  survives a live sync merge at all. A block's own `Tag`
+  (`BlockMeta.Tag`) now does survive a merge *of a different block* the
+  same way a table's own `TableRow`/etc. or a paragraph's `StyleName`
+  now do (see the Tables entry's own doc comment on
+  `PullRemoteChanges`'s fix and its still-lossy-on-first-onboarding
+  limit) -- the block-level half of this gap, not the document-level
+  half.
 - **A File menu, and a menu-vs-toolbar split more generally (task
   #127).** Until this task, every command in this app was a flat,
   always-visible `#toolbar` button/`<select>` -- no menu concept

@@ -119,6 +119,46 @@ func TestPullRemoteChangesPreservesFormattingOnUntouchedLines(t *testing.T) {
 	}
 }
 
+// TestPullRemoteChangesPreservesBlockMetaOnUntouchedLines mirrors
+// TestPullRemoteChangesPreservesFormattingOnUntouchedLines one level
+// up the stack: a remote edit to one line must never reset a
+// *different*, untouched line's own BlockMeta fields beyond what
+// crdt.Block actually carries over the wire (StyleName here, standing
+// in for TableRow/TableCol/ColumnCount/ImageSrc/CommentID/... -- see
+// PullRemoteChanges's own doc comment) back to a bare zero value.
+// Onboarding a brand-new peer for the first time is a genuinely
+// different case -- there's no prior local metadata on that side to
+// preserve, and the source peer's own extra fields were never
+// transmitted either, so this test only exercises the case this fix
+// actually covers: a's own already-established metadata surviving a
+// later merge of an unrelated block, the same shape the Bold test above
+// already covers for character formatting.
+func TestPullRemoteChangesPreservesBlockMetaOnUntouchedLines(t *testing.T) {
+	a := NewDocumentWithReplica("a")
+	aSync := NewDocSync("a")
+	a.Insert("styled line")
+	a.Blocks[0].StyleName = "Heading 1"
+	a.Cursor, a.Anchor = a.Len(), a.Len()
+	a.NewlineSmart()
+	a.Insert("plain line")
+
+	b := NewDocumentWithReplica("b")
+	bSync := NewDocSync("b")
+	bSync.PullRemoteChanges(b, aSync.PushLocalChanges(a))
+
+	// b now edits only the second line; a pulls that single-line change.
+	b.Cursor, b.Anchor = b.Len(), b.Len()
+	b.Insert(" edited")
+	aSync.PullRemoteChanges(a, bSync.PushLocalChanges(b))
+
+	if got, want := a.String(), "styled line\nplain line edited"; got != want {
+		t.Fatalf("text: got %q, want %q", got, want)
+	}
+	if got, want := a.Blocks[0].StyleName, "Heading 1"; got != want {
+		t.Fatalf("expected the untouched first line to keep its own StyleName %q, got %q", want, got)
+	}
+}
+
 // TestPullRemoteChangesRebasesCursorOnUnaffectedLine checks the (line
 // ID, column) rebasing scheme: a's cursor sits on its second line;
 // after pulling a remote edit that inserts a brand new line *between*

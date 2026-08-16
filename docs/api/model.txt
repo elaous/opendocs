@@ -3188,7 +3188,16 @@ func (s *DocSync) PullRemoteChanges(d *Document, ops []crdt.Op)
     differs from what d already shows, preserving every untouched line's exact
     (possibly Bold/Italic-formatted) characters rather than flattening the whole
     document to plain text on every pull (see this file's own doc comment on the
-    formatting trade-off). A no-op if ops is empty.
+    formatting trade-off). Every block ID this replica already knew about also
+    keeps its own prior BlockMeta fields beyond Kind (StyleName, ColumnCount,
+    a table cell's own TableRow/TableCol/etc., ImageSrc, ...) rather than being
+    reset to a bare zero value, for the same reason: crdt.Block never carried
+    them to begin with, so there's nothing to overwrite them *with* except
+    what was already there. A genuinely new block ID (never seen locally,
+    arriving fresh from a peer) has no local metadata to fall back on and starts
+    from a bare {ID,Kind} value -- onboarding a brand-new replica is still lossy
+    for these fields, only a later merge of an already-shared block is fixed.
+    A no-op if ops is empty.
 
 func (s *DocSync) PushLocalChanges(d *Document) []crdt.Op
     PushLocalChanges diffs d's current logical lines against what was last

@@ -130,7 +130,17 @@ type cursorAnchor struct {
 // untouched line's exact (possibly Bold/Italic-formatted) characters
 // rather than flattening the whole document to plain text on every
 // pull (see this file's own doc comment on the formatting trade-off).
-// A no-op if ops is empty.
+// Every block ID this replica already knew about also keeps its own
+// prior BlockMeta fields beyond Kind (StyleName, ColumnCount, a table
+// cell's own TableRow/TableCol/etc., ImageSrc, ...) rather than being
+// reset to a bare zero value, for the same reason: crdt.Block never
+// carried them to begin with, so there's nothing to overwrite them
+// *with* except what was already there. A genuinely new block ID
+// (never seen locally, arriving fresh from a peer) has no local
+// metadata to fall back on and starts from a bare {ID,Kind} value --
+// onboarding a brand-new replica is still lossy for these fields, only
+// a later merge of an already-shared block is fixed. A no-op if ops is
+// empty.
 func (s *DocSync) PullRemoteChanges(d *Document, ops []crdt.Op) {
 	if len(ops) == 0 {
 		return
@@ -168,7 +178,35 @@ func (s *DocSync) PullRemoteChanges(d *Document, ops []crdt.Op) {
 	var newChars []Char
 	for i, b := range merged {
 		kind := parseBlockKind(b.Kind)
-		newBlocks[i] = BlockMeta{ID: b.ID, Kind: kind}
+
+		// Every BlockMeta field beyond ID/Kind/Content/Order -- StyleName,
+		// ColumnCount, a table cell's own TableRow/TableCol/TableRows/
+		// TableCols/TableColWidths, ImageSrc, a comment's own CommentID,
+		// ... -- has no representation in crdt.Block at all (this file's
+		// own package doc comment), so there's no merged value to take
+		// them from. A block whose ID already existed locally keeps its
+		// own prior metadata verbatim rather than being reset to a bare
+		// {ID,Kind} zero value: an untouched table, styled paragraph, or
+		// image elsewhere in the document must not lose its own structure
+		// just because *some* block anywhere in the document merged. Only
+		// Kind is taken from the merged crdt.Block, since that field
+		// genuinely is tracked and can legitimately have changed
+		// remotely. A block ID that never existed locally arrived fresh
+		// from a remote peer with no local metadata to preserve -- and
+		// the peer's own extra fields were never transmitted either, the
+		// same crdt.Block limitation -- so it still starts from a bare
+		// zero value; propagating a table's/image's/styled block's own
+		// metadata *to* other peers remains the pre-existing, documented
+		// gap docs/ROADMAP.md's Tables/Images/Comments entries already
+		// disclose.
+		var meta BlockMeta
+		if ci, ok := curByID[b.ID]; ok {
+			meta = d.Blocks[ci]
+			meta.Kind = kind
+		} else {
+			meta = BlockMeta{ID: b.ID, Kind: kind}
+		}
+		newBlocks[i] = meta
 
 		var chars []Char
 		if ci, ok := curByID[b.ID]; ok {
