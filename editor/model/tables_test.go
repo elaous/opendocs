@@ -527,6 +527,64 @@ func TestTableTabReturnsFalseOutsideTable(t *testing.T) {
 	}
 }
 
+// TestTableTabSkipsCoveredCellsForwardAndBackward proves a merge counts
+// as one stop for Tab/Shift+Tab -- a cell it covers is never
+// independently reachable, the same convention a spreadsheet or Word
+// table's own Tab already takes.
+func TestTableTabSkipsCoveredCellsForwardAndBackward(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(1, 3)
+	start, _, _, _ := d.TableBoundsAt(0)
+	d.Cursor, d.Anchor = d.LogicalLines()[start].Start, d.LogicalLines()[start].Start
+	d.MergeTableCells(0, 0, 0, 1) // owner (0,0) covers (0,1) too
+
+	d.Cursor, d.Anchor = 0, 0 // owner
+	if !d.TableTab(false) {
+		t.Fatalf("tableTab should report true inside a table")
+	}
+	if got := d.Blocks[d.LineOf(d.Cursor)]; got.TableRow != 0 || got.TableCol != 2 {
+		t.Fatalf("forward Tab from the owner landed at row%d col%d, want row0 col2 (skipping the covered cell entirely)", got.TableRow, got.TableCol)
+	}
+
+	if !d.TableTab(true) {
+		t.Fatalf("tableTab(true) should report true inside a table")
+	}
+	if got := d.Blocks[d.LineOf(d.Cursor)]; got.TableRow != 0 || got.TableCol != 0 {
+		t.Fatalf("backward Tab from cell (0,2) landed at row%d col%d, want row0 col0 (the owner, skipping the covered cell)", got.TableRow, got.TableCol)
+	}
+}
+
+// TestTableTabFromCoveredLastCellsAppendsRow proves skipping several
+// consecutive covered cells can still run off the table's own last
+// cell mid-stride and correctly append a fresh row, not just when the
+// very last cell itself happens to be an ordinary one.
+func TestTableTabFromCoveredLastCellsAppendsRow(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(1, 3)
+	start, _, _, _ := d.TableBoundsAt(0)
+	d.Cursor, d.Anchor = d.LogicalLines()[start].Start, d.LogicalLines()[start].Start
+	d.MergeTableCells(0, 1, 0, 2) // owner (0,1) covers (0,2), the table's own last cell
+
+	li := start + 1 // the owner, (0,1)
+	pos := d.LogicalLines()[li].Start
+	d.Cursor, d.Anchor = pos, pos
+
+	d.TableTab(false)
+	assertBlocksInvariant(t, d)
+	newStart, rows, newCols, ok := d.TableBoundsAt(d.LineOf(d.Cursor))
+	if !ok {
+		t.Fatalf("cursor should have landed in a table cell")
+	}
+	if rows != 2 || newCols != 3 {
+		t.Fatalf("table shape after Tab = %dx%d, want 2x3 (a row was appended)", rows, newCols)
+	}
+	b := d.Blocks[d.LineOf(d.Cursor)]
+	if b.TableRow != 1 || b.TableCol != 0 {
+		t.Fatalf("cursor cell = row%d col%d, want row1 col0 (the new row's first cell)", b.TableRow, b.TableCol)
+	}
+	_ = newStart
+}
+
 func TestNewlineSmartInsertsSoftBreakInTableCell(t *testing.T) {
 	d := newDocument()
 	d.InsertTable(1, 1)

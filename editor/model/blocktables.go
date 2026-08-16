@@ -353,6 +353,18 @@ func (d *Document) SetTableScheme(scheme string) {
 // Reports whether the cursor was in a table cell at all: false is the
 // signal callers (main.gox's Tab handler) use to fall through to this
 // app's other Tab behaviors (spell-check autocomplete, bullet indent).
+//
+// A cell a merge covers (TableMergeOwner set) is skipped over entirely
+// while stepping -- a merge counts as one stop (its own owner), the
+// same convention a spreadsheet or Word table's own Tab already takes:
+// a covered cell was never independently reachable to begin with (see
+// BlockMeta's own doc comment on TableMergeOwner), only visually part
+// of its owner. Re-checked fresh on every step (not just once up
+// front), since skipping several consecutive covered cells can run off
+// the table's own last cell mid-stride, not just on the first step --
+// that still appends a fresh row exactly as an ordinary last-cell Tab
+// would, whose own first cell is never covered (retagTable clears
+// merge state table-wide on any structural change).
 func (d *Document) TableTab(backward bool) bool {
 	li := d.LineOf(d.Cursor)
 	start, rows, cols, ok := d.TableBoundsAt(li)
@@ -361,16 +373,22 @@ func (d *Document) TableTab(backward bool) bool {
 	}
 	d.CollapseCursors()
 	idx := li - start
-	switch {
-	case backward && idx == 0:
-		return true
-	case backward:
-		idx--
-	case idx+1 >= rows*cols:
-		d.InsertTableRow(false)
-		idx = rows * cols
-	default:
-		idx++
+	for {
+		if backward {
+			if idx == 0 {
+				break // nowhere further back -- cell (0,0) can never be covered
+			}
+			idx--
+		} else if idx+1 >= rows*cols {
+			d.InsertTableRow(false)
+			idx = rows * cols
+			break
+		} else {
+			idx++
+		}
+		if d.Blocks[start+idx].TableMergeOwner == "" {
+			break
+		}
 	}
 	lines := d.LogicalLines()
 	target := start + idx
