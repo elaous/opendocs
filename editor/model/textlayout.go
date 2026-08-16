@@ -647,6 +647,29 @@ func LayoutDocument(ctx TextMeasurer, d *Document) *Layout {
 						tableRowHeights = d.TableRowHeightsAt(ctx, start, rows, tblCols, frames[frameIdx].X, frames[frameIdx].W, lineMaxSizes)
 						lastTableStart = start
 					}
+					if b.TableMergeOwner != "" {
+						// Covered by a merge elsewhere in this table (see
+						// BlockMeta's own doc comment on TableMergeOwner) --
+						// no independent content (MergeTableCells always
+						// clears a covered cell to empty text), so no visual
+						// row of its own: layout defers entirely to the
+						// owner cell, which claims this cell's own grid
+						// position via TableCellRect's span-aware width and
+						// TableRowHeightsAt's row-span height redistribution.
+						// The row's own first cell still reserves the row's
+						// shared outer-flow height either way, though --
+						// every row a row-spanning owner covers still
+						// consumes real page space, even though only the
+						// owner is actually drawn.
+						if b.TableCol == 0 {
+							rowHeight = tableRowHeights[b.TableRow]
+							advanceRow()
+							tableRowY = y
+						}
+						lay.Chars[i] = CharLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
+						firstLineIndentPending = false
+						continue
+					}
 					if b.TableCol == 0 {
 						// The row's own first cell reserves the row's
 						// shared height in the outer flow -- the same

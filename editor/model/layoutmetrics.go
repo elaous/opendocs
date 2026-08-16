@@ -259,7 +259,18 @@ func ImageDisplaySize(meta BlockMeta, availWidth float64) (w, h float64) {
 // itself uses) scaled against the table's frame, left to right by
 // column index. Pure geometry, no text measurement -- a cell's own
 // column width never depends on its content (TableCellWrapLineCount
-// below is what depends on the width, not the other way around).
+// below is what depends on the width, not the other way around). A
+// merge's own owner cell (EffectiveTableSpan(meta.TableColSpan) > 1)
+// claims the sum of every column its span covers, exactly as if its
+// own column boundary had been widened -- the same rect a caller
+// walking column-by-column would get by summing each spanned column's
+// own individual TableCellRect call, computed directly instead so
+// there's one obvious way to ask "how wide is this cell really." A
+// covered cell (TableMergeOwner set) still gets its own ordinary
+// single-column rect back -- callers that care about coverage at all
+// check TableMergeOwner themselves (LayoutDocument's own inTableCell
+// handling) rather than this function silently returning a zero-width
+// rect that would make an uninformed caller's own math degenerate.
 func TableCellRect(meta BlockMeta, frameX, frameW float64) (x, w float64) {
 	widths := meta.TableColWidths
 	if len(widths) != meta.TableCols {
@@ -269,8 +280,9 @@ func TableCellRect(meta BlockMeta, frameX, frameW float64) (x, w float64) {
 	for c := 0; c < meta.TableCol && c < len(widths); c++ {
 		x += widths[c] * frameW
 	}
-	if meta.TableCol >= 0 && meta.TableCol < len(widths) {
-		w = widths[meta.TableCol] * frameW
+	colSpan := EffectiveTableSpan(meta.TableColSpan)
+	for c := meta.TableCol; c < meta.TableCol+colSpan && c >= 0 && c < len(widths); c++ {
+		w += widths[c] * frameW
 	}
 	return x, w
 }
@@ -327,6 +339,16 @@ func (d *Document) TableCellWrapLineCount(ctx TextMeasurer, li int, cellW float6
 	return lineCount
 }
 
+// tableRowSpanNeed is TableRowHeightsAt's own bookkeeping for a
+// row-spanning merge owner: how much total height its own content
+// needs (lineHeight x wrapped line count, exactly like an ordinary
+// cell's), recorded once per owner rather than forced onto any single
+// row it starts at -- see TableRowHeightsAt's own doc comment for why.
+type tableRowSpanNeed struct {
+	row, span int
+	needed    float64
+}
+
 // TableRowHeightsAt computes, for the table of rows*cols cells
 // starting at block index start, the shared height each row needs:
 // each cell's own line height (RowHeightForLine, from that cell's
@@ -341,24 +363,55 @@ func (d *Document) TableCellWrapLineCount(ctx TextMeasurer, li int, cellW float6
 // per table. frameX/frameW are the table's own frame geometry
 // (TableCellRect's own arguments), needed now that a cell's height
 // depends on its content wrapped at its own real width.
+//
+// A cell a merge covers (TableMergeOwner set) contributes nothing of
+// its own -- it has no independent content to wrap, and its owner
+// already accounts for it. A row-spanning owner
+// (EffectiveTableSpan(TableRowSpan) > 1) doesn't force the single row
+// it starts at any taller either: its own needed height is recorded as
+// a tableRowSpanNeed and resolved in a second pass, once every row's
+// own ordinary (non-spanning) height is known -- if the rows it spans
+// don't already sum to enough on their own, the shortfall is added to
+// the *last* spanned row (a simple, deterministic v1 choice, not an
+// attempt to solve the generally underdetermined "which of several
+// spanned rows should grow" problem properly).
 func (d *Document) TableRowHeightsAt(ctx TextMeasurer, start, rows, cols int, frameX, frameW float64, lineMaxSizes []float64) []float64 {
 	heights := make([]float64, rows)
+	var pending []tableRowSpanNeed
 	for r := 0; r < rows; r++ {
 		h := 0.0
 		for c := 0; c < cols; c++ {
 			li := start + r*cols + c
+			b := d.Blocks[li]
+			if b.TableMergeOwner != "" {
+				continue
+			}
 			maxSize := 0.0
 			if li < len(lineMaxSizes) {
 				maxSize = lineMaxSizes[li]
 			}
 			lineHeight := RowHeightForLine(d.StyleForBlock(li), maxSize)
-			_, cellW := TableCellRect(d.Blocks[li], frameX, frameW)
-			ch := lineHeight * float64(d.TableCellWrapLineCount(ctx, li, cellW))
-			if ch > h {
-				h = ch
+			_, cellW := TableCellRect(b, frameX, frameW)
+			need := lineHeight * float64(d.TableCellWrapLineCount(ctx, li, cellW))
+			if rowSpan := EffectiveTableSpan(b.TableRowSpan); rowSpan > 1 {
+				pending = append(pending, tableRowSpanNeed{row: r, span: rowSpan, needed: need})
+				continue
+			}
+			if need > h {
+				h = need
 			}
 		}
 		heights[r] = h
+	}
+	for _, p := range pending {
+		sum, last := 0.0, p.row
+		for r := p.row; r < p.row+p.span && r < rows; r++ {
+			sum += heights[r]
+			last = r
+		}
+		if p.needed > sum {
+			heights[last] += p.needed - sum
+		}
 	}
 	return heights
 }
