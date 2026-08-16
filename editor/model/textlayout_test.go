@@ -452,3 +452,33 @@ func TestLayoutDocumentWrapsTextWithinTableCell(t *testing.T) {
 		t.Fatalf("trailing paragraph's Y = %v, want at least %v (firstY + 2*LineHeight) -- the row after a wrapped cell must reserve room for every wrapped line, not just one", trailingY, firstY+2*LineHeight)
 	}
 }
+
+// TestLayoutDocumentRightAlignsTableCellWithinItsOwnColumn proves
+// ApplyRowAlignment resolves a table cell's own alignment against that
+// cell's own column width, not the whole table frame -- before this,
+// openRow's own rowWidth (frame right edge minus the cell's own left
+// edge) spanned every column after this one too, so a right-aligned
+// cell's short content shifted out past its own column into (or past)
+// its row-mates. Right alignment (not center) makes the gap
+// unambiguous: shifting by the *whole* wrong-and-too-wide extra, not
+// just half of it, so even a modest table frame overshoots cell (0,0)'s
+// own right edge by a wide margin under the old formula, not just a
+// few pixels a narrower test could accidentally still pass by luck.
+func TestLayoutDocumentRightAlignsTableCellWithinItsOwnColumn(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(1, 2)
+	setCellText(t, d, 0, 0, "x")
+	d.Blocks[0].Alignment = AlignRight
+
+	m := &fixedWidthMeasurer{charWidth: 10}
+	lay := LayoutDocument(m, d)
+
+	frameX := d.EffectiveMarginLeft()
+	frameW := d.ColumnContentWidth(1, DefaultColumnGap)
+	cellLeft, cellWidth := TableCellRect(d.Blocks[0], frameX, frameW)
+
+	got := lay.Chars[0].X
+	if got <= cellLeft || got >= cellLeft+cellWidth {
+		t.Fatalf("right-aligned cell (0,0)'s own character landed at X=%v, want strictly within its own column [%v, %v) -- it shifted out past its own cell", got, cellLeft, cellLeft+cellWidth)
+	}
+}
