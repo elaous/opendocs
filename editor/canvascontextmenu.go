@@ -171,6 +171,28 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 			item("delete", "Delete Row", "Remove this row from the table", func() { ed.doc.DeleteTableRow(); ed.redraw(); ed.save() })
 			item("delete", "Delete Column", "Remove this column from the table", func() { ed.doc.DeleteTableColumn(); ed.redraw(); ed.save() })
 			item("delete_forever", "Delete Table", "Remove the whole table from the document", func() { ed.doc.DeleteTableBlock(); ed.redraw(); ed.save() })
+			// Merge Cells only appears once a real (more-than-one-
+			// cell) drag range is settled for *this* table
+			// (tableDragRange, tablecelldrag.go) -- a plain click with
+			// no drag has nothing to merge. Split Cell only appears on
+			// a cell that's actually part of a merge already (its own
+			// owner, or one it covers) -- mirrors the same guard
+			// SplitTableCell itself uses, so the item's own visibility
+			// never promises an action that would silently no-op.
+			if tableStart, _, _, ok := ed.doc.TableBoundsAt(li); ok {
+				if row0, col0, row1, col1, ok := ed.tableDragRange(tableStart); ok {
+					item("call_merge", "Merge Cells", "Merge the selected range of cells into one", func() {
+						ed.doc.MergeTableCells(row0, col0, row1, col1)
+						ed.tableCellDrag = nil
+						ed.redraw()
+						ed.save()
+					})
+				}
+				meta := ed.doc.Blocks[li]
+				if meta.TableMergeOwner != "" || model.EffectiveTableSpan(meta.TableColSpan) > 1 || model.EffectiveTableSpan(meta.TableRowSpan) > 1 {
+					item("call_split", "Split Cell", "Undo this cell's own merge, restoring independent cells", func() { ed.doc.SplitTableCell(); ed.redraw(); ed.save() })
+				}
+			}
 			// Task #153's own color scheme presets: one item per
 			// model.TableSchemeOptions entry (the "small fixed set of
 			// built-in schemes" that task's own doc comment describes),

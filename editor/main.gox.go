@@ -190,6 +190,12 @@ type editor struct {
 	// nil whenever no such drag is active -- an ordinary text click/
 	// drag, or Design mode itself being off, never touches it at all.
 	dragFrame *dragFrameState
+	// tableCellDrag tracks an in-progress or just-settled click-drag
+	// across a table's own cells (see tableCellDragState's own doc
+	// comment, tablecelldrag.go) -- unlike dragFrame, this outlives
+	// MouseUp on purpose, so the canvas context menu's own Merge Cells
+	// action can still read the settled range.
+	tableCellDrag *tableCellDragState
 	// panelDrag tracks an in-progress drag of a selection-anchored
 	// dialog (comment or link) by its own grip handle (see comment.go's
 	// panelDragState/wirePanelDrag) -- the same "state captured at

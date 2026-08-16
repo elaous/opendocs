@@ -253,3 +253,152 @@ func TestTablesEndToEndCDP(t *testing.T) {
 
 	reportCDP(t, ed)
 }
+
+// TestTableMergeSplitEndToEndCDP drives cell merge/split end to end
+// through the real UI: dragging across a rectangular range of cells,
+// the context menu's own Merge Cells action (only offered once a real
+// drag range is settled), and Split Cell undoing it. Column x
+// coordinates (150/400/600) are derived from this app's own default
+// page geometry (816px Letter width, 96px margins, contentWidth=624
+// -- see model.PageDimensions/EffectiveMarginLeft): a 1x3 table's own
+// 3 equal columns are exactly 208px each, so column 0 spans
+// document-local x=[96,304), column 1 x=[304,512), column 2
+// x=[512,720) -- interior points x=150/400/600 land safely inside
+// each. The row's own y coordinate (20) is empirically probed, not
+// derived the same way: HitTest's always-snap-to-closest behavior
+// (see pointerNearChar's own doc comment, canvasgeom.go) means a
+// naive "row 0 must span roughly [marginTop, marginTop+lineHeight)"
+// assumption is wrong -- a throwaway coordinate sweep against this
+// exact 1x3 table found row 0 actually resolves for any y up to ~88
+// and snaps to the trailing paragraph below the table from y=90
+// onward, well short of the 96px top margin a naive calculation would
+// predict. canvasLocal (canvasgeom.go) maps viewport (b.X+dx, b.Y+dy)
+// to document-local (dx, dy) exactly at the default zoom=1 this test
+// never changes. Deliberately a single row (not a 2-row table):
+// clicking into any row but the first is a real, separately confirmed
+// pre-existing HitTest gap (unrelated to cell merge/split -- see
+// docs/ROADMAP.md's own entry), so this test only exercises a
+// same-row, multi-column drag to stay clear of it.
+func TestTableMergeSplitEndToEndCDP(t *testing.T) {
+	requireChromiumCDP(t)
+	if err := buildWASM(t); err != nil {
+		t.Fatalf("building main.wasm: %v", err)
+	}
+	if err := ensureWasmExecJS(t); err != nil {
+		t.Fatalf("staging wasm_exec.js: %v", err)
+	}
+
+	ed := launchEditorCDP(t, newFileServerCDP(t, "."), "")
+	b := canvasBoxCDP(t, ed)
+
+	insertTable := func(rows, cols string) {
+		if err := chromedp.Run(ed.ctx, chromedp.Click("#toolbar-insert-table", chromedp.ByID), chromedp.WaitVisible(`#table-panel:not(.hidden)`)); err != nil {
+			t.Fatalf("opening Insert Table: %v", err)
+		}
+		setInputValueCDP(t, ed, "#table-rows", rows)
+		setInputValueCDP(t, ed, "#table-cols", cols)
+		if err := chromedp.Run(ed.ctx, chromedp.Click("#table-insert", chromedp.ByID), chromedp.Sleep(150*time.Millisecond)); err != nil {
+			t.Fatalf("clicking Insert: %v", err)
+		}
+	}
+	openMenuAt := func(x, y float64) {
+		if err := chromedp.Run(ed.ctx, chromedp.MouseClickXY(x, y, chromedp.Button("right"))); err != nil {
+			t.Fatalf("right-clicking at (%v, %v): %v", x, y, err)
+		}
+		if err := chromedp.Run(ed.ctx, chromedp.WaitVisible(".canvas-contextmenu")); err != nil {
+			t.Fatalf("waiting for the context menu: %v", err)
+		}
+	}
+	clickMenuItem := func(label string) {
+		xpath := `//div[contains(@class,"canvas-contextmenu")]//button[contains(text(),"` + label + `")]`
+		if err := chromedp.Run(ed.ctx, chromedp.Click(xpath), chromedp.Sleep(150*time.Millisecond)); err != nil {
+			t.Fatalf("clicking menu item %q: %v", label, err)
+		}
+	}
+	closeMenu := func() {
+		if err := chromedp.Run(ed.ctx, chromedp.MouseClickXY(5, 5)); err != nil {
+			t.Fatalf("closing the context menu via the backdrop: %v", err)
+		}
+		waitForConditionCDP(t, ed, `document.querySelector('.canvas-contextmenu') === null`, 5*time.Second)
+	}
+
+	clickCanvasCDP(t, ed, b.X+10, b.Y+10)
+	clearDocCDP(t, ed, b)
+	insertTable("1", "3")
+
+	// --- A plain click with no drag has nothing to merge. ---
+	openMenuAt(b.X+150, b.Y+20)
+	items := allTextContentsCDP(t, ed, ".canvas-contextmenu button")
+	found := false
+	for _, i := range items {
+		if strings.Contains(i, "Merge Cells") {
+			found = true
+		}
+	}
+	checkCDP(t, !found, "expected no Merge Cells item without an actual drag, got items=%v", items)
+	closeMenu()
+
+	// --- Drag from cell (0,0) to cell (0,1) -- columns 0-1 of the
+	// table's own single row -- then merge, leaving column 2 alone. ---
+	dragSelectCDP(t, ed, b.X+150, b.Y+20, b.X+400, b.Y+20)
+	openMenuAt(b.X+150, b.Y+20)
+	items = allTextContentsCDP(t, ed, ".canvas-contextmenu button")
+	found = false
+	for _, i := range items {
+		if strings.Contains(i, "Merge Cells") {
+			found = true
+		}
+	}
+	checkCDP(t, found, "expected Merge Cells to appear after a real 2-column drag, got items=%v", items)
+	clickMenuItem("Merge Cells")
+
+	state := docStateCDP(t, ed)
+	checkCDP(t, field(state, "blocks") == "tableCell,tableCell,tableCell,paragraph",
+		"merging must not add or remove blocks, got blocks=%s", field(state, "blocks"))
+	checkCDP(t, field(state, "tableColSpan") == "2", "expected the owner's own tableColSpan=2, got %s", field(state, "tableColSpan"))
+	checkCDP(t, field(state, "tableRowSpan") == "1", "expected the owner's own tableRowSpan=1 (never row-merged), got %s", field(state, "tableRowSpan"))
+
+	// --- Column 2, never touched by the merge, must still be its own
+	// ordinary, independently reachable cell. ---
+	openMenuAt(b.X+600, b.Y+20)
+	items = allTextContentsCDP(t, ed, ".canvas-contextmenu button")
+	found = false
+	for _, i := range items {
+		if strings.Contains(i, "Split Cell") {
+			found = true
+		}
+	}
+	checkCDP(t, !found, "expected no Split Cell on the untouched third column, got items=%v", items)
+	state = docStateCDP(t, ed)
+	checkCDP(t, field(state, "tableColSpan") == "1", "expected column 2's own tableColSpan=1 (untouched by the merge), got %s", field(state, "tableColSpan"))
+	closeMenu()
+
+	// --- Split Cell undoes it: back to 3 independent, unmerged cells. ---
+	openMenuAt(b.X+150, b.Y+20)
+	items = allTextContentsCDP(t, ed, ".canvas-contextmenu button")
+	found = false
+	for _, i := range items {
+		if strings.Contains(i, "Split Cell") {
+			found = true
+		}
+	}
+	checkCDP(t, found, "expected Split Cell to appear on a merged cell, got items=%v", items)
+	clickMenuItem("Split Cell")
+
+	state = docStateCDP(t, ed)
+	checkCDP(t, field(state, "tableColSpan") == "1", "expected tableColSpan back to 1 after Split Cell, got %s", field(state, "tableColSpan"))
+	checkCDP(t, field(state, "tableRowSpan") == "1", "expected tableRowSpan back to 1 after Split Cell, got %s", field(state, "tableRowSpan"))
+
+	openMenuAt(b.X+150, b.Y+20)
+	items = allTextContentsCDP(t, ed, ".canvas-contextmenu button")
+	found = false
+	for _, i := range items {
+		if strings.Contains(i, "Split Cell") {
+			found = true
+		}
+	}
+	checkCDP(t, !found, "expected Split Cell to disappear again on an ordinary, unmerged cell, got items=%v", items)
+	closeMenu()
+
+	reportCDP(t, ed)
+}

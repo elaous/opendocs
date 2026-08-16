@@ -296,6 +296,15 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 	lineMaxSizes := ed.doc.MaxFontSizeByLine()
 	for li, l := range lines {
 		kind := ed.doc.Blocks[li].Kind
+		if kind == model.BlockTableCell && ed.doc.Blocks[li].TableMergeOwner != "" {
+			// Covered by a merge elsewhere in this table (BlockMeta's own
+			// doc comment on TableMergeOwner) -- no independent content
+			// or rect of its own to decorate; the owner already draws
+			// across the whole merged extent below (TableCellRect's own
+			// span-aware width, and this same loop's row-span-aware rh
+			// just below for its height).
+			continue
+		}
 		style := ed.doc.StyleForBlock(li)
 		cl := lay.Chars[l.Start]
 		y := cl.Y - ed.scrollY
@@ -315,11 +324,20 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 			// line's own rowHeightForLine -- the same "row height as a
 			// table concept, not a per-cell one" rule layout.go's own
 			// table branch applies when reserving the row's vertical
-			// space in the outer flow.
+			// space in the outer flow. A merge owner's own drawn box
+			// spans every row its TableRowSpan covers, not just the one
+			// it starts at -- summed here the same way TableCellRect's
+			// own width already sums every column a colSpan covers.
 			if start, rows, tblCols, ok := ed.doc.TableBoundsAt(li); ok && ed.doc.TableGeometryOK(start, rows, tblCols) {
 				frameX := ed.doc.ColumnLeftAt(lineCols[li], cl.Column, gap, widths)
 				frameW := ed.doc.ColumnWidthAt(lineCols[li], cl.Column, gap, widths)
-				rh = ed.doc.TableRowHeightsAt(ed.ctx, start, rows, tblCols, frameX, frameW, lineMaxSizes)[ed.doc.Blocks[li].TableRow]
+				heights := ed.doc.TableRowHeightsAt(ed.ctx, start, rows, tblCols, frameX, frameW, lineMaxSizes)
+				meta := ed.doc.Blocks[li]
+				rowSpan := model.EffectiveTableSpan(meta.TableRowSpan)
+				rh = 0
+				for r := meta.TableRow; r < meta.TableRow+rowSpan && r < len(heights); r++ {
+					rh += heights[r]
+				}
 			}
 		}
 		if kind == model.BlockFormField {
@@ -454,6 +472,18 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 			}
 			if border != "" {
 				ed.ctx.SetStrokeStyle(border)
+				ed.ctx.StrokeRect(cl.X, boxTop, cellW, rh)
+			}
+			// A cell-range drag (tableCelldrag.go) highlights every cell
+			// it currently covers, on top of the scheme's own fill/
+			// border above -- painted here (not a separate pass) since
+			// this loop already has this exact cell's own final rect
+			// (cl.X/boxTop/cellW/rh, span-aware for a merge owner) on
+			// hand.
+			if start, _, _, ok := ed.doc.TableBoundsAt(li); ok && ed.tableCellInDragRange(start, meta.TableRow, meta.TableCol) {
+				ed.ctx.SetFillStyle("rgba(37, 99, 235, 0.15)")
+				ed.ctx.FillRect(cl.X, boxTop, cellW, rh)
+				ed.ctx.SetStrokeStyle("rgb(37, 99, 235)")
 				ed.ctx.StrokeRect(cl.X, boxTop, cellW, rh)
 			}
 		case model.BlockFormField:

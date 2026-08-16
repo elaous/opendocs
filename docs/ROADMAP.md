@@ -9866,3 +9866,26 @@ depends on what:
   never hit this since its separate `grammar-test` job always runs
   both steps in order; fixed by adding `grammar-test-setup` as a
   prerequisite of `check` (see that repo's own `Makefile`).
+
+- **Not started. Found while writing a CDP test for cell merge/split,
+  confirmed pre-existing (present at commit `8fb2ed2`, well before
+  this session's own table work).** Clicking (or dragging) into any
+  table row other than a table's own first row never lands on that
+  row's cells at all -- `HitTest` resolves the click to some other
+  block entirely (the trailing paragraph after the table, in the
+  cases checked), the same way a click below the very last line of
+  the document does. Confirmed via a Y-sweep probe (a throwaway test
+  walking a 2-row table's own canvas Y range from the first row down
+  through the second) that a click stays resolvable inside row 0's
+  own vertical extent and then silently stops resolving to the table
+  at every Y from partway through row 0 onward, regardless of whether
+  the second row's own cells hold real typed content. Not yet
+  root-caused against `HitTest`/`LineContaining`/the table
+  row-height/geometry math itself -- worth checking whether
+  `TableRowHeightsAt`'s own per-row Y accumulation agrees with
+  whatever `HitTest` walks, since a table with more than one row is
+  exactly the case that pre-pass exists for. Every existing table CDP
+  test (`TestTablesEndToEndCDP`, `TestTableMergeSplitEndToEndCDP`)
+  deliberately avoids clicking/dragging into row 1+ to sidestep this,
+  which is itself a sign the gap has gone unnoticed rather than being
+  accepted -- worth a real fix, not just continued avoidance.
