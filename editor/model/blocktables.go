@@ -342,6 +342,59 @@ func (d *Document) SetTableScheme(scheme string) {
 	}
 }
 
+// tableCellOwnerLi resolves li to the line index that should actually
+// receive a per-cell mutation: li itself for an ordinary or owner
+// cell, or (mirroring SplitTableCell's own lookup) the owner's own
+// line index when li is a covered cell -- a covered cell is never
+// independently rendered (drawBlockDecorations skips it, deferring to
+// its owner), so a color set directly on it would silently have no
+// visible effect. ok is false when li isn't a table cell at all, or
+// (a covered cell whose owner ID has gone stale, which retagTable's
+// own unconditional clear-on-structural-change should make
+// unreachable in practice) the owner can't be found.
+func (d *Document) tableCellOwnerLi(li int) (ownerLi int, ok bool) {
+	start, rows, cols, ok := d.TableBoundsAt(li)
+	if !ok {
+		return 0, false
+	}
+	b := d.Blocks[li]
+	if b.TableMergeOwner == "" {
+		return li, true
+	}
+	for i := start; i < start+rows*cols; i++ {
+		if d.Blocks[i].ID == b.TableMergeOwner {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// SetTableCellBackground sets the primary cursor's own table cell's
+// manual background override (see BlockMeta.TableCellBackground's own
+// doc comment for the CellColorInherit/CellColorNone/preset-key
+// three-way meaning) -- the context menu's own Cell Background
+// submenu, scoped to just this one cell rather than SetTableScheme's
+// whole-table reach. A no-op when the cursor isn't in a table cell.
+func (d *Document) SetTableCellBackground(color string) {
+	d.CollapseCursors()
+	li, ok := d.tableCellOwnerLi(d.LineOf(d.Cursor))
+	if !ok {
+		return
+	}
+	d.Blocks[li].TableCellBackground = color
+}
+
+// SetTableCellBorderColor is SetTableCellBackground's own border
+// counterpart, setting TableCellBorderColor instead.
+func (d *Document) SetTableCellBorderColor(color string) {
+	d.CollapseCursors()
+	li, ok := d.tableCellOwnerLi(d.LineOf(d.Cursor))
+	if !ok {
+		return
+	}
+	d.Blocks[li].TableCellBorderColor = color
+}
+
 // TableTab moves the primary cursor to the next (or, backward, the
 // previous) cell of the table it's currently in -- Tab/Shift+Tab's
 // effect inside a table, wrapping a row's last cell to the next row's

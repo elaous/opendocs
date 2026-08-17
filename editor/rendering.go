@@ -466,6 +466,12 @@ func (ed *editor) drawBlockDecorations(lay *model.Layout) {
 			// zero-value) reproduces the exact fixed colors this cell
 			// always drew with before that task.
 			fill, border := model.TableCellColors(meta.TableScheme, meta.TableRow)
+			// A cell's own manual TableCellBackground/TableCellBorderColor
+			// override (per-cell background/border styling) layers above
+			// the scheme's own colors just resolved -- see
+			// TableCellOverride's own doc comment for the inherit/none/
+			// preset three-way.
+			fill, border = model.TableCellOverride(meta, fill, border)
 			if fill != "" {
 				ed.ctx.SetFillStyle(fill)
 				ed.ctx.FillRect(cl.X, boxTop, cellW, rh)

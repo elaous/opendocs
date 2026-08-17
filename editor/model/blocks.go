@@ -401,6 +401,17 @@ type BlockMeta struct {
 	TableColSpan    int
 	TableRowSpan    int
 	TableMergeOwner string
+	// TableCellBackground/TableCellBorderColor are one cell's own manual
+	// color override, layered above (and winning over) the table-wide
+	// TableScheme above -- see tablecellstyle.go's own doc comment for
+	// the fixed palette both draw from and the "" (inherit)/"none"
+	// (explicitly blank, even under a scheme that would otherwise paint
+	// something) distinction. Meaningless for every other Kind, and for
+	// a covered cell (TableMergeOwner != "") -- layout/rendering already
+	// skip a covered cell entirely in favor of its owner, the same way
+	// they do for every other per-cell rendering concern.
+	TableCellBackground  string
+	TableCellBorderColor string
 
 	// Tag is this block's own free-text label (task #83's Tag system,
 	// tag.go) -- at most one per block, the same "singular per-

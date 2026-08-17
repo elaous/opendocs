@@ -205,6 +205,31 @@ func (ed *editor) openCanvasContextMenu(x, y float64) {
 					ed.save()
 				})
 			}
+			// Per-cell background/border override: one item per
+			// model.CellColorOptions entry, scoped to just this one cell
+			// (SetTableCellBackground/BorderColor) -- a layer above the
+			// whole-table scheme above, the same "direct formatting wins
+			// over a Style" precedence TableCellOverride's own doc
+			// comment describes. "None" (the first entry) is offered even
+			// when a scheme is active, since it's the only way to opt a
+			// single cell out of that scheme without changing it for
+			// every other cell too.
+			for _, opt := range model.CellColorOptions {
+				opt := opt
+				item("format_color_fill", "Cell Background: "+opt.Label, "Set this cell's own background to "+opt.Label, func() {
+					ed.doc.SetTableCellBackground(opt.Key)
+					ed.redraw()
+					ed.save()
+				})
+			}
+			for _, opt := range model.CellColorOptions {
+				opt := opt
+				item("border_color", "Cell Border: "+opt.Label, "Set this cell's own border color to "+opt.Label, func() {
+					ed.doc.SetTableCellBorderColor(opt.Key)
+					ed.redraw()
+					ed.save()
+				})
+			}
 		}
 	} else {
 		// Task #133's own Edit/View-gated menu: Copy/Select All/Define/

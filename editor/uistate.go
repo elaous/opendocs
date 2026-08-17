@@ -215,6 +215,16 @@ func (ed *editor) updateDebugState() {
 			" tableColSpan=" + itoa(model.EffectiveTableSpan(ed.doc.Blocks[ed.doc.LineOf(ed.doc.Cursor)].TableColSpan)) +
 			" tableRowSpan=" + itoa(model.EffectiveTableSpan(ed.doc.Blocks[ed.doc.LineOf(ed.doc.Cursor)].TableRowSpan)) +
 			" tableMergeOwner=" + ed.doc.Blocks[ed.doc.LineOf(ed.doc.Cursor)].TableMergeOwner +
+			// tableCellBackground/tableCellBorderColor (per-cell
+			// background/border styling): a test's own hook for
+			// confirming the context menu's own Cell Background/Cell
+			// Border items reached the document -- "" (CellColorInherit)
+			// both for a cell with no manual override and for a cursor
+			// that isn't on a table cell at all, the same "harmless to
+			// read unconditionally" footing tableScheme's own doc comment
+			// above already takes.
+			" tableCellBackground=" + ed.doc.Blocks[ed.doc.LineOf(ed.doc.Cursor)].TableCellBackground +
+			" tableCellBorderColor=" + ed.doc.Blocks[ed.doc.LineOf(ed.doc.Cursor)].TableCellBorderColor +
 			// marginLeft/marginTop/marginRight/marginBottom (task #85): a
 			// test's own hook for confirming the Margins panel actually
 			// reached the document -- the *resolved* px value (marginLeft()

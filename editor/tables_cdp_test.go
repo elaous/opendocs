@@ -402,3 +402,107 @@ func TestTableMergeSplitEndToEndCDP(t *testing.T) {
 
 	reportCDP(t, ed)
 }
+
+// TestTableCellStylingEndToEndCDP drives per-cell background/border
+// styling end to end through the real UI: the context menu's own Cell
+// Background/Cell Border submenus (one item per model.CellColorOptions
+// entry), confirming a choice lands only on the clicked cell -- not
+// the whole table, unlike Table Color -- and that "None" is offered
+// and works too. Reuses TestTableMergeSplitEndToEndCDP's own 1x3-table/
+// y=20 geometry (see that test's own doc comment for why those exact
+// coordinates, not a naive margin-based guess, are correct here).
+func TestTableCellStylingEndToEndCDP(t *testing.T) {
+	requireChromiumCDP(t)
+	if err := buildWASM(t); err != nil {
+		t.Fatalf("building main.wasm: %v", err)
+	}
+	if err := ensureWasmExecJS(t); err != nil {
+		t.Fatalf("staging wasm_exec.js: %v", err)
+	}
+
+	ed := launchEditorCDP(t, newFileServerCDP(t, "."), "")
+	b := canvasBoxCDP(t, ed)
+
+	insertTable := func(rows, cols string) {
+		if err := chromedp.Run(ed.ctx, chromedp.Click("#toolbar-insert-table", chromedp.ByID), chromedp.WaitVisible(`#table-panel:not(.hidden)`)); err != nil {
+			t.Fatalf("opening Insert Table: %v", err)
+		}
+		setInputValueCDP(t, ed, "#table-rows", rows)
+		setInputValueCDP(t, ed, "#table-cols", cols)
+		if err := chromedp.Run(ed.ctx, chromedp.Click("#table-insert", chromedp.ByID), chromedp.Sleep(150*time.Millisecond)); err != nil {
+			t.Fatalf("clicking Insert: %v", err)
+		}
+	}
+	openMenuAt := func(x, y float64) {
+		if err := chromedp.Run(ed.ctx, chromedp.MouseClickXY(x, y, chromedp.Button("right"))); err != nil {
+			t.Fatalf("right-clicking at (%v, %v): %v", x, y, err)
+		}
+		if err := chromedp.Run(ed.ctx, chromedp.WaitVisible(".canvas-contextmenu")); err != nil {
+			t.Fatalf("waiting for the context menu: %v", err)
+		}
+	}
+	clickMenuItem := func(label string) {
+		xpath := `//div[contains(@class,"canvas-contextmenu")]//button[contains(text(),"` + label + `")]`
+		if err := chromedp.Run(ed.ctx, chromedp.Click(xpath), chromedp.Sleep(150*time.Millisecond)); err != nil {
+			t.Fatalf("clicking menu item %q: %v", label, err)
+		}
+	}
+	closeMenu := func() {
+		if err := chromedp.Run(ed.ctx, chromedp.MouseClickXY(5, 5)); err != nil {
+			t.Fatalf("closing the context menu via the backdrop: %v", err)
+		}
+		waitForConditionCDP(t, ed, `document.querySelector('.canvas-contextmenu') === null`, 5*time.Second)
+	}
+
+	clickCanvasCDP(t, ed, b.X+10, b.Y+10)
+	clearDocCDP(t, ed, b)
+	insertTable("1", "3")
+
+	// --- Cell Background/Cell Border offer every preset, "None"
+	// included. ---
+	openMenuAt(b.X+150, b.Y+20)
+	items := allTextContentsCDP(t, ed, ".canvas-contextmenu button")
+	wantAll := []string{"Cell Background: None", "Cell Background: Gray", "Cell Background: Blue", "Cell Background: Green", "Cell Background: Yellow", "Cell Background: Red", "Cell Background: Purple",
+		"Cell Border: None", "Cell Border: Gray", "Cell Border: Blue", "Cell Border: Green", "Cell Border: Yellow", "Cell Border: Red", "Cell Border: Purple"}
+	hasAll := true
+	for _, want := range wantAll {
+		found := false
+		for _, i := range items {
+			if strings.Contains(i, want) {
+				found = true
+			}
+		}
+		if !found {
+			hasAll = false
+		}
+	}
+	checkCDP(t, hasAll, "expected every Cell Background/Cell Border preset, got %v", items)
+
+	// --- Choosing Cell Background: Blue lands only on this cell. ---
+	clickMenuItem("Cell Background: Blue")
+	state := docStateCDP(t, ed)
+	checkCDP(t, field(state, "tableCellBackground") == "blue", "expected tableCellBackground=blue on cell (0,0), got %s", field(state, "tableCellBackground"))
+	checkCDP(t, field(state, "tableCellBorderColor") == "", "expected tableCellBorderColor untouched by a background-only change, got %s", field(state, "tableCellBorderColor"))
+
+	openMenuAt(b.X+400, b.Y+20) // cell (0,1), never touched
+	state = docStateCDP(t, ed)
+	checkCDP(t, field(state, "tableCellBackground") == "", "expected cell (0,1)'s own tableCellBackground to stay untouched (\"\"), got %s", field(state, "tableCellBackground"))
+	closeMenu()
+
+	// --- Cell Border: Green, on the same cell (0,0), stacks with the
+	// background chosen above rather than replacing it. ---
+	openMenuAt(b.X+150, b.Y+20)
+	clickMenuItem("Cell Border: Green")
+	state = docStateCDP(t, ed)
+	checkCDP(t, field(state, "tableCellBackground") == "blue", "expected tableCellBackground to survive a border-only change, got %s", field(state, "tableCellBackground"))
+	checkCDP(t, field(state, "tableCellBorderColor") == "green", "expected tableCellBorderColor=green on cell (0,0), got %s", field(state, "tableCellBorderColor"))
+
+	// --- Cell Background: None explicitly clears it back off (distinct
+	// from "" -- see BlockMeta.TableCellBackground's own doc comment). ---
+	openMenuAt(b.X+150, b.Y+20)
+	clickMenuItem("Cell Background: None")
+	state = docStateCDP(t, ed)
+	checkCDP(t, field(state, "tableCellBackground") == "none", "expected tableCellBackground=none after choosing None, got %s", field(state, "tableCellBackground"))
+
+	reportCDP(t, ed)
+}

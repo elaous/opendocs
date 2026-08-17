@@ -416,8 +416,12 @@ depends on what:
   line every other block gets, and `outline()`'s own `default:
   continue` already skips any non-heading Kind.
 
-  Still open: cell merge/split, and per-cell background color or border
-  styling. Alignment now does account for a table cell's own narrower
+  Cell merge/split (`MergeTableCells`/`SplitTableCell`, `blocktables.go`)
+  and per-cell background/border styling
+  (`SetTableCellBackground`/`SetTableCellBorderColor`,
+  `tablecellstyle.go`) are both now done -- see their own entries
+  below for the shape each took. Alignment now does account for a
+  table cell's own narrower
   column width (`ApplyRowAlignment`'s own `rowWidth`, `openRow`'s
   `inTableCell` branch, `textlayout.go`) -- fixed alongside word-wrap
   above. A table's own `TableRow`/`TableCol`/`TableRows`/`TableCols`/
@@ -9885,7 +9889,69 @@ depends on what:
   `TableRowHeightsAt`'s own per-row Y accumulation agrees with
   whatever `HitTest` walks, since a table with more than one row is
   exactly the case that pre-pass exists for. Every existing table CDP
-  test (`TestTablesEndToEndCDP`, `TestTableMergeSplitEndToEndCDP`)
-  deliberately avoids clicking/dragging into row 1+ to sidestep this,
-  which is itself a sign the gap has gone unnoticed rather than being
-  accepted -- worth a real fix, not just continued avoidance.
+  test (`TestTablesEndToEndCDP`, `TestTableMergeSplitEndToEndCDP`,
+  `TestTableCellStylingEndToEndCDP`) deliberately avoids
+  clicking/dragging into row 1+ to sidestep this, which is itself a
+  sign the gap has gone unnoticed rather than being accepted -- worth
+  a real fix, not just continued avoidance.
+
+- **Done.** ~~Cell merge/split.~~ `TableColSpan`/`TableRowSpan`/
+  `TableMergeOwner` on `BlockMeta` (`blocks.go`): a merge never
+  removes or adds a block, it only marks which grid positions a
+  merge's own top-left "owner" cell now visually claims -- every other
+  cell it covers sets `TableMergeOwner` to the owner's own ID instead,
+  and layout/rendering/navigation all skip a covered cell entirely,
+  deferring to its owner (`EffectiveTableSpan` treats the Go zero
+  value as 1, the usual "0 degrades to a sane default" convention this
+  package already takes elsewhere). `MergeTableCells(row0, col0, row1,
+  col1)` folds every covered cell's own text into the owner
+  (`SoftLineBreak`-joined, empty cells skipped), refuses an overlap
+  with an existing merge, and is a no-op for a single-cell range.
+  `SplitTableCell` undoes it from either the owner or any cell it
+  covers. `retagTable` clears every span/owner field on any structural
+  change (row/column insert or delete) -- reconciling a merge against
+  a shifted grid correctly is a v1 simplification left for later, a
+  caller can just re-merge afterward. `TableTab` skips covered cells,
+  forward and backward, including a run of them at the table's own
+  end. Layout: `TableCellRect` sums spanned columns for the owner's
+  own width; `TableRowHeightsAt` skips covered cells and redistributes
+  a row-spanning cell's own height shortfall across the rows it
+  spans. UI: click-and-drag across a table's own cells tracks a
+  rectangular range (`tablecelldrag.go`), painted as a highlight
+  overlay on the in-progress or just-settled range
+  (`rendering.go`); the context menu offers Merge Cells (once a real
+  multi-cell drag has settled) or Split Cell (on a cell that's
+  already part of a merge). `#doc-state` exposes
+  `tableColSpan`/`tableRowSpan`/`tableMergeOwner`. Verified end to end
+  with `TestTableMergeSplitEndToEndCDP` (real browser, drag-select +
+  Merge Cells + Split Cell) plus extensive `model` unit coverage
+  (`MergeTableCells`/`SplitTableCell`/`TableTab`/`TableCellRect`/
+  `TableRowHeightsAt` span-aware behavior, `tables_test.go`).
+
+- **Done.** ~~Per-cell background color or border styling.~~
+  `TableCellBackground`/`TableCellBorderColor` on `BlockMeta`
+  (`blocks.go`), a manual per-cell override layered *above* (and
+  winning over) the whole-table `TableScheme` from task #153 --
+  `tablecellstyle.go` has the fixed `CellColorOptions` palette
+  (None/Gray/Blue/Green/Yellow/Red/Purple, the same small-fixed-set
+  posture `TableSchemeOptions` already takes) and `TableCellOverride`,
+  the resolver both `editor/rendering.go` and native's
+  `render_document.go` call to layer a cell's own override on top of
+  `TableCellColors`' scheme result. Three-way semantics per field,
+  not just on/off: `""` (`CellColorInherit`, the zero value) draws
+  whatever the scheme would have anyway; `"none"` (`CellColorNone`)
+  explicitly paints nothing there even under an active scheme --
+  the only way to opt one cell out of its own table's scheme without
+  changing the scheme for every other cell too; any other key is that
+  preset's own explicit color. `SetTableCellBackground`/
+  `SetTableCellBorderColor` (`blocktables.go`) apply to exactly the
+  cursor's own cell, resolving to the merge owner first
+  (`tableCellOwnerLi`) when the cursor happens to sit on a covered
+  cell, since a covered cell is never independently drawn. Context
+  menu: "Cell Background: X"/"Cell Border: X", one item per preset,
+  right after the existing whole-table "Table Color: X" items.
+  `#doc-state` exposes `tableCellBackground`/`tableCellBorderColor`.
+  Verified end to end with `TestTableCellStylingEndToEndCDP` (real
+  browser) plus `model` unit coverage
+  (`TestSetTableCellBackground*`/`TestSetTableCellBorderColor*`/
+  `TestTableCellOverride*`, `tables_test.go`).

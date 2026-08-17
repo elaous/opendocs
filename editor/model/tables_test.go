@@ -1049,6 +1049,116 @@ func TestSplitTableCellNoopOnAnOrdinaryCell(t *testing.T) {
 	}
 }
 
+func TestSetTableCellBackgroundAppliesOnlyToTheOneCell(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+	start, _, cols, _ := d.TableBoundsAt(0)
+	li := start + 0*cols + 1 // cell (0,1)
+	pos := d.LogicalLines()[li].Start
+	d.Cursor, d.Anchor = pos, pos
+
+	d.SetTableCellBackground(CellColorBlue)
+
+	if got := d.Blocks[li].TableCellBackground; got != CellColorBlue {
+		t.Fatalf("cell (0,1) TableCellBackground = %q, want %q", got, CellColorBlue)
+	}
+	for r := 0; r < 2; r++ {
+		for c := 0; c < 2; c++ {
+			if r == 0 && c == 1 {
+				continue
+			}
+			if got := d.Blocks[start+r*cols+c].TableCellBackground; got != CellColorInherit {
+				t.Errorf("cell (%d,%d) TableCellBackground = %q, want untouched (%q)", r, c, got, CellColorInherit)
+			}
+		}
+	}
+}
+
+func TestSetTableCellBackgroundIsANoOpOutsideATable(t *testing.T) {
+	d := newTestDoc("not a table")
+	d.Cursor, d.Anchor = 2, 2
+
+	d.SetTableCellBackground(CellColorRed) // should not panic or touch anything
+	if d.Blocks[0].Kind == BlockTableCell {
+		t.Fatal("a plain paragraph should not have become a table cell")
+	}
+}
+
+func TestSetTableCellBorderColorAppliesOnlyToTheOneCell(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+	start, _, cols, _ := d.TableBoundsAt(0)
+	li := start + 1*cols + 0 // cell (1,0)
+	pos := d.LogicalLines()[li].Start
+	d.Cursor, d.Anchor = pos, pos
+
+	d.SetTableCellBorderColor(CellColorGreen)
+
+	if got := d.Blocks[li].TableCellBorderColor; got != CellColorGreen {
+		t.Fatalf("cell (1,0) TableCellBorderColor = %q, want %q", got, CellColorGreen)
+	}
+	if got := d.Blocks[start].TableCellBorderColor; got != CellColorInherit {
+		t.Errorf("cell (0,0) TableCellBorderColor = %q, want untouched (%q)", got, CellColorInherit)
+	}
+}
+
+// TestSetTableCellBackgroundOnACoveredCellAppliesToItsOwner pins down
+// tableCellOwnerLi's own resolution: a covered cell is never drawn on
+// its own (drawBlockDecorations skips it, deferring to the owner), so
+// setting a color while the cursor sits on one must land on the owner
+// instead, or the change would have no visible effect at all.
+func TestSetTableCellBackgroundOnACoveredCellAppliesToItsOwner(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+	start, _, cols, _ := d.TableBoundsAt(0)
+	ownerPos := d.LogicalLines()[start].Start
+	d.Cursor, d.Anchor = ownerPos, ownerPos
+	d.MergeTableCells(0, 0, 1, 1)
+
+	coveredLi := start + 1*cols + 1 // (1,1), covered by the (0,0) owner
+	coveredPos := d.LogicalLines()[coveredLi].Start
+	d.Cursor, d.Anchor = coveredPos, coveredPos
+
+	d.SetTableCellBackground(CellColorYellow)
+
+	if got := d.Blocks[start].TableCellBackground; got != CellColorYellow {
+		t.Fatalf("owner cell TableCellBackground = %q, want %q", got, CellColorYellow)
+	}
+	if got := d.Blocks[coveredLi].TableCellBackground; got != CellColorInherit {
+		t.Errorf("covered cell TableCellBackground = %q, want untouched (%q)", got, CellColorInherit)
+	}
+}
+
+func TestTableCellOverrideLayersOverTheTableScheme(t *testing.T) {
+	schemeFill, schemeBorder := TableCellColors(TableSchemeBanded, 1)
+
+	t.Run("inherit leaves the scheme's own colors untouched", func(t *testing.T) {
+		meta := BlockMeta{TableCellBackground: CellColorInherit, TableCellBorderColor: CellColorInherit}
+		fill, border := TableCellOverride(meta, schemeFill, schemeBorder)
+		if fill != schemeFill || border != schemeBorder {
+			t.Fatalf("got fill=%q border=%q, want the scheme's own fill=%q border=%q", fill, border, schemeFill, schemeBorder)
+		}
+	})
+
+	t.Run("none blanks the scheme's own color", func(t *testing.T) {
+		meta := BlockMeta{TableCellBackground: CellColorNone, TableCellBorderColor: CellColorNone}
+		fill, border := TableCellOverride(meta, schemeFill, schemeBorder)
+		if fill != "" || border != "" {
+			t.Fatalf("got fill=%q border=%q, want both blanked to \"\"", fill, border)
+		}
+	})
+
+	t.Run("a preset key substitutes its own color", func(t *testing.T) {
+		meta := BlockMeta{TableCellBackground: CellColorRed, TableCellBorderColor: CellColorPurple}
+		fill, border := TableCellOverride(meta, schemeFill, schemeBorder)
+		wantFill, _ := cellColorCSS(CellColorRed)
+		wantBorder, _ := cellColorCSS(CellColorPurple)
+		if fill != wantFill || border != wantBorder {
+			t.Fatalf("got fill=%q border=%q, want fill=%q border=%q", fill, border, wantFill, wantBorder)
+		}
+	})
+}
+
 // TestInsertTableRowClearsExistingMerge pins down retagTable's own
 // "any structural change un-merges the whole table" simplification: a
 // merge's own row/col-span rectangle is recorded against grid
