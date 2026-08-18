@@ -48,13 +48,15 @@ const (
 	// plus the table's own shared TableRows/TableCols/TableColWidths
 	// (duplicated onto every cell rather than referenced from one
 	// "table header" block, so a cell's own row/column geometry is
-	// recoverable from itself alone -- see tableBoundsAt). Cell text is
-	// deliberately single-row (no word-wrap within a cell, v1's scope
-	// boundary -- see layoutDocument's table branch): the row/column
-	// grid this implies is what a shared, per-row height and per-column
-	// width need to stay simple math instead of a wrap pre-pass. See
-	// InsertTable for how a table is created and BlockMeta's own
-	// TableRow doc comment for the rest of the fields.
+	// recoverable from itself alone -- see tableBoundsAt). Cell text
+	// word-wraps within its own column width the same character-by-
+	// character way an ordinary paragraph does (TableCellWrapLineCount,
+	// layoutmetrics.go); a row's shared height is the tallest wrapped
+	// cell in it (TableRowHeightsAt), computed as its own wrap pre-pass
+	// before that row's Y is reserved in the outer flow -- see
+	// layoutDocument's table branch. See InsertTable for how a table is
+	// created and BlockMeta's own TableRow doc comment for the rest of
+	// the fields.
 	BlockTableCell
 	// BlockFormField is a line whose content is an interactive form
 	// widget, not text: the same "empty logical line, real content on
@@ -379,6 +381,37 @@ type BlockMeta struct {
 	// tablescheme.go's own doc comment. Shared across every cell the
 	// same way TableRows/TableCols/TableColWidths already are.
 	TableScheme string
+	// TableColSpan/TableRowSpan/TableMergeOwner back cell merge/split
+	// (MergeTableCells/SplitTableCell, blocktables.go): every cell in a
+	// table is still exactly one BlockTableCell line, in the same dense
+	// TableRows*TableCols row-major grid TableBoundsAt/retagTable
+	// already assume -- merging never removes or adds blocks, it only
+	// marks which grid positions a merge's own top-left "owner" cell now
+	// visually claims. TableColSpan/TableRowSpan (0, the Go zero value,
+	// treated as 1 -- EffectiveTableSpan) are >1 only on an owner cell,
+	// meaningless (left at the zero value) everywhere else; every other
+	// cell an owner's own span covers sets TableMergeOwner to that
+	// owner's BlockMeta.ID instead, marking itself as absorbed rather
+	// than an independently editable/renderable cell of its own --
+	// layout, rendering, and cell navigation all skip a covered cell
+	// entirely and defer to its owner. At most one of "is an owner"
+	// (TableColSpan/TableRowSpan > 1) or "is covered" (TableMergeOwner
+	// != "") is ever true for a given cell; an ordinary, unmerged cell
+	// is neither.
+	TableColSpan    int
+	TableRowSpan    int
+	TableMergeOwner string
+	// TableCellBackground/TableCellBorderColor are one cell's own manual
+	// color override, layered above (and winning over) the table-wide
+	// TableScheme above -- see tablecellstyle.go's own doc comment for
+	// the fixed palette both draw from and the "" (inherit)/"none"
+	// (explicitly blank, even under a scheme that would otherwise paint
+	// something) distinction. Meaningless for every other Kind, and for
+	// a covered cell (TableMergeOwner != "") -- layout/rendering already
+	// skip a covered cell entirely in favor of its owner, the same way
+	// they do for every other per-cell rendering concern.
+	TableCellBackground  string
+	TableCellBorderColor string
 
 	// Tag is this block's own free-text label (task #83's Tag system,
 	// tag.go) -- at most one per block, the same "singular per-

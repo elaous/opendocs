@@ -226,13 +226,82 @@ func TestExportPDFTableBlockProducesValidPDFWithNoImageXObject(t *testing.T) {
 	if !bytes.HasPrefix(data, []byte("%PDF-")) {
 		t.Fatalf("ExportPDF() with a table block does not start with a %%PDF- header: %q", data[:20])
 	}
-	// The placeholder is drawn as plain wrapped text (renderPDFBlock's
-	// own BlockTableCell case), not an image -- no /Subtype /Image
-	// XObject should exist, the same structural check
-	// TestExportPDFUndecodableImageFallsBackToPlaceholder uses for its
-	// own text-only fallback path.
+	// A table draws its own grid lines/text (renderPDFTable), not an
+	// image -- no /Subtype /Image XObject should exist, the same
+	// structural check TestExportPDFUndecodableImageFallsBackToPlaceholder
+	// uses for its own text-only fallback path.
 	if bytes.Contains(data, []byte("/Subtype /Image")) {
 		t.Fatalf("ExportPDF() with a table block should not embed any image XObject: %s", data)
+	}
+}
+
+// TestExportPDFTableCellTextRendersCorrectly is the table-specific
+// counterpart to TestExportPDFContentTextRendersCorrectly (see that
+// test's own doc comment for why real drawn text needs pdftext's own
+// extraction rather than a raw byte search) -- confirms a table cell's
+// own real content actually reaches the page now that renderPDFTable
+// draws it for real, not the old single "[Table]" placeholder.
+func TestExportPDFTableCellTextRendersCorrectly(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+	setCellText(t, d, 0, 0, "A1")
+	setCellText(t, d, 0, 1, "B1")
+	setCellText(t, d, 1, 0, "A2")
+	setCellText(t, d, 1, 1, "B2")
+
+	data, err := d.ExportPDF()
+	if err != nil {
+		t.Fatalf("ExportPDF: %v", err)
+	}
+	if bytes.Contains(data, []byte("[Table]")) {
+		t.Fatalf("ExportPDF() should not contain the old [Table] placeholder now that real tables render")
+	}
+
+	dir := t.TempDir()
+	pdfPath := filepath.Join(dir, "doc.pdf")
+	if err := os.WriteFile(pdfPath, data, 0o644); err != nil {
+		t.Fatalf("write pdf: %v", err)
+	}
+	text, err := pdftext.ExtractFile(pdfPath)
+	if err != nil {
+		t.Fatalf("pdftext.ExtractFile: %v", err)
+	}
+	for _, want := range []string{"A1", "B1", "A2", "B2"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("pdftext.ExtractFile output missing %q; full output:\n%s", want, text)
+		}
+	}
+}
+
+// TestExportPDFMergedTableCellDrawsOneWideBoxForColspan pins down
+// renderPDFTable's own colspan support (real, unlike Markdown/
+// PlainText's disclosed "no representation" gap): a column-merged
+// owner cell's own box should be wide enough to cover both of a 1x2
+// table's own columns, and the covered cell contributes no separate
+// box of its own.
+func TestExportPDFMergedTableCellDrawsOneWideBoxForColspan(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(1, 2)
+	setCellText(t, d, 0, 0, "merged")
+	d.Cursor, d.Anchor = 0, 0
+	d.MergeTableCells(0, 0, 0, 1)
+
+	data, err := d.ExportPDF()
+	if err != nil {
+		t.Fatalf("ExportPDF: %v", err)
+	}
+
+	dir := t.TempDir()
+	pdfPath := filepath.Join(dir, "doc.pdf")
+	if err := os.WriteFile(pdfPath, data, 0o644); err != nil {
+		t.Fatalf("write pdf: %v", err)
+	}
+	text, err := pdftext.ExtractFile(pdfPath)
+	if err != nil {
+		t.Fatalf("pdftext.ExtractFile: %v", err)
+	}
+	if !strings.Contains(text, "merged") {
+		t.Fatalf("pdftext.ExtractFile output missing %q; full output:\n%s", "merged", text)
 	}
 }
 

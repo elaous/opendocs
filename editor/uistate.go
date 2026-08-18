@@ -204,6 +204,27 @@ func (ed *editor) updateDebugState() {
 			// "harmless to read unconditionally" footing every other
 			// table-only BlockMeta field already takes).
 			" tableScheme=" + ed.doc.Blocks[ed.doc.LineOf(ed.doc.Cursor)].TableScheme +
+			// tableColSpan/tableRowSpan/tableMergeOwner (cell merge/
+			// split): a test's own hook for confirming the context
+			// menu's own Merge Cells/Split Cell actions reached the
+			// document -- span reported as EffectiveTableSpan (1 for
+			// every ordinary, never-merged cell, the same "0 degrades to
+			// a sane default" reasoning tableScheme's own doc comment
+			// just above already takes for reading these fields
+			// unconditionally, cursor-in-a-table-cell or not).
+			" tableColSpan=" + itoa(model.EffectiveTableSpan(ed.doc.Blocks[ed.doc.LineOf(ed.doc.Cursor)].TableColSpan)) +
+			" tableRowSpan=" + itoa(model.EffectiveTableSpan(ed.doc.Blocks[ed.doc.LineOf(ed.doc.Cursor)].TableRowSpan)) +
+			" tableMergeOwner=" + ed.doc.Blocks[ed.doc.LineOf(ed.doc.Cursor)].TableMergeOwner +
+			// tableCellBackground/tableCellBorderColor (per-cell
+			// background/border styling): a test's own hook for
+			// confirming the context menu's own Cell Background/Cell
+			// Border items reached the document -- "" (CellColorInherit)
+			// both for a cell with no manual override and for a cursor
+			// that isn't on a table cell at all, the same "harmless to
+			// read unconditionally" footing tableScheme's own doc comment
+			// above already takes.
+			" tableCellBackground=" + ed.doc.Blocks[ed.doc.LineOf(ed.doc.Cursor)].TableCellBackground +
+			" tableCellBorderColor=" + ed.doc.Blocks[ed.doc.LineOf(ed.doc.Cursor)].TableCellBorderColor +
 			// marginLeft/marginTop/marginRight/marginBottom (task #85): a
 			// test's own hook for confirming the Margins panel actually
 			// reached the document -- the *resolved* px value (marginLeft()

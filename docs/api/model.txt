@@ -471,6 +471,14 @@ the layout/charLayout/hitTest types -- split out so they carry no js/wasm build
 tag: only layoutDocument itself (editor's own layout.go) actually needs a real
 Context2D to measure text.
 
+This file itself holds page/column geometry: page-size presets
+and dimensions, and the column-position math (ColumnContentWidth/
+ColumnLeft/ColumnWidthAt/ColumnLeftAt) task #136's multi-column layout uses.
+Font/row/image/table sizing is layoutmetrics.go; floating-image exclusions
+and the text-wrap math around them is layoutfloat.go; the actual per-character
+Layout result type, hit testing, and line navigation is layoutresult.go;
+row alignment (center/right/justify) is layoutalign.go.
+
 linewise.go adds VSCode-style commands on top of document.go's GapBuffer-backed
 character buffer: move/duplicate the *logical* line containing the cursor,
 transform a selection's case, and jump/select by word boundary. "Logical line"
@@ -717,11 +725,12 @@ See docs/ROADMAP.md's own Tag system entry.
 templates.go is task #94's own document templates: a handful of built-in
 starting points (Meeting Notes, Resume, Business Letter, Project Report) an
 otherwise-blank new document can be pre-filled from, the same "New Document"
-flow (documentmanager.go's newDocumentFromManager) just given a non-empty
-starting Blocks/text instead of the usual single empty paragraph. No
-user-authored/saved templates here -- v1 scope is the fixed built-in set below,
-the same "ship a curated list, not a whole subsystem" cut task #73's default
-bullet symbol and task #105's bundled dictionaries both already took.
+flow (the document manager panel's own NewDocument, editor/docmanager) just
+given a non-empty starting Blocks/text instead of the usual single empty
+paragraph. No user-authored/saved templates here -- v1 scope is the fixed
+built-in set below, the same "ship a curated list, not a whole subsystem" cut
+task #73's default bullet symbol and task #105's bundled dictionaries both
+already took.
 
 toc.go generates a table of contents (task #87) -- real document content
 inserted into the document itself, distinct from the document outline/navigator
@@ -957,16 +966,6 @@ const SoftLineBreak = ' '
     which drives Blocks growth, simply never matches it); only layout.go's
     layoutDocument (word-wrap) and main.gox's render loop treat it specially,
     forcing a row break without incrementing the logical line index.
-
-const TableCellOverflowSlack = 1e7
-    TableCellOverflowSlack is how far past a table cell's own nominal right edge
-    layoutDocument lets a character land before it would otherwise trigger the
-    ordinary word-wrap-to-a-new-row path -- v1's cells don't wrap (BlockMeta's
-    own TableRow doc comment), so text longer than its cell is simply allowed to
-    render past the cell's nominal bounds rather than forcing a spurious extra
-    outer-flow row; main.gox's own table-drawing step clips each cell's own text
-    to its real rect instead, so the visual result still reads as "this cell,"
-    just without a hard content limit inside the layout math itself.
 
 const TrashRetentionDays = 30
     TrashRetentionDays is how long a soft-deleted document sits in the trash
@@ -2368,9 +2367,9 @@ func TableCellRect(meta BlockMeta, frameX, frameW float64) (x, w float64)
     fractions (falling back to an even split when they don't match TableCols,
     the same defensive fallback retagTable itself uses) scaled against the
     table's frame, left to right by column index. Pure geometry, no text
-    measurement: v1's table cells don't word-wrap (see BlockTableCell's own doc
-    comment on blocks.go), so a cell's width never depends on its own content,
-    the same reasoning that lets imageDisplaySize be pure math too.
+    measurement -- a cell's own column width never depends on its content
+    (TableCellWrapLineCount below is what depends on the width, not the other
+    way around).
 
 func Tr(locale, s string) (string, bool)
     Tr returns s's own translation into locale, or ok=false when locale is
@@ -2740,13 +2739,15 @@ const (
 	// plus the table's own shared TableRows/TableCols/TableColWidths
 	// (duplicated onto every cell rather than referenced from one
 	// "table header" block, so a cell's own row/column geometry is
-	// recoverable from itself alone -- see tableBoundsAt). Cell text is
-	// deliberately single-row (no word-wrap within a cell, v1's scope
-	// boundary -- see layoutDocument's table branch): the row/column
-	// grid this implies is what a shared, per-row height and per-column
-	// width need to stay simple math instead of a wrap pre-pass. See
-	// InsertTable for how a table is created and BlockMeta's own
-	// TableRow doc comment for the rest of the fields.
+	// recoverable from itself alone -- see tableBoundsAt). Cell text
+	// word-wraps within its own column width the same character-by-
+	// character way an ordinary paragraph does (TableCellWrapLineCount,
+	// layoutmetrics.go); a row's shared height is the tallest wrapped
+	// cell in it (TableRowHeightsAt), computed as its own wrap pre-pass
+	// before that row's Y is reserved in the outer flow -- see
+	// layoutDocument's table branch. See InsertTable for how a table is
+	// created and BlockMeta's own TableRow doc comment for the rest of
+	// the fields.
 	BlockTableCell
 	// BlockFormField is a line whose content is an interactive form
 	// widget, not text: the same "empty logical line, real content on
@@ -3187,7 +3188,16 @@ func (s *DocSync) PullRemoteChanges(d *Document, ops []crdt.Op)
     differs from what d already shows, preserving every untouched line's exact
     (possibly Bold/Italic-formatted) characters rather than flattening the whole
     document to plain text on every pull (see this file's own doc comment on the
-    formatting trade-off). A no-op if ops is empty.
+    formatting trade-off). Every block ID this replica already knew about also
+    keeps its own prior BlockMeta fields beyond Kind (StyleName, ColumnCount,
+    a table cell's own TableRow/TableCol/etc., ImageSrc, ...) rather than being
+    reset to a bare zero value, for the same reason: crdt.Block never carried
+    them to begin with, so there's nothing to overwrite them *with* except
+    what was already there. A genuinely new block ID (never seen locally,
+    arriving fresh from a peer) has no local metadata to fall back on and starts
+    from a bare {ID,Kind} value -- onboarding a brand-new replica is still lossy
+    for these fields, only a later merge of an already-shared block is fixed.
+    A no-op if ops is empty.
 
 func (s *DocSync) PushLocalChanges(d *Document) []crdt.Op
     PushLocalChanges diffs d's current logical lines against what was last
@@ -4597,6 +4607,19 @@ func (d *Document) TableBoundsAt(li int) (start, rows, cols int, ok bool)
     since every cell already carries its own position within the whole grid.
     ok is false when li isn't a table cell at all.
 
+func (d *Document) TableCellWrapLineCount(ctx TextMeasurer, li int, cellW float64) int
+    TableCellWrapLineCount returns how many wrapped visual lines cell
+    li needs once its own text is laid out at width cellW -- the exact
+    character-by-character overflow rule layoutDocument's own paragraph wrap
+    already applies by default (this codebase's wrap is character-granular, not
+    word-boundary-aware, except where the opt-in Hyphenatable lookahead picks a
+    linguistically valid break point -- see LayoutDocument's own doc comment),
+    just scoped to one cell's own text run instead of the whole document flow.
+    A soft break (Shift+Enter, NewlineSmart's own doc comment on why that's
+    what Enter inside a cell inserts) forces a line the same way it does in
+    an ordinary paragraph. Always at least 1, even for an empty cell or a
+    degenerate (<=0) width, so a table row is never zero-height.
+
 func (d *Document) TableGeometryOK(start, rows, cols int) bool
     TableGeometryOK guards every table-aware layout branch against a table whose
     own BlockMeta bookkeeping doesn't actually describe start..start+rows*cols
@@ -4607,15 +4630,20 @@ func (d *Document) TableGeometryOK(start, rows, cols int) bool
     inherits) degrades to laying the cell out like an ordinary paragraph line
     instead of indexing past the end of d.Blocks.
 
-func (d *Document) TableRowHeightsAt(start, rows, cols int, lineMaxSizes []float64) []float64
-    TableRowHeightsAt computes, for the table of rows*cols cells starting
-    at block index start, the shared height each row needs -- the max
-    rowHeightForLine across that row's own cols cells, the same "the tallest
-    thing on the row sets the row's height" rule rowHeightForLine itself already
+func (d *Document) TableRowHeightsAt(ctx TextMeasurer, start, rows, cols int, frameX, frameW float64, lineMaxSizes []float64) []float64
+    TableRowHeightsAt computes, for the table of rows*cols cells starting at
+    block index start, the shared height each row needs: each cell's own line
+    height (RowHeightForLine, from that cell's tallest font size) times how
+    many lines it wraps to at its own column width (TableCellWrapLineCount)
+    -- the max across that row's own cols cells, the same "the tallest thing
+    on the row sets the row's height" rule RowHeightForLine itself already
     applies within a single line, now applied across a table row's cells
     sharing one Y instead of one line's own characters sharing one baseline.
     lineMaxSizes is maxFontSizeByLine's own result -- computed once by the
     caller (layoutDocument) and reused here rather than recomputed per table.
+    frameX/frameW are the table's own frame geometry (TableCellRect's own
+    arguments), needed now that a cell's height depends on its content wrapped
+    at its own real width.
 
 func (d *Document) TableTab(backward bool) bool
     TableTab moves the primary cursor to the next (or, backward, the previous)
@@ -4795,8 +4823,8 @@ type DocumentSummary struct {
 func ActiveDocumentSummaries(summaries []DocumentSummary) []DocumentSummary
     ActiveDocumentSummaries returns every entry that isn't in the trash --
     the document manager's own default (non-trash) view, and the base a text
-    search widens to include trashed matches from (see documentmanager.go's own
-    applyDocumentManagerFilter).
+    search widens to include trashed matches from (see editor/docmanager's own
+    applyFilter).
 
 func FilterDocumentSummaries(summaries []DocumentSummary, query string) []DocumentSummary
     FilterDocumentSummaries returns the entries whose own Title contains query,
@@ -4810,11 +4838,11 @@ func FilterDocumentSummaries(summaries []DocumentSummary, query string) []Docume
 func FilterDocumentSummariesByTag(summaries []DocumentSummary, tag string) []DocumentSummary
     FilterDocumentSummariesByTag returns the entries that carry tag
     exactly (case-sensitive, matching AddDocumentTag's own exact-string
-    footing) -- the document manager's own tag filter dropdown, applied
-    alongside filterDocumentSummaries' text search rather than instead of it
-    (applyDocumentManagerFilter runs both). An empty tag matches everything,
-    the same "no filter selected" convention filterDocumentSummaries' own empty
-    query takes.
+    footing) -- the document manager's own tag filter dropdown,
+    applied alongside filterDocumentSummaries' text search rather than
+    instead of it (editor/docmanager's own applyFilter runs both).
+    An empty tag matches everything, the same "no filter selected" convention
+    filterDocumentSummaries' own empty query takes.
 
 func SummarizeDocument(meta storage.Meta, data []byte) DocumentSummary
     SummarizeDocument derives a documentSummary from one storage entry's own

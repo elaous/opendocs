@@ -62,6 +62,14 @@ func (ed *editor) wire() {
 				return
 			}
 		}
+		// Reset by default on every mousedown, whatever the click type --
+		// a settled range from an earlier drag only survives into this
+		// click if the plain-click branch below finds a fresh one
+		// starting in the same table; anything else (a click elsewhere,
+		// a double/triple-click, an Alt-click) drops it, the same way
+		// clicking anywhere else already collapses the ordinary text
+		// selection.
+		ed.tableCellDrag = nil
 		switch {
 		case evt.Detail >= 3:
 			// Triple-click: select the whole sentence/phrase up to (and
@@ -80,6 +88,23 @@ func (ed *editor) wire() {
 		case evt.AltKey:
 			ed.doc.AddCursorAt(idx)
 		default:
+			// A plain click landing in a table cell starts a cell-range
+			// drag (tableCellDragState, tablecelldrag.go) alongside the
+			// ordinary cursor placement below -- MouseMove tracks it
+			// further (see the table-aware branch there) if the drag
+			// continues into other cells, and it's what the canvas
+			// context menu's own Merge Cells action (canvascontextmenu.go)
+			// reads once the drag settles.
+			if li := model.LineContaining(ed.doc.LogicalLines(), idx); li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockTableCell {
+				if tableStart, _, _, ok := ed.doc.TableBoundsAt(li); ok {
+					b := ed.doc.Blocks[li]
+					ed.tableCellDrag = &tableCellDragState{
+						tableStart: tableStart,
+						startRow:   b.TableRow, startCol: b.TableCol,
+						curRow: b.TableRow, curCol: b.TableCol,
+					}
+				}
+			}
 			ed.doc.ResetCursorTo(idx)
 		}
 		// Clicking landed on commented text: also reveal it in the
@@ -185,6 +210,27 @@ func (ed *editor) wire() {
 			} else {
 				ed.canvasElem.Style().Set("cursor", "")
 			}
+			return
+		}
+		if ed.tableCellDrag != nil {
+			// Extending a cell-range drag: only the drag's own curRow/
+			// curCol update, never the ordinary text cursor (MoveCursor
+			// below) -- a linear buffer-position selection spanning
+			// however many cells lie between the drag's start and here
+			// would visually fight the cell-range highlight
+			// drawBlockDecorations paints for this same state, not
+			// reinforce it. Pointer straying outside the same table (a
+			// different table, or plain text) just leaves the drag's own
+			// last valid cell in place rather than losing the drag
+			// entirely -- still resolvable to a sensible range on
+			// MouseUp.
+			if li := model.LineContaining(ed.doc.LogicalLines(), idx); li >= 0 && li < len(ed.doc.Blocks) && ed.doc.Blocks[li].Kind == model.BlockTableCell {
+				if tableStart, _, _, ok := ed.doc.TableBoundsAt(li); ok && tableStart == ed.tableCellDrag.tableStart {
+					b := ed.doc.Blocks[li]
+					ed.tableCellDrag.curRow, ed.tableCellDrag.curCol = b.TableRow, b.TableCol
+				}
+			}
+			ed.redraw()
 			return
 		}
 		ed.doc.MoveCursor(idx, true)
@@ -405,6 +451,7 @@ func (ed *editor) wire() {
 			e.PreventDefault()
 			ed.doc.CollapseCursors()
 			ed.cancelCopyFormat()
+			ed.tableCellDrag = nil
 		case "Tab":
 			e.PreventDefault()
 			if ed.viewMode {

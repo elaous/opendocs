@@ -1,6 +1,9 @@
 package export
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // HTML renders a Snapshot to a standalone HTML document. Unlike
 // Markdown/PlainText, bullet/numbered lists need *real* nested
@@ -91,8 +94,45 @@ func renderHTMLDocument(snap Snapshot, xhtml bool) string {
 					body.WriteString("<figure>\n" + img + "<figcaption>" + escapeHTMLText(b.ImageCaption) + "</figcaption>\n</figure>\n")
 				}
 			case TableCell:
+				// A real <table>, unlike Markdown/PlainText's own
+				// placeholder-turned-pipe-table/ASCII-grid: HTML natively
+				// supports colspan/rowspan, so a merged owner cell's own
+				// span carries across intact rather than degrading to a
+				// blank covered column (renderMarkdownTable/
+				// renderPlainTextTable's own disclosed simplification).
+				// Row 0 becomes <th> (mirroring model.TableCellColors'
+				// own "row 0 is always the header" convention, same as
+				// PlainText's own box-drawn grid deliberately does NOT
+				// single out -- HTML has a real <th> to use, so this
+				// format can afford to). A covered cell contributes no
+				// <td>/<th> of its own at all -- its owner's own
+				// colspan/rowspan already reserves that grid position,
+				// the normal way an HTML table represents a merge.
 				if b.TableRow == 0 && b.TableCol == 0 {
-					body.WriteString("<p><em>[Table]</em></p>\n")
+					body.WriteString("<table>\n")
+				}
+				if b.TableCol == 0 {
+					body.WriteString("<tr>")
+				}
+				if !b.TableCovered {
+					tag := "td"
+					if b.TableRow == 0 {
+						tag = "th"
+					}
+					var attrs string
+					if b.TableColSpan > 1 {
+						attrs += ` colspan="` + strconv.Itoa(b.TableColSpan) + `"`
+					}
+					if b.TableRowSpan > 1 {
+						attrs += ` rowspan="` + strconv.Itoa(b.TableRowSpan) + `"`
+					}
+					body.WriteString("<" + tag + attrs + ">" + htmlInline(b.Segments, br) + "</" + tag + ">")
+				}
+				if b.TableCol == b.TableCols-1 {
+					body.WriteString("</tr>\n")
+				}
+				if b.TableRow == b.TableRows-1 && b.TableCol == b.TableCols-1 {
+					body.WriteString("</table>\n")
 				}
 			default:
 				body.WriteString("<p>" + htmlInline(b.Segments, br) + "</p>\n")

@@ -261,12 +261,46 @@ func LayoutDocument(ctx TextMeasurer, d *Document) *Layout {
 	// whether a row is currently open: a floating image's own line
 	// commits no row of its own (see isFloatLine below), so without
 	// this guard its bracketing '\n's would produce an unmatched close.
+	// inTableCell/cellLeft/cellWidth back a table cell's own word-wrap
+	// and row-alignment width (openRow just below, and cellNewline
+	// further down): unlike an ordinary paragraph, a cell that overflows
+	// its own column width must wrap to a new line *within that same
+	// cell* (cellLeft, its own left edge) rather than through advanceRow's
+	// outer-flow pagination -- the row's own first cell already reserved
+	// the whole row's shared height in the outer flow up front (see the
+	// '\n' branch's table-cell case below and TableRowHeightsAt's own
+	// wrap pre-pass), so a wrapped line deeper into any cell in that row
+	// must never re-reserve, paginate, or otherwise touch that
+	// bookkeeping again. cellWidth is that same cell's own column width
+	// (cellLeft+cellWidth is its right edge), read by openRow so
+	// ApplyRowAlignment resolves a cell's own alignment against its own
+	// column, not the whole table frame. inTableCell is reset false at
+	// every block transition and only re-armed on actually entering a
+	// valid table cell, so a stale value from an earlier table can never
+	// leak into an unrelated later paragraph's own overflow/alignment
+	// handling. Declared here (before openRow, rather than alongside
+	// cellLineHeight/cellNewline further down) only because openRow
+	// itself already needs to read inTableCell/cellLeft/cellWidth.
+	inTableCell := false
+	cellLeft := 0.0
+	cellWidth := 0.0
+
 	var rowLeft, rowContentRight, rowWidth []float64
 	var rowLogicalLine []int
 	rowOpen := false
 	openRow := func() {
 		rowLeft = append(rowLeft, x)
-		rowWidth = append(rowWidth, frames[frameIdx].X+frames[frameIdx].W-indR-x)
+		// A table cell's own available width is its own column
+		// (cellLeft+cellWidth), never the frame's full right edge --
+		// unlike an ordinary paragraph row, a cell's neighbors already
+		// occupy the rest of that span, so ApplyRowAlignment centering/
+		// right-aligning/justifying a cell against the whole frame width
+		// would shift its text out over its own row-mates.
+		width := frames[frameIdx].X + frames[frameIdx].W - indR - x
+		if inTableCell {
+			width = cellLeft + cellWidth - x
+		}
+		rowWidth = append(rowWidth, width)
 		rowLogicalLine = append(rowLogicalLine, logicalLine)
 		rowOpen = true
 	}
@@ -275,6 +309,26 @@ func LayoutDocument(ctx TextMeasurer, d *Document) *Layout {
 			rowContentRight = append(rowContentRight, x)
 			rowOpen = false
 		}
+	}
+
+	// reopenTableCellRow undoes the row openRow() (directly, or via
+	// advanceRow) just opened and opens it again -- used the moment a
+	// table cell's own cellLeft/cellWidth/inTableCell become known, by
+	// the same transition that had to call advanceRow/openRow *before*
+	// that (advanceRow's own pagination check needs rowHeight already
+	// set to the row's shared, wrap-aware height, which in turn needs
+	// the cell's own geometry resolved first for TableRowHeightsAt --
+	// a chicken-and-egg ordering openRow's own inTableCell branch can't
+	// resolve any other way without duplicating advanceRow's whole
+	// pagination logic just to reorder one assignment). Only ever
+	// called immediately after exactly one openRow(), so popping
+	// exactly one entry off each row-bookkeeping slice is always
+	// correct -- never straddles two rows or leaves them unbalanced.
+	reopenTableCellRow := func() {
+		rowLeft = rowLeft[:len(rowLeft)-1]
+		rowWidth = rowWidth[:len(rowWidth)-1]
+		rowLogicalLine = rowLogicalLine[:len(rowLogicalLine)-1]
+		openRow()
 	}
 
 	// firstLineExtra/firstLineIndentPending back Style.FirstLineIndent:
@@ -326,6 +380,29 @@ func LayoutDocument(ctx TextMeasurer, d *Document) *Layout {
 	var tableRowHeights []float64
 	lastTableStart := -1
 	tableRowY := 0.0
+
+	// cellLineHeight is the current table cell's own line height (its
+	// own tallest font size, RowHeightForLine) -- may be shorter than
+	// the row's shared height when a taller sibling cell is what
+	// actually set it. See inTableCell/cellLeft/cellWidth's own doc
+	// comment above (declared early, before openRow, since openRow
+	// itself already reads them) for the rest of this state.
+	cellLineHeight := LineHeight
+	// cellNewline moves the flow to the next visual row within the
+	// *current table cell only* -- used by both an automatic overflow
+	// wrap (below) and Shift+Enter's own explicit soft break inside a
+	// cell (the SoftLineBreak branch below), in place of the plain-
+	// paragraph advanceRow both would otherwise reach, for the same
+	// "never touch outer-flow bookkeeping mid-cell" reason cellLeft's
+	// own doc comment above gives. Same convention as advanceRow: the
+	// caller closeRow()s the row being left first, this only opens the
+	// next one.
+	cellNewline := func() {
+		y += cellLineHeight
+		line++
+		x = cellLeft
+		openRow()
+	}
 
 	var exclusions []Frame
 	floatCharPos := map[int][2]float64{}
@@ -498,15 +575,26 @@ func LayoutDocument(ctx TextMeasurer, d *Document) *Layout {
 		// have) -- the same row-start handling the '\n' branch below
 		// gives every later row's own first cell.
 		if start, rows, tblCols, ok := d.TableBoundsAt(0); ok && d.TableGeometryOK(start, rows, tblCols) {
-			tableRowHeights = d.TableRowHeightsAt(start, rows, tblCols, lineMaxSizes)
+			tableRowHeights = d.TableRowHeightsAt(ctx, start, rows, tblCols, frames[frameIdx].X, frames[frameIdx].W, lineMaxSizes)
 			lastTableStart = start
 			rowHeight = tableRowHeights[0]
 			cellX, cellW := TableCellRect(d.Blocks[0], frames[frameIdx].X, frames[frameIdx].W)
-			intervals = [][2]float64{{cellX, cellX + TableCellOverflowSlack}}
+			intervals = [][2]float64{{cellX, cellX + cellW}}
 			x = cellX
 			iv = 0
 			tableRowY = y
-			_ = cellW
+			inTableCell = true
+			cellLeft = cellX
+			cellWidth = cellW
+			maxSize := 0.0
+			if 0 < len(lineMaxSizes) {
+				maxSize = lineMaxSizes[0]
+			}
+			cellLineHeight = RowHeightForLine(d.StyleForBlock(0), maxSize)
+			// The unconditional openRow() just above (before this block
+			// even ran) captured rowLeft/rowWidth with inTableCell still
+			// false -- see reopenTableCellRow's own doc comment.
+			reopenTableCellRow()
 		}
 	}
 
@@ -545,26 +633,50 @@ func LayoutDocument(ctx TextMeasurer, d *Document) *Layout {
 			// rather than special-cased.
 			rowHeight = rowHeightAtLine(logicalLine, frames[frameIdx].W-ind-indR)
 
+			inTableCell = false
 			if kindOf(logicalLine) == BlockTableCell {
 				// A table cell needs none of the column-region-transition/
 				// float logic below -- see BlockTableCell's own doc
-				// comment (blocks.go) for why v1 keeps a cell's own layout
-				// this deliberately simple (no word-wrap, so no need to
-				// look ahead at what a wrapped cell's own row would need).
+				// comment (blocks.go). Its own word-wrap is handled by the
+				// per-character overflow check further down (inTableCell)
+				// and by cellNewline for an explicit soft break, not here.
 				b := d.Blocks[logicalLine]
 				start, rows, tblCols, ok := d.TableBoundsAt(logicalLine)
 				if ok && d.TableGeometryOK(start, rows, tblCols) {
 					if start != lastTableStart {
-						tableRowHeights = d.TableRowHeightsAt(start, rows, tblCols, lineMaxSizes)
+						tableRowHeights = d.TableRowHeightsAt(ctx, start, rows, tblCols, frames[frameIdx].X, frames[frameIdx].W, lineMaxSizes)
 						lastTableStart = start
+					}
+					if b.TableMergeOwner != "" {
+						// Covered by a merge elsewhere in this table (see
+						// BlockMeta's own doc comment on TableMergeOwner) --
+						// no independent content (MergeTableCells always
+						// clears a covered cell to empty text), so no visual
+						// row of its own: layout defers entirely to the
+						// owner cell, which claims this cell's own grid
+						// position via TableCellRect's span-aware width and
+						// TableRowHeightsAt's row-span height redistribution.
+						// The row's own first cell still reserves the row's
+						// shared outer-flow height either way, though --
+						// every row a row-spanning owner covers still
+						// consumes real page space, even though only the
+						// owner is actually drawn.
+						if b.TableCol == 0 {
+							rowHeight = tableRowHeights[b.TableRow]
+							advanceRow()
+							tableRowY = y
+						}
+						lay.Chars[i] = CharLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
+						firstLineIndentPending = false
+						continue
 					}
 					if b.TableCol == 0 {
 						// The row's own first cell reserves the row's
 						// shared height in the outer flow -- the same
 						// frame-overflow/pagination check every other
 						// block transition gets, just sized from the whole
-						// row's own tallest cell rather than this one
-						// cell alone.
+						// row's own tallest *wrapped* cell (TableRowHeightsAt's
+						// own wrap pre-pass) rather than this one cell alone.
 						rowHeight = tableRowHeights[b.TableRow]
 						advanceRow()
 						tableRowY = y
@@ -580,10 +692,22 @@ func LayoutDocument(ctx TextMeasurer, d *Document) *Layout {
 						openRow()
 					}
 					cellX, cellW := TableCellRect(b, frames[frameIdx].X, frames[frameIdx].W)
-					intervals = [][2]float64{{cellX, cellX + TableCellOverflowSlack}}
+					intervals = [][2]float64{{cellX, cellX + cellW}}
 					x = cellX
 					iv = 0
-					_ = cellW
+					inTableCell = true
+					cellLeft = cellX
+					cellWidth = cellW
+					maxSize := 0.0
+					if logicalLine < len(lineMaxSizes) {
+						maxSize = lineMaxSizes[logicalLine]
+					}
+					cellLineHeight = RowHeightForLine(d.StyleForBlock(logicalLine), maxSize)
+					// The advanceRow()/openRow() call just above (whichever
+					// branch ran) captured rowLeft/rowWidth before this
+					// cell's own geometry was known -- see
+					// reopenTableCellRow's own doc comment.
+					reopenTableCellRow()
 					firstLineIndentPending = false
 					continue
 				}
@@ -666,10 +790,16 @@ func LayoutDocument(ctx TextMeasurer, d *Document) *Layout {
 			// A soft break (Shift+Enter) forces a new visual row without
 			// starting a new logical line/block -- unlike '\n' above,
 			// logicalLine/ind/rowHeight stay put, since it's still the
-			// same BlockMeta.
+			// same BlockMeta. Inside a table cell this must stay within
+			// that cell (cellNewline), never advanceRow's outer-flow
+			// pagination -- see cellNewline's own doc comment.
 			lay.Chars[i] = CharLayout{X: x, Y: y, Line: line, Page: pageOf(slot), Column: colOf(slot)}
 			closeRow()
-			advanceRow()
+			if inTableCell {
+				cellNewline()
+			} else {
+				advanceRow()
+			}
 			continue
 		}
 		if ch == ColumnBreak {
@@ -689,10 +819,15 @@ func LayoutDocument(ctx TextMeasurer, d *Document) *Layout {
 			// this records -- honored even if ch alone would still fit
 			// the row, since that's the whole point of choosing a
 			// linguistically valid point ahead of wherever pixels
-			// alone would otherwise cut the word.
+			// alone would otherwise cut the word. Same inTableCell
+			// distinction as SoftLineBreak above.
 			lay.Hyphens = append(lay.Hyphens, HyphenMark{X: x, Y: y})
 			closeRow()
-			advanceRow()
+			if inTableCell {
+				cellNewline()
+			} else {
+				advanceRow()
+			}
 			nextForcedBreak = -1
 		}
 		if nextForcedBreak < 0 && d.FmtAt(i).Hyphenatable && IsHyphenWordChar(ch) &&
@@ -764,8 +899,15 @@ func LayoutDocument(ctx TextMeasurer, d *Document) *Layout {
 			// (the other side of a float, say) before giving up on the
 			// row entirely -- the single-char-wider-than-the-span guard
 			// (x still at the span's start) places it anyway, exactly as
-			// the pre-interval flow did against its one right edge.
-			if iv+1 < len(intervals) {
+			// the pre-interval flow did against its one right edge. A
+			// table cell only ever has the one span (its own column
+			// width, never split by a float -- floats are BlockImage-only
+			// and can't appear inside a cell's own logical line), so this
+			// is always cellNewline for it, checked first.
+			if inTableCell {
+				closeRow()
+				cellNewline()
+			} else if iv+1 < len(intervals) {
 				iv++
 				x = intervals[iv][0]
 			} else {

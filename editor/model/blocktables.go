@@ -48,6 +48,19 @@ func equalColWidths(cols int) []float64 {
 // zero-valued) cell at start -- see InsertTableRow/InsertTableColumn's
 // own doc comments for why they capture it up front instead of
 // re-reading d.Blocks[start] here.
+//
+// Also clears every cell's own TableColSpan/TableRowSpan/
+// TableMergeOwner: a structural row/column insert or delete shifts
+// exactly which grid position every cell after the change sits at, so
+// any merge's own row/col-span rectangle (recorded against the *old*
+// positions) can no longer be trusted to still describe a coherent
+// rectangle afterward. Un-merging everything on any structural change
+// is a deliberate v1 simplification -- reconciling a merge against an
+// inserted/deleted row or column correctly (growing/shrinking the span,
+// or splitting a merge a deleted row/column cut through) is real
+// complexity a caller can sidestep by re-merging afterward if still
+// wanted, the same "disclosed, not silently accepted" scope cut this
+// package takes elsewhere (e.g. sync.go's own CRDT gap).
 func (d *Document) retagTable(start, rows, cols int, widths []float64, scheme string) {
 	if len(widths) != cols {
 		widths = equalColWidths(cols)
@@ -62,6 +75,9 @@ func (d *Document) retagTable(start, rows, cols int, widths []float64, scheme st
 			d.Blocks[li].TableCols = cols
 			d.Blocks[li].TableColWidths = widths
 			d.Blocks[li].TableScheme = scheme
+			d.Blocks[li].TableColSpan = 0
+			d.Blocks[li].TableRowSpan = 0
+			d.Blocks[li].TableMergeOwner = ""
 		}
 	}
 }
@@ -326,6 +342,59 @@ func (d *Document) SetTableScheme(scheme string) {
 	}
 }
 
+// tableCellOwnerLi resolves li to the line index that should actually
+// receive a per-cell mutation: li itself for an ordinary or owner
+// cell, or (mirroring SplitTableCell's own lookup) the owner's own
+// line index when li is a covered cell -- a covered cell is never
+// independently rendered (drawBlockDecorations skips it, deferring to
+// its owner), so a color set directly on it would silently have no
+// visible effect. ok is false when li isn't a table cell at all, or
+// (a covered cell whose owner ID has gone stale, which retagTable's
+// own unconditional clear-on-structural-change should make
+// unreachable in practice) the owner can't be found.
+func (d *Document) tableCellOwnerLi(li int) (ownerLi int, ok bool) {
+	start, rows, cols, ok := d.TableBoundsAt(li)
+	if !ok {
+		return 0, false
+	}
+	b := d.Blocks[li]
+	if b.TableMergeOwner == "" {
+		return li, true
+	}
+	for i := start; i < start+rows*cols; i++ {
+		if d.Blocks[i].ID == b.TableMergeOwner {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// SetTableCellBackground sets the primary cursor's own table cell's
+// manual background override (see BlockMeta.TableCellBackground's own
+// doc comment for the CellColorInherit/CellColorNone/preset-key
+// three-way meaning) -- the context menu's own Cell Background
+// submenu, scoped to just this one cell rather than SetTableScheme's
+// whole-table reach. A no-op when the cursor isn't in a table cell.
+func (d *Document) SetTableCellBackground(color string) {
+	d.CollapseCursors()
+	li, ok := d.tableCellOwnerLi(d.LineOf(d.Cursor))
+	if !ok {
+		return
+	}
+	d.Blocks[li].TableCellBackground = color
+}
+
+// SetTableCellBorderColor is SetTableCellBackground's own border
+// counterpart, setting TableCellBorderColor instead.
+func (d *Document) SetTableCellBorderColor(color string) {
+	d.CollapseCursors()
+	li, ok := d.tableCellOwnerLi(d.LineOf(d.Cursor))
+	if !ok {
+		return
+	}
+	d.Blocks[li].TableCellBorderColor = color
+}
+
 // TableTab moves the primary cursor to the next (or, backward, the
 // previous) cell of the table it's currently in -- Tab/Shift+Tab's
 // effect inside a table, wrapping a row's last cell to the next row's
@@ -337,6 +406,18 @@ func (d *Document) SetTableScheme(scheme string) {
 // Reports whether the cursor was in a table cell at all: false is the
 // signal callers (main.gox's Tab handler) use to fall through to this
 // app's other Tab behaviors (spell-check autocomplete, bullet indent).
+//
+// A cell a merge covers (TableMergeOwner set) is skipped over entirely
+// while stepping -- a merge counts as one stop (its own owner), the
+// same convention a spreadsheet or Word table's own Tab already takes:
+// a covered cell was never independently reachable to begin with (see
+// BlockMeta's own doc comment on TableMergeOwner), only visually part
+// of its owner. Re-checked fresh on every step (not just once up
+// front), since skipping several consecutive covered cells can run off
+// the table's own last cell mid-stride, not just on the first step --
+// that still appends a fresh row exactly as an ordinary last-cell Tab
+// would, whose own first cell is never covered (retagTable clears
+// merge state table-wide on any structural change).
 func (d *Document) TableTab(backward bool) bool {
 	li := d.LineOf(d.Cursor)
 	start, rows, cols, ok := d.TableBoundsAt(li)
@@ -345,16 +426,22 @@ func (d *Document) TableTab(backward bool) bool {
 	}
 	d.CollapseCursors()
 	idx := li - start
-	switch {
-	case backward && idx == 0:
-		return true
-	case backward:
-		idx--
-	case idx+1 >= rows*cols:
-		d.InsertTableRow(false)
-		idx = rows * cols
-	default:
-		idx++
+	for {
+		if backward {
+			if idx == 0 {
+				break // nowhere further back -- cell (0,0) can never be covered
+			}
+			idx--
+		} else if idx+1 >= rows*cols {
+			d.InsertTableRow(false)
+			idx = rows * cols
+			break
+		} else {
+			idx++
+		}
+		if d.Blocks[start+idx].TableMergeOwner == "" {
+			break
+		}
 	}
 	lines := d.LogicalLines()
 	target := start + idx
@@ -363,4 +450,179 @@ func (d *Document) TableTab(backward bool) bool {
 		d.Cursor, d.Anchor = pos, pos
 	}
 	return true
+}
+
+// EffectiveTableSpan returns span if positive, else 1 -- the same
+// "0/unset degrades to a sane default" footing EffectiveColumnGap
+// (blocks.go) already establishes elsewhere, so every ordinary,
+// never-merged cell's own zero-valued TableColSpan/TableRowSpan means
+// exactly what it should: occupies exactly one column/row.
+func EffectiveTableSpan(span int) int {
+	if span <= 0 {
+		return 1
+	}
+	return span
+}
+
+// MergeTableCells merges every cell within the rectangular range
+// [row0,col0]..[row1,col1] (inclusive, either corner order accepted --
+// normalized below) of the table the primary cursor's cell belongs to
+// into one cell: the range's own top-left cell becomes the surviving
+// "owner" (TableColSpan/TableRowSpan set to the range's own
+// width/height), and every other cell in the range is marked covered
+// (TableMergeOwner set to the owner's own ID) -- see BlockMeta's own
+// doc comment on these three fields for what layout/rendering/
+// navigation do with them afterward. Every covered cell's own text is
+// appended to the owner's own text first (SoftLineBreak-joined, empty
+// cells skipped), one original cell's content per line -- the same
+// "each cell's content becomes its own line" convention Word's own
+// Merge Cells uses, needing no new block-model concept beyond the soft
+// break every table cell (NewlineSmart) already supports -- then
+// cleared to empty. A no-op if the cursor isn't in a table cell, the
+// range collapses to a single cell (nothing to merge), or the range
+// touches a cell that's already part of a *different* merge (an owner
+// or covered cell of its own) -- resolving overlapping merges
+// correctly is real complexity a caller can sidestep entirely by
+// splitting the conflicting merge first (SplitTableCell); silently
+// doing something plausible-looking here would risk a corrupted grid
+// far worse than a no-op.
+func (d *Document) MergeTableCells(row0, col0, row1, col1 int) {
+	li := d.LineOf(d.Cursor)
+	start, rows, cols, ok := d.TableBoundsAt(li)
+	if !ok {
+		return
+	}
+	if row0 > row1 {
+		row0, row1 = row1, row0
+	}
+	if col0 > col1 {
+		col0, col1 = col1, col0
+	}
+	row0, row1 = Clamp(row0, 0, rows-1), Clamp(row1, 0, rows-1)
+	col0, col1 = Clamp(col0, 0, cols-1), Clamp(col1, 0, cols-1)
+	if row0 == row1 && col0 == col1 {
+		return
+	}
+	for r := row0; r <= row1; r++ {
+		for c := col0; c <= col1; c++ {
+			b := d.Blocks[start+r*cols+c]
+			if b.TableMergeOwner != "" || EffectiveTableSpan(b.TableColSpan) > 1 || EffectiveTableSpan(b.TableRowSpan) > 1 {
+				return
+			}
+		}
+	}
+
+	d.CollapseCursors()
+	ownerLi := start + row0*cols + col0
+	ownerID := d.Blocks[ownerLi].ID
+
+	// Read every cell's own current text before mutating anything --
+	// the ReplaceRange calls below shift buffer positions as they go,
+	// so every cell's own [Start,End) has to come from one snapshot
+	// taken while the buffer still matches this range's own row/col
+	// math, not re-fetched mid-loop.
+	lines := d.LogicalLines()
+	var parts []string
+	if s := d.TextRange(lines[ownerLi].Start, lines[ownerLi].End); s != "" {
+		parts = append(parts, s)
+	}
+	for r := row0; r <= row1; r++ {
+		for c := col0; c <= col1; c++ {
+			cli := start + r*cols + c
+			if cli == ownerLi {
+				continue
+			}
+			if s := d.TextRange(lines[cli].Start, lines[cli].End); s != "" {
+				parts = append(parts, s)
+			}
+		}
+	}
+	merged := strings.Join(parts, string(SoftLineBreak))
+
+	// Rewrite every cell in the range from highest buffer position to
+	// lowest (the owner, at the range's own top-left, always last) so
+	// each ReplaceRange call only ever touches positions at or above
+	// its own target -- never invalidating a not-yet-processed cell's
+	// still-lower position captured in lines above.
+	for r := row1; r >= row0; r-- {
+		for c := col1; c >= col0; c-- {
+			cli := start + r*cols + c
+			l := lines[cli]
+			if cli == ownerLi {
+				d.ReplaceRange(l.Start, l.End, merged)
+			} else {
+				d.ReplaceRange(l.Start, l.End, "")
+			}
+		}
+	}
+
+	d.Blocks[ownerLi].TableColSpan = col1 - col0 + 1
+	d.Blocks[ownerLi].TableRowSpan = row1 - row0 + 1
+	for r := row0; r <= row1; r++ {
+		for c := col0; c <= col1; c++ {
+			cli := start + r*cols + c
+			if cli == ownerLi {
+				continue
+			}
+			d.Blocks[cli].TableMergeOwner = ownerID
+		}
+	}
+}
+
+// SplitTableCell undoes MergeTableCells for the merge the primary
+// cursor's cell belongs to -- either as the surviving owner or one of
+// the cells it covers, so Split works from anywhere within a merged
+// cell's own visual extent, matching where a user would actually click
+// to select it (rendering draws the owner's box across the whole
+// merged extent -- see main.gox's own table-drawing step). Resets the
+// owner's own TableColSpan/TableRowSpan back to 1 and every covered
+// cell's own TableMergeOwner back to "", restoring the dense grid's
+// ordinary independent-cell shape. Every covered cell's own text stays
+// empty -- whatever it held before the merge was already folded into
+// the owner's own text (MergeTableCells) and isn't separately
+// recoverable here without undo. A no-op if the cursor isn't in a
+// table cell, or that cell is neither an owner nor covered by one.
+func (d *Document) SplitTableCell() {
+	li := d.LineOf(d.Cursor)
+	start, rows, cols, ok := d.TableBoundsAt(li)
+	if !ok {
+		return
+	}
+	b := d.Blocks[li]
+	ownerLi := li
+	if b.TableMergeOwner != "" {
+		found := false
+		for i := start; i < start+rows*cols; i++ {
+			if d.Blocks[i].ID == b.TableMergeOwner {
+				ownerLi = i
+				found = true
+				break
+			}
+		}
+		if !found {
+			return
+		}
+	} else if EffectiveTableSpan(b.TableColSpan) <= 1 && EffectiveTableSpan(b.TableRowSpan) <= 1 {
+		return
+	}
+
+	owner := d.Blocks[ownerLi]
+	ownerRow, ownerCol := owner.TableRow, owner.TableCol
+	rowSpan, colSpan := EffectiveTableSpan(owner.TableRowSpan), EffectiveTableSpan(owner.TableColSpan)
+	d.Blocks[ownerLi].TableColSpan = 1
+	d.Blocks[ownerLi].TableRowSpan = 1
+	for r := ownerRow; r < ownerRow+rowSpan; r++ {
+		for c := ownerCol; c < ownerCol+colSpan; c++ {
+			i := start + r*cols + c
+			if i == ownerLi {
+				continue
+			}
+			d.Blocks[i].TableMergeOwner = ""
+		}
+	}
+
+	d.CollapseCursors()
+	lines := d.LogicalLines()
+	pos := lines[ownerLi].Start
+	d.Cursor, d.Anchor = pos, pos
 }

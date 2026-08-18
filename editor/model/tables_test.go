@@ -527,6 +527,64 @@ func TestTableTabReturnsFalseOutsideTable(t *testing.T) {
 	}
 }
 
+// TestTableTabSkipsCoveredCellsForwardAndBackward proves a merge counts
+// as one stop for Tab/Shift+Tab -- a cell it covers is never
+// independently reachable, the same convention a spreadsheet or Word
+// table's own Tab already takes.
+func TestTableTabSkipsCoveredCellsForwardAndBackward(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(1, 3)
+	start, _, _, _ := d.TableBoundsAt(0)
+	d.Cursor, d.Anchor = d.LogicalLines()[start].Start, d.LogicalLines()[start].Start
+	d.MergeTableCells(0, 0, 0, 1) // owner (0,0) covers (0,1) too
+
+	d.Cursor, d.Anchor = 0, 0 // owner
+	if !d.TableTab(false) {
+		t.Fatalf("tableTab should report true inside a table")
+	}
+	if got := d.Blocks[d.LineOf(d.Cursor)]; got.TableRow != 0 || got.TableCol != 2 {
+		t.Fatalf("forward Tab from the owner landed at row%d col%d, want row0 col2 (skipping the covered cell entirely)", got.TableRow, got.TableCol)
+	}
+
+	if !d.TableTab(true) {
+		t.Fatalf("tableTab(true) should report true inside a table")
+	}
+	if got := d.Blocks[d.LineOf(d.Cursor)]; got.TableRow != 0 || got.TableCol != 0 {
+		t.Fatalf("backward Tab from cell (0,2) landed at row%d col%d, want row0 col0 (the owner, skipping the covered cell)", got.TableRow, got.TableCol)
+	}
+}
+
+// TestTableTabFromCoveredLastCellsAppendsRow proves skipping several
+// consecutive covered cells can still run off the table's own last
+// cell mid-stride and correctly append a fresh row, not just when the
+// very last cell itself happens to be an ordinary one.
+func TestTableTabFromCoveredLastCellsAppendsRow(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(1, 3)
+	start, _, _, _ := d.TableBoundsAt(0)
+	d.Cursor, d.Anchor = d.LogicalLines()[start].Start, d.LogicalLines()[start].Start
+	d.MergeTableCells(0, 1, 0, 2) // owner (0,1) covers (0,2), the table's own last cell
+
+	li := start + 1 // the owner, (0,1)
+	pos := d.LogicalLines()[li].Start
+	d.Cursor, d.Anchor = pos, pos
+
+	d.TableTab(false)
+	assertBlocksInvariant(t, d)
+	newStart, rows, newCols, ok := d.TableBoundsAt(d.LineOf(d.Cursor))
+	if !ok {
+		t.Fatalf("cursor should have landed in a table cell")
+	}
+	if rows != 2 || newCols != 3 {
+		t.Fatalf("table shape after Tab = %dx%d, want 2x3 (a row was appended)", rows, newCols)
+	}
+	b := d.Blocks[d.LineOf(d.Cursor)]
+	if b.TableRow != 1 || b.TableCol != 0 {
+		t.Fatalf("cursor cell = row%d col%d, want row1 col0 (the new row's first cell)", b.TableRow, b.TableCol)
+	}
+	_ = newStart
+}
+
 func TestNewlineSmartInsertsSoftBreakInTableCell(t *testing.T) {
 	d := newDocument()
 	d.InsertTable(1, 1)
@@ -827,4 +885,304 @@ func TestTryTableShortcutViaNewlineSmartLeavesOrdinaryEnterUntouched(t *testing.
 	if got, want := len(d.Blocks), 2; got != want {
 		t.Fatalf("len(d.Blocks) = %d, want %d", got, want)
 	}
+}
+
+func TestEffectiveTableSpanDefaultsUnsetToOne(t *testing.T) {
+	if got := EffectiveTableSpan(0); got != 1 {
+		t.Fatalf("EffectiveTableSpan(0) = %d, want 1", got)
+	}
+	if got := EffectiveTableSpan(-3); got != 1 {
+		t.Fatalf("EffectiveTableSpan(-3) = %d, want 1 (a corrupt negative value shouldn't propagate)", got)
+	}
+	if got := EffectiveTableSpan(3); got != 3 {
+		t.Fatalf("EffectiveTableSpan(3) = %d, want 3", got)
+	}
+}
+
+// TestMergeTableCellsCombinesContentAndSetsSpan is MergeTableCells' own
+// happy path: merging a 2x2 range folds every covered cell's own text
+// into the top-left owner (one original cell's content per line, empty
+// cells skipped), sets the owner's own span, marks the other three
+// cells covered, and leaves the whole table's own block count and
+// row-major invariant untouched (no blocks added or removed -- a merge
+// is bookkeeping, not buffer surgery of the table's own shape).
+func TestMergeTableCellsCombinesContentAndSetsSpan(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+	setCellText(t, d, 0, 0, "a")
+	setCellText(t, d, 0, 1, "b")
+	setCellText(t, d, 1, 0, "") // deliberately empty, must be skipped
+	setCellText(t, d, 1, 1, "d")
+
+	start, _, cols, ok := d.TableBoundsAt(0)
+	if !ok {
+		t.Fatalf("block 0 is not a table cell")
+	}
+	d.Cursor, d.Anchor = d.LogicalLines()[start].Start, d.LogicalLines()[start].Start
+	d.MergeTableCells(0, 0, 1, 1)
+	assertBlocksInvariant(t, d)
+
+	if got, want := len(d.Blocks), 4+1; got != want {
+		t.Fatalf("len(d.Blocks) = %d, want %d (a merge must not add or remove blocks)", got, want)
+	}
+	owner := d.Blocks[start]
+	if got, want := owner.TableColSpan, 2; got != want {
+		t.Fatalf("owner TableColSpan = %d, want %d", got, want)
+	}
+	if got, want := owner.TableRowSpan, 2; got != want {
+		t.Fatalf("owner TableRowSpan = %d, want %d", got, want)
+	}
+	wantText := "a" + string(SoftLineBreak) + "b" + string(SoftLineBreak) + "d"
+	if got := cellText(d, start, cols, 0, 0); got != wantText {
+		t.Fatalf("owner cell text = %q, want %q", got, wantText)
+	}
+	for _, rc := range [][2]int{{0, 1}, {1, 0}, {1, 1}} {
+		li := start + rc[0]*cols + rc[1]
+		if got := d.Blocks[li].TableMergeOwner; got != owner.ID {
+			t.Errorf("cell (%d,%d) TableMergeOwner = %q, want owner's own ID %q", rc[0], rc[1], got, owner.ID)
+		}
+		if got := cellText(d, start, cols, rc[0], rc[1]); got != "" {
+			t.Errorf("covered cell (%d,%d) text = %q, want empty (folded into the owner)", rc[0], rc[1], got)
+		}
+	}
+}
+
+// TestMergeTableCellsNoopOutsideTable/SingleCell/OverlappingMerge cover
+// MergeTableCells' own three no-op guards.
+func TestMergeTableCellsNoopOutsideTable(t *testing.T) {
+	d := newTestDoc("hello")
+	d.Cursor, d.Anchor = 2, 2
+	before := len(d.Blocks)
+	d.MergeTableCells(0, 0, 1, 1)
+	if got := len(d.Blocks); got != before {
+		t.Fatalf("expected no change outside a table, len(d.Blocks) went from %d to %d", before, got)
+	}
+}
+
+func TestMergeTableCellsNoopForASingleCellRange(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+	setCellText(t, d, 0, 0, "a")
+	start, _, cols, _ := d.TableBoundsAt(0)
+	d.Cursor, d.Anchor = d.LogicalLines()[start].Start, d.LogicalLines()[start].Start
+
+	d.MergeTableCells(0, 0, 0, 0)
+
+	if got := d.Blocks[start].TableColSpan; EffectiveTableSpan(got) != 1 {
+		t.Fatalf("expected no merge for a single-cell range, TableColSpan = %d", got)
+	}
+	if got := cellText(d, start, cols, 0, 0); got != "a" {
+		t.Fatalf("expected cell (0,0)'s own text untouched, got %q", got)
+	}
+}
+
+func TestMergeTableCellsNoopAcrossAnExistingMerge(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(3, 2)
+	start, _, cols, _ := d.TableBoundsAt(0)
+	d.Cursor, d.Anchor = d.LogicalLines()[start].Start, d.LogicalLines()[start].Start
+	d.MergeTableCells(0, 0, 1, 0) // merge cells (0,0) and (1,0)
+
+	// A second merge whose own range overlaps the first must be
+	// refused outright, not silently reshape or corrupt it.
+	d.MergeTableCells(1, 0, 2, 1)
+
+	owner := d.Blocks[start]
+	if got, want := owner.TableRowSpan, 2; EffectiveTableSpan(got) != want {
+		t.Fatalf("expected the first merge's own span to survive untouched, TableRowSpan = %d, want %d", got, want)
+	}
+	if got := d.Blocks[start+2*cols].TableMergeOwner; got != "" {
+		t.Fatalf("expected cell (2,0) to remain unmerged, TableMergeOwner = %q", got)
+	}
+}
+
+// TestSplitTableCellRestoresIndependentCells covers Split from both a
+// merge's own owner and one of the cells it covers -- either must
+// fully restore the range to ordinary, independent cells.
+func TestSplitTableCellRestoresIndependentCells(t *testing.T) {
+	for _, from := range []struct {
+		name     string
+		row, col int
+	}{
+		{"from the owner", 0, 0},
+		{"from a covered cell", 1, 1},
+	} {
+		t.Run(from.name, func(t *testing.T) {
+			d := newDocument()
+			d.InsertTable(2, 2)
+			start, _, cols, _ := d.TableBoundsAt(0)
+			d.Cursor, d.Anchor = d.LogicalLines()[start].Start, d.LogicalLines()[start].Start
+			d.MergeTableCells(0, 0, 1, 1)
+
+			li := start + from.row*cols + from.col
+			pos := d.LogicalLines()[li].Start
+			d.Cursor, d.Anchor = pos, pos
+			d.SplitTableCell()
+			assertBlocksInvariant(t, d)
+
+			for r := 0; r < 2; r++ {
+				for c := 0; c < 2; c++ {
+					b := d.Blocks[start+r*cols+c]
+					if EffectiveTableSpan(b.TableColSpan) != 1 || EffectiveTableSpan(b.TableRowSpan) != 1 {
+						t.Errorf("cell (%d,%d): span = (%d,%d), want (1,1) after split", r, c, b.TableColSpan, b.TableRowSpan)
+					}
+					if b.TableMergeOwner != "" {
+						t.Errorf("cell (%d,%d): TableMergeOwner = %q, want empty after split", r, c, b.TableMergeOwner)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestSplitTableCellNoopOnAnOrdinaryCell(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+	setCellText(t, d, 0, 0, "a")
+	start, _, cols, _ := d.TableBoundsAt(0)
+	d.Cursor, d.Anchor = d.LogicalLines()[start].Start, d.LogicalLines()[start].Start
+
+	d.SplitTableCell()
+
+	if got := cellText(d, start, cols, 0, 0); got != "a" {
+		t.Fatalf("expected an ordinary cell's own text untouched by a no-op split, got %q", got)
+	}
+}
+
+func TestSetTableCellBackgroundAppliesOnlyToTheOneCell(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+	start, _, cols, _ := d.TableBoundsAt(0)
+	li := start + 0*cols + 1 // cell (0,1)
+	pos := d.LogicalLines()[li].Start
+	d.Cursor, d.Anchor = pos, pos
+
+	d.SetTableCellBackground(CellColorBlue)
+
+	if got := d.Blocks[li].TableCellBackground; got != CellColorBlue {
+		t.Fatalf("cell (0,1) TableCellBackground = %q, want %q", got, CellColorBlue)
+	}
+	for r := 0; r < 2; r++ {
+		for c := 0; c < 2; c++ {
+			if r == 0 && c == 1 {
+				continue
+			}
+			if got := d.Blocks[start+r*cols+c].TableCellBackground; got != CellColorInherit {
+				t.Errorf("cell (%d,%d) TableCellBackground = %q, want untouched (%q)", r, c, got, CellColorInherit)
+			}
+		}
+	}
+}
+
+func TestSetTableCellBackgroundIsANoOpOutsideATable(t *testing.T) {
+	d := newTestDoc("not a table")
+	d.Cursor, d.Anchor = 2, 2
+
+	d.SetTableCellBackground(CellColorRed) // should not panic or touch anything
+	if d.Blocks[0].Kind == BlockTableCell {
+		t.Fatal("a plain paragraph should not have become a table cell")
+	}
+}
+
+func TestSetTableCellBorderColorAppliesOnlyToTheOneCell(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+	start, _, cols, _ := d.TableBoundsAt(0)
+	li := start + 1*cols + 0 // cell (1,0)
+	pos := d.LogicalLines()[li].Start
+	d.Cursor, d.Anchor = pos, pos
+
+	d.SetTableCellBorderColor(CellColorGreen)
+
+	if got := d.Blocks[li].TableCellBorderColor; got != CellColorGreen {
+		t.Fatalf("cell (1,0) TableCellBorderColor = %q, want %q", got, CellColorGreen)
+	}
+	if got := d.Blocks[start].TableCellBorderColor; got != CellColorInherit {
+		t.Errorf("cell (0,0) TableCellBorderColor = %q, want untouched (%q)", got, CellColorInherit)
+	}
+}
+
+// TestSetTableCellBackgroundOnACoveredCellAppliesToItsOwner pins down
+// tableCellOwnerLi's own resolution: a covered cell is never drawn on
+// its own (drawBlockDecorations skips it, deferring to the owner), so
+// setting a color while the cursor sits on one must land on the owner
+// instead, or the change would have no visible effect at all.
+func TestSetTableCellBackgroundOnACoveredCellAppliesToItsOwner(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+	start, _, cols, _ := d.TableBoundsAt(0)
+	ownerPos := d.LogicalLines()[start].Start
+	d.Cursor, d.Anchor = ownerPos, ownerPos
+	d.MergeTableCells(0, 0, 1, 1)
+
+	coveredLi := start + 1*cols + 1 // (1,1), covered by the (0,0) owner
+	coveredPos := d.LogicalLines()[coveredLi].Start
+	d.Cursor, d.Anchor = coveredPos, coveredPos
+
+	d.SetTableCellBackground(CellColorYellow)
+
+	if got := d.Blocks[start].TableCellBackground; got != CellColorYellow {
+		t.Fatalf("owner cell TableCellBackground = %q, want %q", got, CellColorYellow)
+	}
+	if got := d.Blocks[coveredLi].TableCellBackground; got != CellColorInherit {
+		t.Errorf("covered cell TableCellBackground = %q, want untouched (%q)", got, CellColorInherit)
+	}
+}
+
+func TestTableCellOverrideLayersOverTheTableScheme(t *testing.T) {
+	schemeFill, schemeBorder := TableCellColors(TableSchemeBanded, 1)
+
+	t.Run("inherit leaves the scheme's own colors untouched", func(t *testing.T) {
+		meta := BlockMeta{TableCellBackground: CellColorInherit, TableCellBorderColor: CellColorInherit}
+		fill, border := TableCellOverride(meta, schemeFill, schemeBorder)
+		if fill != schemeFill || border != schemeBorder {
+			t.Fatalf("got fill=%q border=%q, want the scheme's own fill=%q border=%q", fill, border, schemeFill, schemeBorder)
+		}
+	})
+
+	t.Run("none blanks the scheme's own color", func(t *testing.T) {
+		meta := BlockMeta{TableCellBackground: CellColorNone, TableCellBorderColor: CellColorNone}
+		fill, border := TableCellOverride(meta, schemeFill, schemeBorder)
+		if fill != "" || border != "" {
+			t.Fatalf("got fill=%q border=%q, want both blanked to \"\"", fill, border)
+		}
+	})
+
+	t.Run("a preset key substitutes its own color", func(t *testing.T) {
+		meta := BlockMeta{TableCellBackground: CellColorRed, TableCellBorderColor: CellColorPurple}
+		fill, border := TableCellOverride(meta, schemeFill, schemeBorder)
+		wantFill, _ := cellColorCSS(CellColorRed)
+		wantBorder, _ := cellColorCSS(CellColorPurple)
+		if fill != wantFill || border != wantBorder {
+			t.Fatalf("got fill=%q border=%q, want fill=%q border=%q", fill, border, wantFill, wantBorder)
+		}
+	})
+}
+
+// TestInsertTableRowClearsExistingMerge pins down retagTable's own
+// "any structural change un-merges the whole table" simplification: a
+// merge's own row/col-span rectangle is recorded against grid
+// positions a row insert can shift, so it's cleared rather than risk a
+// stale, now-incoherent span surviving the insert.
+func TestInsertTableRowClearsExistingMerge(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+	start, _, cols, _ := d.TableBoundsAt(0)
+	d.Cursor, d.Anchor = d.LogicalLines()[start].Start, d.LogicalLines()[start].Start
+	d.MergeTableCells(0, 0, 1, 1)
+
+	d.InsertTableRow(false)
+	assertBlocksInvariant(t, d)
+
+	newStart, rows, newCols, ok := d.TableBoundsAt(0)
+	if !ok {
+		t.Fatalf("block 0 is no longer a table cell after InsertTableRow")
+	}
+	for i := newStart; i < newStart+rows*newCols; i++ {
+		b := d.Blocks[i]
+		if EffectiveTableSpan(b.TableColSpan) != 1 || EffectiveTableSpan(b.TableRowSpan) != 1 || b.TableMergeOwner != "" {
+			t.Errorf("cell index %d still carries merge state after InsertTableRow: span=(%d,%d) owner=%q", i-newStart, b.TableColSpan, b.TableRowSpan, b.TableMergeOwner)
+		}
+	}
+	_ = cols
 }

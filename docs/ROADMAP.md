@@ -373,48 +373,70 @@ depends on what:
   a broader invariant check on every `insert`/`deleteRange` call, not
   a few targeted per-command guards.
 
-  Layout (`layout.go`'s `layoutDocument`, `model/layout.go`'s
-  `tableCellRect`/`tableRowHeightsAt`/`tableGeometryOK`) treats a
+  Layout (`layout.go`'s `layoutDocument`, `model/layoutmetrics.go`'s
+  `TableCellRect`/`TableRowHeightsAt`/`TableGeometryOK`) treats a
   table row as one reservation in the outer row/page/column flow
   (`advanceRow`, the same mechanism an image row already uses) sized
-  to the *tallest* cell in that row, then positions every cell in the
-  row at its own X (`tableCellRect`, an even `TableColWidths` split of
-  the table's own frame width) without reserving any additional
-  outer-flow space for cells after the first -- a table's own rows
-  paginate exactly the way an ordinary tall row already would. **v1
-  cells don't word-wrap**: this is the deliberate scope cut that keeps
-  the whole feature tractable -- a real word-wrap-within-a-cell needs
-  a wrap pre-pass no other part of this layout engine has a precedent
-  for (a grid whose own row heights depend on each cell's *wrapped*
-  content, computed before that content can be positioned), which
-  `docs/ROADMAP.md`'s own pre-existing "doesn't fit today's block
-  model" callout for tables was gesturing at. Overflowing text simply
-  renders past its cell's own nominal width
-  (`tableCellOverflowSlack`) rather than wrapping or clipping.
+  to the *tallest wrapped* cell in that row, then positions every cell
+  in the row at its own X (`TableCellRect`, an even `TableColWidths`
+  split of the table's own frame width) without reserving any
+  additional outer-flow space for cells after the first -- a table's
+  own rows paginate exactly the way an ordinary tall row already
+  would. **Cells word-wrap** (task OPE-23/24) the same character-by-
+  character way an ordinary paragraph does by default (no word-
+  boundary lookahead beyond the opt-in `Hyphenatable` path, same as
+  everywhere else): `TableRowHeightsAt` is the wrap pre-pass this
+  needed -- for each cell in a row, `TableCellWrapLineCount` simulates
+  the exact same overflow rule `layoutDocument`'s own per-character
+  loop uses (word-boundary-free, `Hyphenatable`-lookahead aside) against
+  that cell's real column width, and the row's shared height becomes
+  the tallest cell's own (line height x wrapped line count) *before*
+  that row's Y is reserved in the outer flow -- resolving the "grid
+  whose own row heights depend on each cell's wrapped content, computed
+  before that content can be positioned" gap this entry used to flag as
+  the reason v1 skipped word-wrap entirely. The main per-character loop
+  itself wraps a cell's own overflow to a new line *within that same
+  cell* (`cellNewline`, `inTableCell`/`cellLeft`/`cellLineHeight`)
+  rather than through `advanceRow`'s outer-flow pagination, since the
+  row's first cell already reserved the whole row's height up front.
   Rendering (`main.gox`'s `drawBlockDecorations`) draws each cell's
   own bordered/shaded background before the shared glyph-drawing loop
   paints its text on top, the same background-then-glyphs order
-  `BlockCode`'s own row shading already uses. Every export format
-  (Markdown/Text/HTML/RTF/DOCX/EPUB/PDF) draws a single `[Table]`
-  placeholder for the table's own first cell and skips the rest,
-  matching `BlockImage`'s own placeholder treatment in the formats
-  that don't decode/embed it for real -- a real per-format table
-  render (Markdown's own `|a|b|` syntax, a real HTML `<table>`, ...)
-  is future work, flagged by the exporter research itself as the
-  single biggest design fork in extending any of these six per-block
-  export loops to a construct that spans more than one block.
-  `documentPreview`/`outline()` need no changes at all: a cell's real
+  `BlockCode`'s own row shading already uses. Every export format now
+  renders a real table (OPE-71, done -- see that task's own entry
+  further below for the per-format shape each took) rather than the
+  single `[Table]` placeholder every format originally drew for just
+  the table's own first cell. `documentPreview`/`outline()` need no
+  changes at all: a cell's real
   text already flows through the same `strings.TrimSpace`d preview
   line every other block gets, and `outline()`'s own `default:
   continue` already skips any non-heading Kind.
 
-  Still open beyond word-wrap: cell merge/split, per-cell background
-  color or border styling, and (like `BlockImage`'s own `ImageSrc`
-  already) a table's own `TableRow`/`TableCol`/`TableRows`/`TableCols`/
-  `TableColWidths` fields don't survive a live sync merge with a
-  remote peer -- `sync.go`'s `docSync` only carries `ID`/`Kind`
-  (string)/`Content`/`Order` into a `gojiberry/crdt.Block`, a
-  pre-existing, documented gap this simply inherits.
+  Cell merge/split (`MergeTableCells`/`SplitTableCell`, `blocktables.go`)
+  and per-cell background/border styling
+  (`SetTableCellBackground`/`SetTableCellBorderColor`,
+  `tablecellstyle.go`) are both now done -- see their own entries
+  below for the shape each took. Alignment now does account for a
+  table cell's own narrower
+  column width (`ApplyRowAlignment`'s own `rowWidth`, `openRow`'s
+  `inTableCell` branch, `textlayout.go`) -- fixed alongside word-wrap
+  above. A table's own `TableRow`/`TableCol`/`TableRows`/`TableCols`/
+  `TableColWidths` fields (like `BlockImage`'s own `ImageSrc`) now
+  survive a live sync merge with a remote peer *for a block ID this
+  replica already knew about* -- `PullRemoteChanges` (`sync.go`) keeps
+  a known block's own prior `BlockMeta` instead of resetting it to a
+  bare `{ID,Kind}` zero value the moment any block anywhere in the
+  document merges. Onboarding a brand-new replica for the first time
+  is still lossy, though: there's no prior local metadata on that side
+  to preserve, and `gojiberry/crdt.Block` still only carries `ID`/`Kind`
+  (string)/`Content`/`Order` over the wire at all -- a table's own
+  extra fields (or an image's `ImageSrc`, a comment's own `CommentID`,
+  ...) genuinely never reach a peer that's never seen that block ID
+  before. Extending `crdt.Block` itself to carry a generic metadata
+  payload would close that remaining half properly; out of scope here,
+  the same "wiring up the engine that already exists, not extending
+  it" footing this file's own package doc comment already takes for the
+  character-formatting side of the identical trade-off.
 - **Language.** A spell checker is **Done** (task #79): `spell.go`
   (no build tag, the same "pure logic gets a plain native unit test"
   split `layout.go`/`config.go` establish) embeds
@@ -1062,11 +1084,16 @@ depends on what:
   with no natural "this page's tag" query yet, and building that
   resolution logic with no real consumer yet (the by-tag background
   mode itself, not yet built) would be speculative infrastructure
-  ahead of the feature that actually needs it. Neither a document's
-  own tags nor a block's own tag survive a live sync merge with a
-  remote peer, the same pre-existing `sync.go`/`docSync` gap every
-  other document-level or block-level field added this session already
-  inherits.
+  ahead of the feature that actually needs it. A document's own Tags
+  field (document-level, entirely outside `sync.go`'s own per-block
+  scope, like `BackgroundMode`/`BackgroundImages` above) still never
+  survives a live sync merge at all. A block's own `Tag`
+  (`BlockMeta.Tag`) now does survive a merge *of a different block* the
+  same way a table's own `TableRow`/etc. or a paragraph's `StyleName`
+  now do (see the Tables entry's own doc comment on
+  `PullRemoteChanges`'s fix and its still-lossy-on-first-onboarding
+  limit) -- the block-level half of this gap, not the document-level
+  half.
 - **A File menu, and a menu-vs-toolbar split more generally (task
   #127).** Until this task, every command in this app was a flat,
   always-visible `#toolbar` button/`<select>` -- no menu concept
@@ -1418,7 +1445,7 @@ depends on what:
   `EffectiveFrames`' own chain is user-authored geometry a computed
   reservation has no business silently mutating. Both match this
   codebase's own established "accepted, disclosed v1 scope cut" pattern
-  (`ApplyRowAlignment`/`TableCellOverflowSlack`'s own doc comments take
+  (`ApplyRowAlignment`'s own doc comment on floats-plus-alignment takes
   the identical posture elsewhere).
 
   New `editor/footnote.go` (wasm): `wireFootnoteUI` wires a new
@@ -9839,3 +9866,191 @@ depends on what:
   never hit this since its separate `grammar-test` job always runs
   both steps in order; fixed by adding `grammar-test-setup` as a
   prerequisite of `check` (see that repo's own `Makefile`).
+
+- **Not started. Found while writing a CDP test for cell merge/split,
+  confirmed pre-existing (present at commit `8fb2ed2`, well before
+  this session's own table work).** Clicking (or dragging) into any
+  table row other than a table's own first row never lands on that
+  row's cells at all -- `HitTest` resolves the click to some other
+  block entirely (the trailing paragraph after the table, in the
+  cases checked), the same way a click below the very last line of
+  the document does. Confirmed via a Y-sweep probe (a throwaway test
+  walking a 2-row table's own canvas Y range from the first row down
+  through the second) that a click stays resolvable inside row 0's
+  own vertical extent and then silently stops resolving to the table
+  at every Y from partway through row 0 onward, regardless of whether
+  the second row's own cells hold real typed content. Not yet
+  root-caused against `HitTest`/`LineContaining`/the table
+  row-height/geometry math itself -- worth checking whether
+  `TableRowHeightsAt`'s own per-row Y accumulation agrees with
+  whatever `HitTest` walks, since a table with more than one row is
+  exactly the case that pre-pass exists for. Every existing table CDP
+  test (`TestTablesEndToEndCDP`, `TestTableMergeSplitEndToEndCDP`,
+  `TestTableCellStylingEndToEndCDP`) deliberately avoids
+  clicking/dragging into row 1+ to sidestep this, which is itself a
+  sign the gap has gone unnoticed rather than being accepted -- worth
+  a real fix, not just continued avoidance.
+
+- **Done.** ~~Cell merge/split.~~ `TableColSpan`/`TableRowSpan`/
+  `TableMergeOwner` on `BlockMeta` (`blocks.go`): a merge never
+  removes or adds a block, it only marks which grid positions a
+  merge's own top-left "owner" cell now visually claims -- every other
+  cell it covers sets `TableMergeOwner` to the owner's own ID instead,
+  and layout/rendering/navigation all skip a covered cell entirely,
+  deferring to its owner (`EffectiveTableSpan` treats the Go zero
+  value as 1, the usual "0 degrades to a sane default" convention this
+  package already takes elsewhere). `MergeTableCells(row0, col0, row1,
+  col1)` folds every covered cell's own text into the owner
+  (`SoftLineBreak`-joined, empty cells skipped), refuses an overlap
+  with an existing merge, and is a no-op for a single-cell range.
+  `SplitTableCell` undoes it from either the owner or any cell it
+  covers. `retagTable` clears every span/owner field on any structural
+  change (row/column insert or delete) -- reconciling a merge against
+  a shifted grid correctly is a v1 simplification left for later, a
+  caller can just re-merge afterward. `TableTab` skips covered cells,
+  forward and backward, including a run of them at the table's own
+  end. Layout: `TableCellRect` sums spanned columns for the owner's
+  own width; `TableRowHeightsAt` skips covered cells and redistributes
+  a row-spanning cell's own height shortfall across the rows it
+  spans. UI: click-and-drag across a table's own cells tracks a
+  rectangular range (`tablecelldrag.go`), painted as a highlight
+  overlay on the in-progress or just-settled range
+  (`rendering.go`); the context menu offers Merge Cells (once a real
+  multi-cell drag has settled) or Split Cell (on a cell that's
+  already part of a merge). `#doc-state` exposes
+  `tableColSpan`/`tableRowSpan`/`tableMergeOwner`. Verified end to end
+  with `TestTableMergeSplitEndToEndCDP` (real browser, drag-select +
+  Merge Cells + Split Cell) plus extensive `model` unit coverage
+  (`MergeTableCells`/`SplitTableCell`/`TableTab`/`TableCellRect`/
+  `TableRowHeightsAt` span-aware behavior, `tables_test.go`).
+
+- **Done.** ~~Per-cell background color or border styling.~~
+  `TableCellBackground`/`TableCellBorderColor` on `BlockMeta`
+  (`blocks.go`), a manual per-cell override layered *above* (and
+  winning over) the whole-table `TableScheme` from task #153 --
+  `tablecellstyle.go` has the fixed `CellColorOptions` palette
+  (None/Gray/Blue/Green/Yellow/Red/Purple, the same small-fixed-set
+  posture `TableSchemeOptions` already takes) and `TableCellOverride`,
+  the resolver both `editor/rendering.go` and native's
+  `render_document.go` call to layer a cell's own override on top of
+  `TableCellColors`' scheme result. Three-way semantics per field,
+  not just on/off: `""` (`CellColorInherit`, the zero value) draws
+  whatever the scheme would have anyway; `"none"` (`CellColorNone`)
+  explicitly paints nothing there even under an active scheme --
+  the only way to opt one cell out of its own table's scheme without
+  changing the scheme for every other cell too; any other key is that
+  preset's own explicit color. `SetTableCellBackground`/
+  `SetTableCellBorderColor` (`blocktables.go`) apply to exactly the
+  cursor's own cell, resolving to the merge owner first
+  (`tableCellOwnerLi`) when the cursor happens to sit on a covered
+  cell, since a covered cell is never independently drawn. Context
+  menu: "Cell Background: X"/"Cell Border: X", one item per preset,
+  right after the existing whole-table "Table Color: X" items.
+  `#doc-state` exposes `tableCellBackground`/`tableCellBorderColor`.
+  Verified end to end with `TestTableCellStylingEndToEndCDP` (real
+  browser) plus `model` unit coverage
+  (`TestSetTableCellBackground*`/`TestSetTableCellBorderColor*`/
+  `TestTableCellOverride*`, `tables_test.go`).
+
+- **Done (OPE-71).** ~~Real per-format table export (was: a single
+  `[Table]` placeholder for the table's own first cell, every other
+  cell skipped, across all six export formats).~~ `export.Block`
+  (`editor/export/snapshot.go`) gained `TableRows`/`TableCols`
+  (the whole table's own shape, carried on every cell so a format
+  walking blocks one at a time knows the full extent the moment it
+  reaches cell (0,0)), `TableColSpan`/`TableRowSpan` (this cell's own
+  already-resolved `EffectiveTableSpan`, meaningful only on an owner),
+  and `TableCovered` (a covered cell's `TableMergeOwner != ""`,
+  collapsed to a bool -- no Exporter needs to know *which* owner, only
+  whether to draw this grid position at all). `exportSnapshot`
+  (`model/exportsnapshot.go`) also stopped excluding `BlockTableCell`
+  from `exportSegments` -- table cells never had real per-cell text in
+  a `Snapshot` before this, only ever a hardcoded placeholder string.
+
+  Every format's own `TableCell` case now reads the whole table out of
+  `snap.Blocks[i:i+n]` (`n = TableRows*TableCols`) the moment its own
+  per-block loop reaches cell (0,0), rather than emitting one
+  placeholder line and skipping every other cell -- an indexed loop
+  (`for i, b := range` / `for i := 0; i < len(...); i++`) replacing
+  each format's previous plain `range`, so it can still skip past every
+  cell it just consumed. Falls back to the old `[Table]` placeholder
+  only if the table's own bounds don't actually fit inside
+  `snap.Blocks` (malformed/truncated input -- never hit by a real
+  document, a defensive guard only).
+
+  Per format:
+  - **Markdown** (`renderMarkdownTable`): a real GFM pipe table, row 0
+    as the header row (mirroring `model.TableCellColors`' own "row 0 is
+    always the header" convention), separator row, then the rest.
+    GFM has no colspan/rowspan syntax at all, so a covered cell renders
+    as a blank column rather than repeating the owner's own content
+    into it -- a disclosed simplification, not a bug. A cell's own soft
+    break becomes a literal `<br>` (a real newline would break the
+    row's own single-line structure); a literal `|` is additionally
+    backslash-escaped.
+  - **PlainText** (`renderPlainTextTable`): a plain ASCII box-drawn
+    grid (`+---+---+`), a separator line above *and* below every row --
+    deliberately not singling out row 0 as a header, since this format
+    "has no concept of headings" at all by design. A soft break
+    becomes `" / "` rather than a real newline (the one deliberate
+    exception to this format's usual "every soft break becomes a
+    plain newline" rule -- a real newline mid-cell would grow that row
+    to multiple physical lines, misaligning every column after it).
+    Column widths come from the widest actual cell text in that column;
+    a covered cell contributes an empty string.
+  - **HTML** (and EPUB for free, via `renderHTMLDocument`'s own reuse):
+    a real `<table>`/`<tr>`/`<th>`/`<td>`, with real `colspan`/
+    `rowspan` attributes on an owner cell -- HTML natively supports
+    both, so unlike Markdown/PlainText this needed no simplification
+    at all. A covered cell contributes no `<td>`/`<th>` of its own; the
+    owner's own span already reserves its grid position, the normal way
+    an HTML table represents a merge.
+  - **RTF** (`renderRTFTable`): a real `\trowd`/`\cellx` grid, with
+    real `\clmgf`/`\clmrg` (horizontal merge) and `\clvmgf`/`\clvmrg`
+    (vertical merge) control words -- RTF's own table model supports
+    merging natively too. Column boundaries split `contentWidthTwips`
+    (`rtfPxToTwips`, 15 twips/px at the 96dpi convention this codebase
+    already uses) evenly across columns (`Snapshot` carries no stored
+    per-column width fractions to preserve instead). Needed real
+    per-cell merge-rectangle geometry (not just "is this covered"),
+    since RTF's own merge tags are per-cell-position within the
+    rectangle -- factored into a new shared `tableMergeGrid`
+    (`editor/export/tablehelpers.go`), computed once per table by
+    flooding each owner's own rectangle with its own index, the same
+    two-pass shape `TableRowHeightsAt`'s own row-span redistribution
+    (`model/layoutmetrics.go`) already takes for the live canvas's
+    analogous problem.
+  - **DOCX** (`renderDOCXTable`): a real `doc.AddTable()`/`AddRow()`/
+    `AddCell()` grid, styled `"TableGrid"` for a visible border (an
+    unstyled `AddTable` renders borderless in Word). `godocx`'s own
+    public `Cell`/`Row`/`Table` API (confirmed by reading its source,
+    the same way this format's own doc comment already discloses for
+    `AddLink`/`AddPicture`) exposes no gridSpan/vMerge setter at all --
+    a covered cell renders as its own ordinary, empty grid cell rather
+    than visually merging into its owner, a disclosed gap alongside
+    this format's other two.
+  - **PDF** (`renderPDFTable`): a real bordered grid
+    (`RectFromUpperLeftWithStyle`), columns split evenly, row 0 bold.
+    Colspan renders for real (an owner cell draws one wide box, the
+    columns it covers *in that same row* draw no box of their own at
+    all) using the same `tableMergeGrid` RTF introduced. Rowspan is
+    explicitly NOT attempted -- reserving one shared height safely
+    across multiple rows, while each row still independently
+    page-breaks (`SetNewY`, checked once per *row* the same way
+    `drawPDFWrappedBlock` already checks once per *line*), is real
+    complexity this function doesn't take on; a cell covered by a
+    rowspan in a later row still draws its own ordinary empty box
+    rather than silently drawing nothing or something wrong. Two
+    passes per row (wrap everything first to learn the row's own
+    shared height, *then* decide whether it fits on the current page,
+    *then* draw) mirrors `TableRowHeightsAt`'s own wrap-pre-pass shape
+    for the live canvas's analogous problem, same as RTF/DOCX above.
+
+  `ExportSelectionMarkdown` (partial-selection copy-as-Markdown) still
+  skips a table cell outright when the selection spans one, unlike the
+  full exporter -- real partial-table-selection support (which rows/
+  columns does a selection spanning only *some* of a table's own cells
+  even mean, clipped to which sub-range of which cell's own text?) is
+  meaningfully more than the simple per-block `Segments` clip this
+  function already does for an ordinary paragraph, and wasn't
+  attempted here.

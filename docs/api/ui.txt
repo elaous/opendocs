@@ -103,56 +103,43 @@ func ConfirmPanel() gox.Node
 
 func DocManagerPanel() gox.Node
     DocManagerPanel renders #docmanager-panel: the document manager
-    (documentmanager.go/model/documentmanager.go, task #81) -- a
+    (editor/docmanager/model/documentmanager.go, task #81) -- a
     Google-Drive-style grid of every document the configured StorageAdapter
-    holds (a text preview, title, and size/last-modified caption per
-    card), a search box, a sort-order picker, and a New Document
-    button that starts a blank one. Clicking a card opens it directly;
-    Duplicate/Delete live in a context menu opened by a right-click
-    (desktop) or long-press (touch), rendered into the otherwise-empty
-    #docmanager-contextmenu (task #126) -- see documentmanager.go's own
-    openDocManagerMenu/closeDocManagerMenu. #docmanager-list is populated live
-    by main.gox's own renderDocumentManagerList/applyDocumentManagerFilter/
-    renderDocumentManagerCards.
+    holds (a text preview, title, and size/last-modified caption per card),
+    a search box, a sort-order picker, and a New Document button that starts
+    a blank one. Clicking a card opens it directly; Duplicate/Delete live in
+    a context menu opened by a right-click (desktop) or long-press (touch),
+    rendered into the otherwise-empty #docmanager-contextmenu (task #126) -- see
+    editor/docmanager's own openMenu/closeMenu. #docmanager-list is populated
+    live by editor/docmanager's own load/applyFilter/renderCards.
 
     docmanager-trash-toggle (the soft-delete/trash system) flips between
     this same list showing live documents and showing trashed ones
-    (documentmanager.go's own toggleDocManagerTrash) -- Delete moves a
-    document here instead of removing it, so a trashed card's own context
+    (editor/docmanager's own toggleTrash) -- Delete moves a document
+    here instead of removing it, so a trashed card's own context
     menu offers Restore/Delete Permanently instead of Duplicate/Edit
     Tags/Delete; docmanager-empty-trash (hidden outside the trash view)
     bulk-permanently-deletes everything in it.
 
-func FileMenu() gox.Node
-    FileMenu renders the toolbar's own File menu (task #127): a button
-    that opens an anchored dropdown (#file-menu, hidden by default -- the
-    same #font-picker-style precedent fontpicker.go's own doc comment
-    already establishes, rather than the heavier full-viewport modalPanel
-    every Settings-style panel in this file uses) with New Document/Open
-    Documents…/Duplicate/Language… and a nested Export submenu, every
-    item rendered via flatBtn (toolbar.gox), the same menu-item component
-    both context menus (canvascontextmenu.go/ documentmanager.go) share.
-    Language… is the one item here that isn't a document-lifecycle action
-    (task #127's own classification for everything else in this menu) -- it
-    opens LanguagePanel instead of acting directly, the same "menu item opens
-    a dedicated panel" shape Open Documents… already has with the document
-    manager. Account… (task #141) is the same kind of exception, opening
-    AccountPanel. New from Template… (task #94) follows the same shape too,
-    opening TemplatesPanel. Insert Snippet… (task #102) follows it again,
-    opening SnippetsPanel -- the same "browse a short built-in list" shape, just
-    inserting at the cursor of the document already open rather than starting a
-    fresh one. #file-menu-backdrop catches an outside click to close the menu,
-    the same pattern task #126's own #docmanager-contextmenu-backdrop already
-    established. Every item is wired in filemenu.go to a function that already
-    existed before this component -- New/Open/ Duplicate reuse the document
-    manager's own newDocumentFromManager/openDocumentManager/duplicateDocument,
-    and Export's own items reuse exportAs (export.go), which this menu's own
-    arrival replaced the toolbar's old format <select> + #toolbar-export button
-    pair with.
-
+func FileMenu(FileMenuProps) gox.Node
 func FindPanel() gox.Node
     FindPanel renders #find-panel: the Ctrl+F floating Find & Replace bar
     (findreplace.go/model/findreplace.go).
+
+func FlatBtn(props FlatBtnProps) gox.Node
+    FlatBtn renders a "flat" menu-item button (index.html's own .flat-btn class,
+    one shared declaration replacing what used to be three separately
+    hand-duplicated ones): icon + label, no border or background except on
+    hover. The File menu (filemenu.gox) and both context menus (canvas/document
+    manager, canvascontextmenu.go/ documentmanager.go) all use this same shape,
+    since a dropdown list is read top-to-bottom rather than scanned the way the
+    icon-only toolbar is -- see Toolbar's own doc comment for that distinction,
+    and why IconBtn's own buttons drop their label instead. Label lives
+    in its own id'd child span, not a bare text-node sibling of iconSpan,
+    the same reason IconBtn's own doc comment gives: UI- language switching
+    (i18n.go's applyUILanguage) needs to replace just the label text, and a
+    real textContent setter on the button itself would wipe the icon span out
+    alongside it.
 
 func FontRepoPanel() gox.Node
     FontRepoPanel renders #font-repo-panel: the font picker's own "More…" panel
@@ -188,6 +175,16 @@ func HistoryPanel() gox.Node
     description plus a timestamp per recorded edit, populated live by main.gox
     from #history-list (history.go's own renderHistory), the same shape
     OutlinePanel gives its own #outline-list.
+
+func IconBtn(props IconBtnProps) gox.Node
+    IconBtn is btn's Material Symbols-aware counterpart: an optional leading
+    icon (IconName == "" omits it -- the four column-count buttons are
+    self-explanatory enough as bare digits that one would only add noise)
+    before the label. aria-label stays a plain attribute on the button itself
+    (not something withTooltip's own Tooltip wrapper provides) -- this is an
+    icon-only button's real accessible name, not just a supplementary hint the
+    way the tooltip bubble is, so it can't depend on whether a screen reader
+    also does anything with the tooltip markup around it.
 
 func LanguagePanel() gox.Node
     LanguagePanel renders #language-panel: the spell checker's own enable toggle
@@ -229,6 +226,7 @@ func MarginsPanel() gox.Node
     together via one explicit Save button, the same shape #settings-panel's own
     form already takes.
 
+func Opt(props OptProps) gox.Node
 func OutlinePanel() gox.Node
     OutlinePanel renders #outline-panel: the document outline/navigator
     (outline.go/model/outline.go), populated live by main.gox from
@@ -263,6 +261,7 @@ func PromptPanel() gox.Node
     reused for every caller's own title/default value rather than one modal per
     feature.
 
+func SelectEl(props SelectElProps) gox.Node
 func SettingsPanel() gox.Node
     SettingsPanel renders #settings-panel: theme, autosave interval, default
     page size, storage backend, default bullet symbol, the real translate
@@ -403,4 +402,77 @@ func VersionPanel() gox.Node
     already is), but adding the Save button HistoryPanel doesn't need, since
     command history records itself automatically while a named version only ever
     exists because someone asked for one.
+
+
+TYPES
+
+type FileMenuProps struct{}
+    FileMenu renders the toolbar's own File menu (task #127): a button
+    that opens an anchored dropdown (#file-menu, hidden by default -- the
+    same #font-picker-style precedent fontpicker.go's own doc comment
+    already establishes, rather than the heavier full-viewport modalPanel
+    every Settings-style panel in this file uses) with New Document/Open
+    Documents…/Duplicate/Language… and a nested Export submenu, every
+    item rendered via flatBtn (toolbar.gox), the same menu-item component
+    both context menus (canvascontextmenu.go/ documentmanager.go) share.
+    Language… is the one item here that isn't a document-lifecycle action
+    (task #127's own classification for everything else in this menu) -- it
+    opens LanguagePanel instead of acting directly, the same "menu item opens
+    a dedicated panel" shape Open Documents… already has with the document
+    manager. Account… (task #141) is the same kind of exception, opening
+    AccountPanel. New from Template… (task #94) follows the same shape too,
+    opening TemplatesPanel. Insert Snippet… (task #102) follows it again,
+    opening SnippetsPanel -- the same "browse a short built-in list" shape,
+    just inserting at the cursor of the document already open rather than
+    starting a fresh one. #file-menu-backdrop catches an outside click to close
+    the menu, the same pattern task #126's own #docmanager-contextmenu-backdrop
+    already established. Every item is wired in filemenu.go to a function that
+    already existed before this component -- New/Open/ Duplicate reuse the
+    document manager panel's own NewDocument/Open/Duplicate (editor/docmanager),
+    and Export's own items reuse exportAs (export.go), which this menu's own
+    arrival replaced the toolbar's old format <select> + #toolbar-export button
+    pair with. FileMenuProps is empty -- FileMenu takes no real props today,
+    but every JSX component tag (<FileMenu/>, in Toolbar) compiles to
+    Name(NameProps{...}) regardless, so the type still needs to exist.
+
+type FlatBtnProps struct {
+	Id       string
+	IconName string
+	Title    string
+	Label    string
+}
+    FlatBtnProps holds FlatBtn's own attributes -- see IconBtnProps' own doc
+    comment for why named fields over positional args.
+
+type IconBtnProps struct {
+	Id       string
+	IconName string
+	Title    string
+	Label    string
+}
+    IconBtnProps holds IconBtn's own attributes -- named fields instead
+    of iconBtn's old positional string args, so a call site like <IconBtn
+    iconName="undo" title="Undo (Ctrl/Cmd+Z)"/> makes which value is which
+    self-evident, unlike iconBtn("id", "", "title", "") ever did.
+
+type OptProps struct {
+	Value    string
+	Selected bool
+	Children []gox.Node
+}
+    OptProps holds Opt's own attributes -- Children (an <option>'s own label
+    text, or occasionally markup) rather than a Label string, the standard
+    component convention for a tag's own body content; Selected replaces the old
+    separate optSelected function -- a bare boolean attribute (<Opt value="1"
+    selected>) reads closer to real HTML's own <option selected> than a whole
+    second, near-duplicate function did.
+
+type SelectElProps struct {
+	Id       string
+	Title    string
+	Children []gox.Node
+}
+    SelectElProps holds SelectEl's own attributes -- Children is its own
+    <Opt>/<option> list, collected the standard component way from its JSX
+    children rather than a variadic opts argument.
 

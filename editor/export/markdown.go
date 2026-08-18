@@ -19,7 +19,7 @@ type Markdown struct{}
 
 func (Markdown) Export(snap Snapshot) ([]byte, error) {
 	var sb strings.Builder
-	for _, b := range snap.Blocks {
+	for i, b := range snap.Blocks {
 		switch b.Kind {
 		case Image:
 			// A BlockImage line's own text content is always empty --
@@ -37,16 +37,24 @@ func (Markdown) Export(snap Snapshot) ([]byte, error) {
 			}
 			continue
 		case TableCell:
-			// v1 doesn't render the table's own cell content into
-			// Markdown -- a table spans multiple consecutive blocks, a
-			// shape this per-block loop has no precedent for consuming
-			// as a unit. A single placeholder (once, for the table's
-			// own first cell -- every other cell is skipped outright)
-			// at least marks where the table was, the same "content
-			// over presentation" line images/code already draw here,
-			// just further.
+			// A table spans multiple consecutive blocks (b.TableRows*
+			// b.TableCols of them, the dense row-major grid
+			// model.TableBoundsAt/retagTable maintain) -- rendered as a
+			// whole GFM pipe table the moment this loop reaches the
+			// table's own first cell (row 0, col 0), reading the rest
+			// directly out of snap.Blocks[i:i+n] rather than trying to
+			// accumulate them one at a time; every other cell in the
+			// same table is then skipped outright by the `continue`
+			// below; see renderMarkdownTable's own doc comment for the
+			// "no colspan/rowspan in GFM" simplification a merged
+			// table's own cells take here.
 			if b.TableRow == 0 && b.TableCol == 0 {
-				sb.WriteString("[Table]\n\n")
+				n := b.TableRows * b.TableCols
+				if n > 0 && i+n <= len(snap.Blocks) {
+					sb.WriteString(renderMarkdownTable(snap.Blocks[i : i+n]))
+				} else {
+					sb.WriteString("[Table]\n\n")
+				}
 			}
 			continue
 		case Code:
@@ -83,6 +91,71 @@ func (Markdown) Export(snap Snapshot) ([]byte, error) {
 		sb.WriteString(prefix + content + "\n\n")
 	}
 	return []byte(strings.TrimRight(sb.String(), "\n") + "\n"), nil
+}
+
+// renderMarkdownTable renders cells -- one table's own full row-major
+// TableRows*TableCols cell slice -- as a GFM pipe table: row 0 becomes
+// the header row (mirroring model.TableCellColors' own "row 0 is
+// always the header" convention), followed by the "|---|---|..."
+// separator GFM requires, then every remaining row.
+//
+// GFM tables have no colspan/rowspan syntax at all, so a cell covered
+// by another cell's own merge (TableCovered) renders as an empty
+// column rather than repeating the owner's own content into it (which
+// would misleadingly read as separate, duplicated data) -- a real,
+// disclosed simplification: only the owner's own upper-left grid
+// position keeps the merged content, the columns/rows it visually
+// spanned in the live editor collapse to blank cells here. Column
+// widths aren't preserved either (TableColWidths has no Markdown
+// equivalent) -- every renderer pads/sizes GFM table columns by its
+// own content-width heuristic regardless of what's written in the
+// source, so there'd be nothing to preserve it *for*.
+func renderMarkdownTable(cells []Block) string {
+	rows, cols := cells[0].TableRows, cells[0].TableCols
+	var sb strings.Builder
+	for r := 0; r < rows; r++ {
+		sb.WriteString("|")
+		for c := 0; c < cols; c++ {
+			cell := cells[r*cols+c]
+			var text string
+			if !cell.TableCovered {
+				text = markdownTableCellInline(cell.Segments)
+			}
+			sb.WriteString(" " + text + " |")
+		}
+		sb.WriteString("\n")
+		if r == 0 {
+			sb.WriteString("|")
+			for c := 0; c < cols; c++ {
+				sb.WriteString(" --- |")
+			}
+			sb.WriteString("\n")
+		}
+	}
+	sb.WriteString("\n")
+	return sb.String()
+}
+
+// markdownTableCellInline is markdownInline's own table-cell
+// counterpart: a GFM table row is exactly one line, so a soft break
+// inside a cell becomes a literal "<br>" (the same "no native syntax,
+// fall back to inline HTML" fallback wrapMarkdownRun's own Underline/
+// Superscript/Subscript cases already take) rather than
+// markdownInline's own two-trailing-spaces-then-newline convention,
+// which would silently break the table's own row structure. A literal
+// "|" is additionally backslash-escaped -- GFM's own column
+// delimiter, on top of escapeMarkdownText's usual set.
+func markdownTableCellInline(segs []Segment) string {
+	var sb strings.Builder
+	for _, seg := range segs {
+		if seg.SoftBreak {
+			sb.WriteString("<br>")
+			continue
+		}
+		text := strings.ReplaceAll(escapeMarkdownText(seg.Text), "|", `\|`)
+		sb.WriteString(wrapMarkdownRun(text, seg.Format))
+	}
+	return sb.String()
 }
 
 // markdownInline renders segs as Markdown inline content, wrapping

@@ -1062,7 +1062,9 @@ func drawBlockDecorations(canvas *GioCanvas, d *model.Document, lay *model.Layou
 		widths := lineWidths[li]
 		if kind == model.BlockTableCell {
 			if start, rows, tblCols, ok := d.TableBoundsAt(li); ok && d.TableGeometryOK(start, rows, tblCols) {
-				rh = d.TableRowHeightsAt(start, rows, tblCols, lineMaxSizes)[d.Blocks[li].TableRow]
+				frameX := d.ColumnLeftAt(lineCols[li], cl.Column, gap, widths)
+				frameW := d.ColumnWidthAt(lineCols[li], cl.Column, gap, widths)
+				rh = d.TableRowHeightsAt(canvas, start, rows, tblCols, frameX, frameW, lineMaxSizes)[d.Blocks[li].TableRow]
 			}
 		}
 		if kind == model.BlockFormField {
@@ -1105,6 +1107,13 @@ func drawBlockDecorations(canvas *GioCanvas, d *model.Document, lay *model.Layou
 			meta := d.Blocks[li]
 			_, cellW := model.TableCellRect(meta, 0, d.ColumnWidthAt(n, cl.Column, gap, widths))
 			fill, border := model.TableCellColors(meta.TableScheme, meta.TableRow)
+			// A cell's own manual TableCellBackground/TableCellBorderColor
+			// override (per-cell background/border styling) layers above
+			// the scheme's own colors just resolved -- see
+			// TableCellOverride's own doc comment for the inherit/none/
+			// preset three-way. Mirrors editor/rendering.go's own
+			// BlockTableCell case exactly.
+			fill, border = model.TableCellOverride(meta, fill, border)
 			if fill != "" {
 				canvas.SetFillStyle(fill)
 				canvas.FillRect(cl.X, boxTop, cellW, rh)

@@ -37,8 +37,21 @@ func (d *Document) exportSnapshot() export.Snapshot {
 			ImageCaption: b.ImageCaption,
 			TableRow:     b.TableRow,
 			TableCol:     b.TableCol,
+			TableRows:    b.TableRows,
+			TableCols:    b.TableCols,
+			TableColSpan: EffectiveTableSpan(b.TableColSpan),
+			TableRowSpan: EffectiveTableSpan(b.TableRowSpan),
+			TableCovered: b.TableMergeOwner != "",
 		}
-		if b.Kind != BlockImage && b.Kind != BlockTableCell && b.Kind != BlockFormField {
+		if b.Kind != BlockImage && b.Kind != BlockFormField {
+			// TableCell used to be excluded here too, back when every
+			// Exporter only ever drew a single "[Table]" placeholder for
+			// the whole table and never looked at an individual cell's
+			// own text at all -- now that real per-format tables render
+			// each cell's own content (export.Block's own TableRow/
+			// TableCol/TableRows/TableCols/TableColSpan/TableRowSpan/
+			// TableCovered fields), a cell needs its own Segments the
+			// same way every other Kind already gets them.
 			eb.Segments = exportSegments(d, line.Start, line.End)
 		}
 		if b.Kind == BlockFormField {
@@ -179,14 +192,18 @@ func (d *Document) ExportMarkdown() string {
 // here. "" with no selection.
 //
 // Image/table-cell/form-field blocks are skipped outright when the
-// selection spans one: a table cell's own text already has nothing
-// better than a single "[Table]" placeholder for the whole table in
-// the full exporter (case TableCell in markdown.go), an image has no
-// text of its own to select in the first place, and a form field's
-// export text is a static placeholder, not real selectable content --
-// none of the three have anything more useful to contribute to a
-// text-selection copy than plain Copy's own selectedText already
-// gives.
+// selection spans one: an image has no text of its own to select in
+// the first place, and a form field's export text is a static
+// placeholder, not real selectable content. A table cell is different
+// -- the full exporter (renderMarkdownTable, markdown.go) does render
+// real per-cell content now -- but reusing that here would need real
+// partial-table-selection support (which rows/columns does a
+// selection spanning only *some* of a table's own cells even mean,
+// clipped to which sub-range of which cell's own text?), meaningfully
+// more than the simple per-block Segments clip this function already
+// does for an ordinary paragraph -- not attempted here, so a table
+// selection still contributes nothing to a copy-as-Markdown, the same
+// as plain Copy's own selectedText already gives for one.
 func (d *Document) ExportSelectionMarkdown() string {
 	if !d.HasSelection() {
 		return ""
