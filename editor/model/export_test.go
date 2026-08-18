@@ -104,16 +104,49 @@ func TestExportMarkdownImageBlockWithCaption(t *testing.T) {
 	}
 }
 
-func TestExportMarkdownTableBlock(t *testing.T) {
+func TestExportMarkdownTableBlockRendersARealPipeTable(t *testing.T) {
 	d := newDocument()
 	d.InsertTable(2, 2)
+	setCellText(t, d, 0, 0, "A1")
+	setCellText(t, d, 0, 1, "B1")
+	setCellText(t, d, 1, 0, "A2")
+	setCellText(t, d, 1, 1, "B2")
 
 	got := d.ExportMarkdown()
-	if !strings.Contains(got, "[Table]") {
-		t.Fatalf("ExportMarkdown() = %q, want it to contain a [Table] placeholder", got)
+	want := "| A1 | B1 |\n| --- | --- |\n| A2 | B2 |\n"
+	if got != want {
+		t.Fatalf("ExportMarkdown() = %q, want %q", got, want)
 	}
-	if strings.Count(got, "[Table]") != 1 {
-		t.Fatalf("ExportMarkdown() = %q, want exactly one [Table] placeholder for the whole table, not one per cell", got)
+}
+
+func TestExportMarkdownTableCellEscapesPipeAndConvertsSoftBreakToBR(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(1, 1)
+	d.Insert("a|b")
+	d.Insert(string(SoftLineBreak))
+	d.Insert("c")
+
+	got := d.ExportMarkdown()
+	if !strings.Contains(got, `a\|b<br>c`) {
+		t.Fatalf(`ExportMarkdown() = %q, want it to contain "a\|b<br>c"`, got)
+	}
+}
+
+func TestExportMarkdownMergedCellCoversAsBlankColumns(t *testing.T) {
+	// A GFM pipe table has no colspan/rowspan syntax at all
+	// (renderMarkdownTable's own doc comment) -- a covered cell must
+	// render as an empty column, not repeat the owner's own content
+	// into it.
+	d := newDocument()
+	d.InsertTable(1, 2)
+	setCellText(t, d, 0, 0, "merged")
+	d.Cursor, d.Anchor = 0, 0
+	d.MergeTableCells(0, 0, 0, 1)
+
+	got := d.ExportMarkdown()
+	want := "| merged |  |\n| --- | --- |\n"
+	if got != want {
+		t.Fatalf("ExportMarkdown() = %q, want %q", got, want)
 	}
 }
 
@@ -310,15 +343,53 @@ func TestExportTextImageBlockWithCaption(t *testing.T) {
 	}
 }
 
-func TestExportTextTableBlockBecomesSinglePlaceholder(t *testing.T) {
+func TestExportTextTableBlockRendersAnASCIIGrid(t *testing.T) {
 	d := newDocument()
 	d.Insert("before")
 	d.InsertTable(2, 2)
+	// setCellText assumes the table starts at block 0 -- not true here
+	// (the "before" paragraph is block 0), so this resolves the
+	// table's own bounds from the cursor InsertTable already left on
+	// cell (0,0) instead.
+	start, _, cols, ok := d.TableBoundsAt(d.LineOf(d.Cursor))
+	if !ok {
+		t.Fatal("cursor should be inside the freshly-inserted table")
+	}
+	setCell := func(row, col int, text string) {
+		li := start + row*cols + col
+		pos := d.LogicalLines()[li].Start
+		d.Cursor, d.Anchor = pos, pos
+		d.Insert(text)
+	}
+	setCell(0, 0, "A1")
+	setCell(0, 1, "B1")
+	setCell(1, 0, "A2")
+	setCell(1, 1, "B2")
 	d.Cursor, d.Anchor = d.Len(), d.Len()
 	d.Insert("after")
 
 	got := d.ExportText()
-	want := "before\n\n[Table]\n\nafter\n"
+	want := "before\n\n" +
+		"+----+----+\n" +
+		"| A1 | B1 |\n" +
+		"+----+----+\n" +
+		"| A2 | B2 |\n" +
+		"+----+----+\n" +
+		"\nafter\n"
+	if got != want {
+		t.Fatalf("ExportText() = %q, want %q", got, want)
+	}
+}
+
+func TestExportTextMergedCellCoversAsBlankColumn(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(1, 2)
+	setCellText(t, d, 0, 0, "merged")
+	d.Cursor, d.Anchor = 0, 0
+	d.MergeTableCells(0, 0, 0, 1)
+
+	got := d.ExportText()
+	want := "+--------+--+\n| merged |  |\n+--------+--+\n"
 	if got != want {
 		t.Fatalf("ExportText() = %q, want %q", got, want)
 	}
@@ -425,16 +496,32 @@ func TestExportHTMLImageBlockWithCaptionGetsFigureAndAlt(t *testing.T) {
 	}
 }
 
-func TestExportHTMLTableBlockBecomesSinglePlaceholder(t *testing.T) {
+func TestExportHTMLTableBlockRendersARealTable(t *testing.T) {
 	d := newDocument()
 	d.InsertTable(2, 2)
+	setCellText(t, d, 0, 0, "A1")
+	setCellText(t, d, 0, 1, "B1")
+	setCellText(t, d, 1, 0, "A2")
+	setCellText(t, d, 1, 1, "B2")
 
 	got := d.ExportHTML()
-	if !strings.Contains(got, "<p><em>[Table]</em></p>") {
-		t.Fatalf("ExportHTML() = %q, want it to contain the table placeholder", got)
+	want := "<table>\n<tr><th>A1</th><th>B1</th></tr>\n<tr><td>A2</td><td>B2</td></tr>\n</table>\n"
+	if !strings.Contains(got, want) {
+		t.Fatalf("ExportHTML() = %q, want it to contain %q", got, want)
 	}
-	if strings.Count(got, "[Table]") != 1 {
-		t.Fatalf("ExportHTML() = %q, want exactly one [Table] placeholder, not one per cell", got)
+}
+
+func TestExportHTMLMergedCellGetsColspanAndRowspanAttributes(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+	setCellText(t, d, 0, 0, "merged")
+	d.Cursor, d.Anchor = 0, 0
+	d.MergeTableCells(0, 0, 1, 1)
+
+	got := d.ExportHTML()
+	want := `<table>` + "\n" + `<tr><th colspan="2" rowspan="2">merged</th></tr>` + "\n" + `<tr></tr>` + "\n" + `</table>` + "\n"
+	if !strings.Contains(got, want) {
+		t.Fatalf("ExportHTML() = %q, want it to contain %q", got, want)
 	}
 }
 
@@ -556,16 +643,43 @@ func TestExportRTFImageBlockWithCaptionAppendedAfterPlaceholder(t *testing.T) {
 	}
 }
 
-func TestExportRTFTableBlockBecomesSinglePlaceholder(t *testing.T) {
+func TestExportRTFTableBlockRendersARealTable(t *testing.T) {
 	d := newDocument()
 	d.InsertTable(2, 2)
+	setCellText(t, d, 0, 0, "A1")
+	setCellText(t, d, 0, 1, "B1")
+	setCellText(t, d, 1, 0, "A2")
+	setCellText(t, d, 1, 1, "B2")
 
 	got := d.ExportRTF()
-	if !strings.Contains(got, `{\pard\i [Table]\par}`) {
-		t.Fatalf("ExportRTF() = %q, want an italic [Table] placeholder", got)
+	if strings.Contains(got, "[Table]") {
+		t.Fatalf("ExportRTF() = %q, want no [Table] placeholder now that real tables render", got)
 	}
-	if strings.Count(got, "[Table]") != 1 {
-		t.Fatalf("ExportRTF() = %q, want exactly one [Table] placeholder, not one per cell", got)
+	if want := strings.Count(got, `\row`); want != 2 {
+		t.Fatalf("ExportRTF() has %d \\row markers, want 2 (one per table row): %s", want, got)
+	}
+	if want := strings.Count(got, `\cellx`); want != 4 {
+		t.Fatalf("ExportRTF() has %d \\cellx markers, want 4 (2x2): %s", want, got)
+	}
+	for _, want := range []string{"A1", "B1", "A2", "B2"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("ExportRTF() = %q, want it to contain cell text %q", got, want)
+		}
+	}
+}
+
+func TestExportRTFMergedCellGetsMergeControlWords(t *testing.T) {
+	d := newDocument()
+	d.InsertTable(2, 2)
+	setCellText(t, d, 0, 0, "merged")
+	d.Cursor, d.Anchor = 0, 0
+	d.MergeTableCells(0, 0, 1, 1)
+
+	got := d.ExportRTF()
+	for _, want := range []string{`\clmgf`, `\clmrg`, `\clvmgf`, `\clvmrg`, "merged"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("ExportRTF() = %q, want it to contain %q", got, want)
+		}
 	}
 }
 

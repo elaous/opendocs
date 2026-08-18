@@ -70,7 +70,28 @@ func (DOCX) Export(snap Snapshot) ([]byte, error) {
 		return nil, err
 	}
 
-	for _, b := range snap.Blocks {
+	for i := 0; i < len(snap.Blocks); i++ {
+		b := snap.Blocks[i]
+		if b.Kind == TableCell {
+			// See Markdown's own TableCell case (markdown.go) for the
+			// same "read the whole table out of snap.Blocks[i:i+n] the
+			// moment this loop reaches its own first cell" shape --
+			// renderDOCXTable's own doc comment has the DOCX-table
+			// specifics. Handled directly here (an indexed loop, so it
+			// can skip past every cell it just consumed) rather than
+			// through renderDOCXBlock's own one-block-at-a-time
+			// contract, which has no way to skip ahead.
+			if b.TableRow == 0 && b.TableCol == 0 {
+				n := b.TableRows * b.TableCols
+				if n > 0 && i+n <= len(snap.Blocks) {
+					renderDOCXTable(doc, snap.Blocks[i:i+n])
+					i += n - 1
+				} else {
+					doc.AddEmptyParagraph().AddText("[Table]").Italic(true)
+				}
+			}
+			continue
+		}
 		if err := renderDOCXBlock(doc, b); err != nil {
 			return nil, err
 		}
@@ -83,6 +104,42 @@ func (DOCX) Export(snap Snapshot) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// renderDOCXTable adds a real Word table for cells -- one table's own
+// full row-major TableRows*TableCols cell slice. "TableGrid" is
+// Word's own built-in style giving every cell a visible border by
+// default (an AddTable with no style at all renders borderless,
+// visually unreadable as a grid) -- the same "pick the built-in style
+// godocx's bundled template already wires up" approach
+// renderDOCXBlock's own Heading1/ListBullet/... styles already take.
+//
+// Unlike RTF's own real \clmgf/\clmrg/\clvmgf/\clvmrg cell-merge
+// support, godocx's public Cell/Row/Table API (confirmed by reading
+// its own source, the same way DOCX's own doc comment already
+// discloses for AddLink/AddPicture) exposes no gridSpan/vMerge setter
+// at all -- there's no working call to make here even if this
+// function wanted to represent a merge. A covered cell therefore
+// renders as its own ordinary, empty grid cell rather than visually
+// merging into its owner: the same "degrade to a plain grid position,
+// don't drop the row/column structure" posture DOCX's own doc comment
+// already takes for its other two gaps.
+func renderDOCXTable(doc *docx.RootDoc, cells []Block) {
+	rows, cols := cells[0].TableRows, cells[0].TableCols
+	table := doc.AddTable()
+	table.Style("TableGrid")
+	for r := 0; r < rows; r++ {
+		row := table.AddRow()
+		for c := 0; c < cols; c++ {
+			cell := cells[r*cols+c]
+			tc := row.AddCell()
+			if cell.TableCovered {
+				tc.AddEmptyPara()
+				continue
+			}
+			docxInline(tc.AddEmptyPara(), cell.Segments)
+		}
+	}
+}
+
 // renderDOCXBlock adds one paragraph for b, picking its own built-in
 // Word style by BlockKind (mirroring RTF's own per-Kind switch)
 // before delegating the block's own text to docxInline. Image renders
@@ -90,20 +147,11 @@ func (DOCX) Export(snap Snapshot) ([]byte, error) {
 // real embedding isn't attempted); Code is verbatim, unformatted text
 // (styled monospace via "MacroText", a built-in Word style backed by
 // Courier), the same "code is content, not markup" treatment every
-// other format's own code-block case already takes.
+// other format's own code-block case already takes. Never called with
+// a TableCell block -- DOCX.Export intercepts every one of those
+// itself (renderDOCXTable), the only Kind this function doesn't
+// handle.
 func renderDOCXBlock(doc *docx.RootDoc, b Block) error {
-	if b.Kind == TableCell {
-		// See Markdown's own TableCell case for why this is a single
-		// placeholder paragraph rather than the table's real content --
-		// every cell after the first is skipped outright (no empty
-		// paragraph added for it either), unlike every other branch
-		// here which always adds exactly one.
-		if b.TableRow == 0 && b.TableCol == 0 {
-			doc.AddEmptyParagraph().AddText("[Table]").Italic(true)
-		}
-		return nil
-	}
-
 	p := doc.AddEmptyParagraph()
 
 	switch b.Kind {

@@ -402,16 +402,12 @@ depends on what:
   Rendering (`main.gox`'s `drawBlockDecorations`) draws each cell's
   own bordered/shaded background before the shared glyph-drawing loop
   paints its text on top, the same background-then-glyphs order
-  `BlockCode`'s own row shading already uses. Every export format
-  (Markdown/Text/HTML/RTF/DOCX/EPUB/PDF) draws a single `[Table]`
-  placeholder for the table's own first cell and skips the rest,
-  matching `BlockImage`'s own placeholder treatment in the formats
-  that don't decode/embed it for real -- a real per-format table
-  render (Markdown's own `|a|b|` syntax, a real HTML `<table>`, ...)
-  is future work, flagged by the exporter research itself as the
-  single biggest design fork in extending any of these six per-block
-  export loops to a construct that spans more than one block.
-  `documentPreview`/`outline()` need no changes at all: a cell's real
+  `BlockCode`'s own row shading already uses. Every export format now
+  renders a real table (OPE-71, done -- see that task's own entry
+  further below for the per-format shape each took) rather than the
+  single `[Table]` placeholder every format originally drew for just
+  the table's own first cell. `documentPreview`/`outline()` need no
+  changes at all: a cell's real
   text already flows through the same `strings.TrimSpace`d preview
   line every other block gets, and `outline()`'s own `default:
   continue` already skips any non-heading Kind.
@@ -9955,3 +9951,106 @@ depends on what:
   browser) plus `model` unit coverage
   (`TestSetTableCellBackground*`/`TestSetTableCellBorderColor*`/
   `TestTableCellOverride*`, `tables_test.go`).
+
+- **Done (OPE-71).** ~~Real per-format table export (was: a single
+  `[Table]` placeholder for the table's own first cell, every other
+  cell skipped, across all six export formats).~~ `export.Block`
+  (`editor/export/snapshot.go`) gained `TableRows`/`TableCols`
+  (the whole table's own shape, carried on every cell so a format
+  walking blocks one at a time knows the full extent the moment it
+  reaches cell (0,0)), `TableColSpan`/`TableRowSpan` (this cell's own
+  already-resolved `EffectiveTableSpan`, meaningful only on an owner),
+  and `TableCovered` (a covered cell's `TableMergeOwner != ""`,
+  collapsed to a bool -- no Exporter needs to know *which* owner, only
+  whether to draw this grid position at all). `exportSnapshot`
+  (`model/exportsnapshot.go`) also stopped excluding `BlockTableCell`
+  from `exportSegments` -- table cells never had real per-cell text in
+  a `Snapshot` before this, only ever a hardcoded placeholder string.
+
+  Every format's own `TableCell` case now reads the whole table out of
+  `snap.Blocks[i:i+n]` (`n = TableRows*TableCols`) the moment its own
+  per-block loop reaches cell (0,0), rather than emitting one
+  placeholder line and skipping every other cell -- an indexed loop
+  (`for i, b := range` / `for i := 0; i < len(...); i++`) replacing
+  each format's previous plain `range`, so it can still skip past every
+  cell it just consumed. Falls back to the old `[Table]` placeholder
+  only if the table's own bounds don't actually fit inside
+  `snap.Blocks` (malformed/truncated input -- never hit by a real
+  document, a defensive guard only).
+
+  Per format:
+  - **Markdown** (`renderMarkdownTable`): a real GFM pipe table, row 0
+    as the header row (mirroring `model.TableCellColors`' own "row 0 is
+    always the header" convention), separator row, then the rest.
+    GFM has no colspan/rowspan syntax at all, so a covered cell renders
+    as a blank column rather than repeating the owner's own content
+    into it -- a disclosed simplification, not a bug. A cell's own soft
+    break becomes a literal `<br>` (a real newline would break the
+    row's own single-line structure); a literal `|` is additionally
+    backslash-escaped.
+  - **PlainText** (`renderPlainTextTable`): a plain ASCII box-drawn
+    grid (`+---+---+`), a separator line above *and* below every row --
+    deliberately not singling out row 0 as a header, since this format
+    "has no concept of headings" at all by design. A soft break
+    becomes `" / "` rather than a real newline (the one deliberate
+    exception to this format's usual "every soft break becomes a
+    plain newline" rule -- a real newline mid-cell would grow that row
+    to multiple physical lines, misaligning every column after it).
+    Column widths come from the widest actual cell text in that column;
+    a covered cell contributes an empty string.
+  - **HTML** (and EPUB for free, via `renderHTMLDocument`'s own reuse):
+    a real `<table>`/`<tr>`/`<th>`/`<td>`, with real `colspan`/
+    `rowspan` attributes on an owner cell -- HTML natively supports
+    both, so unlike Markdown/PlainText this needed no simplification
+    at all. A covered cell contributes no `<td>`/`<th>` of its own; the
+    owner's own span already reserves its grid position, the normal way
+    an HTML table represents a merge.
+  - **RTF** (`renderRTFTable`): a real `\trowd`/`\cellx` grid, with
+    real `\clmgf`/`\clmrg` (horizontal merge) and `\clvmgf`/`\clvmrg`
+    (vertical merge) control words -- RTF's own table model supports
+    merging natively too. Column boundaries split `contentWidthTwips`
+    (`rtfPxToTwips`, 15 twips/px at the 96dpi convention this codebase
+    already uses) evenly across columns (`Snapshot` carries no stored
+    per-column width fractions to preserve instead). Needed real
+    per-cell merge-rectangle geometry (not just "is this covered"),
+    since RTF's own merge tags are per-cell-position within the
+    rectangle -- factored into a new shared `tableMergeGrid`
+    (`editor/export/tablehelpers.go`), computed once per table by
+    flooding each owner's own rectangle with its own index, the same
+    two-pass shape `TableRowHeightsAt`'s own row-span redistribution
+    (`model/layoutmetrics.go`) already takes for the live canvas's
+    analogous problem.
+  - **DOCX** (`renderDOCXTable`): a real `doc.AddTable()`/`AddRow()`/
+    `AddCell()` grid, styled `"TableGrid"` for a visible border (an
+    unstyled `AddTable` renders borderless in Word). `godocx`'s own
+    public `Cell`/`Row`/`Table` API (confirmed by reading its source,
+    the same way this format's own doc comment already discloses for
+    `AddLink`/`AddPicture`) exposes no gridSpan/vMerge setter at all --
+    a covered cell renders as its own ordinary, empty grid cell rather
+    than visually merging into its owner, a disclosed gap alongside
+    this format's other two.
+  - **PDF** (`renderPDFTable`): a real bordered grid
+    (`RectFromUpperLeftWithStyle`), columns split evenly, row 0 bold.
+    Colspan renders for real (an owner cell draws one wide box, the
+    columns it covers *in that same row* draw no box of their own at
+    all) using the same `tableMergeGrid` RTF introduced. Rowspan is
+    explicitly NOT attempted -- reserving one shared height safely
+    across multiple rows, while each row still independently
+    page-breaks (`SetNewY`, checked once per *row* the same way
+    `drawPDFWrappedBlock` already checks once per *line*), is real
+    complexity this function doesn't take on; a cell covered by a
+    rowspan in a later row still draws its own ordinary empty box
+    rather than silently drawing nothing or something wrong. Two
+    passes per row (wrap everything first to learn the row's own
+    shared height, *then* decide whether it fits on the current page,
+    *then* draw) mirrors `TableRowHeightsAt`'s own wrap-pre-pass shape
+    for the live canvas's analogous problem, same as RTF/DOCX above.
+
+  `ExportSelectionMarkdown` (partial-selection copy-as-Markdown) still
+  skips a table cell outright when the selection spans one, unlike the
+  full exporter -- real partial-table-selection support (which rows/
+  columns does a selection spanning only *some* of a table's own cells
+  even mean, clipped to which sub-range of which cell's own text?) is
+  meaningfully more than the simple per-block `Segments` clip this
+  function already does for an ordinary paragraph, and wasn't
+  attempted here.

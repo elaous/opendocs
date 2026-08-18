@@ -64,19 +64,42 @@ type Segment struct {
 // computed 1-based position within its consecutive numbered run
 // (NumberedIndex, editor's own numberedItemIndex called once by
 // document.exportSnapshot rather than by each Exporter separately).
-// TableRow/TableCol/ImageW/ImageH/ImageSrc/ImageCaption are meaningful
-// only for their own matching Kind (TableCell/Image respectively) and
-// zero otherwise, mirroring BlockMeta's own "fields only some kinds
-// use" shape.
+// TableRow/TableCol/TableRows/TableCols/TableColSpan/TableRowSpan/
+// TableCovered/ImageW/ImageH/ImageSrc/ImageCaption are meaningful only
+// for their own matching Kind (TableCell/Image respectively) and zero
+// otherwise, mirroring BlockMeta's own "fields only some kinds use"
+// shape.
 type Block struct {
-	Kind          BlockKind
-	Level         int
-	ImageSrc      string
-	ImageW        float64
-	ImageH        float64
-	ImageCaption  string
+	Kind         BlockKind
+	Level        int
+	ImageSrc     string
+	ImageW       float64
+	ImageH       float64
+	ImageCaption string
+	// TableRow/TableCol are this cell's own zero-based grid position;
+	// TableRows/TableCols are the whole table's own shape, carried on
+	// every cell (mirroring model.BlockMeta's own reasoning, see that
+	// field's own doc comment) so an Exporter walking blocks one at a
+	// time still knows a table's full extent as soon as it reaches
+	// cell (0,0), with no separate lookahead needed. TableColSpan/
+	// TableRowSpan are this cell's own already-resolved effective span
+	// (model.EffectiveTableSpan -- always >=1, 1 for an ordinary,
+	// never-merged cell), meaningful only on an owner cell (mirroring
+	// model.BlockMeta.TableColSpan/TableRowSpan's own "meaningless
+	// elsewhere" scope). TableCovered is true for a cell absorbed by
+	// another cell's own merge (model.BlockMeta.TableMergeOwner != "")
+	// -- collapsed to a bool rather than carrying the owner's own ID
+	// across, since no Exporter needs to identify *which* owner, only
+	// "should I draw this cell's own grid position at all" (every
+	// Exporter skips a covered cell's own output entirely, the owner's
+	// span already reserves its space in the rendered grid).
 	TableRow      int
 	TableCol      int
+	TableRows     int
+	TableCols     int
+	TableColSpan  int
+	TableRowSpan  int
+	TableCovered  bool
 	NumberedIndex int
 	Segments      []Segment
 }

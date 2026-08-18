@@ -40,6 +40,12 @@ const (
 	pdfUnderlineOffset     = 0.85 // * fontSize, below the line's own top
 	pdfStrikethroughOffset = 0.5
 	pdfLineStrokeWidth     = 0.6
+
+	// pdfTableCellPadding is the inset (points) between a table cell's
+	// own grid-line border and its wrapped text, on all four sides --
+	// renderPDFTable's own doc comment has the rest of the table
+	// layout's shape.
+	pdfTableCellPadding = 4.0
 )
 
 // pxToPt converts one of editor's own CSS-px geometry values
@@ -104,7 +110,37 @@ func (PDF) Export(snap Snapshot) ([]byte, error) {
 
 	contentWidth := pxToPt(w) - pxToPt(snap.MarginLeft) - pxToPt(snap.MarginRight)
 
-	for _, b := range snap.Blocks {
+	for i := 0; i < len(snap.Blocks); i++ {
+		b := snap.Blocks[i]
+		if b.Kind == TableCell {
+			// See Markdown's own TableCell case (markdown.go) for the
+			// same "read the whole table out of snap.Blocks[i:i+n] the
+			// moment this loop reaches its own first cell" shape --
+			// renderPDFTable's own doc comment has the PDF-table
+			// specifics. Handled directly here (an indexed loop, so it
+			// can skip past every cell it just consumed) rather than
+			// through renderPDFBlock's own one-block-at-a-time contract,
+			// which has no way to skip ahead.
+			if b.TableRow == 0 && b.TableCol == 0 {
+				n := b.TableRows * b.TableCols
+				if n > 0 && i+n <= len(snap.Blocks) {
+					if err := renderPDFTable(&pdf, snap.Blocks[i:i+n], contentWidth, pxToPt(snap.MarginLeft)); err != nil {
+						return nil, err
+					}
+					i += n - 1
+				} else {
+					tokens := []pdfToken{{text: "[Table]", format: Format{Italic: true}}}
+					wrapped, err := wrapPDFTokens(&pdf, tokens, contentWidth, false, false, true, pdfBaseFontSize)
+					if err != nil {
+						return nil, err
+					}
+					if err := drawPDFWrappedBlock(&pdf, wrapped, pxToPt(snap.MarginLeft), pdfBaseFontSize, false, false, true, "", 0); err != nil {
+						return nil, err
+					}
+				}
+			}
+			continue
+		}
 		if err := renderPDFBlock(&pdf, snap, b, contentWidth); err != nil {
 			return nil, err
 		}
@@ -275,26 +311,12 @@ func trimTrailingSpaceToken(line []pdfToken) []pdfToken {
 // indent/prefix by BlockKind (mirroring RTF's own per-Kind switch),
 // tokenizing and wrapping its text, then drawing each wrapped line via
 // drawPDFWrappedBlock. Image skips text wrapping entirely in favor of
-// renderPDFImage.
+// renderPDFImage. Never called with a TableCell block -- PDF.Export
+// intercepts every one of those itself (renderPDFTable), the only
+// Kind this function doesn't handle.
 func renderPDFBlock(pdf *gopdf.GoPdf, snap Snapshot, b Block, contentWidth float64) error {
 	if b.Kind == Image {
 		return renderPDFImage(pdf, snap, b, contentWidth)
-	}
-	if b.Kind == TableCell {
-		// See Markdown's own TableCell case for why this is a single
-		// placeholder rather than the table's real content -- every
-		// cell after the first draws nothing at all (unlike Image,
-		// there's no equivalent "draw this block's own content" call
-		// to make for it).
-		if b.TableRow != 0 || b.TableCol != 0 {
-			return nil
-		}
-		tokens := []pdfToken{{text: "[Table]", format: Format{Italic: true}}}
-		wrapped, err := wrapPDFTokens(pdf, tokens, contentWidth, false, false, true, pdfBaseFontSize)
-		if err != nil {
-			return err
-		}
-		return drawPDFWrappedBlock(pdf, wrapped, pxToPt(snap.MarginLeft), pdfBaseFontSize, false, false, true, "", 0)
 	}
 
 	fontSize := pdfBaseFontSize
@@ -395,6 +417,111 @@ func drawPDFWrappedBlock(pdf *gopdf.GoPdf, tokenLines [][]pdfToken, x0, fontSize
 			x += w
 		}
 		pdf.SetY(y + lineHeight)
+	}
+	return nil
+}
+
+// renderPDFTable draws a real bordered grid for cells -- one table's
+// own full row-major TableRows*TableCols cell slice -- one row at a
+// time: columns split contentWidth evenly (Snapshot carries no
+// per-column width fractions to preserve instead, the same
+// equal-split simplification renderPlainTextTable/renderRTFTable's
+// own doc comments already take), row 0 rendered bold (mirroring
+// model.TableCellColors' own "row 0 is always the header" convention,
+// same as HTML's own <th>).
+//
+// Column merges (colspan) render for real: an owner cell with
+// tableCellOwner.colSpan > 1 draws one wide box spanning every column
+// it covers, and the cells it covers in *that same row* draw no box
+// of their own at all (the owner's own wide box already fills that
+// space) -- skipCell below is exactly "covered, and this is the
+// owner's own row". Row merges (rowspan) are NOT attempted: unlike
+// RTF's real \clvmgf/\clvmrg, safely reserving one shared height
+// across multiple rows -- while each row can still independently
+// need to page-break (SetNewY below, checked once per *row*, mirroring
+// drawPDFWrappedBlock's own once-per-*line* check) -- is real
+// complexity this function doesn't take on, so a cell covered by a
+// rowspan in a *later* row than its owner still draws its own
+// ordinary, empty box rather than visually joining the owner's above
+// it: a disclosed degradation, not a silently wrong render.
+//
+// Two passes per row, the same shape TableRowHeightsAt's own wrap
+// pre-pass (model/layoutmetrics.go) takes for the live canvas's
+// analogous problem: first wrap every cell actually drawn in this row
+// to learn the row's own shared height (the tallest cell's own
+// wrapped line count) *before* deciding whether the row fits on the
+// current page, then draw every box/text using that now-known height.
+func renderPDFTable(pdf *gopdf.GoPdf, cells []Block, contentWidth, x0 float64) error {
+	rows, cols := cells[0].TableRows, cells[0].TableCols
+	owners := tableMergeGrid(cells)
+	colWidth := contentWidth / float64(cols)
+	lineHeight := pdfBaseFontSize * pdfLineHeightMult
+
+	type cellDraw struct {
+		x, w    float64
+		wrapped [][]pdfToken // nil means "no box at all" (skipCell)
+	}
+
+	for r := 0; r < rows; r++ {
+		draws := make([]cellDraw, cols)
+		rowHeight := lineHeight + 2*pdfTableCellPadding
+		for c := 0; c < cols; c++ {
+			i := r*cols + c
+			cell := cells[i]
+			own := owners[i]
+			skipCell := cell.TableCovered && own.r0 == r
+			if skipCell {
+				continue
+			}
+			w := colWidth
+			if !cell.TableCovered && own.colSpan > 1 {
+				w = colWidth * float64(own.colSpan)
+			}
+			var tokens []pdfToken
+			if !cell.TableCovered {
+				tokens = pdfTokenize(cell.Segments)
+			}
+			wrapped, err := wrapPDFTokens(pdf, tokens, w-2*pdfTableCellPadding, false, r == 0, false, pdfBaseFontSize)
+			if err != nil {
+				return err
+			}
+			if h := float64(len(wrapped))*lineHeight + 2*pdfTableCellPadding; h > rowHeight {
+				rowHeight = h
+			}
+			draws[c] = cellDraw{x: x0 + float64(c)*colWidth, w: w, wrapped: wrapped}
+		}
+
+		pdf.SetNewY(pdf.GetY(), rowHeight)
+		y := pdf.GetY()
+		pdf.SetLineWidth(pdfLineStrokeWidth)
+
+		for c := 0; c < cols; c++ {
+			d := draws[c]
+			if d.w <= 0 {
+				continue
+			}
+			pdf.RectFromUpperLeftWithStyle(d.x, y, d.w, rowHeight, "D")
+			ty := y + pdfTableCellPadding
+			for _, line := range d.wrapped {
+				tx := d.x + pdfTableCellPadding
+				for _, tok := range line {
+					if err := setPDFTokenFont(pdf, tok.format, false, r == 0, false, pdfBaseFontSize); err != nil {
+						return err
+					}
+					tw, err := pdf.MeasureTextWidth(tok.text)
+					if err != nil {
+						return err
+					}
+					pdf.SetXY(tx, ty)
+					if err := pdf.Cell(&gopdf.Rect{W: tw, H: lineHeight}, tok.text); err != nil {
+						return err
+					}
+					tx += tw
+				}
+				ty += lineHeight
+			}
+		}
+		pdf.SetY(y + rowHeight)
 	}
 	return nil
 }

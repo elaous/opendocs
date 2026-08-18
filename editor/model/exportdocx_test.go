@@ -216,17 +216,60 @@ func TestExportDOCXImageCaptionAppendedAfterPlaceholder(t *testing.T) {
 	}
 }
 
-func TestExportDOCXTableBecomesSinglePlaceholder(t *testing.T) {
+func TestExportDOCXTableBlockRendersARealTable(t *testing.T) {
 	d := newDocument()
 	d.InsertTable(2, 2)
+	setCellText(t, d, 0, 0, "A1")
+	setCellText(t, d, 0, 1, "B1")
+	setCellText(t, d, 1, 0, "A2")
+	setCellText(t, d, 1, 1, "B2")
 
 	data, err := d.ExportDOCX()
 	if err != nil {
 		t.Fatalf("ExportDOCX: %v", err)
 	}
 	doc := docxFiles(t, data)["word/document.xml"]
-	if got, want := strings.Count(doc, "[Table]"), 1; got != want {
-		t.Fatalf("document.xml has %d [Table] placeholders, want exactly %d (one for the whole table, not one per cell): %s", got, want, doc)
+	if strings.Contains(doc, "[Table]") {
+		t.Fatalf("document.xml = %q, want no [Table] placeholder now that real tables render", doc)
+	}
+	if got, want := strings.Count(doc, "<w:tbl>"), 1; got != want {
+		t.Fatalf("document.xml has %d <w:tbl> elements, want %d", got, want)
+	}
+	if got, want := strings.Count(doc, "<w:tr>"), 2; got != want {
+		t.Fatalf("document.xml has %d <w:tr> elements, want %d (2x2 table)", got, want)
+	}
+	if got, want := strings.Count(doc, "<w:tc>"), 4; got != want {
+		t.Fatalf("document.xml has %d <w:tc> elements, want %d (2x2 table)", got, want)
+	}
+	for _, want := range []string{"A1", "B1", "A2", "B2"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("document.xml = %q, want it to contain cell text %q", doc, want)
+		}
+	}
+}
+
+func TestExportDOCXMergedCellRendersAsAnOrdinaryEmptyCell(t *testing.T) {
+	// godocx's own public Cell/Row/Table API has no gridSpan/vMerge
+	// setter at all (renderDOCXTable's own doc comment) -- a covered
+	// cell can't visually merge into its owner here, so this pins down
+	// the disclosed degradation instead: still a real, present <w:tc>,
+	// just an empty one.
+	d := newDocument()
+	d.InsertTable(2, 2)
+	setCellText(t, d, 0, 0, "merged")
+	d.Cursor, d.Anchor = 0, 0
+	d.MergeTableCells(0, 0, 1, 1)
+
+	data, err := d.ExportDOCX()
+	if err != nil {
+		t.Fatalf("ExportDOCX: %v", err)
+	}
+	doc := docxFiles(t, data)["word/document.xml"]
+	if got, want := strings.Count(doc, "<w:tc>"), 4; got != want {
+		t.Fatalf("document.xml has %d <w:tc> elements, want %d (still a 2x2 grid, no cell dropped)", got, want)
+	}
+	if !strings.Contains(doc, "merged") {
+		t.Fatalf("document.xml = %q, want it to contain the owner cell's own text %q", doc, "merged")
 	}
 }
 

@@ -177,17 +177,26 @@ func TestExportEPUBVoidElementsSelfClose(t *testing.T) {
 	}
 }
 
-func TestExportEPUBTableBecomesSinglePlaceholder(t *testing.T) {
+func TestExportEPUBTableRendersARealTable(t *testing.T) {
+	// EPUB's own content.xhtml reuses HTML.Export's own renderHTMLDocument
+	// (xhtml=true) -- see ExportEPUB's own doc comment -- so a real table
+	// (TestExportHTMLTableBlockRendersARealTable, export_test.go) comes
+	// along for free, with no separate table-rendering logic here at all.
 	d := newDocument()
 	d.InsertTable(2, 2)
+	setCellText(t, d, 0, 0, "A1")
+	setCellText(t, d, 0, 1, "B1")
+	setCellText(t, d, 1, 0, "A2")
+	setCellText(t, d, 1, 1, "B2")
 
 	data, err := d.ExportEPUB()
 	if err != nil {
 		t.Fatalf("ExportEPUB: %v", err)
 	}
 	content := epubFiles(t, data)["OEBPS/content.xhtml"]
-	if got, want := strings.Count(content, "[Table]"), 1; got != want {
-		t.Fatalf("content.xhtml has %d [Table] placeholders, want exactly %d (one for the whole table, not one per cell): %s", got, want, content)
+	want := "<table>\n<tr><th>A1</th><th>B1</th></tr>\n<tr><td>A2</td><td>B2</td></tr>\n</table>\n"
+	if !strings.Contains(content, want) {
+		t.Fatalf("content.xhtml = %q, want it to contain %q", content, want)
 	}
 }
 
