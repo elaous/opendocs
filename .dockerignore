@@ -1,8 +1,0 @@
-# Keeps the Dockerfile's own build context lean -- .git alone is
-# tens of MB, and editor/e2e/node_modules (Playwright + its browser
-# deps, installed via `bun install` for the e2e test suite) is
-# irrelevant to a container build, which never runs those tests.
-.git
-editor/e2e/node_modules
-*.wasm
-wasm_exec.js
