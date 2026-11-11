@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	"github.com/elaous/gojiberry/canvas"
-	"github.com/elaous/opendocs/dirclient"
 	"github.com/elaous/gojiberry/formseal"
 	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/opendocs/dirclient"
 )
 
 // The key behind a lock. A lock on a form field is sealed with a key (package formseal): the field says which key locked

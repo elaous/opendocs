@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/elaous/opendocs/dirclient"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/opendocs/dirclient"
 )
 
 // The owner key of the person's address in the key directory. Once an address has one, the
