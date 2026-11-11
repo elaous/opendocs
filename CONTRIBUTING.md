@@ -1,7 +1,7 @@
 # Contributing to OpenDocs
 
 Thanks for helping. Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md). Contributions are
-accepted under the [MIT licence](LICENSE), with no contributor agreement to sign.
+accepted on the terms in [Licence of contributions](#licence-of-contributions).
 
 ## Before you start
 
@@ -47,3 +47,20 @@ behaviour SHOULD be checked by hand with `make serve`.
 
 Pull requests run the tests affected by the diff and the linter. A nightly workflow runs the whole test suite and a
 build of the site. A security workflow runs govulncheck. CodeQL and gosec live in the separate Code scanning workflow, which runs only when started manually while the repository is private; once the repository is public or has GitHub Code Security, its triggers SHOULD be restored to `pull_request`, `push` and `schedule`. No workflow needs a secret.
+
+## Licence of contributions
+
+The project is under the GNU AGPL, version 3, and also offers a commercial licence ([COMMERCIAL.md](COMMERCIAL.md)). To be
+able to do both, a contribution is accepted on these terms (a short contributor agreement; a lawyer should review the final
+wording):
+
+1. You wrote the contribution, or you have the right to give it, and nobody else's rights or employer's terms stand in the
+   way.
+2. You license it to everyone under the GNU AGPL, version 3, like the rest of the project.
+3. You also grant the project's owner a perpetual, worldwide, non-exclusive, royalty-free licence to use, change and
+   sublicense your contribution under other terms, including the commercial licence, and to relicense it under another free
+   software licence if the project moves to one.
+4. You keep the copyright in your contribution.
+
+Sending a pull request says you agree. If you cannot agree, say so in the pull request and we will talk about it before
+anything is merged.

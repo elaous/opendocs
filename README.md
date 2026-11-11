@@ -68,22 +68,23 @@ workflow runs everything.
 
 OpenDocs pins gojiberry in `go.mod`; update the pin with `go get github.com/elaous/gojiberry@<commit>` and
 `go mod tidy`. Several comments in the source refer to files in gojiberry's `docs/` directory (for example
-`docs/encryption-and-passkeys.md`); those files are in the gojiberry repository. The About tab links to gojiberry's
-licence files. It and the source comments keep gojiberry's `docs/` references and branding on purpose, as the credit
-in [NOTICE](NOTICE).
+`docs/encryption-and-passkeys.md`); those files are in the gojiberry repository.
+The About tab shows OpenDocs's licence and the credit "Made with the Gojiberry project, github.com/elaous/gojiberry"
+with a link to gojiberry, and links to this repository's source, LICENSE, NOTICE and COMMERCIAL.md. The source comments
+keep gojiberry's `docs/` references and branding on purpose, as the credit in [NOTICE](NOTICE).
 
 ## Licence
 
-The OpenDocs source is released under the [MIT licence](LICENSE), copyright Samir Aouar. It builds on the
-[`gojiberry`](https://github.com/elaous/gojiberry) module, which is licensed under the GNU AGPL-3.0. This is a
-summary, not legal advice.
+OpenDocs is free software under the [GNU Affero General Public License, version 3](LICENSE), the same licence as
+[`gojiberry`](https://github.com/elaous/gojiberry). A [commercial licence](COMMERCIAL.md) is available for use the AGPL
+does not fit. This is a summary, not legal advice.
 
-- A built or served app that includes gojiberry (every build of OpenDocs does) is a combined work. It MUST be
-  conveyed under the AGPL-3.0, including its Corresponding Source.
-- Running a modified version as a network service MUST offer that source to its users (AGPL-3.0 section 13).
-- Gojiberry's NOTICE file and the licence notices MUST be kept. The credit "Made with the Gojiberry project,
-  github.com/elaous/gojiberry" MUST be honoured wherever the work shows its own notices to its users (gojiberry's
-  NOTICE, additional terms under AGPL-3.0 section 7(b)). OpenDocs's own [NOTICE](NOTICE) carries the attribution.
+- A changed version that is conveyed, or run as a network service, MUST offer its complete source to its users under the
+  AGPL-3.0 (section 13 for network use).
+- The [NOTICE](NOTICE) file and the licence notices MUST be kept. The credit "Made with the Gojiberry project,
+  github.com/elaous/gojiberry" MUST be kept wherever the work shows its own notices to its users (additional terms
+  under AGPL-3.0 section 7(b), stated in NOTICE).
+- Contributions are accepted on the terms in [CONTRIBUTING.md](CONTRIBUTING.md).
 - Third-party material keeps its own licence: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Community
