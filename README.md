@@ -66,12 +66,14 @@ workflow runs everything.
 OpenDocs pins gojiberry in `go.mod`; update the pin with `go get github.com/elaous/gojiberry@<commit>` and
 `go mod tidy`. Several comments in the source refer to files in gojiberry's `docs/` directory (for example
 `docs/encryption-and-passkeys.md`); those files are in the gojiberry repository. The About tab links to
-gojiberry's licence texts.
+gojiberry's licence texts. Source comments, `index.html` and the About tab still refer to gojiberry's `docs/`
+files and branding on purpose, as the credit required by NOTICE 7(b). The end-to-end suite stays in gojiberry
+because it imports gojiberry's internal test packages, `internal/e2etest` and `internal/screenreader`.
 
 ## Licence
 
 OpenDocs is free software under the GNU Affero General Public License, version 3 ([LICENSE](LICENSE)), with the
-additional terms of [NOTICE](NOTICE) (keep the notices and the credit). Gojiberry offers a commercial licence for use
+additional terms of [NOTICE](NOTICE) (you MUST keep the notices and the credit). Gojiberry offers a commercial licence for use
 the AGPL does not fit; see its
 [COMMERCIAL.md](https://github.com/elaous/gojiberry/blob/main/COMMERCIAL.md). Third-party libraries keep their own
 licences.
