@@ -39,14 +39,17 @@ anything under `.github/workflows/` changes, and nothing for documentation-only 
 
 ## Browser tests
 
-There are no browser end-to-end tests in this repository yet. The suite currently lives in gojiberry
-(`examples/canvas-editor-showcase`) because it imports gojiberry's `internal/` test packages. A change to the page's
-behaviour SHOULD be checked by hand with `make serve`.
+The browser end-to-end suite lives in the `e2e_*.go` files and runs nightly, not on pull requests (see the "End-to-end
+tests" section of [README.md](README.md)). A change to the page's behaviour SHOULD be checked by hand with `make serve`
+and, when it touches something an `e2e_*.go` test covers, by running that test with
+`GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run <name> .`. A change to the menus, dialogs, focus or keyboard
+handling SHOULD also pass `make a11y-test`. A change to text the tests assert MUST update the test in the same pull
+request. A new test MUST carry the `e2e` build tag.
 
 ## Continuous integration
 
 Pull requests run the tests affected by the diff and the linter. A nightly workflow runs the whole test suite and a
-build of the site. A security workflow runs govulncheck. CodeQL and gosec live in the separate Code scanning workflow, which runs only when started manually while the repository is private; once the repository is public or has GitHub Code Security, its triggers SHOULD be restored to `pull_request`, `push` and `schedule`. No workflow needs a secret.
+build of the site; another nightly workflow runs the browser end-to-end suite. A security workflow runs govulncheck. CodeQL and gosec live in the separate Code scanning workflow, which runs only when started manually while the repository is private; once the repository is public or has GitHub Code Security, its triggers SHOULD be restored to `pull_request`, `push` and `schedule`. No workflow needs a secret.
 
 ## Licence of contributions
 
