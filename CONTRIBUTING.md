@@ -63,4 +63,4 @@ wording):
 4. You keep the copyright in your contribution.
 
 Sending a pull request says you agree. If you cannot agree, say so in the pull request and we will talk about it before
-anything is merged. OpenDocs has had no outside contributions since the code moved from gojiberry's showcase.
+anything is merged.
