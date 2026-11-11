@@ -1,6 +1,6 @@
 //go:build js && wasm
 
-// Command canvas-editor-showcase is a small word processor with every
+// Command opendocs is a small word processor with every
 // piece we have built registered in one place: the canvas tree (app.xg)
 // -- scrolling pages, an editable text flow with headers, footers and page
 // numbers, a picture, a floating note and a floating table -- the
