@@ -12,7 +12,7 @@ import (
 
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docstore"
-	"github.com/elaous/gojiberry/examples/canvas-editor-showcase/encstore"
+	"github.com/elaous/opendocs/encstore"
 	"github.com/elaous/gojiberry/xango"
 )
 

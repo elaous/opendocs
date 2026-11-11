@@ -12,8 +12,8 @@ import (
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/components"
-	"github.com/elaous/gojiberry/examples/canvas-editor-showcase/dirclient"
-	"github.com/elaous/gojiberry/examples/canvas-editor-showcase/encstore"
+	"github.com/elaous/opendocs/dirclient"
+	"github.com/elaous/opendocs/encstore"
 	"github.com/elaous/gojiberry/xango"
 )
 

@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/elaous/gojiberry/canvas"
-	"github.com/elaous/gojiberry/examples/canvas-editor-showcase/dirclient"
+	"github.com/elaous/opendocs/dirclient"
 	"github.com/elaous/gojiberry/formseal"
 	"github.com/elaous/gojiberry/xango"
 )

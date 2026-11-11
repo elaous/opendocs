@@ -6,7 +6,7 @@ import (
 	"errors"
 	"github.com/elaous/gojiberry/docstore"
 	"github.com/elaous/gojiberry/docstore/encrypt"
-	"github.com/elaous/gojiberry/examples/canvas-editor-showcase/encstore"
+	"github.com/elaous/opendocs/encstore"
 	"strings"
 )
 

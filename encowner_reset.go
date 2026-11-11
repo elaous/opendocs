@@ -6,7 +6,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/elaous/gojiberry/examples/canvas-editor-showcase/dirclient"
+	"github.com/elaous/opendocs/dirclient"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/gojiberry/xango"
 )

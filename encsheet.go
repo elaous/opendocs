@@ -6,7 +6,7 @@ import (
 	"syscall/js"
 	"time"
 
-	"github.com/elaous/gojiberry/examples/canvas-editor-showcase/encstore"
+	"github.com/elaous/opendocs/encstore"
 )
 
 // printRecoverySheet opens the printable page of a recovery key in a new window. The page is built

@@ -10,7 +10,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docstore"
 	"github.com/elaous/gojiberry/docstore/encrypt"
-	"github.com/elaous/gojiberry/examples/canvas-editor-showcase/encstore"
+	"github.com/elaous/opendocs/encstore"
 	"github.com/elaous/gojiberry/saver"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/gojiberry/xango"
