@@ -34,15 +34,15 @@ E2E_FLAGS ?=
 
 .PHONY: e2e-test
 e2e-test:
-	GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -timeout $(E2E_TIMEOUT) $(E2E_FLAGS) .
+	@GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -timeout $(E2E_TIMEOUT) $(E2E_FLAGS) .
 
 .PHONY: e2e-test-experimental
 e2e-test-experimental:
-	GOJIBERRY_REQUIRE_BROWSER=1 GOFLAGS=-tags=experimental,e2e go test -count=1 -timeout 30m $(E2E_FLAGS) -run '$(E2E_EXPERIMENTAL_RUN)' .
+	@GOJIBERRY_REQUIRE_BROWSER=1 GOFLAGS=-tags=experimental,e2e go test -count=1 -timeout 30m $(E2E_FLAGS) -run '$(E2E_EXPERIMENTAL_RUN)' .
 
 .PHONY: a11y-test
 a11y-test:
-	GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run 'Axe|Accessib|ScreenReader|ReadingCopy|Keyboard|ArrowKeys|DialogFocus|DisplayPreferences' $(E2E_FLAGS) .
+	@GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run 'Axe|Accessib|ScreenReader|ReadingCopy|Keyboard|ArrowKeys|DialogFocus|DisplayPreferences' $(E2E_FLAGS) .
 
 .PHONY: dist
 dist:

@@ -67,6 +67,7 @@ jobs:
       - name: Report
         id: report
         if: ${{ always() }}
+        shell: bash
         run: |
           status=0
           for f in e2e.json e2e-experimental.json; do

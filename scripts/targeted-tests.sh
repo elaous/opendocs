@@ -46,12 +46,17 @@ for f in "${changed[@]}"; do
       continue
       ;;
     app.xg | index.html | files-worker.js | nginx.conf | static/*)
+      e2e_changed=1
       direct+=("$module")
       continue
       ;;
     *.md | LICENSE | NOTICE | .gitignore | .dockerignore | .github/* | scripts/*)
       continue
       ;;
+  esac
+  case "$f" in
+    *_test.go) ;;
+    *.go) e2e_changed=1 ;;
   esac
   dir=$(dirname "$f")
   if [ ! -d "$dir" ]; then
@@ -117,7 +122,7 @@ if [ "${#native_pkgs[@]}" -gt 0 ]; then
   go vet "${native_pkgs[@]}"
   go test "${native_pkgs[@]}"
 fi
-if [ "$e2e_changed" -eq 1 ] || printf '%s\n' "${native_pkgs[@]}" | grep -qx "$module"; then
+if [ "$e2e_changed" -eq 1 ]; then
   vet_e2e
 fi
 if [ "${#wasm_pkgs[@]}" -gt 0 ]; then

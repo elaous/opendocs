@@ -48,8 +48,8 @@ request. A new test MUST carry the `e2e` build tag.
 
 ## Continuous integration
 
-Pull requests run the tests affected by the diff and the linter. A nightly workflow runs the whole test suite and a
-build of the site; another nightly workflow runs the browser end-to-end suite. A security workflow runs govulncheck. CodeQL and gosec live in the separate Code scanning workflow, which runs only when started manually while the repository is private; once the repository is public or has GitHub Code Security, its triggers SHOULD be restored to `pull_request`, `push` and `schedule`. No workflow needs a secret.
+Pull requests run the tests affected by the diff and the linter. `nightly.yml` runs the unit tests and a
+build of the site; `e2e.yml` runs the browser end-to-end suite. A security workflow runs govulncheck. CodeQL and gosec live in the separate Code scanning workflow, which runs only when started manually while the repository is private; once the repository is public or has GitHub Code Security, its triggers SHOULD be restored to `pull_request`, `push` and `schedule`. No workflow needs a secret.
 
 ## Licence of contributions
 

@@ -40,7 +40,7 @@ def main(path, run_url=""):
             elif act in ("pass", "fail"):
                 package_result = act
     if not tests and not package_out:
-        print("# Nightly browser run: no output\n\nThe run ended before the first test.")
+        print("# Browser run: no output\n\nThe run ended before the first test.")
         if run_url:
             print("\n[The run](%s)" % run_url)
         return 2
@@ -48,7 +48,7 @@ def main(path, run_url=""):
     failed = [n for n, t in tests.items() if t["result"] == "fail" and "/" not in n]
     skipped = [n for n, t in tests.items() if t["result"] == "skip" and "/" not in n]
     unfinished = [n for n, t in tests.items() if t["result"] is None and "/" not in n]
-    print("# Nightly browser run: %s\n" % ("failed" if failed or unfinished or package_result == "fail" else "passed"))
+    print("# Browser run: %s\n" % ("failed" if failed or unfinished or package_result == "fail" else "passed"))
     print("%d passed, %d failed, %d skipped, %d did not finish.\n" % (len(passed), len(failed), len(skipped), len(unfinished)))
     if run_url:
         print("[The run](%s)\n" % run_url)
