@@ -39,8 +39,9 @@ anything under `.github/workflows/` changes, and nothing for documentation-only 
 
 ## Browser tests
 
-There is no browser end-to-end suite in this repository yet. It is being moved here once gojiberry publishes its test
-harness as a public package. Until then a change to the page's behaviour SHOULD be checked by hand with `make serve`.
+There are no browser end-to-end tests in this repository yet. The suite currently lives in gojiberry
+(`examples/canvas-editor-showcase`) because it imports gojiberry's `internal/` test packages. A change to the page's
+behaviour SHOULD be checked by hand with `make serve`.
 
 ## Continuous integration
 

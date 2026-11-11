@@ -2,11 +2,11 @@
 
 A work-in-progress canvas text editor for zine production, built with gojiberry.
 
-OpenDocs is the canvas editor showcase of [Gojiberry / Xangô](https://github.com/elaous/gojiberry): a word
-processor that runs entirely in the browser as WebAssembly. The pages, the text and the editing are drawn on a
-canvas by gojiberry's `canvas` packages, and the menus, side panels and dialogs around it are DOM components built
-from the same state. It registers the editing features, document formats, accessibility checks, encrypted storage
-and other pieces gojiberry offers in one program, to show how they fit together.
+OpenDocs is a canvas word processor, aimed at zine production, that runs entirely in the browser as WebAssembly. It
+is built with [Gojiberry / Xangô](https://github.com/elaous/gojiberry) and is still a work in progress. The pages, the
+text and the editing are drawn on a canvas by gojiberry's `canvas` packages, and the menus, side panels and dialogs
+around it are DOM components built from the same state. It registers the editing features, document formats,
+accessibility checks, encrypted storage and other pieces gojiberry offers in one program.
 
 This repository holds that program as a standalone Go module. The editor code originates from
 `examples/canvas-editor-showcase` in the gojiberry repository (commit
@@ -20,7 +20,7 @@ proof of concept that lived in this repository is kept on the branch
 | --- | --- |
 | `main.go`, `*.go` | The editor page (`js/wasm` only; a native build is an empty stub so `go build ./...` works). |
 | `app.xg`, `app.xg.go` | The canvas tree, written in the xango `.xg` syntax; `app.xg.go` is generated from it by `xgc`. |
-| `files/`, `files-worker.js` | The second WebAssembly program: the Word, OpenDocument, PDF, RTF, EPUB and HTML readers and writers, run in a web worker. |
+| `files/`, `files-worker.js` | The second WebAssembly program, run in a web worker: the Word, OpenDocument, PDF, RTF, EPUB and HTML readers and writers. |
 | `encstore/` | The encrypted document store (keys, owners, recovery, transactions). |
 | `dirclient/` | The client of a docstore server's verified e-mail key directory. |
 | `static/` | Language packs (Portuguese, Arabic, Hebrew, plain English) loaded on demand. |
@@ -38,7 +38,7 @@ else needs installing.
 ## Build and run
 
 ```bash
-make dist     # builds main.wasm, files.wasm and the page, worker, service worker and language packs into dist/showcase, with .gz copies
+make dist     # builds both wasm programs, the page, worker, service worker and language packs into dist/showcase (+ .gz)
 make serve    # builds, then serves dist/showcase at http://localhost:8080 (PORT=9000 make serve to change it)
 make docker   # builds an nginx image that serves the same directory
 ```
@@ -57,9 +57,9 @@ make generate    # regenerates app.xg.go from app.xg
 code, so the unit tests cover only its parts that also build natively; the rest is type-checked with
 `GOOS=js GOARCH=wasm go vet ./...`.
 
-There are no browser end-to-end tests in this repository yet. The suite is being moved here once gojiberry
-publishes its test harness as a public package. Until then a change to the page's behaviour SHOULD be checked by hand
-with `make serve`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+There are no browser end-to-end tests in this repository yet. The suite currently lives in gojiberry
+(`examples/canvas-editor-showcase`) because it imports gojiberry's `internal/` test packages. A change to the page's
+behaviour SHOULD be checked by hand with `make serve`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 `scripts/targeted-tests.sh` runs only the tests affected by a diff; CI uses it for pull requests, and a nightly
 workflow runs everything.
@@ -68,8 +68,9 @@ workflow runs everything.
 
 OpenDocs pins gojiberry in `go.mod`; update the pin with `go get github.com/elaous/gojiberry@<commit>` and
 `go mod tidy`. Several comments in the source refer to files in gojiberry's `docs/` directory (for example
-`docs/encryption-and-passkeys.md`); those files are in the gojiberry repository. The About tab links to gojiberry's licence files, and it and the source comments keep gojiberry's `docs/` references and
-branding on purpose, as the credit in [NOTICE](NOTICE).
+`docs/encryption-and-passkeys.md`); those files are in the gojiberry repository. The About tab links to gojiberry's
+licence files. It and the source comments keep gojiberry's `docs/` references and branding on purpose, as the credit
+in [NOTICE](NOTICE).
 
 ## Licence
 

@@ -36,6 +36,7 @@ These are embedded in the gojiberry packages that OpenDocs imports, so they end 
 | Piper voice list `hub.json` (list only, no audio) | `voice/read/hub/` | Gojiberry's own list of four Piper voices | Gojiberry's own; each voice has its own licence, shown to the user before a download (CC0, public domain, CC BY-SA 4.0 per gojiberry `docs/reader-voices.md`) |
 | UI message packs `de`, `es`, `fr` | `i18n/packs/` | Gojiberry | AGPL-3.0 (gojiberry); drafted by a model, UNVERIFIED as to translation review only |
 | Word lists for completion | `complete/wordlist/` | Gojiberry | UNVERIFIED: provenance not recorded in gojiberry |
+| Material Symbols icon paths | `components/material_data.go` | Google | Apache-2.0 (stated in the file header; see also gojiberry `docs/licence.md`) |
 | Font catalogue `fontdata` | `fonts/fontdata/` | Gojiberry: the catalogue lists fonts the page loads from their publishers | The fonts themselves are not bundled; gojiberry's `docs/licence.md` says many are SIL OFL 1.1 or Apache-2.0 and that no per-font licence is recorded |
 
 ## Downloaded or loaded at run time (not in this repository)
@@ -47,13 +48,52 @@ These are embedded in the gojiberry packages that OpenDocs imports, so they end 
 | Map tiles and data | OpenStreetMap contributors | ODbL, credit shown on the map |
 | Fonts the user adds | The user | The user supplies a licence note with each font |
 
-## Go dependencies
+## Go module dependencies
 
-The Go modules in `go.mod` and `go.sum` are not audited file by file here. Gojiberry's scan of 2026-10-18
-(`docs/licence.md`) found Apache-2.0, MIT, BSD and ISC licences and one MPL-2.0 module
-(`github.com/hashicorp/hcl/v2`, used by tooling), and no GPL, LGPL or AGPL code in the modules it builds with. Run a
-scan again against this module's `go.mod` before a release.
+Scanned on 2026-11-11. `go-licenses` could not be used (it fails on standard-library packages under Go 1.26), so
+`go list -deps` listed the modules each build links (native, `GOOS=js GOARCH=wasm`, and js/wasm with
+`-tags experimental`; the `files` program is part of `./...`), and a script classified each module's LICENSE, COPYING
+and LICENCE files in the module cache by their text. Results:
+
+| Module | Version | Licence | Built for |
+| --- | --- | --- | --- |
+| `filippo.io/age` | v1.3.2 | BSD-3-Clause | all three |
+| `filippo.io/edwards25519` | v1.2.0 | BSD-3-Clause | all three |
+| `filippo.io/hpke` | v0.4.0 | BSD-3-Clause | all three |
+| `github.com/coder/websocket` | v1.8.15 | ISC | js/wasm only |
+| `github.com/coreos/go-oidc/v3` | v3.20.0 | Apache-2.0 | all three |
+| `github.com/dslipak/pdf` | v0.0.2 | BSD-3-Clause | all three |
+| `github.com/dustin/go-humanize` | v1.0.1 | MIT | native |
+| `github.com/elaous/gojiberry` | v0.0.0-20261025214457-0595828fe084 | AGPL-3.0 | all three |
+| `github.com/go-jose/go-jose/v4` | v4.1.4 | Apache-2.0 | all three |
+| `github.com/google/uuid` | v1.6.0 | BSD-3-Clause | native |
+| `github.com/phpdave11/gofpdi` | v1.0.14-0.20211212211723-1f10f9844311 | MIT | all three |
+| `github.com/pkg/errors` | v0.9.1 | BSD-2-Clause | all three |
+| `github.com/remyoudompheng/bigfft` | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause | native |
+| `github.com/signintech/gopdf` | v0.37.0 | MIT | all three |
+| `github.com/speedata/hyphenation` | v1.0.2 | CC0-1.0 | all three |
+| `golang.org/x/crypto` | v0.58.0 | BSD-3-Clause | all three |
+| `golang.org/x/image` | v0.44.0 | BSD-3-Clause | all three |
+| `golang.org/x/net` | v0.62.0 | BSD-3-Clause | all three |
+| `golang.org/x/oauth2` | v0.36.0 | BSD-3-Clause | all three |
+| `golang.org/x/sys` | v0.49.0 | BSD-3-Clause | native |
+| `golang.org/x/text` | v0.43.0 | BSD-3-Clause | js/wasm only |
+| `gopkg.in/yaml.v3` | v3.0.1 | MIT and Apache-2.0 | js/wasm experimental |
+| `modernc.org/libc` | v1.77.1 | BSD-3-Clause, MIT | native |
+| `modernc.org/mathutil` | v1.7.1 | BSD-3-Clause | native |
+| `modernc.org/memory` | v1.12.1 | BSD-3-Clause (LICENSE, LICENSE-GO, LICENSE-MMAP-GO; LICENSE-LOGO is only a logo URL, not a licence) | native |
+| `modernc.org/sqlite` | v1.60.1 | BSD-3-Clause, with bundled SQLite (public domain) and sqlite-vec (MIT) | native |
+| `rsc.io/qr` | v0.2.0 | BSD-3-Clause | all three |
+
+- Non-permissive: `github.com/elaous/gojiberry` is AGPL-3.0 (see the README). No other linked module is GPL, LGPL or
+  AGPL. `modernc.org/sqlite` is native only (gojiberry's server side) and is not in any wasm build.
+- MPL-2.0: `modernc.org/sqlite`'s `LICENSE-3RD-PARTY.md` lists `github.com/hashicorp/golang-lru/v2` (MPL-2.0) as a
+  dependency of its test tooling, not linked here. `github.com/hashicorp/hcl/v2` appears in `go.mod` and is used by
+  gojiberry's tools (`xgc`, `wasmdist`), not by any build above.
+- UNKNOWN: none after reading the files of `modernc.org/memory` and `modernc.org/sqlite` by hand.
+- `wasm_exec.js` and the Go standard library are BSD-3-Clause (the Go project).
 
 ## Incompatible licences
 
-None found. No non-commercial, GPL or AGPL data is carried by this repository.
+None found in the assets and modules above, as scanned on 2026-11-11. The only copyleft licence in the build is gojiberry's
+AGPL-3.0, which governs a built app as the README describes.
