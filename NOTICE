@@ -1,0 +1,14 @@
+OpenDocs
+https://github.com/elaous/opendocs
+
+Copyright (c) 2026 Samir Aouar. The source of OpenDocs is released under the MIT
+licence (see LICENSE).
+
+This code originated in the examples/canvas-editor-showcase directory of Gojiberry,
+https://github.com/elaous/gojiberry, at commit 0595828fe084, and is relicensed by its
+owner under the MIT licence here.
+
+Attribution: Made with the Gojiberry project, github.com/elaous/gojiberry
+
+Third-party material that this repository carries or builds with is listed in
+THIRD_PARTY_NOTICES.md.

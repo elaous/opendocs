@@ -1,0 +1,42 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security vulnerabilities MUST NOT be reported here. Use the repository's **Security** tab,
+        **Report a vulnerability**.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and operating system
+      description: For example, Firefox 140 on Fedora.
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you run it
+      options: [make serve, Docker, Other]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console output
+      description: Remove private document text, hostnames and keys first.
+      render: shell

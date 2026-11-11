@@ -1,17 +1,18 @@
 version: "2"
-
-# editor/'s own real entry point (main.gox, and everything it alone
-# imports) is js/wasm-only -- analyzing this repo under the default
-# host GOOS/GOARCH alone makes that code invisible to the type-checker
-# golangci-lint builds on, which then misreports anything only
-# referenced from it (main.gox itself, or a wasm-only helper in
-# another *.go file) as dead code. There's no single invocation that
-# sees both build configurations at once, so linting this repo
-# properly means running golangci-lint twice -- once as normal, once
-# with GOOS=js GOARCH=wasm set -- see editor/Makefile's own `lint`
-# target, which does both.
+run:
+  timeout: 5m
 linters:
-  # standard already covers errcheck/govet/ineffassign/staticcheck/
-  # unused -- the exact set that mattered for the issues a first trial
-  # run against this repo actually found.
-  default: standard
+  default: none
+  enable:
+    - govet
+    - staticcheck
+    - errcheck
+    - ineffassign
+    - unused
+  settings:
+    errcheck:
+      exclude-functions:
+        - (io.Closer).Close
+formatters:
+  enable:
+    - gofmt
