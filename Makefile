@@ -13,6 +13,8 @@ vet:
 	go vet ./...
 	GOOS=js GOARCH=wasm go vet ./...
 	GOOS=js GOARCH=wasm go vet -tags experimental ./...
+	go vet -tags e2e ./...
+	go vet -tags e2e,experimental .
 
 .PHONY: test
 test:
@@ -23,6 +25,24 @@ lint:
 	golangci-lint run ./...
 	GOOS=js GOARCH=wasm golangci-lint run ./...
 	GOOS=js GOARCH=wasm golangci-lint run --build-tags experimental ./...
+	golangci-lint run --build-tags e2e ./...
+	golangci-lint run --build-tags e2e,experimental ./...
+
+E2E_EXPERIMENTAL_RUN ?= TestFormFields|TestAFormFieldInATableCell|TestInsertAMap|TestATextFileOpensForReading
+E2E_TIMEOUT ?= 75m
+E2E_FLAGS ?=
+
+.PHONY: e2e-test
+e2e-test:
+	GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -timeout $(E2E_TIMEOUT) $(E2E_FLAGS) .
+
+.PHONY: e2e-test-experimental
+e2e-test-experimental:
+	GOJIBERRY_REQUIRE_BROWSER=1 GOFLAGS=-tags=experimental,e2e go test -count=1 -timeout 30m $(E2E_FLAGS) -run '$(E2E_EXPERIMENTAL_RUN)' .
+
+.PHONY: a11y-test
+a11y-test:
+	GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run 'Axe|Accessib|ScreenReader|ReadingCopy|Keyboard|ArrowKeys|DialogFocus|DisplayPreferences' $(E2E_FLAGS) .
 
 .PHONY: dist
 dist:

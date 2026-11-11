@@ -35,10 +35,15 @@ full_run() {
 
 module=$(go list -m)
 direct=()
+e2e_changed=0
 for f in "${changed[@]}"; do
   case "$f" in
     go.mod | go.sum | Makefile | Dockerfile | .golangci.yml | scripts/targeted-tests.sh | .github/workflows/*)
       full_run "$f changed"
+      ;;
+    e2e_*.go)
+      e2e_changed=1
+      continue
       ;;
     app.xg | index.html | files-worker.js | nginx.conf | static/*)
       direct+=("$module")
@@ -60,7 +65,20 @@ for f in "${changed[@]}"; do
   direct+=("$pkg")
 done
 
+vet_e2e() {
+  # The browser suite runs nightly (e2e.yml); a PR only type-checks it.
+  go vet -tags e2e ./...
+  go vet -tags e2e,experimental .
+}
+
 if [ "${#direct[@]}" -eq 0 ]; then
+  if [ "$e2e_changed" -eq 1 ]; then
+    echo "e2e files changed: vet with -tags e2e; the browser suite runs nightly"
+    if [ "$list_only" -eq 0 ]; then
+      vet_e2e
+    fi
+    exit 0
+  fi
   echo "no Go-relevant changes; nothing to test"
   exit 0
 fi
@@ -98,6 +116,9 @@ fi
 if [ "${#native_pkgs[@]}" -gt 0 ]; then
   go vet "${native_pkgs[@]}"
   go test "${native_pkgs[@]}"
+fi
+if [ "$e2e_changed" -eq 1 ] || printf '%s\n' "${native_pkgs[@]}" | grep -qx "$module"; then
+  vet_e2e
 fi
 if [ "${#wasm_pkgs[@]}" -gt 0 ]; then
   GOOS=js GOARCH=wasm go vet "${wasm_pkgs[@]}"

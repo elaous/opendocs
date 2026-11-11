@@ -89,3 +89,10 @@ jobs:
         with:
           version: v2.15.0
           args: --build-tags experimental ./...
+
+      - name: Run golangci-lint for the end-to-end tests
+        if: steps.changes.outputs.go == 'true'
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+          args: --build-tags e2e ./...
