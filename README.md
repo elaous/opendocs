@@ -1,5 +1,7 @@
 # OpenDocs
 
+A work-in-progress canvas text editor for zine production, built with gojiberry.
+
 OpenDocs is the canvas editor showcase of [Gojiberry / Xangô](https://github.com/elaous/gojiberry): a word
 processor that runs entirely in the browser as WebAssembly. The pages, the text and the editing are drawn on a
 canvas by gojiberry's `canvas` packages, and the menus, side panels and dialogs around it are DOM components built
@@ -21,7 +23,7 @@ proof of concept that lived in this repository is kept on the branch
 | `files/`, `files-worker.js` | The second WebAssembly program: the Word, OpenDocument, PDF, RTF, EPUB and HTML readers and writers, run in a web worker. |
 | `encstore/` | The encrypted document store (keys, owners, recovery, transactions). |
 | `dirclient/` | The client of a docstore server's verified e-mail key directory. |
-| `static/` | Language packs loaded on demand. |
+| `static/` | Language packs (Portuguese, Arabic, Hebrew, plain English) loaded on demand. |
 | `index.html`, `nginx.conf`, `Dockerfile` | The page and the way to serve it. |
 
 ## Requirements
@@ -36,7 +38,7 @@ else needs installing.
 ## Build and run
 
 ```bash
-make dist     # builds main.wasm, files.wasm, index.html and the language packs into dist/showcase, with .gz copies
+make dist     # builds main.wasm, files.wasm and the page, worker, service worker and language packs into dist/showcase, with .gz copies
 make serve    # builds, then serves dist/showcase at http://localhost:8080 (PORT=9000 make serve to change it)
 make docker   # builds an nginx image that serves the same directory
 ```
@@ -46,8 +48,8 @@ Open the served address in a browser. `?nosw` in the address leaves out the serv
 ## Test
 
 ```bash
-make vet test    # go vet and go test, natively and for js/wasm
-make lint        # golangci-lint, natively and for js/wasm
+make vet test    # go vet natively and for js/wasm (also with -tags experimental), then go test natively
+make lint        # golangci-lint natively and for js/wasm (also with the experimental tag)
 make generate    # regenerates app.xg.go from app.xg
 ```
 
@@ -55,8 +57,9 @@ make generate    # regenerates app.xg.go from app.xg
 code, so the unit tests cover only its parts that also build natively; the rest is type-checked with
 `GOOS=js GOARCH=wasm go vet ./...`.
 
-The showcase's browser end-to-end suite is not part of this repository yet: those tests use gojiberry's `internal/`
-packages, which another module cannot import. See [CONTRIBUTING.md](CONTRIBUTING.md).
+There are no browser end-to-end tests in this repository yet. The suite is being moved here once gojiberry
+publishes its test harness as a public package. Until then a change to the page's behaviour SHOULD be checked by hand
+with `make serve`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 `scripts/targeted-tests.sh` runs only the tests affected by a diff; CI uses it for pull requests, and a nightly
 workflow runs everything.
@@ -65,18 +68,22 @@ workflow runs everything.
 
 OpenDocs pins gojiberry in `go.mod`; update the pin with `go get github.com/elaous/gojiberry@<commit>` and
 `go mod tidy`. Several comments in the source refer to files in gojiberry's `docs/` directory (for example
-`docs/encryption-and-passkeys.md`); those files are in the gojiberry repository. The About tab links to
-gojiberry's licence texts. Source comments, `index.html` and the About tab still refer to gojiberry's `docs/`
-files and branding on purpose, as the credit required by NOTICE 7(b). The end-to-end suite stays in gojiberry
-because it imports gojiberry's internal test packages, `internal/e2etest` and `internal/screenreader`.
+`docs/encryption-and-passkeys.md`); those files are in the gojiberry repository. The About tab links to gojiberry's licence files, and it and the source comments keep gojiberry's `docs/` references and
+branding on purpose, as the credit in [NOTICE](NOTICE).
 
 ## Licence
 
-OpenDocs is free software under the GNU Affero General Public License, version 3 ([LICENSE](LICENSE)), with the
-additional terms of [NOTICE](NOTICE) (you MUST keep the notices and the credit). Gojiberry offers a commercial licence for use
-the AGPL does not fit; see its
-[COMMERCIAL.md](https://github.com/elaous/gojiberry/blob/main/COMMERCIAL.md). Third-party libraries keep their own
-licences.
+The OpenDocs source is released under the [MIT licence](LICENSE), copyright Samir Aouar. It builds on the
+[`gojiberry`](https://github.com/elaous/gojiberry) module, which is licensed under the GNU AGPL-3.0. This is a
+summary, not legal advice.
+
+- A built or served app that includes gojiberry (every build of OpenDocs does) is a combined work. It MUST be
+  conveyed under the AGPL-3.0, including its Corresponding Source.
+- Running a modified version as a network service MUST offer that source to its users (AGPL-3.0 section 13).
+- Gojiberry's NOTICE file and the licence notices MUST be kept. The credit "Made with the Gojiberry project,
+  github.com/elaous/gojiberry" MUST be honoured wherever the work shows its own notices to its users (gojiberry's
+  NOTICE, additional terms under AGPL-3.0 section 7(b)). OpenDocs's own [NOTICE](NOTICE) carries the attribution.
+- Third-party material keeps its own licence: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Community
 

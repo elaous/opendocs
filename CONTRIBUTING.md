@@ -1,7 +1,7 @@
 # Contributing to OpenDocs
 
 Thanks for helping. Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md). Contributions are
-accepted under the [GNU Affero General Public License, version 3](LICENSE).
+accepted under the [MIT licence](LICENSE), with no contributor agreement to sign.
 
 ## Before you start
 
@@ -14,7 +14,7 @@ accepted under the [GNU Affero General Public License, version 3](LICENSE).
 OpenDocs needs Go 1.26 or later. The gojiberry module is fetched like any other dependency.
 
 ```bash
-make vet test                                   # vet and test, natively and for js/wasm
+make vet test                                   # vet natively and for js/wasm, test natively
 make lint                                       # needs golangci-lint v2.15.0, the version CI pins
 make generate                                   # regenerate app.xg.go after editing app.xg
 scripts/targeted-tests.sh                       # test only the packages affected by your diff against origin/main
@@ -39,10 +39,8 @@ anything under `.github/workflows/` changes, and nothing for documentation-only 
 
 ## Browser tests
 
-The showcase has a browser end-to-end suite in gojiberry (`examples/canvas-editor-showcase/e2e_*_test.go`). It is not
-copied here because it imports gojiberry's `internal/e2etest` and `internal/screenreader`, which Go does not allow
-another module to import. Until those helpers are published, a change to the page's behaviour SHOULD be checked by
-hand with `make serve`.
+There is no browser end-to-end suite in this repository yet. It is being moved here once gojiberry publishes its test
+harness as a public package. Until then a change to the page's behaviour SHOULD be checked by hand with `make serve`.
 
 ## Continuous integration
 
