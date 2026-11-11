@@ -101,4 +101,5 @@ if [ "${#native_pkgs[@]}" -gt 0 ]; then
 fi
 if [ "${#wasm_pkgs[@]}" -gt 0 ]; then
   GOOS=js GOARCH=wasm go vet "${wasm_pkgs[@]}"
+  GOOS=js GOARCH=wasm go vet -tags experimental "${wasm_pkgs[@]}"
 fi
