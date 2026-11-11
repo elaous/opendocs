@@ -46,4 +46,4 @@ behaviour SHOULD be checked by hand with `make serve`.
 ## Continuous integration
 
 Pull requests run the tests affected by the diff and the linter. A nightly workflow runs the whole test suite and a
-build of the site. A security workflow runs CodeQL, govulncheck and gosec. No workflow needs a secret.
+build of the site. A security workflow runs govulncheck. CodeQL and gosec live in the separate Code scanning workflow, which runs only when started manually while the repository is private; once the repository is public or has GitHub Code Security, its triggers SHOULD be restored to `pull_request`, `push` and `schedule`. No workflow needs a secret.
