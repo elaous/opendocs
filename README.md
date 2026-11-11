@@ -68,9 +68,10 @@ workflow runs everything.
 
 OpenDocs pins gojiberry in `go.mod`; update the pin with `go get github.com/elaous/gojiberry@<commit>` and
 `go mod tidy`. Several comments in the source refer to files in gojiberry's `docs/` directory (for example
-`docs/encryption-and-passkeys.md`); those files are in the gojiberry repository. The About tab links to gojiberry's
-licence files. It and the source comments keep gojiberry's `docs/` references and branding on purpose, as the credit
-in [NOTICE](NOTICE).
+`docs/encryption-and-passkeys.md`); those files are in the gojiberry repository.
+The About tab shows OpenDocs's own MIT licence and links to this repository's source, LICENSE and NOTICE. It also
+carries the credit "Made with the Gojiberry project, github.com/elaous/gojiberry" with a link to gojiberry. The source
+comments keep gojiberry's `docs/` references and branding on purpose, as the credit in [NOTICE](NOTICE).
 
 ## Licence
 
