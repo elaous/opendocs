@@ -1,39 +1,14 @@
-OpenDocs, the Gojiberry canvas editor showcase
+OpenDocs
 https://github.com/elaous/opendocs
 
-This code originates from Gojiberry / Xangô, https://github.com/elaous/gojiberry
-(examples/canvas-editor-showcase) and is published here as a standalone module that
-depends on the gojiberry module.
+Copyright (c) 2026 Samir Aouar. The source of OpenDocs is released under the MIT
+licence (see LICENSE).
 
-Copyright (C) 2026 the Gojiberry authors (the contributors recorded in the
-repository's history).
+This code originated from the examples/canvas-editor-showcase directory of
+Gojiberry, https://github.com/elaous/gojiberry, at commit 0595828fe084, under the
+same copyright holder.
 
-This program is free software: you can redistribute it and/or modify it under
-the terms of the GNU Affero General Public License as published by the Free
-Software Foundation, version 3 of the License. It is distributed WITHOUT ANY
-WARRANTY; see the file LICENSE for the full text. A commercial licence is
-available for use the GNU AGPL does not fit: see
-https://github.com/elaous/gojiberry/blob/main/COMMERCIAL.md.
+Attribution: Made with the Gojiberry project, github.com/elaous/gojiberry
 
-Additional terms under section 7(b) of the GNU AGPL, version 3
-----------------------------------------------------------------
-Section 7(b) lets this project require that reasonable legal notices and author
-attributions stay with the work. This project requires that, in every copy and
-every modified version, whether distributed or run as a network service:
-
-  1. this NOTICE file, and the copyright and licence notices of the source
-     files, are kept; and
-  2. the credit "Made with the Gojiberry project, github.com/elaous/gojiberry"
-     (the About tab of the showcase shows it) is kept in the places where the
-     work shows its own notices to the people who use it, and is not presented
-     as the work of someone else.
-
-Names, logos and the project's name are not licensed by this file: a modified
-version should say that it is modified and should not suggest that the
-project endorses it.
-
-Third-party material
---------------------
-Dictionaries, fonts, voices, icons and libraries that this repository carries
-or downloads have the licences their authors chose; those are not changed by
-this file.
+Third-party material that this repository carries or builds with is listed in
+THIRD_PARTY_NOTICES.md.
