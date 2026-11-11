@@ -78,7 +78,7 @@ and LICENCE files in the module cache by their text. Results:
 | `golang.org/x/oauth2` | v0.36.0 | BSD-3-Clause | all three |
 | `golang.org/x/sys` | v0.49.0 | BSD-3-Clause | native |
 | `golang.org/x/text` | v0.43.0 | BSD-3-Clause | js/wasm only |
-| `gopkg.in/yaml.v3` | v3.0.1 | MIT and Apache-2.0 | js/wasm experimental |
+| `gopkg.in/yaml.v3` | v3.0.1 | MIT and Apache-2.0 | with `-tags experimental` (native and js/wasm) |
 | `modernc.org/libc` | v1.77.1 | BSD-3-Clause, MIT | native |
 | `modernc.org/mathutil` | v1.7.1 | BSD-3-Clause | native |
 | `modernc.org/memory` | v1.12.1 | BSD-3-Clause (LICENSE, LICENSE-GO, LICENSE-MMAP-GO; LICENSE-LOGO is only a logo URL, not a licence) | native |
@@ -87,9 +87,9 @@ and LICENCE files in the module cache by their text. Results:
 
 - Non-permissive: `github.com/elaous/gojiberry` is AGPL-3.0 (see the README). No other linked module is GPL, LGPL or
   AGPL. `modernc.org/sqlite` is native only (gojiberry's server side) and is not in any wasm build.
-- MPL-2.0: `modernc.org/sqlite`'s `LICENSE-3RD-PARTY.md` lists `github.com/hashicorp/golang-lru/v2` (MPL-2.0) as a
-  dependency of its test tooling, not linked here. `github.com/hashicorp/hcl/v2` appears in `go.mod` and is used by
-  gojiberry's tools (`xgc`, `wasmdist`), not by any build above.
+- MPL-2.0: `modernc.org/sqlite`'s `LICENSE-3RD-PARTY.md` lists `github.com/hashicorp/golang-lru/v2` (MPL-2.0) in its
+  module graph, reached through `modernc.org/libc`, and compiled into nothing; it appears in `go.sum` only.
+  `github.com/hashicorp/hcl/v2` (MPL-2.0) is in `go.mod` and is used only by the `xgc` tool, not by any build above.
 - UNKNOWN: none after reading the files of `modernc.org/memory` and `modernc.org/sqlite` by hand.
 - `wasm_exec.js` and the Go standard library are BSD-3-Clause (the Go project).
 
