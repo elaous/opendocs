@@ -530,7 +530,7 @@ func main() {
 			{Label: T("menu.read", "Read aloud"), Items: readMenu(u, flow, renderUI)},
 			{Label: "Help", Items: []components.MenuItem{
 				{Label: "Keyboard shortcuts", OnSelect: func() { u.tab = "keys"; renderUI() }},
-				{Label: T("menu.about", "About Gojiberry"), OnSelect: func() { u.tab = "about"; renderUI() }},
+				{Label: T("menu.about", "About OpenDocs"), OnSelect: func() { u.tab = "about"; renderUI() }},
 			}},
 		}
 		menubar := components.MenuBar(components.MenuBarProps{Entries: menus, Open: u.menu, OnOpen: func(i int) { u.menu = i; renderUI() }})
