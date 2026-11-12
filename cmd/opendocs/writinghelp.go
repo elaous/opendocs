@@ -10,6 +10,7 @@ import (
 
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/helper"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -48,7 +49,7 @@ func helpLabel(a helper.Action) string {
 }
 
 // writingHelp is the section of the Language tab, shown when the page has the llm add-on.
-func writingHelp(u *ui, state *State, flow func() *canvas.TextFlow, redraw, renderUI func()) xango.Node {
+func writingHelp(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) xango.Node {
 	if !llmAddon() {
 		return xango.Frag()
 	}

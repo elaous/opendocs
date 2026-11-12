@@ -8,7 +8,7 @@ all: generate vet test dist
 
 .PHONY: generate
 generate:
-	go tool xgc $(APP)
+	go tool xgc ./internal/canvasdoc
 
 .PHONY: vet
 vet:

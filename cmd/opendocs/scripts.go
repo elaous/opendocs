@@ -9,6 +9,7 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/script"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -146,7 +147,7 @@ func runScript(docAPI script.Document, commands func() []canvas.CommandInfo, run
 }
 
 // scriptsPanel is the Scripts tab.
-func scriptsPanel(state *State, doc script.Document, commands func() []canvas.CommandInfo, run func(canvas.Command), text func() string, insert func(string) bool, renderUI func()) xango.Node {
+func scriptsPanel(state *canvasdoc.State, doc script.Document, commands func() []canvas.CommandInfo, run func(canvas.Command), text func() string, insert func(string) bool, renderUI func()) xango.Node {
 	if !scriptsUI.started {
 		scriptsUI.started, scriptsUI.source = true, scriptSample
 	}

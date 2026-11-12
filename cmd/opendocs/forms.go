@@ -13,6 +13,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/formdata"
 	"github.com/elaous/gojiberry/transfer"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -222,7 +223,7 @@ func formsMenu(u *ui, fl func() *canvas.TextFlow, redraw, renderUI func()) []com
 }
 
 // formsPanel is the Forms tab.
-func formsPanel(u *ui, state *State, flow func() *canvas.TextFlow, redraw, renderUI func()) xango.Node {
+func formsPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) xango.Node {
 	fl := flow()
 	canEdit := state.Role.CanEdit() && state.Mode == canvas.ModeEdit
 	isOwner := state.Role == canvas.RoleOwner || state.Role == "" // no role set: the one person who has the document

@@ -14,6 +14,7 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/transfer"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -185,7 +186,7 @@ func (u *ui) placeImage(f *canvas.TextFlow, url string, redraw, renderUI func(),
 }
 
 // imagesPanel is the Images tab.
-func imagesPanel(u *ui, state *State, flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, redraw, renderUI func()) xango.Node {
+func imagesPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, redraw, renderUI func()) xango.Node {
 	fl := flow()
 	canEdit := state.Role.CanEdit() && state.Mode == canvas.ModeEdit
 	nodes := []xango.Node{

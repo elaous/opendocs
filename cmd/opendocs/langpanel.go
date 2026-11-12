@@ -13,6 +13,7 @@ import (
 	"github.com/elaous/gojiberry/grammar"
 	"github.com/elaous/gojiberry/lang"
 	"github.com/elaous/gojiberry/translate"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -56,7 +57,7 @@ func (u *ui) setupLanguage(param func(string) string) {
 }
 
 // langPanel is the Language tab.
-func langPanel(u *ui, state *State, flow func() *canvas.TextFlow, scroll func(), redraw, renderUI func()) xango.Node {
+func langPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scroll func(), redraw, renderUI func()) xango.Node {
 	l := &u.lang
 	fl := flow()
 	tr := u.translator()

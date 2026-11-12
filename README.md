@@ -20,7 +20,7 @@ proof of concept that lived in this repository is kept on the branch
 | Path | What it is |
 | --- | --- |
 | `cmd/opendocs/` | The editor page: `main.go` and `*.go` (`js/wasm` only; a native build is an empty stub so `go build ./...` works). |
-| `cmd/opendocs/app.xg`, `app.xg.go` | The canvas tree, written in the xango `.xg` syntax; `app.xg.go` is generated from it by `xgc`. |
+| `internal/canvasdoc/` | The canvas tree: `state.go` (`State`), `furniture.go` (running headers and footers) and `app.xg`, written in the xango `.xg` syntax, from which `xgc` generates `app.xg.go`. It builds natively and for `js/wasm`. |
 | `cmd/opendocs/files/`, `cmd/opendocs/files-worker.js` | The second WebAssembly program, run in a web worker: the Word, OpenDocument, PDF, RTF, EPUB and HTML readers and writers. |
 | `e2e/` | The browser end-to-end tests (build tag `e2e`); see "End-to-end tests" below. |
 | `encstore/` | The encrypted document store (keys, owners, recovery, transactions). |
@@ -52,7 +52,7 @@ Open the served address in a browser. `?nosw` in the address leaves out the serv
 ```bash
 make vet test    # go vet natively, for js/wasm and for every build-tag set below, then go test natively
 make lint        # golangci-lint over the same build-tag sets
-make generate    # regenerates cmd/opendocs/app.xg.go from cmd/opendocs/app.xg
+make generate    # regenerates internal/canvasdoc/app.xg.go from internal/canvasdoc/app.xg
 ```
 
 `make vet` and `make lint` check these build-tag sets: for js/wasm, no tag, `experimental`, `exp_forms` and `exp_map`; for the

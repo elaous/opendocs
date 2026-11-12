@@ -7,6 +7,7 @@ import (
 
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -28,4 +29,6 @@ func formsMenuItem(*ui, func() *canvas.TextFlow, func(), func()) components.Menu
 
 func (u *ui) wireForms(*canvas.TextFlow, func(), func()) { u.formsHolder = formsHolder{} }
 
-func formsPanel(*ui, *State, func() *canvas.TextFlow, func(), func()) xango.Node { return xango.Frag() }
+func formsPanel(*ui, *canvasdoc.State, func() *canvas.TextFlow, func(), func()) xango.Node {
+	return xango.Frag()
+}

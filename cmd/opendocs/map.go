@@ -14,6 +14,7 @@ import (
 
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/osmmap"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -116,7 +117,7 @@ func mapZoomLabel(z int) string {
 var mapZooms = []int{17, 14, 11}
 
 // mapSection is the form in the Pictures tab.
-func mapSection(u *ui, state *State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
+func mapSection(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
 	f := &u.mapUI
 	if f.zoom == 0 {
 		f.zoom = 17

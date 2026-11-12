@@ -45,7 +45,12 @@ for f in "${changed[@]}"; do
       e2e_changed=1
       continue
       ;;
-    cmd/opendocs/app.xg | cmd/opendocs/index.html | cmd/opendocs/files-worker.js | cmd/opendocs/static/*)
+    internal/canvasdoc/app.xg)
+      e2e_changed=1
+      direct+=("$module/internal/canvasdoc")
+      continue
+      ;;
+    cmd/opendocs/index.html | cmd/opendocs/files-worker.js | cmd/opendocs/static/*)
       e2e_changed=1
       direct+=("$module/cmd/opendocs")
       continue

@@ -4,6 +4,7 @@ package main
 
 import (
 	"github.com/elaous/gojiberry/canvas"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -12,7 +13,7 @@ import (
 
 type mapHolder struct{}
 
-func mapSection(u *ui, _ *State, _ func() *canvas.TextFlow, _, _ func()) []xango.Node {
+func mapSection(u *ui, _ *canvasdoc.State, _ func() *canvas.TextFlow, _, _ func()) []xango.Node {
 	u.mapHolder = mapHolder{}
 	return nil
 }

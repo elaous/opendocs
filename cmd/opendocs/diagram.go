@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/elaous/gojiberry/canvas"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 	"github.com/elaous/xango/domrt"
 )
@@ -113,7 +114,7 @@ func drawDiagram(renderUI func()) {
 }
 
 // diagramSection is the part of the Pictures tab for diagrams, shown when the page has the add-on.
-func diagramSection(u *ui, state *State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
+func diagramSection(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
 	if !diagramAddon() {
 		return nil
 	}

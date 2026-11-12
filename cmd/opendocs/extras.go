@@ -24,6 +24,7 @@ import (
 	"github.com/elaous/gojiberry/i18n"
 	"github.com/elaous/gojiberry/lang"
 	"github.com/elaous/gojiberry/share"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -619,7 +620,7 @@ func (u *ui) gatedExport(format string, doc docfile.Document) (string, []byte, s
 
 // checkPanel is the Check tab: it runs the document's accessibility check (package a11ycheck) and lists
 // the findings, each with a button that moves the caret to it.
-func checkPanel(u *ui, state *State, flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, redraw, renderUI func()) xango.Node {
+func checkPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, redraw, renderUI func()) xango.Node {
 	props := components.CheckPanelProps{Checked: u.check.ran}
 	for _, f := range u.check.findings {
 		props.Findings = append(props.Findings, components.CheckFinding{
