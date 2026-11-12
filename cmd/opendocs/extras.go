@@ -25,6 +25,7 @@ import (
 	"github.com/elaous/gojiberry/lang"
 	"github.com/elaous/gojiberry/share"
 	"github.com/elaous/opendocs/internal/canvasdoc"
+	"github.com/elaous/opendocs/internal/filesworker"
 	"github.com/elaous/opendocs/internal/policy"
 	"github.com/elaous/opendocs/internal/readingorder"
 	"github.com/elaous/xango"
@@ -395,7 +396,7 @@ func labelCanvas(canvasEl, inputEl js.Value) {
 }
 
 // a11yObjects is the floating text, tables and pictures of the page, which are
-// not in the text flow, as blocks for the screen reader's copy, with where each is (readingorder.go puts them
+// not in the text flow, as blocks for the screen reader's copy, with where each is (readingorder.OrderByPosition puts them
 // among the text).
 func a11yObjects(root *cxango.Root) []readingorder.PlacedBlock {
 	var out []readingorder.PlacedBlock
@@ -612,7 +613,7 @@ func (u *ui) gatedExport(format string, doc docfile.Document) (string, []byte, s
 	file, data, mime, err := u.transfer.Export(format, doc)
 	if err == nil {
 		// Whatever the way to export, the person hears what the format left out (the Files tab lists it).
-		rep, _ := remote.Fidelity(callFiles, format, doc)
+		rep, _ := remote.Fidelity(filesworker.CallFiles, format, doc)
 		if n := len(rep.Losses); n > 0 && !gateSaid {
 			u.announce(Tn("fidelity.announce", "Exported: %d thing left out or simplified in the %s file. The Files tab lists them.", "Exported: %d things left out or simplified in the %s file. The Files tab lists them.", n, format))
 		}

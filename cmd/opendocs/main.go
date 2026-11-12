@@ -33,6 +33,8 @@ import (
 	"github.com/elaous/gojiberry/share"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/internal/canvasdoc"
+	"github.com/elaous/opendocs/internal/fidelity"
+	"github.com/elaous/opendocs/internal/filesworker"
 	"github.com/elaous/opendocs/internal/keymap"
 	"github.com/elaous/opendocs/internal/prefsdata"
 	"github.com/elaous/xango"
@@ -54,7 +56,7 @@ type ui struct {
 	check                        checkState
 	imageLegend                  bool                   // a numbered legend is started on each picture inserted
 	noteEd                       *components.NoteEditor // the dialog a footnote is typed in
-	fidelity                     fidelityState          // the Import/Export tab's report of what a format loses
+	fidelity                     fidelity.State         // the Import/Export tab's report of what a format loses
 	collab                       components.CollabAnnouncer
 	collabTimer                  bool
 	current                      func() docfile.Document // the document as it is being edited now
@@ -182,7 +184,7 @@ func main() {
 	store := docstore.NewMemoryAdapter()
 	lib := &fonts.Library{Blobs: saver.Blobs(store)}
 	u.transfer = transfer.Default()
-	remote.Register(u.transfer, callFiles) // HTML, RTF, EPUB, PDF, OpenDocument, Word out; Word, HTML, OpenDocument and PDF in: done by the file worker
+	remote.Register(u.transfer, filesworker.CallFiles) // HTML, RTF, EPUB, PDF, OpenDocument, Word out; Word, HTML, OpenDocument and PDF in: done by the file worker
 
 	stage := canvas.NewStage(nil, 0, 0)
 	canvasEl, inputEl := doc.GetElementByID("stage"), doc.GetElementByID("input")
@@ -293,7 +295,7 @@ func main() {
 			u.title = d.Title
 		}
 		u.docLang = d.Language()
-		u.fidelity.restore(d)
+		u.fidelity.Restore(d)
 		u.loadTheme(d)
 		u.loadSources(d)
 		if f := d.SourceFormat(); f != "" {
@@ -341,7 +343,7 @@ func main() {
 		d := docfile.FromFlow(u.title, flow)
 		d.Fonts = docfile.FromFonts(lib.Added())
 		d.SetLanguage(u.docLang)
-		d.SetImportReport(u.fidelity.kept())
+		d.SetImportReport(u.fidelity.Kept())
 		u.themeInto(&d)
 		u.applyLayout(&d, state.PageWidth(), state.PageHeight(), state.Setup.Margins)
 		u.keepSources(&d)
@@ -444,7 +446,7 @@ func main() {
 	u.speech.key = u.speechKeyFor
 	u.usage = newPrivacy(u.tab, &u.enc.dir)
 	u.usage.render = func() { renderUI(); redraw() } // redraw refreshes #state
-	u.fidelity.render = func() { renderUI() }
+	u.fidelity.Render = func() { renderUI() }
 	go u.usage.run()
 
 	setMode := func(m canvas.Mode) {
@@ -709,8 +711,8 @@ func main() {
 				exports = append(exports, components.SaverChoice{Name: e.Format().Name, Label: e.Format().Label})
 			}
 			// What the chosen format loses is shown above the buttons, before anything is exported.
-			fidelity := components.FidelityPanel(u.fidelity.props(currentDoc(), exports, func(name string) {
-				u.fidelity.format = name
+			fidelity := components.FidelityPanel(u.fidelity.Props(currentDoc(), exports, func(name string) {
+				u.fidelity.Format = name
 				renderUI()
 			}))
 			panel = xango.Frag(
@@ -720,7 +722,7 @@ func main() {
 					// The formats are done by the file worker, which a request waits for: both run in a goroutine
 					// of their own, never in the handler JavaScript called.
 					OnExport: func(name string) {
-						u.fidelity.format = name
+						u.fidelity.Format = name
 						doc := currentDoc()
 						u.message = T("files.working", "Working…")
 						go func() {
@@ -730,7 +732,7 @@ func main() {
 							} else {
 								transfer.Download(file, mime, data)
 								u.message = fmt.Sprintf("Exported %s (%d bytes)", file, len(data))
-								rep, _ := remote.Fidelity(callFiles, name, doc)
+								rep, _ := remote.Fidelity(filesworker.CallFiles, name, doc)
 								if n := len(rep.Losses); n > 0 {
 									u.message += ". " + Tn("fidelity.exported", "%d thing was left out or simplified in this format; the list is above.", "%d things were left out or simplified in this format; the list is above.", n)
 								}
@@ -758,7 +760,7 @@ func main() {
 								u.message = "Imported " + file
 								u.saver.Detach() // what was imported is not the saved document that was open
 								openDoc(d)
-								u.fidelity.noteImport(name, file, data) // after openDoc, which shows the report the document came with
+								u.fidelity.NoteImport(name, file, data) // after openDoc, which shows the report the document came with
 							}()
 						})
 					},
