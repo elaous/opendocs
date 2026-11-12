@@ -1,6 +1,6 @@
 //go:build js && wasm
 
-package main
+package filesworker
 
 import (
 	"errors"
@@ -11,8 +11,8 @@ import (
 
 // The heavy file formats (Word, OpenDocument, PDF, RTF, EPUB and HTML in and out, and the fidelity reports) are
 // done by a second wasm, files.wasm, in a web worker that is started the first time one is needed (see
-// ./files). That keeps their code out of the program every visitor downloads. A request blocks until the
-// worker answers, so callFiles must be called from a goroutine of its own, never from a handler that
+// cmd/opendocs/files). That keeps their code out of the program every visitor downloads. A request blocks until the
+// worker answers, so CallFiles must be called from a goroutine of its own, never from a handler that
 // JavaScript invoked.
 
 var filesWorker struct {
@@ -79,8 +79,8 @@ func startFilesWorker() {
 	filesWorker.w.Set("onerror", filesWorker.onErr)
 }
 
-// callFiles sends one request to the worker and waits for its answer (see package export/remote).
-func callFiles(op, format string, in []byte) ([]byte, error) {
+// CallFiles sends one request to the worker and waits for its answer (see package export/remote).
+func CallFiles(op, format string, in []byte) ([]byte, error) {
 	startFilesWorker()
 	filesWorker.mu.Lock()
 	filesWorker.next++

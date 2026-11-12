@@ -28,6 +28,8 @@ proof of concept that lived in this repository is kept on the branch
 | `internal/speechstore/` | The Speech tab's recordings and corrections kept sealed on the device: `SpeechSealKey`, `KeepSpeech`, `LoadSpeech`, `WipeSpeech`, `KeepCorrections` and `LoadCorrections` in `speechkeep.go`. It builds natively and for `js/wasm`. |
 | `internal/readingorder/` | Where floating notes, tables and pictures go in the screen-reader copy of the document: `PlacedBlock` and `OrderByPosition` in `readingorder.go`. It builds natively and for `js/wasm`. |
 | `internal/serverauth/` | The sign-in token a docstore server store sends with every request: `BearerTransport` in `serverauth.go`. It builds natively and for `js/wasm`. |
+| `internal/filesworker/` | The request to the file worker (files.wasm, in a web worker): `CallFiles` in `filesworker_js.go`, and a native stub in `filesworker_stub.go` that answers with an error. |
+| `internal/fidelity/` | The Import/Export tab's fidelity panel: what exporting as a format loses and what the last import left out, as `State` with `Props`, `NoteImport`, `Kept` and `Restore` in `fidelity.go`. It builds natively and for `js/wasm`. |
 | `cmd/opendocs/files/`, `cmd/opendocs/files-worker.js` | The second WebAssembly program, run in a web worker: the Word, OpenDocument, PDF, RTF, EPUB and HTML readers and writers. |
 | `e2e/` | The browser end-to-end tests (build tag `e2e`); see "End-to-end tests" below. |
 | `encstore/` | The encrypted document store (keys, owners, recovery, transactions). |

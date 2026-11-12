@@ -11,6 +11,7 @@ import (
 	"github.com/elaous/gojiberry/export/remote"
 	"github.com/elaous/gojiberry/migrate"
 	"github.com/elaous/gojiberry/transfer"
+	"github.com/elaous/opendocs/internal/filesworker"
 )
 
 // newMigrate is the Migrate tab's session: Google Docs and Microsoft Word on
@@ -44,7 +45,7 @@ func newMigrate(u *ui, renderUI func()) *migrate.Session {
 		target, _ := u.saver.Where()
 		return migrate.NewSaverLedger(ctx, u.saver.Saver, target)
 	}
-	s.Import = remote.WordImport(callFiles) // the Word reader is in the file worker
+	s.Import = remote.WordImport(filesworker.CallFiles) // the Word reader is in the file worker
 	return s
 }
 

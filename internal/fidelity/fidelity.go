@@ -1,4 +1,4 @@
-package main
+package fidelity
 
 import (
 	"crypto/sha1"
@@ -9,19 +9,20 @@ import (
 	"github.com/elaous/gojiberry/docfile"
 	"github.com/elaous/gojiberry/export"
 	"github.com/elaous/gojiberry/export/remote"
+	"github.com/elaous/opendocs/internal/filesworker"
 )
 
-// fidelityState is the Import/Export tab's fidelity panel: the format whose report is shown, and what the last
+// State is the Import/Export tab's fidelity panel: the format whose report is shown, and what the last
 // imported file left out.
 //
 // The reports are worked out by the file worker (files.wasm), so they arrive a moment after they are asked for:
-// the panel says it is checking, and render draws it again when the answer is in.
-type fidelityState struct {
-	format     string
+// the panel says it is checking, and Render draws it again when the answer is in.
+type State struct {
+	Format     string
 	importName string
 	imported   components.FidelityReport
-	render     func()
-	call       remote.Caller // the file worker (callFiles when nil)
+	Render     func()
+	call       remote.Caller // the file worker (filesworker.CallFiles when nil)
 
 	mu     sync.Mutex
 	cache  map[string]components.FidelityReport
@@ -38,10 +39,10 @@ func fidelityReport(r export.Report) components.FidelityReport {
 }
 
 // choose returns the format to show: the one chosen if it is on offer, else the first.
-func (s *fidelityState) choose(exports []components.SaverChoice) string {
+func (s *State) choose(exports []components.SaverChoice) string {
 	for _, e := range exports {
-		if e.Name == s.format {
-			return s.format
+		if e.Name == s.Format {
+			return s.Format
 		}
 	}
 	if len(exports) > 0 {
@@ -50,9 +51,9 @@ func (s *fidelityState) choose(exports []components.SaverChoice) string {
 	return ""
 }
 
-// props builds the panel for the document: what exporting it as the chosen format loses, and what the last
+// Props builds the panel for the document: what exporting it as the chosen format loses, and what the last
 // import left out.
-func (s *fidelityState) props(doc docfile.Document, exports []components.SaverChoice, onFormat func(string)) components.FidelityPanelProps {
+func (s *State) Props(doc docfile.Document, exports []components.SaverChoice, onFormat func(string)) components.FidelityPanelProps {
 	format := s.choose(exports)
 	return components.FidelityPanelProps{
 		Formats: exports, Format: format, OnFormat: onFormat,
@@ -64,7 +65,7 @@ func (s *fidelityState) props(doc docfile.Document, exports []components.SaverCh
 
 // exportReport is what exporting doc as format loses: from the cache, or "pending" while the worker works it
 // out (the panel is drawn again then).
-func (s *fidelityState) exportReport(format string, doc docfile.Document) components.FidelityReport {
+func (s *State) exportReport(format string, doc docfile.Document) components.FidelityReport {
 	b, err := docfile.JSON.Marshal(doc)
 	if err != nil {
 		return components.FidelityReport{}
@@ -94,17 +95,17 @@ func (s *fidelityState) exportReport(format string, doc docfile.Document) compon
 			s.cache[key] = r
 			delete(s.asking, key)
 			s.mu.Unlock()
-			if s.render != nil {
-				s.render()
+			if s.Render != nil {
+				s.Render()
 			}
 		}()
 	}
 	return components.FidelityReport{Pending: true}
 }
 
-// noteImport asks the worker what a file left out when it was imported (the data is the file's bytes), and
+// NoteImport asks the worker what a file left out when it was imported (the data is the file's bytes), and
 // shows it when the answer comes.
-func (s *fidelityState) noteImport(format, file string, data []byte) {
+func (s *State) NoteImport(format, file string, data []byte) {
 	go func() {
 		rep, err := remote.ImportFidelity(s.caller(), format, data)
 		r := components.FidelityReport{}
@@ -114,15 +115,15 @@ func (s *fidelityState) noteImport(format, file string, data []byte) {
 		s.mu.Lock()
 		s.importName, s.imported = file, r
 		s.mu.Unlock()
-		if s.render != nil {
-			s.render()
+		if s.Render != nil {
+			s.Render()
 		}
 	}()
 }
 
-// kept is the import report to save with the document: nil when the document was not imported (or the
+// Kept is the import report to save with the document: nil when the document was not imported (or the
 // report is still being worked out).
-func (s *fidelityState) kept() *docfile.ImportReport {
+func (s *State) Kept() *docfile.ImportReport {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.importName == "" {
@@ -135,8 +136,8 @@ func (s *fidelityState) kept() *docfile.ImportReport {
 	return r
 }
 
-// restore shows the report a document was saved with (or none, for a document that was not imported).
-func (s *fidelityState) restore(d docfile.Document) {
+// Restore shows the report a document was saved with (or none, for a document that was not imported).
+func (s *State) Restore(d docfile.Document) {
 	r, ok := d.ImportReport()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -150,9 +151,9 @@ func (s *fidelityState) restore(d docfile.Document) {
 	}
 }
 
-func (s *fidelityState) caller() remote.Caller {
+func (s *State) caller() remote.Caller {
 	if s.call != nil {
 		return s.call
 	}
-	return callFiles
+	return filesworker.CallFiles
 }
