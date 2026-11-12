@@ -13,6 +13,7 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	cxango "github.com/elaous/gojiberry/canvas/xango"
 	"github.com/elaous/gojiberry/components"
+	"github.com/elaous/opendocs/internal/readingorder"
 )
 
 // The screen-reader copy of the document (components.AccessibleText) and the canvas are two views of
@@ -44,7 +45,7 @@ func (u *ui) mirrorBlocks(flow *canvas.TextFlow, root *cxango.Root) []components
 			}
 		}
 	}
-	return orderByPosition(blocks, ys, a11yObjects(root))
+	return readingorder.OrderByPosition(blocks, ys, a11yObjects(root))
 }
 
 // mirrorComments are the document's comments as the copy lists them.

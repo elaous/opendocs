@@ -14,6 +14,7 @@ import (
 	"github.com/elaous/gojiberry/docstore"
 	"github.com/elaous/opendocs/encstore"
 	"github.com/elaous/opendocs/internal/policy"
+	"github.com/elaous/opendocs/internal/serverauth"
 	"github.com/elaous/xango"
 )
 
@@ -87,7 +88,7 @@ func chosenServerStore() (url string, adapter docstore.Adapter, ok bool) {
 		d.token = tok
 	}
 	useServerScope(host)
-	return clean, docstore.NewHTTPAdapter(clean, &http.Client{Transport: bearerTransport{token: func(ctx context.Context) (string, error) { return d.sessionToken(ctx) }}}), true
+	return clean, docstore.NewHTTPAdapter(clean, &http.Client{Transport: serverauth.BearerTransport{Token: func(ctx context.Context) (string, error) { return d.sessionToken(ctx) }}}), true
 }
 
 // locationNodes is the choice of where the encrypted store lives, shown with the server settings once a

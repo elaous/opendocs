@@ -1,4 +1,4 @@
-package main
+package serverauth
 
 import (
 	"context"
@@ -13,7 +13,7 @@ func TestBearerTransportSendsTheTokenAndLeavesTheRequestAlone(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = r.Header.Get("Authorization") }))
 	defer srv.Close()
 	token := "tok-1"
-	c := &http.Client{Transport: bearerTransport{token: func(context.Context) (string, error) { return token, nil }}}
+	c := &http.Client{Transport: BearerTransport{Token: func(context.Context) (string, error) { return token, nil }}}
 	req, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
 	if _, err := c.Do(req); err != nil {
 		t.Fatal(err)
@@ -35,7 +35,7 @@ func TestBearerTransportSendsTheTokenAndLeavesTheRequestAlone(t *testing.T) {
 
 func TestBearerTransportFailsWhenTheTokenCannotBeGot(t *testing.T) {
 	boom := errors.New("no token")
-	c := &http.Client{Transport: bearerTransport{token: func(context.Context) (string, error) { return "", boom }}}
+	c := &http.Client{Transport: BearerTransport{Token: func(context.Context) (string, error) { return "", boom }}}
 	if _, err := c.Get("http://127.0.0.1:1/"); !errors.Is(err, boom) {
 		t.Errorf("err = %v", err)
 	}
