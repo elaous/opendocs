@@ -65,14 +65,14 @@ jobs:
 
       - name: Run golangci-lint
         if: steps.changes.outputs.go == 'true'
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
           args: ./...
 
       - name: Run golangci-lint for js/wasm
         if: steps.changes.outputs.go == 'true'
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@v9
         env:
           GOOS: js
           GOARCH: wasm
@@ -82,7 +82,7 @@ jobs:
 
       - name: Run golangci-lint for js/wasm with experimental features
         if: steps.changes.outputs.go == 'true'
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@v9
         env:
           GOOS: js
           GOARCH: wasm
@@ -92,21 +92,21 @@ jobs:
 
       - name: Run golangci-lint for the end-to-end tests
         if: steps.changes.outputs.go == 'true'
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
           args: --build-tags e2e ./...
 
       - name: Run golangci-lint for the experimental end-to-end tests
         if: steps.changes.outputs.go == 'true'
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
           args: --build-tags e2e,experimental ./e2e/...
 
       - name: Run golangci-lint for js/wasm with forms
         if: steps.changes.outputs.go == 'true'
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@v9
         env:
           GOOS: js
           GOARCH: wasm
@@ -116,7 +116,7 @@ jobs:
 
       - name: Run golangci-lint for js/wasm with maps
         if: steps.changes.outputs.go == 'true'
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@v9
         env:
           GOOS: js
           GOARCH: wasm
@@ -126,21 +126,21 @@ jobs:
 
       - name: Run golangci-lint for the end-to-end tests with forms
         if: steps.changes.outputs.go == 'true'
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
           args: --build-tags e2e,exp_forms ./e2e/...
 
       - name: Run golangci-lint for the end-to-end tests with maps
         if: steps.changes.outputs.go == 'true'
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
           args: --build-tags e2e,exp_map ./e2e/...
 
       - name: Run golangci-lint for the end-to-end tests with text formats
         if: steps.changes.outputs.go == 'true'
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
           args: --build-tags e2e,exp_textformats ./e2e/...
