@@ -75,7 +75,7 @@ and LICENCE files in the module cache by their text. Results:
 | `github.com/coreos/go-oidc/v3` | v3.20.0 | Apache-2.0 | all three |
 | `github.com/dslipak/pdf` | v0.0.2 | BSD-3-Clause | all three |
 | `github.com/dustin/go-humanize` | v1.0.1 | MIT | native |
-| `github.com/elaous/gojiberry` | v0.0.0-20261111225544-aa313dfaa8e5 | AGPL-3.0 | all three |
+| `github.com/elaous/gojiberry` | v0.1.1 | AGPL-3.0 | all three |
 | `github.com/go-jose/go-jose/v4` | v4.1.4 | Apache-2.0 | all three |
 | `github.com/go-json-experiment/json` | v0.0.0-20260623181947-01eb4420fa68 | BSD-3-Clause | test only (`-tags e2e`) |
 | `github.com/gobwas/httphead` | v0.1.0 | MIT | test only (`-tags e2e`) |
