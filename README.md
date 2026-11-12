@@ -26,6 +26,8 @@ proof of concept that lived in this repository is kept on the branch
 | `internal/keymap/` | The person's own key bindings as the text that is kept: `EncodeKeymap` and `DecodeKeymap` in `keymapkeep.go`. It builds natively and for `js/wasm`. |
 | `internal/searchindex/` | The sealed search index kept between visits and replace across documents: `SealedVault`, `IndexCache`, `SearchKey` in `searchkeep.go`; `ApplyReplace`, `UndoReplace` and `ReplacedDoc` in `searchreplace.go`. It builds natively and for `js/wasm`. |
 | `internal/speechstore/` | The Speech tab's recordings and corrections kept sealed on the device: `SpeechSealKey`, `KeepSpeech`, `LoadSpeech`, `WipeSpeech`, `KeepCorrections` and `LoadCorrections` in `speechkeep.go`. It builds natively and for `js/wasm`. |
+| `internal/readingorder/` | Where floating notes, tables and pictures go in the screen-reader copy of the document: `PlacedBlock` and `OrderByPosition` in `readingorder.go`. It builds natively and for `js/wasm`. |
+| `internal/serverauth/` | The sign-in token a docstore server store sends with every request: `BearerTransport` in `serverauth.go`. It builds natively and for `js/wasm`. |
 | `cmd/opendocs/files/`, `cmd/opendocs/files-worker.js` | The second WebAssembly program, run in a web worker: the Word, OpenDocument, PDF, RTF, EPUB and HTML readers and writers. |
 | `e2e/` | The browser end-to-end tests (build tag `e2e`); see "End-to-end tests" below. |
 | `encstore/` | The encrypted document store (keys, owners, recovery, transactions). |

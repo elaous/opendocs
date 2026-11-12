@@ -26,6 +26,7 @@ import (
 	"github.com/elaous/gojiberry/share"
 	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/opendocs/internal/policy"
+	"github.com/elaous/opendocs/internal/readingorder"
 	"github.com/elaous/xango"
 )
 
@@ -396,15 +397,15 @@ func labelCanvas(canvasEl, inputEl js.Value) {
 // a11yObjects is the floating text, tables and pictures of the page, which are
 // not in the text flow, as blocks for the screen reader's copy, with where each is (readingorder.go puts them
 // among the text).
-func a11yObjects(root *cxango.Root) []placedBlock {
-	var out []placedBlock
+func a11yObjects(root *cxango.Root) []readingorder.PlacedBlock {
+	var out []readingorder.PlacedBlock
 	for n := 0; ; n++ {
 		ft, ok := root.Find(cxango.TagFloatingText, n).(*canvas.FloatingText)
 		if !ok {
 			break
 		}
 		if t := ft.Text(); t != "" {
-			out = append(out, placedBlock{block: components.A11yBlock{Kind: components.A11yParagraph, Text: T("a11y.note", "Note: %s", t)}, x: ft.X, y: ft.Y})
+			out = append(out, readingorder.PlacedBlock{Block: components.A11yBlock{Kind: components.A11yParagraph, Text: T("a11y.note", "Note: %s", t)}, X: ft.X, Y: ft.Y})
 		}
 	}
 	for n := 0; ; n++ {
@@ -413,7 +414,7 @@ func a11yObjects(root *cxango.Root) []placedBlock {
 			break
 		}
 		for _, row := range tv.Table.Values() {
-			out = append(out, placedBlock{block: components.A11yBlock{Kind: components.A11yTableRow, Cells: append([]string(nil), row...)}, x: tv.X, y: tv.Y})
+			out = append(out, readingorder.PlacedBlock{Block: components.A11yBlock{Kind: components.A11yTableRow, Cells: append([]string(nil), row...)}, X: tv.X, Y: tv.Y})
 		}
 	}
 	for n := 0; root.Find(cxango.TagImage, n) != nil; n++ {
@@ -424,11 +425,11 @@ func a11yObjects(root *cxango.Root) []placedBlock {
 			case im.Decorative && im.Alt == "":
 				continue // nothing a reader needs
 			case im.Alt != "":
-				out = append(out, placedBlock{block: components.A11yBlock{Kind: components.A11yParagraph, Text: T("a11y.imageAlt", "Image: %s", im.Alt)}, x: x, y: y})
+				out = append(out, readingorder.PlacedBlock{Block: components.A11yBlock{Kind: components.A11yParagraph, Text: T("a11y.imageAlt", "Image: %s", im.Alt)}, X: x, Y: y})
 				continue
 			}
 		}
-		out = append(out, placedBlock{block: components.A11yBlock{Kind: components.A11yParagraph, Text: T("a11y.image", "Image")}, x: x, y: y})
+		out = append(out, readingorder.PlacedBlock{Block: components.A11yBlock{Kind: components.A11yParagraph, Text: T("a11y.image", "Image")}, X: x, Y: y})
 	}
 	return out
 }

@@ -1,6 +1,6 @@
 //go:build !(js && wasm)
 
-package main
+package readingorder
 
 import (
 	"strings"
@@ -13,15 +13,15 @@ func TestFloatingObjectsAreReadWhereTheyAre(t *testing.T) {
 	text := func(s string) components.A11yBlock {
 		return components.A11yBlock{Kind: components.A11yParagraph, Text: s, Mapped: true}
 	}
-	note := func(s string, x, y float64) placedBlock {
-		return placedBlock{block: components.A11yBlock{Kind: components.A11yParagraph, Text: "Note: " + s}, x: x, y: y}
+	note := func(s string, x, y float64) PlacedBlock {
+		return PlacedBlock{Block: components.A11yBlock{Kind: components.A11yParagraph, Text: "Note: " + s}, X: x, Y: y}
 	}
 	blocks := []components.A11yBlock{text("A"), text("B"), text("C"), text("D")}
 	ys := []float64{10, 60, 110, 160}
 	var got []string
-	read := func(objs ...placedBlock) string {
+	read := func(objs ...PlacedBlock) string {
 		got = got[:0]
-		for _, b := range orderByPosition(blocks, ys, objs) {
+		for _, b := range OrderByPosition(blocks, ys, objs) {
 			got = append(got, b.Text)
 		}
 		return strings.Join(got, " | ")
@@ -40,7 +40,7 @@ func TestFloatingObjectsAreReadWhereTheyAre(t *testing.T) {
 	// a block with no place of its own stays with the one before it
 	ys2 := []float64{10, -1, 110, 160}
 	got = got[:0]
-	for _, b := range orderByPosition(blocks, ys2, []placedBlock{note("n", 0, 60)}) {
+	for _, b := range OrderByPosition(blocks, ys2, []PlacedBlock{note("n", 0, 60)}) {
 		got = append(got, b.Text)
 	}
 	if strings.Join(got, " | ") != "A | Note: n | B | C | D" && strings.Join(got, " | ") != "A | B | Note: n | C | D" {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/elaous/gojiberry/docstore"
 	"github.com/elaous/gojiberry/saver"
+	"github.com/elaous/opendocs/internal/serverauth"
 )
 
 const serverTarget = "server"
@@ -22,7 +23,7 @@ func (u *ui) serverStore() (saver.Target, bool) {
 	if d.url == "" {
 		return saver.Target{}, false
 	}
-	client := &http.Client{Transport: bearerTransport{token: d.sessionToken}}
+	client := &http.Client{Transport: serverauth.BearerTransport{Token: d.sessionToken}}
 	adapter := docstore.NewHTTPAdapter(d.url, client)
 	adapter.UseShareLink(u.shareToken) // "" removes it
 	return saver.Target{
