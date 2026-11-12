@@ -45,7 +45,7 @@ tests" section of [README.md](README.md)). A change to the page's behaviour SHOU
 and, when it touches something an `e2e/` test covers, by running that test with
 `GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run <name> ./e2e`. A change to the menus, dialogs, focus or keyboard
 handling SHOULD also pass `make a11y-test`. A change to text the tests assert MUST update the test in the same pull
-request. A new test MUST carry the `e2e` build tag.
+request. A new test MUST carry the `e2e` build tag. To re-run chosen tests in CI, start `e2e.yml` with `run=selected` and a `go test -run` regexp in `tests`.
 
 ## Continuous integration
 

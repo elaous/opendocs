@@ -71,7 +71,8 @@ Chromium through gojiberry's public `e2etest` and `screenreader` packages, see g
 moved here from gojiberry's `examples/canvas-editor-showcase`. The files carry the `e2e` build tag, so `go test ./...`
 and `make test` do not run them, and a pull request does not either: the full suite takes about 20 to 30 minutes (21 minutes measured). The
 nightly workflow (`.github/workflows/e2e.yml`) runs it, and can be started by hand with a choice of the whole suite,
-the accessibility subset or the experimental features.
+the accessibility subset, the experimental features, or selected tests (`run=selected`, with the `tests` input a `go test -run`
+regexp and the `experimental` input to add the experimental tag), for example to re-run one failed test.
 
 ```bash
 make e2e-test               # the whole suite (-tags e2e), 75 minute limit
