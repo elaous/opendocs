@@ -1,8 +1,8 @@
 # Third-party notices
 
-The OpenDocs source is AGPL-3.0 ([LICENSE](LICENSE)), the same licence as gojiberry, with a commercial option
-([COMMERCIAL.md](COMMERCIAL.md)). This file lists what in this repository, or in a build of it, is not OpenDocs's own,
-with its licence.
+The OpenDocs source is AGPL-3.0 ([LICENSE](LICENSE)), the same licence as gojiberry and xango, with a
+commercial option ([COMMERCIAL.md](COMMERCIAL.md)). This file lists what in this repository, or in a build of it, is
+not OpenDocs's own, with its licence.
 
 Entries marked UNVERIFIED have no licence statement in this repository or in gojiberry's records. The owner MUST
 confirm them.
@@ -76,6 +76,7 @@ and LICENCE files in the module cache by their text. Results:
 | `github.com/dslipak/pdf` | v0.0.2 | BSD-3-Clause | all three |
 | `github.com/dustin/go-humanize` | v1.0.1 | MIT | native |
 | `github.com/elaous/gojiberry` | v0.1.1 | AGPL-3.0 | all three |
+| `github.com/elaous/xango` | v0.1.0 | AGPL-3.0 | all three |
 | `github.com/go-jose/go-jose/v4` | v4.1.4 | Apache-2.0 | all three |
 | `github.com/go-json-experiment/json` | v0.0.0-20260623181947-01eb4420fa68 | BSD-3-Clause | test only (`-tags e2e`) |
 | `github.com/gobwas/httphead` | v0.1.0 | MIT | test only (`-tags e2e`) |
@@ -102,15 +103,15 @@ and LICENCE files in the module cache by their text. Results:
 
 - Test only: the rows marked "test only" are linked only into the browser test binary built with `-tags e2e`; they are
   not in `main.wasm`, `files.wasm` or any other shipped build.
-- Copyleft: `github.com/elaous/gojiberry` is AGPL-3.0, the same licence as this repository. No other linked module is
+- Copyleft: `github.com/elaous/gojiberry` and `github.com/elaous/xango` are AGPL-3.0, the same licence as this repository. No other linked module is
   GPL, LGPL or AGPL. `modernc.org/sqlite` is native only (gojiberry's server side) and is not in any wasm build.
 - MPL-2.0: `modernc.org/sqlite`'s `LICENSE-3RD-PARTY.md` lists `github.com/hashicorp/golang-lru/v2` (MPL-2.0) in its
   module graph, reached through `modernc.org/libc`, and compiled into nothing; it appears in `go.sum` only.
-  `github.com/hashicorp/hcl/v2` (MPL-2.0) is in `go.mod` and is used only by the `xgc` tool, not by any build above.
+  `github.com/hashicorp/hcl/v2` (MPL-2.0) is in `go.mod` and is used only by the `xgc` tool (from xango), not by any build above.
 - UNKNOWN: none after reading the files of `modernc.org/memory` and `modernc.org/sqlite` by hand.
 - `wasm_exec.js` and the Go standard library are BSD-3-Clause (the Go project).
 
 ## Incompatible licences
 
 None found in the assets and modules above, as scanned on 2026-11-11. The only copyleft licence in the build is AGPL-3.0, the
-licence of OpenDocs and gojiberry.
+licence of OpenDocs, gojiberry and xango.
