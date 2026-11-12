@@ -152,7 +152,7 @@ func livePresence(u *ui, flow func() *canvas.TextFlow, renderUI func()) xango.No
 }
 
 // hubURL is the collaboration hub's address: the page's own /collab unless ?hub= names
-// another that allowedEndpoint accepts.
+// another that policy.AllowedEndpoint accepts.
 func hubURL(param, origin string) string {
 	if u := pageEndpoint(param); u != "" {
 		return u

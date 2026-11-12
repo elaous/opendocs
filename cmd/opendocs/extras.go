@@ -25,6 +25,7 @@ import (
 	"github.com/elaous/gojiberry/lang"
 	"github.com/elaous/gojiberry/share"
 	"github.com/elaous/opendocs/internal/canvasdoc"
+	"github.com/elaous/opendocs/internal/policy"
 	"github.com/elaous/xango"
 )
 
@@ -451,13 +452,13 @@ func floatingObjects(root *cxango.Root) []a11ycheck.Object {
 }
 
 // pageEndpoint is a backend address from the page's query string if it passes
-// allowedEndpoint, else "" (and a warning in the console says it was ignored).
+// policy.AllowedEndpoint, else "" (and a warning in the console says it was ignored).
 func pageEndpoint(raw string) string {
 	if strings.TrimSpace(raw) == "" {
 		return ""
 	}
 	origin := js.Global().Get("location").Get("origin").String()
-	got, ok := allowedEndpoint(raw, origin)
+	got, ok := policy.AllowedEndpoint(raw, origin)
 	if !ok {
 		js.Global().Get("console").Call("warn", "ignored a backend address in the page's query string: only this origin and loopback hosts are allowed ("+raw+")")
 		return ""
