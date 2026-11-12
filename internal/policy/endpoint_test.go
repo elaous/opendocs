@@ -1,4 +1,4 @@
-package main
+package policy
 
 import "testing"
 
@@ -28,9 +28,9 @@ func TestAllowedEndpoint(t *testing.T) {
 		{"", "", false},
 		{"  ", "", false},
 	} {
-		got, ok := allowedEndpoint(c.in, page)
+		got, ok := AllowedEndpoint(c.in, page)
 		if ok != c.ok || got != c.want {
-			t.Errorf("allowedEndpoint(%q) = %q, %v; want %q, %v", c.in, got, ok, c.want, c.ok)
+			t.Errorf("AllowedEndpoint(%q) = %q, %v; want %q, %v", c.in, got, ok, c.want, c.ok)
 		}
 	}
 }

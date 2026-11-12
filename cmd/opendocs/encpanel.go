@@ -13,6 +13,7 @@ import (
 	"github.com/elaous/gojiberry/saver"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/encstore"
+	"github.com/elaous/opendocs/internal/policy"
 	"github.com/elaous/xango"
 	"strings"
 	"syscall/js"
@@ -472,7 +473,7 @@ func (u *ui) encErasePanel() []xango.Node {
 				u.rerender()
 			}, e.pending.Busy()))}
 	if e.eraseTyping {
-		typed := eraseWordMatches(e.eraseWord, word)
+		typed := policy.EraseWordMatches(e.eraseWord, word)
 		nodes = append(nodes, xango.El("div", []xango.Attr{xango.A("id", "enc-erase-typing"), xango.A("style", "margin-top:6px")},
 			xango.El("label", []xango.Attr{xango.A("style", "font-size:13px;display:block")}, xango.Text(T("enc.eraseType", "Type %s to confirm:", word))),
 			xango.El("input", []xango.Attr{xango.A("type", "text"), xango.A("id", "enc-erase-word"), xango.A("value", e.eraseWord), xango.A("autocomplete", "off"),

@@ -13,6 +13,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docstore"
 	"github.com/elaous/opendocs/encstore"
+	"github.com/elaous/opendocs/internal/policy"
 	"github.com/elaous/xango"
 )
 
@@ -77,7 +78,7 @@ func chosenServerStore() (url string, adapter docstore.Adapter, ok bool) {
 	if u == "" || lsGet(dirOKKey) != u {
 		return "", nil, false // only a server the person confirmed
 	}
-	clean, host, err := checkDirURL(u)
+	clean, host, err := policy.CheckDirURL(u)
 	if err != nil {
 		return "", nil, false
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/opendocs/dirclient"
 	"github.com/elaous/opendocs/encstore"
+	"github.com/elaous/opendocs/internal/policy"
 	"github.com/elaous/xango"
 )
 
@@ -99,7 +100,7 @@ func newDirUI() dirUI {
 	d := dirUI{verified: map[string]bool{}, verifiedAdded: map[string]bool{}, marks: map[string]dirMarks{}, marksAdded: map[string]dirMarks{}}
 	stored, ok := lsGet(dirURLKey), lsGet(dirOKKey)
 	if stored != "" {
-		switch clean, _, err := checkDirURL(stored); {
+		switch clean, _, err := policy.CheckDirURL(stored); {
 		case err != nil:
 			d.refused = T("dir.refused", "The key directory address %q was not used: %s", stored, err.Error())
 			lsSet(dirURLKey, "")
@@ -121,7 +122,7 @@ func newDirUI() dirUI {
 		if v, err := url.ParseQuery(strings.TrimPrefix(q, "?")); err == nil {
 			if u := strings.TrimSpace(v.Get("docstore")); u != "" {
 				// Never applied from a link: offered, and the person decides.
-				if clean, _, err := checkDirURL(u); err != nil {
+				if clean, _, err := policy.CheckDirURL(u); err != nil {
 					d.refused = T("dir.refused", "The key directory address %q was not used: %s", u, err.Error())
 				} else if clean != d.url {
 					d.offer = clean
@@ -155,7 +156,7 @@ func (d *dirUI) notifyChanged() {
 
 // host is the host of the confirmed directory, which every verified mark names.
 func (d *dirUI) host() string {
-	if _, h, err := checkDirURL(d.url); err == nil {
+	if _, h, err := policy.CheckDirURL(d.url); err == nil {
 		return h
 	}
 	return ""
@@ -211,7 +212,7 @@ func (d *dirUI) clear() {
 // confirm asks about an address before it is used: the dialog names the host, and says what the
 // directory is given.
 func (d *dirUI) confirm(clean, token string, e *encUI) {
-	_, host, _ := checkDirURL(clean)
+	_, host, _ := policy.CheckDirURL(clean)
 	do := func() { d.use(clean, token); e.render() }
 	if d.ask == nil {
 		return
@@ -223,7 +224,7 @@ func (d *dirUI) confirm(clean, token string, e *encUI) {
 
 func (d *dirUI) connect() {
 	d.dir = nil
-	if _, _, err := checkDirURL(d.url); err == nil {
+	if _, _, err := policy.CheckDirURL(d.url); err == nil {
 		c := &dirclient.Client{Base: d.url, Token: d.sessionToken, RequireOwner: d.requireOwner}
 		c.OnState = func(st string) { lsSet(watchStateKey+d.url, st) }
 		d.dir = c
@@ -411,7 +412,7 @@ func (d *dirUI) settingsPanel(e *encUI) []xango.Node {
 		nodes = append(nodes, para("dir-refused", d.refused, true))
 	}
 	if d.offer != "" {
-		_, host, _ := checkDirURL(d.offer)
+		_, host, _ := policy.CheckDirURL(d.offer)
 		nodes = append(nodes, xango.El("div", []xango.Attr{xango.A("id", "dir-offer"), xango.A("style", "border:1px solid #d97706;border-radius:6px;padding:8px;margin:6px 0")},
 			para("dir-offer-text", T("dir.offer", "This page was opened with, or has saved, the key directory address %s. Nothing has been sent to it. Use it only if you trust %s.", d.offer, host), false),
 			xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:6px")},
@@ -451,7 +452,7 @@ func (d *dirUI) save(e *encUI) {
 		e.render()
 		return
 	}
-	clean, _, err := checkDirURL(raw)
+	clean, _, err := policy.CheckDirURL(raw)
 	if err != nil {
 		d.refused = T("dir.refused", "The key directory address %q was not used: %s", raw, err.Error())
 		e.render()

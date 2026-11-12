@@ -1,6 +1,6 @@
 //go:build !(js && wasm)
 
-package main
+package policy
 
 import "testing"
 
@@ -15,7 +15,7 @@ func TestCheckDirURL(t *testing.T) {
 		"https://dir.example/?a=b#c":   {"https://dir.example", "dir.example"},
 	}
 	for in, want := range ok {
-		clean, host, err := checkDirURL(in)
+		clean, host, err := CheckDirURL(in)
 		if err != nil || clean != want[0] || host != want[1] {
 			t.Errorf("%q: %q %q %v, want %v", in, clean, host, err, want)
 		}
@@ -25,7 +25,7 @@ func TestCheckDirURL(t *testing.T) {
 		"http://127.0.0.1.evil.example", "ftp://dir.example", "javascript:alert(1)", "https://user:pw@dir.example",
 		"https://", "https:dir.example", "file:///etc/passwd", "http://localhost@evil.example",
 	} {
-		if clean, _, err := checkDirURL(in); err == nil {
+		if clean, _, err := CheckDirURL(in); err == nil {
 			t.Errorf("%q was accepted as %q", in, clean)
 		}
 	}
@@ -34,7 +34,7 @@ func TestCheckDirURL(t *testing.T) {
 // The word that confirms erasing is exact: a lower-case "erase" is not it.
 func TestEraseWordIsExact(t *testing.T) {
 	for typed, want := range map[string]bool{"ERASE": true, " ERASE ": true, "erase": false, "Erase": false, "ERASE!": false, "": false, "ERAS": false} {
-		if got := eraseWordMatches(typed, "ERASE"); got != want {
+		if got := EraseWordMatches(typed, "ERASE"); got != want {
 			t.Errorf("%q: %v", typed, got)
 		}
 	}

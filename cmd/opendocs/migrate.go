@@ -17,7 +17,7 @@ import (
 // OneDrive, into the folder the Save tab is showing. The access token is typed
 // into the tab (a real app gets it from its OAuth sign-in); ?driveapi= and
 // ?graphapi= point the clients at another address (a proxy, or a test server) but only
-// at this origin or a loopback host (see allowedEndpoint): a link must not be able to
+// at this origin or a loopback host (see policy.AllowedEndpoint): a link must not be able to
 // send the typed token to another host.
 func newMigrate(u *ui, renderUI func()) *migrate.Session {
 	q := js.Global().Get("URLSearchParams").New(js.Global().Get("location").Get("search"))
