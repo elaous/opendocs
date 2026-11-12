@@ -15,6 +15,7 @@ import (
 
 	"github.com/elaous/gojiberry/speechcoach"
 	"github.com/elaous/gojiberry/transfer"
+	"github.com/elaous/opendocs/internal/searchindex"
 	"github.com/elaous/xango"
 )
 
@@ -36,8 +37,8 @@ type speechUI struct {
 	render   func()
 	host     speechHost
 
-	// kept between visits (speechkeep.go): only when the person asked, and sealed
-	key    func() (key []byte, v sealedVault, why string)
+	// kept between visits (internal/speechstore): only when the person asked, and sealed
+	key    func() (key []byte, v searchindex.SealedVault, why string)
 	keep   bool
 	kept   map[string]bool // the recordings the vault is known to hold
 	loaded bool            // the kept recordings were read this visit

@@ -1,4 +1,4 @@
-package main
+package speechstore
 
 import (
 	"sort"
@@ -36,14 +36,14 @@ func takeOf(prompt string, n int) speechcoach.Entry {
 // Kept recordings come back whole under the same key; nothing readable is in the vault; a retake replaces the
 // old take in the vault; a changed one, or one sealed under another key, is dropped.
 func TestKeptRecordingsAreSealedAndComeBack(t *testing.T) {
-	key, _ := speechSealKey([]byte("device secret"))
-	other, _ := speechSealKey([]byte("another secret"))
+	key, _ := SpeechSealKey([]byte("device secret"))
+	other, _ := SpeechSealKey([]byte("another secret"))
 	v := speechVault{}
 	var d speechcoach.Dataset
 	d.Add(takeOf("good morning", 1))
 	d.Add(takeOf("thank you", 2))
 	kept := map[string]bool{}
-	if err := keepSpeech(v, key, &d, kept); err != nil {
+	if err := KeepSpeech(v, key, &d, kept); err != nil {
 		t.Fatal(err)
 	}
 	for name, b := range v {
@@ -53,14 +53,14 @@ func TestKeptRecordingsAreSealedAndComeBack(t *testing.T) {
 	}
 	// a retake of one phrase replaces its take: the old sealed entry leaves the vault
 	d.Add(takeOf("good morning", 3))
-	if err := keepSpeech(v, key, &d, kept); err != nil {
+	if err := KeepSpeech(v, key, &d, kept); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(v.Names("speech/e/")); n != 2 {
 		t.Errorf("the vault holds %d recordings, want 2: %v", n, v.Names("speech/"))
 	}
 	var back speechcoach.Dataset
-	n, err := loadSpeech(v, key, &back, map[string]bool{})
+	n, err := LoadSpeech(v, key, &back, map[string]bool{})
 	if err != nil || n != 2 || back.Len() != 2 {
 		t.Fatalf("loaded %d (%v), dataset %d", n, err, back.Len())
 	}
@@ -75,7 +75,7 @@ func TestKeptRecordingsAreSealedAndComeBack(t *testing.T) {
 		break
 	}
 	var partial speechcoach.Dataset
-	if n, err := loadSpeech(v, key, &partial, map[string]bool{}); err != nil || n != 1 {
+	if n, err := LoadSpeech(v, key, &partial, map[string]bool{}); err != nil || n != 1 {
 		t.Errorf("after a change: loaded %d (%v), want 1", n, err)
 	}
 	if len(v.Names("speech/e/")) != 1 {
@@ -84,7 +84,7 @@ func TestKeptRecordingsAreSealedAndComeBack(t *testing.T) {
 
 	// another key opens nothing, and the vault is wiped
 	var wrong speechcoach.Dataset
-	if n, err := loadSpeech(v, other, &wrong, map[string]bool{}); err == nil || n != 0 || wrong.Len() != 0 {
+	if n, err := LoadSpeech(v, other, &wrong, map[string]bool{}); err == nil || n != 0 || wrong.Len() != 0 {
 		t.Errorf("another key: %d %v", n, err)
 	}
 	if len(v) != 0 {
@@ -94,44 +94,44 @@ func TestKeptRecordingsAreSealedAndComeBack(t *testing.T) {
 
 // Deleting everything empties the vault; corrections are kept sealed and come back.
 func TestKeptCorrectionsAndDeletion(t *testing.T) {
-	key, _ := speechSealKey([]byte("device secret"))
+	key, _ := SpeechSealKey([]byte("device secret"))
 	v := speechVault{}
 	var d speechcoach.Dataset
 	d.Add(takeOf("hello", 1))
 	kept := map[string]bool{}
 	c := &speechcoach.Corrections{}
 	c.Learn("meet me at the whether station", "meet me at the weather station")
-	if err := keepSpeech(v, key, &d, kept); err != nil {
+	if err := KeepSpeech(v, key, &d, kept); err != nil {
 		t.Fatal(err)
 	}
-	if err := keepCorrections(v, key, c); err != nil {
+	if err := KeepCorrections(v, key, c); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(v[keptSpeechCorr]), "weather") {
 		t.Error("the corrections are readable in the vault")
 	}
-	back := loadCorrections(v, key)
+	back := LoadCorrections(v, key)
 	if back.Len() != c.Len() || len(back.Suggest("the whether report")) == 0 {
 		t.Errorf("corrections came back as %d pairs", back.Len())
 	}
-	if got := loadCorrections(v, mustKey(t, "another")); got.Len() != 0 {
+	if got := LoadCorrections(v, mustKey(t, "another")); got.Len() != 0 {
 		t.Error("another key read the corrections")
 	}
 	d.Clear()
-	if err := keepSpeech(v, key, &d, kept); err != nil {
+	if err := KeepSpeech(v, key, &d, kept); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(v.Names("speech/e/")); n != 0 {
 		t.Errorf("recordings remain after delete: %v", v.Names("speech/"))
 	}
-	wipeSpeech(v)
+	WipeSpeech(v)
 	if len(v) != 0 {
 		t.Errorf("wipe left %v", v.Names(""))
 	}
 }
 
 func mustKey(t *testing.T, s string) []byte {
-	k, err := speechSealKey([]byte(s))
+	k, err := SpeechSealKey([]byte(s))
 	if err != nil {
 		t.Fatal(err)
 	}

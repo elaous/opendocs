@@ -13,6 +13,8 @@ import (
 
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/speechcoach"
+	"github.com/elaous/opendocs/internal/searchindex"
+	"github.com/elaous/opendocs/internal/speechstore"
 	"github.com/elaous/xango"
 	"github.com/elaous/xango/domrt"
 )
@@ -21,8 +23,8 @@ import (
 
 // speechKeyFor is the key the Speech tab's kept data is sealed under, with the vault, or why there is none. With an
 // encrypted store it is the unlocked owner key's (so a locked store keeps and reads nothing); without one, the
-// per-device key the browser holds non-extractable (see speechkeep.go).
-func (u *ui) speechKeyFor() ([]byte, sealedVault, string) {
+// per-device key the browser holds non-extractable (see internal/speechstore).
+func (u *ui) speechKeyFor() ([]byte, searchindex.SealedVault, string) {
 	var secret []byte
 	if e := u.enc; e != nil && (e.broken != nil || e.store.Enabled()) {
 		if e.broken != nil {
@@ -40,7 +42,7 @@ func (u *ui) speechKeyFor() ([]byte, sealedVault, string) {
 		}
 		secret = s
 	}
-	key, err := speechSealKey(secret)
+	key, err := speechstore.SpeechSealKey(secret)
 	if err != nil {
 		return nil, nil, T("speech.keepNoKey", "This browser cannot hold a key for them, so they are not kept.")
 	}
@@ -60,8 +62,8 @@ func (s *speechUI) loadKept() {
 			s.render()
 			return
 		}
-		n, err := loadSpeech(v, key, &s.data, s.kept)
-		s.corr = loadCorrections(v, key)
+		n, err := speechstore.LoadSpeech(v, key, &s.data, s.kept)
+		s.corr = speechstore.LoadCorrections(v, key)
 		switch {
 		case err != nil:
 			s.message = T("speech.keptBad", "The recordings kept on this device could not be opened, so they were removed.")
@@ -84,9 +86,9 @@ func (s *speechUI) persist() {
 			s.render()
 			return
 		}
-		if err := keepSpeech(v, key, &s.data, s.kept); err != nil {
+		if err := speechstore.KeepSpeech(v, key, &s.data, s.kept); err != nil {
 			s.message = T("speech.keepFailed", "The recordings could not be kept on this device.")
-		} else if err := keepCorrections(v, key, s.corr); err != nil {
+		} else if err := speechstore.KeepCorrections(v, key, s.corr); err != nil {
 			s.message = T("speech.keepFailed", "The recordings could not be kept on this device.")
 		}
 		s.render()
@@ -115,7 +117,7 @@ func (s *speechUI) setKeep(on bool) {
 		}
 		s.keep, s.kept = false, map[string]bool{}
 		lsSet(speechKeepKey, "")
-		wipeSpeech(idbVault{})
+		speechstore.WipeSpeech(idbVault{})
 		_ = v
 		s.message = T("speech.keepOff", "Nothing is kept on this device any more. What is open in this page stays until you close it.")
 		s.render()

@@ -1,4 +1,4 @@
-package main
+package searchindex
 
 import (
 	"context"
@@ -29,8 +29,8 @@ import (
 // An index that cannot be opened (damaged, changed, sealed under another key: another owner list, another
 // device key) is dropped and rebuilt from the documents; docsearch.Open refuses it.
 
-// sealedVault keeps named byte strings on the device.
-type sealedVault interface {
+// SealedVault keeps named byte strings on the device.
+type SealedVault interface {
 	// Get returns nil, nil when nothing is kept under name.
 	Get(name string) ([]byte, error)
 	Put(name string, data []byte) error
@@ -40,8 +40,8 @@ type sealedVault interface {
 // keptName is where the index of a place is kept.
 func keptName(target string) string { return "index/" + target }
 
-// searchKey is the key that seals the index of target, from a secret the person holds.
-func searchKey(secret []byte, target string) ([]byte, error) {
+// SearchKey is the key that seals the index of target, from a secret the person holds.
+func SearchKey(secret []byte, target string) ([]byte, error) {
 	if len(secret) == 0 {
 		return nil, errors.New("no secret to seal the search index with")
 	}
@@ -74,7 +74,7 @@ type kept struct {
 // index is not tried again) and an empty index is returned, to be built from the documents. A change that
 // cannot be applied (lost, altered) ends the chain there and the later ones are removed: the refresh reads
 // again what they would have said.
-func openKept(v sealedVault, target string, key []byte) (ix *docsearch.Index, k kept, opened bool) {
+func openKept(v SealedVault, target string, key []byte) (ix *docsearch.Index, k kept, opened bool) {
 	if v == nil || key == nil {
 		return &docsearch.Index{}, kept{}, false
 	}
@@ -105,7 +105,7 @@ func openKept(v sealedVault, target string, key []byte) (ix *docsearch.Index, k 
 }
 
 // dropDeltas removes the changes of target from the one numbered from on.
-func dropDeltas(v sealedVault, target string, from int) {
+func dropDeltas(v SealedVault, target string, from int) {
 	for seq := from; ; seq++ {
 		d, err := v.Get(deltaName(target, seq))
 		if err != nil || d == nil {
@@ -116,7 +116,7 @@ func dropDeltas(v sealedVault, target string, from int) {
 }
 
 // keepIndex seals ix whole under key and keeps it for target as the new base, dropping the changes of the old one.
-func keepIndex(v sealedVault, target string, key []byte, ix *docsearch.Index, old kept) (kept, error) {
+func keepIndex(v SealedVault, target string, key []byte, ix *docsearch.Index, old kept) (kept, error) {
 	if v == nil || key == nil {
 		return kept{}, nil
 	}
@@ -134,7 +134,7 @@ func keepIndex(v sealedVault, target string, key []byte, ix *docsearch.Index, ol
 
 // keepChange keeps what one refresh changed as the next change after the base; when there is no base yet, the
 // changes have grown to half the base or there are many of them, the whole index is sealed as a new base instead.
-func keepChange(v sealedVault, target string, key []byte, ix *docsearch.Index, k kept, res docsearch.Result) (kept, error) {
+func keepChange(v SealedVault, target string, key []byte, ix *docsearch.Index, k kept, res docsearch.Result) (kept, error) {
 	if v == nil || key == nil {
 		return kept{}, nil
 	}
@@ -153,11 +153,11 @@ func keepChange(v sealedVault, target string, key []byte, ix *docsearch.Index, k
 	return k, nil
 }
 
-// indexCache is the index of the page, with what it belongs to: the place it indexes and the key it is
+// IndexCache is the index of the page, with what it belongs to: the place it indexes and the key it is
 // sealed under. It is loaded from the sealed copy (the base and its changes) at the first search of a visit,
 // and each refresh that changed something keeps only that change.
-type indexCache struct {
-	ix     docsearch.Index
+type IndexCache struct {
+	Index  docsearch.Index
 	target string
 	tag    string // keyTag of the key the index was loaded under ("" when there is none)
 	set    bool
@@ -165,22 +165,22 @@ type indexCache struct {
 	k      kept
 }
 
-// refresh brings the index up to date with view, the documents of target, loading the sealed copy first
+// Refresh brings the index up to date with view, the documents of target, loading the sealed copy first
 // when this is the first call for this place and key. key is nil when the index may not be kept (a locked
 // encrypted store, a browser without a device key): the index is then only in memory, and an index that
 // was built under another key (or none) is dropped. loaded says the sealed copy was used.
-func (c *indexCache) refresh(ctx context.Context, v sealedVault, target string, key []byte, view docstore.Adapter) (res docsearch.Result, loaded bool, err error) {
+func (c *IndexCache) Refresh(ctx context.Context, v SealedVault, target string, key []byte, view docstore.Adapter) (res docsearch.Result, loaded bool, err error) {
 	tag := ""
 	if key != nil {
 		tag = keyTag(key)
 	}
 	if !c.set || c.target != target || c.tag != tag {
-		c.ix, c.target, c.tag, c.set, c.stored, c.k = docsearch.Index{}, target, tag, true, false, kept{}
+		c.Index, c.target, c.tag, c.set, c.stored, c.k = docsearch.Index{}, target, tag, true, false, kept{}
 		if p, k, ok := openKept(v, target, key); ok {
-			c.ix, c.k, c.stored, loaded = *p, k, true, true
+			c.Index, c.k, c.stored, loaded = *p, k, true, true
 		}
 	}
-	res, err = docsearch.Refresh(ctx, &c.ix, view, docsearch.FromDocfile)
+	res, err = docsearch.Refresh(ctx, &c.Index, view, docsearch.FromDocfile)
 	if err != nil {
 		return res, loaded, err
 	}
@@ -188,7 +188,7 @@ func (c *indexCache) refresh(ctx context.Context, v sealedVault, target string, 
 		c.stored = false
 	}
 	if key != nil && !c.stored {
-		if nk, kerr := keepChange(v, target, key, &c.ix, c.k, res); kerr == nil {
+		if nk, kerr := keepChange(v, target, key, &c.Index, c.k, res); kerr == nil {
 			c.k, c.stored = nk, true
 		}
 	}

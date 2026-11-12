@@ -12,7 +12,7 @@ import (
 	"github.com/elaous/xango/domrt/browser"
 )
 
-// The browser side of the sealed search index (searchkeep.go): the sealed bytes in IndexedDB (not in
+// The browser side of the sealed search index (internal/searchindex): the sealed bytes in IndexedDB (not in
 // localStorage, which the browser target's documents share with a small quota), and the per-device
 // secret as a non-extractable Ed25519 key in the same database. The secret is the key's signature of a
 // fixed statement: a script in the page can ask for it while the page is open, but nobody can take the
@@ -36,7 +36,7 @@ func openSearchDB() (*browser.Database, error) {
 	})
 }
 
-// idbVault is the sealedVault over IndexedDB.
+// idbVault is the searchindex.SealedVault over IndexedDB.
 type idbVault struct{}
 
 func (idbVault) Get(name string) (data []byte, err error) {

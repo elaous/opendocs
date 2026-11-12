@@ -12,6 +12,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docsearch"
 	"github.com/elaous/gojiberry/docstore"
+	"github.com/elaous/opendocs/internal/searchindex"
 	"github.com/elaous/xango"
 )
 
@@ -19,9 +20,9 @@ import (
 // page saves to (read through that place's own adapter, so an encrypted store is searched after it is
 // unlocked, on this device), and the replace across documents with its preview and undo.
 type searchAll struct {
-	cache    indexCache // the index, loaded from its sealed copy at the first search of a visit
-	read     int        // documents the last sync read (the others were as the index had them)
-	loaded   bool       // the last sync started from the sealed copy kept on this device
+	cache    searchindex.IndexCache // the index, loaded from its sealed copy at the first search of a visit
+	read     int                    // documents the last sync read (the others were as the index had them)
+	loaded   bool                   // the last sync started from the sealed copy kept on this device
 	synced   bool
 	query    string
 	repl     string
@@ -30,8 +31,8 @@ type searchAll struct {
 	keyToID  map[string]string // the store key of a document to its ID, for Open
 	searched bool
 	plan     *docsearch.Plan
-	applied  []replacedDoc   // what the last replacement wrote, for Undo
-	picked   map[string]bool // the documents the person left ticked in the preview
+	applied  []searchindex.ReplacedDoc // what the last replacement wrote, for Undo
+	picked   map[string]bool           // the documents the person left ticked in the preview
 	message  string
 	errText  string
 	view     docstore.Adapter // the documents' own keys in the current place
@@ -53,7 +54,7 @@ func (u *ui) adapterFor(target string) docstore.Adapter {
 // key derived from the unlocked owner key, so it is neither read nor written while the store is locked
 // (or its key list could not be trusted), and never kept under a key the storage can read; any other place
 // uses the per-device key the browser keeps non-extractable (searchvault_js.go).
-func (u *ui) searchKeyFor(target string) ([]byte, sealedVault) {
+func (u *ui) searchKeyFor(target string) ([]byte, searchindex.SealedVault) {
 	var secret []byte
 	if e := u.enc; e != nil && target == encTarget && (e.broken != nil || e.store.Enabled()) {
 		if e.broken != nil {
@@ -71,7 +72,7 @@ func (u *ui) searchKeyFor(target string) ([]byte, sealedVault) {
 		}
 		secret = s
 	}
-	key, err := searchKey(secret, target)
+	key, err := searchindex.SearchKey(secret, target)
 	if err != nil {
 		return nil, nil
 	}
@@ -99,7 +100,7 @@ func (u *ui) syncSearchAll(ctx context.Context) error {
 	}
 	sa.view = docsearch.Subset(base, keys)
 	key, vault := u.searchKeyFor(target)
-	res, loaded, err := sa.cache.refresh(ctx, vault, target, key, sa.view)
+	res, loaded, err := sa.cache.Refresh(ctx, vault, target, key, sa.view)
 	if err != nil {
 		return err
 	}
@@ -122,7 +123,7 @@ func (u *ui) runSearchAll(renderUI func()) {
 			sa.errText = err.Error()
 			return nil
 		}
-		sa.hits, sa.searched = sa.cache.ix.Search(sa.query, 50), true
+		sa.hits, sa.searched = sa.cache.Index.Search(sa.query, 50), true
 		if len(sa.hits) == 0 {
 			u.announce(T("a11y.noMatches", "No matches"))
 		} else {
@@ -185,7 +186,7 @@ func (u *ui) applyReplaceAll() {
 	plan, keyToID := sa.plan, sa.keyToID
 	target, _ := u.saver.Where()
 	u.saver.Pending.Run(func(ctx context.Context) error {
-		done, conflicts, err := applyReplace(ctx, u.saver.Saver, target, u.saver.Author,
+		done, conflicts, err := searchindex.ApplyReplace(ctx, u.saver.Saver, target, u.saver.Author,
 			T("search.versionName", "Before replace in all documents"), plan, keyToID, only)
 		if err != nil {
 			sa.errText = err.Error()
@@ -214,7 +215,7 @@ func (u *ui) undoReplaceAll() {
 	done := sa.applied
 	target, _ := u.saver.Where()
 	u.saver.Pending.Run(func(ctx context.Context) error {
-		restored, kept, err := undoReplace(ctx, u.saver.Saver, target, done)
+		restored, kept, err := searchindex.UndoReplace(ctx, u.saver.Saver, target, done)
 		if err != nil {
 			sa.errText = err.Error()
 			return nil
@@ -252,8 +253,8 @@ func (u *ui) searchAllPanel(renderUI func()) xango.Node {
 	}
 	if sa.synced {
 		nodes = append(nodes, xango.El("p", []xango.Attr{xango.A("id", "sa-index"), xango.A("style", "font-size:12px;margin:2px 0"),
-			xango.A("data-indexed", strconv.Itoa(sa.cache.ix.Len())), xango.A("data-read", strconv.Itoa(sa.read)), xango.A("data-kept", strconv.FormatBool(sa.loaded))},
-			xango.Text(T("search.indexStatus", "%d documents are indexed on this device; %d were read this time.", sa.cache.ix.Len(), sa.read))))
+			xango.A("data-indexed", strconv.Itoa(sa.cache.Index.Len())), xango.A("data-read", strconv.Itoa(sa.read)), xango.A("data-kept", strconv.FormatBool(sa.loaded))},
+			xango.Text(T("search.indexStatus", "%d documents are indexed on this device; %d were read this time.", sa.cache.Index.Len(), sa.read))))
 	}
 	if sa.searched {
 		if len(sa.hits) == 0 {

@@ -1,4 +1,4 @@
-package main
+package searchindex
 
 import (
 	"context"
@@ -17,19 +17,19 @@ import (
 // saver.Save (the catalog, the checksum and the previous copy stay in order) and, before that, the text
 // as it was is kept as a version, so the history keeps the old text and Undo is a restore of it.
 
-// replacedDoc is one document that was replaced, with what Undo needs.
-type replacedDoc struct {
+// ReplacedDoc is one document that was replaced, with what Undo needs.
+type ReplacedDoc struct {
 	id    string
 	codec docfile.Codec
 	old   docfile.Document // as it was before the replacement
 	wrote int64            // the Updated stamp the replacement was saved with
 }
 
-// applyReplace writes the planned replacement to the documents of only (store keys, as in the plan),
+// ApplyReplace writes the planned replacement to the documents of only (store keys, as in the plan),
 // each one only if it is still as the plan read it. keyToID maps the store keys to the documents' IDs.
 // title is the label of the version kept (translated by the caller). A document saved since the plan was
 // made is left alone and returned in conflicts.
-func applyReplace(ctx context.Context, s *saver.Saver, target, author, title string, plan *docsearch.Plan, keyToID map[string]string, only []string) (done []replacedDoc, conflicts []string, err error) {
+func ApplyReplace(ctx context.Context, s *saver.Saver, target, author, title string, plan *docsearch.Plan, keyToID map[string]string, only []string) (done []ReplacedDoc, conflicts []string, err error) {
 	for _, key := range only {
 		if err := ctx.Err(); err != nil {
 			return done, conflicts, err
@@ -76,14 +76,14 @@ func applyReplace(ctx context.Context, s *saver.Saver, target, author, title str
 		if err != nil {
 			return done, conflicts, err
 		}
-		done = append(done, replacedDoc{id: id, codec: entry.Format, old: cur, wrote: saved.Updated.UnixNano()})
+		done = append(done, ReplacedDoc{id: id, codec: entry.Format, old: cur, wrote: saved.Updated.UnixNano()})
 	}
 	return done, conflicts, nil
 }
 
-// undoReplace puts back the text each replaced document had, unless it was saved again since (it is then
+// UndoReplace puts back the text each replaced document had, unless it was saved again since (it is then
 // returned in kept, so a later edit is never thrown away).
-func undoReplace(ctx context.Context, s *saver.Saver, target string, done []replacedDoc) (restored, kept int, err error) {
+func UndoReplace(ctx context.Context, s *saver.Saver, target string, done []ReplacedDoc) (restored, kept int, err error) {
 	for _, d := range done {
 		if err := ctx.Err(); err != nil {
 			return restored, kept, err
