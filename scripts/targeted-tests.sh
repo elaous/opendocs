@@ -45,12 +45,12 @@ for f in "${changed[@]}"; do
       e2e_changed=1
       continue
       ;;
-    app.xg | index.html | files-worker.js | nginx.conf | static/*)
+    cmd/opendocs/app.xg | cmd/opendocs/index.html | cmd/opendocs/files-worker.js | cmd/opendocs/static/*)
       e2e_changed=1
-      direct+=("$module")
+      direct+=("$module/cmd/opendocs")
       continue
       ;;
-    *.md | LICENSE | NOTICE | .gitignore | .dockerignore | .github/* | scripts/*)
+    *.md | LICENSE | NOTICE | nginx.conf | .gitignore | .dockerignore | .github/* | scripts/*)
       continue
       ;;
   esac

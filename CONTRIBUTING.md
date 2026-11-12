@@ -17,7 +17,7 @@ OpenDocs needs Go 1.26 or later. The gojiberry and xango modules are fetched lik
 ```bash
 make vet test                                   # vet natively, for js/wasm and for each build-tag set, test natively
 make lint                                       # same tag sets; needs golangci-lint v2.15.0, the version CI pins
-make generate                                   # regenerate app.xg.go after editing app.xg
+make generate                                   # regenerate cmd/opendocs/app.xg.go after editing app.xg
 scripts/targeted-tests.sh                       # test only the packages affected by your diff against origin/main
 scripts/targeted-tests.sh --list encstore/anchor.go   # show what a change to a file would run
 ```

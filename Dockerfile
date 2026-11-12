@@ -3,10 +3,10 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o /site/main.wasm . \
- && GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o /site/files.wasm ./files \
- && cp index.html files-worker.js /site/ \
- && cp static/* /site/ \
+RUN GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o /site/main.wasm ./cmd/opendocs \
+ && GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o /site/files.wasm ./cmd/opendocs/files \
+ && cp cmd/opendocs/index.html cmd/opendocs/files-worker.js /site/ \
+ && cp cmd/opendocs/static/* /site/ \
  && cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" /site/wasm_exec.js
 RUN go tool wasmdist -brotli off /site
 

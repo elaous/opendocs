@@ -1,3 +1,5 @@
+APP := ./cmd/opendocs
+APPDIR := cmd/opendocs
 SHOWCASE_DIST ?= dist/showcase
 PORT ?= 8080
 
@@ -6,7 +8,7 @@ all: generate vet test dist
 
 .PHONY: generate
 generate:
-	go tool xgc .
+	go tool xgc $(APP)
 
 .PHONY: vet
 vet:
@@ -58,10 +60,10 @@ a11y-test:
 dist:
 	rm -rf dist
 	mkdir -p $(SHOWCASE_DIST)
-	GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o $(SHOWCASE_DIST)/main.wasm .
-	GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o $(SHOWCASE_DIST)/files.wasm ./files
-	cp index.html files-worker.js $(SHOWCASE_DIST)/
-	cp static/* $(SHOWCASE_DIST)/
+	GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o $(SHOWCASE_DIST)/main.wasm $(APP)
+	GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o $(SHOWCASE_DIST)/files.wasm $(APP)/files
+	cp $(APPDIR)/index.html $(APPDIR)/files-worker.js $(SHOWCASE_DIST)/
+	cp $(APPDIR)/static/* $(SHOWCASE_DIST)/
 	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" $(SHOWCASE_DIST)/wasm_exec.js
 	go tool wasmdist $(SHOWCASE_DIST)
 
