@@ -14,7 +14,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/lang"
 	"github.com/elaous/gojiberry/spell"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 const customWordsKey = "showcase:dictionary"

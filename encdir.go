@@ -12,9 +12,9 @@ import (
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/components"
-	"github.com/elaous/gojiberry/xango"
 	"github.com/elaous/opendocs/dirclient"
 	"github.com/elaous/opendocs/encstore"
+	"github.com/elaous/xango"
 )
 
 // The key directory of a docstore server, for the People tab: find a person by e-mail (the

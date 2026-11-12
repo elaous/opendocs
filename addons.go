@@ -8,8 +8,8 @@ import (
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/addons"
-	"github.com/elaous/gojiberry/domrt"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
+	"github.com/elaous/xango/domrt"
 )
 
 // The add-ons registry. Things that need a heavy runtime or a model the program should not carry (speech, vision,

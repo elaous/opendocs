@@ -5,7 +5,7 @@ package main
 import (
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // formatToolbar is the row of icon buttons for the formatting commands people use most (roadmap "Button icons"):

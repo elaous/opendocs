@@ -8,8 +8,8 @@ import (
 	"strings"
 	"syscall/js"
 
-	"github.com/elaous/gojiberry/domrt"
 	"github.com/elaous/gojiberry/translate"
+	"github.com/elaous/xango/domrt"
 )
 
 // localTranslator is translate.Translator over the translate add-on (window.addons.translate): the text is translated

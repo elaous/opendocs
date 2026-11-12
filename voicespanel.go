@@ -7,7 +7,7 @@ import (
 
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/voice/read"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // The Reader voices tab: which engine reads aloud (the voices the browser offers, or voices downloaded into the page)

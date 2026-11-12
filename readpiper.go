@@ -13,9 +13,9 @@ import (
 	"syscall/js"
 	"time"
 
-	"github.com/elaous/gojiberry/domrt"
 	"github.com/elaous/gojiberry/voice/read/hub"
 	"github.com/elaous/gojiberry/voice/read/piper"
+	"github.com/elaous/xango/domrt"
 )
 
 // The page's side of the Piper adapter (voice/read/piper): the pieces of the browser the adapter's ports stand for.

@@ -12,7 +12,7 @@ import (
 	collabxango "github.com/elaous/gojiberry/collab/xango"
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/transfer"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 	"net/http"
 	"slices"
 	"strings"

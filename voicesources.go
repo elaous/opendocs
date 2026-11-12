@@ -15,7 +15,7 @@ import (
 	"github.com/elaous/gojiberry/voice/read"
 	"github.com/elaous/gojiberry/voice/read/hub"
 	"github.com/elaous/gojiberry/voice/read/piper"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // The sources of reader voices, in the Reader voices tab: the project's hub (four voices whose terms have been read, with

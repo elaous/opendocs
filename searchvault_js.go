@@ -8,8 +8,8 @@ import (
 	"strings"
 	"syscall/js"
 
-	"github.com/elaous/gojiberry/domrt"
-	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/xango/domrt"
+	"github.com/elaous/xango/domrt/browser"
 )
 
 // The browser side of the sealed search index (searchkeep.go): the sealed bytes in IndexedDB (not in

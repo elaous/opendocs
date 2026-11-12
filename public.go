@@ -14,7 +14,7 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/docfile"
 	"github.com/elaous/gojiberry/docstore/public/client"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // The Public link tab is the browser's side of the public offer (docs/public-docstore.md): no account, one

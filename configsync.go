@@ -14,7 +14,7 @@ import (
 	"github.com/elaous/gojiberry/fonts"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/gojiberry/userconfig"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // What else the settings store (package userconfig) holds for the person besides saved themes (themelib.go):

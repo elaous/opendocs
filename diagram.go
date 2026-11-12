@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/elaous/gojiberry/canvas"
-	"github.com/elaous/gojiberry/domrt"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
+	"github.com/elaous/xango/domrt"
 )
 
 // Diagrams (the diagram add-on, window.addons.diagram): a flowchart or a map drawn from a description in the add-on's own

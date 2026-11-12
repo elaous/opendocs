@@ -9,7 +9,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docdiff"
 	"github.com/elaous/gojiberry/docfile"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // awayState follows a shared document through a break in the connection. When the connection comes back,

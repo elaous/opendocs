@@ -14,7 +14,7 @@ import (
 
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/osmmap"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // The map part of the Pictures tab (build tag exp_map, or experimental): a place named by an address, coordinates or a

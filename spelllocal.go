@@ -8,8 +8,8 @@ import (
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/addons"
-	"github.com/elaous/gojiberry/domrt"
 	"github.com/elaous/gojiberry/spell"
+	"github.com/elaous/xango/domrt"
 )
 
 // The spell add-on (window.addons.spell) keeps Hunspell dictionaries on the device so that spelling works offline in

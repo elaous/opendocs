@@ -4,7 +4,7 @@ import (
 	cv "github.com/elaous/gojiberry/canvas"
 	canvas "github.com/elaous/gojiberry/canvas/xango"
 	"github.com/elaous/gojiberry/export"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // runningHeader is the header of sheet n: the print layout's header with its fields filled in for that page

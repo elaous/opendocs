@@ -13,7 +13,7 @@ import (
 	"github.com/elaous/gojiberry/grammar"
 	"github.com/elaous/gojiberry/lang"
 	"github.com/elaous/gojiberry/translate"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // langState is the Language tab: which backends are set up (from the page's

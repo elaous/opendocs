@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/elaous/gojiberry/components"
-	"github.com/elaous/gojiberry/domrt"
 	"github.com/elaous/gojiberry/speechcoach"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
+	"github.com/elaous/xango/domrt"
 )
 
 // ---- recordings kept between visits ----

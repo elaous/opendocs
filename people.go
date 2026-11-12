@@ -11,7 +11,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docstore"
 	"github.com/elaous/gojiberry/user"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // peopleState is who can open the document, held in memory here: a real app keeps

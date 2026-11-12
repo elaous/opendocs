@@ -9,7 +9,7 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/script"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // The Scripts tab: a script a person wrote or pasted runs in a sandbox (an iframe with an opaque origin, a policy that

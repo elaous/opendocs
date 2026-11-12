@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/elaous/gojiberry/docstore"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // Share links (roadmap 75) in the People tab. The model is docstore.ACL, the one a server enforces: a
