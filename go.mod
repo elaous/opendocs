@@ -4,8 +4,8 @@ go 1.26.0
 
 require (
 	filippo.io/age v1.3.2
-	github.com/elaous/gojiberry v0.1.1
-	github.com/elaous/xango v0.1.0
+	github.com/elaous/gojiberry v0.1.2
+	github.com/elaous/xango v0.1.1
 	golang.org/x/crypto v0.58.0
 	rsc.io/qr v0.2.0
 )
