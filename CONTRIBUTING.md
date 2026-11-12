@@ -15,8 +15,8 @@ accepted on the terms in [Licence of contributions](#licence-of-contributions).
 OpenDocs needs Go 1.26 or later. The gojiberry and xango modules are fetched like any other dependency.
 
 ```bash
-make vet test                                   # vet natively and for js/wasm, test natively
-make lint                                       # needs golangci-lint v2.15.0, the version CI pins
+make vet test                                   # vet natively, for js/wasm and for each build-tag set, test natively
+make lint                                       # same tag sets; needs golangci-lint v2.15.0, the version CI pins
 make generate                                   # regenerate app.xg.go after editing app.xg
 scripts/targeted-tests.sh                       # test only the packages affected by your diff against origin/main
 scripts/targeted-tests.sh --list encstore/anchor.go   # show what a change to a file would run
@@ -49,7 +49,7 @@ request. A new test MUST carry the `e2e` build tag.
 
 ## Continuous integration
 
-Pull requests run the tests affected by the diff and the linter. `nightly.yml` runs the unit tests and a
+Pull requests run the tests affected by the diff and the linter over every build-tag set the Makefile lists. `nightly.yml` runs the unit tests and a
 build of the site; `e2e.yml` runs the browser end-to-end suite. A security workflow runs govulncheck. CodeQL and gosec live in the separate Code scanning workflow, which runs only when started manually while the repository is private; once the repository is public or has GitHub Code Security, its triggers SHOULD be restored to `pull_request`, `push` and `schedule`. No workflow needs a secret.
 
 ## Licence of contributions

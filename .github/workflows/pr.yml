@@ -103,3 +103,44 @@ jobs:
         with:
           version: v2.15.0
           args: --build-tags e2e,experimental ./...
+
+      - name: Run golangci-lint for js/wasm with forms
+        if: steps.changes.outputs.go == 'true'
+        uses: golangci/golangci-lint-action@v8
+        env:
+          GOOS: js
+          GOARCH: wasm
+        with:
+          version: v2.15.0
+          args: --build-tags exp_forms ./...
+
+      - name: Run golangci-lint for js/wasm with maps
+        if: steps.changes.outputs.go == 'true'
+        uses: golangci/golangci-lint-action@v8
+        env:
+          GOOS: js
+          GOARCH: wasm
+        with:
+          version: v2.15.0
+          args: --build-tags exp_map ./...
+
+      - name: Run golangci-lint for the end-to-end tests with forms
+        if: steps.changes.outputs.go == 'true'
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+          args: --build-tags e2e,exp_forms ./...
+
+      - name: Run golangci-lint for the end-to-end tests with maps
+        if: steps.changes.outputs.go == 'true'
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+          args: --build-tags e2e,exp_map ./...
+
+      - name: Run golangci-lint for the end-to-end tests with text formats
+        if: steps.changes.outputs.go == 'true'
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+          args: --build-tags e2e,exp_textformats ./...

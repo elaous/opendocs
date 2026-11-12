@@ -49,10 +49,15 @@ Open the served address in a browser. `?nosw` in the address leaves out the serv
 ## Test
 
 ```bash
-make vet test    # go vet natively and for js/wasm (also with -tags experimental), then go test natively
-make lint        # golangci-lint natively and for js/wasm (also with the experimental tag)
+make vet test    # go vet natively, for js/wasm and for every build-tag set below, then go test natively
+make lint        # golangci-lint over the same build-tag sets
 make generate    # regenerates app.xg.go from app.xg
 ```
+
+`make vet` and `make lint` check these build-tag sets: for js/wasm, no tag, `experimental`, `exp_forms` and `exp_map`; for the
+e2e files, `e2e` plus none of them, `experimental`, `exp_forms`, `exp_map` or `exp_textformats`. Together they compile every
+file and every `_off.go` complement. A new tag, or a new file gated on a new combination of tags, MUST get a row in the `vet` and
+`lint` targets of the Makefile, in `.github/workflows/pr.yml` and in `scripts/targeted-tests.sh`.
 
 `go test ./...` runs the unit tests of the root package, `dirclient` and `encstore`. The page itself is `js/wasm`
 code, so the unit tests cover only its parts that also build natively; the rest is type-checked with
@@ -78,7 +83,7 @@ GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run TestAboutTab .   # o
   set it yourself when you run `go test` directly.
 - Chromium is found from the `CHROMIUM` environment variable, then `PLAYWRIGHT_CHROMIUM`, then `/opt/pw-browsers/chromium`,
   then `chromium`, `chromium-browser`, `google-chrome`, `google-chrome-stable` or `chrome` on `PATH`.
-- `make vet` and `make lint` also type-check the e2e files with `-tags e2e`, so they stay compilable.
+- `make vet` and `make lint` also type-check the e2e files with `-tags e2e` and the experimental tag sets above, so they stay compilable.
 - Flaky: in gojiberry's history `TestInsertAPictureAndDescribeIt` failed 3 of 15 runs on one branch and 1 of 15 on
   main (focus wait on the image description field), and `TestDraftDescriptionFromTheDescribeAddon` once in a full run.
   Both passed in the full runs made when the suite was moved here. Re-run a failure before treating it as a regression.
