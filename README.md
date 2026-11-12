@@ -5,8 +5,9 @@ A work-in-progress canvas text editor for zine production, built with gojiberry.
 OpenDocs is a canvas word processor, aimed at zine production, that runs entirely in the browser as WebAssembly. It
 is built with [Gojiberry](https://github.com/elaous/gojiberry) and [Xangô](https://github.com/elaous/xango) and is
 still a work in progress. The pages, the text and the editing are drawn on a canvas by gojiberry's `canvas` packages,
-and the menus, side panels and dialogs around it are DOM components built from the same state. It registers the editing features, document formats,
-accessibility checks, encrypted storage and other pieces gojiberry offers in one program.
+and the menus, side panels and dialogs around it are DOM components built from the same state. It registers the
+editing features, document formats, accessibility checks, encrypted storage and other pieces gojiberry offers in one
+program.
 
 This repository holds that program as a standalone Go module. The editor code originates from
 `examples/canvas-editor-showcase` in the gojiberry repository (commit
@@ -103,8 +104,8 @@ does not fit. This is a summary, not legal advice.
 - A changed version that is conveyed, or run as a network service, MUST offer its complete source to its users under the
   AGPL-3.0 (section 13 for network use).
 - The [NOTICE](NOTICE) file and the licence notices MUST be kept. The credits "Made with the Gojiberry project,
-  github.com/elaous/gojiberry" and "Made with the Xangô project, github.com/elaous/xango" MUST be kept wherever the work shows its own notices to its users (additional terms
-  under AGPL-3.0 section 7(b), stated in NOTICE).
+  github.com/elaous/gojiberry" and "Made with the Xangô project, github.com/elaous/xango" MUST be kept wherever the work
+  shows its own notices to its users (additional terms under AGPL-3.0 section 7(b), stated in NOTICE).
 - Contributions are accepted on the terms in [CONTRIBUTING.md](CONTRIBUTING.md).
 - Third-party material keeps its own licence: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
