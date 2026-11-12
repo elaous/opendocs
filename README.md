@@ -66,7 +66,7 @@ code, so the unit tests cover only its parts that also build natively; the rest 
 
 ## End-to-end tests
 
-The browser suite is 90 `e2e_*_test.go` files in the `e2e/` package (227 tests: 223 under `make e2e-test` and 4 experimental-only under `make e2e-test-experimental`; `TestFeatureShots` skips by design; they drive the page in headless
+The browser suite is 90 `e2e*_test.go` files and a `main_test.go` in the `e2e/` package (227 tests: 223 under `make e2e-test` and 4 experimental-only under `make e2e-test-experimental`; `TestFeatureShots` skips by design; they drive the page in headless
 Chromium through gojiberry's public `e2etest` and `screenreader` packages, see gojiberry `docs/e2e-helpers.md`). It was
 moved here from gojiberry's `examples/canvas-editor-showcase`. The files carry the `e2e` build tag, so `go test ./...`
 and `make test` do not run them, and a pull request does not either: the full suite takes about 20 to 30 minutes (21 minutes measured). The

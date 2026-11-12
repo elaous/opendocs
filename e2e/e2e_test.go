@@ -1,6 +1,6 @@
 //go:build e2e && !(js && wasm)
 
-package main
+package e2e
 
 import (
 	"encoding/base64"
