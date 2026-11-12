@@ -33,6 +33,8 @@ import (
 	"github.com/elaous/gojiberry/share"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/internal/canvasdoc"
+	"github.com/elaous/opendocs/internal/keymap"
+	"github.com/elaous/opendocs/internal/prefsdata"
 	"github.com/elaous/xango"
 	"github.com/elaous/xango/domrt"
 	"github.com/elaous/xango/domrt/browser"
@@ -193,8 +195,8 @@ func main() {
 	u.floating = func() []a11ycheck.Object { return floatingObjects(root) }
 	root.Redraw = redraw
 	defaults := stage.EffectiveKeymap()
-	stage.Keymap = decodeKeymap(lsGet(keymapKey)) // the person's own bindings from an earlier visit
-	keepKeymap := func() { lsSet(keymapKey, encodeKeymap(stage.Keymap)) }
+	stage.Keymap = keymap.DecodeKeymap(lsGet(keymapKey)) // the person's own bindings from an earlier visit
+	keepKeymap := func() { lsSet(keymapKey, keymap.EncodeKeymap(stage.Keymap)) }
 
 	var flow *canvas.TextFlow
 	var renderUI func()
@@ -459,7 +461,7 @@ func main() {
 
 	var domRoot *domrt.Root
 	u.cfgx.afterFont = func() { stage.ForgetFonts(); redraw(); renderUI() }
-	onPrefsSaved = func(p prefs) { u.pushPrefs(p, renderUI) }
+	onPrefsSaved = func(p prefsdata.Prefs) { u.pushPrefs(p, renderUI) }
 	renderUI = func() {
 		u.configTick(renderUI)
 		u.usage.noteTab(u.tab)
@@ -1069,12 +1071,12 @@ func main() {
 
 	initLocale()
 	applyPrefs(curPrefs)
-	state.NoAutoClose, state.TextScale, state.PeerPalette, state.StrongCaret = curPrefs.Close == "off", curPrefs.textScale(), curPrefs.peerPalette(), curPrefs.Contrast == "more"
+	state.NoAutoClose, state.TextScale, state.PeerPalette, state.StrongCaret = curPrefs.Close == "off", curPrefs.TextScale(), curPrefs.PeerPalette(), curPrefs.Contrast == "more"
 	state.Typewriter = curPrefs.Typewriter == "on"
 	state.TypewriterX = curPrefs.TypewriterX == "on"
 	onLocale = renderUI
 	onPrefs = func() {
-		nc, ts, pp, sc, tw, twx := curPrefs.Close == "off", curPrefs.textScale(), curPrefs.peerPalette(), curPrefs.Contrast == "more", curPrefs.Typewriter == "on", curPrefs.TypewriterX == "on"
+		nc, ts, pp, sc, tw, twx := curPrefs.Close == "off", curPrefs.TextScale(), curPrefs.PeerPalette(), curPrefs.Contrast == "more", curPrefs.Typewriter == "on", curPrefs.TypewriterX == "on"
 		if nc != state.NoAutoClose || ts != state.TextScale || len(pp) != len(state.PeerPalette) || sc != state.StrongCaret || tw != state.Typewriter || twx != state.TypewriterX {
 			state.NoAutoClose, state.TextScale, state.PeerPalette, state.StrongCaret, state.Typewriter, state.TypewriterX = nc, ts, pp, sc, tw, twx
 			renderCanvas()

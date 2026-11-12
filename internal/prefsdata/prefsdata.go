@@ -1,4 +1,4 @@
-package main
+package prefsdata
 
 import (
 	"encoding/json"
@@ -8,8 +8,8 @@ import (
 	"github.com/elaous/gojiberry/components"
 )
 
-// prefs are the display settings; an empty field means "as the system has it".
-type prefs struct {
+// Prefs are the display settings; an empty field means "as the system has it".
+type Prefs struct {
 	Motion      string `json:"motion,omitempty"`      // "reduce"
 	Contrast    string `json:"contrast,omitempty"`    // "more"
 	Text        string `json:"text,omitempty"`        // "large", "larger", "largest"
@@ -43,7 +43,7 @@ type prefs struct {
 }
 
 // sanitize drops every value that is not one the page knows: unknown or unreadable ones are as if unset.
-func (p prefs) sanitize() prefs {
+func (p Prefs) sanitize() Prefs {
 	if p.Motion != "reduce" {
 		p.Motion = ""
 	}
@@ -156,27 +156,27 @@ func validLang(s string) bool {
 // maxPrefsFile is the largest preferences file that is read.
 const maxPrefsFile = 16 << 10
 
-// parsePrefs reads preferences from JSON (a kept copy, or a file the person brings): values the page does
+// ParsePrefs reads preferences from JSON (a kept copy, or a file the person brings): values the page does
 // not know are dropped, so a file from another version or an edited one cannot set anything odd.
-func parsePrefs(data []byte) (prefs, error) {
+func ParsePrefs(data []byte) (Prefs, error) {
 	if len(data) > maxPrefsFile {
-		return prefs{}, errors.New("preferences: the file is too large")
+		return Prefs{}, errors.New("preferences: the file is too large")
 	}
-	var p prefs
+	var p Prefs
 	if err := json.Unmarshal(data, &p); err != nil {
-		return prefs{}, errors.New("preferences: not a preferences file")
+		return Prefs{}, errors.New("preferences: not a preferences file")
 	}
 	return p.sanitize(), nil
 }
 
-// encodePrefs is the preferences as a file: JSON, one setting to a line.
-func encodePrefs(p prefs) []byte {
+// EncodePrefs is the preferences as a file: JSON, one setting to a line.
+func EncodePrefs(p Prefs) []byte {
 	b, _ := json.MarshalIndent(p.sanitize(), "", "  ")
 	return append(b, '\n')
 }
 
-// textScale is how much larger the text on the sheets is drawn for the text-size setting.
-func (p prefs) textScale() float64 {
+// TextScale is how much larger the text on the sheets is drawn for the text-size setting.
+func (p Prefs) TextScale() float64 {
 	switch p.Text {
 	case "large":
 		return 1.25
@@ -188,8 +188,8 @@ func (p prefs) textScale() float64 {
 	return 1
 }
 
-// peerPalette is the palette other people's cursors are drawn in (nil: the colours they chose themselves).
-func (p prefs) peerPalette() []string {
+// PeerPalette is the palette other people's cursors are drawn in (nil: the colours they chose themselves).
+func (p Prefs) PeerPalette() []string {
 	if p.Colours == "safe" {
 		return canvas.ColourBlindPalette
 	}

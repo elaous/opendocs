@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"syscall/js"
 	"time"
+
+	"github.com/elaous/opendocs/internal/prefsdata"
 )
 
 // Pointer and switch access (roadmap 65). Two ways to use the page without a precise click:
@@ -65,7 +67,7 @@ func usable(el js.Value) bool {
 }
 
 // setAccess starts or stops the two helpers for the preferences in force.
-func setAccess(p prefs) {
+func setAccess(p prefsdata.Prefs) {
 	a := &access
 	a.dwell, a.scan = p.Dwell, p.Scan
 	if (a.dwell != "" || a.scan != "") && !a.started {

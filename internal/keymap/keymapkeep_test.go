@@ -1,6 +1,6 @@
 //go:build !(js && wasm)
 
-package main
+package keymap
 
 import (
 	"strings"
@@ -10,11 +10,11 @@ import (
 )
 
 func TestKeymapRoundTripAndDefaults(t *testing.T) {
-	if encodeKeymap(nil) != "" || decodeKeymap("") != nil {
+	if EncodeKeymap(nil) != "" || DecodeKeymap("") != nil {
 		t.Error("the defaults are the empty text")
 	}
 	k := canvas.Keymap{"Mod+Shift+U": canvas.CmdUnderline, "Mod+U": ""} // a new chord, and an explicit blank
-	got := decodeKeymap(encodeKeymap(k))
+	got := DecodeKeymap(EncodeKeymap(k))
 	if len(got) != 2 || got["Mod+Shift+U"] != canvas.CmdUnderline || got["Mod+U"] != "" {
 		t.Errorf("round trip: %v", got)
 	}
@@ -25,7 +25,7 @@ func TestKeymapRefusesWhatIsNotOne(t *testing.T) {
 		"not json": "hello", "array": "[1]", "huge": `{"a":"` + strings.Repeat("x", 70<<10) + `"}`,
 		"only odd": `{"` + strings.Repeat("c", 100) + `":"x"}`,
 	} {
-		if decodeKeymap(in) != nil {
+		if DecodeKeymap(in) != nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/transfer"
+	"github.com/elaous/opendocs/internal/prefsdata"
 	"github.com/elaous/xango"
 )
 
@@ -20,11 +21,11 @@ type choice struct{ value, label, menu string }
 type setting struct {
 	group, id, label string
 	toggle           bool
-	on               func(prefs) bool
-	setOn            func(*prefs, bool)
+	on               func(prefsdata.Prefs) bool
+	setOn            func(*prefsdata.Prefs, bool)
 	choices          []choice
-	cur              func(prefs) string
-	set              func(*prefs, string)
+	cur              func(prefsdata.Prefs) string
+	set              func(*prefsdata.Prefs, string)
 	noMenu           bool // not in the Display preferences menu (it has a menu of its own)
 }
 
@@ -48,18 +49,18 @@ func prefGroups() [][2]string {
 }
 
 func prefSettings() []setting {
-	toggle := func(group, id, label string, get func(prefs) bool, set func(*prefs, bool)) setting {
+	toggle := func(group, id, label string, get func(prefsdata.Prefs) bool, set func(*prefsdata.Prefs, bool)) setting {
 		return setting{group: group, id: id, label: label, toggle: true, on: get, setOn: set}
 	}
-	str := func(f func(*prefs) *string) (func(prefs) string, func(*prefs, string)) {
-		return func(p prefs) string { return *f(&p) }, func(p *prefs, v string) { *f(p) = v }
+	str := func(f func(*prefsdata.Prefs) *string) (func(prefsdata.Prefs) string, func(*prefsdata.Prefs, string)) {
+		return func(p prefsdata.Prefs) string { return *f(&p) }, func(p *prefsdata.Prefs, v string) { *f(p) = v }
 	}
-	textCur, textSet := str(func(p *prefs) *string { return &p.Text })
-	collabCur, collabSet := str(func(p *prefs) *string { return &p.Collab })
-	typingCur, typingSet := str(func(p *prefs) *string { return &p.Typing })
-	themeCur, themeSet := str(func(p *prefs) *string { return &p.Theme })
-	dwellCur, dwellSet := str(func(p *prefs) *string { return &p.Dwell })
-	scanCur, scanSet := str(func(p *prefs) *string { return &p.Scan })
+	textCur, textSet := str(func(p *prefsdata.Prefs) *string { return &p.Text })
+	collabCur, collabSet := str(func(p *prefsdata.Prefs) *string { return &p.Collab })
+	typingCur, typingSet := str(func(p *prefsdata.Prefs) *string { return &p.Typing })
+	themeCur, themeSet := str(func(p *prefsdata.Prefs) *string { return &p.Theme })
+	dwellCur, dwellSet := str(func(p *prefsdata.Prefs) *string { return &p.Dwell })
+	scanCur, scanSet := str(func(p *prefsdata.Prefs) *string { return &p.Scan })
 	var langs []choice
 	langs = append(langs, choice{value: "", label: T("prefs.langAuto", "As the browser has it")})
 	for _, c := range langCodes() {
@@ -75,19 +76,19 @@ func prefSettings() []setting {
 			{"large", "125%", T("prefs.textLarge", "Text size: 125%")},
 			{"larger", "150%", T("prefs.textLarger", "Text size: 150%")},
 			{"largest", "200%", T("prefs.textLargest", "Text size: 200%")}}, cur: textCur, set: textSet},
-		toggle("text", "spacing", T("prefs.spacing", "Wide text spacing"), func(p prefs) bool { return p.Spacing == "wide" }, func(p *prefs, on bool) { p.Spacing = onOff(on, "wide") }),
-		toggle("text", "contrast", T("prefs.contrast", "More contrast"), func(p prefs) bool { return p.Contrast == "more" }, func(p *prefs, on bool) { p.Contrast = onOff(on, "more") }),
-		toggle("text", "motion", T("prefs.motion", "Reduce motion"), func(p prefs) bool { return p.Motion == "reduce" }, func(p *prefs, on bool) { p.Motion = onOff(on, "reduce") }),
-		toggle("text", "targets", T("prefs.targets", "Large targets"), func(p prefs) bool { return p.Targets == "large" }, func(p *prefs, on bool) { p.Targets = onOff(on, "large") }),
-		toggle("text", "focus", T("prefs.focus", "Distraction-free mode"), func(p prefs) bool { return p.Focus == "on" }, func(p *prefs, on bool) { p.Focus = onOff(on, "on") }),
+		toggle("text", "spacing", T("prefs.spacing", "Wide text spacing"), func(p prefsdata.Prefs) bool { return p.Spacing == "wide" }, func(p *prefsdata.Prefs, on bool) { p.Spacing = onOff(on, "wide") }),
+		toggle("text", "contrast", T("prefs.contrast", "More contrast"), func(p prefsdata.Prefs) bool { return p.Contrast == "more" }, func(p *prefsdata.Prefs, on bool) { p.Contrast = onOff(on, "more") }),
+		toggle("text", "motion", T("prefs.motion", "Reduce motion"), func(p prefsdata.Prefs) bool { return p.Motion == "reduce" }, func(p *prefsdata.Prefs, on bool) { p.Motion = onOff(on, "reduce") }),
+		toggle("text", "targets", T("prefs.targets", "Large targets"), func(p prefsdata.Prefs) bool { return p.Targets == "large" }, func(p *prefsdata.Prefs, on bool) { p.Targets = onOff(on, "large") }),
+		toggle("text", "focus", T("prefs.focus", "Distraction-free mode"), func(p prefsdata.Prefs) bool { return p.Focus == "on" }, func(p *prefsdata.Prefs, on bool) { p.Focus = onOff(on, "on") }),
 
 		{group: "interface", id: "lang", label: T("prefs.l.lang", "Interface language"), choices: langs, noMenu: true,
-			cur: func(p prefs) string {
+			cur: func(p prefsdata.Prefs) string {
 				if p.Lang == "" {
 					return ""
 				}
 				return locale
-			}, set: func(p *prefs, v string) { p.Lang = v }},
+			}, set: func(p *prefsdata.Prefs, v string) { p.Lang = v }},
 		{group: "interface", id: "theme", label: T("prefs.l.theme", "Theme"), choices: []choice{
 			{"", T("prefs.o.light", "Light"), T("prefs.themeLight", "Theme: light")},
 			{"dark", T("prefs.o.dark", "Dark"), T("prefs.themeDark", "Theme: dark")}}, cur: themeCur, set: themeSet},
@@ -96,16 +97,16 @@ func prefSettings() []setting {
 			{components.CollabAll, T("prefs.o.collabAll", "Everything"), T("prefs.collabAll", "Shared editing: announce everything")},
 			{components.CollabImportant, T("prefs.o.collabImportant", "Only the connection"), T("prefs.collabImportant", "Shared editing: announce only the connection")},
 			{components.CollabOff, T("prefs.o.collabOff", "Nothing"), T("prefs.collabOff", "Shared editing: announce nothing")}}, cur: collabCur, set: collabSet},
-		toggle("shared", "colours", T("prefs.safeColours", "Colour-blind safe colours for other people's cursors"), func(p prefs) bool { return p.Colours == "safe" }, func(p *prefs, on bool) { p.Colours = onOff(on, "safe") }),
-		toggle("shared", "where", T("prefs.collabWhere", "Shared editing: a \"Where is\" button for each person"), func(p prefs) bool { return p.Where == "on" }, func(p *prefs, on bool) { p.Where = onOff(on, "on") }),
+		toggle("shared", "colours", T("prefs.safeColours", "Colour-blind safe colours for other people's cursors"), func(p prefsdata.Prefs) bool { return p.Colours == "safe" }, func(p *prefsdata.Prefs, on bool) { p.Colours = onOff(on, "safe") }),
+		toggle("shared", "where", T("prefs.collabWhere", "Shared editing: a \"Where is\" button for each person"), func(p prefsdata.Prefs) bool { return p.Where == "on" }, func(p *prefsdata.Prefs, on bool) { p.Where = onOff(on, "on") }),
 
 		{group: "typing", id: "typing", label: T("prefs.l.typing", "While typing, say"), choices: []choice{
 			{components.TypingOff, T("prefs.o.typingOff", "Nothing"), T("prefs.typingOff", "Typing: say nothing")},
 			{components.TypingWords, T("prefs.o.typingWords", "Each word"), T("prefs.typingWords", "Typing: say each word")},
 			{components.TypingCharacters, T("prefs.o.typingChars", "Each character"), T("prefs.typingChars", "Typing: say each character")}}, cur: typingCur, set: typingSet},
-		toggle("typing", "voices", T("prefs.voices", "Reading aloud may use voices that use the internet (the browser may send the text to a speech service)"), func(p prefs) bool { return p.Voices == "net" }, func(p *prefs, on bool) { p.Voices = onOff(on, "net") }),
-		toggle("typing", "typefmt", T("prefs.typingFormat", "Say formatting changes at the caret"), func(p prefs) bool { return p.TypeFmt == "on" }, func(p *prefs, on bool) { p.TypeFmt = onOff(on, "on") }),
-		toggle("typing", "typeread", T("prefs.typingRead", "Read the line when the caret moves"), func(p prefs) bool { return p.TypeRead == "on" }, func(p *prefs, on bool) { p.TypeRead = onOff(on, "on") }),
+		toggle("typing", "voices", T("prefs.voices", "Reading aloud may use voices that use the internet (the browser may send the text to a speech service)"), func(p prefsdata.Prefs) bool { return p.Voices == "net" }, func(p *prefsdata.Prefs, on bool) { p.Voices = onOff(on, "net") }),
+		toggle("typing", "typefmt", T("prefs.typingFormat", "Say formatting changes at the caret"), func(p prefsdata.Prefs) bool { return p.TypeFmt == "on" }, func(p *prefsdata.Prefs, on bool) { p.TypeFmt = onOff(on, "on") }),
+		toggle("typing", "typeread", T("prefs.typingRead", "Read the line when the caret moves"), func(p prefsdata.Prefs) bool { return p.TypeRead == "on" }, func(p *prefsdata.Prefs, on bool) { p.TypeRead = onOff(on, "on") }),
 
 		{group: "access", id: "dwell", label: T("prefs.l.dwell", "Click by resting the pointer"), choices: []choice{
 			{"", T("prefs.o.accessOff", "Off"), T("prefs.dwellOff", "Dwell click: off")},
@@ -118,20 +119,20 @@ func prefSettings() []setting {
 			{"medium", T("prefs.o.scanMedium", "One step per 1.5 seconds"), T("prefs.scanMedium", "Switch scanning: one step per 1.5 seconds")},
 			{"slow", T("prefs.o.scanSlow", "One step per 2.5 seconds"), T("prefs.scanSlow", "Switch scanning: one step per 2.5 seconds")}}, cur: scanCur, set: scanSet},
 
-		toggle("editor", "suggest", T("prefs.suggestAuto", "Suggest words as I type"), func(p prefs) bool { return p.Suggest == "auto" }, func(p *prefs, on bool) { p.Suggest = onOff(on, "auto") }),
-		toggle("editor", "hint", T("prefs.hint", "Offer a draft description for a picture (made on this device)"), func(p prefs) bool { return p.Hint == "on" }, func(p *prefs, on bool) { p.Hint = onOff(on, "on") }),
-		toggle("editor", "ghost", T("prefs.ghost", "Show a suggestion after the caret (Tab accepts)"), func(p prefs) bool { return p.Ghost == "on" }, func(p *prefs, on bool) { p.Ghost = onOff(on, "on") }),
-		toggle("editor", "typewriter", T("prefs.typewriter", "Typewriter scrolling: keep the line I am typing in the middle of the view and move the page"), func(p prefs) bool { return p.Typewriter == "on" }, func(p *prefs, on bool) { p.Typewriter = onOff(on, "on") }),
-		toggle("editor", "typewriterx", T("prefs.typewriterX", "Typewriter carriage: also slide the page sideways, so the letter I am typing stays in one place (needs typewriter scrolling)"), func(p prefs) bool { return p.TypewriterX == "on" }, func(p *prefs, on bool) { p.TypewriterX = onOff(on, "on") }),
-		toggle("shared", "typed", T("prefs.typed", "Show text others are typing in their colour for a moment"), func(p prefs) bool { return p.Typed != "off" }, func(p *prefs, on bool) { p.Typed = onOff(!on, "off") }),
-		toggle("editor", "close", T("prefs.autoClose", "Add the closing bracket or quote when I type an opening one"), func(p prefs) bool { return p.Close != "off" }, func(p *prefs, on bool) { p.Close = onOff(!on, "off") }),
-		toggle("editor", "memory", T("prefs.memory", "Save memory (keep fewer undo steps)"), lowMemory, func(p *prefs, on bool) { p.Memory = map[bool]string{true: "low", false: "normal"}[on] }),
-		toggle("editor", "undoMany", T("prefs.undoMany", "Keep many undo steps (1000)"), func(p prefs) bool { return p.Memory == "high" }, func(p *prefs, on bool) { p.Memory = map[bool]string{true: "high", false: "normal"}[on] }),
+		toggle("editor", "suggest", T("prefs.suggestAuto", "Suggest words as I type"), func(p prefsdata.Prefs) bool { return p.Suggest == "auto" }, func(p *prefsdata.Prefs, on bool) { p.Suggest = onOff(on, "auto") }),
+		toggle("editor", "hint", T("prefs.hint", "Offer a draft description for a picture (made on this device)"), func(p prefsdata.Prefs) bool { return p.Hint == "on" }, func(p *prefsdata.Prefs, on bool) { p.Hint = onOff(on, "on") }),
+		toggle("editor", "ghost", T("prefs.ghost", "Show a suggestion after the caret (Tab accepts)"), func(p prefsdata.Prefs) bool { return p.Ghost == "on" }, func(p *prefsdata.Prefs, on bool) { p.Ghost = onOff(on, "on") }),
+		toggle("editor", "typewriter", T("prefs.typewriter", "Typewriter scrolling: keep the line I am typing in the middle of the view and move the page"), func(p prefsdata.Prefs) bool { return p.Typewriter == "on" }, func(p *prefsdata.Prefs, on bool) { p.Typewriter = onOff(on, "on") }),
+		toggle("editor", "typewriterx", T("prefs.typewriterX", "Typewriter carriage: also slide the page sideways, so the letter I am typing stays in one place (needs typewriter scrolling)"), func(p prefsdata.Prefs) bool { return p.TypewriterX == "on" }, func(p *prefsdata.Prefs, on bool) { p.TypewriterX = onOff(on, "on") }),
+		toggle("shared", "typed", T("prefs.typed", "Show text others are typing in their colour for a moment"), func(p prefsdata.Prefs) bool { return p.Typed != "off" }, func(p *prefsdata.Prefs, on bool) { p.Typed = onOff(!on, "off") }),
+		toggle("editor", "close", T("prefs.autoClose", "Add the closing bracket or quote when I type an opening one"), func(p prefsdata.Prefs) bool { return p.Close != "off" }, func(p *prefsdata.Prefs, on bool) { p.Close = onOff(!on, "off") }),
+		toggle("editor", "memory", T("prefs.memory", "Save memory (keep fewer undo steps)"), lowMemory, func(p *prefsdata.Prefs, on bool) { p.Memory = map[bool]string{true: "low", false: "normal"}[on] }),
+		toggle("editor", "undoMany", T("prefs.undoMany", "Keep many undo steps (1000)"), func(p prefsdata.Prefs) bool { return p.Memory == "high" }, func(p *prefsdata.Prefs, on bool) { p.Memory = map[bool]string{true: "high", false: "normal"}[on] }),
 	}
 }
 
 // change applies f to the preferences in force, keeps them, says msg and draws again.
-func changePrefs(u *ui, renderUI func(), msg string, f func(*prefs)) {
+func changePrefs(u *ui, renderUI func(), msg string, f func(*prefsdata.Prefs)) {
 	p := curPrefs
 	f(&p)
 	setPrefs(p)
@@ -159,7 +160,7 @@ func prefsMenu(u *ui, renderUI func()) []components.MenuItem {
 				if !on {
 					state = T("a11y.on", "on")
 				}
-				changePrefs(u, renderUI, s.label+": "+state, func(p *prefs) { s.setOn(p, !on) })
+				changePrefs(u, renderUI, s.label+": "+state, func(p *prefsdata.Prefs) { s.setOn(p, !on) })
 			}})
 			continue
 		}
@@ -170,7 +171,7 @@ func prefsMenu(u *ui, renderUI func()) []components.MenuItem {
 				if s.id == "text" {
 					msg = T("a11y.textSize", "Text size: %s", c.menu)
 				}
-				changePrefs(u, renderUI, msg, func(p *prefs) { s.set(p, c.value) })
+				changePrefs(u, renderUI, msg, func(p *prefsdata.Prefs) { s.set(p, c.value) })
 			}})
 		}
 	}
@@ -183,19 +184,19 @@ func prefsMenu(u *ui, renderUI func()) []components.MenuItem {
 		components.MenuItem{Label: T("prefs.privacy", "Privacy settings…"), OnSelect: func() { u.tab = "privacy"; renderUI() }},
 		components.MenuItem{Separator: true},
 		components.MenuItem{Label: T("prefs.reset", "Reset to defaults"), OnSelect: func() {
-			changePrefs(u, renderUI, T("a11y.prefsReset", "Display preferences reset"), func(p *prefs) { *p = prefs{} })
+			changePrefs(u, renderUI, T("a11y.prefsReset", "Display preferences reset"), func(p *prefsdata.Prefs) { *p = prefsdata.Prefs{} })
 		}})
 	return items
 }
 
 func exportPrefs(u *ui) {
-	transfer.Download("display-preferences.json", "application/json", encodePrefs(curPrefs))
+	transfer.Download("display-preferences.json", "application/json", prefsdata.EncodePrefs(curPrefs))
 	u.announce(T("a11y.prefsExported", "Preferences saved to a file"))
 }
 
 func importPrefs(u *ui, renderUI func()) {
 	pickPrefsFile(func(data []byte) {
-		p, err := parsePrefs(data)
+		p, err := prefsdata.ParsePrefs(data)
 		if err != nil {
 			u.announce(T("a11y.prefsBad", "That file is not a preferences file"))
 			renderUI()
@@ -261,7 +262,7 @@ func prefsPanel(u *ui, renderUI func()) xango.Node {
 			prefsButton("gj-prefs-export", T("prefs.exportShort", "Export to a file"), func() { exportPrefs(u) }),
 			prefsButton("gj-prefs-import", T("prefs.importShort", "Import from a file"), func() { importPrefs(u, renderUI) }),
 			prefsButton("gj-prefs-reset", T("prefs.reset", "Reset to defaults"), func() {
-				changePrefs(u, renderUI, T("a11y.prefsReset", "Display preferences reset"), func(p *prefs) { *p = prefs{} })
+				changePrefs(u, renderUI, T("a11y.prefsReset", "Display preferences reset"), func(p *prefsdata.Prefs) { *p = prefsdata.Prefs{} })
 			})))
 	return xango.El("section", []xango.Attr{xango.A("class", "gj-prefs"), xango.A("aria-label", T("prefs.title", "Preferences"))}, kids...)
 }
@@ -279,7 +280,7 @@ func prefRow(u *ui, renderUI func(), s setting) xango.Node {
 			if v {
 				state = T("a11y.on", "on")
 			}
-			changePrefs(u, renderUI, s.label+": "+state, func(p *prefs) { s.setOn(p, v) })
+			changePrefs(u, renderUI, s.label+": "+state, func(p *prefsdata.Prefs) { s.setOn(p, v) })
 		}})
 	}
 	cur := s.cur(curPrefs)
@@ -301,6 +302,6 @@ func prefRow(u *ui, renderUI func(), s setting) xango.Node {
 					label = c.label
 				}
 			}
-			changePrefs(u, renderUI, s.label+": "+label, func(p *prefs) { s.set(p, v) })
+			changePrefs(u, renderUI, s.label+": "+label, func(p *prefsdata.Prefs) { s.set(p, v) })
 		})}, opts...))
 }

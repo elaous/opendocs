@@ -7,6 +7,7 @@ import (
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/canvas"
+	"github.com/elaous/opendocs/internal/prefsdata"
 )
 
 // Display preferences. They are kept in this browser (localStorage) and set as data-gj-* attributes
@@ -15,23 +16,23 @@ import (
 
 const (
 	prefsKey  = "showcase:a11y"
-	keymapKey = "showcase:keys" // the person's own key bindings (see keymapkeep.go)
+	keymapKey = "showcase:keys" // the person's own key bindings (see internal/keymap)
 )
 
-// attrs are the values the root element carries.
-func (p prefs) attrs() map[string]string {
+// rootAttrs are the values the root element carries.
+func rootAttrs(p prefsdata.Prefs) map[string]string {
 	return map[string]string{"data-gj-motion": p.Motion, "data-gj-contrast": p.Contrast, "data-gj-text": p.Text, "data-gj-spacing": p.Spacing, "data-gj-focus": p.Focus, "data-gj-targets": p.Targets, "data-gj-theme": p.Theme}
 }
 
 // loadPrefs reads the kept preferences; unknown or unreadable ones are as if unset.
-func loadPrefs() prefs {
-	p, _ := parsePrefs([]byte(lsGet(prefsKey)))
+func loadPrefs() prefsdata.Prefs {
+	p, _ := prefsdata.ParsePrefs([]byte(lsGet(prefsKey)))
 	return p
 }
 
 // lowMemory says whether undo history is kept short: the person asked for it, or has not chosen and the
 // browser reports a device with 2 GB of memory or less (navigator.deviceMemory, where it exists).
-func lowMemory(p prefs) bool {
+func lowMemory(p prefsdata.Prefs) bool {
 	switch p.Memory {
 	case "low":
 		return true
@@ -50,7 +51,7 @@ const (
 )
 
 // historySteps is how many undo steps the preferences ask for.
-func historySteps(p prefs) int {
+func historySteps(p prefsdata.Prefs) int {
 	switch {
 	case p.Memory == "high":
 		return manySteps
@@ -62,11 +63,11 @@ func historySteps(p prefs) int {
 
 // applyPrefs sets the preferences on the root element (an empty one removes its attribute) and the
 // length of the undo history.
-func applyPrefs(p prefs) {
+func applyPrefs(p prefsdata.Prefs) {
 	canvas.SetHistoryLimit(historySteps(p))
 	setAccess(p)
 	root := js.Global().Get("document").Get("documentElement")
-	for k, v := range p.attrs() {
+	for k, v := range rootAttrs(p) {
 		if v == "" {
 			root.Call("removeAttribute", k)
 		} else {
@@ -109,13 +110,13 @@ var onPrefs func()
 
 // onPrefsSaved, when set, is called with the preferences after they were kept, for what keeps them elsewhere
 // (the settings store, when the person asked for that).
-var onPrefsSaved func(prefs)
+var onPrefsSaved func(prefsdata.Prefs)
 
 // curPrefs are the preferences in force.
 var curPrefs = loadPrefs()
 
 // setPrefs applies the preferences and keeps them in this browser.
-func setPrefs(p prefs) {
+func setPrefs(p prefsdata.Prefs) {
 	curPrefs = p
 	applyPrefs(p)
 	if p.Lang != "" {
