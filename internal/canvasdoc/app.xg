@@ -1,4 +1,4 @@
-package main
+package canvasdoc
 
 import (
 	cv "github.com/elaous/gojiberry/canvas"
