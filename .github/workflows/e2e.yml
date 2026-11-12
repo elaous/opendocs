@@ -13,6 +13,15 @@ on:
           - all
           - a11y
           - experimental
+          - selected
+      tests:
+        description: "For run=selected: a go test -run regexp"
+        type: string
+        default: ""
+      experimental:
+        description: "For run=selected: build with the experimental tag"
+        type: boolean
+        default: false
 
 concurrency:
   group: e2e-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
@@ -64,6 +73,19 @@ jobs:
         continue-on-error: true
         run: make e2e-test-experimental E2E_FLAGS=-json > e2e-experimental.json
 
+      - name: Selected tests
+        id: selected
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run == 'selected' }}
+        continue-on-error: true
+        env:
+          TESTS: ${{ inputs.tests }}
+          EXPERIMENTAL: ${{ inputs.experimental }}
+        run: |
+          if [ -z "$TESTS" ]; then echo "run=selected needs the tests input"; exit 1; fi
+          tags=e2e
+          if [ "$EXPERIMENTAL" = "true" ]; then tags=e2e,experimental; fi
+          GOJIBERRY_REQUIRE_BROWSER=1 go test -tags "$tags" -count=1 -timeout 30m -json -run "$TESTS" ./e2e > e2e.json
+
       - name: Report
         id: report
         if: ${{ always() }}
@@ -86,5 +108,5 @@ jobs:
           retention-days: 14
 
       - name: Fail if the suite failed
-        if: ${{ steps.report.outputs.status != '0' || steps.a11y.outcome == 'failure' || steps.whole.outcome == 'failure' || steps.experimental.outcome == 'failure' }}
+        if: ${{ steps.report.outputs.status != '0' || steps.a11y.outcome == 'failure' || steps.whole.outcome == 'failure' || steps.selected.outcome == 'failure' || steps.experimental.outcome == 'failure' }}
         run: exit 1

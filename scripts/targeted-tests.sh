@@ -41,7 +41,7 @@ for f in "${changed[@]}"; do
     go.mod | go.sum | Makefile | Dockerfile | .golangci.yml | scripts/targeted-tests.sh | .github/workflows/*)
       full_run "$f changed"
       ;;
-    e2e_*.go)
+    e2e/*)
       e2e_changed=1
       continue
       ;;
@@ -73,10 +73,10 @@ done
 vet_e2e() {
   # The browser suite runs nightly (e2e.yml); a PR only type-checks it.
   go vet -tags e2e ./...
-  go vet -tags e2e,experimental .
-  go vet -tags e2e,exp_forms .
-  go vet -tags e2e,exp_map .
-  go vet -tags e2e,exp_textformats .
+  go vet -tags e2e,experimental ./e2e/...
+  go vet -tags e2e,exp_forms ./e2e/...
+  go vet -tags e2e,exp_map ./e2e/...
+  go vet -tags e2e,exp_textformats ./e2e/...
 }
 
 if [ "${#direct[@]}" -eq 0 ]; then
