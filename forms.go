@@ -46,8 +46,7 @@ type formsState struct {
 	edit   bool // the pen, not the eye
 	msg    string
 	focus  bool
-	// submitTo is the address the downloaded web form sends the answers to.
-	submitTo string
+	submitState
 }
 
 // formKindLabel is the name of a kind. The ids are spelled out so that the translation check sees them.

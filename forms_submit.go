@@ -15,6 +15,9 @@ import (
 // Submitting is its own experiment (build tag exp_forms_submit, or experimental): a form is for filling in, printing,
 // sharing or sending filled; naming an address a web form sends its answers to is not part of the default product.
 
+// submitState is the address the downloaded web form sends the answers to.
+type submitState struct{ submitTo string }
+
 // submitNodes is the address box and the button that saves the document as a web form.
 func submitNodes(u *ui, fl *canvas.TextFlow, renderUI func()) []xango.Node {
 	return []xango.Node{

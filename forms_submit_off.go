@@ -8,4 +8,9 @@ import (
 )
 
 // Without the exp_forms_submit tag nothing offers to send answers anywhere.
-func submitNodes(*ui, *canvas.TextFlow, func()) []xango.Node { return nil }
+type submitState struct{}
+
+func submitNodes(u *ui, _ *canvas.TextFlow, _ func()) []xango.Node {
+	u.forms.submitState = submitState{} // keeps the embedded field used
+	return nil
+}
