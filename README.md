@@ -88,7 +88,7 @@ the unit tests and `e2e.yml` runs the browser suite.
 
 ## Relationship to gojiberry
 
-OpenDocs pins gojiberry in `go.mod`; update the pin with `go get github.com/elaous/gojiberry@<commit>` and
+OpenDocs pins gojiberry in `go.mod`; update the pin with `go get github.com/elaous/gojiberry@<version>` and
 `go mod tidy`. Several comments in the source refer to files in gojiberry's `docs/` directory (for example
 `docs/encryption-and-passkeys.md`); those files are in the gojiberry repository.
 The About tab shows OpenDocs's licence and the credits "Made with the Gojiberry project, github.com/elaous/gojiberry"
