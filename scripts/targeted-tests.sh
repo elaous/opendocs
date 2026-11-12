@@ -74,6 +74,9 @@ vet_e2e() {
   # The browser suite runs nightly (e2e.yml); a PR only type-checks it.
   go vet -tags e2e ./...
   go vet -tags e2e,experimental .
+  go vet -tags e2e,exp_forms .
+  go vet -tags e2e,exp_map .
+  go vet -tags e2e,exp_textformats .
 }
 
 if [ "${#direct[@]}" -eq 0 ]; then
@@ -128,4 +131,6 @@ fi
 if [ "${#wasm_pkgs[@]}" -gt 0 ]; then
   GOOS=js GOARCH=wasm go vet "${wasm_pkgs[@]}"
   GOOS=js GOARCH=wasm go vet -tags experimental "${wasm_pkgs[@]}"
+  GOOS=js GOARCH=wasm go vet -tags exp_forms "${wasm_pkgs[@]}"
+  GOOS=js GOARCH=wasm go vet -tags exp_map "${wasm_pkgs[@]}"
 fi
