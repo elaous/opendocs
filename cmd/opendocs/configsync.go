@@ -14,6 +14,7 @@ import (
 	"github.com/elaous/gojiberry/fonts"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/gojiberry/userconfig"
+	"github.com/elaous/opendocs/internal/prefsdata"
 	"github.com/elaous/xango"
 )
 
@@ -88,11 +89,11 @@ func (u *ui) afterSync(renderUI func()) {
 }
 
 // pushPrefs keeps the preferences in the settings store when the person asked for that.
-func (u *ui) pushPrefs(p prefs, renderUI func()) {
+func (u *ui) pushPrefs(p prefsdata.Prefs, renderUI func()) {
 	if !prefsSyncOn() {
 		return
 	}
-	c, b := u.config(), encodePrefs(p)
+	c, b := u.config(), prefsdata.EncodePrefs(p)
 	if old, err := c.Get(prefsItem); err == nil && bytes.Equal(old, b) {
 		return
 	}
@@ -106,8 +107,8 @@ func (u *ui) pullPrefs() {
 	if err != nil {
 		return
 	}
-	p, err := parsePrefs(data)
-	if err != nil || bytes.Equal(encodePrefs(p), encodePrefs(curPrefs)) {
+	p, err := prefsdata.ParsePrefs(data)
+	if err != nil || bytes.Equal(prefsdata.EncodePrefs(p), prefsdata.EncodePrefs(curPrefs)) {
 		return
 	}
 	setPrefs(p)

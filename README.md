@@ -22,6 +22,8 @@ proof of concept that lived in this repository is kept on the branch
 | `cmd/opendocs/` | The editor page: `main.go` and `*.go` (`js/wasm` only; a native build is an empty stub so `go build ./...` works). |
 | `internal/canvasdoc/` | The canvas tree: `state.go` (`State`), `furniture.go` (running headers and footers) and `app.xg`, written in the xango `.xg` syntax, from which `xgc` generates `app.xg.go`. It builds natively and for `js/wasm`. |
 | `internal/policy/` | The rules for what a link or a stored setting may point the page at: `CheckDirURL` (key directory), `AllowedEndpoint` (query-string backends) and `EraseWordMatches`, in `policy.go` and `endpoint.go`. It builds natively and for `js/wasm`. |
+| `internal/prefsdata/` | The display preferences as data: `Prefs`, `ParsePrefs`, `EncodePrefs`, `TextScale` and `PeerPalette` in `prefsdata.go`. It builds natively and for `js/wasm`. |
+| `internal/keymap/` | The person's own key bindings as the text that is kept: `EncodeKeymap` and `DecodeKeymap` in `keymapkeep.go`. It builds natively and for `js/wasm`. |
 | `cmd/opendocs/files/`, `cmd/opendocs/files-worker.js` | The second WebAssembly program, run in a web worker: the Word, OpenDocument, PDF, RTF, EPUB and HTML readers and writers. |
 | `e2e/` | The browser end-to-end tests (build tag `e2e`); see "End-to-end tests" below. |
 | `encstore/` | The encrypted document store (keys, owners, recovery, transactions). |

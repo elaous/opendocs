@@ -1,4 +1,4 @@
-package main
+package keymap
 
 import (
 	"encoding/json"
@@ -15,8 +15,8 @@ const (
 	maxCommandLen    = 64
 )
 
-// encodeKeymap is the keymap as the text that is kept; a nil keymap (the defaults) is "".
-func encodeKeymap(k canvas.Keymap) string {
+// EncodeKeymap is the keymap as the text that is kept; a nil keymap (the defaults) is "".
+func EncodeKeymap(k canvas.Keymap) string {
 	if len(k) == 0 {
 		return ""
 	}
@@ -28,9 +28,9 @@ func encodeKeymap(k canvas.Keymap) string {
 	return string(b)
 }
 
-// decodeKeymap reads what encodeKeymap wrote; anything unreadable, too large or with odd entries gives
+// DecodeKeymap reads what EncodeKeymap wrote; anything unreadable, too large or with odd entries gives
 // the defaults (nil) or leaves the odd entries out.
-func decodeKeymap(s string) canvas.Keymap {
+func DecodeKeymap(s string) canvas.Keymap {
 	if s == "" || len(s) > 64<<10 {
 		return nil
 	}
