@@ -11,7 +11,7 @@ import (
 	"github.com/elaous/gojiberry/complete"
 	"github.com/elaous/gojiberry/complete/wordlist"
 	"github.com/elaous/gojiberry/components"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // Word suggestions at the caret (roadmap 79). Ctrl/Cmd+Space opens the list of words that continue

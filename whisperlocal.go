@@ -10,9 +10,9 @@ import (
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/components"
-	"github.com/elaous/gojiberry/domrt"
 	"github.com/elaous/gojiberry/speechcoach"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
+	"github.com/elaous/xango/domrt"
 )
 
 // localWhisper is speechcoach.Transcriber over the whisper add-on (window.addons.whisper): the recording is turned

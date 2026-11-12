@@ -15,7 +15,7 @@ import (
 
 	"github.com/elaous/gojiberry/speechcoach"
 	"github.com/elaous/gojiberry/transfer"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // The Speech tab (roadmap 56): record the phrases of a set to build a personal collection of one's own

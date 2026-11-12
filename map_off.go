@@ -4,7 +4,7 @@ package main
 
 import (
 	"github.com/elaous/gojiberry/canvas"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // Maps from OpenStreetMap are an experiment (build tag exp_map, or experimental): without it the Pictures tab has no

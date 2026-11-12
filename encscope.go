@@ -12,8 +12,8 @@ import (
 
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docstore"
-	"github.com/elaous/gojiberry/xango"
 	"github.com/elaous/opendocs/encstore"
+	"github.com/elaous/xango"
 )
 
 // Where the encrypted store lives. By default it is this browser's storage and every key below is the one

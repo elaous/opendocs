@@ -11,7 +11,7 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docfile"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // Audio and video in the Pictures tab (roadmap 68): insert a clip by its address, which is refused until it has the

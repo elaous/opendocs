@@ -15,7 +15,7 @@ import (
 	"github.com/elaous/gojiberry/tokens"
 	"github.com/elaous/gojiberry/userconfig"
 	cclient "github.com/elaous/gojiberry/userconfig/client"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // The person's saved themes live in the settings store of package userconfig, as items called

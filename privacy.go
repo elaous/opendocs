@@ -16,7 +16,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/telemetry"
 	"github.com/elaous/gojiberry/transfer"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // Usage statistics (roadmap 57). The default is to send nothing: the collector keeps no count while the

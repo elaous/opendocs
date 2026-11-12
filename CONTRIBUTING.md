@@ -7,11 +7,12 @@ accepted on the terms in [Licence of contributions](#licence-of-contributions).
 
 - Open an issue before a large change so the direction can be agreed first.
 - Vulnerabilities MUST be reported privately, see [SECURITY.md](SECURITY.md).
-- Problems in the `github.com/elaous/gojiberry` packages SHOULD be reported in the gojiberry repository.
+- Problems in the `github.com/elaous/gojiberry` packages SHOULD be reported in the gojiberry repository, and problems in
+  the `github.com/elaous/xango` packages (including `xgc`) in the xango repository.
 
 ## Development setup
 
-OpenDocs needs Go 1.26 or later. The gojiberry module is fetched like any other dependency.
+OpenDocs needs Go 1.26 or later. The gojiberry and xango modules are fetched like any other dependency.
 
 ```bash
 make vet test                                   # vet natively and for js/wasm, test natively

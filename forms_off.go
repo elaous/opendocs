@@ -7,7 +7,7 @@ import (
 
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // Form fields are an experiment (build tag exp_forms, or experimental): without it the page has no Forms tab, no

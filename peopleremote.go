@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/elaous/gojiberry/docstore"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // The People tab on a real server (roadmap 75). While the document open is saved on the docstore server the

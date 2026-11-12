@@ -10,7 +10,7 @@ import (
 
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/helper"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // Writing help (the llm add-on): ask for the selection to be summarised, made plainer or shorter, given another tone or

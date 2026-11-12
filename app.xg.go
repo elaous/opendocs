@@ -6,7 +6,7 @@ import (
 	cv "github.com/elaous/gojiberry/canvas"
 	canvas "github.com/elaous/gojiberry/canvas/xango"
 	collab "github.com/elaous/gojiberry/collab/xango"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // Callbacks are how the canvas reports what happened in it.

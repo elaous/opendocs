@@ -12,7 +12,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docsearch"
 	"github.com/elaous/gojiberry/docstore"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // searchAll is the state of "Search all documents": a local index of the documents of the place the

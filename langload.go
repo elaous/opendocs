@@ -7,8 +7,8 @@ import (
 	"strings"
 	"syscall/js"
 
-	"github.com/elaous/gojiberry/domrt"
 	"github.com/elaous/gojiberry/i18n"
+	"github.com/elaous/xango/domrt"
 )
 
 // lazyLanguages are the interface languages that are not in the program: their packs are files next to the

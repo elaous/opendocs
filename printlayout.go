@@ -5,7 +5,7 @@ package main
 import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docfile"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // printPanel is the print layout part of the Page tab: the running header and footer (with the fields

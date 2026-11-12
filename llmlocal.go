@@ -8,8 +8,8 @@ import (
 	"strings"
 	"syscall/js"
 
-	"github.com/elaous/gojiberry/domrt"
 	"github.com/elaous/gojiberry/grammar"
+	"github.com/elaous/xango/domrt"
 )
 
 // localLLM is the page's way to ask the llm add-on (window.addons.llm), a language model that runs on this device:

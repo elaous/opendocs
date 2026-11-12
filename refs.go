@@ -9,7 +9,7 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/docfile"
 	"github.com/elaous/gojiberry/reference"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // refsState is the References tab: the sources the document cites, the style, and the source being typed.

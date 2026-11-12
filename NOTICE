@@ -22,8 +22,9 @@ every modified version, whether distributed or run as a network service:
   1. this NOTICE file, and the copyright and licence notices of the source
      files, are kept; and
   2. the credit "Made with the Gojiberry project, github.com/elaous/gojiberry"
-     (the About tab shows it) is kept in the places where the work shows its
-     own notices to the people who use it, and is not presented as the work of
+     (the About tab shows it) and the credit "Made with the Xangô project,
+     github.com/elaous/xango" are kept in the places where the work shows its
+     own notices to the people who use it, and are not presented as the work of
      someone else.
 
 Names, logos and the project's name are not licensed by this file: a modified

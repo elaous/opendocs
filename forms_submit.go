@@ -9,7 +9,7 @@ import (
 	"github.com/elaous/gojiberry/docfile"
 	"github.com/elaous/gojiberry/export"
 	"github.com/elaous/gojiberry/transfer"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // Submitting is its own experiment (build tag exp_forms_submit, or experimental): a form is for filling in, printing,

@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/elaous/gojiberry/components"
-	"github.com/elaous/gojiberry/domrt"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
+	"github.com/elaous/xango/domrt"
 )
 
 // Mentions when the page is closed (Web Push). If the operator names a push server in push.json next to the page

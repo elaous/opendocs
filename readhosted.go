@@ -9,8 +9,8 @@ import (
 
 	"syscall/js"
 
-	"github.com/elaous/gojiberry/domrt"
 	"github.com/elaous/gojiberry/voice/read/hosted"
+	"github.com/elaous/xango/domrt"
 )
 
 // The page's side of the hosted adapter (voice/read/hosted): the voices of a voice server the operator named as

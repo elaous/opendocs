@@ -7,8 +7,8 @@ import (
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/canvas"
-	"github.com/elaous/gojiberry/domrt"
 	"github.com/elaous/gojiberry/imagehint"
+	"github.com/elaous/xango/domrt"
 )
 
 // Drafting a description of a picture on the device (roadmap 61, step 3). It is off until the person turns it on

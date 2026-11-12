@@ -7,7 +7,7 @@ import (
 
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/transfer"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // The preferences are described once, in prefSettings: the View > Display preferences menu and the Preferences

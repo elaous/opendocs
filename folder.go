@@ -11,7 +11,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docstore"
 	"github.com/elaous/gojiberry/saver"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // folderKey is where the chosen folder's handle is remembered in IndexedDB.

@@ -24,7 +24,7 @@ import (
 	"github.com/elaous/gojiberry/i18n"
 	"github.com/elaous/gojiberry/lang"
 	"github.com/elaous/gojiberry/share"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // saveLabels are the English words for the save states.

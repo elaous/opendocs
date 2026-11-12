@@ -10,8 +10,8 @@ import (
 	"io"
 	"syscall/js"
 
-	"github.com/elaous/gojiberry/domrt"
-	"github.com/elaous/gojiberry/domrt/browser"
+	"github.com/elaous/xango/domrt"
+	"github.com/elaous/xango/domrt/browser"
 )
 
 // The owner key as a key the page cannot copy out.

@@ -8,7 +8,7 @@ import (
 
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // reviewPanel is the Review tab: suggestion mode on or off, and the suggested changes to accept or

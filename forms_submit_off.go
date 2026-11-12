@@ -4,7 +4,7 @@ package main
 
 import (
 	"github.com/elaous/gojiberry/canvas"
-	"github.com/elaous/gojiberry/xango"
+	"github.com/elaous/xango"
 )
 
 // Without the exp_forms_submit tag nothing offers to send answers anywhere.

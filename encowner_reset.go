@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 
 	"github.com/elaous/gojiberry/transfer"
-	"github.com/elaous/gojiberry/xango"
 	"github.com/elaous/opendocs/dirclient"
+	"github.com/elaous/xango"
 )
 
 // Replacing the owner key. The holder of the key rotates it: the old key signs the new one in, and
