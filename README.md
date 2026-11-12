@@ -57,12 +57,33 @@ make generate    # regenerates app.xg.go from app.xg
 code, so the unit tests cover only its parts that also build natively; the rest is type-checked with
 `GOOS=js GOARCH=wasm go vet ./...`.
 
-There are no browser end-to-end tests in this repository yet. The suite currently lives in gojiberry
-(`examples/canvas-editor-showcase`) because it imports gojiberry's `internal/` test packages. A change to the page's
-behaviour SHOULD be checked by hand with `make serve`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+## End-to-end tests
 
-`scripts/targeted-tests.sh` runs only the tests affected by a diff; CI uses it for pull requests, and a nightly
-workflow runs everything.
+The browser suite is 90 `e2e_*.go` files in the repository root (227 tests: 223 under `make e2e-test`, which also runs the 27 existing root tests, and 4 experimental-only under `make e2e-test-experimental`; `TestFeatureShots` skips by design; they drive the page in headless
+Chromium through gojiberry's public `e2etest` and `screenreader` packages, see gojiberry `docs/e2e-helpers.md`). It was
+moved here from gojiberry's `examples/canvas-editor-showcase`. The files carry the `e2e` build tag, so `go test ./...`
+and `make test` do not run them, and a pull request does not either: the full suite takes about 20 to 30 minutes (21 minutes measured). The
+nightly workflow (`.github/workflows/e2e.yml`) runs it, and can be started by hand with a choice of the whole suite,
+the accessibility subset or the experimental features.
+
+```bash
+make e2e-test               # the whole suite (-tags e2e), 75 minute limit
+make e2e-test-experimental  # the tests of the experimental features (-tags experimental,e2e)
+make a11y-test              # axe-core, keyboard, reading-copy and screen-reader tests only
+GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run TestAboutTab .   # one test
+```
+
+- `GOJIBERRY_REQUIRE_BROWSER=1` makes a missing Chromium fail a test instead of skipping it. The make targets set it;
+  set it yourself when you run `go test` directly.
+- Chromium is found from the `CHROMIUM` environment variable, then `PLAYWRIGHT_CHROMIUM`, then `/opt/pw-browsers/chromium`,
+  then `chromium`, `chromium-browser`, `google-chrome`, `google-chrome-stable` or `chrome` on `PATH`.
+- `make vet` and `make lint` also type-check the e2e files with `-tags e2e`, so they stay compilable.
+- Flaky: in gojiberry's history `TestInsertAPictureAndDescribeIt` failed 3 of 15 runs on one branch and 1 of 15 on
+  main (focus wait on the image description field), and `TestDraftDescriptionFromTheDescribeAddon` once in a full run.
+  Both passed in the full runs made when the suite was moved here. Re-run a failure before treating it as a regression.
+
+`scripts/targeted-tests.sh` runs only the tests affected by a diff; CI uses it for pull requests. `nightly.yml` runs
+the unit tests and `e2e.yml` runs the browser suite.
 
 ## Relationship to gojiberry
 

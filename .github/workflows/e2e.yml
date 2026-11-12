@@ -1,0 +1,90 @@
+name: End-to-end tests
+
+on:
+  schedule:
+    - cron: "43 2 * * *"
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "What to run"
+        type: choice
+        default: all
+        options:
+          - all
+          - a11y
+          - experimental
+
+concurrency:
+  group: e2e-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Browser suite (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          check-latest: true
+
+      - name: Find a browser
+        run: |
+          for b in chromium chromium-browser google-chrome google-chrome-stable chrome; do
+            if command -v "$b" >/dev/null; then echo "using $b"; "$b" --version; exit 0; fi
+          done
+          echo "no Chrome or Chromium on this runner"
+          exit 1
+
+      - name: Accessibility subset
+        id: a11y
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run == 'a11y' }}
+        continue-on-error: true
+        run: make a11y-test E2E_FLAGS=-json > e2e.json
+
+      - name: Whole suite
+        id: whole
+        if: ${{ github.event_name == 'schedule' || inputs.run == 'all' }}
+        continue-on-error: true
+        run: make e2e-test E2E_FLAGS=-json > e2e.json
+
+      - name: Experimental features
+        id: experimental
+        if: ${{ github.event_name == 'schedule' || inputs.run == 'all' || inputs.run == 'experimental' }}
+        continue-on-error: true
+        run: make e2e-test-experimental E2E_FLAGS=-json > e2e-experimental.json
+
+      - name: Report
+        id: report
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          status=0
+          for f in e2e.json e2e-experimental.json; do
+            [ -e "$f" ] || continue
+            python3 .github/scripts/e2e-report.py "$f" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" | tee -a "$GITHUB_STEP_SUMMARY" || status=1
+          done
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the output
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-output
+          path: e2e*.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Fail if the suite failed
+        if: ${{ steps.report.outputs.status != '0' || steps.a11y.outcome == 'failure' || steps.whole.outcome == 'failure' || steps.experimental.outcome == 'failure' }}
+        run: exit 1
