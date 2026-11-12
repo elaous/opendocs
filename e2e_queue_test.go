@@ -40,6 +40,10 @@ func TestChangesWaitingSurviveAReload(t *testing.T) {
 	a.Type(" KEPT")
 	a.WaitFor("the changes are stored in the browser", `Object.keys(localStorage).some(k => k.startsWith('showcase-queue:queue1:Ana'))`)
 
+	a.Reload() // as if the tab had been closed with changes waiting
+	a.Wait("s.live.status !== 'online'")
+	a.WaitFor("the stored changes are still waiting", `Object.keys(localStorage).some(k => k.startsWith('showcase-queue:queue1:Ana'))`)
+
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		t.Skipf("could not take the address again: %v", err)
@@ -50,7 +54,6 @@ func TestChangesWaitingSurviveAReload(t *testing.T) {
 	defer func() { back.CloseClientConnections(); go back.Close() }() // the browsers' streams would hold Close
 	defer func() { go srv.Close() }()
 
-	a.Reload() // as if the tab had been closed with changes waiting
 	a.Wait("s.live.status === 'online'")
 	a.WaitFor("the stored changes are sent", `!Object.keys(localStorage).some(k => k.startsWith('showcase-queue:queue1:Ana'))`)
 	a.WaitForTimeout("the merge is announced", `/\d+ changes? (was|were) merged\./.test((document.querySelector('.gj-announcer') || {textContent: ''}).textContent)`, 20*time.Second)
