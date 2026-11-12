@@ -8,13 +8,14 @@ import (
 
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
 // reviewPanel is the Review tab: suggestion mode on or off, and the suggested changes to accept or
 // reject one by one or all at once. Only someone who can edit settles them (a commenter or viewer sees
 // the list).
-func reviewPanel(u *ui, state *State, flow func() *canvas.TextFlow, redraw, refocus, renderUI func()) xango.Node {
+func reviewPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, refocus, renderUI func()) xango.Node {
 	fl := flow()
 	if fl == nil {
 		return xango.Frag()

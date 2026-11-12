@@ -11,6 +11,7 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docfile"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -153,7 +154,7 @@ func (u *ui) insertMediaWithoutText(fl *canvas.TextFlow, redraw, renderUI func()
 }
 
 // mediaSections is the audio and video part of the Pictures tab.
-func mediaSections(u *ui, state *State, flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, redraw, renderUI func()) []xango.Node {
+func mediaSections(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, redraw, renderUI func()) []xango.Node {
 	fl := flow()
 	canEdit := state.Role.CanEdit() && state.Mode == canvas.ModeEdit
 	f := &u.media

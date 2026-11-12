@@ -9,6 +9,7 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/docfile"
 	"github.com/elaous/gojiberry/reference"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -58,7 +59,7 @@ func insertRuns(f *canvas.TextFlow, runs []reference.Run, para bool) {
 	f.SetCursors([]canvas.Cursor{canvas.At(pos + n)})
 }
 
-func refsPanel(u *ui, state *State, flow func() *canvas.TextFlow, redraw, renderUI func()) xango.Node {
+func refsPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) xango.Node {
 	fl := flow()
 	r := &u.refs
 	if r.style == "" {

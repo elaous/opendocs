@@ -14,6 +14,7 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/imagerepo"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -93,7 +94,7 @@ var (
 
 // imageSearchSection is the "Find a picture" part of the Pictures tab: pick the repositories to use, search, read the
 // author and licence of each result, and insert one with its credit as the legend.
-func imageSearchSection(u *ui, state *State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
+func imageSearchSection(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
 	lib := images()
 	imageRender = renderUI
 	f := &u.imgFind

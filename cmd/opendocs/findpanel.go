@@ -7,6 +7,7 @@ import (
 
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -87,7 +88,7 @@ func (u *ui) closeFind(flow *canvas.TextFlow) {
 }
 
 // findPanel is the Find tab.
-func findPanel(u *ui, state *State, flow func() *canvas.TextFlow, scroll func(), redraw, renderUI func()) xango.Node {
+func findPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scroll func(), redraw, renderUI func()) xango.Node {
 	f := &u.find
 	fl := flow()
 	again := func(jump bool) {

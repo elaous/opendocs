@@ -13,6 +13,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docfile"
 	"github.com/elaous/gojiberry/export"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -95,7 +96,7 @@ func lineInput(id, label, value, placeholder string, on func(string)) xango.Node
 }
 
 // elementsSections are the equation and code parts of the Pictures tab.
-func elementsSections(u *ui, state *State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
+func elementsSections(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
 	fl := flow()
 	canEdit := state.Role.CanEdit() && state.Mode == canvas.ModeEdit
 	f := &u.elements

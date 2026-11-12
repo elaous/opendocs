@@ -7,6 +7,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docfile"
 	"github.com/elaous/gojiberry/tokens"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -58,7 +59,7 @@ func (u *ui) loadTheme(d docfile.Document) {
 }
 
 // themePanel is the theme editor of the Styles tab.
-func themePanel(u *ui, state *State, renderCanvas, renderUI func()) xango.Node {
+func themePanel(u *ui, state *canvasdoc.State, renderCanvas, renderUI func()) xango.Node {
 	apply := func() {
 		state.Theme = u.canvasTheme()
 		renderCanvas()

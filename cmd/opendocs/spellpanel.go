@@ -14,6 +14,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/lang"
 	"github.com/elaous/gojiberry/spell"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 )
 
@@ -214,7 +215,7 @@ func (u *ui) occurrences(word string) []canvas.Match {
 }
 
 // spellPanel is the Spelling tab.
-func spellPanel(u *ui, state *State, flow func() *canvas.TextFlow, scroll func(), redraw, renderUI func()) xango.Node {
+func spellPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scroll func(), redraw, renderUI func()) xango.Node {
 	s := &u.spell
 	fl := flow()
 	again := func() {

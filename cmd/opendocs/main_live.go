@@ -12,6 +12,7 @@ import (
 	collabxango "github.com/elaous/gojiberry/collab/xango"
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/transfer"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 	"net/http"
 	"slices"
@@ -23,7 +24,7 @@ import (
 // liveProps makes the page a shared document when it was opened on /d/{doc} (or ?doc=):
 // the Collab element does the connecting; this says where, as whom, over what
 // (?transport=ws for a WebSocket) and what to do when the state changes.
-func liveProps(u *ui, state *State, origin string, renderCanvas, renderUI func()) *collabxango.CollabProps {
+func liveProps(u *ui, state *canvasdoc.State, origin string, renderCanvas, renderUI func()) *collabxango.CollabProps {
 	q := js.Global().Get("URLSearchParams").New(js.Global().Get("location").Get("search"))
 	doc := pageDoc()
 	if doc == "" {

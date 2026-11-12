@@ -7,6 +7,7 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/fonts"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 	"slices"
 	"strconv"
@@ -77,7 +78,7 @@ func fontKeys(lib *fonts.Library) []string {
 
 // commentsPanel lists the comments with their text; an owner or editor can
 // reply, resolve and delete, a viewer only reads.
-func commentsPanel(u *ui, state *State, flow func() *canvas.TextFlow, run func(canvas.Command), redraw, refocus, renderUI func()) xango.Node {
+func commentsPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, run func(canvas.Command), redraw, refocus, renderUI func()) xango.Node {
 	fl := flow()
 	excerpts := map[string]string{}
 	if fl != nil {
@@ -141,7 +142,7 @@ func commentsPanel(u *ui, state *State, flow func() *canvas.TextFlow, run func(c
 }
 
 // outlinePanel shows the headings (click to go there) and the bookmarks.
-func outlinePanel(state *State, flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, run func(canvas.Command), redraw, refocus, renderUI func()) xango.Node {
+func outlinePanel(state *canvasdoc.State, flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, run func(canvas.Command), redraw, refocus, renderUI func()) xango.Node {
 	fl := flow()
 	if fl == nil {
 		return xango.Frag()
@@ -246,7 +247,7 @@ func tocControls(fl *canvas.TextFlow, redraw, renderUI func()) xango.Node {
 // outlineMover is the outline panel's move: nil for a reader (the buttons and the drag are then not offered),
 // otherwise it moves the section, tells a shared document, and forgets which headings were collapsed (the numbers
 // have changed).
-func outlineMover(state *State, fl *canvas.TextFlow, redraw, renderUI func()) func(from, before int) {
+func outlineMover(state *canvasdoc.State, fl *canvas.TextFlow, redraw, renderUI func()) func(from, before int) {
 	if !state.Role.CanEdit() {
 		return nil
 	}
@@ -262,7 +263,7 @@ func outlineMover(state *State, fl *canvas.TextFlow, redraw, renderUI func()) fu
 
 // mentionsSection lists the comments and replies by others that mention the local person and are not yet marked
 // as read, each with a way to go to it and to mark it read.
-func mentionsSection(u *ui, state *State, renderUI func()) xango.Node {
+func mentionsSection(u *ui, state *canvasdoc.State, renderUI func()) xango.Node {
 	h := u.myHandle()
 	if h == "" {
 		return xango.Frag()

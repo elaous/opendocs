@@ -1,7 +1,7 @@
 //go:build js && wasm
 
 // Command opendocs is a small word processor with every
-// piece we have built registered in one place: the canvas tree (app.xg)
+// piece we have built registered in one place: the canvas tree (internal/canvasdoc)
 // -- scrolling pages, an editable text flow with headers, footers and page
 // numbers, a picture, a floating note and a floating table -- the
 // registered editing features (multi-cursor, line operations, paragraphs,
@@ -32,6 +32,7 @@ import (
 	"github.com/elaous/gojiberry/saver"
 	"github.com/elaous/gojiberry/share"
 	"github.com/elaous/gojiberry/transfer"
+	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/xango"
 	"github.com/elaous/xango/domrt"
 	"github.com/elaous/xango/domrt/browser"
@@ -84,7 +85,7 @@ type ui struct {
 	elements        elementsForm // the equation being typed and the last message of the equation and code parts of the tab
 	sugg            suggestState
 	ghost           ghostUI
-	stateRef        *State                 // the document state, for what the announcer needs of it
+	stateRef        *canvasdoc.State       // the document state, for what the announcer needs of it
 	commentSig      string                 // how many comments, replies and resolved threads there were when last looked at
 	mentionsRead    map[string]bool        // mentions of the local person marked as read (canvas.MentionNotice.Key), kept in the browser (mentionread.go)
 	mentionsReadFor string                 // the title of the document mentionsRead was loaded for
@@ -161,7 +162,7 @@ func main() {
 		return float64(m.HeapAlloc)
 	}))
 	doc := browser.Document()
-	state := State{Mode: canvas.ModeView, Pages: 3, Setup: components.DefaultPageSetup(), Source: sample, Note: "Floating note: click to edit, try (brackets and \"quotes\".", Styles: canvas.DefaultStyles(),
+	state := canvasdoc.State{Mode: canvas.ModeView, Pages: 3, Setup: components.DefaultPageSetup(), Source: sample, Note: "Floating note: click to edit, try (brackets and \"quotes\".", Styles: canvas.DefaultStyles(),
 		Comments: canvas.NewCommentSet(), Author: "you@example.com", Footnotes: canvas.NewFootnoteSet()}
 	u := &ui{title: "Quarterly report", menu: -1, tab: "format", drafts: map[string]string{}, replyNotes: map[string]string{}}
 	// The catalog has a font that is fetched from this site: picking it
@@ -231,7 +232,7 @@ func main() {
 			refocus()
 		})
 	}
-	cb := Callbacks{
+	cb := canvasdoc.Callbacks{
 		OnFlow: func(*canvas.TextFlow) {
 			u.saver.MarkEdited()
 			if u.pub != nil {
@@ -254,7 +255,7 @@ func main() {
 		state.RunHeader, state.RunFooter, state.DocTitle = u.layout.Header, u.layout.Footer, u.title
 		state.FirstDiffers, state.FirstHeader, state.FirstFooter = u.layout.FirstDiffers, u.layout.FirstHeader, u.layout.FirstFooter
 		state.EvenDiffers, state.EvenHeader, state.EvenFooter = u.layout.EvenDiffers, u.layout.EvenHeader, u.layout.EvenFooter
-		if err := root.Render(Doc(state, cb)); err != nil {
+		if err := root.Render(canvasdoc.Doc(state, cb)); err != nil {
 			doc.GetElementByID("state").SetTextContent(`{"error":"` + err.Error() + `"}`)
 			return
 		}
