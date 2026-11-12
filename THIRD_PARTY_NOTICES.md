@@ -11,8 +11,8 @@ confirm them.
 
 | Asset | Where | Source | Licence |
 | --- | --- | --- | --- |
-| `static/lang-pt.json`, `static/lang-ar.json`, `static/lang-he.json`, `static/lang-en-x-plain.json` | `static/` | Interface translations drafted by a language model for gojiberry's canvas-editor-showcase (gojiberry `docs/translating.md`); not read by a native speaker | UNVERIFIED: no licence recorded; the code originates under the owner's copyright, but the licence of model-drafted text is not stated anywhere |
-| `index.html`, `files-worker.js`, `nginx.conf`, `Dockerfile` | repository root | Own work, from gojiberry's showcase | AGPL-3.0 (this repository) |
+| `cmd/opendocs/static/lang-pt.json`, `lang-ar.json`, `lang-he.json`, `lang-en-x-plain.json` | `cmd/opendocs/static/` | Interface translations drafted by a language model for gojiberry's canvas-editor-showcase (gojiberry `docs/translating.md`); not read by a native speaker | UNVERIFIED: no licence recorded; the code originates under the owner's copyright, but the licence of model-drafted text is not stated anywhere |
+| `cmd/opendocs/index.html`, `cmd/opendocs/files-worker.js`, `nginx.conf`, `Dockerfile` | `cmd/opendocs/` and the repository root | Own work, from gojiberry's showcase | AGPL-3.0 (this repository) |
 
 No fonts, dictionaries, speech models or voices, icons, minified libraries or images are committed here. The
 accessibility checker axe-core is not committed here either; it comes with gojiberry's `e2etest` package (see the test-only table

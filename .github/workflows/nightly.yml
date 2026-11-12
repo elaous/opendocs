@@ -30,7 +30,7 @@ jobs:
 
       - name: Check generated code is current
         run: |
-          go tool xgc .
+          go tool xgc ./cmd/opendocs
           git diff --exit-code
 
       - name: Vet and test

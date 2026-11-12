@@ -19,14 +19,14 @@ proof of concept that lived in this repository is kept on the branch
 
 | Path | What it is |
 | --- | --- |
-| `main.go`, `*.go` | The editor page (`js/wasm` only; a native build is an empty stub so `go build ./...` works). |
-| `app.xg`, `app.xg.go` | The canvas tree, written in the xango `.xg` syntax; `app.xg.go` is generated from it by `xgc`. |
-| `files/`, `files-worker.js` | The second WebAssembly program, run in a web worker: the Word, OpenDocument, PDF, RTF, EPUB and HTML readers and writers. |
+| `cmd/opendocs/` | The editor page: `main.go` and `*.go` (`js/wasm` only; a native build is an empty stub so `go build ./...` works). |
+| `cmd/opendocs/app.xg`, `app.xg.go` | The canvas tree, written in the xango `.xg` syntax; `app.xg.go` is generated from it by `xgc`. |
+| `cmd/opendocs/files/`, `cmd/opendocs/files-worker.js` | The second WebAssembly program, run in a web worker: the Word, OpenDocument, PDF, RTF, EPUB and HTML readers and writers. |
 | `e2e/` | The browser end-to-end tests (build tag `e2e`); see "End-to-end tests" below. |
 | `encstore/` | The encrypted document store (keys, owners, recovery, transactions). |
 | `dirclient/` | The client of a docstore server's verified e-mail key directory. |
-| `static/` | Language packs (Portuguese, Arabic, Hebrew, plain English) loaded on demand. |
-| `index.html`, `nginx.conf`, `Dockerfile` | The page and the way to serve it. |
+| `cmd/opendocs/static/` | Language packs (Portuguese, Arabic, Hebrew, plain English) loaded on demand. |
+| `cmd/opendocs/index.html`, `nginx.conf`, `Dockerfile` | The page and the way to serve it. |
 
 ## Requirements
 
@@ -52,7 +52,7 @@ Open the served address in a browser. `?nosw` in the address leaves out the serv
 ```bash
 make vet test    # go vet natively, for js/wasm and for every build-tag set below, then go test natively
 make lint        # golangci-lint over the same build-tag sets
-make generate    # regenerates app.xg.go from app.xg
+make generate    # regenerates cmd/opendocs/app.xg.go from cmd/opendocs/app.xg
 ```
 
 `make vet` and `make lint` check these build-tag sets: for js/wasm, no tag, `experimental`, `exp_forms` and `exp_map`; for the
@@ -60,7 +60,7 @@ e2e files, `e2e` plus none of them, `experimental`, `exp_forms`, `exp_map` or `e
 file and every `_off.go` complement. A new tag, or a new file gated on a new combination of tags, MUST get a row in the `vet` and
 `lint` targets of the Makefile, in `.github/workflows/pr.yml` and in `scripts/targeted-tests.sh`.
 
-`go test ./...` runs the unit tests of the root package, `dirclient` and `encstore`. The page itself is `js/wasm`
+`go test ./...` runs the unit tests of `cmd/opendocs`, `dirclient` and `encstore`. The page itself is `js/wasm`
 code, so the unit tests cover only its parts that also build natively; the rest is type-checked with
 `GOOS=js GOARCH=wasm go vet ./...`.
 
@@ -81,8 +81,8 @@ make a11y-test              # axe-core, keyboard, reading-copy and screen-reader
 GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run TestAboutTab ./e2e   # one test
 ```
 
-- The tests build and serve the page from the repository root: `e2e/main_test.go` changes the working directory to it, so a
-  relative `GOJIBERRY_FEATURE_SHOTS` is resolved from the repository root.
+- The tests build and serve the page from `cmd/opendocs`: `e2e/main_test.go` changes the working directory to it, so a
+  relative `GOJIBERRY_FEATURE_SHOTS` is resolved from `cmd/opendocs`. Use an absolute path to avoid that.
 - `GOJIBERRY_REQUIRE_BROWSER=1` makes a missing Chromium fail a test instead of skipping it. The make targets set it;
   set it yourself when you run `go test` directly.
 - Chromium is found from the `CHROMIUM` environment variable, then `PLAYWRIGHT_CHROMIUM`, then `/opt/pw-browsers/chromium`,
