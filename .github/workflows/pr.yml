@@ -102,7 +102,7 @@ jobs:
         uses: golangci/golangci-lint-action@v8
         with:
           version: v2.15.0
-          args: --build-tags e2e,experimental ./...
+          args: --build-tags e2e,experimental ./e2e/...
 
       - name: Run golangci-lint for js/wasm with forms
         if: steps.changes.outputs.go == 'true'
@@ -129,18 +129,18 @@ jobs:
         uses: golangci/golangci-lint-action@v8
         with:
           version: v2.15.0
-          args: --build-tags e2e,exp_forms ./...
+          args: --build-tags e2e,exp_forms ./e2e/...
 
       - name: Run golangci-lint for the end-to-end tests with maps
         if: steps.changes.outputs.go == 'true'
         uses: golangci/golangci-lint-action@v8
         with:
           version: v2.15.0
-          args: --build-tags e2e,exp_map ./...
+          args: --build-tags e2e,exp_map ./e2e/...
 
       - name: Run golangci-lint for the end-to-end tests with text formats
         if: steps.changes.outputs.go == 'true'
         uses: golangci/golangci-lint-action@v8
         with:
           version: v2.15.0
-          args: --build-tags e2e,exp_textformats ./...
+          args: --build-tags e2e,exp_textformats ./e2e/...

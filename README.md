@@ -22,6 +22,7 @@ proof of concept that lived in this repository is kept on the branch
 | `main.go`, `*.go` | The editor page (`js/wasm` only; a native build is an empty stub so `go build ./...` works). |
 | `app.xg`, `app.xg.go` | The canvas tree, written in the xango `.xg` syntax; `app.xg.go` is generated from it by `xgc`. |
 | `files/`, `files-worker.js` | The second WebAssembly program, run in a web worker: the Word, OpenDocument, PDF, RTF, EPUB and HTML readers and writers. |
+| `e2e/` | The browser end-to-end tests (build tag `e2e`); see "End-to-end tests" below. |
 | `encstore/` | The encrypted document store (keys, owners, recovery, transactions). |
 | `dirclient/` | The client of a docstore server's verified e-mail key directory. |
 | `static/` | Language packs (Portuguese, Arabic, Hebrew, plain English) loaded on demand. |
@@ -65,7 +66,7 @@ code, so the unit tests cover only its parts that also build natively; the rest 
 
 ## End-to-end tests
 
-The browser suite is 90 `e2e_*.go` files in the repository root (227 tests: 223 under `make e2e-test`, which also runs the 27 existing root tests, and 4 experimental-only under `make e2e-test-experimental`; `TestFeatureShots` skips by design; they drive the page in headless
+The browser suite is 90 `e2e_*_test.go` files in the `e2e/` package (227 tests: 223 under `make e2e-test` and 4 experimental-only under `make e2e-test-experimental`; `TestFeatureShots` skips by design; they drive the page in headless
 Chromium through gojiberry's public `e2etest` and `screenreader` packages, see gojiberry `docs/e2e-helpers.md`). It was
 moved here from gojiberry's `examples/canvas-editor-showcase`. The files carry the `e2e` build tag, so `go test ./...`
 and `make test` do not run them, and a pull request does not either: the full suite takes about 20 to 30 minutes (21 minutes measured). The
@@ -76,9 +77,11 @@ the accessibility subset or the experimental features.
 make e2e-test               # the whole suite (-tags e2e), 75 minute limit
 make e2e-test-experimental  # the tests of the experimental features (-tags experimental,e2e)
 make a11y-test              # axe-core, keyboard, reading-copy and screen-reader tests only
-GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run TestAboutTab .   # one test
+GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run TestAboutTab ./e2e   # one test
 ```
 
+- The tests build and serve the page from the repository root: `e2e/main_test.go` changes the working directory to it, so a
+  relative `GOJIBERRY_FEATURE_SHOTS` is resolved from the repository root.
 - `GOJIBERRY_REQUIRE_BROWSER=1` makes a missing Chromium fail a test instead of skipping it. The make targets set it;
   set it yourself when you run `go test` directly.
 - Chromium is found from the `CHROMIUM` environment variable, then `PLAYWRIGHT_CHROMIUM`, then `/opt/pw-browsers/chromium`,
