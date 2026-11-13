@@ -97,9 +97,8 @@ GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run TestAboutTab ./e2e  
 - Chromium is found from the `CHROMIUM` environment variable, then `PLAYWRIGHT_CHROMIUM`, then `/opt/pw-browsers/chromium`,
   then `chromium`, `chromium-browser`, `google-chrome`, `google-chrome-stable` or `chrome` on `PATH`.
 - `make vet` and `make lint` also type-check the e2e files with `-tags e2e` and the experimental tag sets above, so they stay compilable.
-- Flaky: in gojiberry's history `TestInsertAPictureAndDescribeIt` failed 3 of 15 runs on one branch and 1 of 15 on
-  main (focus wait on the image description field), and `TestDraftDescriptionFromTheDescribeAddon` once in a full run.
-  Both passed in the full runs made when the suite was moved here. Re-run a failure before treating it as a regression.
+- Flaky: in gojiberry's history `TestDraftDescriptionFromTheDescribeAddon` failed once in a full run. It passed in the
+  full run made when the suite was moved here. Re-run a failure before treating it as a regression.
 
 `scripts/targeted-tests.sh` runs only the tests affected by a diff; CI uses it for pull requests. `nightly.yml` runs
 the unit tests and `e2e.yml` runs the browser suite.
