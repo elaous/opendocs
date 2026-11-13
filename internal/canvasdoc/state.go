@@ -71,32 +71,32 @@ type State struct {
 	Hyphenate bool
 }
 
-// Features is what the canvas registers: the defaults, find and replace and
+// features is what the canvas registers: the defaults, find and replace and
 // columns.
-func (s State) Features() []canvas.Feature {
+func (s State) features() []canvas.Feature {
 	return append(canvas.DefaultFeatures(), s.FindFeature, s.CompleteFeature, s.Review, canvas.Columns{})
 }
 
-// Transform is the Markdown transform for Source, or none when the
+// transform is the Markdown transform for Source, or none when the
 // content is Items.
-func (s State) Transform() canvas.Transform {
+func (s State) transform() canvas.Transform {
 	if len(s.Items) > 0 {
 		return nil
 	}
 	return canvas.Markdown{}
 }
 
-// Hyphenator is what the text flow breaks words with: English patterns when
+// hyphenator is what the text flow breaks words with: English patterns when
 // Hyphenate is on, nothing otherwise.
-func (s State) Hyphenator() canvas.Hyphenator {
+func (s State) hyphenator() canvas.Hyphenator {
 	if s.Hyphenate {
 		return hyphen.English()
 	}
 	return nil
 }
 
-// AutoClose is what typing an opening bracket or quote adds: its closer, unless the person turned that off.
-func (s State) AutoClose() map[rune]rune {
+// autoClose is what typing an opening bracket or quote adds: its closer, unless the person turned that off.
+func (s State) autoClose() map[rune]rune {
 	if s.NoAutoClose {
 		return nil
 	}
