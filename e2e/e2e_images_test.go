@@ -43,6 +43,12 @@ func TestInsertAPictureAndDescribeIt(t *testing.T) {
 	d.OK(strings.Contains(d.Text("#img-message"), "Describe it for people who cannot see it"), "the panel asks: "+d.Text("#img-message"))
 	d.OK(d.Has("#img-missing-0"), "the picture is marked as lacking a description")
 	d.WaitFor("the description field has the focus", `document.activeElement && document.activeElement.id === 'img-alt-0'`)
+	d.Type("A")
+	d.WaitFor("the typed letter is in the description", `document.getElementById('img-alt-0').value === 'A'`)
+	d.Press("Backspace")
+	d.WaitFor("the description is empty again", `document.getElementById('img-alt-0').value === '' && !!document.getElementById('img-missing-0')`)
+	d.Sleep(300)
+	d.OK(d.Bool(`document.activeElement.id === 'img-alt-0'`), "the description field keeps the focus while the panel is drawn again")
 
 	d.Click(`button[data-tab="check"]`)
 	d.Click("#gj-check-run")
