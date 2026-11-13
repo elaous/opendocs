@@ -130,7 +130,7 @@ func testKey(b byte) []byte {
 	return k
 }
 
-func refresh(t *testing.T, c *IndexCache, v SealedVault, key []byte, r *rig) (docsearch.Result, bool) {
+func refresh(t *testing.T, c *Cache, v SealedVault, key []byte, r *rig) (docsearch.Result, bool) {
 	t.Helper()
 	view, _ := r.view()
 	res, loaded, err := c.Refresh(context.Background(), v, "m", key, view)
@@ -149,7 +149,7 @@ func TestKeptIndexMeansOnlyChangedDocumentsAreRead(t *testing.T) {
 	r.save("beta", "jumps over the lazy dog")
 	r.save("gamma", "pack my box with five dozen liquor jugs")
 
-	var first IndexCache
+	var first Cache
 	res, loaded := refresh(t, &first, vault, key, r)
 	if loaded || res.Added != 3 {
 		t.Fatalf("first visit: loaded %v, %+v", loaded, res)
@@ -160,7 +160,7 @@ func TestKeptIndexMeansOnlyChangedDocumentsAreRead(t *testing.T) {
 
 	// A new visit: a fresh page state, the same storage.
 	r.mem.loads = 0
-	var second IndexCache
+	var second Cache
 	res, loaded = refresh(t, &second, vault, key, r)
 	if !loaded || res.Added+res.Updated+res.Removed != 0 || res.Unchanged != 3 || r.mem.loads != 0 {
 		t.Fatalf("second visit: loaded %v, %+v, %d documents read", loaded, res, r.mem.loads)
@@ -181,7 +181,7 @@ func TestKeptIndexMeansOnlyChangedDocumentsAreRead(t *testing.T) {
 		}
 	}
 	r.mem.loads = 0
-	var third IndexCache
+	var third Cache
 	res, loaded = refresh(t, &third, vault, key, r)
 	if !loaded || res.Added != 2 || res.Removed != 2 || r.mem.loads != 2 {
 		// the saver gives a saved document a new file, so a re-save is an add and a remove
@@ -191,7 +191,7 @@ func TestKeptIndexMeansOnlyChangedDocumentsAreRead(t *testing.T) {
 		t.Fatal("the refreshed index is not in line with the documents")
 	}
 	// ...and what was kept after that is the refreshed index.
-	var fourth IndexCache
+	var fourth Cache
 	if res, loaded := refresh(t, &fourth, vault, key, r); !loaded || res.Added+res.Updated+res.Removed != 0 {
 		t.Fatalf("the refreshed index was not kept: loaded %v, %+v", loaded, res)
 	}
@@ -203,7 +203,7 @@ func TestKeptIndexIsSealedAndATamperedOrForeignOneIsRebuilt(t *testing.T) {
 	r := newSearchRig(t)
 	vault, key := newVault(), testKey(1)
 	r.save("Confidential plans", "the zeppelin schedule")
-	var c IndexCache
+	var c Cache
 	refresh(t, &c, vault, key, r)
 	kept := vault.data[keptName("m")]
 	if len(kept) == 0 {
@@ -219,7 +219,7 @@ func TestKeptIndexIsSealedAndATamperedOrForeignOneIsRebuilt(t *testing.T) {
 	tampered := bytes.Clone(kept)
 	tampered[len(tampered)/2] ^= 0x01
 	vault.data[keptName("m")] = tampered
-	var d IndexCache
+	var d Cache
 	res, loaded := refresh(t, &d, vault, key, r)
 	if loaded || res.Added != 1 || len(d.Index.Search("zeppelin", 3)) != 1 {
 		t.Fatalf("a tampered index: loaded %v, %+v", loaded, res)
@@ -229,17 +229,17 @@ func TestKeptIndexIsSealedAndATamperedOrForeignOneIsRebuilt(t *testing.T) {
 	}
 
 	// Another key (another owner list, another device): it cannot be opened.
-	var e IndexCache
+	var e Cache
 	res, loaded = refresh(t, &e, vault, testKey(2), r)
 	if loaded || res.Added != 1 {
 		t.Fatalf("a foreign index: loaded %v, %+v", loaded, res)
 	}
 	// ...and it is kept for the new key now, not the old.
-	var f IndexCache
+	var f Cache
 	if _, loaded := refresh(t, &f, vault, testKey(2), r); !loaded {
 		t.Fatal("the rebuilt index was not kept under the new key")
 	}
-	var g IndexCache
+	var g Cache
 	if _, loaded := refresh(t, &g, vault, key, r); loaded {
 		t.Fatal("the old key opened an index sealed under another")
 	}
@@ -247,7 +247,7 @@ func TestKeptIndexIsSealedAndATamperedOrForeignOneIsRebuilt(t *testing.T) {
 	// Rubbish and truncation.
 	for _, junk := range [][]byte{{}, []byte("GJSI1"), []byte("not an index at all")} {
 		vault.data[keptName("m")] = junk
-		var h IndexCache
+		var h Cache
 		if res, loaded := refresh(t, &h, vault, key, r); loaded || res.Added != 1 {
 			t.Fatalf("junk %q: loaded %v, %+v", junk, loaded, res)
 		}
@@ -260,7 +260,7 @@ func TestNoKeyMeansNothingIsKeptOrKeptIndexServed(t *testing.T) {
 	r := newSearchRig(t)
 	vault, key := newVault(), testKey(1)
 	r.save("alpha", "the quick brown fox")
-	var c IndexCache
+	var c Cache
 	refresh(t, &c, vault, key, r)
 	before := bytes.Clone(vault.data[keptName("m")])
 
@@ -272,13 +272,13 @@ func TestNoKeyMeansNothingIsKeptOrKeptIndexServed(t *testing.T) {
 		t.Fatal("a keyless search wrote the kept index")
 	}
 	empty := newVault()
-	var d IndexCache
+	var d Cache
 	refresh(t, &d, empty, nil, r)
 	if len(empty.data) != 0 {
 		t.Fatal("a keyless search kept an index")
 	}
 	// Locking the store (key gone) drops the in-memory index of the encrypted store too.
-	var e IndexCache
+	var e Cache
 	refresh(t, &e, vault, key, r)
 	if e.Index.Len() == 0 {
 		t.Fatal("no index")
@@ -411,12 +411,12 @@ func TestOneChangeKeepsOnlyThatChange(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		r.save("doc"+strconv.Itoa(i), strings.Repeat("a long paragraph about nothing in particular ", 40)+strconv.Itoa(i))
 	}
-	var first IndexCache
+	var first Cache
 	refresh(t, &first, vault, key, r)
 	base := append([]byte(nil), vault.data[keptName(r.target)]...)
 
 	r.save("late", "one more document about sphinxes")
-	var second IndexCache
+	var second Cache
 	if res, _ := refresh(t, &second, vault, key, r); res.Added != 1 {
 		t.Fatalf("%+v", res)
 	}
@@ -433,7 +433,7 @@ func TestOneChangeKeepsOnlyThatChange(t *testing.T) {
 
 	// A new visit: the base and the change give the index, and nothing is read.
 	r.mem.loads = 0
-	var third IndexCache
+	var third Cache
 	res, loaded := refresh(t, &third, vault, key, r)
 	if !loaded || res.Added+res.Updated+res.Removed != 0 || r.mem.loads != 0 || len(third.Index.Search("sphinxes", 5)) != 1 {
 		t.Fatalf("third visit: loaded %v, %+v, %d read", loaded, res, r.mem.loads)
@@ -441,11 +441,11 @@ func TestOneChangeKeepsOnlyThatChange(t *testing.T) {
 
 	// A change that was altered is refused with the ones after it; the documents are read again.
 	r.save("later", "yet another about quartz")
-	var fourth IndexCache
+	var fourth Cache
 	refresh(t, &fourth, vault, key, r)
 	vault.data[deltaName(r.target, 1)][len(d)-1] ^= 1
 	r.mem.loads = 0
-	var fifth IndexCache
+	var fifth Cache
 	res, loaded = refresh(t, &fifth, vault, key, r)
 	if !loaded || res.Added != 2 || r.mem.loads != 2 || len(fifth.Index.Search("quartz", 5)) != 1 || len(fifth.Index.Search("sphinxes", 5)) != 1 {
 		t.Fatalf("after an altered change: loaded %v, %+v, %d read", loaded, res, r.mem.loads)
@@ -457,7 +457,7 @@ func TestManyChangesAreFoldedIntoANewBase(t *testing.T) {
 	r := newSearchRig(t)
 	vault, key := newVault(), testKey(4)
 	r.save("first", strings.Repeat("filler words to make the base big enough ", 200))
-	var c IndexCache
+	var c Cache
 	refresh(t, &c, vault, key, r)
 	first := append([]byte(nil), vault.data[keptName(r.target)]...)
 	for i := 0; i <= maxDeltas; i++ {
@@ -470,7 +470,7 @@ func TestManyChangesAreFoldedIntoANewBase(t *testing.T) {
 	if len(vault.data) > maxDeltas+2 {
 		t.Errorf("%d entries kept after folding", len(vault.data))
 	}
-	var again IndexCache
+	var again Cache
 	if res, loaded := refresh(t, &again, vault, key, r); !loaded || res.Added+res.Updated+res.Removed != 0 {
 		t.Fatalf("the folded index was not kept: %v %+v", loaded, res)
 	}

@@ -23,8 +23,8 @@ const (
 
 func keptSpeechEntry(id string) string { return "speech/e/" + id }
 
-// SpeechSealKey is the key everything of the Speech tab is sealed under, from the secret the person holds.
-func SpeechSealKey(secret []byte) ([]byte, error) {
+// SealKey is the key everything of the Speech tab is sealed under, from the secret the person holds.
+func SealKey(secret []byte) ([]byte, error) {
 	if len(secret) == 0 {
 		return nil, errors.New("no secret to seal the recordings with")
 	}
