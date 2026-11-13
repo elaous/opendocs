@@ -20,9 +20,9 @@ import (
 // page saves to (read through that place's own adapter, so an encrypted store is searched after it is
 // unlocked, on this device), and the replace across documents with its preview and undo.
 type searchAll struct {
-	cache    searchindex.IndexCache // the index, loaded from its sealed copy at the first search of a visit
-	read     int                    // documents the last sync read (the others were as the index had them)
-	loaded   bool                   // the last sync started from the sealed copy kept on this device
+	cache    searchindex.Cache // the index, loaded from its sealed copy at the first search of a visit
+	read     int               // documents the last sync read (the others were as the index had them)
+	loaded   bool              // the last sync started from the sealed copy kept on this device
 	synced   bool
 	query    string
 	repl     string

@@ -153,10 +153,10 @@ func keepChange(v SealedVault, target string, key []byte, ix *docsearch.Index, k
 	return k, nil
 }
 
-// IndexCache is the index of the page, with what it belongs to: the place it indexes and the key it is
+// Cache is the index of the page, with what it belongs to: the place it indexes and the key it is
 // sealed under. It is loaded from the sealed copy (the base and its changes) at the first search of a visit,
 // and each refresh that changed something keeps only that change.
-type IndexCache struct {
+type Cache struct {
 	Index  docsearch.Index
 	target string
 	tag    string // keyTag of the key the index was loaded under ("" when there is none)
@@ -169,7 +169,7 @@ type IndexCache struct {
 // when this is the first call for this place and key. key is nil when the index may not be kept (a locked
 // encrypted store, a browser without a device key): the index is then only in memory, and an index that
 // was built under another key (or none) is dropped. loaded says the sealed copy was used.
-func (c *IndexCache) Refresh(ctx context.Context, v SealedVault, target string, key []byte, view docstore.Adapter) (res docsearch.Result, loaded bool, err error) {
+func (c *Cache) Refresh(ctx context.Context, v SealedVault, target string, key []byte, view docstore.Adapter) (res docsearch.Result, loaded bool, err error) {
 	tag := ""
 	if key != nil {
 		tag = keyTag(key)

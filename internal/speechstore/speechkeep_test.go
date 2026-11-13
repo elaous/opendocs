@@ -36,8 +36,8 @@ func takeOf(prompt string, n int) speechcoach.Entry {
 // Kept recordings come back whole under the same key; nothing readable is in the vault; a retake replaces the
 // old take in the vault; a changed one, or one sealed under another key, is dropped.
 func TestKeptRecordingsAreSealedAndComeBack(t *testing.T) {
-	key, _ := SpeechSealKey([]byte("device secret"))
-	other, _ := SpeechSealKey([]byte("another secret"))
+	key, _ := SealKey([]byte("device secret"))
+	other, _ := SealKey([]byte("another secret"))
 	v := speechVault{}
 	var d speechcoach.Dataset
 	d.Add(takeOf("good morning", 1))
@@ -94,7 +94,7 @@ func TestKeptRecordingsAreSealedAndComeBack(t *testing.T) {
 
 // Deleting everything empties the vault; corrections are kept sealed and come back.
 func TestKeptCorrectionsAndDeletion(t *testing.T) {
-	key, _ := SpeechSealKey([]byte("device secret"))
+	key, _ := SealKey([]byte("device secret"))
 	v := speechVault{}
 	var d speechcoach.Dataset
 	d.Add(takeOf("hello", 1))
@@ -131,7 +131,7 @@ func TestKeptCorrectionsAndDeletion(t *testing.T) {
 }
 
 func mustKey(t *testing.T, s string) []byte {
-	k, err := SpeechSealKey([]byte(s))
+	k, err := SealKey([]byte(s))
 	if err != nil {
 		t.Fatal(err)
 	}

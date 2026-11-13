@@ -42,7 +42,7 @@ func (u *ui) speechKeyFor() ([]byte, searchindex.SealedVault, string) {
 		}
 		secret = s
 	}
-	key, err := speechstore.SpeechSealKey(secret)
+	key, err := speechstore.SealKey(secret)
 	if err != nil {
 		return nil, nil, T("speech.keepNoKey", "This browser cannot hold a key for them, so they are not kept.")
 	}
