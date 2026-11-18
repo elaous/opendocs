@@ -41,6 +41,7 @@ func liveProps(u *ui, state *canvasdoc.State, origin string, renderCanvas, rende
 	tok := get("token", "")
 	if tok != "" {
 		hdr.Set("Authorization", "Bearer "+tok)
+		scrubToken(q)
 	}
 	var transport collab.Transport
 	if get("transport", "http") == "ws" {
@@ -149,6 +150,17 @@ func livePresence(u *ui, flow func() *canvas.TextFlow, renderUI func()) xango.No
 		return xango.El("div", nil, pres, away)
 	}
 	return pres
+}
+
+// scrubToken drops ?token= from the address bar and history, keeping the other parameters.
+func scrubToken(q js.Value) {
+	loc := js.Global().Get("location")
+	q.Call("delete", "token")
+	url := loc.Get("pathname").String()
+	if rest := q.Call("toString").String(); rest != "" {
+		url += "?" + rest
+	}
+	js.Global().Get("history").Call("replaceState", nil, "", url+loc.Get("hash").String())
 }
 
 // hubURL is the collaboration hub's address: the page's own /collab unless ?hub= names

@@ -9,7 +9,7 @@
   <meta name="gojiberry-min-export-gate" content="">
   <script>
     // The page may be served at .../d/{doc}: assets are relative to the app, not to that path.
-    document.write('<base href="' + location.pathname.replace(/(^|\/)[df]\/[^\/]*\/?$/, '$1') .replace(/[^\/]*$/, '') + '">');
+    document.write('<base href="' + location.pathname.replace(/^\/{2,}/, '/').replace(/(^|\/)[df]\/[^\/]*\/?$/, '$1').replace(/[^\/]*$/, '') + '">');
   </script>
   <script src="wasm_exec.js"></script>
   <style>

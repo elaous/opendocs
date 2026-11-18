@@ -40,7 +40,9 @@ func images() *imagerepo.Library {
 	o, c := imagerepo.Openverse{}, imagerepo.Commons{}
 	q := js.Global().Get("URLSearchParams").New(js.Global().Get("location").Get("search"))
 	if b := q.Call("get", "imagerepo"); b.Truthy() {
-		o.Base, c.Base = b.String(), b.String()
+		if base := pageEndpoint(b.String()); base != "" {
+			o.Base, c.Base = base, base
+		}
 	}
 	imageLib.Register(o)
 	imageLib.Register(c)
@@ -54,7 +56,10 @@ func loadOperatorRepos(lib *imagerepo.Library, q js.Value) {
 	addr := "image-repos.json"
 	explicit := false
 	if a := q.Call("get", "imagerepos"); a.Truthy() {
-		addr, explicit = a.String(), true
+		if addr = pageEndpoint(a.String()); addr == "" {
+			return
+		}
+		explicit = true
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

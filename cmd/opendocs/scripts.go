@@ -69,7 +69,7 @@ func (h scriptHost) Insert(t string) bool { return h.insert(t) }
 func sandboxPage(source string) string {
 	source = strings.ReplaceAll(source, "</script", `<\/script`)
 	source = strings.ReplaceAll(source, "<!--", `<\!--`)
-	return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">` +
+	return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">` +
 		`<script>(()=>{"use strict";const pending=new Map();let n=0;
 const send=o=>new Promise((res,rej)=>{const id=++n;pending.set(id,{res,rej});parent.postMessage(JSON.stringify(Object.assign({id},o)),"*")});
 addEventListener("message",e=>{if(e.source!==parent)return;let r;try{r=JSON.parse(e.data)}catch(x){return}const p=pending.get(r.id);if(!p)return;pending.delete(r.id);r.ok?p.res(r.value):p.rej(new Error(r.error))});
@@ -154,7 +154,7 @@ func scriptsPanel(state *canvasdoc.State, doc script.Document, commands func() [
 	scriptsUI.renderUI = renderUI
 	nodes := []xango.Node{
 		xango.El("h4", []xango.Attr{xango.A("class", "gj-doc-title")}, xango.Text(T("scripts.title", "Scripts"))),
-		para("scripts-about", T("scripts.about", "A script runs in a sandbox that has nothing of this page: no network, no storage, no document. It can only ask for the editor's commands by name, and, if you allow it, for the text of the document. Run only scripts you wrote or trust."), false),
+		para("scripts-about", T("scripts.about", "A script runs in a sandbox that has nothing of this page: no storage, no document, and no fetch or socket of its own. It can only ask for the editor's commands by name, and, if you allow it, for the text of the document. A script can still send its frame to another address, so run only scripts you wrote or trust."), false),
 		textarea("scripts-source", T("scripts.source", "Script"), scriptsUI.source, "", "10", func(v string) { scriptsUI.source = v }),
 		xango.El("div", []xango.Attr{xango.A("id", "scripts-allow-run")}, components.Checkbox(components.CheckboxProps{Label: T("scripts.allowRun", "May run the editor's commands"), Checked: !scriptsUI.noRun,
 			OnChange: func(on bool) { scriptsUI.noRun = !on; renderUI() }})),
