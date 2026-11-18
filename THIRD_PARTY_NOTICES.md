@@ -1,8 +1,8 @@
 # Third-party notices
 
-The OpenDocs source is AGPL-3.0 ([LICENSE](LICENSE)), the same licence as gojiberry, with a commercial option
-([COMMERCIAL.md](COMMERCIAL.md)). This file lists what in this repository, or in a build of it, is not OpenDocs's own,
-with its licence.
+The OpenDocs source is AGPL-3.0 ([LICENSE](LICENSE)), the same licence as gojiberry and xango, with a
+commercial option ([COMMERCIAL.md](COMMERCIAL.md)). This file lists what in this repository, or in a build of it, is
+not OpenDocs's own, with its licence.
 
 Entries marked UNVERIFIED have no licence statement in this repository or in gojiberry's records. The owner MUST
 confirm them.
@@ -11,11 +11,12 @@ confirm them.
 
 | Asset | Where | Source | Licence |
 | --- | --- | --- | --- |
-| `static/lang-pt.json`, `static/lang-ar.json`, `static/lang-he.json`, `static/lang-en-x-plain.json` | `static/` | Interface translations drafted by a language model for gojiberry's canvas-editor-showcase (gojiberry `docs/translating.md`); not read by a native speaker | UNVERIFIED: no licence recorded; the code originates under the owner's copyright, but the licence of model-drafted text is not stated anywhere |
-| `index.html`, `files-worker.js`, `nginx.conf`, `Dockerfile` | repository root | Own work, from gojiberry's showcase | AGPL-3.0 (this repository) |
+| `cmd/opendocs/static/lang-pt.json`, `lang-ar.json`, `lang-he.json`, `lang-en-x-plain.json` | `cmd/opendocs/static/` | Interface translations drafted by a language model for gojiberry's canvas-editor-showcase (gojiberry `docs/translating.md`); not read by a native speaker | UNVERIFIED: no licence recorded; the code originates under the owner's copyright, but the licence of model-drafted text is not stated anywhere |
+| `cmd/opendocs/index.html`, `cmd/opendocs/files-worker.js`, `nginx.conf`, `Dockerfile` | `cmd/opendocs/` and the repository root | Own work, from gojiberry's showcase | AGPL-3.0 (this repository) |
 
-No fonts, dictionaries, speech models or voices, icons, minified libraries (axe-core and similar) or images are
-committed here.
+No fonts, dictionaries, speech models or voices, icons, minified libraries or images are committed here. The
+accessibility checker axe-core is not committed here either; it comes with gojiberry's `e2etest` package (see the test-only table
+below).
 
 ## Files copied or generated at build time
 
@@ -39,6 +40,12 @@ These are embedded in the gojiberry packages that OpenDocs imports, so they end 
 | Material Symbols icon paths | `components/material_data.go` | Google | Apache-2.0 (stated in the file header; see also gojiberry `docs/licence.md`) |
 | Font catalogue `fontdata` | `fonts/fontdata/` | Gojiberry: the catalogue lists fonts the page loads from their publishers | The fonts themselves are not bundled; gojiberry's `docs/licence.md` says many are SIL OFL 1.1 or Apache-2.0 and that no per-font licence is recorded |
 
+## Used only by the browser tests
+
+| Asset | Where | Source | Licence |
+| --- | --- | --- | --- |
+| axe-core 4.10.2 (`axe.min.js`), test only | Vendored inside gojiberry's `e2etest/axe/` and embedded in the test binary built with `-tags e2e`; not in this repository and not in the shipped app | Deque Systems, unmodified from the npm package | MPL-2.0, see gojiberry `e2etest/axe/LICENSE` |
+
 ## Downloaded or loaded at run time (not in this repository)
 
 | Asset | Source | Licence |
@@ -52,7 +59,8 @@ These are embedded in the gojiberry packages that OpenDocs imports, so they end 
 
 Scanned on 2026-11-11. `go-licenses` could not be used (it fails on standard-library packages under Go 1.26), so
 `go list -deps` listed the modules each build links (native, `GOOS=js GOARCH=wasm`, and js/wasm with
-`-tags experimental`; the `files` program is part of `./...`), and a script classified each module's LICENSE, COPYING
+`-tags experimental`; the `files` program is part of `./...`), and, for the test-only modules, `go list -deps -test -tags e2e`
+(also with `experimental`), and a script classified each module's LICENSE, COPYING
 and LICENCE files in the module cache by their text. Results:
 
 | Module | Version | Licence | Built for |
@@ -60,12 +68,20 @@ and LICENCE files in the module cache by their text. Results:
 | `filippo.io/age` | v1.3.2 | BSD-3-Clause | all three |
 | `filippo.io/edwards25519` | v1.2.0 | BSD-3-Clause | all three |
 | `filippo.io/hpke` | v0.4.0 | BSD-3-Clause | all three |
+| `github.com/chromedp/cdproto` | v0.0.0-20260714215040-dc233986426f | MIT | test only (`-tags e2e`) |
+| `github.com/chromedp/chromedp` | v0.16.0 | MIT | test only (`-tags e2e`) |
+| `github.com/chromedp/sysutil` | v1.1.0 | MIT | test only (`-tags e2e`) |
 | `github.com/coder/websocket` | v1.8.15 | ISC | js/wasm only |
 | `github.com/coreos/go-oidc/v3` | v3.20.0 | Apache-2.0 | all three |
 | `github.com/dslipak/pdf` | v0.0.2 | BSD-3-Clause | all three |
 | `github.com/dustin/go-humanize` | v1.0.1 | MIT | native |
-| `github.com/elaous/gojiberry` | v0.0.0-20261025214457-0595828fe084 | AGPL-3.0 | all three |
+| `github.com/elaous/gojiberry` | v0.1.2 | AGPL-3.0 | all three |
+| `github.com/elaous/xango` | v0.1.1 | AGPL-3.0 | all three |
 | `github.com/go-jose/go-jose/v4` | v4.1.4 | Apache-2.0 | all three |
+| `github.com/go-json-experiment/json` | v0.0.0-20260623181947-01eb4420fa68 | BSD-3-Clause | test only (`-tags e2e`) |
+| `github.com/gobwas/httphead` | v0.1.0 | MIT | test only (`-tags e2e`) |
+| `github.com/gobwas/pool` | v0.2.1 | MIT | test only (`-tags e2e`) |
+| `github.com/gobwas/ws` | v1.4.0 | MIT | test only (`-tags e2e`) |
 | `github.com/google/uuid` | v1.6.0 | BSD-3-Clause | native |
 | `github.com/phpdave11/gofpdi` | v1.0.14-0.20211212211723-1f10f9844311 | MIT | all three |
 | `github.com/pkg/errors` | v0.9.1 | BSD-2-Clause | all three |
@@ -85,15 +101,17 @@ and LICENCE files in the module cache by their text. Results:
 | `modernc.org/sqlite` | v1.60.1 | BSD-3-Clause, with bundled SQLite (public domain) and sqlite-vec (MIT) | native |
 | `rsc.io/qr` | v0.2.0 | BSD-3-Clause | all three |
 
-- Copyleft: `github.com/elaous/gojiberry` is AGPL-3.0, the same licence as this repository. No other linked module is
+- Test only: the rows marked "test only" are linked only into the browser test binary built with `-tags e2e`; they are
+  not in `main.wasm`, `files.wasm` or any other shipped build.
+- Copyleft: `github.com/elaous/gojiberry` and `github.com/elaous/xango` are AGPL-3.0, the same licence as this repository. No other linked module is
   GPL, LGPL or AGPL. `modernc.org/sqlite` is native only (gojiberry's server side) and is not in any wasm build.
 - MPL-2.0: `modernc.org/sqlite`'s `LICENSE-3RD-PARTY.md` lists `github.com/hashicorp/golang-lru/v2` (MPL-2.0) in its
   module graph, reached through `modernc.org/libc`, and compiled into nothing; it appears in `go.sum` only.
-  `github.com/hashicorp/hcl/v2` (MPL-2.0) is in `go.mod` and is used only by the `xgc` tool, not by any build above.
+  `github.com/hashicorp/hcl/v2` (MPL-2.0) is in `go.mod` and is used only by the `xgc` tool (from xango), not by any build above.
 - UNKNOWN: none after reading the files of `modernc.org/memory` and `modernc.org/sqlite` by hand.
 - `wasm_exec.js` and the Go standard library are BSD-3-Clause (the Go project).
 
 ## Incompatible licences
 
 None found in the assets and modules above, as scanned on 2026-11-11. The only copyleft licence in the build is AGPL-3.0, the
-licence of OpenDocs and gojiberry.
+licence of OpenDocs, gojiberry and xango.

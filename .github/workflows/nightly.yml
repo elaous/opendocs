@@ -30,7 +30,7 @@ jobs:
 
       - name: Check generated code is current
         run: |
-          go tool xgc .
+          go tool xgc ./internal/canvasdoc
           git diff --exit-code
 
       - name: Vet and test

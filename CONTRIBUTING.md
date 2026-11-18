@@ -7,16 +7,17 @@ accepted on the terms in [Licence of contributions](#licence-of-contributions).
 
 - Open an issue before a large change so the direction can be agreed first.
 - Vulnerabilities MUST be reported privately, see [SECURITY.md](SECURITY.md).
-- Problems in the `github.com/elaous/gojiberry` packages SHOULD be reported in the gojiberry repository.
+- Problems in the `github.com/elaous/gojiberry` packages SHOULD be reported in the gojiberry repository, and problems in
+  the `github.com/elaous/xango` packages (including `xgc`) in the xango repository.
 
 ## Development setup
 
-OpenDocs needs Go 1.26 or later. The gojiberry module is fetched like any other dependency.
+OpenDocs needs Go 1.26 or later. The gojiberry and xango modules are fetched like any other dependency.
 
 ```bash
-make vet test                                   # vet natively and for js/wasm, test natively
-make lint                                       # needs golangci-lint v2.15.0, the version CI pins
-make generate                                   # regenerate app.xg.go after editing app.xg
+make vet test                                   # vet natively, for js/wasm and for each build-tag set, test natively
+make lint                                       # same tag sets; needs golangci-lint v2.15.0, the version CI pins
+make generate                                   # regenerate internal/canvasdoc/app.xg.go after editing app.xg
 scripts/targeted-tests.sh                       # test only the packages affected by your diff against origin/main
 scripts/targeted-tests.sh --list encstore/anchor.go   # show what a change to a file would run
 ```
@@ -39,14 +40,20 @@ anything under `.github/workflows/` changes, and nothing for documentation-only 
 
 ## Browser tests
 
-There are no browser end-to-end tests in this repository yet. The suite currently lives in gojiberry
-(`examples/canvas-editor-showcase`) because it imports gojiberry's `internal/` test packages. A change to the page's
-behaviour SHOULD be checked by hand with `make serve`.
+The browser end-to-end suite lives in the `e2e/` package and runs nightly, not on pull requests (see the "End-to-end
+tests" section of [README.md](README.md)). A change to the page's behaviour SHOULD be checked by hand with `make serve`
+and, when it touches something an `e2e/` test covers, by running that test with
+`GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run <name> ./e2e`. A change to the menus, dialogs, focus or keyboard
+handling SHOULD also pass `make a11y-test`. A change to text the tests assert MUST update the test in the same pull
+request. A new test MUST carry the `e2e` build tag. To re-run chosen tests in CI, start `e2e.yml` with `run=selected` and a `go test -run` regexp in `tests`.
 
 ## Continuous integration
 
-Pull requests run the tests affected by the diff and the linter. A nightly workflow runs the whole test suite and a
-build of the site. A security workflow runs govulncheck. CodeQL and gosec live in the separate Code scanning workflow, which runs only when started manually while the repository is private; once the repository is public or has GitHub Code Security, its triggers SHOULD be restored to `pull_request`, `push` and `schedule`. No workflow needs a secret.
+Pull requests run the tests affected by the diff and the linter over every build-tag set the Makefile lists.
+`nightly.yml` runs the unit tests and a build of the site; `e2e.yml` runs the browser end-to-end suite. A security
+workflow runs govulncheck. CodeQL and gosec live in the separate Code scanning workflow, which runs only when started
+manually while the repository is private; once the repository is public or has GitHub Code Security, its triggers SHOULD
+be restored to `pull_request`, `push` and `schedule`. No workflow needs a secret.
 
 ## Licence of contributions
 
@@ -63,4 +70,4 @@ wording):
 4. You keep the copyright in your contribution.
 
 Sending a pull request says you agree. If you cannot agree, say so in the pull request and we will talk about it before
-anything is merged. OpenDocs has had no outside contributions since the code moved from gojiberry's showcase.
+anything is merged.

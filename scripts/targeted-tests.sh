@@ -35,18 +35,33 @@ full_run() {
 
 module=$(go list -m)
 direct=()
+e2e_changed=0
 for f in "${changed[@]}"; do
   case "$f" in
     go.mod | go.sum | Makefile | Dockerfile | .golangci.yml | scripts/targeted-tests.sh | .github/workflows/*)
       full_run "$f changed"
       ;;
-    app.xg | index.html | files-worker.js | nginx.conf | static/*)
-      direct+=("$module")
+    e2e/*)
+      e2e_changed=1
       continue
       ;;
-    *.md | LICENSE | NOTICE | .gitignore | .dockerignore | .github/* | scripts/*)
+    internal/canvasdoc/app.xg)
+      e2e_changed=1
+      direct+=("$module/internal/canvasdoc")
       continue
       ;;
+    cmd/opendocs/index.html | cmd/opendocs/files-worker.js | cmd/opendocs/static/*)
+      e2e_changed=1
+      direct+=("$module/cmd/opendocs")
+      continue
+      ;;
+    *.md | LICENSE | NOTICE | nginx.conf | .gitignore | .dockerignore | .github/* | scripts/*)
+      continue
+      ;;
+  esac
+  case "$f" in
+    *_test.go) ;;
+    *.go) e2e_changed=1 ;;
   esac
   dir=$(dirname "$f")
   if [ ! -d "$dir" ]; then
@@ -60,7 +75,23 @@ for f in "${changed[@]}"; do
   direct+=("$pkg")
 done
 
+vet_e2e() {
+  # The browser suite runs nightly (e2e.yml); a PR only type-checks it.
+  go vet -tags e2e ./...
+  go vet -tags e2e,experimental ./e2e/...
+  go vet -tags e2e,exp_forms ./e2e/...
+  go vet -tags e2e,exp_map ./e2e/...
+  go vet -tags e2e,exp_textformats ./e2e/...
+}
+
 if [ "${#direct[@]}" -eq 0 ]; then
+  if [ "$e2e_changed" -eq 1 ]; then
+    echo "e2e files changed: vet with -tags e2e; the browser suite runs nightly"
+    if [ "$list_only" -eq 0 ]; then
+      vet_e2e
+    fi
+    exit 0
+  fi
   echo "no Go-relevant changes; nothing to test"
   exit 0
 fi
@@ -99,7 +130,12 @@ if [ "${#native_pkgs[@]}" -gt 0 ]; then
   go vet "${native_pkgs[@]}"
   go test "${native_pkgs[@]}"
 fi
+if [ "$e2e_changed" -eq 1 ]; then
+  vet_e2e
+fi
 if [ "${#wasm_pkgs[@]}" -gt 0 ]; then
   GOOS=js GOARCH=wasm go vet "${wasm_pkgs[@]}"
   GOOS=js GOARCH=wasm go vet -tags experimental "${wasm_pkgs[@]}"
+  GOOS=js GOARCH=wasm go vet -tags exp_forms "${wasm_pkgs[@]}"
+  GOOS=js GOARCH=wasm go vet -tags exp_map "${wasm_pkgs[@]}"
 fi

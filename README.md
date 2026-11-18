@@ -3,10 +3,11 @@
 A work-in-progress canvas text editor for zine production, built with gojiberry.
 
 OpenDocs is a canvas word processor, aimed at zine production, that runs entirely in the browser as WebAssembly. It
-is built with [Gojiberry / Xangô](https://github.com/elaous/gojiberry) and is still a work in progress. The pages, the
-text and the editing are drawn on a canvas by gojiberry's `canvas` packages, and the menus, side panels and dialogs
-around it are DOM components built from the same state. It registers the editing features, document formats,
-accessibility checks, encrypted storage and other pieces gojiberry offers in one program.
+is built with [Gojiberry](https://github.com/elaous/gojiberry) and [Xangô](https://github.com/elaous/xango) and is
+still a work in progress. The pages, the text and the editing are drawn on a canvas by gojiberry's `canvas` packages,
+and the menus, side panels and dialogs around it are DOM components built from the same state. It registers the
+editing features, document formats, accessibility checks, encrypted storage and other pieces gojiberry offers in one
+program.
 
 This repository holds that program as a standalone Go module. The editor code originates from
 `examples/canvas-editor-showcase` in the gojiberry repository (commit
@@ -18,13 +19,23 @@ proof of concept that lived in this repository is kept on the branch
 
 | Path | What it is |
 | --- | --- |
-| `main.go`, `*.go` | The editor page (`js/wasm` only; a native build is an empty stub so `go build ./...` works). |
-| `app.xg`, `app.xg.go` | The canvas tree, written in the xango `.xg` syntax; `app.xg.go` is generated from it by `xgc`. |
-| `files/`, `files-worker.js` | The second WebAssembly program, run in a web worker: the Word, OpenDocument, PDF, RTF, EPUB and HTML readers and writers. |
+| `cmd/opendocs/` | The editor page: `main.go` and `*.go` (`js/wasm` only; a native build is an empty stub so `go build ./...` works). |
+| `internal/canvasdoc/` | The canvas tree: `state.go` (`State`), `furniture.go` (running headers and footers) and `app.xg`, written in the xango `.xg` syntax, from which `xgc` generates `app.xg.go`. It builds natively and for `js/wasm`. |
+| `internal/policy/` | The rules for what a link or a stored setting may point the page at: `CheckDirURL` (key directory), `AllowedEndpoint` (query-string backends) and `EraseWordMatches`, in `policy.go` and `endpoint.go`. It builds natively and for `js/wasm`. |
+| `internal/prefsdata/` | The display preferences as data: `Prefs`, `ParsePrefs`, `EncodePrefs`, `TextScale` and `PeerPalette` in `prefsdata.go`. It builds natively and for `js/wasm`. |
+| `internal/keymap/` | The person's own key bindings as the text that is kept: `EncodeKeymap` and `DecodeKeymap` in `keymapkeep.go`. It builds natively and for `js/wasm`. |
+| `internal/searchindex/` | The sealed search index kept between visits and replace across documents: `SealedVault`, `Cache`, `SearchKey` in `searchkeep.go`; `ApplyReplace`, `UndoReplace` and `ReplacedDoc` in `searchreplace.go`. It builds natively and for `js/wasm`. |
+| `internal/speechstore/` | The Speech tab's recordings and corrections kept sealed on the device: `SealKey`, `KeepSpeech`, `LoadSpeech`, `WipeSpeech`, `KeepCorrections` and `LoadCorrections` in `speechkeep.go`. It builds natively and for `js/wasm`. |
+| `internal/readingorder/` | Where floating notes, tables and pictures go in the screen-reader copy of the document: `PlacedBlock` and `OrderByPosition` in `readingorder.go`. It builds natively and for `js/wasm`. |
+| `internal/serverauth/` | The sign-in token a docstore server store sends with every request: `BearerTransport` in `serverauth.go`. It builds natively and for `js/wasm`. |
+| `internal/filesworker/` | The request to the file worker (files.wasm, in a web worker): `CallFiles` in `filesworker_js.go`, and a native stub in `filesworker_stub.go` that answers with an error. |
+| `internal/fidelity/` | The Import/Export tab's fidelity panel: what exporting as a format loses and what the last import left out, as `State` with `Props`, `NoteImport`, `Kept` and `Restore` in `fidelity.go`. It builds natively and for `js/wasm`. |
+| `cmd/opendocs/files/`, `cmd/opendocs/files-worker.js` | The second WebAssembly program, run in a web worker: the Word, OpenDocument, PDF, RTF, EPUB and HTML readers and writers. |
+| `e2e/` | The browser end-to-end tests (build tag `e2e`); see "End-to-end tests" below. |
 | `encstore/` | The encrypted document store (keys, owners, recovery, transactions). |
 | `dirclient/` | The client of a docstore server's verified e-mail key directory. |
-| `static/` | Language packs (Portuguese, Arabic, Hebrew, plain English) loaded on demand. |
-| `index.html`, `nginx.conf`, `Dockerfile` | The page and the way to serve it. |
+| `cmd/opendocs/static/` | Language packs (Portuguese, Arabic, Hebrew, plain English) loaded on demand. |
+| `cmd/opendocs/index.html`, `nginx.conf`, `Dockerfile` | The page and the way to serve it. |
 
 ## Requirements
 
@@ -32,8 +43,8 @@ proof of concept that lived in this repository is kept on the branch
 - A browser with WebAssembly to open the built page.
 - `golangci-lint` v2 for `make lint` (optional).
 
-`xgc` and `wasmdist` are run from the gojiberry module as Go tools (`go tool xgc`, `go tool wasmdist`), so nothing
-else needs installing.
+`xgc` is run from the xango module and `wasmdist` from the gojiberry module, both as Go tools (`go tool xgc`,
+`go tool wasmdist`), so nothing else needs installing.
 
 ## Build and run
 
@@ -48,29 +59,58 @@ Open the served address in a browser. `?nosw` in the address leaves out the serv
 ## Test
 
 ```bash
-make vet test    # go vet natively and for js/wasm (also with -tags experimental), then go test natively
-make lint        # golangci-lint natively and for js/wasm (also with the experimental tag)
-make generate    # regenerates app.xg.go from app.xg
+make vet test    # go vet natively, for js/wasm and for every build-tag set below, then go test natively
+make lint        # golangci-lint over the same build-tag sets
+make generate    # regenerates internal/canvasdoc/app.xg.go from internal/canvasdoc/app.xg
 ```
 
-`go test ./...` runs the unit tests of the root package, `dirclient` and `encstore`. The page itself is `js/wasm`
+`make vet` and `make lint` check these build-tag sets: for js/wasm, no tag, `experimental`, `exp_forms` and `exp_map`; for the
+e2e files, `e2e` plus none of them, `experimental`, `exp_forms`, `exp_map` or `exp_textformats`. Together they compile every
+file and every `_off.go` complement. A new tag, or a new file gated on a new combination of tags, MUST get a row in the `vet` and
+`lint` targets of the Makefile, in `.github/workflows/pr.yml` and in `scripts/targeted-tests.sh`.
+
+`go test ./...` runs the unit tests of `cmd/opendocs`, `dirclient` and `encstore`. The page itself is `js/wasm`
 code, so the unit tests cover only its parts that also build natively; the rest is type-checked with
 `GOOS=js GOARCH=wasm go vet ./...`.
 
-There are no browser end-to-end tests in this repository yet. The suite currently lives in gojiberry
-(`examples/canvas-editor-showcase`) because it imports gojiberry's `internal/` test packages. A change to the page's
-behaviour SHOULD be checked by hand with `make serve`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+## End-to-end tests
 
-`scripts/targeted-tests.sh` runs only the tests affected by a diff; CI uses it for pull requests, and a nightly
-workflow runs everything.
+The browser suite is 90 `e2e*_test.go` files and a `main_test.go` in the `e2e/` package (227 tests: 223 under `make e2e-test` and 4 experimental-only under `make e2e-test-experimental`; `TestFeatureShots` skips by design; they drive the page in headless
+Chromium through gojiberry's public `e2etest` and `screenreader` packages, see gojiberry `docs/e2e-helpers.md`). It was
+moved here from gojiberry's `examples/canvas-editor-showcase`. The files carry the `e2e` build tag, so `go test ./...`
+and `make test` do not run them, and a pull request does not either: the full suite takes about 20 to 30 minutes (21 minutes measured). The
+nightly workflow (`.github/workflows/e2e.yml`) runs it, and can be started by hand with a choice of the whole suite,
+the accessibility subset, the experimental features, or selected tests (`run=selected`, with the `tests` input a `go test -run`
+regexp and the `experimental` input to add the experimental tag), for example to re-run one failed test.
+
+```bash
+make e2e-test               # the whole suite (-tags e2e), 75 minute limit
+make e2e-test-experimental  # the tests of the experimental features (-tags experimental,e2e)
+make a11y-test              # axe-core, keyboard, reading-copy and screen-reader tests only
+GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run TestAboutTab ./e2e   # one test
+```
+
+- The tests build and serve the page from `cmd/opendocs`: `e2e/main_test.go` changes the working directory to it, so a
+  relative `GOJIBERRY_FEATURE_SHOTS` is resolved from `cmd/opendocs`. Use an absolute path to avoid that.
+- `GOJIBERRY_REQUIRE_BROWSER=1` makes a missing Chromium fail a test instead of skipping it. The make targets set it;
+  set it yourself when you run `go test` directly.
+- Chromium is found from the `CHROMIUM` environment variable, then `PLAYWRIGHT_CHROMIUM`, then `/opt/pw-browsers/chromium`,
+  then `chromium`, `chromium-browser`, `google-chrome`, `google-chrome-stable` or `chrome` on `PATH`.
+- `make vet` and `make lint` also type-check the e2e files with `-tags e2e` and the experimental tag sets above, so they stay compilable.
+- Flaky: in gojiberry's history `TestDraftDescriptionFromTheDescribeAddon` failed once in a full run. It passed in the
+  full run made when the suite was moved here. Re-run a failure before treating it as a regression.
+
+`scripts/targeted-tests.sh` runs only the tests affected by a diff; CI uses it for pull requests. `nightly.yml` runs
+the unit tests and `e2e.yml` runs the browser suite.
 
 ## Relationship to gojiberry
 
-OpenDocs pins gojiberry in `go.mod`; update the pin with `go get github.com/elaous/gojiberry@<commit>` and
+OpenDocs pins gojiberry in `go.mod`; update the pin with `go get github.com/elaous/gojiberry@<version>` and
 `go mod tidy`. Several comments in the source refer to files in gojiberry's `docs/` directory (for example
 `docs/encryption-and-passkeys.md`); those files are in the gojiberry repository.
-The About tab shows OpenDocs's licence and the credit "Made with the Gojiberry project, github.com/elaous/gojiberry"
-with a link to gojiberry, and links to this repository's source, LICENSE, NOTICE and COMMERCIAL.md. The source comments
+The About tab shows OpenDocs's licence and the credits "Made with the Gojiberry project, github.com/elaous/gojiberry"
+and "Made with the Xangô project, github.com/elaous/xango" with links to gojiberry and xango, and links to this
+repository's source, LICENSE, NOTICE and COMMERCIAL.md. The source comments
 keep gojiberry's `docs/` references and branding on purpose, as the credit in [NOTICE](NOTICE).
 
 ## Licence
@@ -81,9 +121,9 @@ does not fit. This is a summary, not legal advice.
 
 - A changed version that is conveyed, or run as a network service, MUST offer its complete source to its users under the
   AGPL-3.0 (section 13 for network use).
-- The [NOTICE](NOTICE) file and the licence notices MUST be kept. The credit "Made with the Gojiberry project,
-  github.com/elaous/gojiberry" MUST be kept wherever the work shows its own notices to its users (additional terms
-  under AGPL-3.0 section 7(b), stated in NOTICE).
+- The [NOTICE](NOTICE) file and the licence notices MUST be kept. The credits "Made with the Gojiberry project,
+  github.com/elaous/gojiberry" and "Made with the Xangô project, github.com/elaous/xango" MUST be kept wherever the work
+  shows its own notices to its users (additional terms under AGPL-3.0 section 7(b), stated in NOTICE).
 - Contributions are accepted on the terms in [CONTRIBUTING.md](CONTRIBUTING.md).
 - Third-party material keeps its own licence: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
