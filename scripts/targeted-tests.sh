@@ -50,12 +50,21 @@ for f in "${changed[@]}"; do
       direct+=("$module/internal/canvasdoc")
       continue
       ;;
-    cmd/opendocs/index.html | cmd/opendocs/files-worker.js | cmd/opendocs/static/*)
+    cmd/opendocs/index.html)
+      e2e_changed=1
+      direct+=("$module/cmd/opendocs" "$module/internal/pagecheck")
+      continue
+      ;;
+    cmd/opendocs/files-worker.js | cmd/opendocs/static/*)
       e2e_changed=1
       direct+=("$module/cmd/opendocs")
       continue
       ;;
-    *.md | LICENSE | NOTICE | nginx.conf | .gitignore | .dockerignore | .github/* | scripts/*)
+    nginx.conf)
+      direct+=("$module/internal/pagecheck")
+      continue
+      ;;
+    *.md | LICENSE | NOTICE | .gitignore | .dockerignore | .github/* | scripts/*)
       continue
       ;;
   esac

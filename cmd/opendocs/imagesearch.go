@@ -56,10 +56,9 @@ func loadOperatorRepos(lib *imagerepo.Library, q js.Value) {
 	addr := "image-repos.json"
 	explicit := false
 	if a := q.Call("get", "imagerepos"); a.Truthy() {
-		if addr = pageEndpoint(a.String()); addr == "" {
-			return
+		if given := pageEndpoint(a.String()); given != "" {
+			addr, explicit = given, true
 		}
-		explicit = true
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

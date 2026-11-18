@@ -290,7 +290,10 @@ func TestImageRepositoryAddressesOffThisOriginAreIgnored(t *testing.T) {
 	d.CanvasClick(240, 164)
 	d.Click(`button[data-tab="images"]`)
 	d.WaitSelector("#imgfind-query")
-	d.Sleep(1000)
+	d.SetChecked("#imgfind-repo-0 input", true)
+	d.Fill("#imgfind-query", "harbour")
+	d.Click("#imgfind-go")
+	d.WaitFor("the search ended", `!!document.getElementById('imgfind-message') && !document.getElementById('imgfind-message').textContent.includes('Searching')`)
 	d.OK(hits.Load() == 0, "a repository address off this origin and loopback is never asked")
 	d.OK(!strings.Contains(d.Text("#imgfind-repo-0"), "Mirror"), "its list is not read: "+d.Text("#imgfind-repo-0"))
 }

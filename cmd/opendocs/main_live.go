@@ -13,6 +13,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/internal/canvasdoc"
+	"github.com/elaous/opendocs/internal/policy"
 	"github.com/elaous/xango"
 	"net/http"
 	"slices"
@@ -40,8 +41,13 @@ func liveProps(u *ui, state *canvasdoc.State, origin string, renderCanvas, rende
 	hdr := http.Header{}
 	tok := get("token", "")
 	if tok != "" {
+		keepToken(doc, tok)
+		scrubToken()
+	} else {
+		tok = keptToken(doc)
+	}
+	if tok != "" {
 		hdr.Set("Authorization", "Bearer "+tok)
-		scrubToken(q)
 	}
 	var transport collab.Transport
 	if get("transport", "http") == "ws" {
@@ -153,14 +159,31 @@ func livePresence(u *ui, flow func() *canvas.TextFlow, renderUI func()) xango.No
 }
 
 // scrubToken drops ?token= from the address bar and history, keeping the other parameters.
-func scrubToken(q js.Value) {
+func scrubToken() {
 	loc := js.Global().Get("location")
-	q.Call("delete", "token")
-	url := loc.Get("pathname").String()
-	if rest := q.Call("toString").String(); rest != "" {
-		url += "?" + rest
+	clean := policy.WithoutQueryParam(loc.Get("href").String(), "token")
+	js.Global().Get("history").Call("replaceState", nil, "", clean)
+}
+
+func tokenKey(doc string) string { return "opendocs:token:" + doc }
+
+// keepToken holds the token for this tab so a reload can reconnect after the URL is scrubbed.
+func keepToken(doc, tok string) {
+	defer func() { _ = recover() }()
+	js.Global().Get("sessionStorage").Call("setItem", tokenKey(doc), tok)
+}
+
+func keptToken(doc string) (tok string) {
+	defer func() {
+		if recover() != nil {
+			tok = ""
+		}
+	}()
+	v := js.Global().Get("sessionStorage").Call("getItem", tokenKey(doc))
+	if v.Truthy() {
+		return v.String()
 	}
-	js.Global().Get("history").Call("replaceState", nil, "", url+loc.Get("hash").String())
+	return ""
 }
 
 // hubURL is the collaboration hub's address: the page's own /collab unless ?hub= names
