@@ -8,8 +8,10 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -254,4 +256,44 @@ func TestOperatorListOfRepositoriesAndMoreResults(t *testing.T) {
 	d.WaitSelector("#imgfind-result-1")
 	d.OK(strings.Contains(d.Text("#imgfind-credit-1"), "Page 2"), d.Text("#imgfind-credit-1"))
 	d.NoErrors()
+}
+
+func TestImageRepositoryAddressesOffThisOriginAreIgnored(t *testing.T) {
+	addrs, _ := net.InterfaceAddrs()
+	host := ""
+	for _, a := range addrs {
+		if ip, ok := a.(*net.IPNet); ok && ip.IP.To4() != nil && !ip.IP.IsLoopback() {
+			host = ip.IP.String()
+			break
+		}
+	}
+	if host == "" {
+		t.Skip("no address outside loopback")
+	}
+	ln, err := net.Listen("tcp4", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hits atomic.Int32
+	fake := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		_, _ = w.Write([]byte(`[{"name":"Mirror","kind":"openverse","base":"http://example.invalid"}]`))
+	}))
+	fake.Listener = ln
+	fake.Start()
+	defer fake.Close()
+	remote := "http://" + net.JoinHostPort(host, strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))
+
+	d := e2etest.NewSite(t).Open(t, "?lang=en&imagerepo="+remote+"&imagerepos="+remote+"/repos.json")
+	d.ToggleMode()
+	d.CanvasClick(240, 164)
+	d.Click(`button[data-tab="images"]`)
+	d.WaitSelector("#imgfind-query")
+	d.SetChecked("#imgfind-repo-0 input", true)
+	d.Fill("#imgfind-query", "harbour")
+	d.Click("#imgfind-go")
+	d.WaitFor("the search ended", `!!document.getElementById('imgfind-message') && !document.getElementById('imgfind-message').textContent.includes('Searching')`)
+	d.OK(hits.Load() == 0, "a repository address off this origin and loopback is never asked")
+	d.OK(!strings.Contains(d.Text("#imgfind-repo-0"), "Mirror"), "its list is not read: "+d.Text("#imgfind-repo-0"))
 }

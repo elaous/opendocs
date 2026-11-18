@@ -1746,7 +1746,7 @@
     "voices.hostedNote": "As vozes num servidor enviam o texto ao servidor enquanto lê. Permita-as em Ler em voz alta > Permitir vozes que usam a internet.",
     "tab.scripts": "Scripts",
     "scripts.title": "Scripts",
-    "scripts.about": "Um script corre num ambiente isolado que não tem nada desta página: nem rede, nem armazenamento, nem documento. Só pode pedir os comandos do editor pelo nome e, se o permitir, o texto do documento. Execute apenas scripts que escreveu ou em que confia.",
+    "scripts.about": "Um script corre num ambiente isolado que não tem nada desta página: nem armazenamento, nem documento, nem fetch ou socket próprios. Só pode pedir os comandos do editor pelo nome e, se o permitir, o texto do documento. Um script ainda pode enviar a sua moldura para outro endereço, por isso execute apenas scripts que escreveu ou em que confia.",
     "scripts.source": "Script",
     "scripts.allowRun": "Pode executar os comandos do editor",
     "scripts.allowRead": "Pode ler o texto do documento",

@@ -56,6 +56,13 @@ make docker   # builds an nginx image that serves the same directory
 
 Open the served address in a browser. `?nosw` in the address leaves out the service worker.
 
+## Content Security Policy
+
+`nginx.conf` sends `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'`.
+A script loaded from another origin (such as the Piper runtime named in `reader-voices.json`) or from a `blob:` URL, and a `blob:`
+worker, are blocked by `script-src 'self'`; an operator who hosts such a script elsewhere MUST add its host to `script-src`.
+`'unsafe-inline'` MUST stay while the Scripts tab sandbox is a `srcdoc` frame, because it inherits the page's policy.
+
 ## Test
 
 ```bash
