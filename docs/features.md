@@ -12,11 +12,12 @@ The editor draws pages, text and editing on a canvas; menus and side panels are 
 | Pictures, Add-ons | Pictures with descriptions and text-in-picture reading; add-ons (describe, OCR, translate) supplied by the page. |
 | Language, Reader voices, Speech | Language packs (Portuguese, Arabic, Hebrew, plain English), reading aloud, dictation and speech corrections. |
 | Comments, Review, People, Share, Public link | Comments, suggestion mode, collaborators, sharing and public links. |
+| Forms | Forms (experimental; present only in builds with `exp_forms`). |
 | Scripts | The sandboxed Scripts tab. |
 | Save, Files, Migrate, Privacy | Saving, import and export (the Files tab), moving documents and privacy settings. |
 | Preferences, Console, About | Display preferences, the console, licence and credits. |
 
-The "Two-page spread" menu item shows the sheets as facing pages. Forms are an experimental feature.
+The "Two-page spread" menu item shows the sheets as facing pages.
 
 Some features are experimental and build only with a tag (`experimental`, `exp_forms`, `exp_map`, `exp_textformats`).
 

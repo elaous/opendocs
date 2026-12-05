@@ -2,18 +2,18 @@
 
 ## Formats
 
-The file worker reads and writes these formats:
+The file worker reads and writes Word (`.docx`), OpenDocument (`.odt`), PDF, RTF, EPUB and HTML.
 
-| Format | Import | Export |
-| --- | --- | --- |
-| Word (`.docx`) | Yes | Yes |
-| OpenDocument (`.odt`) | Yes | Yes |
-| PDF | Yes | Yes |
-| RTF | Yes | Yes |
-| EPUB | Yes | Yes |
-| HTML | Yes | Yes |
+The "Download as" menu groups what the page can export:
 
-Markdown is the editor's starting text; the canvas owns the text once it is edited.
+| Group | Formats |
+| --- | --- |
+| Documents | docx, odt, pdf, rtf, epub |
+| Web and text | html, markdown, text |
+| Data | json, proto-text, proto |
+| opendocs | `.open`, the editor's own file, which carries the version history |
+
+Markdown is also the editor's starting text; the canvas owns the text once it is edited. The text formats are covered by the `exp_textformats` end-to-end tests.
 
 ## Fidelity
 

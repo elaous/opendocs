@@ -13,7 +13,7 @@ The page sends the worker `{id, op, format, data}` and receives `{id, ok, data}`
 
 ## Packages
 
-Packages under `internal/` hold the parts that do not depend on the browser, so they build and are unit-tested natively as well as for `js/wasm`. The table in the README lists each one. In short:
+Packages under `internal/` hold the parts that do not depend on the browser, so they build and are unit-tested natively as well as for `js/wasm`. The README table lists most of them. In short:
 
 - `canvasdoc`: the canvas tree (`State`, running headers and footers, and `app.xg`, from which `xgc` generates `app.xg.go`).
 - `policy`, `serverauth`: what a link or stored setting may point the page at, and the sign-in token sent to a docstore server.
@@ -27,7 +27,7 @@ Packages under `internal/` hold the parts that do not depend on the browser, so 
 
 - `encstore/` is the encrypted document store: keys, owners, recovery and transactions.
 - `dirclient/` is the client of a docstore server's verified e-mail key directory.
-- Encrypted documents are sealed to the keys of the people who may open them. A lost passkey with no recovery key makes the documents unreadable; the Encryption panel warns about this.
+- Encrypted documents are sealed to the keys of the people who may open them. In an encrypted store every document is encrypted, not only confidential ones. A passkey alone is refused unless the person acknowledges that losing it loses every document in the store; a recovery key or an SSH key is the way back. The warning is in the Privacy tab's encryption section.
 
 ## Serving
 
