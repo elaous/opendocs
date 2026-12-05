@@ -85,7 +85,7 @@ code, so the unit tests cover only its parts that also build natively; the rest 
 The browser suite is 90 `e2e*_test.go` files and a `main_test.go` in the `e2e/` package (227 tests: 223 under `make e2e-test` and 4 experimental-only under `make e2e-test-experimental`; `TestFeatureShots` skips by design; they drive the page in headless
 Chromium through gojiberry's public `e2etest` and `screenreader` packages, see gojiberry `docs/e2e-helpers.md`). It was
 moved here from gojiberry's `examples/canvas-editor-showcase`. The files carry the `e2e` build tag, so `go test ./...`
-and `make test` do not run them, and a pull request runs only the accessibility subset (the `Browser smoke` job, about 2 minutes): the full suite takes about 20 to 30 minutes (21 minutes measured). The
+and `make test` do not run them, and a pull request that changes Go, page, server or workflow files runs only the accessibility subset (the `Browser smoke` job; it passes without running when no such file changed): the full suite takes about 20 to 30 minutes (21 minutes measured). The
 nightly workflow (`.github/workflows/e2e.yml`) runs it and opens or updates an issue when it fails, and can be started by hand with a choice of the whole suite,
 the accessibility subset, the experimental features, or selected tests (`run=selected`, with the `tests` input a `go test -run`
 regexp and the `experimental` input to add the experimental tag), for example to re-run one failed test.

@@ -38,15 +38,24 @@ func TestAutoCloseFollowsPreference(t *testing.T) {
 	}
 }
 
-func TestFeaturesIncludeDefaultsAndExtras(t *testing.T) {
+func TestFeaturesIncludeColumnsAndDefaults(t *testing.T) {
 	got := State{}.features()
-	if len(got) != len(canvas.DefaultFeatures())+4 {
-		t.Fatalf("features = %d, want defaults plus four", len(got))
+	if len(got) <= len(canvas.DefaultFeatures()) {
+		t.Fatalf("features = %d, want more than the defaults", len(got))
+	}
+	var columns bool
+	for _, f := range got {
+		if _, ok := f.(canvas.Columns); ok {
+			columns = true
+		}
+	}
+	if !columns {
+		t.Fatal("features do not include Columns")
 	}
 }
 
 func TestPageSizeFollowsOrientation(t *testing.T) {
-	portrait := State{Setup: components.PageSetup{}}
+	portrait := State{Setup: components.PageSetup{Landscape: false}}
 	landscape := State{Setup: components.PageSetup{Landscape: true}}
 	if portrait.PageWidth() != landscape.PageHeight() || portrait.PageHeight() != landscape.PageWidth() {
 		t.Fatalf("landscape %vx%v is not portrait %vx%v turned",

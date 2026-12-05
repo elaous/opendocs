@@ -113,7 +113,7 @@ jobs:
         run: exit 1
 
       - name: Open an issue for a failed nightly run
-        if: ${{ failure() && github.event_name == 'schedule' }}
+        if: ${{ always() && github.event_name == 'schedule' && job.status != 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

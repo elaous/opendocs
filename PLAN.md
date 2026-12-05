@@ -1,6 +1,6 @@
 # Plan
 
-This plan closes the gaps found in a read of the repository at commit 2465ae3 (2026-12-02): zine production features, documentation, test coverage, CI, code structure and deployment hardening. Each phase MUST be its own session. A phase MAY be several pull requests, each covering one numbered item or a closely related group.
+This plan closes the gaps found in a read of the repository at commit 2465ae3 (committed 2026-11-18, read 2026-12-02): zine production features, documentation, test coverage, CI, code structure and deployment hardening. Each phase MUST be its own session. A phase MAY be several pull requests, each covering one numbered item or a closely related group.
 
 ## Status
 
@@ -46,10 +46,10 @@ Gaps found in a read of the repository at commit 2465ae3:
 
 ## Phase 1: Safety net
 
-1. CI SHOULD run a small, fast subset of the browser suite on pull requests (smoke and accessibility tests) in addition to `scripts/targeted-tests.sh`. The full suite MUST stay in `e2e.yml`.
-2. The nightly browser-suite workflow (`.github/workflows/e2e.yml`) SHOULD open an issue when it fails.
-3. `TestDraftDescriptionFromTheDescribeAddon` SHOULD be investigated for flakiness. If it reproduces and cannot be fixed, it MUST be quarantined with a tracked issue.
-4. Unit tests MUST be added for `internal/canvasdoc` (`state.go`, `furniture.go`) and the native stub of `internal/filesworker`. Coverage of `internal/searchindex/searchreplace.go` SHOULD be checked, and any missing paths added.
+1. Done in #113. CI runs a small, fast subset of the browser suite on pull requests (smoke and accessibility tests) in addition to `scripts/targeted-tests.sh`; the full suite MUST stay in `e2e.yml`.
+2. Done in #113. The nightly browser-suite workflow (`.github/workflows/e2e.yml`) opens an issue when it fails.
+3. Investigated: `TestDraftDescriptionFromTheDescribeAddon` passed 10 of 10 local runs, so it is left unchanged. If it fails again and reproduces, it MUST be quarantined with a tracked issue.
+4. Done in #113. Unit tests were added for `internal/canvasdoc` (`state.go`, `furniture.go`) and the native stub of `internal/filesworker`, and the missing paths of `internal/searchindex/searchreplace.go` were covered.
 
 ## Phase 2: Documentation
 

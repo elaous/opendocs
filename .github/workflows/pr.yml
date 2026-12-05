@@ -45,12 +45,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Detect page changes
+      - name: Detect Go and page changes
         id: changes
         env:
           BASE: origin/${{ github.base_ref }}
         run: |
-          if git diff --name-only "$BASE...HEAD" | grep -qE '\.go$|\.xg$|^go\.(mod|sum)$|^cmd/opendocs/(index\.html|files-worker\.js|static/)|^Makefile$|^\.github/workflows/pr\.yml$'; then
+          if git diff --name-only "$BASE...HEAD" | grep -qE '\.go$|\.xg$|^go\.(mod|sum)$|^cmd/opendocs/(index\.html|files-worker\.js|static/|files/)|^nginx\.conf$|^Makefile$|^scripts/targeted-tests\.sh$|^\.github/workflows/(pr|e2e)\.yml$'; then
             echo "page=true" >> "$GITHUB_OUTPUT"
           else
             echo "page=false" >> "$GITHUB_OUTPUT"
