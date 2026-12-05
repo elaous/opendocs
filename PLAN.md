@@ -2,6 +2,43 @@
 
 This plan closes the gaps found in a read of the repository at commit 2465ae3 (2026-12-02): zine production features, documentation, test coverage, CI, code structure and deployment hardening. Each phase MUST be its own session. A phase MAY be several pull requests, each covering one numbered item or a closely related group.
 
+## Status
+
+Last updated 2026-12-05. Work so far is on branch `ccr-4c89706e-hhtzkm` in draft pull request #113 (https://github.com/elaous/opendocs/pull/113), which is not merged.
+
+| Item | State |
+| --- | --- |
+| Phase 0 decisions | Open. The maintainer has not answered. |
+| Phase 1.1 browser smoke job on pull requests | Done in #113 (`browser-smoke` job in `pr.yml`, runs `make a11y-test`). First CI run pending. |
+| Phase 1.2 issue on nightly failure | Done in #113 (last step of `e2e.yml`). Untested until a nightly run fails. |
+| Phase 1.3 `TestDraftDescriptionFromTheDescribeAddon` | Investigated: 10 of 10 local runs passed, not reproducible. Left unchanged. |
+| Phase 1.4 unit tests | Done in #113: `internal/canvasdoc`, the `internal/filesworker` stub, and the `ApplyReplace` and `UndoReplace` gaps (package coverage 64% to 86%). |
+| Phases 2 to 5 | Not started. |
+
+An independent review of #113 was running when this was written; its findings MUST be handled and the pull request merged before the next phase starts. This file ships with #113 and MAY be out of date once it merges.
+
+## Context for a new session
+
+- Repository: `elaous/opendocs` (Go, js/wasm editor built with gojiberry and xango). Read `README.md` first.
+- A session MUST develop on the branch the environment names and MUST NOT push to another branch without permission. Pull requests MUST be created as drafts.
+- Commit subjects MUST be imperative. Source comments MUST be technical, about ten words or fewer, and MUST NOT narrate the change.
+- Model tiers: sessions SHOULD start on Sonnet. Haiku SHOULD be used for search, boilerplate and read-only subagents. Opus SHOULD be used for architecture, cross-module refactors and security-sensitive work (Phases 3 and 5). Subagents MUST NOT inherit Opus.
+- After creating a pull request, a fresh subagent with no authoring context MUST review it. All findings MUST be fixed or answered, and the pull request MUST be merged once clean (`make vet test` passes, CI green, no conflict).
+- Go files that test natively MUST carry `//go:build !(js && wasm)` when the other test files in their package do; without it `make vet` fails for js/wasm.
+- `make lint` MAY fail locally with "Go language version (go1.25) ... lower than ... 1.26.0"; CI lint is then the check.
+- Browser tests need Chromium (`/opt/pw-browsers/chromium` is found automatically): `make a11y-test` takes about 90 seconds, a single test runs in about 5 seconds, and the full suite takes about 21 minutes.
+- The permission classifier denied marking #113 ready and merging it with `gh api`. A session that hits this MUST stop and ask the maintainer to merge or to allow it.
+- The `internal/` packages build natively and for js/wasm unless noted; `cmd/opendocs` is js/wasm only.
+
+## Findings behind this plan
+
+Gaps found in a read of the repository at commit 2465ae3:
+
+- Zine production: the only related feature is the "Two-page spread" view. There is no booklet imposition, signature ordering, bleed, crop marks or gutter control, and the PDF writer lives in the file worker (`cmd/opendocs/files/`).
+- Documentation: there is no `docs/` directory; source comments cite gojiberry's `docs/` files (`docs/translating.md`, `docs/reader-voices.md`, `docs/addons.md`, `docs/scripting.md`, `docs/encryption-and-passkeys.md`, `docs/e2e-helpers.md`); the README has no status or limitations section; there is no roadmap or changelog.
+- Code structure: `cmd/opendocs` is about 18,500 lines in one package.
+- Deployment: the CSP in `nginx.conf` blocks external scripts unless an operator edits `script-src`, and `'unsafe-inline'` stays while the Scripts tab sandbox is a `srcdoc` frame.
+
 ## Phase 0: Decide scope
 
 - The maintainer MUST decide whether source-comment references to gojiberry's `docs/` files stay as they are (the current choice, recorded in the README and NOTICE) or are copied here.
