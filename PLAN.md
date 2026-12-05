@@ -1,0 +1,90 @@
+# Plan
+
+This plan closes the gaps found in a read of the repository at commit 2465ae3 (committed 2026-11-18, read 2026-12-02): zine production features, documentation, test coverage, CI, code structure and deployment hardening. Each phase MUST be its own session. A phase MAY be several pull requests, each covering one numbered item or a closely related group.
+
+## Status
+
+Last updated 2026-12-05. Work so far is on branch `ccr-4c89706e-hhtzkm` in draft pull request #113 (https://github.com/elaous/opendocs/pull/113), which is not merged.
+
+| Item | State |
+| --- | --- |
+| Phase 0 decisions | Open. The maintainer has not answered. |
+| Phase 1.1 browser smoke job on pull requests | Done in #113 (`browser-smoke` job in `pr.yml`, runs `make a11y-test`). First CI run pending. |
+| Phase 1.2 issue on nightly failure | Done in #113 (last step of `e2e.yml`). Untested until a nightly run fails. |
+| Phase 1.3 `TestDraftDescriptionFromTheDescribeAddon` | Investigated: 10 of 10 local runs passed, not reproducible. Left unchanged. |
+| Phase 1.4 unit tests | Done in #113: `internal/canvasdoc`, the `internal/filesworker` stub, and the `ApplyReplace` and `UndoReplace` gaps (package coverage 64% to 86%). |
+| Phases 2 to 5 | Not started. |
+
+An independent review of #113 was running when this was written; its findings MUST be handled and the pull request merged before the next phase starts. This file ships with #113 and MAY be out of date once it merges.
+
+## Context for a new session
+
+- Repository: `elaous/opendocs` (Go, js/wasm editor built with gojiberry and xango). Read `README.md` first.
+- A session MUST develop on the branch the environment names and MUST NOT push to another branch without permission. Pull requests MUST be created as drafts.
+- Commit subjects MUST be imperative. Source comments MUST be technical, about ten words or fewer, and MUST NOT narrate the change.
+- Model tiers: sessions SHOULD start on Sonnet. Haiku SHOULD be used for search, boilerplate and read-only subagents. Opus SHOULD be used for architecture, cross-module refactors and security-sensitive work (Phases 3 and 5). Subagents MUST NOT inherit Opus.
+- After creating a pull request, a fresh subagent with no authoring context MUST review it. All findings MUST be fixed or answered, and the pull request MUST be merged once clean (`make vet test` passes, CI green, no conflict).
+- Go files that test natively MUST carry `//go:build !(js && wasm)` when the other test files in their package do; without it `make vet` fails for js/wasm.
+- `make lint` MAY fail locally with "Go language version (go1.25) ... lower than ... 1.26.0"; CI lint is then the check.
+- Browser tests need Chromium (`/opt/pw-browsers/chromium` is found automatically): `make a11y-test` takes about 90 seconds, a single test runs in about 5 seconds, and the full suite takes about 21 minutes.
+- The permission classifier denied marking #113 ready and merging it with `gh api`. A session that hits this MUST stop and ask the maintainer to merge or to allow it.
+- A session MUST spend as few tokens as the task allows: read only the files and line ranges it needs, SHOULD prefer targeted searches over whole-file reads, MUST NOT poll for CI or reviews (subscribe to the pull request and end the turn instead), and SHOULD keep replies and subagent briefs short.
+- The `internal/` packages build natively and for js/wasm unless noted; `cmd/opendocs` is js/wasm only.
+
+## Findings behind this plan
+
+Gaps found in a read of the repository at commit 2465ae3:
+
+- Zine production: the only related feature is the "Two-page spread" view. There is no booklet imposition, signature ordering, bleed, crop marks or gutter control, and the PDF writer lives in the file worker (`cmd/opendocs/files/`).
+- Documentation: there is no `docs/` directory; source comments cite gojiberry's `docs/` files (`docs/translating.md`, `docs/reader-voices.md`, `docs/addons.md`, `docs/scripting.md`, `docs/encryption-and-passkeys.md`, `docs/e2e-helpers.md`); the README has no status or limitations section; there is no roadmap or changelog.
+- Code structure: `cmd/opendocs` is about 18,500 lines in one package.
+- Deployment: the CSP in `nginx.conf` blocks external scripts unless an operator edits `script-src`, and `'unsafe-inline'` stays while the Scripts tab sandbox is a `srcdoc` frame.
+
+## Phase 0: Decide scope
+
+- The maintainer MUST decide whether source-comment references to gojiberry's `docs/` files stay as they are (the current choice, recorded in the README and NOTICE) or are copied here.
+- The maintainer MUST decide which zine layouts to support (saddle-stitch, perfect-bound, single-sheet mini zine) and whether imposition is a PDF export option or a separate view before Phase 4 starts.
+
+## Phase 1: Safety net
+
+1. Done in #113. CI runs a small, fast subset of the browser suite on pull requests (smoke and accessibility tests) in addition to `scripts/targeted-tests.sh`; the full suite MUST stay in `e2e.yml`.
+2. Done in #113. The nightly browser-suite workflow (`.github/workflows/e2e.yml`) opens an issue when it fails.
+3. Investigated: `TestDraftDescriptionFromTheDescribeAddon` passed 10 of 10 local runs, so it is left unchanged. If it fails again and reproduces, it MUST be quarantined with a tracked issue.
+4. Done in #113. Unit tests were added for `internal/canvasdoc` (`state.go`, `furniture.go`) and the native stub of `internal/filesworker`, and the missing paths of `internal/searchindex/searchreplace.go` were covered.
+
+## Phase 2: Documentation
+
+1. A `docs/` directory MUST be added, for this repository's own documents only, with a feature overview, a supported-formats and fidelity page, and an architecture page (wasm split, file worker, encrypted store).
+2. If Phase 0 chooses to copy the gojiberry documents referenced from source comments (`docs/translating.md`, `docs/reader-voices.md`, `docs/addons.md`, `docs/scripting.md` and others), they MUST go in a separate subdirectory of `docs/`, and the comments MUST be updated to match.
+3. The README MUST gain a "Status and limitations" section.
+4. A `CHANGELOG.md` and a roadmap MUST be added. The roadmap MUST list the Phase 4 work.
+
+## Phase 3: Split `cmd/opendocs`
+
+1. A boundary map for `cmd/opendocs` (about 18,500 lines in one package) MUST be proposed and agreed before any extraction.
+2. Extractions MUST be small pull requests in the pattern of #98 to #106, MUST NOT change behavior, and MUST keep `make vet test` and the e2e subset green.
+3. Each extracted package SHOULD build natively where it can, so that it gains unit tests.
+4. This phase MAY run in parallel with Phase 2. It MUST NOT run in parallel with Phase 4, which touches the same files.
+
+## Phase 4: Zine production features
+
+Steps are ordered; each builds on the last.
+
+1. Page-count padding and signature page ordering MUST live in its own `internal/` package with table tests that run natively.
+2. Imposed PDF export MUST be an option in the Import/Export tab, backed by the file worker's PDF writer. The fidelity panel MUST state what imposition changes.
+3. Bleed, crop marks and an inner-margin (gutter) setting MUST be supported for folded print.
+4. The "Two-page spread" view SHOULD preview the imposed result before export.
+5. Each step MUST have e2e tests. A new build tag MUST get rows in the `Makefile`, `.github/workflows/pr.yml` and `scripts/targeted-tests.sh`.
+
+## Phase 5: Deployment hardening
+
+1. `nginx.conf` SHOULD carry a commented example of adding a host to `script-src` for hosted voice runtimes. The README already documents the requirement.
+2. Replacing `'unsafe-inline'` with a nonce or hash SHOULD be investigated. The Scripts tab sandbox is security-sensitive, so the change MUST be reviewed with extra care and MUST be dropped if it cannot be done without loss of function.
+
+## Order and dependencies
+
+Phase 0, then Phase 1. Phases 2 and 3 MAY then run in parallel, followed by Phase 4. Phase 5 MAY run any time after Phase 1.
+
+## For every pull request
+
+Each pull request MUST be reviewed by a fresh subagent with no authoring context, all review feedback MUST be addressed, and the pull request MUST pass `make vet test` locally with CI green before it is merged.
