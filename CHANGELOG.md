@@ -1,0 +1,12 @@
+# Changelog
+
+Notable changes to OpenDocs, newest first.
+
+## Unreleased
+
+- Add `PLAN.md`, a phased plan for the known gaps.
+- Run the accessibility subset of the browser suite on pull requests.
+- Open or update an issue when the nightly browser suite fails.
+- Add unit tests for `internal/canvasdoc`, the `internal/filesworker` stub and the replace-across-documents paths.
+- Add `docs/` (architecture, features, formats and fidelity, roadmap).
+- Fix base href injection, add a Content Security Policy, and restrict image repositories.

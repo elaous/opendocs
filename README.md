@@ -37,6 +37,17 @@ proof of concept that lived in this repository is kept on the branch
 | `cmd/opendocs/static/` | Language packs (Portuguese, Arabic, Hebrew, plain English) loaded on demand. |
 | `cmd/opendocs/index.html`, `nginx.conf`, `Dockerfile` | The page and the way to serve it. |
 
+## Status and limitations
+
+OpenDocs is a work in progress.
+
+- Zine production is not finished: the editor shows a two-page spread, but it has no booklet imposition, bleed, crop marks or inner-margin setting yet. See `docs/roadmap.md`.
+- Every export format loses something; the Files tab's fidelity panel says what. See `docs/formats.md`.
+- The page runs only in a browser with WebAssembly. A native build is an empty stub.
+- External scripts, such as a hosted voice runtime, are blocked by the Content Security Policy unless an operator allows their host.
+
+More: `docs/architecture.md`, `docs/features.md`, `docs/formats.md`, `docs/roadmap.md` and `CHANGELOG.md`.
+
 ## Requirements
 
 - Go 1.26 or later.
