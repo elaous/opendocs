@@ -28,6 +28,7 @@ An independent review of #113 was running when this was written; its findings MU
 - `make lint` MAY fail locally with "Go language version (go1.25) ... lower than ... 1.26.0"; CI lint is then the check.
 - Browser tests need Chromium (`/opt/pw-browsers/chromium` is found automatically): `make a11y-test` takes about 90 seconds, a single test runs in about 5 seconds, and the full suite takes about 21 minutes.
 - The permission classifier denied marking #113 ready and merging it with `gh api`. A session that hits this MUST stop and ask the maintainer to merge or to allow it.
+- A session MUST spend as few tokens as the task allows: read only the files and line ranges it needs, SHOULD prefer targeted searches over whole-file reads, MUST NOT poll for CI or reviews (subscribe to the pull request and end the turn instead), and SHOULD keep replies and subagent briefs short.
 - The `internal/` packages build natively and for js/wasm unless noted; `cmd/opendocs` is js/wasm only.
 
 ## Findings behind this plan
