@@ -29,6 +29,7 @@ concurrency:
 
 permissions:
   contents: read
+  issues: write
 
 jobs:
   e2e:
@@ -110,3 +111,18 @@ jobs:
       - name: Fail if the suite failed
         if: ${{ steps.report.outputs.status != '0' || steps.a11y.outcome == 'failure' || steps.whole.outcome == 'failure' || steps.selected.outcome == 'failure' || steps.experimental.outcome == 'failure' }}
         run: exit 1
+
+      - name: Open an issue for a failed nightly run
+        if: ${{ failure() && github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Nightly browser suite failed"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          body="The nightly browser suite failed: $RUN_URL"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi

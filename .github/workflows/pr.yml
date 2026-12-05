@@ -34,6 +34,48 @@ jobs:
           BASE: origin/${{ github.base_ref }}
         run: scripts/targeted-tests.sh
 
+  browser-smoke:
+    name: Browser smoke (accessibility)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect page changes
+        id: changes
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          if git diff --name-only "$BASE...HEAD" | grep -qE '\.go$|\.xg$|^go\.(mod|sum)$|^cmd/opendocs/(index\.html|files-worker\.js|static/)|^Makefile$|^\.github/workflows/pr\.yml$'; then
+            echo "page=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "page=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Go
+        if: steps.changes.outputs.page == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          check-latest: true
+
+      - name: Find a browser
+        if: steps.changes.outputs.page == 'true'
+        run: |
+          for b in chromium chromium-browser google-chrome google-chrome-stable chrome; do
+            if command -v "$b" >/dev/null; then echo "using $b"; "$b" --version; exit 0; fi
+          done
+          echo "no Chrome or Chromium on this runner"
+          exit 1
+
+      - name: Accessibility subset
+        if: steps.changes.outputs.page == 'true'
+        run: make a11y-test
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
