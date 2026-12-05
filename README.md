@@ -27,6 +27,7 @@ proof of concept that lived in this repository is kept on the branch
 | `internal/searchindex/` | The sealed search index kept between visits and replace across documents: `SealedVault`, `Cache`, `SearchKey` in `searchkeep.go`; `ApplyReplace`, `UndoReplace` and `ReplacedDoc` in `searchreplace.go`. It builds natively and for `js/wasm`. |
 | `internal/speechstore/` | The Speech tab's recordings and corrections kept sealed on the device: `SealKey`, `KeepSpeech`, `LoadSpeech`, `WipeSpeech`, `KeepCorrections` and `LoadCorrections` in `speechkeep.go`. It builds natively and for `js/wasm`. |
 | `internal/readingorder/` | Where floating notes, tables and pictures go in the screen-reader copy of the document: `PlacedBlock` and `OrderByPosition` in `readingorder.go`. It builds natively and for `js/wasm`. |
+| `internal/pagecheck/` | Tests of the page's base href and of the security headers in `nginx.conf`. |
 | `internal/serverauth/` | The sign-in token a docstore server store sends with every request: `BearerTransport` in `serverauth.go`. It builds natively and for `js/wasm`. |
 | `internal/filesworker/` | The request to the file worker (files.wasm, in a web worker): `CallFiles` in `filesworker_js.go`, and a native stub in `filesworker_stub.go` that answers with an error. |
 | `internal/fidelity/` | The Import/Export tab's fidelity panel: what exporting as a format loses and what the last import left out, as `State` with `Props`, `NoteImport`, `Kept` and `Restore` in `fidelity.go`. It builds natively and for `js/wasm`. |
@@ -36,6 +37,17 @@ proof of concept that lived in this repository is kept on the branch
 | `dirclient/` | The client of a docstore server's verified e-mail key directory. |
 | `cmd/opendocs/static/` | Language packs (Portuguese, Arabic, Hebrew, plain English) loaded on demand. |
 | `cmd/opendocs/index.html`, `nginx.conf`, `Dockerfile` | The page and the way to serve it. |
+
+## Status and limitations
+
+OpenDocs is a work in progress.
+
+- Zine production is not finished: the editor shows a two-page spread, but it has no booklet imposition, bleed, crop marks or inner-margin setting yet. See `docs/roadmap.md`.
+- Every export format loses something; the Files tab's fidelity panel says what. See `docs/formats.md`.
+- The page runs only in a browser with WebAssembly. A native build is an empty stub.
+- External scripts, such as a hosted voice runtime, are blocked by the Content Security Policy unless an operator allows their host.
+
+More: `docs/architecture.md`, `docs/features.md`, `docs/formats.md`, `docs/roadmap.md` and `CHANGELOG.md`.
 
 ## Requirements
 

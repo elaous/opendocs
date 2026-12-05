@@ -4,18 +4,20 @@ This plan closes the gaps found in a read of the repository at commit 2465ae3 (c
 
 ## Status
 
-Last updated 2026-12-05. Work so far is on branch `ccr-4c89706e-hhtzkm` in draft pull request #113 (https://github.com/elaous/opendocs/pull/113), which is not merged.
+Last updated 2026-12-05. Phase 1 merged in #113 (https://github.com/elaous/opendocs/pull/113). Phase 2 is in a draft pull request on branch `ccr-4c89706e-hhtzkm`.
 
 | Item | State |
 | --- | --- |
 | Phase 0 decisions | Open. The maintainer has not answered. |
-| Phase 1.1 browser smoke job on pull requests | Done in #113 (`browser-smoke` job in `pr.yml`, runs `make a11y-test`). First CI run pending. |
-| Phase 1.2 issue on nightly failure | Done in #113 (last step of `e2e.yml`). Untested until a nightly run fails. |
+| Phase 1.1 browser smoke job on pull requests | Merged in #113 (`browser-smoke` job in `pr.yml`, runs `make a11y-test`). Green on its first run. |
+| Phase 1.2 issue on nightly failure | Merged in #113 (last step of `e2e.yml`). Untested until a nightly run fails. |
 | Phase 1.3 `TestDraftDescriptionFromTheDescribeAddon` | Investigated: 10 of 10 local runs passed, not reproducible. Left unchanged. |
-| Phase 1.4 unit tests | Done in #113: `internal/canvasdoc`, the `internal/filesworker` stub, and the `ApplyReplace` and `UndoReplace` gaps (package coverage 64% to 86%). |
-| Phases 2 to 5 | Not started. |
+| Phase 1.4 unit tests | Merged in #113: `internal/canvasdoc`, the `internal/filesworker` stub, and the `ApplyReplace` and `UndoReplace` gaps (package coverage 64% to 86%). |
+| Phase 2.1, 2.3, 2.4 docs, README status section, changelog, roadmap | Done in the Phase 2 pull request. |
+| Phase 2.2 gojiberry doc references | Blocked on the Phase 0 decision. |
+| Phases 3 to 5 | Not started. |
 
-An independent review of #113 was running when this was written; its findings MUST be handled and the pull request merged before the next phase starts. This file ships with #113 and MAY be out of date once it merges.
+Each pull request MUST be reviewed by a fresh subagent and merged once clean, before the next phase starts. This file MAY be out of date once a later pull request merges.
 
 ## Context for a new session
 
@@ -27,7 +29,7 @@ An independent review of #113 was running when this was written; its findings MU
 - Go files that test natively MUST carry `//go:build !(js && wasm)` when the other test files in their package do; without it `make vet` fails for js/wasm.
 - `make lint` MAY fail locally with "Go language version (go1.25) ... lower than ... 1.26.0"; CI lint is then the check.
 - Browser tests need Chromium (`/opt/pw-browsers/chromium` is found automatically): `make a11y-test` takes about 90 seconds, a single test runs in about 5 seconds, and the full suite takes about 21 minutes.
-- The permission classifier denied marking #113 ready and merging it with `gh api`. A session that hits this MUST stop and ask the maintainer to merge or to allow it.
+- Marking a pull request ready and merging it with `gh api` was denied once by the permission classifier and worked after the maintainer said to continue. A session that is denied MUST stop and ask the maintainer.
 - A session MUST spend as few tokens as the task allows: read only the files and line ranges it needs, SHOULD prefer targeted searches over whole-file reads, MUST NOT poll for CI or reviews (subscribe to the pull request and end the turn instead), and SHOULD keep replies and subagent briefs short.
 - The `internal/` packages build natively and for js/wasm unless noted; `cmd/opendocs` is js/wasm only.
 
@@ -54,10 +56,10 @@ Gaps found in a read of the repository at commit 2465ae3:
 
 ## Phase 2: Documentation
 
-1. A `docs/` directory MUST be added, for this repository's own documents only, with a feature overview, a supported-formats and fidelity page, and an architecture page (wasm split, file worker, encrypted store).
+1. Done. A `docs/` directory holds this repository's own documents only, with a feature overview, a supported-formats and fidelity page, and an architecture page (wasm split, file worker, encrypted store).
 2. If Phase 0 chooses to copy the gojiberry documents referenced from source comments (`docs/translating.md`, `docs/reader-voices.md`, `docs/addons.md`, `docs/scripting.md` and others), they MUST go in a separate subdirectory of `docs/`, and the comments MUST be updated to match.
-3. The README MUST gain a "Status and limitations" section.
-4. A `CHANGELOG.md` and a roadmap MUST be added. The roadmap MUST list the Phase 4 work.
+3. Done. The README has a "Status and limitations" section.
+4. Done. `CHANGELOG.md` and `docs/roadmap.md` exist; the roadmap lists the Phase 4 work. Both MUST be kept current.
 
 ## Phase 3: Split `cmd/opendocs`
 
