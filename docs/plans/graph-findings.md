@@ -4,14 +4,14 @@ Source: `graphify-out/GRAPH_REPORT.md` (2,480 nodes, 7,914 edges, 130 communitie
 
 ## Findings
 
-### `ui` bridges 29 communities
+### `ui` bridges 34 communities
 
 `ui` (`cmd/opendocs/main.go:51`) is the single state struct of package `main`. It has 287 edges: 165 methods spread across 38 files, plus 67 top-level functions that take it as a parameter. Its betweenness of 0.127 reflects that design, not an accidental dependency.
 
 Consequences:
 
 - Every feature file (encryption, speech, forms, images, addons, preferences) depends on the whole struct, so unrelated features share one change surface.
-- The community that holds `ui` has a cohesion of only 0.041, measured before the rebuild.
+- The community that holds `ui` has a cohesion of only 0.05.
 
 ### Inferred edges on `T()` are correct
 
@@ -28,7 +28,7 @@ They are concept nodes from `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE
 3. After each split, `graphify update .` MUST be run and the `ui` degree and betweenness recorded in the PR description. The target is a degree below 150.
 4. `T()` MAY stay as is. The `T()` edges MAY be ignored when reading the report.
 5. Doc nodes MAY be linked to code by naming the relevant make targets and packages in `CONTRIBUTING.md`. No other action is required for the weakly connected nodes.
-6. The E2E Browser Tests community (cohesion 0.020) SHOULD NOT be split. Its test files are unrelated by design and share only helpers.
+6. The `testing.T` community, the end-to-end tests (cohesion 0.020), SHOULD NOT be split. Its test files are unrelated by design and share only helpers.
 
 ## Graph maintenance
 
