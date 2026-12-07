@@ -1,23 +1,23 @@
 # Knowledge graph findings and follow-up plan
 
-Source: `graphify-out/GRAPH_REPORT.md` (2,381 nodes, 7,575 edges, 121 communities).
+Source: `graphify-out/GRAPH_REPORT.md` (2,480 nodes, 7,914 edges, 130 communities, rebuilt after the move to `cmd/opendocs` and `e2e`).
 
 ## Findings
 
-### `ui` bridges 29 communities
+### `ui` bridges 34 communities
 
-`ui` (`main.go:46`) is the single state struct of package `main`. It has 285 edges: 165 methods spread across 38 files, plus 67 top-level functions that take it as a parameter. Its betweenness of 0.134 reflects that design, not an accidental dependency.
+`ui` (`cmd/opendocs/main.go:51`) is the single state struct of package `main`. It has 287 edges: 165 methods spread across 38 files, plus 67 top-level functions that take it as a parameter. Its betweenness of 0.127 reflects that design, not an accidental dependency.
 
 Consequences:
 
 - Every feature file (encryption, speech, forms, images, addons, preferences) depends on the whole struct, so unrelated features share one change surface.
-- Language & Menus UI, the community that holds `ui`, has a cohesion of only 0.041.
+- The community that holds `ui` has a cohesion of only 0.05.
 
-### 238 inferred edges on `T()` are correct
+### Inferred edges on `T()` are correct
 
-`T` is defined once (`extras.go:210`) and is the only symbol of that name in the module. Every one of the 1,234 `T(` call lines resolves to it. The edges are INFERRED only because the extractor resolves same-package calls by name. No fix to the code is needed.
+`T` is defined once (`cmd/opendocs/extras.go:214`) and is the only symbol of that name in the module. Every one of the 1,234 `T(` call lines resolves to it. The edges are INFERRED only because the extractor resolves same-package calls by name. No fix to the code is needed.
 
-### 33 weakly connected nodes are documentation
+### Weakly connected nodes are documentation
 
 They are concept nodes from `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `COMMERCIAL.md`, the graphify notes, and the `github.com/elaous/opendocs` module node. They have no edges to code because docs rarely name symbols. This is expected, not a defect.
 
@@ -28,4 +28,11 @@ They are concept nodes from `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE
 3. After each split, `graphify update .` MUST be run and the `ui` degree and betweenness recorded in the PR description. The target is a degree below 150.
 4. `T()` MAY stay as is. The `T()` edges MAY be ignored when reading the report.
 5. Doc nodes MAY be linked to code by naming the relevant make targets and packages in `CONTRIBUTING.md`. No other action is required for the weakly connected nodes.
-6. The E2E Browser Tests community (cohesion 0.020) SHOULD NOT be split. Its test files are unrelated by design and share only helpers.
+6. The `testing.T` community, the end-to-end tests (cohesion 0.020), SHOULD NOT be split. Its test files are unrelated by design and share only helpers.
+
+## Graph maintenance
+
+7. Community names after an incremental update are the hub symbol (for example `ui`, `T`, `testing.T`). `graphify label` SHOULD be run to restore plain-language names before the graph is shared.
+8. The graph SHOULD be refreshed with `graphify update .` after structural moves such as the `cmd/opendocs` split. Paths in this plan MUST be rechecked at that time.
+9. `graphify-out/<date>/` backups MUST NOT be committed.
+10. Doc extraction is code-only on `graphify update .`. Docs added since the last semantic run (`PLAN.md`, `docs/`) are not yet linked to code. `/graphify --update` SHOULD be run to extract them.
