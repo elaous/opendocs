@@ -4,14 +4,14 @@ Source: `graphify-out/GRAPH_REPORT.md` (2,381 nodes, 7,575 edges, 121 communitie
 
 ## Findings
 
-### `ui` bridges about 30 communities
+### `ui` bridges 29 communities
 
-`ui` (`main.go:46`) is the single state struct of package `main`. It has 285 edges: 165 methods spread across 38 files, plus every panel builder that takes it as a parameter. Its betweenness of 0.134 reflects that design, not an accidental dependency.
+`ui` (`main.go:46`) is the single state struct of package `main`. It has 285 edges: 165 methods spread across 38 files, plus 67 top-level functions that take it as a parameter. Its betweenness of 0.134 reflects that design, not an accidental dependency.
 
 Consequences:
 
 - Every feature file (encryption, speech, forms, images, addons, preferences) depends on the whole struct, so unrelated features share one change surface.
-- The two weakest communities by cohesion (E2E Browser Tests at 0.020, Language & Menus UI at 0.041) are the ones the struct pulls together.
+- Language & Menus UI, the community that holds `ui`, has a cohesion of only 0.041.
 
 ### 238 inferred edges on `T()` are correct
 
