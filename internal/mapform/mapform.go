@@ -1,4 +1,4 @@
-// Package mapform is the map part of the Pictures tab: a place named by an address, coordinates or a Plus Code
+// Package mapform is the map part of the Pictures tab (built into the page only with the exp_map or experimental tag): a place named by an address, coordinates or a Plus Code
 // becomes a picture of the OpenStreetMap tiles around it, with a marker, its alt text and the credit as its legend.
 // Coordinates and Plus Codes are read here and ask nobody; an address is looked up with Nominatim, and the map is made
 // of tiles from the tile server: both are the public OpenStreetMap ones unless the operator names others in map.json

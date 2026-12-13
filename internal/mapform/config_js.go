@@ -12,12 +12,12 @@ import (
 	"time"
 )
 
-// Config is the geocoder and tile addresses the operator or the query string names ("" is the public server).
 var settings struct {
 	loaded           bool
 	nominatim, tiles string
 }
 
+// Config is the geocoder and tile addresses the operator or the query string names ("" is the public server).
 func Config() (string, string) {
 	if settings.loaded {
 		return settings.nominatim, settings.tiles
