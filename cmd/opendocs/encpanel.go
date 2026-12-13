@@ -233,30 +233,6 @@ func (e *encUI) brokenKind() string {
 
 func (u *ui) encSwap() { u.saver.Saver.AddTarget(u.enc.target()) }
 
-func btn(id, label string, on func(), disabled bool) xango.Node {
-	attrs := []xango.Attr{xango.A("type", "button"), xango.A("class", "gj-keybindings-button"), xango.A("id", id)}
-	if disabled || on == nil {
-		attrs = append(attrs, xango.A("disabled", "disabled"))
-	} else {
-		attrs = append(attrs, xango.On("click", func(xango.Event) { on() }))
-	}
-	return xango.El("button", attrs, xango.Text(label))
-}
-
-func textarea(id, label, value, placeholder string, rows string, on func(string)) xango.Node {
-	return xango.El("textarea", []xango.Attr{xango.A("id", id), xango.A("rows", rows), xango.A("value", value), xango.A("spellcheck", "false"),
-		xango.A("aria-label", label), xango.A("placeholder", placeholder), xango.A("style", "width:100%;box-sizing:border-box;font-family:monospace;font-size:12px"),
-		xango.On("input", func(ev xango.Event) { on(xango.EventValue[string](ev)) })}, xango.Text(value))
-}
-
-func para(id string, text string, alert bool) xango.Node {
-	attrs := []xango.Attr{xango.A("id", id), xango.A("style", "font-size:13px;margin:0.4em 0")}
-	if alert {
-		attrs = append(attrs, xango.A("role", "alert"), xango.A("class", "gj-doc-error"))
-	}
-	return xango.El("p", attrs, xango.Text(text))
-}
-
 // secretBox shows a recovery key before it is committed: the secret, Copy and Download, a
 // confirmation that it was saved, and the button that adds the key. The key is not an owner key
 // until that button is pressed, which needs the confirmation.

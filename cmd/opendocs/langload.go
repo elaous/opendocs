@@ -8,6 +8,7 @@ import (
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/i18n"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango/domrt"
 )
 
@@ -22,7 +23,7 @@ var onLocale func()
 // langCodes are the interface languages on offer: English, the ones in the program, and the lazy ones.
 func langCodes() []string {
 	codes := []string{"en"}
-	codes = append(codes, catalog.Languages()...)
+	codes = append(codes, uikit.Catalog().Languages()...)
 	for c := range lazyLanguages {
 		if !slices.Contains(codes, c) {
 			codes = append(codes, c)
@@ -36,7 +37,7 @@ func langCodes() []string {
 // pack when it is one of the lazy languages (the language stays as it was until then; a failed fetch leaves it).
 func useLocale(code string) {
 	best := i18n.Match([]string{code}, langCodes(), "en")
-	if _, lazy := lazyLanguages[best]; lazy && !slices.Contains(catalog.Languages(), best) {
+	if _, lazy := lazyLanguages[best]; lazy && !slices.Contains(uikit.Catalog().Languages(), best) {
 		go func() {
 			if err := fetchLangPack(best); err != nil {
 				js.Global().Get("console").Call("warn", "language pack "+best+": "+err.Error())
@@ -65,7 +66,7 @@ func fetchLangPack(code string) error {
 	if err != nil {
 		return err
 	}
-	return catalog.AddJSON([]byte(text.String()))
+	return uikit.Catalog().AddJSON([]byte(text.String()))
 }
 
 type packError struct {

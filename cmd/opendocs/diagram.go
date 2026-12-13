@@ -12,6 +12,7 @@ import (
 
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/opendocs/internal/canvasdoc"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 	"github.com/elaous/xango/domrt"
 )
@@ -92,7 +93,7 @@ func drawDiagram(renderUI func()) {
 		}
 		done := make(chan result, 1)
 		go func() {
-			v, err := domrt.Await(addon("diagram").Call("render", map[string]any{"kind": kind, "source": source, "language": locale}))
+			v, err := domrt.Await(addon("diagram").Call("render", map[string]any{"kind": kind, "source": source, "language": uikit.Locale()}))
 			done <- result{v, err}
 		}()
 		select {

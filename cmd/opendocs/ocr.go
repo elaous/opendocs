@@ -8,6 +8,7 @@ import (
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/canvas"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 	"github.com/elaous/xango/domrt"
 )
@@ -44,9 +45,9 @@ func readPicture(i int, im *canvas.Image, renderUI func()) {
 		return
 	}
 	ocrState.working[i], ocrState.msg[i] = true, ""
-	model := installedModel("ocr", locale)
+	model := installedModel("ocr", uikit.Locale())
 	go func() {
-		v, err := domrt.Await(addon("ocr").Call("recognize", map[string]any{"image": u8(png), "mime": "image/png", "language": locale, "model": model}))
+		v, err := domrt.Await(addon("ocr").Call("recognize", map[string]any{"image": u8(png), "mime": "image/png", "language": uikit.Locale(), "model": model}))
 		ocrState.working[i] = false
 		text := ""
 		if err == nil && v.Get("text").Type() == js.TypeString {

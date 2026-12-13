@@ -16,6 +16,7 @@ import (
 	"github.com/elaous/gojiberry/speechcoach"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/internal/searchindex"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 )
 
@@ -71,7 +72,7 @@ type lastDictation struct {
 const speechKeepKey = "showcase:speech.keep"
 
 func newSpeech(render func()) *speechUI {
-	return &speechUI{session: speechcoach.NewSession(speechcoach.SetFor(locale)), render: render,
+	return &speechUI{session: speechcoach.NewSession(speechcoach.SetFor(uikit.Locale())), render: render,
 		keep: lsGet(speechKeepKey) == "on", kept: map[string]bool{}, corr: &speechcoach.Corrections{}}
 }
 

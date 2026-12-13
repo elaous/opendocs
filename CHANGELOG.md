@@ -4,6 +4,8 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Move the interface language and form elements into `internal/uikit`, with native tests.
+- Add the `extract-package` skill for the `cmd/opendocs` split.
 - Add `PLAN.md`, a phased plan for the known gaps.
 - Run the accessibility subset of the browser suite on pull requests.
 - Open or update an issue when the nightly browser suite fails.

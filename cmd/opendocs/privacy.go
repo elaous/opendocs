@@ -16,6 +16,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/telemetry"
 	"github.com/elaous/gojiberry/transfer"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 )
 
@@ -124,7 +125,7 @@ func (p *privacyUI) chooseCrash(on bool, u *ui) {
 // recordSession counts the facts of this visit: browser family, interface language, start-up time.
 func (p *privacyUI) recordSession() {
 	_ = p.col.Record(telemetry.Browser, browserFamily(js.Global().Get("navigator").Get("userAgent").String()))
-	lang := locale
+	lang := uikit.Locale()
 	if lang != "en" && lang != "de" && lang != "fr" && lang != "es" {
 		lang = "other"
 	}

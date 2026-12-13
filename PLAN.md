@@ -4,7 +4,7 @@ This plan closes the gaps found in a read of the repository at commit 2465ae3 (c
 
 ## Status
 
-Last updated 2026-12-13. Phases 1 and 2 are merged (#113, #114, #120). The Phase 3 boundary map is in a pull request on branch `ccr-4c89706e-hhtzkm`.
+Last updated 2026-12-13. Phases 1 and 2 are merged (#113, #114, #120). Phase 3 is under way on branch `ccr-4c89706e-hhtzkm`; the boundary map (#121) is merged.
 
 | Item | State |
 | --- | --- |
@@ -15,7 +15,7 @@ Last updated 2026-12-13. Phases 1 and 2 are merged (#113, #114, #120). The Phase
 | Phase 1.4 unit tests | Merged in #113: `internal/canvasdoc`, the `internal/filesworker` stub, and the `ApplyReplace` and `UndoReplace` gaps (package coverage 64% to 86%). |
 | Phase 2.1, 2.3, 2.4 docs, README status section, changelog, roadmap | Merged in #114. |
 | Phase 2.2 gojiberry doc references | Merged in #120: references stay, `docs/gojiberry-docs.md` links them. |
-| Phase 3 | Boundary map proposed in `docs/cmd-split.md`; awaiting the maintainer's agreement before any extraction. |
+| Phase 3 | Boundary map in `docs/cmd-split.md` approved 2026-12-13. Extraction 1 (`internal/uikit`) is in a pull request; `localstore` and `people` follow. The `extract-package` skill (`.claude/skills/extract-package`) holds the procedure. |
 | Phases 4 and 5 | Not started. |
 
 Each pull request MUST be reviewed by a fresh subagent and merged once clean, before the next phase starts. This file MAY be out of date once a later pull request merges.
