@@ -12,5 +12,4 @@ var (
 	para      = uikit.Para
 	lineInput = uikit.LineInput
 	selectOf  = uikit.SelectOf
-	when      = uikit.When
 )
