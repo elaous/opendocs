@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Move the localStorage helpers into `internal/localstore`, with an in-memory native stub and tests.
 - Move the interface language and form elements into `internal/uikit`, with native tests.
 - Add the `extract-package` skill for the `cmd/opendocs` split.
 - Add `PLAN.md`, a phased plan for the known gaps.
