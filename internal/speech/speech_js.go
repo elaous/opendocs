@@ -39,20 +39,20 @@ type UI struct {
 	render   func()
 	host     Host
 
-	// kept between visits (internal/speechstore): only when the person asked, and sealed
-	Key func() (key []byte, v searchindex.SealedVault, why string)
-
 	// InstalledModel is the first installed model of an add-on for a language, or ""
 	InstalledModel func(addon, lang string) string
-	keep           bool
-	kept           map[string]bool // the recordings the vault is known to hold
-	loaded         bool            // the kept recordings were read this visit
+
+	// kept between visits (internal/speechstore): only when the person asked, and sealed
+	Key    func() (key []byte, v searchindex.SealedVault, why string)
+	keep   bool
+	kept   map[string]bool // the recordings the vault is known to hold
+	loaded bool            // the kept recordings were read this visit
 
 	// what was learned from the person's corrections, and the last dictation they can be learned from
 	corr *speechcoach.Corrections
 	last lastDictation
 
-	research researchState // the optional contribution (speechresearch.go)
+	research researchState // the optional contribution (speechextra_js.go)
 }
 
 // Host is what the Speech tab needs of the document: put text at the caret, read the selection and a
@@ -203,7 +203,11 @@ func (s *UI) transcriber() (speechcoach.Transcriber, string, bool) {
 	if s.local && whisperAvailable() {
 		// the model the person downloaded for the language, when the Add-ons tab has listed them; otherwise the add-on
 		// picks its own and says if it has none
-		return localWhisper{model: s.InstalledModel("whisper", s.session.Set().Lang)}, uikit.T("speech.transcribing", "Turning this recording into text on this device…"), true
+		model := ""
+		if s.InstalledModel != nil {
+			model = s.InstalledModel("whisper", s.session.Set().Lang)
+		}
+		return localWhisper{model: model}, uikit.T("speech.transcribing", "Turning this recording into text on this device…"), true
 	}
 	addr, err := speechcoach.CheckEndpoint(s.recogniz)
 	if err != nil {

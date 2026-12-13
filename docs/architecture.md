@@ -21,6 +21,7 @@ Packages under `internal/` hold the parts that do not depend on the browser, so 
 - `searchindex`, `speechstore`: sealed (encrypted) data kept on the device, and replace across documents.
 - `readingorder`: where floating notes, tables and pictures go in the screen-reader copy.
 - `mapform`: the experimental map form of the Pictures tab.
+- `localstore`: localStorage, the IndexedDB vault and the per-device secret.
 - `speech`: the Speech tab (recording, dictation, kept recordings); `addonjs` reads `window.addons` for it.
 - `people`: the People tab and share links.
 - `localstore`: the browser's localStorage, with an in-memory stand-in natively.
