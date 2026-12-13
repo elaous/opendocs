@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Move the People tab and share links into `internal/people`, with native tests.
 - Move the localStorage helpers into `internal/localstore`, with an in-memory native stub and tests.
 - Move the interface language and form elements into `internal/uikit`, with native tests.
 - Add the `extract-package` skill for the `cmd/opendocs` split.

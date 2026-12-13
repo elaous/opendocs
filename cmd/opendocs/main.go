@@ -36,6 +36,7 @@ import (
 	"github.com/elaous/opendocs/internal/fidelity"
 	"github.com/elaous/opendocs/internal/filesworker"
 	"github.com/elaous/opendocs/internal/keymap"
+	"github.com/elaous/opendocs/internal/people"
 	"github.com/elaous/opendocs/internal/prefsdata"
 	"github.com/elaous/xango"
 	"github.com/elaous/xango/domrt"
@@ -147,7 +148,7 @@ type ui struct {
 	lang                langState
 	statsSig            string // the counts the status bar and Stats tab last showed
 	shareLink           string // the link the Share tab shows
-	people              *peopleState
+	people              *people.State
 	shareToken          string     // a share link the person chose to use (#share=); sent with every request to the server
 	speech              *speechUI  // the Speech tab: phrases to record, and dictation through a recogniser the person names
 	usage               *privacyUI // the Privacy tab: anonymous usage counts, off unless the person opts in
@@ -425,10 +426,10 @@ func main() {
 	u.migrate = newMigrate(u, func() { renderUI() })
 	u.console = newConsole(u, func() { renderUI() })
 	u.pub = newPublic(u, func() { renderUI() })
-	u.people = newPeople("you@example.com", func() { renderUI() })
+	u.people = people.New("you@example.com", func() { renderUI() }, pageBase)
 	state.Comments.Roster = u.people // comments name people by handle, never by an address that is not theirs to show
-	u.people.links.use, u.people.links.stop = u.useShareLink, u.stopShareLink
-	u.people.remote = func() (*docstore.HTTPAdapter, string, bool) {
+	u.people.Links.Use, u.people.Links.Stop = u.useShareLink, u.stopShareLink
+	u.people.Remote = func() (*docstore.HTTPAdapter, string, bool) {
 		if encTarget == "server" || u.saver.Target() != serverTarget || u.saver.ID() == "" {
 			return nil, "", false
 		}
@@ -440,7 +441,7 @@ func main() {
 		return a, u.saver.ID(), ok
 	}
 	if tok := takeFragment(); tok != "" { // a share link in the address is offered in the People tab, never applied by itself
-		u.people.links.incoming, u.tab = tok, "people"
+		u.people.Links.Incoming, u.tab = tok, "people"
 	}
 	u.speech = newSpeech(func() { renderUI() })
 	u.speech.key = u.speechKeyFor
@@ -650,7 +651,7 @@ func main() {
 				panel = statsPanel(flow.Stats(), state.Pages)
 			}
 		case "people":
-			panel = xango.Frag(u.people.panel(u.saver.Asker.Ask), u.encPeopleOrNone(), u.saver.Asker.Dialog())
+			panel = xango.Frag(u.people.Panel(u.saver.Asker.Ask), u.encPeopleOrNone(), u.saver.Asker.Dialog())
 		case "speech":
 			panel = u.speech.panel(speechHost{
 				Caret: func() int {
@@ -1061,7 +1062,7 @@ func main() {
 		}
 		b, _ := json.Marshal(map[string]any{
 			"hyphenate": state.Hyphenate, "columns": columnCount, "columnConfig": columnCfg, "language": map[string]any{"translate": u.translator() != nil, "grammar": u.grammarChecker() != nil, "issues": len(u.lang.issues), "translated": u.lang.translated, "error": u.lang.err, "busy": u.lang.busy},
-			"stats": statsState(stats), "share": u.shareLink, "drafts": len(u.drafts), "people": u.people.list(), "links": u.people.links.state(), "usage": u.usage.state(), "encryption": u.enc.state(), "spell": map[string]any{"enabled": u.spell.enabled, "checked": u.spell.text != "", "words": len(u.spell.words), "spans": len(u.spell.spans)}, "find": map[string]any{"open": u.find.open, "count": len(u.find.matches), "current": u.find.cur, "error": u.find.err, "query": u.find.opts.Query},
+			"stats": statsState(stats), "share": u.shareLink, "drafts": len(u.drafts), "people": u.people.List(), "links": u.people.Links.Snapshot(), "usage": u.usage.state(), "encryption": u.enc.state(), "spell": map[string]any{"enabled": u.spell.enabled, "checked": u.spell.text != "", "words": len(u.spell.words), "spans": len(u.spell.spans)}, "find": map[string]any{"open": u.find.open, "count": len(u.find.matches), "current": u.find.cur, "error": u.find.err, "query": u.find.opts.Query},
 			"mode": state.Mode.String(), "features": names, "commands": len(stage.Features.Commands()),
 			"elements": cxango.Elements(), "editing": editing, "cursors": cursors, "text": text,
 			"pages": state.Pages, "pageSetup": map[string]any{"label": state.Setup.Label(), "width": state.PageWidth(), "height": state.PageHeight(), "margins": state.Setup.Margins}, "saveState": u.saver.SaveState(), "persisted": u.persisted, "format": u.format, "markers": markers, "dropCaps": dropCaps, "lineHeights": lineHeights,
