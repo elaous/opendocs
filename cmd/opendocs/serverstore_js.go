@@ -45,7 +45,7 @@ func (u *ui) useShareLink(token string) string {
 	}
 	u.shareToken = token
 	u.applyServerTarget()
-	u.people.links.inUse = true
+	u.people.Links.InUse = true
 	u.saver.Pending.Run(func(ctx context.Context) error {
 		if err := u.saver.SetTarget(ctx, serverTarget); err != nil {
 			return err
@@ -62,9 +62,9 @@ func (u *ui) useShareLink(token string) string {
 func (u *ui) stopShareLink() {
 	u.shareToken = ""
 	u.applyServerTarget()
-	u.people.links.inUse = false
-	u.people.links.incomingNote = ""
-	u.people.rerender()
+	u.people.Links.InUse = false
+	u.people.Links.IncomingNote = ""
+	u.people.Rerender()
 }
 
 // applyServerTarget makes the server a save target while a server is confirmed, and removes it when the
