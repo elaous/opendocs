@@ -20,6 +20,7 @@ Packages under `internal/` hold the parts that do not depend on the browser, so 
 - `prefsdata`, `keymap`: display preferences and key bindings as the text that is kept.
 - `searchindex`, `speechstore`: sealed (encrypted) data kept on the device, and replace across documents.
 - `readingorder`: where floating notes, tables and pictures go in the screen-reader copy.
+- `localstore`: the browser's localStorage, with an in-memory stand-in natively.
 - `uikit`: the interface language and the form elements the panels share.
 - `fidelity`: the Import/Export tab's report of what an export loses and what an import left out.
 - `pagecheck`: tests of the page's base href and of the security headers in `nginx.conf`.

@@ -77,25 +77,6 @@ type dirUI struct {
 	demoToken string // from the server's /demo/provider-session, for the demo server only
 }
 
-func lsGet(key string) string {
-	defer func() { _ = recover() }()
-	v := js.Global().Get("localStorage").Call("getItem", key)
-	if v.IsNull() || v.IsUndefined() {
-		return ""
-	}
-	return v.String()
-}
-
-func lsSet(key, val string) {
-	defer func() { _ = recover() }()
-	ls := js.Global().Get("localStorage")
-	if val == "" {
-		ls.Call("removeItem", key)
-		return
-	}
-	ls.Call("setItem", key, val)
-}
-
 func newDirUI() dirUI {
 	d := dirUI{verified: map[string]bool{}, verifiedAdded: map[string]bool{}, marks: map[string]dirMarks{}, marksAdded: map[string]dirMarks{}}
 	stored, ok := lsGet(dirURLKey), lsGet(dirOKKey)
