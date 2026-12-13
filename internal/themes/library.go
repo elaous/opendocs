@@ -59,8 +59,8 @@ type Library struct {
 // Slug matches what a theme name may not contain.
 var Slug = regexp.MustCompile(`[^a-z0-9._-]+`)
 
-// Item is the settings item name for a theme called name ("" when it has no usable letters).
-func Item(name string) string {
+// item is the settings item name for a theme called name ("" when it has no usable letters).
+func item(name string) string {
 	slug := strings.Trim(Slug.ReplaceAllString(strings.ToLower(strings.TrimSpace(name)), "-"), "-.")
 	if slug == "" {
 		return ""
@@ -106,8 +106,8 @@ func (l *Library) Sync(renderUI func()) {
 	}()
 }
 
-// Saved are the saved sets, by display name.
-func (l *Library) Saved() []struct {
+// saved are the saved sets, by display name.
+func (l *Library) saved() []struct {
 	item string
 	set  tokens.Set
 } {
@@ -148,7 +148,7 @@ func (l *Library) Saved() []struct {
 // Panel is the panel of saved themes: save the one being edited under a name, use one, delete one.
 func (l *Library) Panel(use func(tokens.Set), renderUI func()) xango.Node {
 	var rows []xango.Node
-	for _, st := range l.Saved() {
+	for _, st := range l.saved() {
 		st := st
 		rows = append(rows, xango.El("li", []xango.Attr{xango.A("class", "gj-theme-saved")},
 			xango.El("span", []xango.Attr{xango.A("class", "gj-theme-saved-name")}, xango.Text(st.set.Name)),
@@ -176,17 +176,17 @@ func (l *Library) Panel(use func(tokens.Set), renderUI func()) xango.Node {
 			xango.El("input", []xango.Attr{xango.A("id", "gj-theme-name"), xango.A("type", "text"), xango.A("value", l.draft), xango.A("class", "gj-theme-input"), xango.A("autocomplete", "off"),
 				xango.On("input", func(ev xango.Event) { l.draft = xango.EventValue[string](ev) })})),
 		components.Button(components.ButtonProps{Label: uikit.T("theme.save", "Save this theme"), Variant: components.ButtonSecondary, OnClick: func(xango.Event) {
-			item := Item(l.draft)
+			key := item(l.draft)
 			set := l.Host.Current()
 			switch {
-			case item == "":
+			case key == "":
 				l.Status = uikit.T("theme.needName", "Give the theme a name first.")
 			case len(set.Validate()) > 0:
 				l.Status = uikit.T("theme.notSaved", "Fix what is listed above before saving the theme.")
 			default:
 				set.Name = strings.TrimSpace(l.draft)
 				b, _ := json.Marshal(set)
-				l.Config().Set(item, b)
+				l.Config().Set(key, b)
 				l.Status = uikit.T("theme.saved", "Theme saved on this device.")
 				l.draft = ""
 				l.Sync(renderUI)

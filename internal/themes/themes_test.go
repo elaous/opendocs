@@ -20,8 +20,8 @@ func TestItemNames(t *testing.T) {
 		strings.Repeat("a", 80): "tokens." + strings.Repeat("a", 56),
 	}
 	for in, want := range cases {
-		if got := Item(in); got != want {
-			t.Errorf("Item(%q) = %q, want %q", in, got, want)
+		if got := item(in); got != want {
+			t.Errorf("item(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -80,7 +80,7 @@ func TestSavedThemesComeFromTheDeviceCopy(t *testing.T) {
 	b, _ := json.Marshal(set)
 	l.Config().Set("tokens.warm", b)
 	l.Config().Set("prefs.other", []byte(`{}`))
-	got := l.Saved()
+	got := l.saved()
 	if len(got) != 1 || got[0].item != "tokens.warm" || got[0].set.Name != "warm" {
 		t.Fatalf("Saved = %+v", got)
 	}

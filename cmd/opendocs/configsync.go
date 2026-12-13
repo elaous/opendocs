@@ -19,7 +19,7 @@ import (
 	"github.com/elaous/xango"
 )
 
-// What else the settings store (package userconfig) holds for the person besides saved themes (themelib.go):
+// What else the settings store (package userconfig) holds for the person besides saved themes (internal/themes):
 // the display preferences, when they ask for them to follow them to another device; themes passed from one
 // person to another as a share file; and fonts of their own, with the licence note they came with.
 
