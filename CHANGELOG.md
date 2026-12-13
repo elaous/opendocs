@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Move the encrypted-store error messages into `internal/enc`, with native tests (stage 1 of the `enc` extraction).
 - Move reading aloud and the Reader voices tab into `internal/readaloud`, with native tests for its text helpers.
 - Move the document theme and the saved-themes library into `internal/themes`, with native tests.
 - Move the Speech tab into `internal/speech`, the add-on registry reader into `internal/addonjs`, and the IndexedDB vault and device secret into `internal/localstore`.
