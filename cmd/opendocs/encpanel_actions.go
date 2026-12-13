@@ -18,23 +18,23 @@ import (
 func (e *encUI) passkeyFailed(err error) error {
 	switch {
 	case errors.Is(err, client.ErrTimedOut):
-		return &shownError{T("enc.passkey.timedOut", "The passkey prompt timed out before anything was chosen. Nothing was changed: try again."), err}
+		return &shownError{Msg: T("enc.passkey.timedOut", "The passkey prompt timed out before anything was chosen. Nothing was changed: try again."), Err: err}
 	case errors.Is(err, client.ErrNotVerified):
-		return &shownError{T("enc.passkey.notVerified", "The authenticator could not verify you (a wrong PIN or fingerprint, or no screen lock is set up on this device). Nothing was changed."), err}
+		return &shownError{Msg: T("enc.passkey.notVerified", "The authenticator could not verify you (a wrong PIN or fingerprint, or no screen lock is set up on this device). Nothing was changed."), Err: err}
 	case errors.Is(err, client.ErrCancelled):
 		e.notice = T("enc.passkey.cancelled", "The passkey prompt was closed or refused, so nothing was changed. If you did not close it, the authenticator may not have been able to verify you, or the prompt may have timed out: try again.")
 		return errHandled
 	case errors.Is(err, client.ErrNoPRF):
 		e.noPRF = true
-		return &shownError{T("enc.passkey.noPRF", "This passkey cannot be used to encrypt (the authenticator does not support the PRF extension). A passkey for this site was still created on it: delete it in your browser's or authenticator's passkey settings (it is called \"%s\"). Use another passkey, an SSH key or a recovery key instead.", T("enc.passkeyUser", "Showcase owner")), err}
+		return &shownError{Msg: T("enc.passkey.noPRF", "This passkey cannot be used to encrypt (the authenticator does not support the PRF extension). A passkey for this site was still created on it: delete it in your browser's or authenticator's passkey settings (it is called \"%s\"). Use another passkey, an SSH key or a recovery key instead.", T("enc.passkeyUser", "Showcase owner")), Err: err}
 	case errors.Is(err, client.ErrPRFLength):
-		return &shownError{T("enc.passkey.prfLength", "This passkey answered in a form that cannot be used to encrypt. Use another passkey, an SSH key or a recovery key."), err}
+		return &shownError{Msg: T("enc.passkey.prfLength", "This passkey answered in a form that cannot be used to encrypt. Use another passkey, an SSH key or a recovery key."), Err: err}
 	case errors.Is(err, client.ErrAlreadyRegistered):
-		return &shownError{T("enc.passkey.already", "This device already has a passkey for this site; use another device or another security key."), err}
+		return &shownError{Msg: T("enc.passkey.already", "This device already has a passkey for this site; use another device or another security key."), Err: err}
 	case errors.Is(err, client.ErrInsecureContext):
-		return &shownError{T("enc.passkey.insecure", "Passkeys work only on https pages and on localhost, for the page's own domain."), err}
+		return &shownError{Msg: T("enc.passkey.insecure", "Passkeys work only on https pages and on localhost, for the page's own domain."), Err: err}
 	case errors.Is(err, client.ErrUnsupportedAuthenticator):
-		return &shownError{T("enc.passkey.unsupported", "This authenticator cannot make the passkey the page asked for (a discoverable passkey with user verification)."), err}
+		return &shownError{Msg: T("enc.passkey.unsupported", "This authenticator cannot make the passkey the page asked for (a discoverable passkey with user verification)."), Err: err}
 	}
 	return tErr(err)
 }
@@ -350,7 +350,7 @@ func (u *ui) encRecover(finish bool) {
 	e.run(func(ctx context.Context) error {
 		if err := e.store.Recover(ctx, finish); err != nil {
 			if errors.Is(err, encstore.ErrConfigChanged) && !errors.Is(err, encstore.ErrStaleConfig) {
-				return &shownError{T("enc.err.journalRefused", "This unfinished change is not vouched for by the key unlocked here: it does not belong to this store's keys, so it may not have been made by you. Unlock with another key of the store, undo it, or erase the store."), err}
+				return &shownError{Msg: T("enc.err.journalRefused", "This unfinished change is not vouched for by the key unlocked here: it does not belong to this store's keys, so it may not have been made by you. Unlock with another key of the store, undo it, or erase the store."), Err: err}
 			}
 			return err
 		}

@@ -243,30 +243,6 @@ func (d *dirUI) sessionToken(ctx context.Context) (string, error) {
 	return d.demoToken, nil
 }
 
-// dirErr puts the directory's failures in the interface's language.
-func dirErr(err error) error {
-	var msg string
-	switch {
-	case errors.Is(err, dirclient.ErrNoDirectory):
-		msg = T("dir.err.none", "That server has no key directory (its directory routes are absent), so keys cannot be looked up or published there.")
-	case errors.Is(err, dirclient.ErrSignInRequired):
-		msg = T("dir.err.signIn", "The key directory needs a signed-in account: set a session token below.")
-	case errors.Is(err, dirclient.ErrNotAllowed):
-		msg = T("dir.err.notAllowed", "This account may not do that: the directory needs an account with a verified e-mail from an identity provider (a passkey account cannot look up or publish).")
-	case errors.Is(err, dirclient.ErrProofRequired):
-		msg = T("dir.err.proof", "The directory wants proof that you hold this key, and it is locked: unlock it (with its passkey or key file) and publish again.")
-	case errors.Is(err, dirclient.ErrBadProof):
-		msg = T("dir.err.badProof", "The directory did not accept the proof that you hold this key.")
-	case errors.Is(err, dirclient.ErrOwnerRequired):
-		msg = T("dir.err.owner", "This address has an owner key, so the directory only takes entries signed by it. Make or restore its owner key in the settings below.")
-	case errors.Is(err, dirclient.ErrRateLimited):
-		msg = T("dir.err.rate", "The key directory is rate limited: try again in a minute.")
-	default:
-		return tErr(err)
-	}
-	return &shownError{msg: msg, err: err}
-}
-
 // dirMarks are the marks beyond "verified" that a row earned: what this client checked itself.
 type dirMarks struct{ Attested, OwnerSigned, OwnerEnrolled bool }
 
@@ -447,12 +423,4 @@ func (d *dirUI) save(e *encUI) {
 		return
 	}
 	d.confirm(clean, "", e) // a token typed for another address is dropped: it is given once the address is confirmed
-}
-
-// seqNote warns when the log number of an unsigned row is not the one the first look showed.
-func seqNote(k dirclient.Key) string {
-	if !k.SeqChanged {
-		return ""
-	}
-	return T("dir.seqChanged", "The directory now names another log entry for this key than before. Nothing signs that number for an address without an owner key: it may be a republication, or the server naming another entry.")
 }

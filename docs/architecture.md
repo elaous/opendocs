@@ -22,6 +22,7 @@ Packages under `internal/` hold the parts that do not depend on the browser, so 
 - `readingorder`: where floating notes, tables and pictures go in the screen-reader copy.
 - `mapform`: the experimental map form of the Pictures tab.
 - `localstore`: localStorage, the IndexedDB vault and the per-device secret.
+- `enc`: the encrypted-store tab's messages (stage 1 of its extraction).
 - `readaloud`: reading aloud and the Reader voices tab; `jsbytes` copies bytes to and from `Uint8Array`.
 - `themes`: the document theme and the saved-themes library.
 - `speech`: the Speech tab (recording, dictation, kept recordings); `addonjs` reads `window.addons` for it.
