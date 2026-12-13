@@ -38,6 +38,7 @@ import (
 	"github.com/elaous/opendocs/internal/keymap"
 	"github.com/elaous/opendocs/internal/people"
 	"github.com/elaous/opendocs/internal/prefsdata"
+	"github.com/elaous/opendocs/internal/speech"
 	"github.com/elaous/xango"
 	"github.com/elaous/xango/domrt"
 	"github.com/elaous/xango/domrt/browser"
@@ -150,7 +151,7 @@ type ui struct {
 	shareLink           string // the link the Share tab shows
 	people              *people.State
 	shareToken          string     // a share link the person chose to use (#share=); sent with every request to the server
-	speech              *speechUI  // the Speech tab: phrases to record, and dictation through a recogniser the person names
+	speech              *speech.UI // the Speech tab: phrases to record, and dictation through a recogniser the person names
 	usage               *privacyUI // the Privacy tab: anonymous usage counts, off unless the person opts in
 	sa                  searchAll
 	enc                 *encUI // the encrypted browser store: off unless the person turns it on
@@ -443,8 +444,9 @@ func main() {
 	if tok := takeFragment(); tok != "" { // a share link in the address is offered in the People tab, never applied by itself
 		u.people.Links.Incoming, u.tab = tok, "people"
 	}
-	u.speech = newSpeech(func() { renderUI() })
-	u.speech.key = u.speechKeyFor
+	u.speech = speech.New(func() { renderUI() })
+	u.speech.Key = u.speechKeyFor
+	u.speech.InstalledModel = installedModel
 	u.usage = newPrivacy(u.tab, &u.enc.dir)
 	u.usage.render = func() { renderUI(); redraw() } // redraw refreshes #state
 	u.fidelity.Render = func() { renderUI() }
@@ -653,7 +655,7 @@ func main() {
 		case "people":
 			panel = xango.Frag(u.people.Panel(u.saver.Asker.Ask), u.encPeopleOrNone(), u.saver.Asker.Dialog())
 		case "speech":
-			panel = u.speech.panel(speechHost{
+			panel = u.speech.Panel(speech.Host{
 				Caret: func() int {
 					if flow == nil {
 						return 0
