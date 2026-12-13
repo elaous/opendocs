@@ -1,10 +1,11 @@
 //go:build js && wasm
 
-package main
+package readaloud
 
 import (
 	"context"
 	"encoding/json"
+	"github.com/elaous/opendocs/internal/jsbytes"
 	"io"
 
 	"syscall/js"
@@ -80,7 +81,7 @@ func (c serverClient) fetch(ctx context.Context, method, path string, body any, 
 			done(nil, err)
 			return
 		}
-		done(bytesOf(js.Global().Get("Uint8Array").New(buf)), nil)
+		done(jsbytes.Of(js.Global().Get("Uint8Array").New(buf)), nil)
 	}()
 }
 
