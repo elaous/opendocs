@@ -9,7 +9,7 @@ import (
 
 // takeFragment reads a share token from the address (#share=<token>) and removes the fragment from the
 // address bar, so the secret does not stay in the history, a screenshot or a copied address. It returns ""
-// when there is none. Nothing is applied: the token is only offered (see offer).
+// when there is none. Nothing is applied: the token is only offered.
 func takeFragment() string {
 	loc := js.Global().Get("location")
 	hash := loc.Get("hash").String()

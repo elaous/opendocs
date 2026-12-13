@@ -38,7 +38,7 @@ var personLives = []struct {
 	{"30d", 30 * 24 * time.Hour},
 }
 
-// linksUI is the state of the share links section.
+// Links is the state of the share links section.
 type Links struct {
 	people *State
 	role   docstore.Role // the role of the next link

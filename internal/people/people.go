@@ -12,7 +12,7 @@ import (
 	"github.com/elaous/xango"
 )
 
-// peopleState is who can open the document, held in memory here: a real app keeps
+// State is who can open the document, held in memory here: a real app keeps
 // the ACL where its documents are (docstore's /docs/{id}/acl) and plugs those
 // calls into the same props.
 type State struct {

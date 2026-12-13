@@ -76,3 +76,12 @@ func TestLinkLifetimeFollowsTheChosenKey(t *testing.T) {
 		t.Fatalf("lifetime = %v", got)
 	}
 }
+
+func TestSnapshotCountsIncomingAndInUse(t *testing.T) {
+	p := newState(t)
+	p.Links.Incoming, p.Links.InUse = "tok", true
+	got := p.Links.Snapshot()
+	if got["incoming"] != true || got["inUse"] != true {
+		t.Fatalf("Snapshot = %v", got)
+	}
+}
