@@ -15,6 +15,7 @@ import (
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/gojiberry/userconfig"
 	"github.com/elaous/opendocs/internal/prefsdata"
+	"github.com/elaous/opendocs/internal/themes"
 	"github.com/elaous/xango"
 )
 
@@ -70,7 +71,7 @@ func (u *ui) configTick(renderUI func()) {
 	if want := u.configURL(); want != u.cfgx.synced {
 		u.cfgx.synced = want
 		if want != "" {
-			u.syncThemes(renderUI)
+			u.themeLib.Sync(renderUI)
 		}
 	}
 }
@@ -79,7 +80,7 @@ func (u *ui) configTick(renderUI func()) {
 // has none, and fonts other devices added are made ready.
 func (u *ui) afterSync(renderUI func()) {
 	if prefsSyncOn() {
-		if _, err := u.config().Get(prefsItem); err == nil {
+		if _, err := u.themeLib.Config().Get(prefsItem); err == nil {
 			u.pullPrefs()
 		} else {
 			u.pushPrefs(curPrefs, renderUI)
@@ -93,17 +94,17 @@ func (u *ui) pushPrefs(p prefsdata.Prefs, renderUI func()) {
 	if !prefsSyncOn() {
 		return
 	}
-	c, b := u.config(), prefsdata.EncodePrefs(p)
+	c, b := u.themeLib.Config(), prefsdata.EncodePrefs(p)
 	if old, err := c.Get(prefsItem); err == nil && bytes.Equal(old, b) {
 		return
 	}
 	c.Set(prefsItem, b)
-	u.syncThemes(renderUI)
+	u.themeLib.Sync(renderUI)
 }
 
 // pullPrefs puts the preferences the settings store holds in force, when they differ from the ones in force.
 func (u *ui) pullPrefs() {
-	data, err := u.config().Get(prefsItem)
+	data, err := u.themeLib.Config().Get(prefsItem)
 	if err != nil {
 		return
 	}
@@ -120,9 +121,9 @@ func (u *ui) pullPrefs() {
 func (u *ui) setPrefsSync(on bool, renderUI func()) {
 	if !on {
 		lsSet(prefsSyncKey, "")
-		u.config().Delete(prefsItem)
+		u.themeLib.Config().Delete(prefsItem)
 		u.cfgx.prefsMsg = T("prefs.syncOff", "The preferences are no longer kept on the server; they stay on this device.")
-		u.syncThemes(renderUI)
+		u.themeLib.Sync(renderUI)
 		return
 	}
 	lsSet(prefsSyncKey, "on")
@@ -131,7 +132,7 @@ func (u *ui) setPrefsSync(on bool, renderUI func()) {
 		return
 	}
 	u.cfgx.prefsMsg = ""
-	u.syncThemes(renderUI)
+	u.themeLib.Sync(renderUI)
 }
 
 // prefsSyncNode is the choice, in the Preferences tab, to keep the preferences on the server.
@@ -156,18 +157,18 @@ func prefsSyncNode(u *ui, renderUI func()) xango.Node {
 // shareTheme downloads the saved theme item as a share file.
 func (u *ui) shareTheme(item string, renderUI func()) {
 	l := &u.themeLib
-	data, err := u.config().Get(item)
+	data, err := u.themeLib.Config().Get(item)
 	if err == nil {
 		var b []byte
 		if b, err = userconfig.Bundle(item, data, strings.TrimSpace(u.cfgx.shareNote)); err == nil {
 			transfer.Download(strings.TrimPrefix(item, userconfig.KindTokens+".")+".gojiberry-theme.json", "application/json", b)
-			l.status = T("share.done", "The theme was saved to a file you can send to someone.")
+			l.Status = T("share.done", "The theme was saved to a file you can send to someone.")
 		}
 	}
 	if err != nil {
-		l.status = T("share.failed", "That theme could not be put in a file.")
+		l.Status = T("share.failed", "That theme could not be put in a file.")
 	}
-	u.announce(l.status)
+	u.announce(l.Status)
 	renderUI()
 }
 
@@ -178,20 +179,20 @@ func (u *ui) importSharedTheme(data []byte, renderUI func()) {
 	info, content, err := userconfig.OpenBundle(data)
 	switch {
 	case err != nil:
-		l.status = T("share.bad", "That file cannot be used: %s", strings.TrimPrefix(err.Error(), userconfig.ErrBadBundle.Error()+": "))
+		l.Status = T("share.bad", "That file cannot be used: %s", strings.TrimPrefix(err.Error(), userconfig.ErrBadBundle.Error()+": "))
 	case info.Kind != userconfig.KindTokens:
-		l.status = T("share.notTheme", "That file holds a %s; this page keeps shared themes only.", info.Kind)
+		l.Status = T("share.notTheme", "That file holds a %s; this page keeps shared themes only.", info.Kind)
 	default:
 		u.cfgx.incoming = &shareIncoming{info: info, data: content}
-		l.status = ""
+		l.Status = ""
 	}
-	u.announce(l.status)
+	u.announce(l.Status)
 	renderUI()
 }
 
 // acceptSharedTheme stores the waiting theme under a free name; it never replaces one the person has.
 func (u *ui) acceptSharedTheme(renderUI func()) {
-	in, c := u.cfgx.incoming, u.config()
+	in, c := u.cfgx.incoming, u.themeLib.Config()
 	if in == nil {
 		return
 	}
@@ -204,9 +205,9 @@ func (u *ui) acceptSharedTheme(renderUI func()) {
 	}
 	c.Set(name, in.data)
 	u.cfgx.incoming = nil
-	u.themeLib.status = T("share.added", "The shared theme was added to your saved themes.")
-	u.announce(u.themeLib.status)
-	u.syncThemes(renderUI)
+	u.themeLib.Status = T("share.added", "The shared theme was added to your saved themes.")
+	u.announce(u.themeLib.Status)
+	u.themeLib.Sync(renderUI)
 	renderUI()
 }
 
@@ -237,7 +238,7 @@ func (u *ui) shareNodes(renderUI func()) []xango.Node {
 // ---- fonts of the person's own ----
 
 func fontItem(family string) string {
-	slug := strings.Trim(themeSlug.ReplaceAllString(strings.ToLower(strings.TrimSpace(family)), "-"), "-.")
+	slug := strings.Trim(themes.Slug.ReplaceAllString(strings.ToLower(strings.TrimSpace(family)), "-"), "-.")
 	if slug == "" {
 		return ""
 	}
@@ -254,7 +255,7 @@ type storedFont struct {
 }
 
 func (u *ui) storedFonts() []storedFont {
-	c := u.config()
+	c := u.themeLib.Config()
 	var out []storedFont
 	for _, n := range c.Names() {
 		if !strings.HasPrefix(n, "font.") {
@@ -389,11 +390,11 @@ func (u *ui) addFont(renderUI func()) {
 			}
 			break
 		}
-		u.config().Set(item, blob)
+		u.themeLib.Config().Set(item, blob)
 		x.fontMsg = T("fonts.added", "Font %s added. It is in the font list under My fonts.", strings.TrimPrefix(item, "font."))
 		x.font = fontDraft{}
 		u.loadStoredFonts()
-		u.syncThemes(renderUI)
+		u.themeLib.Sync(renderUI)
 	}
 	u.announce(x.fontMsg)
 	renderUI()
@@ -435,9 +436,9 @@ func (u *ui) fontSections(renderUI func()) xango.Node {
 			xango.El("span", []xango.Attr{xango.A("class", "gj-doc-meta")}, xango.Text(fmt.Sprintf(" %s, %d KB. ", strings.ToUpper(s.font.Format), (len(s.font.Data)+1023)/1024))),
 			xango.El("span", []xango.Attr{xango.A("class", "gj-font-licence")}, xango.Text(s.font.License)),
 			btn("fonts-delete-"+s.family, T("fonts.delete", "Delete %s", s.family), func() {
-				u.config().Delete(s.item)
+				u.themeLib.Config().Delete(s.item)
 				u.loadStoredFonts()
-				u.syncThemes(renderUI)
+				u.themeLib.Sync(renderUI)
 				renderUI()
 			}, false)))
 	}

@@ -31,6 +31,7 @@ proof of concept that lived in this repository is kept on the branch
 | `internal/uikit/` | The interface language and the small form elements the panels are built from: `T`, `Tn`, `Locale`, `SetLocale`, `Catalog` in `i18n.go`; `Button`, `Textarea`, `Para`, `LineInput`, `SelectOf`, `When` in `elements.go`. It builds natively and for `js/wasm`. |
 | `internal/localstore/` | The browser's localStorage as `Get` and `Set` (`localstore_js.go`), and an in-memory stand-in for native builds and tests (`localstore_stub.go`). `IDBVault` and `DeviceSecret` (`vault_js.go`, `js/wasm` only) are the IndexedDB vault and per-device secret of the sealed stores. |
 | `internal/people/` | The People tab and share links: `State` (`New`, `Panel`, `List`, `HandleOf`, `Has`) in `people.go` and `peopleremote.go`; `Links` in `links.go`. It builds natively and for `js/wasm`. |
+| `internal/themes/` | The document theme (`State`) and the saved-themes library (`Library`, `Host`), kept on the device and, when a server is confirmed, on it too. Builds natively. |
 | `internal/speech/` | The Speech tab: `UI`, `Host`, `New`, `Panel`, `Vocabulary`; the browser parts are `js/wasm` only. |
 | `internal/addonjs/` | The page's add-on registry, `window.addons`: `Get`, `Has` (`js/wasm` only). |
 | `internal/mapform/` | The experimental map form of the Pictures tab: `Form`, `Host`, `Section`, `AddressOK`, `Config` in `mapform.go` and `config_js.go`. It builds natively and for `js/wasm`; the page includes it only with the `exp_map` or `experimental` tag. |
