@@ -4,18 +4,19 @@ This plan closes the gaps found in a read of the repository at commit 2465ae3 (c
 
 ## Status
 
-Last updated 2026-12-05. Phase 1 merged in #113 (https://github.com/elaous/opendocs/pull/113). Phase 2 is in a draft pull request on branch `ccr-4c89706e-hhtzkm`.
+Last updated 2026-12-13. Phases 1 and 2 are merged (#113, #114). Item 2.2 is in a pull request on branch `ccr-4c89706e-hhtzkm`.
 
 | Item | State |
 | --- | --- |
-| Phase 0 decisions | Open. The maintainer has not answered. |
+| Phase 0 decisions | Answered 2026-12-13; none are open (see Phase 0). |
 | Phase 1.1 browser smoke job on pull requests | Merged in #113 (`browser-smoke` job in `pr.yml`, runs `make a11y-test`). Green on its first run. |
 | Phase 1.2 issue on nightly failure | Merged in #113 (last step of `e2e.yml`). Untested until a nightly run fails. |
 | Phase 1.3 `TestDraftDescriptionFromTheDescribeAddon` | Investigated: 10 of 10 local runs passed, not reproducible. Left unchanged. |
 | Phase 1.4 unit tests | Merged in #113: `internal/canvasdoc`, the `internal/filesworker` stub, and the `ApplyReplace` and `UndoReplace` gaps (package coverage 64% to 86%). |
-| Phase 2.1, 2.3, 2.4 docs, README status section, changelog, roadmap | Done in the Phase 2 pull request. |
-| Phase 2.2 gojiberry doc references | Blocked on the Phase 0 decision. |
-| Phases 3 to 5 | Not started. |
+| Phase 2.1, 2.3, 2.4 docs, README status section, changelog, roadmap | Merged in #114. |
+| Phase 2.2 gojiberry doc references | In this pull request: references stay, `docs/gojiberry-docs.md` links them. |
+| Phase 3 | Starts after 2.2 merges, with the boundary map. |
+| Phases 4 and 5 | Not started. |
 
 Each pull request MUST be reviewed by a fresh subagent and merged once clean, before the next phase starts. This file MAY be out of date once a later pull request merges.
 
@@ -44,8 +45,9 @@ Gaps found in a read of the repository at commit 2465ae3:
 
 ## Phase 0: Decide scope
 
-- The maintainer MUST decide whether source-comment references to gojiberry's `docs/` files stay as they are (the current choice, recorded in the README and NOTICE) or are copied here.
-- The maintainer MUST decide which zine layouts to support (saddle-stitch, perfect-bound, single-sheet mini zine) and whether imposition is a PDF export option or a separate view before Phase 4 starts.
+- Decided: source-comment references to gojiberry's `docs/` files stay as they are (as the README and NOTICE record); they are not copied here.
+- Decided: all three zine layouts MUST be supported, in this order: saddle-stitch, perfect-bound, single-sheet mini zine.
+- Decided: imposition MUST be a PDF export option, not a separate view.
 
 ## Phase 1: Safety net
 
@@ -57,7 +59,7 @@ Gaps found in a read of the repository at commit 2465ae3:
 ## Phase 2: Documentation
 
 1. Done. A `docs/` directory holds this repository's own documents only, with a feature overview, a supported-formats and fidelity page, and an architecture page (wasm split, file worker, encrypted store).
-2. If Phase 0 chooses to copy the gojiberry documents referenced from source comments (`docs/translating.md`, `docs/reader-voices.md`, `docs/addons.md`, `docs/scripting.md` and others), they MUST go in a separate subdirectory of `docs/`, and the comments MUST be updated to match.
+2. Done. The gojiberry documents referenced from source comments stay in the gojiberry repository; `docs/gojiberry-docs.md` lists each one with a link and the files that cite it.
 3. Done. The README has a "Status and limitations" section.
 4. Done. `CHANGELOG.md` and `docs/roadmap.md` exist; the roadmap lists the Phase 4 work. Both MUST be kept current.
 
