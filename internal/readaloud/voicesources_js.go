@@ -1,6 +1,6 @@
 //go:build js && wasm
 
-package main
+package readaloud
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"github.com/elaous/gojiberry/voice/read"
 	"github.com/elaous/gojiberry/voice/read/hub"
 	"github.com/elaous/gojiberry/voice/read/piper"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 )
 
@@ -79,11 +80,11 @@ func hostOf(address string) string {
 	if u, err := url.Parse(address); err == nil && u.Host != "" {
 		return u.Host
 	}
-	return T("voices.thisServer", "this server")
+	return uikit.T("voices.thisServer", "this server")
 }
 
 // voiceSourcesSection is the part of the tab that lists where voices can come from and what each source offers.
-func voiceSourcesSection(u *ui, e interface {
+func voiceSourcesSection(h Host, e interface {
 	read.Engine
 	read.Downloader
 }, lang string, renderUI func()) []xango.Node {
@@ -101,38 +102,38 @@ func voiceSourcesSection(u *ui, e interface {
 	button := func(id, label string) xango.Node {
 		return components.Button(components.ButtonProps{Label: label, Variant: variantOf(vs.selected == id), OnClick: pick(id)})
 	}
-	buttons := []xango.Node{xango.El("span", []xango.Attr{xango.A("id", "vsrc-hub")}, button("hub", T("vsrc.hub", "The hub (voices with their terms read)"))),
-		xango.El("span", []xango.Attr{xango.A("id", "vsrc-piper")}, button("piper", T("vsrc.piper", "Piper's catalogue")))}
+	buttons := []xango.Node{xango.El("span", []xango.Attr{xango.A("id", "vsrc-hub")}, button("hub", uikit.T("vsrc.hub", "The hub (voices with their terms read)"))),
+		xango.El("span", []xango.Attr{xango.A("id", "vsrc-piper")}, button("piper", uikit.T("vsrc.piper", "Piper's catalogue")))}
 	for i, r := range vs.repos {
 		buttons = append(buttons, xango.El("span", []xango.Attr{xango.A("id", fmt.Sprintf("vsrc-repo-%d", i))}, button(r.ID, r.Name)))
 	}
 	buttons = append(buttons,
-		xango.El("span", []xango.Attr{xango.A("id", "vsrc-add")}, button("add", T("vsrc.add", "Add a repository…"))),
-		xango.El("span", []xango.Attr{xango.A("id", "vsrc-files")}, button("files", T("vsrc.files", "My own files"))),
-		xango.El("span", []xango.Attr{xango.A("id", "vsrc-device")}, button("device", T("vsrc.device", "This device's voices"))))
+		xango.El("span", []xango.Attr{xango.A("id", "vsrc-add")}, button("add", uikit.T("vsrc.add", "Add a repository…"))),
+		xango.El("span", []xango.Attr{xango.A("id", "vsrc-files")}, button("files", uikit.T("vsrc.files", "My own files"))),
+		xango.El("span", []xango.Attr{xango.A("id", "vsrc-device")}, button("device", uikit.T("vsrc.device", "This device's voices"))))
 	nodes := []xango.Node{
-		xango.El("h5", nil, xango.Text(T("vsrc.title", "Where voices come from"))),
-		xango.El("div", []xango.Attr{xango.A("role", "group"), xango.A("aria-label", T("vsrc.title", "Where voices come from")), xango.A("style", "display:flex;gap:6px;flex-wrap:wrap;margin-bottom:0.6em")}, buttons...),
+		xango.El("h5", nil, xango.Text(uikit.T("vsrc.title", "Where voices come from"))),
+		xango.El("div", []xango.Attr{xango.A("role", "group"), xango.A("aria-label", uikit.T("vsrc.title", "Where voices come from")), xango.A("style", "display:flex;gap:6px;flex-wrap:wrap;margin-bottom:0.6em")}, buttons...),
 	}
 	switch vs.selected {
 	case "hub":
 		l, _ := hub.Load()
 		nodes = append(nodes,
-			para("vsrc-hub-about", fmt.Sprintf(T("vsrc.hubAbout", "Four voices, American and British, a woman's and a man's. Their terms were read on %s and are shown below; the files come from %s and are checked against their size and checksum."), l.Read, hostOf(l.Base)), false))
-		nodes = append(nodes, listVoices(u, e, pe.SourceVoices(hub.ID, "*"), false, renderUI)...)
+			uikit.Para("vsrc-hub-about", fmt.Sprintf(uikit.T("vsrc.hubAbout", "Four voices, American and British, a woman's and a man's. Their terms were read on %s and are shown below; the files come from %s and are checked against their size and checksum."), l.Read, hostOf(l.Base)), false))
+		nodes = append(nodes, listVoices(h, e, pe.SourceVoices(hub.ID, "*"), false, renderUI)...)
 	case "piper":
-		nodes = append(nodes, para("vsrc-piper-about", fmt.Sprintf(T("vsrc.piperAbout", "Every voice of Piper's catalogue for %s, from %s. Each has the terms its publisher wrote on its model card; read them before you download."), lang, hostOf(piperUI.cfg.Catalogue)), false))
-		nodes = append(nodes, catalogueList(u, e, lang, renderUI)...)
+		nodes = append(nodes, uikit.Para("vsrc-piper-about", fmt.Sprintf(uikit.T("vsrc.piperAbout", "Every voice of Piper's catalogue for %s, from %s. Each has the terms its publisher wrote on its model card; read them before you download."), lang, hostOf(piperUI.cfg.Catalogue)), false))
+		nodes = append(nodes, catalogueList(h, e, lang, renderUI)...)
 	case "add":
 		nodes = append(nodes, addRepositoryForm(renderUI)...)
 	case "files":
-		nodes = append(nodes, ownFilesForm(u, renderUI)...)
+		nodes = append(nodes, ownFilesForm(h, renderUI)...)
 	case "device":
 		nodes = append(nodes, deviceVoices()...)
 	default:
 		for _, r := range vs.repos {
 			if r.ID == vs.selected {
-				nodes = append(nodes, repoSection(u, e, r, lang, renderUI)...)
+				nodes = append(nodes, repoSection(h, e, r, lang, renderUI)...)
 			}
 		}
 	}
@@ -141,9 +142,9 @@ func voiceSourcesSection(u *ui, e interface {
 
 // listVoices lists the voices with their terms and a Download button; a voice of a source whose terms the project has not
 // read needs the person's word that they read them.
-func listVoices(u *ui, e read.Downloader, list []read.Installable, needRead bool, renderUI func()) []xango.Node {
+func listVoices(h Host, e read.Downloader, list []read.Installable, needRead bool, renderUI func()) []xango.Node {
 	if len(list) == 0 {
-		return []xango.Node{para("vsrc-empty", T("vsrc.empty", "Nothing to list for this language."), false)}
+		return []xango.Node{uikit.Para("vsrc-empty", uikit.T("vsrc.empty", "Nothing to list for this language."), false)}
 	}
 	var items []xango.Node
 	for i, c := range list {
@@ -153,26 +154,26 @@ func listVoices(u *ui, e read.Downloader, list []read.Installable, needRead bool
 			xango.El("span", []xango.Attr{xango.A("style", "margin-left:6px;color:#6b7280")}, xango.Text(fmt.Sprintf("%s, %s, %s", c.Lang, c.Quality, megabytes(c.Size)))),
 		}
 		if c.Terms != "" {
-			kids = append(kids, xango.El("div", []xango.Attr{xango.A("id", fmt.Sprintf("voices-terms-%d", i))}, xango.Text(T("vsrc.terms", "Terms: ")+c.Terms)))
+			kids = append(kids, xango.El("div", []xango.Attr{xango.A("id", fmt.Sprintf("voices-terms-%d", i))}, xango.Text(uikit.T("vsrc.terms", "Terms: ")+c.Terms)))
 		}
 		if c.Credit != "" {
 			kids = append(kids, xango.El("div", []xango.Attr{xango.A("id", fmt.Sprintf("voices-credit-%d", i))}, xango.Text(c.Credit)))
 		}
 		if c.Licence != "" {
 			kids = append(kids, xango.El("a", []xango.Attr{xango.A("href", c.Licence), xango.A("target", "_blank"), xango.A("rel", "noopener noreferrer"), xango.A("id", fmt.Sprintf("voices-licence-%d", i)),
-				xango.A("style", "margin-left:6px")}, xango.Text(T("voices.licence", "Whose voice and what terms"))))
+				xango.A("style", "margin-left:6px")}, xango.Text(uikit.T("voices.licence", "Whose voice and what terms"))))
 		}
 		switch {
 		case c.Installed:
-			kids = append(kids, para(fmt.Sprintf("voices-has-%d", i), T("voices.installed", "Downloaded."), false))
+			kids = append(kids, uikit.Para(fmt.Sprintf("voices-has-%d", i), uikit.T("voices.installed", "Downloaded."), false))
 		case piperUI.busy == c.Key():
 			pct := 0
 			if piperUI.total > 0 {
 				pct = int(piperUI.done * 100 / piperUI.total)
 			}
 			kids = append(kids,
-				xango.El("span", []xango.Attr{xango.A("id", "voices-progress"), xango.A("role", "status")}, xango.Text(fmt.Sprintf(T("voices.progress", "Downloading… %d%%"), pct))),
-				btn("voices-cancel", T("voices.cancel", "Cancel"), func() {
+				xango.El("span", []xango.Attr{xango.A("id", "voices-progress"), xango.A("role", "status")}, xango.Text(fmt.Sprintf(uikit.T("voices.progress", "Downloading… %d%%"), pct))),
+				uikit.Button("voices-cancel", uikit.T("voices.cancel", "Cancel"), func() {
 					if piperUI.cancel != nil {
 						piperUI.cancel()
 					}
@@ -181,10 +182,10 @@ func listVoices(u *ui, e read.Downloader, list []read.Installable, needRead bool
 			ack := !needRead || voiceSources.read[c.Key()]
 			if needRead {
 				kids = append(kids, xango.El("div", []xango.Attr{xango.A("id", fmt.Sprintf("voices-read-%d", i))}, components.Checkbox(components.CheckboxProps{
-					Label: T("vsrc.iRead", "I have read the terms of this voice"), Checked: ack,
+					Label: uikit.T("vsrc.iRead", "I have read the terms of this voice"), Checked: ack,
 					OnChange: func(on bool) { voiceSources.read[c.Key()] = on; renderUI() }})))
 			}
-			kids = append(kids, btn(fmt.Sprintf("voices-download-%d", i), fmt.Sprintf(T("voices.download", "Download (%s)"), megabytes(c.Size)), func() {
+			kids = append(kids, uikit.Button(fmt.Sprintf("voices-download-%d", i), fmt.Sprintf(uikit.T("voices.download", "Download (%s)"), megabytes(c.Size)), func() {
 				ctx, cancel := context.WithCancel(context.Background())
 				piperUI.busy, piperUI.done, piperUI.total, piperUI.cancel, piperUI.msg = c.Key(), 0, c.Size, cancel, ""
 				renderUI()
@@ -195,10 +196,10 @@ func listVoices(u *ui, e read.Downloader, list []read.Installable, needRead bool
 					cancel()
 					piperUI.busy, piperUI.cancel = "", nil
 					if err != nil {
-						piperUI.msg = fmt.Sprintf(T("voices.failed", "The voice could not be downloaded: %s"), err.Error())
+						piperUI.msg = fmt.Sprintf(uikit.T("voices.failed", "The voice could not be downloaded: %s"), err.Error())
 					} else {
-						piperUI.msg = fmt.Sprintf(T("voices.done", "%s is downloaded and can be used."), c.Name)
-						u.announce(piperUI.msg)
+						piperUI.msg = fmt.Sprintf(uikit.T("voices.done", "%s is downloaded and can be used."), c.Name)
+						h.Announce(piperUI.msg)
 					}
 					renderUI()
 				})
@@ -210,7 +211,7 @@ func listVoices(u *ui, e read.Downloader, list []read.Installable, needRead bool
 }
 
 // catalogueList is Piper's own catalogue: asked for when the person presses the button, then listed for the language.
-func catalogueList(u *ui, e interface {
+func catalogueList(h Host, e interface {
 	read.Engine
 	read.Downloader
 }, lang string, renderUI func()) []xango.Node {
@@ -222,8 +223,8 @@ func catalogueList(u *ui, e interface {
 	}
 	if len(own) == 0 {
 		nodes := []xango.Node{
-			para("voices-contact", fmt.Sprintf(T("voices.contact", "Showing the list asks %s for its catalogue of voices. Nothing else is sent."), hostOf(piperUI.cfg.Catalogue)), false),
-			btn("voices-load", T("voices.load", "Show the voices to download"), func() {
+			uikit.Para("voices-contact", fmt.Sprintf(uikit.T("voices.contact", "Showing the list asks %s for its catalogue of voices. Nothing else is sent."), hostOf(piperUI.cfg.Catalogue)), false),
+			uikit.Button("voices-load", uikit.T("voices.load", "Show the voices to download"), func() {
 				piperUI.catLoading, piperUI.catErr = true, ""
 				renderUI()
 				e.LoadCatalogue(context.Background(), func(err error) {
@@ -235,25 +236,25 @@ func catalogueList(u *ui, e interface {
 				})
 			}, piperUI.catLoading)}
 		if piperUI.catErr != "" {
-			nodes = append(nodes, para("voices-caterr", fmt.Sprintf(T("voices.catErr", "The list could not be fetched: %s"), piperUI.catErr), true))
+			nodes = append(nodes, uikit.Para("voices-caterr", fmt.Sprintf(uikit.T("voices.catErr", "The list could not be fetched: %s"), piperUI.catErr), true))
 		}
 		return nodes
 	}
-	return listVoices(u, e, own, true, renderUI)
+	return listVoices(h, e, own, true, renderUI)
 }
 
 // addRepositoryForm adds a repository by the address of its catalogue.
 func addRepositoryForm(renderUI func()) []xango.Node {
 	vs := &voiceSources
 	nodes := []xango.Node{
-		para("vsrc-add-about", T("vsrc.addAbout", "A repository is a catalogue of voices (a voices.json like Piper's) on a server. Its voices have their own terms: the project has not read them, and each voice shows the model card its publisher wrote before you can download it. Nothing is asked of the server until you press Show its voices."), false),
-		lineInput("vsrc-add-name", T("vsrc.addName", "A name for it"), vs.addName, "", func(v string) { vs.addName = v }),
-		lineInput("vsrc-add-address", T("vsrc.addAddress", "Address of its catalogue (https://…/voices.json)"), vs.addAddress, "https://", func(v string) { vs.addAddress = strings.TrimSpace(v) }),
-		btn("vsrc-add-go", T("vsrc.addGo", "Add the repository"), func() {
+		uikit.Para("vsrc-add-about", uikit.T("vsrc.addAbout", "A repository is a catalogue of voices (a voices.json like Piper's) on a server. Its voices have their own terms: the project has not read them, and each voice shows the model card its publisher wrote before you can download it. Nothing is asked of the server until you press Show its voices."), false),
+		uikit.LineInput("vsrc-add-name", uikit.T("vsrc.addName", "A name for it"), vs.addName, "", func(v string) { vs.addName = v }),
+		uikit.LineInput("vsrc-add-address", uikit.T("vsrc.addAddress", "Address of its catalogue (https://…/voices.json)"), vs.addAddress, "https://", func(v string) { vs.addAddress = strings.TrimSpace(v) }),
+		uikit.Button("vsrc-add-go", uikit.T("vsrc.addGo", "Add the repository"), func() {
 			if err := piper.CheckAddress(vs.addAddress); err != nil {
-				piperUI.msg = T("vsrc.badAddress", "That is not the address of a catalogue: it is https://host/path/voices.json, with no spaces.")
+				piperUI.msg = uikit.T("vsrc.badAddress", "That is not the address of a catalogue: it is https://host/path/voices.json, with no spaces.")
 			} else if len(vs.repos) >= 8 {
-				piperUI.msg = T("vsrc.tooMany", "That is as many repositories as can be kept; remove one first.")
+				piperUI.msg = uikit.T("vsrc.tooMany", "That is as many repositories as can be kept; remove one first.")
 			} else {
 				name := strings.TrimSpace(vs.addName)
 				if name == "" {
@@ -277,14 +278,14 @@ func addRepositoryForm(renderUI func()) []xango.Node {
 
 // repoSection is one repository the person added: its host, a button to show its voices, and, once shown, the voices
 // with their model cards.
-func repoSection(u *ui, e interface {
+func repoSection(h Host, e interface {
 	read.Engine
 	read.Downloader
 }, r *voiceRepo, lang string, renderUI func()) []xango.Node {
 	vs := &voiceSources
 	nodes := []xango.Node{
-		para("vsrc-repo-about", fmt.Sprintf(T("vsrc.repoAbout", "A repository you added, on %s. Its voices have its publisher's terms, which the project has not read."), hostOf(r.Address)), false),
-		btn("vsrc-repo-remove", T("vsrc.repoRemove", "Forget this repository"), func() {
+		uikit.Para("vsrc-repo-about", fmt.Sprintf(uikit.T("vsrc.repoAbout", "A repository you added, on %s. Its voices have its publisher's terms, which the project has not read."), hostOf(r.Address)), false),
+		uikit.Button("vsrc-repo-remove", uikit.T("vsrc.repoRemove", "Forget this repository"), func() {
 			for i, x := range vs.repos {
 				if x == r {
 					vs.repos = append(vs.repos[:i], vs.repos[i+1:]...)
@@ -298,7 +299,7 @@ func repoSection(u *ui, e interface {
 	}
 	list := piperUI.engine.SourceVoices(r.ID, "*")
 	if len(list) == 0 || !r.loaded {
-		nodes = append(nodes, btn("vsrc-repo-load", fmt.Sprintf(T("vsrc.repoLoad", "Show its voices (asks %s)"), hostOf(r.Address)), func() {
+		nodes = append(nodes, uikit.Button("vsrc-repo-load", fmt.Sprintf(uikit.T("vsrc.repoLoad", "Show its voices (asks %s)"), hostOf(r.Address)), func() {
 			vs.loading, r.err = r.ID, ""
 			renderUI()
 			(jsFetcher{}).Fetch(context.Background(), r.Address, nil, func(data []byte, err error) {
@@ -317,15 +318,15 @@ func repoSection(u *ui, e interface {
 			})
 		}, vs.loading != ""))
 		if r.err != "" {
-			nodes = append(nodes, para("vsrc-repo-err", fmt.Sprintf(T("voices.catErr", "The list could not be fetched: %s"), r.err), true))
+			nodes = append(nodes, uikit.Para("vsrc-repo-err", fmt.Sprintf(uikit.T("voices.catErr", "The list could not be fetched: %s"), r.err), true))
 		}
 		return nodes
 	}
-	return append(nodes, listVoices(u, e, list, true, renderUI)...)
+	return append(nodes, listVoices(h, e, list, true, renderUI)...)
 }
 
 // ownFilesForm keeps a voice the person brings: the model and its configuration from their own device.
-func ownFilesForm(u *ui, renderUI func()) []xango.Node {
+func ownFilesForm(h Host, renderUI func()) []xango.Node {
 	vs := &voiceSources
 	pickFile := func(model bool) func() {
 		return func() {
@@ -350,29 +351,29 @@ func ownFilesForm(u *ui, renderUI func()) []xango.Node {
 	}
 	chosen := func(name string) string {
 		if name == "" {
-			return T("vsrc.noFile", "none chosen")
+			return uikit.T("vsrc.noFile", "none chosen")
 		}
 		return name
 	}
 	return []xango.Node{
-		para("vsrc-files-about", T("vsrc.filesAbout", "Bring a Piper voice you have: its .onnx model and its .onnx.json configuration. They are kept in this browser and never sent anywhere. The terms of the voice are yours to know: the project does not check them."), false),
-		btn("vsrc-files-model", T("vsrc.chooseModel", "Choose the model (.onnx)"), pickFile(true), false),
+		uikit.Para("vsrc-files-about", uikit.T("vsrc.filesAbout", "Bring a Piper voice you have: its .onnx model and its .onnx.json configuration. They are kept in this browser and never sent anywhere. The terms of the voice are yours to know: the project does not check them."), false),
+		uikit.Button("vsrc-files-model", uikit.T("vsrc.chooseModel", "Choose the model (.onnx)"), pickFile(true), false),
 		xango.El("span", []xango.Attr{xango.A("id", "vsrc-files-model-name"), xango.A("style", "margin-left:6px")}, xango.Text(chosen(vs.ownModel))),
 		xango.El("br", nil),
-		btn("vsrc-files-config", T("vsrc.chooseConfig", "Choose the configuration (.onnx.json)"), pickFile(false), false),
+		uikit.Button("vsrc-files-config", uikit.T("vsrc.chooseConfig", "Choose the configuration (.onnx.json)"), pickFile(false), false),
 		xango.El("span", []xango.Attr{xango.A("id", "vsrc-files-config-name"), xango.A("style", "margin-left:6px")}, xango.Text(chosen(vs.ownConfig))),
-		lineInput("vsrc-files-name", T("vsrc.ownName", "A name for the voice"), vs.ownName, "", func(v string) { vs.ownName = v }),
+		uikit.LineInput("vsrc-files-name", uikit.T("vsrc.ownName", "A name for the voice"), vs.ownName, "", func(v string) { vs.ownName = v }),
 		xango.El("div", []xango.Attr{xango.A("id", "vsrc-files-confirm")}, components.Checkbox(components.CheckboxProps{
-			Label: T("vsrc.ownConfirm", "I made this voice, or I may use it as I mean to"), Checked: vs.ownConfirmed,
+			Label: uikit.T("vsrc.ownConfirm", "I made this voice, or I may use it as I mean to"), Checked: vs.ownConfirmed,
 			OnChange: func(on bool) { vs.ownConfirmed = on; renderUI() }})),
-		btn("vsrc-files-go", T("vsrc.ownGo", "Keep the voice"), func() {
+		uikit.Button("vsrc-files-go", uikit.T("vsrc.ownGo", "Keep the voice"), func() {
 			piperUI.engine.InstallFiles(context.Background(), vs.ownName, vs.ownConfigData, vs.ownModelData, func(id string, err error) {
 				if err != nil {
-					piperUI.msg = T("vsrc.ownBad", "Those files are not a Piper voice: choose the .onnx model and its .onnx.json configuration.")
+					piperUI.msg = uikit.T("vsrc.ownBad", "Those files are not a Piper voice: choose the .onnx model and its .onnx.json configuration.")
 				} else {
 					vs.ownModel, vs.ownConfig, vs.ownName, vs.ownModelData, vs.ownConfigData, vs.ownConfirmed = "", "", "", nil, nil, false
-					piperUI.msg = fmt.Sprintf(T("vsrc.ownDone", "%s is kept and can be used."), id)
-					u.announce(piperUI.msg)
+					piperUI.msg = fmt.Sprintf(uikit.T("vsrc.ownDone", "%s is kept and can be used."), id)
+					h.Announce(piperUI.msg)
 				}
 				renderUI()
 			})
@@ -382,17 +383,17 @@ func ownFilesForm(u *ui, renderUI func()) []xango.Node {
 
 // deviceVoices says what the operating system and the browser offer: the "Voices on this device" reader.
 func deviceVoices() []xango.Node {
-	nodes := []xango.Node{para("vsrc-device-about", T("vsrc.deviceAbout", "The operating system and the browser have voices of their own. Choose \"Voices on this device\" above to read with them; add more in the operating system's settings. Some of them send the text to a speech service; the page uses those only when you allow voices that use the internet."), false)}
+	nodes := []xango.Node{uikit.Para("vsrc-device-about", uikit.T("vsrc.deviceAbout", "The operating system and the browser have voices of their own. Choose \"Voices on this device\" above to read with them; add more in the operating system's settings. Some of them send the text to a speech service; the page uses those only when you allow voices that use the internet."), false)}
 	var items []xango.Node
 	for i, v := range reader.device.Voices() {
-		where := T("vsrc.local", "on this device")
+		where := uikit.T("vsrc.local", "on this device")
 		if !v.Local {
-			where = T("vsrc.cloud", "uses the internet")
+			where = uikit.T("vsrc.cloud", "uses the internet")
 		}
 		items = append(items, xango.El("li", []xango.Attr{xango.A("id", fmt.Sprintf("vsrc-device-%d", i))}, xango.Text(fmt.Sprintf("%s (%s, %s)", read.Label(v), v.Lang, where))))
 	}
 	if len(items) == 0 {
-		return append(nodes, para("vsrc-device-none", T("vsrc.deviceNone", "This browser offers no voices."), false))
+		return append(nodes, uikit.Para("vsrc-device-none", uikit.T("vsrc.deviceNone", "This browser offers no voices."), false))
 	}
 	return append(nodes, xango.El("ul", []xango.Attr{xango.A("id", "vsrc-device-list"), xango.A("class", "gj-doc-list")}, items...))
 }

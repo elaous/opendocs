@@ -44,7 +44,7 @@ Each step MUST be its own pull request, MUST NOT change behavior, and MUST keep 
 - **people:** `links.go` also holds general helpers (`selectOf`, `when`, `takeFragment`); they MUST move to `uikit` first or stay in `main`.
 - **mapform:** `make vet` runs `exp_map` without `experimental`; a tagged file that imports the package MUST compile in all four vet runs.
 - **speech:** only the PCM helper builds natively; the other files are `js/wasm` only and need no stubs, since nothing native calls them.
-- **readaloud:** the global `reader` and the init order of `var reader = newReader()`, which wires the `readRender` and `readMark` callbacks.
+- **readaloud:** the global `reader` and the init order of `var reader = newReader()`, which wires the `readRender` and `Mark` callbacks.
 - **themes:** two-way ties with `configsync` (`themeSlug`, `u.syncThemes`).
 - **enc:** `u.saver` and the target-swap and lock lifecycle; `formlock` under `exp_forms` imports the signer code.
 

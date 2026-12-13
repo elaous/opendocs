@@ -1,6 +1,6 @@
 //go:build js && wasm
 
-package main
+package readaloud
 
 import (
 	"bytes"
@@ -15,6 +15,8 @@ import (
 
 	"github.com/elaous/gojiberry/voice/read/hub"
 	"github.com/elaous/gojiberry/voice/read/piper"
+	"github.com/elaous/opendocs/internal/addonjs"
+	"github.com/elaous/opendocs/internal/jsbytes"
 	"github.com/elaous/xango/domrt"
 )
 
@@ -78,7 +80,7 @@ func ensurePiper(renderUI func()) {
 		loadVoiceRepos()
 		piperUI.engine.Refresh(func() {
 			piperUI.checked = true
-			if curPrefs.Reader == "hosted" && hostedAvailable() {
+			if Prefs().Reader == "hosted" && hostedAvailable() {
 				ensureHosted(renderUI)
 			}
 			renderUI()
@@ -138,7 +140,7 @@ func (jsFetcher) Fetch(ctx context.Context, u string, progress func(received, to
 				done(nil, err)
 				return
 			}
-			done(bytesOf(js.Global().Get("Uint8Array").New(buf)), nil)
+			done(jsbytes.Of(js.Global().Get("Uint8Array").New(buf)), nil)
 			return
 		}
 		rd := body.Call("getReader")
@@ -152,7 +154,7 @@ func (jsFetcher) Fetch(ctx context.Context, u string, progress func(received, to
 			if chunk.Get("done").Bool() {
 				break
 			}
-			out.Write(bytesOf(chunk.Get("value")))
+			out.Write(jsbytes.Of(chunk.Get("value")))
 			if progress != nil {
 				progress(int64(out.Len()), total)
 			}
@@ -170,20 +172,6 @@ func parseInt(s string) (int64, error) {
 		n = n*10 + int64(r-'0')
 	}
 	return n, nil
-}
-
-// bytesOf copies a Uint8Array into Go.
-func bytesOf(v js.Value) []byte {
-	b := make([]byte, v.Get("length").Int())
-	js.CopyBytesToGo(b, v)
-	return b
-}
-
-// u8 copies bytes into a new Uint8Array.
-func u8(b []byte) js.Value {
-	a := js.Global().Get("Uint8Array").New(len(b))
-	js.CopyBytesToJS(a, b)
-	return a
 }
 
 // cacheStore is piper.Store over the Cache Storage: the voices stay in the browser, in a cache of their own.
@@ -216,7 +204,7 @@ func (cacheStore) Get(key string, done func([]byte, bool)) {
 			done(nil, false)
 			return
 		}
-		done(bytesOf(js.Global().Get("Uint8Array").New(buf)), true)
+		done(jsbytes.Of(js.Global().Get("Uint8Array").New(buf)), true)
 	}()
 }
 
@@ -227,7 +215,7 @@ func (cacheStore) Put(key string, data []byte, done func(error)) {
 			done(err)
 			return
 		}
-		resp := js.Global().Get("Response").New(u8(data))
+		resp := js.Global().Get("Response").New(jsbytes.From(data))
 		_, err = domrt.Await(c.Call("put", voiceURL(key), resp))
 		done(err)
 	}()
@@ -273,14 +261,14 @@ func (cacheStore) Keys(done func([]string)) {
 // jsRuntime is piper.Runtime over window.addons.piper.
 type jsRuntime struct{}
 
-func (jsRuntime) gj() js.Value { return addon("piper") }
+func (jsRuntime) gj() js.Value { return addonjs.Get("piper") }
 
-func (r jsRuntime) Available() bool { return hasAddon("piper", "synthesize") }
+func (r jsRuntime) Available() bool { return addonjs.Has("piper", "synthesize") }
 
 func (r jsRuntime) Synthesize(model, config []byte, text string, rate float64, done func(piper.Audio, error)) func() {
 	cancelled := false
 	go func() {
-		res, err := domrt.Await(r.gj().Call("synthesize", u8(model), string(config), text, 1/rate))
+		res, err := domrt.Await(r.gj().Call("synthesize", jsbytes.From(model), string(config), text, 1/rate))
 		if cancelled {
 			return
 		}
@@ -289,7 +277,7 @@ func (r jsRuntime) Synthesize(model, config []byte, text string, rate float64, d
 			return
 		}
 		samples := res.Get("samples")
-		raw := bytesOf(js.Global().Get("Uint8Array").New(samples.Get("buffer"), samples.Get("byteOffset"), samples.Get("byteLength")))
+		raw := jsbytes.Of(js.Global().Get("Uint8Array").New(samples.Get("buffer"), samples.Get("byteOffset"), samples.Get("byteLength")))
 		out := make([]float32, len(raw)/4)
 		for i := range out {
 			out[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))

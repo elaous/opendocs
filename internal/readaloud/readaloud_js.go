@@ -1,6 +1,6 @@
 //go:build js && wasm
 
-package main
+package readaloud
 
 import (
 	"errors"
@@ -12,6 +12,8 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/voice/read"
+	"github.com/elaous/opendocs/internal/prefsdata"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 )
 
@@ -22,9 +24,9 @@ import (
 // internet; whether a voice runs on the device is the browser's (voices that run there are preferred, and the menu
 // says so).
 
-// readMark shows the sentence and the word being read in the document (nil: nowhere to show it); reveal says to scroll
+// Mark shows the sentence and the word being read in the document (nil: nowhere to show it); reveal says to scroll
 // to the sentence (when a new one starts).
-var readMark func(sentFrom, sentTo, wordFrom, wordTo int, reveal bool)
+var Mark func(sentFrom, sentTo, wordFrom, wordTo int, reveal bool)
 
 // readRender draws the page again; it is the renderUI of the latest menu or bar built.
 var readRender = func() {}
@@ -48,8 +50,8 @@ func newReader() *readerSet {
 		OnStop: func() {
 			r.device.release()
 			publishRead(-1, 0, -1, 0)
-			if readMark != nil {
-				readMark(-1, 0, -1, 0, false)
+			if Mark != nil {
+				Mark(-1, 0, -1, 0, false)
 			}
 		},
 		OnError: func(err error) { piperUI.msg = readErrorWords(err); readRender() },
@@ -60,10 +62,10 @@ func newReader() *readerSet {
 // engine is what reads now: the downloaded voices when the person chose them and the page can run them, else the
 // voices of the device.
 func (r *readerSet) engine() read.Engine {
-	if curPrefs.Reader == "piper" && piperUI.engine != nil && piperUI.engine.Available() {
+	if Prefs().Reader == "piper" && piperUI.engine != nil && piperUI.engine.Available() {
 		return piperUI.engine
 	}
-	if curPrefs.Reader == "hosted" && hostedAvailable() && hostedUI.engine != nil && hostedUI.engine.Available() {
+	if Prefs().Reader == "hosted" && hostedAvailable() && hostedUI.engine != nil && hostedUI.engine.Available() {
 		return hostedUI.engine
 	}
 	return r.device
@@ -72,23 +74,23 @@ func (r *readerSet) engine() read.Engine {
 // voiceFor is the ID of the voice the person chose for the engine in use ("" for its own pick).
 func (r *readerSet) voiceFor(string) string {
 	if r.engine() == read.Engine(r.device) {
-		return curPrefs.Voice
+		return Prefs().Voice
 	}
 	if hostedUI.engine != nil && r.engine() == read.Engine(hostedUI.engine) {
-		return curPrefs.HVoice
+		return Prefs().HVoice
 	}
-	return curPrefs.PVoice
+	return Prefs().PVoice
 }
 
 // readErrorWords says why reading stopped.
 func readErrorWords(err error) string {
 	switch {
 	case errors.Is(err, errNoPiperRuntime):
-		return T("read.errRuntime", "This page has no runtime for downloaded voices, so it cannot read with one.")
+		return uikit.T("read.errRuntime", "This page has no runtime for downloaded voices, so it cannot read with one.")
 	case errors.Is(err, errPiperNotInstalled):
-		return T("read.errNotInstalled", "That voice is not downloaded. Choose another, or download it in the Reader voices tab.")
+		return uikit.T("read.errNotInstalled", "That voice is not downloaded. Choose another, or download it in the Reader voices tab.")
 	}
-	return fmt.Sprintf(T("read.errFailed", "Reading aloud stopped: %s"), err.Error())
+	return fmt.Sprintf(uikit.T("read.errFailed", "Reading aloud stopped: %s"), err.Error())
 }
 
 func speechAPI() js.Value {
@@ -103,7 +105,7 @@ func speechSupported() bool { return !speechAPI().IsUndefined() }
 
 // speechRate is the speed the person chose: 0.75, 1 or 1.5.
 func speechRate() float64 {
-	switch curPrefs.Speed {
+	switch Prefs().Speed {
 	case "slow":
 		return 0.75
 	case "fast":
@@ -114,7 +116,7 @@ func speechRate() float64 {
 
 // networkVoices says whether the person allowed voices that may send the text to a speech service on the
 // internet (Preferences > Typing and reading aloud). It is off unless chosen.
-func networkVoices() bool { return curPrefs.Voices == "net" }
+func networkVoices() bool { return Prefs().Voices == "net" }
 
 // webSpeechEngine is the adapter for the browser's speech synthesis (read.Engine): the voices the device has, and,
 // when allowed, those that use a speech service.
@@ -271,11 +273,11 @@ func pickVoice(lang, name string) js.Value {
 
 // voiceMenu is the choice of reader: the browser's own pick, or one of the voices offered for the document's language,
 // each described by its accent and gender (American, British; female, male).
-func voiceMenu(u *ui, renderUI func()) components.MenuItem {
+func voiceMenu(h Host, renderUI func()) components.MenuItem {
 	piperOn := reader.engine() != read.Engine(reader.device)
 	choose := func(name string) func() {
 		return func() {
-			p := curPrefs
+			p := Prefs()
 			if piperOn && hostedUI.engine != nil && reader.engine() == read.Engine(hostedUI.engine) {
 				p.HVoice = name
 			} else if piperOn {
@@ -283,35 +285,35 @@ func voiceMenu(u *ui, renderUI func()) components.MenuItem {
 			} else {
 				p.Voice = name
 			}
-			setPrefs(p)
+			SetPrefs(p)
 			if name == "" {
-				u.announce(T("read.voiceAuto", "Reader voice: the browser's choice"))
+				h.Announce(uikit.T("read.voiceAuto", "Reader voice: the browser's choice"))
 			} else {
-				u.announce(fmt.Sprintf(T("read.voiceChosen", "Reader voice: %s"), name))
+				h.Announce(fmt.Sprintf(uikit.T("read.voiceChosen", "Reader voice: %s"), name))
 			}
 			renderUI()
 		}
 	}
-	lang := u.docLang
+	lang := h.DocLang()
 	if lang == "" {
 		lang = js.Global().Get("document").Get("documentElement").Get("lang").String()
 	}
-	chosen, voices, allowNet := curPrefs.Voice, reader.device.Voices(), networkVoices()
+	chosen, voices, allowNet := Prefs().Voice, reader.device.Voices(), networkVoices()
 	if piperOn {
-		chosen, voices, allowNet = curPrefs.PVoice, reader.engine().Voices(), true
+		chosen, voices, allowNet = Prefs().PVoice, reader.engine().Voices(), true
 		if hostedUI.engine != nil && reader.engine() == read.Engine(hostedUI.engine) {
-			chosen = curPrefs.HVoice
+			chosen = Prefs().HVoice
 		}
 	}
-	items := []components.MenuItem{{Label: T("read.voiceAutomatic", "Automatic"), Checked: chosen == "", OnSelect: choose("")}}
+	items := []components.MenuItem{{Label: uikit.T("read.voiceAutomatic", "Automatic"), Checked: chosen == "", OnSelect: choose("")}}
 	list := read.ForLanguage(voices, lang, allowNet)
 	for _, v := range list {
 		items = append(items, components.MenuItem{Label: read.Label(v), Checked: chosen == v.Key(), OnSelect: choose(v.Key())})
 	}
 	if len(list) == 0 {
-		items = append(items, components.MenuItem{Label: T("read.voiceNone", "No other voice for this language on this device"), Disabled: true})
+		items = append(items, components.MenuItem{Label: uikit.T("read.voiceNone", "No other voice for this language on this device"), Disabled: true})
 	}
-	return components.MenuItem{Label: T("read.voice", "Reader voice"), Items: items}
+	return components.MenuItem{Label: uikit.T("read.voice", "Reader voice"), Items: items}
 }
 
 // stopReading ends the reading.
@@ -330,14 +332,14 @@ func pauseReading(renderUI func()) { readRender = renderUI; reader.player.Pause(
 func skipReading(by int, renderUI func()) { readRender = renderUI; reader.player.Skip(by) }
 
 // readerChoice is the entry that picks the engine.
-func readerMenu(u *ui, renderUI func()) components.MenuItem {
+func readerMenu(h Host, renderUI func()) components.MenuItem {
 	pick := func(value, say string) func() {
 		return func() {
-			p := curPrefs
+			p := Prefs()
 			p.Reader = value
-			setPrefs(p)
+			SetPrefs(p)
 			stopReading()
-			u.announce(say)
+			h.Announce(say)
 			if value == "piper" {
 				ensurePiper(renderUI)
 			}
@@ -349,63 +351,63 @@ func readerMenu(u *ui, renderUI func()) components.MenuItem {
 		}
 	}
 	piperOK := piperUI.engine != nil && piperUI.engine.Available()
-	return components.MenuItem{Label: T("read.reader", "Reader"), Items: []components.MenuItem{
-		{Label: T("read.readerDevice", "Voices on this device"), Checked: curPrefs.Reader != "piper", OnSelect: pick("", T("read.readerDeviceSaid", "Reader: voices on this device"))},
-		{Label: T("read.readerPiper", "Downloaded voices (Piper)"), Checked: curPrefs.Reader == "piper", OnSelect: pick("piper", T("read.readerPiperSaid", "Reader: downloaded voices")), Disabled: piperUI.checked && !piperOK},
-		{Label: T("read.readerHosted", "Voices on a server"), Checked: curPrefs.Reader == "hosted", OnSelect: pick("hosted", T("read.readerHostedSaid", "Reader: voices on a server. The text is sent to the server while it is read")),
+	return components.MenuItem{Label: uikit.T("read.reader", "Reader"), Items: []components.MenuItem{
+		{Label: uikit.T("read.readerDevice", "Voices on this device"), Checked: Prefs().Reader != "piper", OnSelect: pick("", uikit.T("read.readerDeviceSaid", "Reader: voices on this device"))},
+		{Label: uikit.T("read.readerPiper", "Downloaded voices (Piper)"), Checked: Prefs().Reader == "piper", OnSelect: pick("piper", uikit.T("read.readerPiperSaid", "Reader: downloaded voices")), Disabled: piperUI.checked && !piperOK},
+		{Label: uikit.T("read.readerHosted", "Voices on a server"), Checked: Prefs().Reader == "hosted", OnSelect: pick("hosted", uikit.T("read.readerHostedSaid", "Reader: voices on a server. The text is sent to the server while it is read")),
 			Disabled: piperUI.checked && !hostedAvailable()},
 		{Separator: true},
-		{Label: T("read.voicesTab", "Reader voices…"), OnSelect: func() { u.tab = "voices"; ensurePiper(renderUI); renderUI() }},
+		{Label: uikit.T("read.voicesTab", "Reader voices…"), OnSelect: func() { h.SetTab("voices"); ensurePiper(renderUI); renderUI() }},
 	}}
 }
 
-// readMenu is the read-aloud entries of the Tools-like menu.
-func readMenu(u *ui, flow *canvas.TextFlow, renderUI func()) []components.MenuItem {
+// ReadMenu is the read-aloud entries of the Tools-like menu.
+func ReadMenu(h Host, flow *canvas.TextFlow, renderUI func()) []components.MenuItem {
 	readRender = renderUI
-	if !speechSupported() && curPrefs.Reader != "piper" {
-		return []components.MenuItem{{Label: T("read.unsupported", "Reading aloud is not offered by this browser"), Disabled: true}, readerMenu(u, renderUI)}
+	if !speechSupported() && Prefs().Reader != "piper" {
+		return []components.MenuItem{{Label: uikit.T("read.unsupported", "Reading aloud is not offered by this browser"), Disabled: true}, readerMenu(h, renderUI)}
 	}
 	speed := func(label, value string) components.MenuItem {
-		return components.MenuItem{Label: label, Checked: curPrefs.Speed == value, OnSelect: func() {
-			p := curPrefs
+		return components.MenuItem{Label: label, Checked: Prefs().Speed == value, OnSelect: func() {
+			p := Prefs()
 			p.Speed = value
-			setPrefs(p)
-			u.announce(label)
+			SetPrefs(p)
+			h.Announce(label)
 			renderUI()
 		}}
 	}
 	return []components.MenuItem{
-		{Label: T("read.selection", "Read the selection aloud"), Disabled: flow == nil || !flow.HasSelection(), OnSelect: func() {
+		{Label: uikit.T("read.selection", "Read the selection aloud"), Disabled: flow == nil || !flow.HasSelection(), OnSelect: func() {
 			from, _ := flow.Cursors()[0].Range()
-			chunks := read.OfText(flow.SelectedText(), u.docLang, from)
-			u.announce(T("read.started", "Reading aloud"))
+			chunks := read.OfText(flow.SelectedText(), h.DocLang(), from)
+			h.Announce(uikit.T("read.started", "Reading aloud"))
 			startReading(chunks, renderUI)
 		}},
-		{Label: T("read.document", "Read the document aloud"), OnSelect: func() {
-			chunks := read.Chunks(u.a11yBlocks(flow, u.title), u.docLang)
-			u.announce(T("read.started", "Reading aloud"))
+		{Label: uikit.T("read.document", "Read the document aloud"), OnSelect: func() {
+			chunks := read.Chunks(h.Blocks(flow), h.DocLang())
+			h.Announce(uikit.T("read.started", "Reading aloud"))
 			startReading(chunks, renderUI)
 		}},
-		{Label: T("read.stop", "Stop reading"), Disabled: !reader.player.Playing(), OnSelect: func() {
+		{Label: uikit.T("read.stop", "Stop reading"), Disabled: !reader.player.Playing(), OnSelect: func() {
 			stopReading()
-			u.announce(T("read.stopped", "Stopped reading"))
+			h.Announce(uikit.T("read.stopped", "Stopped reading"))
 			renderUI()
 		}},
 		{Separator: true},
-		readerMenu(u, renderUI),
-		voiceMenu(u, renderUI),
-		speed(T("read.slow", "Reading speed: slow"), "slow"),
-		speed(T("read.normal", "Reading speed: normal"), ""),
-		speed(T("read.fast", "Reading speed: fast"), "fast"),
+		readerMenu(h, renderUI),
+		voiceMenu(h, renderUI),
+		speed(uikit.T("read.slow", "Reading speed: slow"), "slow"),
+		speed(uikit.T("read.normal", "Reading speed: normal"), ""),
+		speed(uikit.T("read.fast", "Reading speed: fast"), "fast"),
 		{Separator: true},
-		{Label: T("read.network", "Allow voices that use the internet"), Checked: networkVoices(), OnSelect: func() {
-			p := curPrefs
+		{Label: uikit.T("read.network", "Allow voices that use the internet"), Checked: networkVoices(), OnSelect: func() {
+			p := Prefs()
 			p.Voices = onOff(!networkVoices(), "net")
-			setPrefs(p)
+			SetPrefs(p)
 			if networkVoices() {
-				u.announce(T("read.networkOn", "Voices that use the internet are allowed: the browser may send the text it reads to a speech service"))
+				h.Announce(uikit.T("read.networkOn", "Voices that use the internet are allowed: the browser may send the text it reads to a speech service"))
 			} else {
-				u.announce(T("read.networkOff", "Only voices that run on this device are chosen"))
+				h.Announce(uikit.T("read.networkOff", "Only voices that run on this device are chosen"))
 			}
 			renderUI()
 		}},
@@ -413,25 +415,25 @@ func readMenu(u *ui, flow *canvas.TextFlow, renderUI func()) []components.MenuIt
 	}
 }
 
-// readBar is the controls and the sentence being spoken, shown while reading.
-func readBar(u *ui, renderUI func()) xango.Node {
+// ReadBar is the controls and the sentence being spoken, shown while reading.
+func ReadBar(h Host, renderUI func()) xango.Node {
 	readRender = renderUI
 	cur, ok := reader.player.Current()
 	if !ok {
 		return xango.Frag()
 	}
-	pauseLabel := T("read.pause", "Pause")
+	pauseLabel := uikit.T("read.pause", "Pause")
 	if reader.player.Paused() {
-		pauseLabel = T("read.resume", "Resume")
+		pauseLabel = uikit.T("read.resume", "Resume")
 	}
 	btn := func(label string, f func()) xango.Node {
 		return components.Button(components.ButtonProps{Label: label, Variant: components.ButtonSecondary, OnClick: func(xango.Event) { f() }})
 	}
-	return xango.El("div", []xango.Attr{xango.A("class", "gj-readbar"), xango.A("id", "read-bar"), xango.A("role", "group"), xango.A("aria-label", T("read.bar", "Reading aloud"))},
-		btn(T("read.prev", "Previous sentence"), func() { skipReading(-1, renderUI) }),
+	return xango.El("div", []xango.Attr{xango.A("class", "gj-readbar"), xango.A("id", "read-bar"), xango.A("role", "group"), xango.A("aria-label", uikit.T("read.bar", "Reading aloud"))},
+		btn(uikit.T("read.prev", "Previous sentence"), func() { skipReading(-1, renderUI) }),
 		btn(pauseLabel, func() { pauseReading(renderUI) }),
-		btn(T("read.next", "Next sentence"), func() { skipReading(1, renderUI) }),
-		btn(T("read.stop", "Stop reading"), func() { stopReading(); u.announce(T("read.stopped", "Stopped reading")); renderUI() }),
+		btn(uikit.T("read.next", "Next sentence"), func() { skipReading(1, renderUI) }),
+		btn(uikit.T("read.stop", "Stop reading"), func() { stopReading(); h.Announce(uikit.T("read.stopped", "Stopped reading")); renderUI() }),
 		xango.El("mark", []xango.Attr{xango.A("class", "gj-readbar-now"), xango.A("id", "read-now")}, xango.Text(cur.Text)),
 		xango.El("span", []xango.Attr{xango.A("class", "gj-readbar-voice"), xango.A("id", "read-voice")}, xango.Text(voiceWords(reader.player.Kind()))),
 	)
@@ -459,53 +461,42 @@ func showRead(c read.Chunk, wordFrom, wordTo int, reveal bool) {
 		sf, st, wordFrom, wordTo = -1, 0, -1, 0
 	}
 	publishRead(sf, st, wordFrom, wordTo)
-	if readMark != nil {
-		readMark(sf, st, wordFrom, wordTo, reveal)
+	if Mark != nil {
+		Mark(sf, st, wordFrom, wordTo, reveal)
 	}
-}
-
-// utf16Index lists, for each rune of s, the index of its first UTF-16 unit: the engine counts characters that way.
-func utf16Index(s string) []int {
-	var at []int
-	n := 0
-	for _, r := range s {
-		at = append(at, n)
-		if r >= 0x10000 {
-			n += 2
-		} else {
-			n++
-		}
-	}
-	return at
-}
-
-// runeIndexAt is the index of the rune that holds UTF-16 unit u (the last rune if u is past the text).
-func runeIndexAt(units []int, u int) int {
-	for i := len(units) - 1; i >= 0; i-- {
-		if units[i] <= u {
-			return i
-		}
-	}
-	return 0
 }
 
 // voiceNote says which voices are chosen, in words.
 func voiceNote() string {
 	if networkVoices() {
-		return T("read.noteNetwork", "Voices on this device first; others may send the text to a speech service")
+		return uikit.T("read.noteNetwork", "Voices on this device first; others may send the text to a speech service")
 	}
-	return T("read.note", "Only voices that run on this device are chosen")
+	return uikit.T("read.note", "Only voices that run on this device are chosen")
 }
 
 // voiceWords says what is speaking.
 func voiceWords(kind string) string {
 	switch kind {
 	case "device":
-		return T("read.voiceDevice", "Voice on this device")
+		return uikit.T("read.voiceDevice", "Voice on this device")
 	case "network":
-		return T("read.voiceNetwork", "Voice that uses the internet")
+		return uikit.T("read.voiceNetwork", "Voice that uses the internet")
 	case "downloaded":
-		return T("read.voiceDownloaded", "Downloaded voice, running in this page")
+		return uikit.T("read.voiceDownloaded", "Downloaded voice, running in this page")
 	}
-	return T("read.voiceDefault", "The browser's own voice")
+	return uikit.T("read.voiceDefault", "The browser's own voice")
 }
+
+// Host is what the reader needs of the page.
+type Host struct {
+	Announce func(string)
+	DocLang  func() string
+	SetTab   func(string)
+	Blocks   func(flow *canvas.TextFlow) []components.A11yBlock
+}
+
+// Prefs and SetPrefs read and change the preferences in force; the page sets them.
+var (
+	Prefs    func() prefsdata.Prefs
+	SetPrefs func(prefsdata.Prefs)
+)

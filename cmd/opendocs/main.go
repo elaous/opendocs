@@ -39,6 +39,7 @@ import (
 	"github.com/elaous/opendocs/internal/keymap"
 	"github.com/elaous/opendocs/internal/people"
 	"github.com/elaous/opendocs/internal/prefsdata"
+	"github.com/elaous/opendocs/internal/readaloud"
 	"github.com/elaous/opendocs/internal/speech"
 	"github.com/elaous/opendocs/internal/themes"
 	"github.com/elaous/xango"
@@ -549,7 +550,7 @@ func main() {
 				{Separator: true},
 				{Label: "Style editor", OnSelect: func() { u.tab = "format"; renderUI() }},
 			}},
-			{Label: T("menu.read", "Read aloud"), Items: readMenu(u, flow, renderUI)},
+			{Label: T("menu.read", "Read aloud"), Items: readaloud.ReadMenu(u.readHost(), flow, renderUI)},
 			{Label: "Help", Items: []components.MenuItem{
 				{Label: "Keyboard shortcuts", OnSelect: func() { u.tab = "keys"; renderUI() }},
 				{Label: T("menu.about", "About OpenDocs"), OnSelect: func() { u.tab = "about"; renderUI() }},
@@ -595,7 +596,7 @@ func main() {
 		case "outline":
 			panel = outlinePanel(&state, func() *canvas.TextFlow { return flow }, func() *canvas.ScrollView { return root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView) }, run, redraw, refocus, renderUI)
 		case "voices":
-			panel = voicesPanel(u, renderUI)
+			panel = readaloud.VoicesPanel(u.readHost(), renderUI)
 		case "addons":
 			panel = addonsPanel(u, renderUI)
 		case "scripts":
@@ -902,7 +903,7 @@ func main() {
 			},
 			MenuBar: menubar, Toolbar: toolbar,
 			Canvas: xango.Frag(
-				readBar(u, renderUI),
+				readaloud.ReadBar(u.readHost(), renderUI),
 				xango.El("div", []xango.Attr{xango.A("id", "canvas-host")}),
 				u.suggestionsNode(renderUI),
 				components.AccessibleText(components.AccessibleTextProps{
@@ -1155,7 +1156,7 @@ func main() {
 	}
 	u.sugg.reopen = func(quiet bool) { u.openSuggestions(flow, stage, canvasEl.Element, quiet, renderUI) }
 	u.watchMirrorSelection(func() *canvas.TextFlow { return flow }, func() *canvas.ScrollView { return root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView) }, redraw, renderUI)
-	readMark = func(sf, st, wf, wt int, reveal bool) { // the sentence and word being read aloud, on the canvas
+	readaloud.Mark = func(sf, st, wf, wt int, reveal bool) { // the sentence and word being read aloud, on the canvas
 		if flow == nil {
 			return
 		}
