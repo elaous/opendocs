@@ -4,11 +4,11 @@ package main
 
 import (
 	"fmt"
-	"github.com/elaous/opendocs/internal/uikit"
 	"strings"
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/canvas"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 	"github.com/elaous/xango/domrt"
 )

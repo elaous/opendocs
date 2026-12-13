@@ -6,13 +6,13 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"github.com/elaous/opendocs/internal/uikit"
 	"strings"
 	"syscall/js"
 	"time"
 
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/opendocs/internal/canvasdoc"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 	"github.com/elaous/xango/domrt"
 )

@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/elaous/opendocs/internal/uikit"
 	"net/http"
 	"slices"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/telemetry"
 	"github.com/elaous/gojiberry/transfer"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 )
 

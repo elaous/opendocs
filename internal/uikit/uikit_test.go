@@ -89,3 +89,19 @@ func TestWhenWritesDateAndMinute(t *testing.T) {
 		t.Fatalf("When = %q", got)
 	}
 }
+
+func TestTAndTnFollowTheLocale(t *testing.T) {
+	defer SetLocale(Locale())
+	const pack = `{"xx": {"t.hello": "Hallo %s"}}`
+	if err := Catalog().AddJSON([]byte(pack)); err != nil {
+		t.Fatal(err)
+	}
+	SetLocale("xx")
+	if got := T("t.hello", "Hello %s", "Ana"); got != "Hallo Ana" {
+		t.Fatalf("T = %q", got)
+	}
+	SetLocale("en")
+	if got := T("t.hello", "Hello %s", "Ana"); got != "Hello Ana" {
+		t.Fatalf("T after switching back = %q", got)
+	}
+}

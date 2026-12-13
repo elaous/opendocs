@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/elaous/opendocs/internal/uikit"
 	"math"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"github.com/elaous/gojiberry/speechcoach"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/internal/searchindex"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 )
 

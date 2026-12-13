@@ -3,12 +3,12 @@
 package main
 
 import (
-	"github.com/elaous/opendocs/internal/uikit"
 	"strings"
 
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/internal/prefsdata"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 )
 

@@ -3,12 +3,12 @@
 package main
 
 import (
-	"github.com/elaous/opendocs/internal/uikit"
 	"strings"
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/imagehint"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango/domrt"
 )
 

@@ -3,12 +3,12 @@
 package main
 
 import (
-	"github.com/elaous/opendocs/internal/uikit"
 	"slices"
 	"strings"
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/i18n"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango/domrt"
 )
 
