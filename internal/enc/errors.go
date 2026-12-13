@@ -1,5 +1,4 @@
-// Package enc holds what the encrypted-store tab says: the errors of the store, the passkey client and the key
-// directory, put into the interface's language.
+// Package enc puts encrypted-store and key-directory errors in the interface language.
 package enc
 
 import (
