@@ -82,9 +82,10 @@ func TestSavedThemesComeFromTheDeviceCopy(t *testing.T) {
 	l.Config().Set("prefs.other", []byte(`{}`))
 	got := l.saved()
 	if len(got) != 1 || got[0].item != "tokens.warm" || got[0].set.Name != "warm" {
-		t.Fatalf("Saved = %+v", got)
+		t.Fatalf("saved = %+v", got)
 	}
-	if l.Config() != l.Config() {
+	first := l.Config()
+	if l.Config() != first {
 		t.Fatal("the client must be kept while the server is unchanged")
 	}
 }
