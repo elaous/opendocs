@@ -8,7 +8,7 @@ Last updated 2026-12-13. Phases 1 and 2 are merged (#113, #114). Item 2.2 is in 
 
 | Item | State |
 | --- | --- |
-| Phase 0 decisions | Answered 2026-12-13 (see Phase 0). Imposition placement is still open. |
+| Phase 0 decisions | Answered 2026-12-13; none are open (see Phase 0). |
 | Phase 1.1 browser smoke job on pull requests | Merged in #113 (`browser-smoke` job in `pr.yml`, runs `make a11y-test`). Green on its first run. |
 | Phase 1.2 issue on nightly failure | Merged in #113 (last step of `e2e.yml`). Untested until a nightly run fails. |
 | Phase 1.3 `TestDraftDescriptionFromTheDescribeAddon` | Investigated: 10 of 10 local runs passed, not reproducible. Left unchanged. |
@@ -47,7 +47,7 @@ Gaps found in a read of the repository at commit 2465ae3:
 
 - Decided: source-comment references to gojiberry's `docs/` files stay as they are (as the README and NOTICE record); they are not copied here.
 - Decided: all three zine layouts MUST be supported, in this order: saddle-stitch, perfect-bound, single-sheet mini zine.
-- Open: whether imposition is a PDF export option or a separate view. The maintainer MUST decide this before Phase 4 starts.
+- Decided: imposition MUST be a PDF export option, not a separate view.
 
 ## Phase 1: Safety net
 
