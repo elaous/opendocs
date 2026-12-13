@@ -8,3 +8,7 @@ var (
 	lsGet = localstore.Get
 	lsSet = localstore.Set
 )
+
+type idbVault = localstore.IDBVault
+
+var deviceSecret = localstore.DeviceSecret

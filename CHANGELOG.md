@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Move the Speech tab into `internal/speech`, the add-on registry reader into `internal/addonjs`, and the IndexedDB vault and device secret into `internal/localstore`.
 - Move the map form of the Pictures tab into `internal/mapform`, with native tests.
 - Move the People tab and share links into `internal/people`, with native tests.
 - Move the localStorage helpers into `internal/localstore`, with an in-memory native stub and tests.

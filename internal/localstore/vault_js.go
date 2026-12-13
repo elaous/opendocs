@@ -1,6 +1,6 @@
 //go:build js && wasm
 
-package main
+package localstore
 
 import (
 	"errors"
@@ -36,10 +36,10 @@ func openSearchDB() (*browser.Database, error) {
 	})
 }
 
-// idbVault is the searchindex.SealedVault over IndexedDB.
-type idbVault struct{}
+// IDBVault is the searchindex.SealedVault over IndexedDB.
+type IDBVault struct{}
 
-func (idbVault) Get(name string) (data []byte, err error) {
+func (IDBVault) Get(name string) (data []byte, err error) {
 	defer recoverTo(&err)
 	db, err := openSearchDB()
 	if err != nil {
@@ -59,7 +59,7 @@ func (idbVault) Get(name string) (data []byte, err error) {
 	return data, nil
 }
 
-func (idbVault) Put(name string, data []byte) (err error) {
+func (IDBVault) Put(name string, data []byte) (err error) {
 	defer recoverTo(&err)
 	db, err := openSearchDB()
 	if err != nil {
@@ -74,7 +74,7 @@ func (idbVault) Put(name string, data []byte) (err error) {
 	return db.Transaction([]string{searchSealedName}, "readwrite").ObjectStore(searchSealedName).Put(rec)
 }
 
-func (idbVault) Delete(name string) (err error) {
+func (IDBVault) Delete(name string) (err error) {
 	defer recoverTo(&err)
 	db, err := openSearchDB()
 	if err != nil {
@@ -85,7 +85,7 @@ func (idbVault) Delete(name string) (err error) {
 }
 
 // Names lists what is kept whose name starts with prefix.
-func (idbVault) Names(prefix string) (names []string) {
+func (IDBVault) Names(prefix string) (names []string) {
 	defer recoverTo(new(error))
 	db, err := openSearchDB()
 	if err != nil {
@@ -110,10 +110,10 @@ func recoverTo(err *error) {
 	}
 }
 
-// deviceSecret is the per-device secret: made on the first call, from a non-extractable key kept in
+// DeviceSecret is the per-device secret: made on the first call, from a non-extractable key kept in
 // IndexedDB. It fails where the browser has no Ed25519 in WebCrypto or no IndexedDB; the index is then not
 // kept.
-func deviceSecret() (secret []byte, err error) {
+func DeviceSecret() (secret []byte, err error) {
 	defer recoverTo(&err)
 	db, err := openSearchDB()
 	if err != nil {

@@ -1,6 +1,6 @@
 //go:build js && wasm
 
-package main
+package speech
 
 import (
 	"bytes"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/elaous/gojiberry/speechcoach"
 	"github.com/elaous/gojiberry/transfer"
+	"github.com/elaous/opendocs/internal/localstore"
 	"github.com/elaous/opendocs/internal/searchindex"
 	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
@@ -26,7 +27,7 @@ import (
 // page (closing it discards them) until the person downloads them; nothing is sent anywhere except one
 // recording to the recogniser address the person typed, when they press Dictate.
 
-type speechUI struct {
+type UI struct {
 	session  *speechcoach.Session
 	data     speechcoach.Dataset
 	rec      *recorder
@@ -36,13 +37,16 @@ type speechUI struct {
 	local    bool   // dictate with the whisper add-on, on this device, instead of a recogniser at an address
 	confirm  bool   // "delete all" was pressed once
 	render   func()
-	host     speechHost
+	host     Host
 
 	// kept between visits (internal/speechstore): only when the person asked, and sealed
-	key    func() (key []byte, v searchindex.SealedVault, why string)
-	keep   bool
-	kept   map[string]bool // the recordings the vault is known to hold
-	loaded bool            // the kept recordings were read this visit
+	Key func() (key []byte, v searchindex.SealedVault, why string)
+
+	// InstalledModel is the first installed model of an add-on for a language, or ""
+	InstalledModel func(addon, lang string) string
+	keep           bool
+	kept           map[string]bool // the recordings the vault is known to hold
+	loaded         bool            // the kept recordings were read this visit
 
 	// what was learned from the person's corrections, and the last dictation they can be learned from
 	corr *speechcoach.Corrections
@@ -51,9 +55,9 @@ type speechUI struct {
 	research researchState // the optional contribution (speechresearch.go)
 }
 
-// speechHost is what the Speech tab needs of the document: put text at the caret, read the selection and a
+// Host is what the Speech tab needs of the document: put text at the caret, read the selection and a
 // stretch of text, replace a stretch.
-type speechHost struct {
+type Host struct {
 	Caret    func() int
 	Insert   func(text string) bool
 	Selected func() string
@@ -71,9 +75,9 @@ type lastDictation struct {
 
 const speechKeepKey = "showcase:speech.keep"
 
-func newSpeech(render func()) *speechUI {
-	return &speechUI{session: speechcoach.NewSession(speechcoach.SetFor(uikit.Locale())), render: render,
-		keep: lsGet(speechKeepKey) == "on", kept: map[string]bool{}, corr: &speechcoach.Corrections{}}
+func New(render func()) *UI {
+	return &UI{session: speechcoach.NewSession(speechcoach.SetFor(uikit.Locale())), render: render,
+		keep: localstore.Get(speechKeepKey) == "on", kept: map[string]bool{}, corr: &speechcoach.Corrections{}}
 }
 
 // recorder captures the microphone as float samples until stop.
@@ -151,7 +155,7 @@ func (r *recorder) stop() []int16 {
 }
 
 // toggle starts or stops the recording for a purpose.
-func (s *speechUI) toggle(mode string) {
+func (s *UI) toggle(mode string) {
 	if s.rec != nil { // stop
 		pcm := s.rec.stop()
 		m := s.mode
@@ -165,29 +169,29 @@ func (s *speechUI) toggle(mode string) {
 		s.render()
 		return
 	}
-	s.message = T("speech.starting", "Opening the microphone…")
+	s.message = uikit.T("speech.starting", "Opening the microphone…")
 	s.render()
 	startRecorder(func(r *recorder, err error) {
 		if err != nil {
-			s.message = T("speech.noMic", "The microphone is not available, or it was not allowed.")
+			s.message = uikit.T("speech.noMic", "The microphone is not available, or it was not allowed.")
 		} else {
 			s.rec, s.mode = r, mode
-			s.message = T("speech.recording", "Recording. Press the button again to stop.")
+			s.message = uikit.T("speech.recording", "Recording. Press the button again to stop.")
 		}
 		s.render()
 	})
 }
 
-func (s *speechUI) keepTake(pcm []int16) {
+func (s *UI) keepTake(pcm []int16) {
 	now := time.Now()
 	t, err := s.session.Record(pcm, now)
 	if err != nil {
-		s.message = T("speech.empty", "Nothing was recorded. Try again.")
+		s.message = uikit.T("speech.empty", "Nothing was recorded. Try again.")
 		return
 	}
 	s.data.Add(speechcoach.NewEntry(s.session.Set().Lang, s.session.Phrase(), s.session.Phrase(), speechcoach.Prompted, t.PCM, t.Hints, now))
 	s.persist()
-	s.message = T("speech.kept", "Saved this take. You can record it again, or go on.")
+	s.message = uikit.T("speech.kept", "Saved this take. You can record it again, or go on.")
 	if len(t.Hints) > 0 {
 		s.message += " " + strings.Join(t.Hints, " ")
 	}
@@ -195,24 +199,24 @@ func (s *speechUI) keepTake(pcm []int16) {
 
 // transcriber is what dictation is sent to: the whisper add-on on this device when the person chose it and a model is
 // installed, else the recogniser at the address they typed. why says what is missing when there is none.
-func (s *speechUI) transcriber() (speechcoach.Transcriber, string, bool) {
+func (s *UI) transcriber() (speechcoach.Transcriber, string, bool) {
 	if s.local && whisperAvailable() {
 		// the model the person downloaded for the language, when the Add-ons tab has listed them; otherwise the add-on
 		// picks its own and says if it has none
-		return localWhisper{model: installedModel("whisper", s.session.Set().Lang)}, T("speech.transcribing", "Turning this recording into text on this device…"), true
+		return localWhisper{model: s.InstalledModel("whisper", s.session.Set().Lang)}, uikit.T("speech.transcribing", "Turning this recording into text on this device…"), true
 	}
 	addr, err := speechcoach.CheckEndpoint(s.recogniz)
 	if err != nil {
-		return nil, T("speech.noAddress", "Dictation needs the address of a recogniser. Type it above."), false
+		return nil, uikit.T("speech.noAddress", "Dictation needs the address of a recogniser. Type it above."), false
 	}
-	return &speechcoach.Recogniser{URL: addr}, T("speech.sending", "Sending this one recording to your recogniser…"), true
+	return &speechcoach.Recogniser{URL: addr}, uikit.T("speech.sending", "Sending this one recording to your recogniser…"), true
 }
 
-func (s *speechUI) dictate(pcm []int16) {
+func (s *UI) dictate(pcm []int16) {
 	tr, say, ok := s.transcriber()
 	if !ok || len(pcm) == 0 {
 		if say == "" {
-			say = T("speech.noAddress", "Dictation needs the address of a recogniser. Type it above.")
+			say = uikit.T("speech.noAddress", "Dictation needs the address of a recogniser. Type it above.")
 		}
 		s.message = say
 		return
@@ -229,12 +233,12 @@ func (s *speechUI) dictate(pcm []int16) {
 		text, err := tr.Transcribe(ctx, pcm, prompt, s.session.Set().Lang)
 		switch {
 		case err != nil:
-			s.message = T("speech.failed", "The recogniser did not answer. Nothing was added.")
+			s.message = uikit.T("speech.failed", "The recogniser did not answer. Nothing was added.")
 			if s.local {
-				s.message = T("speech.failedLocal", "The add-on could not turn the recording into text. Nothing was added.")
+				s.message = uikit.T("speech.failedLocal", "The add-on could not turn the recording into text. Nothing was added.")
 			}
 		case text == "":
-			s.message = T("speech.nothingHeard", "The recogniser heard nothing.")
+			s.message = uikit.T("speech.nothingHeard", "The recogniser heard nothing.")
 		default:
 			from := 0
 			if s.host.Caret != nil {
@@ -242,38 +246,38 @@ func (s *speechUI) dictate(pcm []int16) {
 			}
 			if s.host.Insert != nil && s.host.Insert(text) {
 				s.last = lastDictation{text: text, from: from, inserted: true}
-				s.message = T("speech.inserted", "Added to the document.")
+				s.message = uikit.T("speech.inserted", "Added to the document.")
 			} else {
 				s.last = lastDictation{}
-				s.message = T("speech.notInserted", "Heard: %s. Switch to editing mode and put the caret where it should go, then dictate again.", text)
+				s.message = uikit.T("speech.notInserted", "Heard: %s. Switch to editing mode and put the caret where it should go, then dictate again.", text)
 			}
 		}
 		s.render()
 	}()
 }
 
-func (s *speechUI) export() {
+func (s *UI) export() {
 	var b bytes.Buffer
 	if _, err := s.data.Export(&b, nil); err != nil {
-		s.message = T("speech.exportFailed", "The recordings could not be packed.")
+		s.message = uikit.T("speech.exportFailed", "The recordings could not be packed.")
 		return
 	}
 	transfer.Download("my-speech.zip", "application/zip", b.Bytes())
 }
 
-func (s *speechUI) panel(host speechHost) xango.Node {
+func (s *UI) Panel(host Host) xango.Node {
 	s.host = host
 	s.loadKept()
 	set := s.session.Set()
 	prog := s.session.Progress()
 	rec := s.rec != nil
-	recLabel := T("speech.record", "Record this phrase")
+	recLabel := uikit.T("speech.record", "Record this phrase")
 	if rec && s.mode == "phrase" {
-		recLabel = T("speech.stop", "Stop recording")
+		recLabel = uikit.T("speech.stop", "Stop recording")
 	}
-	dictLabel := T("speech.dictate", "Dictate into the document")
+	dictLabel := uikit.T("speech.dictate", "Dictate into the document")
 	if rec && s.mode == "dictate" {
-		dictLabel = T("speech.stopDictate", "Stop and send")
+		dictLabel = uikit.T("speech.stopDictate", "Stop and send")
 	}
 	p := func(id, text string) xango.Node {
 		return xango.El("p", []xango.Attr{xango.A("id", id), xango.A("style", "font-size:13px")}, xango.Text(text))
@@ -281,46 +285,46 @@ func (s *speechUI) panel(host speechHost) xango.Node {
 	row := func(kids ...xango.Node) xango.Node {
 		return xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:6px;flex-wrap:wrap;margin:6px 0")}, kids...)
 	}
-	del := T("speech.delete", "Delete all my recordings")
+	del := uikit.T("speech.delete", "Delete all my recordings")
 	if s.confirm {
-		del = T("speech.deleteSure", "Really delete them all")
+		del = uikit.T("speech.deleteSure", "Really delete them all")
 	}
 	other := rec && s.mode == "dictate"
 	phraseBusy := rec && s.mode == "phrase"
 	return xango.El("section", []xango.Attr{xango.A("id", "speech"), xango.A("aria-labelledby", "speech-heading")},
-		xango.El("h3", []xango.Attr{xango.A("id", "speech-heading")}, xango.Text(T("speech.heading", "Speech"))),
-		p("speech-intro", T("speech.intro", "Say the phrases below to build a collection of your own speech, and dictate into the document. The microphone is on only while you record. Your recordings stay in this page, and are gone when you close it, unless you download them.")),
+		xango.El("h3", []xango.Attr{xango.A("id", "speech-heading")}, xango.Text(uikit.T("speech.heading", "Speech"))),
+		p("speech-intro", uikit.T("speech.intro", "Say the phrases below to build a collection of your own speech, and dictate into the document. The microphone is on only while you record. Your recordings stay in this page, and are gone when you close it, unless you download them.")),
 		xango.El("h4", nil, xango.Text(set.Title)),
-		p("speech-progress", T("speech.progress", "Phrase %d of %d. Recorded: %d. Skipped: %d.", s.session.Index()+1, s.session.Len(), prog.Recorded, prog.Skipped)),
+		p("speech-progress", uikit.T("speech.progress", "Phrase %d of %d. Recorded: %d. Skipped: %d.", s.session.Index()+1, s.session.Len(), prog.Recorded, prog.Skipped)),
 		xango.El("p", []xango.Attr{xango.A("id", "speech-phrase"), xango.A("style", "font-size:18px;margin:8px 0")}, xango.Text(s.session.Phrase())),
 		row(
-			btn("speech-record", recLabel, func() { s.toggle("phrase") }, other),
-			btn("speech-discard", T("speech.discard", "Throw away this take"), func() { s.session.Discard(); s.message = ""; s.render() }, rec),
-			btn("speech-prev", T("speech.prev", "Previous"), func() { s.session.Prev(); s.message = ""; s.render() }, phraseBusy),
-			btn("speech-skip", T("speech.skip", "Skip"), func() { s.session.Skip(); s.message = ""; s.render() }, phraseBusy),
-			btn("speech-next", T("speech.next", "Next"), func() { s.session.Next(); s.message = ""; s.render() }, phraseBusy),
+			uikit.Button("speech-record", recLabel, func() { s.toggle("phrase") }, other),
+			uikit.Button("speech-discard", uikit.T("speech.discard", "Throw away this take"), func() { s.session.Discard(); s.message = ""; s.render() }, rec),
+			uikit.Button("speech-prev", uikit.T("speech.prev", "Previous"), func() { s.session.Prev(); s.message = ""; s.render() }, phraseBusy),
+			uikit.Button("speech-skip", uikit.T("speech.skip", "Skip"), func() { s.session.Skip(); s.message = ""; s.render() }, phraseBusy),
+			uikit.Button("speech-next", uikit.T("speech.next", "Next"), func() { s.session.Next(); s.message = ""; s.render() }, phraseBusy),
 		),
-		xango.El("h4", nil, xango.Text(T("speech.dictHeading", "Dictate"))),
-		p("speech-dict-intro", T("speech.dictIntro", "Dictation sends one recording to a recogniser at the address you type (for example the voice server you run), only when you press stop. Leave it empty to keep dictation off.")),
+		xango.El("h4", nil, xango.Text(uikit.T("speech.dictHeading", "Dictate"))),
+		p("speech-dict-intro", uikit.T("speech.dictIntro", "Dictation sends one recording to a recogniser at the address you type (for example the voice server you run), only when you press stop. Leave it empty to keep dictation off.")),
 		xango.El("label", []xango.Attr{xango.A("style", "display:block;font-size:13px")},
-			xango.Text(T("speech.address", "Recogniser address")+" "),
+			xango.Text(uikit.T("speech.address", "Recogniser address")+" "),
 			xango.El("input", []xango.Attr{xango.A("id", "speech-address"), xango.A("type", "url"), xango.A("value", s.recogniz), xango.A("placeholder", "https://…/transcribe"),
 				xango.A("style", "width:100%;box-sizing:border-box"),
 				xango.On("input", func(ev xango.Event) { s.recogniz = xango.EventValue[string](ev); s.render() })})),
 		s.localChoice(),
-		row(btn("speech-dictate", dictLabel, func() { s.toggle("dictate") }, phraseBusy || (!other && !s.local && strings.TrimSpace(s.recogniz) == ""))),
+		row(uikit.Button("speech-dictate", dictLabel, func() { s.toggle("dictate") }, phraseBusy || (!other && !s.local && strings.TrimSpace(s.recogniz) == ""))),
 		s.dictationAftermath(),
-		xango.El("h4", nil, xango.Text(T("speech.mine", "My recordings"))),
-		p("speech-count", Tn("speech.count", "%d recording, %s seconds.", "%d recordings, %s seconds.", s.data.Len(), strconv.FormatFloat(s.seconds(), 'f', 1, 64))),
+		xango.El("h4", nil, xango.Text(uikit.T("speech.mine", "My recordings"))),
+		p("speech-count", uikit.Tn("speech.count", "%d recording, %s seconds.", "%d recordings, %s seconds.", s.data.Len(), strconv.FormatFloat(s.seconds(), 'f', 1, 64))),
 		row(
-			btn("speech-download", T("speech.download", "Download my recordings"), s.export, s.data.Len() == 0),
-			btn("speech-delete", del, func() {
+			uikit.Button("speech-download", uikit.T("speech.download", "Download my recordings"), s.export, s.data.Len() == 0),
+			uikit.Button("speech-delete", del, func() {
 				if !s.confirm {
 					s.confirm = true
 				} else {
 					s.data.Clear()
 					s.persist()
-					s.confirm, s.message = false, T("speech.deleted", "All recordings were deleted.")
+					s.confirm, s.message = false, uikit.T("speech.deleted", "All recordings were deleted.")
 				}
 				s.render()
 			}, s.data.Len() == 0),
@@ -331,10 +335,13 @@ func (s *speechUI) panel(host speechHost) xango.Node {
 	)
 }
 
-func (s *speechUI) seconds() float64 {
+func (s *UI) seconds() float64 {
 	var t float64
 	for _, e := range s.data.List() {
 		t += e.Seconds
 	}
 	return t
 }
+
+// Vocabulary is the words the person meant when they corrected dictation.
+func (s *UI) Vocabulary() []string { return s.corr.Words() }

@@ -1,16 +1,17 @@
 //go:build js && wasm
 
-package main
+package speech
 
 import (
 	"context"
 	"errors"
-	"math"
 
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/speechcoach"
+	"github.com/elaous/opendocs/internal/addonjs"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 	"github.com/elaous/xango/domrt"
 )
@@ -25,7 +26,7 @@ type localWhisper struct{ model string }
 
 var _ speechcoach.Transcriber = localWhisper{}
 
-func whisperAvailable() bool { return hasAddon("whisper", "transcribe") }
+func whisperAvailable() bool { return addonjs.Has("whisper", "transcribe") }
 
 // Transcribe implements speechcoach.Transcriber. It blocks: call it from a goroutine of its own.
 func (w localWhisper) Transcribe(ctx context.Context, pcm []int16, prompt, lang string) (string, error) {
@@ -45,7 +46,7 @@ func (w localWhisper) Transcribe(ctx context.Context, pcm []int16, prompt, lang 
 	}
 	done := make(chan result, 1)
 	go func() {
-		v, err := domrt.Await(addon("whisper").Call("transcribe", opts))
+		v, err := domrt.Await(addonjs.Get("whisper").Call("transcribe", opts))
 		done <- result{v, err}
 	}()
 	select {
@@ -63,18 +64,13 @@ func (w localWhisper) Transcribe(ctx context.Context, pcm []int16, prompt, lang 
 	}
 }
 
-func putFloat32(b []byte, f float32) {
-	u := math.Float32bits(f)
-	b[0], b[1], b[2], b[3] = byte(u), byte(u>>8), byte(u>>16), byte(u>>24)
-}
-
 // localChoice is the choice between a recogniser at an address and the whisper add-on, shown when the page has the
 // add-on.
-func (s *speechUI) localChoice() xango.Node {
+func (s *UI) localChoice() xango.Node {
 	if !whisperAvailable() {
 		return xango.Frag()
 	}
 	return xango.El("div", []xango.Attr{xango.A("id", "speech-local")}, components.Checkbox(components.CheckboxProps{
-		Label:   T("speech.useLocal", "Dictate on this device (the whisper add-on) instead of sending the recording to the address above"),
+		Label:   uikit.T("speech.useLocal", "Dictate on this device (the whisper add-on) instead of sending the recording to the address above"),
 		Checked: s.local, OnChange: func(on bool) { s.local = on; s.render() }}))
 }
