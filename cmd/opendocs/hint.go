@@ -3,6 +3,7 @@
 package main
 
 import (
+	"github.com/elaous/opendocs/internal/uikit"
 	"strings"
 	"syscall/js"
 
@@ -85,9 +86,9 @@ func (u *ui) draftWithAddon(i int, src *canvas.HTMLImage, renderUI func()) {
 		return
 	}
 	u.imageMsg = T("img.hint.working", "Describing the picture on this device…")
-	model := installedModel("describe", locale)
+	model := installedModel("describe", uikit.Locale())
 	go func() {
-		v, err := domrt.Await(addon("describe").Call("describe", map[string]any{"image": u8(png), "mime": "image/png", "language": locale, "model": model}))
+		v, err := domrt.Await(addon("describe").Call("describe", map[string]any{"image": u8(png), "mime": "image/png", "language": uikit.Locale(), "model": model}))
 		text := ""
 		if err == nil && v.Get("text").Type() == js.TypeString {
 			text = strings.TrimSpace(v.Get("text").String())

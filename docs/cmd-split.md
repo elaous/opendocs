@@ -1,6 +1,6 @@
 # Splitting cmd/opendocs: boundary map
 
-Status: proposed, awaiting the maintainer's agreement. Extraction MUST NOT start until the maintainer agrees (PLAN.md, Phase 3).
+Status: approved by the maintainer on 2026-12-13. Follow it with the `extract-package` skill (`.claude/skills/extract-package`).
 
 `cmd/opendocs` is about 18,500 lines in one `js/wasm` package. Earlier extractions (#98 to #106) moved pure logic into `internal/`; this map covers what remains. The coupling figures come from grep counts over every file in the package.
 

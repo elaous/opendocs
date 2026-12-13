@@ -160,9 +160,6 @@ func lifeLabel(key string) string {
 	return T("links.life.7d", "7 days")
 }
 
-// when writes a deadline for a person: date and time to the minute.
-func when(t time.Time) string { return t.Local().Format("2 Jan 2006 15:04") }
-
 func (l *linksUI) create() {
 	if a, id, ok := l.people.server(); ok {
 		go func() { // the server makes the link and keeps only its hash
@@ -220,19 +217,6 @@ func personLifeOptions() [][2]string {
 		out = append(out, [2]string{c.key, personLifeLabel(c.key)})
 	}
 	return out
-}
-
-func selectOf(id, label string, current string, values [][2]string, on func(string)) xango.Node {
-	var opts []xango.Node
-	for _, v := range values {
-		attrs := []xango.Attr{xango.A("value", v[0])}
-		if v[0] == current {
-			attrs = append(attrs, xango.A("selected", "selected"))
-		}
-		opts = append(opts, xango.El("option", attrs, xango.Text(v[1])))
-	}
-	return xango.El("label", []xango.Attr{xango.A("style", "display:block;margin:4px 0")}, xango.Text(label+" "),
-		xango.El("select", []xango.Attr{xango.A("id", id), xango.On("change", func(e xango.Event) { on(xango.EventValue[string](e)) })}, opts...))
 }
 
 // panel is the section: make a link, check one, and the list of who can see the document.

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/elaous/opendocs/internal/uikit"
 	"net/http"
 	"slices"
 	"strconv"
@@ -124,7 +125,7 @@ func (p *privacyUI) chooseCrash(on bool, u *ui) {
 // recordSession counts the facts of this visit: browser family, interface language, start-up time.
 func (p *privacyUI) recordSession() {
 	_ = p.col.Record(telemetry.Browser, browserFamily(js.Global().Get("navigator").Get("userAgent").String()))
-	lang := locale
+	lang := uikit.Locale()
 	if lang != "en" && lang != "de" && lang != "fr" && lang != "es" {
 		lang = "other"
 	}

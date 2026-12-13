@@ -88,13 +88,6 @@ func (u *ui) insertEquation(fl *canvas.TextFlow, redraw, renderUI func()) {
 	renderUI()
 }
 
-// lineInput is a one-line text field.
-func lineInput(id, label, value, placeholder string, on func(string)) xango.Node {
-	return xango.El("input", []xango.Attr{xango.A("id", id), xango.A("type", "text"), xango.A("value", value), xango.A("spellcheck", "false"),
-		xango.A("aria-label", label), xango.A("placeholder", placeholder), xango.A("style", "width:100%;box-sizing:border-box;font-size:13px"),
-		xango.On("input", func(ev xango.Event) { on(xango.EventValue[string](ev)) })})
-}
-
 // elementsSections are the equation and code parts of the Pictures tab.
 func elementsSections(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
 	fl := flow()

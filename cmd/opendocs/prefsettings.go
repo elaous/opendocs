@@ -3,6 +3,7 @@
 package main
 
 import (
+	"github.com/elaous/opendocs/internal/uikit"
 	"strings"
 
 	"github.com/elaous/gojiberry/components"
@@ -87,7 +88,7 @@ func prefSettings() []setting {
 				if p.Lang == "" {
 					return ""
 				}
-				return locale
+				return uikit.Locale()
 			}, set: func(p *prefsdata.Prefs, v string) { p.Lang = v }},
 		{group: "interface", id: "theme", label: T("prefs.l.theme", "Theme"), choices: []choice{
 			{"", T("prefs.o.light", "Light"), T("prefs.themeLight", "Theme: light")},

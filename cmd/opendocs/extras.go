@@ -28,6 +28,7 @@ import (
 	"github.com/elaous/opendocs/internal/filesworker"
 	"github.com/elaous/opendocs/internal/policy"
 	"github.com/elaous/opendocs/internal/readingorder"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 )
 
@@ -205,30 +206,16 @@ func openSharedSelection(u *ui, flow func() *canvas.TextFlow, scroller func() *c
 
 // --- the interface language ---------------------------------------------
 
-var (
-	catalog = i18n.Default()
-	locale  = "en"
-)
-
-// T is the text for a message id in the interface language, or def (English).
-func T(id, def string, args ...any) string { return catalog.Text(locale, id, def, args...) }
-
-// Tn is the text for a message that depends on the number n, in the plural form of the interface
-// language; the texts take n as their %d.
-func Tn(id, one, other string, n int, args ...any) string {
-	return catalog.Plural(locale, id, one, other, n, args...)
-}
-
 // languageNames are the interface languages on offer, by their own names.
 var languageNames = map[string]string{"en": "English", "es": "Español", "fr": "Français", "de": "Deutsch", "pt": "Português", "ar": "العربية", "he": "עברית", "en-x-plain": "English, plain words"}
 
 // setLocale changes the interface language: the components, the page's lang and
 // reading direction.
 func setLocale(code string) {
-	locale = code
-	components.Translate = func(id, def string) string { return catalog.Text(locale, id, def) }
-	components.FormatTime = func(t time.Time, _ bool) string { return i18n.DateTime(locale, t.Local()) }
-	components.TranslatePlural = func(id, one, other string, n int) string { return catalog.Plural(locale, id, one, other, n) }
+	uikit.SetLocale(code)
+	components.Translate = func(id, def string) string { return T(id, def) }
+	components.FormatTime = func(t time.Time, _ bool) string { return i18n.DateTime(uikit.Locale(), t.Local()) }
+	components.TranslatePlural = func(id, one, other string, n int) string { return Tn(id, one, other, n) }
 	root := js.Global().Get("document").Get("documentElement")
 	root.Call("setAttribute", "lang", code)
 	root.Call("setAttribute", "dir", i18n.Direction(code))
@@ -261,7 +248,7 @@ func languageMenu(u *ui, renderUI func()) []components.MenuItem {
 		if name == "" {
 			name = c
 		}
-		items = append(items, components.MenuItem{Label: name, Checked: c == locale, OnSelect: func() {
+		items = append(items, components.MenuItem{Label: name, Checked: c == uikit.Locale(), OnSelect: func() {
 			p := curPrefs
 			p.Lang = c
 			setPrefs(p) // kept, and the interface language changes
