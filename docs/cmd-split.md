@@ -1,6 +1,6 @@
 # Splitting cmd/opendocs: boundary map
 
-Status: proposed, awaiting the maintainer's agreement. No extraction MUST start before it is agreed (PLAN.md, Phase 3).
+Status: proposed, awaiting the maintainer's agreement. Extraction MUST NOT start until the maintainer agrees (PLAN.md, Phase 3).
 
 `cmd/opendocs` is about 18,500 lines in one `js/wasm` package. Earlier extractions (#98 to #106) moved pure logic into `internal/`; this map covers what remains. The coupling figures come from grep counts over every file in the package.
 
@@ -11,7 +11,7 @@ Every UI cluster calls these, so none can move before they do:
 - `T`, `Tn` and the globals `catalog` and `locale` (`extras.go`); about 57 files use them, and `setLocale` changes `locale` at runtime.
 - `btn`, `para`, `textarea` (`encpanel.go`), `lineInput` (`elements.go`), `selectOf` and `when` (`links.go`); about 35 files use them.
 - `lsGet` and `lsSet` (`encdir.go`, needs `syscall/js`); 16 files use them.
-- `choice` and `setting` (`prefsettings.go`), `curPrefs` and `setPrefs` (`prefs.go`), `pageBase`, `pageDoc` and `pageEndpoint` (`extras.go`), `addon` (`addons.go`).
+- the `choice` and `setting` types (`prefsettings.go`), `curPrefs` (a variable) and `setPrefs` (`prefs.go`), `pageBase`, `pageDoc` and `pageEndpoint` (`extras.go`), `addon` (`addons.go`).
 
 xango, components and i18n already build natively, so most of this MAY build natively.
 
@@ -23,7 +23,7 @@ xango, components and i18n already build natively, so most of this MAY build nat
 | `internal/localstore` | `lsGet`, `lsSet` | ~40 | js, with an in-memory native stub | Low |
 | `internal/people` | people, peopleremote, links | 536 | yes | Low: no `u.` references; `pageBase` passed in |
 | `internal/speech` | speech, speechextra, searchvault_js, whisperlocal | ~920 | partly; js files keep stubs | Low: `speechUI`, `speechHost`, `newSpeech`; one `u.enc` reference |
-| `internal/readaloud` | readaloud, readpiper, readhosted, voicesources, voicespanel | ~1,515 | partly | Medium: global `reader` used by 9 files |
+| `internal/readaloud` | readaloud, readpiper, readhosted, voicesources, voicespanel | ~1,515 | partly | Medium: global `reader`, referenced in `readaloud.go` and `voicesources.go` |
 | `internal/mapform` | map, map_off | 230 | logic yes | Low: `mapHolder` is embedded in `ui` |
 | `internal/themes` | theme, themelib | 287 | yes | Medium: `u.theme`, `u.themeLib`, `u.config`, `u.syncThemes` |
 | `internal/enc` (staged) | enc* | 3,288 | helpers only | High: `u.saver`, `u.enc`, `u.rerender`, `lockNow`, `encSwap` |
