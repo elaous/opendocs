@@ -4,10 +4,10 @@ package readaloud
 
 import (
 	"fmt"
-	"github.com/elaous/opendocs/internal/uikit"
 
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/voice/read"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 )
 

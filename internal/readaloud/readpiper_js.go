@@ -6,8 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"github.com/elaous/opendocs/internal/addonjs"
-	"github.com/elaous/opendocs/internal/jsbytes"
 	"io"
 	"math"
 	"net/url"
@@ -17,6 +15,8 @@ import (
 
 	"github.com/elaous/gojiberry/voice/read/hub"
 	"github.com/elaous/gojiberry/voice/read/piper"
+	"github.com/elaous/opendocs/internal/addonjs"
+	"github.com/elaous/opendocs/internal/jsbytes"
 	"github.com/elaous/xango/domrt"
 )
 

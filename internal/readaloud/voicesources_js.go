@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/elaous/opendocs/internal/uikit"
 	"net/url"
 	"strings"
 	"syscall/js"
@@ -16,6 +15,7 @@ import (
 	"github.com/elaous/gojiberry/voice/read"
 	"github.com/elaous/gojiberry/voice/read/hub"
 	"github.com/elaous/gojiberry/voice/read/piper"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 )
 

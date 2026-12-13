@@ -1,6 +1,4 @@
-// Package readaloud is the reader: reading the document aloud with the voices of the device, downloaded voices
-// or a hosted reader, and the Reader voices tab. The browser parts are built for js/wasm only; this file holds
-// what runs anywhere.
+// Package readaloud is the reader: reading the document aloud and the Reader voices tab.
 package readaloud
 
 // utf16Index lists, for each rune of s, the index of its first UTF-16 unit: the engine counts characters that way.

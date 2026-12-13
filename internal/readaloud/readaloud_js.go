@@ -5,8 +5,6 @@ package readaloud
 import (
 	"errors"
 	"fmt"
-	"github.com/elaous/opendocs/internal/prefsdata"
-	"github.com/elaous/opendocs/internal/uikit"
 	"strconv"
 	"strings"
 	"syscall/js"
@@ -14,6 +12,8 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/voice/read"
+	"github.com/elaous/opendocs/internal/prefsdata"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 )
 

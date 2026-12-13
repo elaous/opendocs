@@ -5,12 +5,12 @@ package readaloud
 import (
 	"context"
 	"encoding/json"
-	"github.com/elaous/opendocs/internal/jsbytes"
 	"io"
 
 	"syscall/js"
 
 	"github.com/elaous/gojiberry/voice/read/hosted"
+	"github.com/elaous/opendocs/internal/jsbytes"
 	"github.com/elaous/xango/domrt"
 )
 
