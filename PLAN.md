@@ -15,7 +15,7 @@ Last updated 2026-12-13. Phases 1 and 2 are merged (#113, #114, #120). Phase 3 i
 | Phase 1.4 unit tests | Merged in #113: `internal/canvasdoc`, the `internal/filesworker` stub, and the `ApplyReplace` and `UndoReplace` gaps (package coverage 64% to 86%). |
 | Phase 2.1, 2.3, 2.4 docs, README status section, changelog, roadmap | Merged in #114. |
 | Phase 2.2 gojiberry doc references | Merged in #120: references stay, `docs/gojiberry-docs.md` links them. |
-| Phase 3 | Boundary map in `docs/cmd-split.md` approved 2026-12-13. Extraction 1 (`internal/uikit`) is merged (#122); extraction 2 (`internal/localstore`) is merged (#123); extraction 3 (`internal/people`) is merged (#124); extraction 4 (`internal/mapform`) is merged (#125); extraction 5 (`internal/speech`, with `internal/addonjs`) is in a pull request. `themes`, `readaloud` and `enc` follow, approved 2026-12-13. The `extract-package` skill (`.claude/skills/extract-package`) holds the procedure. |
+| Phase 3 | Boundary map in `docs/cmd-split.md` approved 2026-12-13. Extraction 1 (`internal/uikit`) is merged (#122); extraction 2 (`internal/localstore`) is merged (#123); extraction 3 (`internal/people`) is merged (#124); extraction 4 (`internal/mapform`) is merged (#125); extraction 5 (`internal/speech`, with `internal/addonjs`) is merged (#126); extraction 6 (`internal/themes`) is in a pull request. `readaloud` and `enc` follow, approved 2026-12-13. The `extract-package` skill (`.claude/skills/extract-package`) holds the procedure. |
 | Phases 4 and 5 | Not started. |
 
 Each pull request MUST be reviewed by a fresh subagent and merged once clean, before the next phase starts. This file MAY be out of date once a later pull request merges.

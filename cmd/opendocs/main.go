@@ -31,6 +31,7 @@ import (
 	"github.com/elaous/gojiberry/migrate"
 	"github.com/elaous/gojiberry/saver"
 	"github.com/elaous/gojiberry/share"
+	"github.com/elaous/gojiberry/tokens"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/opendocs/internal/fidelity"
@@ -39,6 +40,7 @@ import (
 	"github.com/elaous/opendocs/internal/people"
 	"github.com/elaous/opendocs/internal/prefsdata"
 	"github.com/elaous/opendocs/internal/speech"
+	"github.com/elaous/opendocs/internal/themes"
 	"github.com/elaous/xango"
 	"github.com/elaous/xango/domrt"
 	"github.com/elaous/xango/domrt/browser"
@@ -63,8 +65,8 @@ type ui struct {
 	collabTimer                  bool
 	current                      func() docfile.Document // the document as it is being edited now
 	away                         awayState
-	theme                        themeState
-	themeLib                     themeLibState
+	theme                        themes.State
+	themeLib                     themes.Library
 	cfgx                         configExtra
 	collabConflicts              int
 	collabMerged, collabRejected int                        // the session's counts already announced (merged after offline, refused)
@@ -298,7 +300,7 @@ func main() {
 		}
 		u.docLang = d.Language()
 		u.fidelity.Restore(d)
-		u.loadTheme(d)
+		u.theme.Load(d)
 		u.loadSources(d)
 		if f := d.SourceFormat(); f != "" {
 			// A text file opened as it is: a copy to read; the mode can be switched to change the copy.
@@ -309,7 +311,7 @@ func main() {
 			}
 		}
 		canvas.SetCustomTableSchemes(d.TableSchemes())
-		state.Theme = u.canvasTheme()
+		state.Theme = u.theme.Canvas()
 		u.layout = d.PageLayout()
 		if flow != nil {
 			flow.Vertical = u.layout.Vertical
@@ -346,7 +348,7 @@ func main() {
 		d.Fonts = docfile.FromFonts(lib.Added())
 		d.SetLanguage(u.docLang)
 		d.SetImportReport(u.fidelity.Kept())
-		u.themeInto(&d)
+		u.theme.Into(&d)
 		u.applyLayout(&d, state.PageWidth(), state.PageHeight(), state.Setup.Margins)
 		u.keepSources(&d)
 		d.SetTableSchemes(canvas.CustomTableSchemes())
@@ -447,6 +449,18 @@ func main() {
 	u.speech = speech.New(func() { renderUI() })
 	u.speech.Key = u.speechKeyFor
 	u.speech.InstalledModel = installedModel
+	u.themeLib.Host = themes.Host{
+		Server: func() (string, string) {
+			if u.enc == nil {
+				return "", ""
+			}
+			return u.enc.dir.url, u.enc.dir.token
+		},
+		Current:    func() tokens.Set { return u.theme.Current() },
+		Share:      u.shareTheme,
+		ShareNodes: u.shareNodes,
+		AfterSync:  u.afterSync,
+	}
 	u.usage = newPrivacy(u.tab, &u.enc.dir)
 	u.usage.render = func() { renderUI(); redraw() } // redraw refreshes #state
 	u.fidelity.Render = func() { renderUI() }
