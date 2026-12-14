@@ -3,7 +3,6 @@
 package main
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"syscall/js"
@@ -24,26 +23,22 @@ func chosenServerStore() (url string, adapter docstore.Adapter, ok bool) {
 	if lsGet(enc.LocationKey) != "server" {
 		return "", nil, false
 	}
-	u := lsGet(dirURLKey)
-	if u == "" || lsGet(dirOKKey) != u {
+	u := lsGet(enc.DirURLKey)
+	if u == "" || lsGet(enc.DirOKKey) != u {
 		return "", nil, false // only a server the person confirmed
 	}
 	clean, host, err := policy.CheckDirURL(u)
 	if err != nil {
 		return "", nil, false
 	}
-	d := &dirUI{url: clean} // only for the sign-in token, kept the way the page keeps it
-	if tok := lsGet(dirTokenKey); tok != "" && lsGet(dirTokenURLKey) == clean {
-		d.token = tok
-	}
 	enc.UseServerScope(host)
-	return clean, docstore.NewHTTPAdapter(clean, &http.Client{Transport: serverauth.BearerTransport{Token: func(ctx context.Context) (string, error) { return d.sessionToken(ctx) }}}), true
+	return clean, docstore.NewHTTPAdapter(clean, &http.Client{Transport: serverauth.BearerTransport{Token: enc.ServerToken(clean)}}), true
 }
 
 // locationNodes is the choice of where the encrypted store lives, shown with the server settings once a
 // server is confirmed: a checkbox, and once the choice differs from what is loaded, a button that
 // reloads the page to apply it (the store a page works on is fixed for the whole visit).
-func (d *dirUI) locationNodes(e *encUI) []xango.Node {
+func locationNodes(e *encUI) []xango.Node {
 	want := lsGet(enc.LocationKey) == "server"
 	nodes := []xango.Node{
 		components.Checkbox(components.CheckboxProps{

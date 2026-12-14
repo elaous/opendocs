@@ -34,7 +34,6 @@ import (
 	"github.com/elaous/gojiberry/tokens"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/internal/canvasdoc"
-	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/opendocs/internal/fidelity"
 	"github.com/elaous/opendocs/internal/filesworker"
 	"github.com/elaous/opendocs/internal/keymap"
@@ -51,6 +50,8 @@ import (
 	"strings"
 	"syscall/js"
 	"time"
+
+	"github.com/elaous/opendocs/internal/enc"
 )
 
 // ui is the DOM side's state.
@@ -403,7 +404,7 @@ func main() {
 	u.enc.dir.Host.Render = u.enc.render
 	u.enc.dir.Host.Changed = u.syncServerTarget
 	u.applyServerTarget() // a server confirmed on an earlier visit is a target from the start
-	u.enc.dir.loadOwner() // now that the page can be drawn again, the owner key kept out of reach can be loaded
+	u.enc.dir.LoadOwner() // now that the page can be drawn again, the owner key kept out of reach can be loaded
 	u.watchEncConfig()
 	u.saver.ProtectionAvailable = func(target string) bool { return target == enc.Target() && u.enc.store.Enabled() }
 	u.saver.OnChange = func() {
@@ -456,7 +457,7 @@ func main() {
 			if u.enc == nil {
 				return "", ""
 			}
-			return u.enc.dir.url, u.enc.dir.token
+			return u.enc.dir.URL(), u.enc.dir.Token()
 		},
 		Current:    func() tokens.Set { return u.theme.Current() },
 		Share:      u.shareTheme,

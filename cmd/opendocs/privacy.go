@@ -16,6 +16,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/telemetry"
 	"github.com/elaous/gojiberry/transfer"
+	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 )
@@ -61,15 +62,15 @@ type privacyUI struct {
 
 // newPrivacy builds the collector with consent off, restores the person's earlier choice and applies
 // what the browser asks for (Do Not Track, Global Privacy Control).
-func newPrivacy(tab string, dir *dirUI) *privacyUI {
+func newPrivacy(tab string, dir *enc.Dir) *privacyUI {
 	p := &privacyUI{col: telemetry.NewCollector(nil), started: time.Now(), lastTab: tab}
 	p.endpoint = func() string {
-		if dir.url == "" {
+		if dir.URL() == "" {
 			return ""
 		}
-		return strings.TrimRight(dir.url, "/") + "/telemetry"
+		return strings.TrimRight(dir.URL(), "/") + "/telemetry"
 	}
-	p.host = dir.host
+	p.host = dir.Hostname
 	if n, err := strconv.Atoi(lsGet(sampleKey)); err == nil && slices.Contains(sampleRates, n) {
 		p.col.SetSampling(n, nil)
 	}

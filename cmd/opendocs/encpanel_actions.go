@@ -10,8 +10,9 @@ import (
 	"github.com/elaous/gojiberry/saver"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/encstore"
-	"github.com/elaous/opendocs/internal/enc"
 	"strings"
+
+	"github.com/elaous/opendocs/internal/enc"
 )
 
 // passkeyFailed turns a failed ceremony into what the person is told. A closed prompt is a notice,
