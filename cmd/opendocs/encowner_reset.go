@@ -156,22 +156,22 @@ func (d *dirUI) cancelReset(ctx context.Context) error {
 }
 
 // confirmStep asks before a step that cannot be taken back, then runs it.
-func (d *dirUI) confirmStep(e *encUI, title, text string, run func(context.Context) error) {
-	if d.ask == nil {
+func (d *dirUI) confirmStep(title, text string, run func(context.Context) error) {
+	if d.Host.Ask == nil {
 		return
 	}
-	d.ask(title, text, func() { e.run(run) })
-	e.render()
+	d.Host.Ask(title, text, func() { d.Host.Run(run) })
+	d.Host.Render()
 }
 
 // replacePanel is the buttons and notes for replacing the owner key; row gets the buttons.
-func (d *dirUI) replacePanel(e *encUI, busy bool) (row, notes []xango.Node) {
+func (d *dirUI) replacePanel(busy bool) (row, notes []xango.Node) {
 	switch {
 	case d.owner.pending != nil:
 		row = append(row,
-			btn("dir-owner-reset-complete", T("dir.owner.resetComplete", "Complete the reset"), func() { e.run(d.completeReset) }, busy),
+			btn("dir-owner-reset-complete", T("dir.owner.resetComplete", "Complete the reset"), func() { d.Host.Run(d.completeReset) }, busy),
 			btn("dir-owner-reset-giveup", T("dir.owner.resetGiveUp", "Give up the reset here"), func() {
-				d.confirmStep(e, T("dir.owner.resetGiveUp", "Give up the reset here"),
+				d.confirmStep(T("dir.owner.resetGiveUp", "Give up the reset here"),
 					T("dir.owner.confirmGiveUp", "Drop the new key made for the reset? The request stays on the server until it is cancelled or completed; completing it needs this key."),
 					func(context.Context) error { d.dropPending(); return nil })
 			}, busy))
@@ -182,19 +182,19 @@ func (d *dirUI) replacePanel(e *encUI, busy bool) (row, notes []xango.Node) {
 				btn("dir-owner-pending-download", T("enc.download", "Download"), func() { transfer.Download("owner-key.txt", "text/plain", []byte(d.owner.pendingSec+"\n")) }, false))))
 	case d.owner.key == nil:
 		row = append(row, btn("dir-owner-reset-request", T("dir.owner.resetRequest", "I lost my owner key…"), func() {
-			d.confirmStep(e, T("dir.owner.resetRequest", "I lost my owner key…"),
+			d.confirmStep(T("dir.owner.resetRequest", "I lost my owner key…"),
 				T("dir.owner.confirmReset", "Ask the directory to replace the owner key of your address? It waits 24 hours before it accepts a new one, and the holder of the old key can cancel the reset in that time. Until then nothing changes."),
 				d.requestReset)
 		}, busy))
 	}
 	if d.owner.key != nil {
 		row = append(row, btn("dir-owner-rotate", T("dir.owner.rotate", "Replace the owner key…"), func() {
-			d.confirmStep(e, T("dir.owner.rotate", "Replace the owner key…"),
+			d.confirmStep(T("dir.owner.rotate", "Replace the owner key…"),
 				T("dir.owner.confirmRotate", "Make a new owner key and replace the current one? The old key and its backup stop working; the new key's backup is shown to save."),
 				d.rotateOwner)
 		}, busy))
 		if !d.owner.resetSince.IsZero() {
-			row = append(row, btn("dir-owner-reset-cancel", T("dir.owner.resetCancel", "Cancel the reset"), func() { e.run(d.cancelReset) }, busy))
+			row = append(row, btn("dir-owner-reset-cancel", T("dir.owner.resetCancel", "Cancel the reset"), func() { d.Host.Run(d.cancelReset) }, busy))
 		}
 	}
 	return row, notes

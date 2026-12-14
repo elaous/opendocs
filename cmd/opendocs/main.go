@@ -399,9 +399,9 @@ func main() {
 	u.saver.Author = state.Author // recorded as who saved each version
 	u.saver.PackKeys = u.enc.store.PackKeys
 	u.enc.swap = u.encSwap
-	u.enc.dir.ask = u.saver.Asker.AskWith
-	u.enc.dir.render = u.enc.render
-	u.enc.dir.changed = u.syncServerTarget
+	u.enc.dir.Host.Ask = u.saver.Asker.AskWith
+	u.enc.dir.Host.Render = u.enc.render
+	u.enc.dir.Host.Changed = u.syncServerTarget
 	u.applyServerTarget() // a server confirmed on an earlier visit is a target from the start
 	u.enc.dir.loadOwner() // now that the page can be drawn again, the owner key kept out of reach can be loaded
 	u.watchEncConfig()

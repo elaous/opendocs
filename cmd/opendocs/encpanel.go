@@ -175,6 +175,7 @@ func newEncOff(browser docstore.Adapter, render func(), why error) (*encUI, erro
 	e.hookStore()
 	e.pending = components.NewPending(render)
 	e.dir = newDirUI()
+	e.hostDir()
 	return e, nil
 }
 
@@ -195,6 +196,7 @@ func newEnc(browser docstore.Adapter, render func()) (*encUI, error) {
 	e.hookStore()
 	e.pending = components.NewPending(render)
 	e.dir = newDirUI()
+	e.hostDir()
 	return e, nil
 }
 
@@ -664,4 +666,13 @@ func recoveryCheckDue() (due, never bool) {
 	}
 	last := at(enc.RecoveryCheckedKey())
 	return encstore.CheckDue(time.Now(), last, at(enc.RecoverySnoozeKey()), encstore.ReminderEvery), last.IsZero()
+}
+
+// hostDir fills dirUI.Host from the panel; main.go sets Ask, Render, Changed.
+func (e *encUI) hostDir() {
+	e.dir.Host.Run = e.run
+	e.dir.Host.Busy = func() bool { return e.pending.Busy() }
+	e.dir.Host.Store = func() *encstore.Store { return e.store }
+	e.dir.Host.Pick = func(key string) { e.draft, e.confirm = key, "" }
+	e.dir.Host.Location = func() []xango.Node { return e.dir.locationNodes(e) }
 }
