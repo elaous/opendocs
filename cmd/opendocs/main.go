@@ -43,6 +43,7 @@ import (
 	"github.com/elaous/opendocs/internal/readaloud"
 	"github.com/elaous/opendocs/internal/speech"
 	"github.com/elaous/opendocs/internal/themes"
+	"github.com/elaous/opendocs/internal/zine"
 	"github.com/elaous/xango"
 	"github.com/elaous/xango/domrt"
 	"github.com/elaous/xango/domrt/browser"
@@ -191,6 +192,7 @@ func main() {
 	lib := &fonts.Library{Blobs: saver.Blobs(store)}
 	u.transfer = transfer.Default()
 	remote.Register(u.transfer, filesworker.CallFiles) // HTML, RTF, EPUB, PDF, OpenDocument, Word out; Word, HTML, OpenDocument and PDF in: done by the file worker
+	zine.Register(u.transfer, filesworker.CallFiles)
 
 	stage := canvas.NewStage(nil, 0, 0)
 	canvasEl, inputEl := doc.GetElementByID("stage"), doc.GetElementByID("input")
@@ -745,6 +747,7 @@ func main() {
 			}))
 			panel = xango.Frag(
 				fidelity,
+				imposeNote(u.fidelity.Format),
 				components.Transfer(components.TransferProps{
 					Imports: imports, Exports: exports,
 					// The formats are done by the file worker, which a request waits for: both run in a goroutine

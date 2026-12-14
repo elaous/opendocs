@@ -8,12 +8,27 @@ The "Download as" menu groups what the page can export:
 
 | Group | Formats |
 | --- | --- |
-| Documents | docx, odt, pdf, rtf, epub |
+| Documents | docx, odt, pdf, imposed PDFs (see Zine layouts), rtf, epub |
 | Web and text | html, markdown, text |
 | Data | json, proto-text, proto |
 | opendocs | `.open`, the editor's own file, which carries the version history |
 
 Markdown is also the editor's starting text; the canvas owns the text once it is edited. The text formats are covered by the `exp_textformats` end-to-end tests.
+
+## Zine layouts
+
+An imposed PDF is an export option, not a view: the Import/Export tab offers the document as a PDF with its pages rearranged for folded print. The file worker writes the ordinary PDF, then `internal/zine` places its pages on the sides of larger sheets.
+
+| Format | Sheet | Print and fold |
+| --- | --- | --- |
+| `pdf-saddle-stitch` | Two pages side by side on every side | Print double-sided, flipped on the short edge; fold the stack in half and staple the fold. |
+
+Imposition changes the file in these ways, and the fidelity panel says so:
+
+- The pages are not in reading order, and each side is twice the page width.
+- Blank pages are added at the end so the page count fills the last sheet (a multiple of four for saddle-stitch).
+- Every page is scaled to fit a cell the size of the first page, keeping its proportions.
+- Pages are placed as they are: no bleed, crop marks or inner margin yet.
 
 ## Fidelity
 
