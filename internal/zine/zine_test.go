@@ -136,3 +136,27 @@ func TestHandleImposesAnExportAndReportsIt(t *testing.T) {
 		t.Errorf("other formats go to the worker: %v", err)
 	}
 }
+
+func TestFitKeepsProportionsAndCentres(t *testing.T) {
+	x, y, w, h := fit(map[string]float64{"w": 400, "h": 300}, 300, 300, 400)
+	if w != 300 || h != 225 || x != 300 || y != 87.5 {
+		t.Errorf("fit = %v %v %v %v", x, y, w, h)
+	}
+	if x, y, w, h = fit(map[string]float64{"w": 150, "h": 200}, 0, 300, 400); w != 300 || h != 400 || x != 0 || y != 0 {
+		t.Errorf("a half-size page scales up to the cell: %v %v %v %v", x, y, w, h)
+	}
+}
+
+func TestFormatNamesRoundTrip(t *testing.T) {
+	if l, ok := LayoutOf(Format(SaddleStitch)); !ok || l != SaddleStitch {
+		t.Errorf("LayoutOf(Format) = %q, %v", l, ok)
+	}
+	for _, f := range []string{"pdf", "pdf-", "pdf-tri-fold", "docx"} {
+		if _, ok := LayoutOf(f); ok {
+			t.Errorf("%q is not an imposed format", f)
+		}
+	}
+	if _, err := Handle("import", Format(SaddleStitch), nil); err == nil {
+		t.Error("an imposed format cannot be imported")
+	}
+}

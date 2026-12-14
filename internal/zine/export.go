@@ -2,6 +2,7 @@ package zine
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/elaous/gojiberry/docfile"
@@ -80,7 +81,9 @@ func Handle(op, format string, in []byte) ([]byte, error) {
 			return nil, err
 		}
 		r.Format = format
-		r.Losses = append(r.Losses, export.Loss{Feature: export.FeatPageSize, Treatment: export.Simplified})
+		if !slices.ContainsFunc(r.Losses, func(l export.Loss) bool { return l.Feature == export.FeatPageSize }) {
+			r.Losses = append(r.Losses, export.Loss{Feature: export.FeatPageSize, Treatment: export.Simplified})
+		}
 		return json.Marshal(r)
 	}
 	return nil, serve.ErrUnknownOp

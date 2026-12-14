@@ -52,7 +52,8 @@ func Impose(src []byte, l Layout) (out []byte, err error) {
 			if p == 0 {
 				continue
 			}
-			pdf.UseImportedTemplate(template(p), float64(i)*cw, 0, cw, ch)
+			x, y, w, h := fit(sizes[p]["/MediaBox"], float64(i)*cw, cw, ch)
+			pdf.UseImportedTemplate(template(p), x, y, w, h)
 		}
 	}
 	for _, s := range Sheets(n, l) {
@@ -66,4 +67,15 @@ func pageSizes(rs *io.ReadSeeker) map[int]map[string]map[string]float64 {
 	var probe gopdf.GoPdf
 	probe.Start(gopdf.Config{PageSize: *gopdf.PageSizeA4})
 	return probe.GetStreamPageSizes(rs)
+}
+
+// fit scales a page to the largest size that fits the cell at x, keeping its proportions, centred.
+func fit(page map[string]float64, x, cw, ch float64) (px, py, w, h float64) {
+	pw, ph := page["w"], page["h"]
+	if pw <= 0 || ph <= 0 {
+		return x, 0, cw, ch
+	}
+	scale := min(cw/pw, ch/ph)
+	w, h = pw*scale, ph*scale
+	return x + (cw-w)/2, (ch - h) / 2, w, h
 }

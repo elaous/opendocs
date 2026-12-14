@@ -27,7 +27,7 @@ Imposition changes the file in these ways, and the fidelity panel says so:
 
 - The pages are not in reading order, and each side is twice the page width.
 - Blank pages are added at the end so the page count fills the last sheet (a multiple of four for saddle-stitch).
-- Every page is placed in a cell the size of the first page.
+- Every page is scaled to fit a cell the size of the first page, keeping its proportions.
 - Pages are placed as they are: no bleed, crop marks or inner margin yet.
 
 ## Fidelity
