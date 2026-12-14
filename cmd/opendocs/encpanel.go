@@ -13,6 +13,7 @@ import (
 	"github.com/elaous/gojiberry/saver"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/encstore"
+	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/opendocs/internal/policy"
 	"github.com/elaous/xango"
 	"strings"
@@ -25,7 +26,7 @@ import (
 // owner's keys set up here, in the page. A static page has no server for a passkey to sign in
 // to, so the passkey is a local one (client.CreateLocal / DeriveKey): the browser's
 // authenticator derives the encryption key, nothing is sent anywhere. Encryption is OFF unless
-// the person turns it on; the keys' public halves are kept on this device (encConfigKey), the
+// the person turns it on; the keys' public halves are kept on this device (enc.ConfigKey()), the
 // private side is in memory only, while unlocked.
 //
 // Every change to the keys is a transaction in encstore (a journal, each file read back, the old
@@ -107,7 +108,7 @@ func readEncConfig() (cfg encstore.Config, err error) {
 			cfg, err = encstore.Config{}, errors.New("the browser's storage could not be read")
 		}
 	}()
-	v := js.Global().Get("localStorage").Call("getItem", encConfigKey)
+	v := js.Global().Get("localStorage").Call("getItem", enc.ConfigKey())
 	if v.IsNull() || v.IsUndefined() {
 		return encstore.Config{}, nil
 	}
@@ -125,13 +126,13 @@ func writeEncConfig(cfg encstore.Config) (err error) {
 	}()
 	ls := js.Global().Get("localStorage")
 	if len(cfg.Owners) == 0 && cfg.Pending == nil {
-		ls.Call("removeItem", encConfigKey)
-		ls.Call("removeItem", encSealedKey)
+		ls.Call("removeItem", enc.ConfigKey())
+		ls.Call("removeItem", enc.SealedKey())
 		return nil
 	}
 	b, _ := json.Marshal(cfg)
-	ls.Call("setItem", encConfigKey, string(b))
-	ls.Call("setItem", encSealedKey, "1")
+	ls.Call("setItem", enc.ConfigKey(), string(b))
+	ls.Call("setItem", enc.SealedKey(), "1")
 	return nil
 }
 
@@ -145,19 +146,19 @@ func reloadEncConfig() (encstore.Config, error) {
 
 func encSealedHint() bool {
 	defer func() { _ = recover() }()
-	v := js.Global().Get("localStorage").Call("getItem", encSealedKey)
+	v := js.Global().Get("localStorage").Call("getItem", enc.SealedKey())
 	return !v.IsNull() && !v.IsUndefined() && v.String() == "1"
 }
 
 func newEncStore(browser docstore.Adapter, cfg encstore.Config) (*encstore.Store, error) {
-	st, err := encstore.New(browser, encTarget, cfg)
+	st, err := encstore.New(browser, enc.Target(), cfg)
 	if err != nil {
 		return nil, err
 	}
 	// Capacity is counted in the characters localStorage keeps (some browsers count 2 bytes each):
 	// 5 Mi characters is the least any of them gives.
 	st.Persist, st.Reload = writeEncConfig, reloadEncConfig
-	if encTarget == "browser" {
+	if enc.Target() == "browser" {
 		st.Capacity = 5 << 20 // a server has no such limit
 	}
 	return st, nil
@@ -200,12 +201,12 @@ func newEnc(browser docstore.Adapter, render func()) (*encUI, error) {
 // target is the browser target as it stands: the encrypted adapter when encryption is on.
 func (e *encUI) target() saver.Target {
 	if e.broken != nil {
-		return saver.Target{Name: encTarget, Label: encLabel(T("enc.browserLabelBroken", "This browser (read-only: key configuration lost)"), "%s (read-only: key configuration lost)"), Adapter: encstore.ReadOnly(e.browser, e.broken), Capacity: encCapacity()}
+		return saver.Target{Name: enc.Target(), Label: enc.Label(T("enc.browserLabelBroken", "This browser (read-only: key configuration lost)"), "%s (read-only: key configuration lost)"), Adapter: encstore.ReadOnly(e.browser, e.broken), Capacity: enc.Capacity()}
 	}
 	if e.store.Enabled() {
-		return saver.Target{Name: encTarget, Label: encLabel(T("enc.browserLabel", "This browser (encrypted)"), "%s (encrypted)"), Adapter: e.store.Adapter(), Capacity: encCapacity()}
+		return saver.Target{Name: enc.Target(), Label: enc.Label(T("enc.browserLabel", "This browser (encrypted)"), "%s (encrypted)"), Adapter: e.store.Adapter(), Capacity: enc.Capacity()}
 	}
-	return saver.Target{Name: encTarget, Label: encLabel(browserLabel, "%s"), Adapter: e.browser, Capacity: encCapacity()}
+	return saver.Target{Name: enc.Target(), Label: enc.Label(browserLabel, "%s"), Adapter: e.browser, Capacity: enc.Capacity()}
 }
 
 // state is what #state says about it, for the e2e test.
@@ -322,7 +323,7 @@ func (u *ui) watchEncConfig() {
 			return nil
 		}
 		key := args[0].Get("key")
-		if key.IsNull() || key.IsUndefined() || key.String() == encConfigKey {
+		if key.IsNull() || key.IsUndefined() || key.String() == enc.ConfigKey() {
 			u.encConfigChanged()
 		}
 		return nil
@@ -375,10 +376,10 @@ func (u *ui) encBrokenPanel() xango.Node {
 		para("enc-broken", title, true),
 		para("enc-broken-text", T("enc.brokenText", "The documents in this browser's store are encrypted, but the list of their keys is gone or damaged, so this page does not know the store's keys. The store is read-only: nothing new is saved here (saving plain text next to the ciphertext would be wrong). If you hold one of the store's keys, restore from the files: that key opens them and becomes the store's only key (add the others again afterwards; files whose lists were signed by another key than the one you restore with may not restore, and then only Erase is left). Otherwise erase the store."), false)}
 	kids = append(kids, u.keyListImportNodes()...)
-	if client.Supported() && client.LocalCredential(encSlot) != "" {
+	if client.Supported() && client.LocalCredential(enc.Slot()) != "" {
 		kids = append(kids, btn("enc-restore-passkey", T("enc.restorePasskey", "Restore with my passkey"), func() {
 			u.encRestore(func(ctx context.Context) (encstore.NewKey, error) {
-				_, secret, err := client.DeriveLocal(ctx, encSlot, encrypt.PRFSalt)
+				_, secret, err := client.DeriveLocal(ctx, enc.Slot(), encrypt.PRFSalt)
 				if err != nil {
 					return encstore.NewKey{}, e.passkeyFailed(err)
 				}
@@ -615,7 +616,7 @@ func (u *ui) recoveryAdvice() []xango.Node {
 			}
 			rows = append(rows, para("enc-check-due", text, false),
 				btn("enc-check-later", T("enc.checkLater", "Remind me in a week"), func() {
-					lsSet(recoverySnoozeKey, time.Now().UTC().Add(encstore.SnoozeFor).Format(time.RFC3339))
+					lsSet(enc.RecoverySnoozeKey(), time.Now().UTC().Add(encstore.SnoozeFor).Format(time.RFC3339))
 					u.rerender()
 				}, false))
 		}
@@ -643,7 +644,7 @@ func (u *ui) encCheckRecovery() {
 	case err == nil:
 		e.checkOK = true
 		e.checkMsg = T("enc.checkOK", "Yes: this is a recovery key of this store. It would unlock it.")
-		lsSet(recoveryCheckedKey, time.Now().UTC().Format(time.RFC3339))
+		lsSet(enc.RecoveryCheckedKey(), time.Now().UTC().Format(time.RFC3339))
 	case errors.Is(err, encstore.ErrNotAKey):
 		e.checkOK = false
 		e.checkMsg = T("enc.checkNo", "No: this is a key, but not one of this store's recovery keys.")
@@ -661,6 +662,6 @@ func recoveryCheckDue() (due, never bool) {
 		t, _ := time.Parse(time.RFC3339, lsGet(key))
 		return t
 	}
-	last := at(recoveryCheckedKey)
-	return encstore.CheckDue(time.Now(), last, at(recoverySnoozeKey), encstore.ReminderEvery), last.IsZero()
+	last := at(enc.RecoveryCheckedKey())
+	return encstore.CheckDue(time.Now(), last, at(enc.RecoverySnoozeKey()), encstore.ReminderEvery), last.IsZero()
 }

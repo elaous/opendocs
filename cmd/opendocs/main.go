@@ -34,6 +34,7 @@ import (
 	"github.com/elaous/gojiberry/tokens"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/internal/canvasdoc"
+	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/opendocs/internal/fidelity"
 	"github.com/elaous/opendocs/internal/filesworker"
 	"github.com/elaous/opendocs/internal/keymap"
@@ -376,7 +377,7 @@ func main() {
 		u.enc.target(),
 		{Name: "memory", Label: "Memory", Adapter: store, Capacity: 16 << 20},
 	}
-	if encTarget != "browser" {
+	if enc.Target() != "browser" {
 		targets = append(targets, saver.Target{Name: "browser", Label: browserLabel, Adapter: browserStore, Capacity: 5 << 20})
 	}
 	u.current = currentDoc
@@ -404,7 +405,7 @@ func main() {
 	u.applyServerTarget() // a server confirmed on an earlier visit is a target from the start
 	u.enc.dir.loadOwner() // now that the page can be drawn again, the owner key kept out of reach can be loaded
 	u.watchEncConfig()
-	u.saver.ProtectionAvailable = func(target string) bool { return target == encTarget && u.enc.store.Enabled() }
+	u.saver.ProtectionAvailable = func(target string) bool { return target == enc.Target() && u.enc.store.Enabled() }
 	u.saver.OnChange = func() {
 		t, _ := u.saver.Where()
 		rememberTarget(t)
@@ -434,7 +435,7 @@ func main() {
 	state.Comments.Roster = u.people // comments name people by handle, never by an address that is not theirs to show
 	u.people.Links.Use, u.people.Links.Stop = u.useShareLink, u.stopShareLink
 	u.people.Remote = func() (*docstore.HTTPAdapter, string, bool) {
-		if encTarget == "server" || u.saver.Target() != serverTarget || u.saver.ID() == "" {
+		if enc.Target() == "server" || u.saver.Target() != serverTarget || u.saver.ID() == "" {
 			return nil, "", false
 		}
 		t, ok := u.serverStore()

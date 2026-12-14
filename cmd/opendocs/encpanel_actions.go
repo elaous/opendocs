@@ -10,6 +10,7 @@ import (
 	"github.com/elaous/gojiberry/saver"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/encstore"
+	"github.com/elaous/opendocs/internal/enc"
 	"strings"
 )
 
@@ -64,7 +65,7 @@ func (e *encUI) wrapDo(f func(ctx context.Context) error) func(ctx context.Conte
 func (e *encUI) makePasskey(ctx context.Context) (encstore.NewKey, error) {
 	e.notice = ""
 	if e.pendingCred == "" {
-		id, err := client.CreateLocal(ctx, encSlot, T("enc.passkeyRP", "Gojiberry showcase"), T("enc.passkeyUser", "Showcase owner"))
+		id, err := client.CreateLocal(ctx, enc.Slot(), T("enc.passkeyRP", "Gojiberry showcase"), T("enc.passkeyUser", "Showcase owner"))
 		if err != nil {
 			return encstore.NewKey{}, e.passkeyFailed(err)
 		}
@@ -85,8 +86,8 @@ func (e *encUI) makePasskey(ctx context.Context) (encstore.NewKey, error) {
 func (e *encUI) forgetPasskey() {
 	prev := e.pendingCred
 	e.pendingCred, e.noPRF = "", false
-	if prev != "" && client.LocalCredential(encSlot) == prev {
-		client.ForgetLocal(encSlot)
+	if prev != "" && client.LocalCredential(enc.Slot()) == prev {
+		client.ForgetLocal(enc.Slot())
 	}
 	e.notice = T("enc.passkey.forgotten", "Forgotten here. The passkey is still in your authenticator: delete it in your browser's or authenticator's passkey settings if you do not want it.")
 	e.render()
@@ -97,10 +98,10 @@ func (e *encUI) forgetPasskey() {
 // afterUnlock shows the real names of the confidential documents and folders now that they can
 // be read, on the target in use.
 func (u *ui) afterUnlock(ctx context.Context) error {
-	if t, _ := u.saver.Where(); t != encTarget {
+	if t, _ := u.saver.Where(); t != enc.Target() {
 		return nil
 	}
-	list, trashed, folders, err := u.saver.Saver.Overview(ctx, encTarget)
+	list, trashed, folders, err := u.saver.Saver.Overview(ctx, enc.Target())
 	if err != nil {
 		return err
 	}
@@ -182,7 +183,7 @@ func (u *ui) encUnlockPasskey() {
 	e := u.enc
 	e.notice = ""
 	e.run(func(ctx context.Context) error {
-		_, secret, err := client.DeriveLocal(ctx, encSlot, encrypt.PRFSalt)
+		_, secret, err := client.DeriveLocal(ctx, enc.Slot(), encrypt.PRFSalt)
 		if err != nil {
 			return e.passkeyFailed(err)
 		}
@@ -300,7 +301,7 @@ func (u *ui) encDisable() {
 		if !e.store.Unlocked() {
 			return errors.New(T("enc.unlockFirst", "Unlock the store first: turning encryption off decrypts what is saved."))
 		}
-		list, trashed, folders, err := u.saver.Saver.Overview(ctx, encTarget)
+		list, trashed, folders, err := u.saver.Saver.Overview(ctx, enc.Target())
 		if err != nil {
 			return err
 		}
@@ -317,7 +318,7 @@ func (u *ui) encDisable() {
 		if err := e.store.Disable(ctx); err != nil {
 			return err
 		}
-		client.ForgetLocal(encSlot)
+		client.ForgetLocal(enc.Slot())
 		forgetStoreMemory()
 		u.encSwap()
 		u.saver.Forget()
@@ -333,7 +334,7 @@ func (u *ui) encErase() {
 		if err := e.store.Erase(ctx); err != nil {
 			return err
 		}
-		client.ForgetLocal(encSlot)
+		client.ForgetLocal(enc.Slot())
 		forgetStoreMemory()
 		e.eraseTyping, e.eraseWord, e.setup, e.broken = false, "", false, nil
 		e.prep, e.peopleKey, e.pendingCred, e.noPRF = nil, nil, "", false

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/elaous/opendocs/internal/enc"
 	"strconv"
 
 	"github.com/elaous/gojiberry/canvas"
@@ -56,7 +57,7 @@ func (u *ui) adapterFor(target string) docstore.Adapter {
 // uses the per-device key the browser keeps non-extractable (searchvault_js.go).
 func (u *ui) searchKeyFor(target string) ([]byte, searchindex.SealedVault) {
 	var secret []byte
-	if e := u.enc; e != nil && target == encTarget && (e.broken != nil || e.store.Enabled()) {
+	if e := u.enc; e != nil && target == enc.Target() && (e.broken != nil || e.store.Enabled()) {
 		if e.broken != nil {
 			return nil, nil
 		}

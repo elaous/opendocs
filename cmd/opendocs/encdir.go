@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/elaous/opendocs/internal/enc"
 	"io"
 	"net/http"
 	"net/url"
@@ -360,7 +361,7 @@ func (d *dirUI) settingsPanel(e *encUI) []xango.Node {
 		OnChange: func(on bool) { d.setRequireOwner(on, e) },
 	}))
 	if d.dir != nil {
-		if encTarget != "server" {
+		if enc.Target() != "server" {
 			nodes = append(nodes, para("dir-server-store", T("dir.serverStore", "Documents can also be saved to this server (Save tab, Save to). The server can read them."), false))
 		}
 		nodes = append(nodes, d.locationNodes(e)...)
