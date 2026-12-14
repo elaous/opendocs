@@ -1,59 +1,60 @@
 //go:build js && wasm
 
-package main
+package enc
 
 import (
 	"context"
 	"errors"
+	"strings"
+
 	"github.com/elaous/gojiberry/auth/passkey/client"
 	"github.com/elaous/gojiberry/docstore/encrypt"
 	"github.com/elaous/gojiberry/saver"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/encstore"
-	"github.com/elaous/opendocs/internal/enc"
-	"strings"
+	"github.com/elaous/opendocs/internal/uikit"
 )
 
 // passkeyFailed turns a failed ceremony into what the person is told. A closed prompt is a notice,
 // not silence and not an alarm; the other failures say what happened and what to do.
-func (e *encUI) passkeyFailed(err error) error {
+func (e *UI) passkeyFailed(err error) error {
 	switch {
 	case errors.Is(err, client.ErrTimedOut):
-		return &shownError{Msg: T("enc.passkey.timedOut", "The passkey prompt timed out before anything was chosen. Nothing was changed: try again."), Err: err}
+		return &ShownError{Msg: uikit.T("enc.passkey.timedOut", "The passkey prompt timed out before anything was chosen. Nothing was changed: try again."), Err: err}
 	case errors.Is(err, client.ErrNotVerified):
-		return &shownError{Msg: T("enc.passkey.notVerified", "The authenticator could not verify you (a wrong PIN or fingerprint, or no screen lock is set up on this device). Nothing was changed."), Err: err}
+		return &ShownError{Msg: uikit.T("enc.passkey.notVerified", "The authenticator could not verify you (a wrong PIN or fingerprint, or no screen lock is set up on this device). Nothing was changed."), Err: err}
 	case errors.Is(err, client.ErrCancelled):
-		e.notice = T("enc.passkey.cancelled", "The passkey prompt was closed or refused, so nothing was changed. If you did not close it, the authenticator may not have been able to verify you, or the prompt may have timed out: try again.")
-		return errHandled
+		e.notice = uikit.T("enc.passkey.cancelled", "The passkey prompt was closed or refused, so nothing was changed. If you did not close it, the authenticator may not have been able to verify you, or the prompt may have timed out: try again.")
+		return ErrHandled
 	case errors.Is(err, client.ErrNoPRF):
 		e.noPRF = true
-		return &shownError{Msg: T("enc.passkey.noPRF", "This passkey cannot be used to encrypt (the authenticator does not support the PRF extension). A passkey for this site was still created on it: delete it in your browser's or authenticator's passkey settings (it is called \"%s\"). Use another passkey, an SSH key or a recovery key instead.", T("enc.passkeyUser", "Showcase owner")), Err: err}
+		return &ShownError{Msg: uikit.T("enc.passkey.noPRF", "This passkey cannot be used to encrypt (the authenticator does not support the PRF extension). A passkey for this site was still created on it: delete it in your browser's or authenticator's passkey settings (it is called \"%s\"). Use another passkey, an SSH key or a recovery key instead.", uikit.T("enc.passkeyUser", "Showcase owner")), Err: err}
 	case errors.Is(err, client.ErrPRFLength):
-		return &shownError{Msg: T("enc.passkey.prfLength", "This passkey answered in a form that cannot be used to encrypt. Use another passkey, an SSH key or a recovery key."), Err: err}
+		return &ShownError{Msg: uikit.T("enc.passkey.prfLength", "This passkey answered in a form that cannot be used to encrypt. Use another passkey, an SSH key or a recovery key."), Err: err}
 	case errors.Is(err, client.ErrAlreadyRegistered):
-		return &shownError{Msg: T("enc.passkey.already", "This device already has a passkey for this site; use another device or another security key."), Err: err}
+		return &ShownError{Msg: uikit.T("enc.passkey.already", "This device already has a passkey for this site; use another device or another security key."), Err: err}
 	case errors.Is(err, client.ErrInsecureContext):
-		return &shownError{Msg: T("enc.passkey.insecure", "Passkeys work only on https pages and on localhost, for the page's own domain."), Err: err}
+		return &ShownError{Msg: uikit.T("enc.passkey.insecure", "Passkeys work only on https pages and on localhost, for the page's own domain."), Err: err}
 	case errors.Is(err, client.ErrUnsupportedAuthenticator):
-		return &shownError{Msg: T("enc.passkey.unsupported", "This authenticator cannot make the passkey the page asked for (a discoverable passkey with user verification)."), Err: err}
+		return &ShownError{Msg: uikit.T("enc.passkey.unsupported", "This authenticator cannot make the passkey the page asked for (a discoverable passkey with user verification)."), Err: err}
 	}
-	return tErr(err)
+	return Explain(err)
 }
 
 // run is pending.Run with the page's errors in the interface's language and handled stops dropped.
-func (e *encUI) run(f func(ctx context.Context) error) { e.pending.Run(e.wrapDo(f)) }
+func (e *UI) run(f func(ctx context.Context) error) { e.pending.Run(e.wrapDo(f)) }
 
 // wrapDo is run for an operation a component calls itself (it runs it under e.pending).
-func (e *encUI) wrapDo(f func(ctx context.Context) error) func(ctx context.Context) error {
+func (e *UI) wrapDo(f func(ctx context.Context) error) func(ctx context.Context) error {
 	return func(ctx context.Context) error {
 		err := f(ctx)
 		if e.swap != nil {
 			e.swap()
 		}
-		if errors.Is(err, errHandled) {
+		if errors.Is(err, ErrHandled) {
 			return nil
 		}
-		return tErr(err)
+		return Explain(err)
 	}
 }
 
@@ -62,10 +63,10 @@ func (e *encUI) wrapDo(f func(ctx context.Context) error) func(ctx context.Conte
 // makePasskey makes (or, after a derivation that failed, reuses) this device's passkey and derives
 // the owner key from it. A passkey that was made and could not be used yet is remembered
 // (pendingCred) so retrying does not make another one; Forget drops it.
-func (e *encUI) makePasskey(ctx context.Context) (encstore.NewKey, error) {
+func (e *UI) makePasskey(ctx context.Context) (encstore.NewKey, error) {
 	e.notice = ""
 	if e.pendingCred == "" {
-		id, err := client.CreateLocal(ctx, enc.Slot(), T("enc.passkeyRP", "Gojiberry showcase"), T("enc.passkeyUser", "Showcase owner"))
+		id, err := client.CreateLocal(ctx, Slot(), uikit.T("enc.passkeyRP", "Gojiberry showcase"), uikit.T("enc.passkeyUser", "Showcase owner"))
 		if err != nil {
 			return encstore.NewKey{}, e.passkeyFailed(err)
 		}
@@ -75,7 +76,7 @@ func (e *encUI) makePasskey(ctx context.Context) (encstore.NewKey, error) {
 	if err != nil {
 		return encstore.NewKey{}, e.passkeyFailed(err)
 	}
-	k, err := encstore.NewPasskeyKey(secret, T("enc.passkeyLabel", "My passkey"))
+	k, err := encstore.NewPasskeyKey(secret, uikit.T("enc.passkeyLabel", "My passkey"))
 	clear(secret) // the secret is the root of the key: do not keep it around
 	if err != nil {
 		return encstore.NewKey{}, err
@@ -83,13 +84,13 @@ func (e *encUI) makePasskey(ctx context.Context) (encstore.NewKey, error) {
 	return k, nil
 }
 
-func (e *encUI) forgetPasskey() {
+func (e *UI) forgetPasskey() {
 	prev := e.pendingCred
 	e.pendingCred, e.noPRF = "", false
-	if prev != "" && client.LocalCredential(enc.Slot()) == prev {
-		client.ForgetLocal(enc.Slot())
+	if prev != "" && client.LocalCredential(Slot()) == prev {
+		client.ForgetLocal(Slot())
 	}
-	e.notice = T("enc.passkey.forgotten", "Forgotten here. The passkey is still in your authenticator: delete it in your browser's or authenticator's passkey settings if you do not want it.")
+	e.notice = uikit.T("enc.passkey.forgotten", "Forgotten here. The passkey is still in your authenticator: delete it in your browser's or authenticator's passkey settings if you do not want it.")
 	e.render()
 }
 
@@ -97,44 +98,44 @@ func (e *encUI) forgetPasskey() {
 
 // afterUnlock shows the real names of the confidential documents and folders now that they can
 // be read, on the target in use.
-func (e *encUI) afterUnlock(ctx context.Context) error {
-	if t, _ := e.host.Session().Where(); t != enc.Target() {
+func (e *UI) afterUnlock(ctx context.Context) error {
+	if t, _ := e.Host.Session().Where(); t != Target() {
 		return nil
 	}
-	list, trashed, folders, err := e.host.Session().Saver.Overview(ctx, enc.Target())
+	list, trashed, folders, err := e.Host.Session().Saver.Overview(ctx, Target())
 	if err != nil {
 		return err
 	}
 	for _, en := range append(list, trashed...) {
 		if en.Protection == saver.ProtectionE2EE {
-			_ = e.host.Session().Reveal(ctx, en.ID) // best effort: one that no key opens stays under its placeholder
+			_ = e.Host.Session().Reveal(ctx, en.ID) // best effort: one that no key opens stays under its placeholder
 		}
 	}
 	for _, f := range folders {
 		if f.Protection == saver.ProtectionE2EE {
-			_ = e.host.Session().RevealFolder(ctx, f.ID)
+			_ = e.Host.Session().RevealFolder(ctx, f.ID)
 		}
 	}
-	return e.host.Session().Refresh(ctx)
+	return e.Host.Session().Refresh(ctx)
 }
 
 // lockNow forgets the keys and everything on screen that they opened: the document in the editor
 // and what the session knows of it (its name, ID, tag filter, revealed names), the lists' real names
 // and what the People tab showed.
-func (e *encUI) lockNow() {
+func (e *UI) lockNow() {
 	e.store.Lock()
 	e.prep, e.peopleKey, e.unlockRecovery, e.sharedFor, e.shared, e.myAdded = nil, nil, "", "", nil, nil
 	e.draft, e.confirm, e.docConfidential, e.removedNotice = "", "", false, ""
-	e.host.Session().Forget()
-	e.host.Session().Clear()
-	if e.host.ClearEditor != nil {
-		e.host.ClearEditor()
+	e.Host.Session().Forget()
+	e.Host.Session().Clear()
+	if e.Host.ClearEditor != nil {
+		e.Host.ClearEditor()
 	}
 }
 
 // hasUnsavedEdits says whether the document in the editor holds changes that are not stored.
-func (e *encUI) hasUnsavedEdits() bool {
-	switch e.host.Session().SaveState() {
+func (e *UI) hasUnsavedEdits() bool {
+	switch e.Host.Session().SaveState() {
 	case saver.SaveUnsaved, saver.SaveSaving, saver.SaveFailed:
 		return true
 	}
@@ -142,45 +143,45 @@ func (e *encUI) hasUnsavedEdits() bool {
 }
 
 // lockDiscard locks without saving: the one way to drop unsaved changes on purpose.
-func (e *encUI) lockDiscard() {
+func (e *UI) lockDiscard() {
 	e.lockNow()
-	e.run(e.host.Session().Refresh)
+	e.run(e.Host.Session().Refresh)
 }
 
 // askLockDiscard asks before lockDiscard: what was changed since the last save is lost.
-func (e *encUI) askLockDiscard() {
-	e.host.Session().Asker.AskWith(T("enc.lockDiscard", "Lock and discard unsaved changes"),
-		T("enc.lockDiscardConfirm", "Discard the changes you have not saved, close the document and lock? What you changed since the last save is lost and cannot be brought back."),
+func (e *UI) askLockDiscard() {
+	e.Host.Session().Asker.AskWith(uikit.T("enc.lockDiscard", "Lock and discard unsaved changes"),
+		uikit.T("enc.lockDiscardConfirm", "Discard the changes you have not saved, close the document and lock? What you changed since the last save is lost and cannot be brought back."),
 		e.lockDiscard)
 	e.render()
 }
 
 // encLock locks the store. With edits that are not saved it asks first (Save and lock): locking
 // closes the document, and would drop them.
-func (e *encUI) encLock() {
+func (e *UI) encLock() {
 	if e.hasUnsavedEdits() {
-		e.host.Session().Asker.AskWith(T("enc.saveAndLock", "Save and lock"),
-			T("enc.lockUnsaved", "The document that is open has changes that are not saved. Locking closes it. Save it and lock, or cancel to keep working."),
+		e.Host.Session().Asker.AskWith(uikit.T("enc.saveAndLock", "Save and lock"),
+			uikit.T("enc.lockUnsaved", "The document that is open has changes that are not saved. Locking closes it. Save it and lock, or cancel to keep working."),
 			func() {
 				e.run(func(ctx context.Context) error {
-					if err := e.host.Session().Save(ctx); err != nil {
+					if err := e.Host.Session().Save(ctx); err != nil {
 						return err // not locked: nothing is lost
 					}
 					e.lockNow()
-					return e.host.Session().Refresh(ctx)
+					return e.Host.Session().Refresh(ctx)
 				})
 			})
 		e.render()
 		return
 	}
 	e.lockNow()
-	e.run(e.host.Session().Refresh)
+	e.run(e.Host.Session().Refresh)
 }
 
-func (e *encUI) encUnlockPasskey() {
+func (e *UI) encUnlockPasskey() {
 	e.notice = ""
 	e.run(func(ctx context.Context) error {
-		_, secret, err := client.DeriveLocal(ctx, enc.Slot(), encrypt.PRFSalt)
+		_, secret, err := client.DeriveLocal(ctx, Slot(), encrypt.PRFSalt)
 		if err != nil {
 			return e.passkeyFailed(err)
 		}
@@ -191,7 +192,7 @@ func (e *encUI) encUnlockPasskey() {
 	})
 }
 
-func (e *encUI) encUnlockRecovery() {
+func (e *UI) encUnlockRecovery() {
 	key := strings.TrimSpace(e.unlockRecovery)
 	e.run(func(ctx context.Context) error {
 		if err := e.store.UnlockRecovery(key); err != nil {
@@ -202,7 +203,7 @@ func (e *encUI) encUnlockRecovery() {
 	})
 }
 
-func (e *encUI) encUnlockSSH() {
+func (e *UI) encUnlockSSH() {
 	transfer.PickFile("", func(_ string, data []byte, err error) {
 		e.run(func(ctx context.Context) error {
 			defer clear(data) // the private key file: dropped on every path (UnlockSSH clears it too); the run is asynchronous, so it is dropped here, not in the callback
@@ -228,10 +229,10 @@ func (e *encUI) encUnlockSSH() {
 // encEnable is the setup form's button. With a recovery key chosen it only makes the key and shows
 // its secret (nothing is committed); the person confirms they saved it, and encCommit does the
 // rest. Without one it commits at once.
-func (e *encUI) encEnable() {
+func (e *UI) encEnable() {
 	e.notice = ""
 	if e.prep == nil && e.wantRecover {
-		k, secret, err := encstore.NewRecoveryKey(T("enc.recoveryLabel", "Recovery key"))
+		k, secret, err := encstore.NewRecoveryKey(uikit.T("enc.recoveryLabel", "Recovery key"))
 		if err != nil {
 			e.run(func(context.Context) error { return err })
 			return
@@ -245,7 +246,7 @@ func (e *encUI) encEnable() {
 
 // encCommit makes the passkey (if chosen), takes the SSH key, and turns encryption on with them and
 // the recovery key whose secret was confirmed.
-func (e *encUI) encCommit() {
+func (e *UI) encCommit() {
 	want := struct {
 		passkey bool
 		ssh     string
@@ -280,20 +281,20 @@ func (e *encUI) encCommit() {
 		}
 		e.setup, e.sshPub, e.prep, e.pendingCred, e.passkeyAck, e.noPRF = false, "", nil, "", false, false
 		e.sharedFor = ""
-		e.encSwap()
-		return e.host.Session().Refresh(ctx)
+		e.Retarget()
+		return e.Host.Session().Refresh(ctx)
 	})
 }
 
 // --- turning it off, erasing, recovering ---
 
 // encDisable turns encryption off: the store must be unlocked and have nothing confidential.
-func (e *encUI) encDisable() {
+func (e *UI) encDisable() {
 	e.run(func(ctx context.Context) error {
 		if !e.store.Unlocked() {
-			return errors.New(T("enc.unlockFirst", "Unlock the store first: turning encryption off decrypts what is saved."))
+			return errors.New(uikit.T("enc.unlockFirst", "Unlock the store first: turning encryption off decrypts what is saved."))
 		}
-		list, trashed, folders, err := e.host.Session().Saver.Overview(ctx, enc.Target())
+		list, trashed, folders, err := e.Host.Session().Saver.Overview(ctx, Target())
 		if err != nil {
 			return err
 		}
@@ -310,48 +311,48 @@ func (e *encUI) encDisable() {
 		if err := e.store.Disable(ctx); err != nil {
 			return err
 		}
-		client.ForgetLocal(enc.Slot())
+		client.ForgetLocal(Slot())
 		forgetStoreMemory()
-		e.encSwap()
-		e.host.Session().Forget()
+		e.Retarget()
+		e.Host.Session().Forget()
 		e.prep, e.peopleKey, e.sharedFor, e.shared, e.myAdded = nil, nil, "", nil, nil
-		return e.host.Session().Refresh(ctx)
+		return e.Host.Session().Refresh(ctx)
 	})
 }
 
 // encErase deletes the encrypted store's documents and forgets its keys.
-func (e *encUI) encErase() {
+func (e *UI) encErase() {
 	e.run(func(ctx context.Context) error {
 		if err := e.store.Erase(ctx); err != nil {
 			return err
 		}
-		client.ForgetLocal(enc.Slot())
+		client.ForgetLocal(Slot())
 		forgetStoreMemory()
 		e.eraseTyping, e.eraseWord, e.setup, e.broken = false, "", false, nil
 		e.prep, e.peopleKey, e.pendingCred, e.noPRF = nil, nil, "", false
-		e.encSwap()
+		e.Retarget()
 		e.lockNow()
-		e.notice = T("enc.erased", "The encrypted store was erased. Other places you saved to were not touched. A passkey you used stays in your authenticator: delete it there if you do not want it.")
-		return e.host.Session().Refresh(ctx)
+		e.notice = uikit.T("enc.erased", "The encrypted store was erased. Other places you saved to were not touched. A passkey you used stays in your authenticator: delete it there if you do not want it.")
+		return e.Host.Session().Refresh(ctx)
 	})
 }
 
 // encRecover finishes or undoes a change that was cut short.
-func (e *encUI) encRecover(finish bool) {
+func (e *UI) encRecover(finish bool) {
 	e.run(func(ctx context.Context) error {
 		if err := e.store.Recover(ctx, finish); err != nil {
 			if errors.Is(err, encstore.ErrConfigChanged) && !errors.Is(err, encstore.ErrStaleConfig) {
-				return &shownError{Msg: T("enc.err.journalRefused", "This unfinished change is not vouched for by the key unlocked here: it does not belong to this store's keys, so it may not have been made by you. Unlock with another key of the store, undo it, or erase the store."), Err: err}
+				return &ShownError{Msg: uikit.T("enc.err.journalRefused", "This unfinished change is not vouched for by the key unlocked here: it does not belong to this store's keys, so it may not have been made by you. Unlock with another key of the store, undo it, or erase the store."), Err: err}
 			}
 			return err
 		}
 		e.sharedFor = ""
-		e.encSwap()
+		e.Retarget()
 		if finish {
-			e.notice = T("enc.recovered", "The change was finished.")
+			e.notice = uikit.T("enc.recovered", "The change was finished.")
 		} else {
-			e.notice = T("enc.undone", "The change was undone: the store is as it was before.")
+			e.notice = uikit.T("enc.undone", "The change was undone: the store is as it was before.")
 		}
-		return e.host.Session().Refresh(ctx)
+		return e.Host.Session().Refresh(ctx)
 	})
 }

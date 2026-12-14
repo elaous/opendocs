@@ -58,8 +58,8 @@ func loadFormKey(renderUI func()) {
 
 // lockSigner is the key a lock is made with now: the owner key if the person has one, else the browser's, else nil.
 func (u *ui) lockSigner() crypto.Signer {
-	if u.enc != nil && u.enc.dir.OwnerKey() != nil {
-		return u.enc.dir.OwnerKey()
+	if u.enc != nil && u.enc.Dir().OwnerKey() != nil {
+		return u.enc.Dir().OwnerKey()
 	}
 	return formKey.signer
 }
@@ -170,7 +170,7 @@ func (u *ui) formKeyPanel(renderUI func()) []xango.Node {
 	var nodes []xango.Node
 	if s := u.lockSigner(); s != nil {
 		who := T("forms.keyBrowser", "this browser's key")
-		if u.enc != nil && u.enc.dir.OwnerKey() != nil {
+		if u.enc != nil && u.enc.Dir().OwnerKey() != nil {
 			who = T("forms.keyOwner", "your owner key")
 		}
 		fp := signerFingerprint(s)

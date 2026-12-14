@@ -158,9 +158,9 @@ type ui struct {
 	speech              *speech.UI // the Speech tab: phrases to record, and dictation through a recogniser the person names
 	usage               *privacyUI // the Privacy tab: anonymous usage counts, off unless the person opts in
 	sa                  searchAll
-	enc                 *encUI // the encrypted browser store: off unless the person turns it on
-	clearEditor         func() // empties the editor and what is derived from its text (Lock uses it)
-	message             string // the Import/Export tab's last message
+	enc                 *enc.UI // the encrypted browser store: off unless the person turns it on
+	clearEditor         func()  // empties the editor and what is derived from its text (Lock uses it)
+	message             string  // the Import/Export tab's last message
 }
 
 func main() {
@@ -367,26 +367,27 @@ func main() {
 	if _, srv, ok := chosenServerStore(); ok {
 		encRaw = srv
 	}
-	u.enc, err = newEnc(encRaw, func() { renderUI(); u.publishEncState() })
+	u.enc, err = enc.New(encRaw, func() { renderUI(); u.publishEncState() })
 	if err != nil {
 		// A key list that cannot be read is not guessed at: the page starts with encryption off
 		// and says why in the Save tab.
-		u.enc, _ = newEncOff(encRaw, func() { renderUI(); u.publishEncState() }, err)
+		u.enc, _ = enc.NewOff(encRaw, func() { renderUI(); u.publishEncState() }, err)
 	}
-	u.enc.host = PanelHost{
+	u.enc.Host = enc.PanelHost{
 		Session:       func() *saver.Session { return u.saver },
 		ClearEditor:   u.clearEditor,
 		Tab:           func() string { return u.tab },
 		KeyList:       u.keyListNodes,
 		KeyListImport: u.keyListImportNodes,
 		PrintSheet:    printRecoverySheet,
+		Location:      func() []xango.Node { return locationNodes(u.enc) },
 	}
 	targets := []saver.Target{
-		u.enc.target(),
+		u.enc.Target(),
 		{Name: "memory", Label: "Memory", Adapter: store, Capacity: 16 << 20},
 	}
 	if enc.Target() != "browser" {
-		targets = append(targets, saver.Target{Name: "browser", Label: browserLabel, Adapter: browserStore, Capacity: 5 << 20})
+		targets = append(targets, saver.Target{Name: "browser", Label: enc.BrowserLabel, Adapter: browserStore, Capacity: 5 << 20})
 	}
 	u.current = currentDoc
 	u.load = openDoc
@@ -403,17 +404,17 @@ func main() {
 	// Encryption is the page's own: the saver asks it before a document is made confidential and
 	// to re-key a document's files when its level changes, and it seals confidential documents
 	// into packs for the owner's keys while unlocked.
-	u.saver.Saver.ConfidentialCheck, u.saver.Saver.Rekey = u.enc.store.Check, u.enc.store.Rekey
+	u.saver.Saver.ConfidentialCheck, u.saver.Saver.Rekey = u.enc.Store().Check, u.enc.Store().Rekey
 	u.saver.Author = state.Author // recorded as who saved each version
-	u.saver.PackKeys = u.enc.store.PackKeys
-	u.enc.swap = u.enc.encSwap
-	u.enc.dir.Host.Ask = u.saver.Asker.AskWith
-	u.enc.dir.Host.Render = u.enc.render
-	u.enc.dir.Host.Changed = u.syncServerTarget
-	u.applyServerTarget() // a server confirmed on an earlier visit is a target from the start
-	u.enc.dir.LoadOwner() // now that the page can be drawn again, the owner key kept out of reach can be loaded
+	u.saver.PackKeys = u.enc.Store().PackKeys
+	u.enc.SetSwap(u.enc.Retarget)
+	u.enc.Dir().Host.Ask = u.saver.Asker.AskWith
+	u.enc.Dir().Host.Render = u.enc.Render
+	u.enc.Dir().Host.Changed = u.syncServerTarget
+	u.applyServerTarget()   // a server confirmed on an earlier visit is a target from the start
+	u.enc.Dir().LoadOwner() // now that the page can be drawn again, the owner key kept out of reach can be loaded
 	u.watchEncConfig()
-	u.saver.ProtectionAvailable = func(target string) bool { return target == enc.Target() && u.enc.store.Enabled() }
+	u.saver.ProtectionAvailable = func(target string) bool { return target == enc.Target() && u.enc.Store().Enabled() }
 	u.saver.OnChange = func() {
 		t, _ := u.saver.Where()
 		rememberTarget(t)
@@ -464,14 +465,14 @@ func main() {
 			if u.enc == nil {
 				return "", ""
 			}
-			return u.enc.dir.URL(), u.enc.dir.Token()
+			return u.enc.Dir().URL(), u.enc.Dir().Token()
 		},
 		Current:    func() tokens.Set { return u.theme.Current() },
 		Share:      u.shareTheme,
 		ShareNodes: u.shareNodes,
 		AfterSync:  u.afterSync,
 	}
-	u.usage = newPrivacy(u.tab, &u.enc.dir)
+	u.usage = newPrivacy(u.tab, u.enc.Dir())
 	u.usage.render = func() { renderUI(); redraw() } // redraw refreshes #state
 	u.fidelity.Render = func() { renderUI() }
 	go u.usage.run()
@@ -1088,7 +1089,7 @@ func main() {
 		}
 		b, _ := json.Marshal(map[string]any{
 			"hyphenate": state.Hyphenate, "columns": columnCount, "columnConfig": columnCfg, "language": map[string]any{"translate": u.translator() != nil, "grammar": u.grammarChecker() != nil, "issues": len(u.lang.issues), "translated": u.lang.translated, "error": u.lang.err, "busy": u.lang.busy},
-			"stats": statsState(stats), "share": u.shareLink, "drafts": len(u.drafts), "people": u.people.List(), "links": u.people.Links.Snapshot(), "usage": u.usage.state(), "encryption": u.enc.state(), "spell": map[string]any{"enabled": u.spell.enabled, "checked": u.spell.text != "", "words": len(u.spell.words), "spans": len(u.spell.spans)}, "find": map[string]any{"open": u.find.open, "count": len(u.find.matches), "current": u.find.cur, "error": u.find.err, "query": u.find.opts.Query},
+			"stats": statsState(stats), "share": u.shareLink, "drafts": len(u.drafts), "people": u.people.List(), "links": u.people.Links.Snapshot(), "usage": u.usage.state(), "encryption": u.enc.State(), "spell": map[string]any{"enabled": u.spell.enabled, "checked": u.spell.text != "", "words": len(u.spell.words), "spans": len(u.spell.spans)}, "find": map[string]any{"open": u.find.open, "count": len(u.find.matches), "current": u.find.cur, "error": u.find.err, "query": u.find.opts.Query},
 			"mode": state.Mode.String(), "features": names, "commands": len(stage.Features.Commands()),
 			"elements": cxango.Elements(), "editing": editing, "cursors": cursors, "text": text,
 			"pages": state.Pages, "pageSetup": map[string]any{"label": state.Setup.Label(), "width": state.PageWidth(), "height": state.PageHeight(), "margins": state.Setup.Margins}, "saveState": u.saver.SaveState(), "persisted": u.persisted, "format": u.format, "markers": markers, "dropCaps": dropCaps, "lineHeights": lineHeights,
@@ -1212,3 +1213,9 @@ func main() {
 		}, nil)
 	select {}
 }
+
+func (u *ui) encPanel() xango.Node { return u.enc.Panel() }
+
+func (u *ui) watchEncConfig() { u.enc.WatchConfig() }
+
+func (u *ui) encPeopleOrNone() xango.Node { return u.enc.PeopleOrNone() }

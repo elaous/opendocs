@@ -248,7 +248,7 @@ func (u *ui) publishEncState() {
 	if json.Unmarshal([]byte(el.Get("textContent").String()), &m) != nil || m == nil {
 		return
 	}
-	b, err := json.Marshal(u.enc.state())
+	b, err := json.Marshal(u.enc.State())
 	if err != nil {
 		return
 	}

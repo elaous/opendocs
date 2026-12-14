@@ -61,7 +61,7 @@ func (u *ui) configURL() string {
 	if u.enc == nil {
 		return ""
 	}
-	return u.enc.dir.URL()
+	return u.enc.Dir().URL()
 }
 
 // configTick is called with every draw: when a server has been confirmed since the last time, the settings are
