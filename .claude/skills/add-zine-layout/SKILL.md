@@ -15,4 +15,4 @@ One layout per pull request, in the order `PLAN.md` gives. Everything lives in `
 6. Run `.claude/skills/add-zine-layout/scripts/check.sh`; it MUST pass.
 7. Update `docs/formats.md` (Zine layouts table), `CHANGELOG.md` and the `PLAN.md` status row. Open a draft pull request, have a fresh subagent review it, fix every finding, merge when CI is green.
 
-Bleed, crop marks, the inner margin and the spread preview are separate Phase 4 steps, not part of a layout.
+Print options (bleed, crop marks, inner margin) apply to every layout through `Arrange` in `geometry.go`, which turns a `Side` into boxes on a sheet. A new layout needs no option code, but `sheetSize` MUST say how its sheet grows or shrinks with the margin, and the inner margin assumes odd pages are bound on their left. Check a render with options on (`Options{BleedMM: 4, GutterMM: 10, CropMarks: true}`) as well as off.

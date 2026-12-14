@@ -52,7 +52,7 @@ proof of concept that lived in this repository is kept on the branch
 
 OpenDocs is a work in progress.
 
-- Zine production is not finished: the editor shows a two-page spread, but it exports saddle-stitch, perfect-bound and mini zine imposed PDFs, but has no bleed, crop marks, inner-margin setting or imposed preview yet. See `docs/roadmap.md`.
+- Zine production is not finished: the editor shows a two-page spread and exports saddle-stitch, perfect-bound and mini zine imposed PDFs with bleed, crop marks and an inner margin, but it has no imposed preview yet. See `docs/roadmap.md`.
 - Every export format loses something; the Files tab's fidelity panel says what. See `docs/formats.md`.
 - The page runs only in a browser with WebAssembly. A native build is an empty stub.
 - External scripts, such as a hosted voice runtime, are blocked by the Content Security Policy unless an operator allows their host.

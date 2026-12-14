@@ -2,6 +2,8 @@ package zine
 
 import (
 	"encoding/json"
+	"errors"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -38,22 +40,38 @@ func Exporters() []transfer.Format {
 	return out
 }
 
-// Register adds the imposed PDF formats to r; call does the export (the file worker).
-func Register(r *transfer.Registry, call remote.Caller) {
+// Register adds the imposed PDF formats to r; call does the export (the file worker) with the
+// print options opts gives at that moment.
+func Register(r *transfer.Registry, call remote.Caller, opts func() Options) {
 	for _, f := range Exporters() {
-		r.AddExporter(exporter{f, call})
+		r.AddExporter(exporter{f, call, opts})
 	}
 }
 
 type exporter struct {
 	f    transfer.Format
 	call remote.Caller
+	opts func() Options
+}
+
+// request is the data of an imposed export: the document as JSON and the print options.
+type request struct {
+	Options Options         `json:"options"`
+	Doc     json.RawMessage `json:"doc"`
 }
 
 func (e exporter) Format() transfer.Format { return e.f }
 
 func (e exporter) Export(d docfile.Document) ([]byte, error) {
-	in, err := docfile.JSON.Marshal(d)
+	doc, err := docfile.JSON.Marshal(d)
+	if err != nil {
+		return nil, err
+	}
+	var o Options
+	if e.opts != nil {
+		o = e.opts()
+	}
+	in, err := json.Marshal(request{o, doc})
 	if err != nil {
 		return nil, err
 	}
@@ -68,11 +86,19 @@ func Handle(op, format string, in []byte) ([]byte, error) {
 	}
 	switch op {
 	case remote.OpExport:
-		pdf, err := serve.Handle(op, "pdf", in)
+		var req request
+		if err := json.Unmarshal(in, &req); err != nil || len(req.Doc) == 0 {
+			return nil, errors.New("zine: the export request could not be read")
+		}
+		pdf, err := serve.Handle(op, "pdf", req.Doc)
 		if err != nil {
 			return nil, err
 		}
-		return Impose(pdf, l)
+		d, err := docfile.JSON.Unmarshal(req.Doc)
+		if err != nil {
+			return nil, err
+		}
+		return Impose(pdf, l, req.Options, themeBackground(d.Theme()))
 	case remote.OpFidelity:
 		out, err := serve.Handle(op, "pdf", in)
 		if err != nil {
@@ -89,4 +115,19 @@ func Handle(op, format string, in []byte) ([]byte, error) {
 		return json.Marshal(r)
 	}
 	return nil, serve.ErrUnknownOp
+}
+
+var backgroundDecl = regexp.MustCompile(`--gj-color-background\s*:\s*#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b`)
+
+// themeBackground is the page colour ("RRGGBB") of a document theme's CSS, or "" for white paper.
+func themeBackground(css string) string {
+	m := backgroundDecl.FindStringSubmatch(css)
+	if m == nil {
+		return ""
+	}
+	h := strings.ToUpper(m[1])
+	if len(h) == 3 {
+		h = string([]byte{h[0], h[0], h[1], h[1], h[2], h[2]})
+	}
+	return h
 }

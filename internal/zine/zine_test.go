@@ -7,6 +7,7 @@ import (
 	"compress/zlib"
 	"encoding/json"
 	"io"
+	"math"
 	"reflect"
 	"regexp"
 	"testing"
@@ -104,7 +105,7 @@ func sourcePDF(t *testing.T, pages int, w, h float64) []byte {
 }
 
 func TestImposeSidesAreTwoPagesWide(t *testing.T) {
-	out, err := Impose(sourcePDF(t, 5, 300, 400), SaddleStitch)
+	out, err := Impose(sourcePDF(t, 5, 300, 400), SaddleStitch, Options{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,10 +122,10 @@ func TestImposeSidesAreTwoPagesWide(t *testing.T) {
 }
 
 func TestImposeRejectsWhatIsNotAZine(t *testing.T) {
-	if _, err := Impose(sourcePDF(t, 2, 300, 400), Layout("tri-fold")); err == nil {
+	if _, err := Impose(sourcePDF(t, 2, 300, 400), Layout("tri-fold"), Options{}, ""); err == nil {
 		t.Error("an unknown layout was imposed")
 	}
-	if _, err := Impose([]byte("not a pdf"), SaddleStitch); err == nil {
+	if _, err := Impose([]byte("not a pdf"), SaddleStitch, Options{}, ""); err == nil {
 		t.Error("a file that is not a PDF was imposed")
 	}
 }
@@ -135,7 +136,11 @@ func TestHandleImposesAnExportAndReportsIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pdf, err := Handle(remote.OpExport, Format(SaddleStitch), in)
+	req, err := json.Marshal(request{Doc: in})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdf, err := Handle(remote.OpExport, Format(SaddleStitch), req)
 	if err != nil || !bytes.HasPrefix(pdf, []byte("%PDF-")) {
 		t.Fatalf("export: %v", err)
 	}
@@ -158,18 +163,20 @@ func TestHandleImposesAnExportAndReportsIt(t *testing.T) {
 	if r.Format != Format(SaddleStitch) || !found {
 		t.Errorf("report: %+v", r)
 	}
+	if _, err := Handle(remote.OpExport, Format(SaddleStitch), in); err == nil {
+		t.Error("an imposed export needs the request envelope")
+	}
 	if _, err := Handle(remote.OpExport, "docx", in); err != nil {
 		t.Errorf("other formats go to the worker: %v", err)
 	}
 }
 
 func TestFitKeepsProportionsAndCentres(t *testing.T) {
-	x, y, w, h := fit(map[string]float64{"w": 400, "h": 300}, 300, 0, 300, 400)
-	if w != 300 || h != 225 || x != 300 || y != 87.5 {
-		t.Errorf("fit = %v %v %v %v", x, y, w, h)
+	if got, want := fit(400, 300, Rect{300, 0, 300, 400}), (Rect{300, 87.5, 300, 225}); got != want {
+		t.Errorf("fit = %v, want %v", got, want)
 	}
-	if x, y, w, h = fit(map[string]float64{"w": 150, "h": 200}, 0, 0, 300, 400); w != 300 || h != 400 || x != 0 || y != 0 {
-		t.Errorf("a half-size page scales up to the cell: %v %v %v %v", x, y, w, h)
+	if got, want := fit(150, 200, Rect{0, 0, 300, 400}), (Rect{0, 0, 300, 400}); got != want {
+		t.Errorf("a half-size page scales up to the cell: %v", got)
 	}
 }
 
@@ -215,7 +222,7 @@ func TestPerfectBoundSignatureBoundaries(t *testing.T) {
 }
 
 func TestPerfectBoundImposesEveryPage(t *testing.T) {
-	out, err := Impose(sourcePDF(t, 20, 300, 400), PerfectBound)
+	out, err := Impose(sourcePDF(t, 20, 300, 400), PerfectBound, Options{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +281,7 @@ func TestMiniZineMakesOneSheetForEveryEightPages(t *testing.T) {
 }
 
 func TestMiniZineSheetIsLandscapeOnTheSamePaper(t *testing.T) {
-	out, err := Impose(sourcePDF(t, 9, 300, 400), MiniZine)
+	out, err := Impose(sourcePDF(t, 9, 300, 400), MiniZine, Options{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,19 +298,11 @@ func TestMiniZineSheetIsLandscapeOnTheSamePaper(t *testing.T) {
 }
 
 func TestMiniZineTurnsTheTopRow(t *testing.T) {
-	out, err := Impose(sourcePDF(t, 8, 300, 400), MiniZine)
+	out, err := Impose(sourcePDF(t, 8, 300, 400), MiniZine, Options{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var turned int
-	for _, m := range regexp.MustCompile(`(?s)stream\r?\n(.*?)\r?\nendstream`).FindAllSubmatch(out, -1) {
-		zr, err := zlib.NewReader(bytes.NewReader(m[1]))
-		if err != nil {
-			continue
-		}
-		data, _ := io.ReadAll(zr)
-		turned += bytes.Count(data, []byte("q\n -1.00000 "))
-	}
+	turned := bytes.Count(inflated(t, out), []byte("q\n -1.00000 "))
 	if turned != 4 {
 		t.Errorf("%d turned cells, want the 4 of the top row", turned)
 	}
@@ -312,5 +311,142 @@ func TestMiniZineTurnsTheTopRow(t *testing.T) {
 func TestSheetsIsForBookletsOnly(t *testing.T) {
 	if got := Sheets(8, MiniZine); got != nil {
 		t.Errorf("Sheets(MiniZine) = %v", got)
+	}
+}
+
+func TestOptionsAreClamped(t *testing.T) {
+	got := Options{BleedMM: -2, GutterMM: 99, CropMarks: true}.Normalized()
+	if got.BleedMM != 0 || got.GutterMM != MaxGutterMM || !got.CropMarks {
+		t.Errorf("Normalized = %+v", got)
+	}
+}
+
+func TestBookletSheetGrowsByTheBleedAndMarks(t *testing.T) {
+	side := Sides(4, SaddleStitch)[0]
+	plain := Arrange(SaddleStitch, Options{}, 300, 400, side, nil)
+	if plain.W != 600 || plain.H != 400 || plain.Trim != (Rect{0, 0, 600, 400}) {
+		t.Fatalf("plain sheet: %+v", plain)
+	}
+	o := Options{BleedMM: 3, CropMarks: true}
+	m := 3*ptPerMM + markGap + markLen
+	got := Arrange(SaddleStitch, o, 300, 400, side, nil)
+	if got.W != 600+2*m || got.H != 400+2*m || got.Trim != (Rect{m, m, 600, 400}) {
+		t.Errorf("sheet with bleed and marks: %+v, margin %v", got, m)
+	}
+}
+
+func TestMiniZineKeepsItsPaperWhateverTheMargin(t *testing.T) {
+	side := Sides(8, MiniZine)[0]
+	got := Arrange(MiniZine, Options{BleedMM: 3, CropMarks: true}, 300, 400, side, nil)
+	if got.W != 400 || got.H != 300 || got.Trim.W >= 400 || got.Trim.X <= 0 {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestTheInnerMarginIsKeptBesideTheFold(t *testing.T) {
+	side := Sides(4, SaddleStitch)[0] // 4 | 1: 4 is bound on its right, 1 on its left
+	g := 10 * ptPerMM
+	plain := Arrange(SaddleStitch, Options{}, 300, 400, side, nil)
+	got := Arrange(SaddleStitch, Options{GutterMM: 10}, 300, 400, side, nil)
+	left, right := got.Boxes[0], got.Boxes[1]
+	if left.Page != 4 || right.Page != 1 {
+		t.Fatalf("boxes: %+v", got.Boxes)
+	}
+	if left.Rect.X+left.Rect.W > 300-g+1e-6 {
+		t.Errorf("page 4 reaches into the gutter: %+v", left.Rect)
+	}
+	if right.Rect.X < 300+g-1e-6 {
+		t.Errorf("page 1 reaches into the gutter: %+v", right.Rect)
+	}
+	if left.Rect.W >= plain.Boxes[0].Rect.W {
+		t.Error("the page shrinks to make room")
+	}
+}
+
+func TestTheInnerMarginFollowsTurnedPages(t *testing.T) {
+	side := Sides(8, MiniZine)[0]
+	got := Arrange(MiniZine, Options{GutterMM: 5}, 300, 400, side, nil)
+	plain := Arrange(MiniZine, Options{}, 300, 400, side, nil)
+	byPage := func(p SidePlan, page int) Rect {
+		for _, b := range p.Boxes {
+			if b.Page == page {
+				return b.Rect
+			}
+		}
+		t.Fatalf("page %d missing", page)
+		return Rect{}
+	}
+	// Page 1 (odd, upright) is bound on its left; page 5 (odd, turned) on its right.
+	if g, p := byPage(got, 1), byPage(plain, 1); g.X <= p.X {
+		t.Errorf("page 1 should move right: %v vs %v", g, p)
+	}
+	if g, p := byPage(got, 5), byPage(plain, 5); g.X+g.W >= p.X+p.W {
+		t.Errorf("page 5 should end earlier: %v vs %v", g, p)
+	}
+}
+
+func inflated(t *testing.T, pdf []byte) []byte {
+	t.Helper()
+	var all []byte
+	for _, m := range regexp.MustCompile(`(?s)stream\r?\n(.*?)\r?\nendstream`).FindAllSubmatch(pdf, -1) {
+		if zr, err := zlib.NewReader(bytes.NewReader(m[1])); err == nil {
+			data, _ := io.ReadAll(zr)
+			all = append(all, data...)
+		}
+	}
+	return all
+}
+
+func TestCropMarksAreDrawnAtTheFourCornersOfEachSide(t *testing.T) {
+	src := sourcePDF(t, 4, 300, 400)
+	with, err := Impose(src, SaddleStitch, Options{CropMarks: true}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	without, err := Impose(src, SaddleStitch, Options{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := func(pdf []byte) int {
+		return bytes.Count(inflated(t, pdf), []byte(" l\n")) + bytes.Count(inflated(t, pdf), []byte(" l "))
+	}
+	if lines(without) != 0 || lines(with) != 2*8 {
+		t.Errorf("hairlines: %d without marks, %d with; want 0 and 16 (two sides, eight lines)", lines(without), lines(with))
+	}
+	sizes, err := SheetSizes(with)
+	if err != nil || len(sizes) != 2 {
+		t.Fatalf("%v %v", sizes, err)
+	}
+	m := markGap + markLen
+	if math.Abs(sizes[0][0]-(600+2*m)) > 0.01 || math.Abs(sizes[0][1]-(400+2*m)) > 0.01 {
+		t.Errorf("sheet %v, want %v x %v", sizes[0], 600+2*m, 400+2*m)
+	}
+}
+
+func TestBleedCarriesTheBackgroundColourPastTheTrim(t *testing.T) {
+	src := sourcePDF(t, 4, 300, 400)
+	with, err := Impose(src, SaddleStitch, Options{BleedMM: 3}, "112233")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(inflated(t, with), []byte("0.067 0.133 0.200 rg")) {
+		t.Errorf("no fill in the background colour:\n%s", inflated(t, with)[:min(400, len(inflated(t, with)))])
+	}
+	none, _ := Impose(src, SaddleStitch, Options{}, "112233")
+	if bytes.Contains(inflated(t, none), []byte("0.067 0.133 0.200 rg")) {
+		t.Error("a background fill without a bleed")
+	}
+}
+
+func TestThemeBackgroundReadsTheDocumentColour(t *testing.T) {
+	for css, want := range map[string]string{
+		":root{--gj-color-text:#111111;--gj-color-background:#1a2B3c;}": "1A2B3C",
+		":root{--gj-color-background:#abc;}":                            "AABBCC",
+		":root{--gj-color-background:rgb(1,2,3);}":                      "",
+		"": "",
+	} {
+		if got := themeBackground(css); got != want {
+			t.Errorf("themeBackground(%q) = %q, want %q", css, got, want)
+		}
 	}
 }

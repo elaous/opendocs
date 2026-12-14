@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Add bleed, crop marks and an inner margin as print options of the imposed PDF formats.
 - Add the single-sheet mini zine as an imposed PDF export option: eight pages on one landscape sheet, one sheet for every eight pages.
 - Add the `add-zine-layout` skill for the zine layouts.
 - Add the perfect-bound book as an imposed PDF export option, with signatures of four sheets.
