@@ -34,31 +34,32 @@ func Impose(src []byte, l Layout) (out []byte, err error) {
 	}
 	cw, ch := box["w"], box["h"]
 
+	sheetW, sheetH := sheetSize(l, cw, ch)
 	var pdf gopdf.GoPdf
-	pdf.Start(gopdf.Config{Unit: gopdf.UnitPT, PageSize: gopdf.Rect{W: cw * 2, H: ch}})
+	pdf.Start(gopdf.Config{Unit: gopdf.UnitPT, PageSize: gopdf.Rect{W: sheetW, H: sheetH}})
+	// Importing out of page order makes the importer draw the wrong pages.
 	templates := make(map[int]int, n)
-	template := func(p int) int {
-		if t, ok := templates[p]; ok {
-			return t
-		}
+	for p := 1; p <= n; p++ {
 		rs := io.ReadSeeker(bytes.NewReader(src))
-		t := pdf.ImportPageStream(&rs, p, "/MediaBox")
-		templates[p] = t
-		return t
+		templates[p] = pdf.ImportPageStream(&rs, p, "/MediaBox")
 	}
-	side := func(p Pair) {
+	for _, side := range Sides(n, l) {
 		pdf.AddPage()
-		for i, p := range []int{p.Left, p.Right} {
-			if p == 0 {
+		cellW, cellH := sheetW/float64(side.Cols), sheetH/float64(side.Rows)
+		for _, c := range side.Cells {
+			if c.Page == 0 {
 				continue
 			}
-			x, y, w, h := fit(sizes[p]["/MediaBox"], float64(i)*cw, cw, ch)
-			pdf.UseImportedTemplate(template(p), x, y, w, h)
+			x0, y0 := float64(c.Col)*cellW, float64(c.Row)*cellH
+			x, y, w, h := fit(sizes[c.Page]["/MediaBox"], x0, y0, cellW, cellH)
+			if c.Turned {
+				pdf.Rotate(180, x0+cellW/2, y0+cellH/2)
+			}
+			pdf.UseImportedTemplate(templates[c.Page], x, y, w, h)
+			if c.Turned {
+				pdf.RotateReset()
+			}
 		}
-	}
-	for _, s := range Sheets(n, l) {
-		side(s.Front)
-		side(s.Back)
 	}
 	return pdf.GetBytesPdfReturnErr()
 }
@@ -69,13 +70,22 @@ func pageSizes(rs *io.ReadSeeker) map[int]map[string]map[string]float64 {
 	return probe.GetStreamPageSizes(rs)
 }
 
-// fit scales a page to the largest size that fits the cell at x, keeping its proportions, centred.
-func fit(page map[string]float64, x, cw, ch float64) (px, py, w, h float64) {
+// sheetSize is the size of a sheet for pages of cw by ch: two pages side by side for a booklet, the
+// landscape page itself for a mini zine, whose eight pages are each a quarter of its width and half its height.
+func sheetSize(l Layout, cw, ch float64) (w, h float64) {
+	if l == MiniZine {
+		return max(cw, ch), min(cw, ch)
+	}
+	return cw * 2, ch
+}
+
+// fit scales a page to the largest size that fits the cell at x, y, keeping its proportions, centred.
+func fit(page map[string]float64, x, y, cw, ch float64) (px, py, w, h float64) {
 	pw, ph := page["w"], page["h"]
 	if pw <= 0 || ph <= 0 {
-		return x, 0, cw, ch
+		return x, y, cw, ch
 	}
 	scale := min(cw/pw, ch/ph)
 	w, h = pw*scale, ph*scale
-	return x + (cw-w)/2, (ch - h) / 2, w, h
+	return x + (cw-w)/2, y + (ch-h)/2, w, h
 }
