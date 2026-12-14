@@ -4,6 +4,8 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Add the `add-zine-layout` skill for the zine layouts.
+- Add the perfect-bound book as an imposed PDF export option, with signatures of four sheets.
 - Add the saddle-stitch booklet as an imposed PDF export option (`internal/zine`), with page-count padding, sheet ordering and a fidelity note.
 - Move the encrypted-store panel into `internal/enc` (`enc` PR 5, no behavior change).
 - Turn the encrypted-store panel methods into `encUI` methods that reach the page through `PanelHost` (`enc` PR 4, no behavior change).

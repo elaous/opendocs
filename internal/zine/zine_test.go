@@ -43,20 +43,44 @@ func TestSaddleStitchSheetOrder(t *testing.T) {
 	}
 }
 
+func TestPerfectBoundStacksSignaturesOfFourSheets(t *testing.T) {
+	got := Sheets(20, PerfectBound)
+	if len(got) != 5 {
+		t.Fatalf("%d sheets, want 5 (a full signature and a one-sheet one)", len(got))
+	}
+	want := []Sheet{{Pair{16, 1}, Pair{2, 15}}, {Pair{14, 3}, Pair{4, 13}}, {Pair{12, 5}, Pair{6, 11}}, {Pair{10, 7}, Pair{8, 9}}, {Pair{20, 17}, Pair{18, 19}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if got := Sheets(16, PerfectBound); !reflect.DeepEqual(got, Sheets(16, SaddleStitch)) {
+		t.Error("one full signature orders like a saddle-stitch booklet")
+	}
+	if got, want := Sheets(18, PerfectBound)[4], (Sheet{Pair{0, 17}, Pair{18, 0}}); got != want {
+		t.Errorf("the short last signature pads with blanks: %v, want %v", got, want)
+	}
+}
+
 func TestEveryPageIsPlacedOnce(t *testing.T) {
+	for _, l := range Layouts() {
+		everyPageOnce(t, l)
+	}
+}
+
+func everyPageOnce(t *testing.T, l Layout) {
+	t.Helper()
 	for n := 1; n <= 40; n++ {
 		seen := map[int]int{}
-		for _, s := range Sheets(n, SaddleStitch) {
+		for _, s := range Sheets(n, l) {
 			for _, p := range []int{s.Front.Left, s.Front.Right, s.Back.Left, s.Back.Right} {
 				seen[p]++
 			}
 		}
 		for p := 1; p <= n; p++ {
 			if seen[p] != 1 {
-				t.Fatalf("n=%d: page %d placed %d times", n, p, seen[p])
+				t.Fatalf("%s n=%d: page %d placed %d times", l, n, p, seen[p])
 			}
 		}
-		if blanks := seen[0]; blanks != Padded(n, SaddleStitch)-n {
+		if blanks := seen[0]; blanks != Padded(n, l)-n {
 			t.Fatalf("n=%d: %d blanks", n, blanks)
 		}
 	}
