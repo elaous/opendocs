@@ -373,6 +373,14 @@ func main() {
 		// and says why in the Save tab.
 		u.enc, _ = newEncOff(encRaw, func() { renderUI(); u.publishEncState() }, err)
 	}
+	u.enc.host = PanelHost{
+		Session:       func() *saver.Session { return u.saver },
+		ClearEditor:   u.clearEditor,
+		Tab:           func() string { return u.tab },
+		KeyList:       u.keyListNodes,
+		KeyListImport: u.keyListImportNodes,
+		PrintSheet:    printRecoverySheet,
+	}
 	targets := []saver.Target{
 		u.enc.target(),
 		{Name: "memory", Label: "Memory", Adapter: store, Capacity: 16 << 20},
@@ -398,7 +406,7 @@ func main() {
 	u.saver.Saver.ConfidentialCheck, u.saver.Saver.Rekey = u.enc.store.Check, u.enc.store.Rekey
 	u.saver.Author = state.Author // recorded as who saved each version
 	u.saver.PackKeys = u.enc.store.PackKeys
-	u.enc.swap = u.encSwap
+	u.enc.swap = u.enc.encSwap
 	u.enc.dir.Host.Ask = u.saver.Asker.AskWith
 	u.enc.dir.Host.Render = u.enc.render
 	u.enc.dir.Host.Changed = u.syncServerTarget

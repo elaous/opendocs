@@ -97,45 +97,44 @@ func (e *encUI) forgetPasskey() {
 
 // afterUnlock shows the real names of the confidential documents and folders now that they can
 // be read, on the target in use.
-func (u *ui) afterUnlock(ctx context.Context) error {
-	if t, _ := u.saver.Where(); t != enc.Target() {
+func (e *encUI) afterUnlock(ctx context.Context) error {
+	if t, _ := e.host.Session().Where(); t != enc.Target() {
 		return nil
 	}
-	list, trashed, folders, err := u.saver.Saver.Overview(ctx, enc.Target())
+	list, trashed, folders, err := e.host.Session().Saver.Overview(ctx, enc.Target())
 	if err != nil {
 		return err
 	}
 	for _, en := range append(list, trashed...) {
 		if en.Protection == saver.ProtectionE2EE {
-			_ = u.saver.Reveal(ctx, en.ID) // best effort: one that no key opens stays under its placeholder
+			_ = e.host.Session().Reveal(ctx, en.ID) // best effort: one that no key opens stays under its placeholder
 		}
 	}
 	for _, f := range folders {
 		if f.Protection == saver.ProtectionE2EE {
-			_ = u.saver.RevealFolder(ctx, f.ID)
+			_ = e.host.Session().RevealFolder(ctx, f.ID)
 		}
 	}
-	return u.saver.Refresh(ctx)
+	return e.host.Session().Refresh(ctx)
 }
 
 // lockNow forgets the keys and everything on screen that they opened: the document in the editor
 // and what the session knows of it (its name, ID, tag filter, revealed names), the lists' real names
 // and what the People tab showed.
-func (u *ui) lockNow() {
-	e := u.enc
+func (e *encUI) lockNow() {
 	e.store.Lock()
 	e.prep, e.peopleKey, e.unlockRecovery, e.sharedFor, e.shared, e.myAdded = nil, nil, "", "", nil, nil
 	e.draft, e.confirm, e.docConfidential, e.removedNotice = "", "", false, ""
-	u.saver.Forget()
-	u.saver.Clear()
-	if u.clearEditor != nil {
-		u.clearEditor()
+	e.host.Session().Forget()
+	e.host.Session().Clear()
+	if e.host.ClearEditor != nil {
+		e.host.ClearEditor()
 	}
 }
 
 // hasUnsavedEdits says whether the document in the editor holds changes that are not stored.
-func (u *ui) hasUnsavedEdits() bool {
-	switch u.saver.SaveState() {
+func (e *encUI) hasUnsavedEdits() bool {
+	switch e.host.Session().SaveState() {
 	case saver.SaveUnsaved, saver.SaveSaving, saver.SaveFailed:
 		return true
 	}
@@ -143,44 +142,42 @@ func (u *ui) hasUnsavedEdits() bool {
 }
 
 // lockDiscard locks without saving: the one way to drop unsaved changes on purpose.
-func (u *ui) lockDiscard() {
-	u.lockNow()
-	u.enc.run(u.saver.Refresh)
+func (e *encUI) lockDiscard() {
+	e.lockNow()
+	e.run(e.host.Session().Refresh)
 }
 
 // askLockDiscard asks before lockDiscard: what was changed since the last save is lost.
-func (u *ui) askLockDiscard() {
-	u.saver.Asker.AskWith(T("enc.lockDiscard", "Lock and discard unsaved changes"),
+func (e *encUI) askLockDiscard() {
+	e.host.Session().Asker.AskWith(T("enc.lockDiscard", "Lock and discard unsaved changes"),
 		T("enc.lockDiscardConfirm", "Discard the changes you have not saved, close the document and lock? What you changed since the last save is lost and cannot be brought back."),
-		u.lockDiscard)
-	u.rerender()
+		e.lockDiscard)
+	e.render()
 }
 
 // encLock locks the store. With edits that are not saved it asks first (Save and lock): locking
 // closes the document, and would drop them.
-func (u *ui) encLock() {
-	e := u.enc
-	if u.hasUnsavedEdits() {
-		u.saver.Asker.AskWith(T("enc.saveAndLock", "Save and lock"),
+func (e *encUI) encLock() {
+	if e.hasUnsavedEdits() {
+		e.host.Session().Asker.AskWith(T("enc.saveAndLock", "Save and lock"),
 			T("enc.lockUnsaved", "The document that is open has changes that are not saved. Locking closes it. Save it and lock, or cancel to keep working."),
 			func() {
 				e.run(func(ctx context.Context) error {
-					if err := u.saver.Save(ctx); err != nil {
+					if err := e.host.Session().Save(ctx); err != nil {
 						return err // not locked: nothing is lost
 					}
-					u.lockNow()
-					return u.saver.Refresh(ctx)
+					e.lockNow()
+					return e.host.Session().Refresh(ctx)
 				})
 			})
-		u.rerender()
+		e.render()
 		return
 	}
-	u.lockNow()
-	e.run(u.saver.Refresh)
+	e.lockNow()
+	e.run(e.host.Session().Refresh)
 }
 
-func (u *ui) encUnlockPasskey() {
-	e := u.enc
+func (e *encUI) encUnlockPasskey() {
 	e.notice = ""
 	e.run(func(ctx context.Context) error {
 		_, secret, err := client.DeriveLocal(ctx, enc.Slot(), encrypt.PRFSalt)
@@ -190,24 +187,22 @@ func (u *ui) encUnlockPasskey() {
 		if err := e.store.UnlockPasskey(secret); err != nil { // clears secret on every path
 			return err
 		}
-		return u.afterUnlock(ctx)
+		return e.afterUnlock(ctx)
 	})
 }
 
-func (u *ui) encUnlockRecovery() {
-	e := u.enc
+func (e *encUI) encUnlockRecovery() {
 	key := strings.TrimSpace(e.unlockRecovery)
 	e.run(func(ctx context.Context) error {
 		if err := e.store.UnlockRecovery(key); err != nil {
 			return err
 		}
 		e.unlockRecovery = ""
-		return u.afterUnlock(ctx)
+		return e.afterUnlock(ctx)
 	})
 }
 
-func (u *ui) encUnlockSSH() {
-	e := u.enc
+func (e *encUI) encUnlockSSH() {
 	transfer.PickFile("", func(_ string, data []byte, err error) {
 		e.run(func(ctx context.Context) error {
 			defer clear(data) // the private key file: dropped on every path (UnlockSSH clears it too); the run is asynchronous, so it is dropped here, not in the callback
@@ -223,7 +218,7 @@ func (u *ui) encUnlockSSH() {
 				return err
 			}
 			e.firstUse = nil
-			return u.afterUnlock(ctx)
+			return e.afterUnlock(ctx)
 		})
 	})
 }
@@ -233,8 +228,7 @@ func (u *ui) encUnlockSSH() {
 // encEnable is the setup form's button. With a recovery key chosen it only makes the key and shows
 // its secret (nothing is committed); the person confirms they saved it, and encCommit does the
 // rest. Without one it commits at once.
-func (u *ui) encEnable() {
-	e := u.enc
+func (e *encUI) encEnable() {
 	e.notice = ""
 	if e.prep == nil && e.wantRecover {
 		k, secret, err := encstore.NewRecoveryKey(T("enc.recoveryLabel", "Recovery key"))
@@ -243,16 +237,15 @@ func (u *ui) encEnable() {
 			return
 		}
 		e.prep = &prepared{key: k, secret: secret}
-		u.rerender()
+		e.render()
 		return
 	}
-	u.encCommit()
+	e.encCommit()
 }
 
 // encCommit makes the passkey (if chosen), takes the SSH key, and turns encryption on with them and
 // the recovery key whose secret was confirmed.
-func (u *ui) encCommit() {
-	e := u.enc
+func (e *encUI) encCommit() {
 	want := struct {
 		passkey bool
 		ssh     string
@@ -287,21 +280,20 @@ func (u *ui) encCommit() {
 		}
 		e.setup, e.sshPub, e.prep, e.pendingCred, e.passkeyAck, e.noPRF = false, "", nil, "", false, false
 		e.sharedFor = ""
-		u.encSwap()
-		return u.saver.Refresh(ctx)
+		e.encSwap()
+		return e.host.Session().Refresh(ctx)
 	})
 }
 
 // --- turning it off, erasing, recovering ---
 
 // encDisable turns encryption off: the store must be unlocked and have nothing confidential.
-func (u *ui) encDisable() {
-	e := u.enc
+func (e *encUI) encDisable() {
 	e.run(func(ctx context.Context) error {
 		if !e.store.Unlocked() {
 			return errors.New(T("enc.unlockFirst", "Unlock the store first: turning encryption off decrypts what is saved."))
 		}
-		list, trashed, folders, err := u.saver.Saver.Overview(ctx, enc.Target())
+		list, trashed, folders, err := e.host.Session().Saver.Overview(ctx, enc.Target())
 		if err != nil {
 			return err
 		}
@@ -320,16 +312,15 @@ func (u *ui) encDisable() {
 		}
 		client.ForgetLocal(enc.Slot())
 		forgetStoreMemory()
-		u.encSwap()
-		u.saver.Forget()
+		e.encSwap()
+		e.host.Session().Forget()
 		e.prep, e.peopleKey, e.sharedFor, e.shared, e.myAdded = nil, nil, "", nil, nil
-		return u.saver.Refresh(ctx)
+		return e.host.Session().Refresh(ctx)
 	})
 }
 
 // encErase deletes the encrypted store's documents and forgets its keys.
-func (u *ui) encErase() {
-	e := u.enc
+func (e *encUI) encErase() {
 	e.run(func(ctx context.Context) error {
 		if err := e.store.Erase(ctx); err != nil {
 			return err
@@ -338,16 +329,15 @@ func (u *ui) encErase() {
 		forgetStoreMemory()
 		e.eraseTyping, e.eraseWord, e.setup, e.broken = false, "", false, nil
 		e.prep, e.peopleKey, e.pendingCred, e.noPRF = nil, nil, "", false
-		u.encSwap()
-		u.lockNow()
+		e.encSwap()
+		e.lockNow()
 		e.notice = T("enc.erased", "The encrypted store was erased. Other places you saved to were not touched. A passkey you used stays in your authenticator: delete it there if you do not want it.")
-		return u.saver.Refresh(ctx)
+		return e.host.Session().Refresh(ctx)
 	})
 }
 
 // encRecover finishes or undoes a change that was cut short.
-func (u *ui) encRecover(finish bool) {
-	e := u.enc
+func (e *encUI) encRecover(finish bool) {
 	e.run(func(ctx context.Context) error {
 		if err := e.store.Recover(ctx, finish); err != nil {
 			if errors.Is(err, encstore.ErrConfigChanged) && !errors.Is(err, encstore.ErrStaleConfig) {
@@ -356,12 +346,12 @@ func (u *ui) encRecover(finish bool) {
 			return err
 		}
 		e.sharedFor = ""
-		u.encSwap()
+		e.encSwap()
 		if finish {
 			e.notice = T("enc.recovered", "The change was finished.")
 		} else {
 			e.notice = T("enc.undone", "The change was undone: the store is as it was before.")
 		}
-		return u.saver.Refresh(ctx)
+		return e.host.Session().Refresh(ctx)
 	})
 }

@@ -21,13 +21,13 @@ import (
 )
 
 // encPeopleOrNone is encPeople, or nothing while encryption is off.
-func (u *ui) encPeopleOrNone() xango.Node {
-	if !u.enc.store.Enabled() {
+func (e *encUI) encPeopleOrNone() xango.Node {
+	if !e.store.Enabled() {
 		// Without encryption there are no keys to show, but the server is still set here: it is also
 		// where documents can be saved to (Save tab, "Save to").
-		return xango.Frag(u.enc.dir.SettingsPanel()...)
+		return xango.Frag(e.dir.SettingsPanel()...)
 	}
-	return u.encPeople()
+	return e.encPeople()
 }
 
 // ownerList says a list of owner keys in words, with the fingerprint of each: what a journal would
@@ -117,9 +117,8 @@ func (e *encUI) deviceLabelNodes() []xango.Node {
 
 // refreshShared reads the current document's list of keys (and whether it is confidential) in the
 // background when something it depends on changed.
-func (u *ui) refreshShared() {
-	e := u.enc
-	id := u.saver.ID()
+func (e *encUI) refreshShared() {
+	id := e.host.Session().ID()
 	key := fmt.Sprintf("%s|%v|%d", id, e.store.Unlocked(), len(e.store.Owners()))
 	if key == e.sharedFor {
 		return
@@ -129,7 +128,7 @@ func (u *ui) refreshShared() {
 		ctx := context.Background()
 		conf, rows := false, []components.RecipientRow(nil)
 		if id != "" {
-			if en, err := u.saver.Saver.Get(ctx, enc.Target(), id); err == nil {
+			if en, err := e.host.Session().Saver.Get(ctx, enc.Target(), id); err == nil {
 				conf = en.Protection == saver.ProtectionE2EE
 			}
 			if sh, err := e.store.Sharing(); err == nil && conf {
@@ -157,17 +156,16 @@ func (u *ui) refreshShared() {
 // "Create a recovery key", removing and replacing keys (the same host code as
 // examples/people-keys-demo, over the encrypted store), and, for a confidential document, who it is
 // shared with.
-func (u *ui) encPeople() xango.Node {
-	e := u.enc
-	u.refreshShared()
+func (e *encUI) encPeople() xango.Node {
+	e.refreshShared()
 	unlocked := e.store.Unlocked() && !e.store.Interrupted()
-	docID := u.saver.ID()
+	docID := e.host.Session().ID()
 	props := components.RecipientsProps{
 		Owner: e.ownerRows(), Shared: e.shared,
-		Pending: e.pending, Ask: u.saver.Asker.Ask,
+		Pending: e.pending, Ask: e.host.Session().Asker.Ask,
 		Confidential: true, SecondKeyMessage: T("enc.err.needSecond", "A passkey cannot be the only key: add a recovery key or an SSH key too"),
 		PasskeySupported: client.Supported(),
-		Copy:             func(text string) { u.saver.Copy(text) },
+		Copy:             func(text string) { e.host.Session().Copy(text) },
 		Download:         func(name, text string) { transfer.Download(name, "text/plain", []byte(text)) },
 	}
 	var note string
@@ -179,10 +177,10 @@ func (u *ui) encPeople() xango.Node {
 	default:
 		props.AddMyPasskey, props.MyPasskeyAdded = e.wrapDo(e.addMyPasskey), e.myAdded
 		props.RemoveOwner = func(ctx context.Context, fp string) error {
-			return e.wrapDo(func(ctx context.Context) error { return e.removeOwner(ctx, u, fp) })(ctx)
+			return e.wrapDo(func(ctx context.Context) error { return e.removeOwner(ctx, fp) })(ctx)
 		}
 		props.ReplaceOwner = func(ctx context.Context, fp string) error {
-			return e.wrapDo(func(ctx context.Context) error { return e.replacePasskey(ctx, u, fp) })(ctx)
+			return e.wrapDo(func(ctx context.Context) error { return e.replacePasskey(ctx, fp) })(ctx)
 		}
 		if !e.store.HasKind(encstore.KindRecovery) || e.peopleKey != nil {
 			props.CreateRecoveryKey = func(ctx context.Context) (string, error) { return e.prepareRecoveryKey() }
@@ -251,18 +249,18 @@ func (u *ui) encPeople() xango.Node {
 	nodes := []xango.Node{components.Recipients(props)}
 	nodes = append(nodes, e.rekeyProgress()...)
 	nodes = append(nodes, e.deviceLabelNodes()...)
-	nodes = append(nodes, u.keyListNodes()...)
+	nodes = append(nodes, e.host.KeyList()...)
 	nodes = append(nodes, e.dir.SettingsPanel()...)
 	if note != "" {
 		nodes = append([]xango.Node{para("enc-people-note", note, false)}, nodes...)
 	}
-	if e.notice != "" && u.tabIsPeople() {
+	if e.notice != "" && e.tabIsPeople() {
 		nodes = append([]xango.Node{xango.El("p", []xango.Attr{xango.A("id", "enc-people-message"), xango.A("role", "status"), xango.A("style", "font-size:13px")}, xango.Text(e.notice))}, nodes...)
 	}
 	return xango.El("div", []xango.Attr{xango.A("id", "enc-people"), xango.A("style", "margin-top:1.2em")}, nodes...)
 }
 
-func (u *ui) tabIsPeople() bool { return u.tab == "people" }
+func (e *encUI) tabIsPeople() bool { return e.host.Tab() == "people" }
 
 func (e *encUI) addMyPasskey(ctx context.Context) error {
 	if e.store.HasKind(encstore.KindPasskey) {
@@ -283,7 +281,7 @@ func (e *encUI) addMyPasskey(ctx context.Context) error {
 
 // replacePasskey swaps the passkey for a new one in one transaction. The slot that remembers which
 // passkey to ask is put back if the swap fails, so the next unlock still asks the one that works.
-func (e *encUI) replacePasskey(ctx context.Context, u *ui, fp string) error {
+func (e *encUI) replacePasskey(ctx context.Context, fp string) error {
 	prev := client.LocalCredential(enc.Slot())
 	id, err := client.CreateLocal(ctx, enc.Slot(), T("enc.passkeyRP", "Gojiberry showcase"), T("enc.passkeyUser", "Showcase owner"))
 	if err != nil {
@@ -308,10 +306,10 @@ func (e *encUI) replacePasskey(ctx context.Context, u *ui, fp string) error {
 	}
 	e.sharedFor, e.myAdded = "", nil
 	e.removedNotice = T("enc.replaced", "The passkey was replaced: the new one opens the store from now on. The old one is still in your authenticator: delete it in your browser's or authenticator's passkey settings.")
-	return u.saver.Refresh(ctx)
+	return e.host.Session().Refresh(ctx)
 }
 
-func (e *encUI) removeOwner(ctx context.Context, u *ui, fp string) error {
+func (e *encUI) removeOwner(ctx context.Context, fp string) error {
 	if err := e.store.RemoveOwner(ctx, fp); err != nil {
 		return err
 	}
@@ -320,7 +318,7 @@ func (e *encUI) removeOwner(ctx context.Context, u *ui, fp string) error {
 	if !e.store.HasKind(encstore.KindPasskey) {
 		client.ForgetLocal(enc.Slot())
 	}
-	return u.saver.Refresh(ctx)
+	return e.host.Session().Refresh(ctx)
 }
 
 // prepareRecoveryKey makes a recovery key and returns its secret to be shown. Nothing is added to
@@ -432,3 +430,5 @@ func forgetStoreMemory() {
 		lsSet(k, "")
 	}
 }
+
+func (u *ui) encPeopleOrNone() xango.Node { return u.enc.encPeopleOrNone() }
