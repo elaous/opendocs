@@ -40,11 +40,11 @@ const (
 	dirRequireKey  = "showcase-enc:require-owner" // "1": do not rely on a key of an address with no owner key
 )
 
-// dirHost is what the directory and owner code needs of the page. Ask, Render and Changed MAY be nil.
+// dirHost is what the directory and owner code needs of the page.
 type dirHost struct {
-	Ask      func(label, message string, do func()) // the page's confirmation dialog (Asker.AskWith)
-	Render   func()                                 // draws the page again; set by the page
-	Changed  func()                                 // called after the server address was confirmed or forgotten
+	Ask      func(label, message string, do func()) // nil until main.go sets it
+	Render   func()                                 // nil until main.go sets it
+	Changed  func()                                 // after the server address was confirmed or forgotten
 	Run      func(func(context.Context) error)
 	Busy     func() bool
 	Store    func() *encstore.Store
@@ -64,7 +64,6 @@ type dirUI struct {
 	// person's confirmation) and waits for the person to confirm it; refused says why one was not
 	// even offered.
 	offer, refused string
-	// Host is what the directory code needs of the page.
 	Host dirHost
 
 	email    string

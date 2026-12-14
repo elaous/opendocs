@@ -668,7 +668,7 @@ func recoveryCheckDue() (due, never bool) {
 	return encstore.CheckDue(time.Now(), last, at(enc.RecoverySnoozeKey()), encstore.ReminderEvery), last.IsZero()
 }
 
-// hostDir gives the directory code the parts of the panel it uses; the page sets Ask, Render and Changed.
+// hostDir fills dirUI.Host from the panel; main.go sets Ask, Render, Changed.
 func (e *encUI) hostDir() {
 	e.dir.Host.Run = e.run
 	e.dir.Host.Busy = func() bool { return e.pending.Busy() }
