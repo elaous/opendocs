@@ -363,11 +363,21 @@ func TestTheInnerMarginIsKeptBesideTheFold(t *testing.T) {
 	}
 }
 
-func TestTheInnerMarginFollowsTurnedPages(t *testing.T) {
+func TestTheInnerMarginIsBesideTheFoldOfEveryMiniZinePage(t *testing.T) {
 	side := Sides(8, MiniZine)[0]
-	got := Arrange(MiniZine, Options{GutterMM: 5}, 300, 400, side, nil)
+	want := map[int]edge{1: edgeLeft, 2: edgeTop, 3: edgeBottom, 4: edgeLeft, 5: edgeRight, 6: edgeBottom, 7: edgeTop, 8: edgeRight}
+	for _, c := range side.Cells {
+		if got := spineEdge(side, c); got != want[c.Page] {
+			t.Errorf("page %d: edge %v, want %v", c.Page, got, want[c.Page])
+		}
+	}
+}
+
+func TestTheInnerMarginMovesPagesAwayFromTheirFolds(t *testing.T) {
+	side := Sides(8, MiniZine)[0]
 	plain := Arrange(MiniZine, Options{}, 300, 400, side, nil)
-	byPage := func(p SidePlan, page int) Rect {
+	got := Arrange(MiniZine, Options{GutterMM: 5}, 300, 400, side, nil)
+	rect := func(p SidePlan, page int) Rect {
 		for _, b := range p.Boxes {
 			if b.Page == page {
 				return b.Rect
@@ -376,12 +386,60 @@ func TestTheInnerMarginFollowsTurnedPages(t *testing.T) {
 		t.Fatalf("page %d missing", page)
 		return Rect{}
 	}
-	// Page 1 (odd, upright) is bound on its left; page 5 (odd, turned) on its right.
-	if g, p := byPage(got, 1), byPage(plain, 1); g.X <= p.X {
-		t.Errorf("page 1 should move right: %v vs %v", g, p)
+	// Page 2 faces page 3 above it, so it keeps its top edge clear; page 5 faces 4 on its right.
+	if g, p := rect(got, 2), rect(plain, 2); g.Y <= p.Y || g.X+g.W > p.X+p.W+1e-6 {
+		t.Errorf("page 2: %v vs %v", g, p)
 	}
-	if g, p := byPage(got, 5), byPage(plain, 5); g.X+g.W >= p.X+p.W {
-		t.Errorf("page 5 should end earlier: %v vs %v", g, p)
+	if g, p := rect(got, 5), rect(plain, 5); g.X+g.W >= p.X+p.W || g.X < p.X-1e-6 {
+		t.Errorf("page 5: %v vs %v", g, p)
+	}
+}
+
+func TestExtremeOptionsLeaveRoomForThePages(t *testing.T) {
+	o := Options{BleedMM: 10, GutterMM: 30, CropMarks: true}
+	for _, l := range Layouts() {
+		for _, side := range Sides(16, l) {
+			p := Arrange(l, o, 60, 80, side, nil)
+			if p.Trim.W <= 0 || p.Trim.H <= 0 {
+				t.Fatalf("%s: trim %+v", l, p.Trim)
+			}
+			for _, b := range p.Boxes {
+				if b.Rect.W <= 0 || b.Rect.H <= 0 {
+					t.Fatalf("%s: page %d has box %+v", l, b.Page, b.Rect)
+				}
+			}
+		}
+	}
+	if got := (Options{BleedMM: math.NaN(), GutterMM: math.NaN()}).Normalized(); got.BleedMM != 0 || got.GutterMM != 0 {
+		t.Errorf("NaN options: %+v", got)
+	}
+}
+
+func TestHandleRejectsABadRequestAndAppliesTheOptions(t *testing.T) {
+	doc := docfile.Document{Title: "Z", Content: docfile.FromItems([]canvas.Item{canvas.Chars{Text: "Words.\n"}})}
+	in, err := docfile.JSON.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, bad := range map[string][]byte{"not JSON": []byte("{"), "no document": []byte(`{"options":{}}`)} {
+		if _, err := Handle(remote.OpExport, Format(SaddleStitch), bad); err == nil {
+			t.Errorf("%s: the request was accepted", name)
+		}
+	}
+	size := func(o Options) float64 {
+		req, _ := json.Marshal(request{o, in})
+		pdf, err := Handle(remote.OpExport, Format(SaddleStitch), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sizes, err := SheetSizes(pdf)
+		if err != nil || len(sizes) == 0 {
+			t.Fatalf("%v %v", sizes, err)
+		}
+		return sizes[0][0]
+	}
+	if plain, marked := size(Options{}), size(Options{CropMarks: true}); marked <= plain {
+		t.Errorf("crop marks did not reach the export: %v vs %v", plain, marked)
 	}
 }
 
@@ -432,9 +490,9 @@ func TestBleedCarriesTheBackgroundColourPastTheTrim(t *testing.T) {
 	if !bytes.Contains(inflated(t, with), []byte("0.067 0.133 0.200 rg")) {
 		t.Errorf("no fill in the background colour:\n%s", inflated(t, with)[:min(400, len(inflated(t, with)))])
 	}
-	none, _ := Impose(src, SaddleStitch, Options{}, "112233")
-	if bytes.Contains(inflated(t, none), []byte("0.067 0.133 0.200 rg")) {
-		t.Error("a background fill without a bleed")
+	white, _ := Impose(src, SaddleStitch, Options{BleedMM: 3}, "")
+	if bytes.Contains(inflated(t, white), []byte(" rg\nq\n0.00")) {
+		t.Error("a fill without a background colour")
 	}
 }
 

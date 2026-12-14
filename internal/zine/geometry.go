@@ -1,5 +1,7 @@
 package zine
 
+import "math"
+
 const (
 	ptPerMM = 72.0 / 25.4
 	markGap = 1 * ptPerMM // space between the bleed and a crop mark
@@ -21,8 +23,14 @@ const (
 
 // Normalized clamps the settings to their limits.
 func (o Options) Normalized() Options {
-	o.BleedMM = min(max(o.BleedMM, 0), MaxBleedMM)
-	o.GutterMM = min(max(o.GutterMM, 0), MaxGutterMM)
+	clamp := func(v, hi float64) float64 {
+		if math.IsNaN(v) {
+			return 0
+		}
+		return min(max(v, 0), hi)
+	}
+	o.BleedMM = clamp(o.BleedMM, MaxBleedMM)
+	o.GutterMM = clamp(o.GutterMM, MaxGutterMM)
 	return o
 }
 
@@ -54,8 +62,7 @@ func (o Options) margin() float64 {
 	return m
 }
 
-// sheetSize is the sheet for pages of cw by ch: two-up for booklets, landscape paper for a mini zine,
-// where the margin is taken out of the paper; a booklet sheet grows by it.
+// sheetSize is two-up for booklets (growing by the margin), landscape paper for a mini zine.
 func sheetSize(l Layout, o Options, cw, ch float64) (w, h float64) {
 	if l == MiniZine {
 		return max(cw, ch), min(cw, ch)
@@ -69,20 +76,26 @@ func Arrange(l Layout, o Options, cw, ch float64, side Side, size func(page int)
 	o = o.Normalized()
 	sw, sh := sheetSize(l, o, cw, ch)
 	m := o.margin()
+	if l == MiniZine {
+		m = min(m, min(sw, sh)/6)
+	}
 	p := SidePlan{W: sw, H: sh, Trim: Rect{m, m, sw - 2*m, sh - 2*m}, Bleed: o.BleedMM * ptPerMM, Marks: o.CropMarks}
 	cellW, cellH := p.Trim.W/float64(side.Cols), p.Trim.H/float64(side.Rows)
-	gutter := min(o.GutterMM*ptPerMM, cellW/3)
+	gutter := min(o.GutterMM*ptPerMM, cellW/3, cellH/3)
 	for _, c := range side.Cells {
 		if c.Page == 0 {
 			continue
 		}
 		cell := Rect{p.Trim.X + float64(c.Col)*cellW, p.Trim.Y + float64(c.Row)*cellH, cellW, cellH}
-		// Odd pages are bound on their left; turning a page swaps its sides.
-		if spineLeft := c.Page%2 == 1 != c.Turned; spineLeft {
-			cell.X += gutter
+		switch spineEdge(side, c) {
+		case edgeLeft:
+			cell.X, cell.W = cell.X+gutter, cell.W-gutter
+		case edgeRight:
 			cell.W -= gutter
-		} else {
-			cell.W -= gutter
+		case edgeTop:
+			cell.Y, cell.H = cell.Y+gutter, cell.H-gutter
+		case edgeBottom:
+			cell.H -= gutter
 		}
 		pw, ph := cw, ch
 		if size != nil {
@@ -101,4 +114,42 @@ func fit(pw, ph float64, cell Rect) Rect {
 	scale := min(cell.W/pw, cell.H/ph)
 	w, h := pw*scale, ph*scale
 	return Rect{cell.X + (cell.W-w)/2, cell.Y + (cell.H-h)/2, w, h}
+}
+
+type edge int
+
+const (
+	edgeLeft edge = iota
+	edgeRight
+	edgeTop
+	edgeBottom
+)
+
+// spineEdge is the edge of a placed page that lies on the fold it is bound at: the one towards the page it
+// faces when that is on the side, otherwise the left of an odd page and the right of an even one, swapped
+// when the page is turned.
+func spineEdge(side Side, c Placement) edge {
+	facing := c.Page + 1
+	if c.Page%2 == 1 {
+		facing = c.Page - 1
+	}
+	for _, o := range side.Cells {
+		if o.Page != facing || facing == 0 {
+			continue
+		}
+		switch dc, dr := o.Col-c.Col, o.Row-c.Row; {
+		case dr == 0 && dc == 1:
+			return edgeRight
+		case dr == 0 && dc == -1:
+			return edgeLeft
+		case dc == 0 && dr == 1:
+			return edgeBottom
+		case dc == 0 && dr == -1:
+			return edgeTop
+		}
+	}
+	if c.Page%2 == 1 != c.Turned {
+		return edgeLeft
+	}
+	return edgeRight
 }

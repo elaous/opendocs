@@ -12,8 +12,7 @@ import (
 
 var errNoPages = errors.New("zine: the document has no pages")
 
-// Impose places the pages of a PDF on the sides of sheets, in the order l folds into. A background
-// colour ("RRGGBB") is carried into the bleed.
+// Impose places the pages on the sides of sheets, in the order l folds into.
 func Impose(src []byte, l Layout, o Options, background string) (out []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -66,10 +65,10 @@ func Impose(src []byte, l Layout, o Options, background string) (out []byte, err
 	return pdf.GetBytesPdfReturnErr()
 }
 
-// drawBleed paints the background colour over the trim and the bleed around it.
+// drawBleed fills the trim and its bleed with the background colour.
 func drawBleed(pdf *gopdf.GoPdf, p SidePlan, background string) {
 	r, g, b, ok := hexRGB(background)
-	if !ok || p.Bleed <= 0 {
+	if !ok {
 		return
 	}
 	pdf.SetFillColor(r, g, b)

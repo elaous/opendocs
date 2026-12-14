@@ -90,9 +90,9 @@ func imposeNote(format string) xango.Node {
 	if !ok {
 		return xango.Text("")
 	}
-	text := T("impose.saddle", "Imposed PDF: the pages are not in reading order. Two pages share each side of a sheet, which is twice the page width, and blank pages are added at the end to fill the last sheet. Print it double-sided, flipped on the short edge, then fold the stack in half and staple the fold.")
+	text := T("impose.saddle", "Imposed PDF: the pages are not in reading order. Two pages share each side of a sheet, and blank pages are added at the end to fill the last sheet. Print it double-sided, flipped on the short edge, then fold the stack in half and staple the fold.")
 	if l == zine.PerfectBound {
-		text = T("impose.perfect", "Imposed PDF: the pages are not in reading order. Two pages share each side of a sheet, which is twice the page width, and blank pages are added at the end to fill the last sheet. The sheets form signatures of four. Print it double-sided, flipped on the short edge, separate every four sheets, fold each signature in half, stack the signatures in order and glue the spine.")
+		text = T("impose.perfect", "Imposed PDF: the pages are not in reading order. Two pages share each side of a sheet, and blank pages are added at the end to fill the last sheet. The sheets form signatures of four. Print it double-sided, flipped on the short edge, separate every four sheets, fold each signature in half, stack the signatures in order and glue the spine.")
 	}
 	if l == zine.MiniZine {
 		text = T("impose.mini", "Imposed PDF: the pages are not in reading order. Eight pages share one landscape sheet, the top row upside down, and blank pages are added at the end to fill the last sheet; every eight pages make another sheet. Print each sheet on one side. Fold it in half, then in half twice more, unfold it, cut the slit along the middle fold between the two centre columns, then fold the sheet lengthwise and push the ends together into a booklet.")

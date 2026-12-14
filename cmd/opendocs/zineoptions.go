@@ -5,13 +5,14 @@ package main
 import (
 	"strconv"
 	"strings"
+	"syscall/js"
 
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/opendocs/internal/zine"
 	"github.com/elaous/xango"
 )
 
-// zineOptions are the print settings of an imposed PDF, shown under the fidelity report of those formats.
+// zineOptions are the print settings of the imposed PDF formats.
 func zineOptions(u *ui, format string, renderUI func()) xango.Node {
 	if _, ok := zine.LayoutOf(format); !ok {
 		return xango.Text("")
@@ -29,6 +30,9 @@ func zineOptions(u *ui, format string, renderUI func()) xango.Node {
 					}
 					*value = v
 					u.zineOpts = u.zineOpts.Normalized()
+					if el := js.Global().Get("document").Call("getElementById", id); el.Truthy() {
+						el.Set("value", strconv.FormatFloat(*value, 'f', -1, 64))
+					}
 					renderUI()
 				})}))
 	}

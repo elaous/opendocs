@@ -88,7 +88,7 @@ func Handle(op, format string, in []byte) ([]byte, error) {
 	case remote.OpExport:
 		var req request
 		if err := json.Unmarshal(in, &req); err != nil || len(req.Doc) == 0 {
-			return nil, errors.New("zine: the export request could not be read")
+			return nil, errors.New("zine: the export request could not be read; reload the page")
 		}
 		pdf, err := serve.Handle(op, "pdf", req.Doc)
 		if err != nil {
