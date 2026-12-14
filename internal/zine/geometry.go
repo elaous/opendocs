@@ -154,7 +154,7 @@ func spineEdge(side Side, c Placement) edge {
 	return edgeRight
 }
 
-// markLines are the crop marks of a side as x1, y1, x2, y2: a pair outside the bleed at each trim corner.
+// markLines are the crop marks as x1, y1, x2, y2, two at each trim corner.
 func markLines(p SidePlan) [][4]float64 {
 	if !p.Marks {
 		return nil

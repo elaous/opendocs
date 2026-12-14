@@ -51,7 +51,7 @@ func zineOptions(u *ui, format string, renderUI func()) xango.Node {
 			xango.Text(T("zine.help", "Bleed carries the page colour of the document's theme past the trim; with white paper there is nothing to carry. The inner margin keeps each page clear of its fold and shrinks the page to fit. Crop marks sit outside the bleed at the corners of the trimmed block."))))
 }
 
-// zinePreview draws the first sides of the imposed PDF to scale, from the same plan the export uses.
+// zinePreview draws the first imposed sides to scale.
 func zinePreview(format string, o zine.Options, pages int, pageW, pageH float64) xango.Node {
 	l, ok := zine.LayoutOf(format)
 	if !ok {
@@ -59,6 +59,9 @@ func zinePreview(format string, o zine.Options, pages int, pageW, pageH float64)
 	}
 	// The page is in CSS pixels; the plan is in points.
 	sides, total := zine.Preview(max(pages, 1), l, o, pageW*0.75, pageH*0.75)
+	if len(sides) == 0 {
+		return xango.Text("")
+	}
 	const width = 180.0
 	pct := func(r zine.PercentRect, style string) string {
 		return fmt.Sprintf("position:absolute;left:%.3f%%;top:%.3f%%;width:%.3f%%;height:%.3f%%;%s", r.X, r.Y, r.W, r.H, style)
@@ -81,7 +84,7 @@ func zinePreview(format string, o zine.Options, pages int, pageW, pageH float64)
 		}
 		items = append(items, xango.El("li", []xango.Attr{xango.A("class", "gj-zine-side"), xango.A("style", "margin:0.6em 0;list-style:none")},
 			xango.El("div", []xango.Attr{xango.A("aria-hidden", "true"),
-				xango.A("style", fmt.Sprintf("position:relative;width:%.0fpx;height:%.0fpx", width, width*s.Aspect))}, kids...),
+				xango.A("style", fmt.Sprintf("position:relative;overflow:hidden;width:%.0fpx;height:%.0fpx", width, width*s.Aspect))}, kids...),
 			xango.El("div", []xango.Attr{xango.A("class", "gj-zine-caption"), xango.A("style", "font-size:12px")},
 				xango.Text(sideCaption(i+1, s.Side)))))
 	}
@@ -97,7 +100,7 @@ func zinePreview(format string, o zine.Options, pages int, pageW, pageH float64)
 		xango.A("aria-label", T("zine.preview", "Preview of the imposed PDF"))}, children...)
 }
 
-// sideCaption says which pages are on a side, row by row, for people who cannot see the drawing.
+// sideCaption lists the pages of a side in words.
 func sideCaption(n int, s zine.Side) string {
 	rows := make([][]string, s.Rows)
 	turned := make([]bool, s.Rows)
@@ -112,6 +115,13 @@ func sideCaption(n int, s zine.Side) string {
 	var parts []string
 	for r, pages := range rows {
 		text := strings.Join(pages, ", ")
+		if len(rows) == 2 {
+			name := T("zine.row.top", "top row")
+			if r == 1 {
+				name = T("zine.row.bottom", "bottom row")
+			}
+			text = name + " " + text
+		}
 		if turned[r] {
 			text += " " + T("zine.upsideDown", "(upside down)")
 		}

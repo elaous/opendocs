@@ -78,7 +78,7 @@ Steps are ordered; each builds on the last.
 1. Page-count padding and signature page ordering MUST live in its own `internal/` package with table tests that run natively.
 2. Imposed PDF export MUST be an option in the Import/Export tab, backed by the file worker's PDF writer. The fidelity panel MUST state what imposition changes.
 3. Bleed, crop marks and an inner-margin (gutter) setting MUST be supported for folded print.
-4. The "Two-page spread" view SHOULD preview the imposed result before export.
+4. The Import/Export tab SHOULD preview the imposed result before export (the "Two-page spread" view belongs to the gojiberry canvas).
 5. Each step MUST have e2e tests. A new build tag MUST get rows in the `Makefile`, `.github/workflows/pr.yml` and `scripts/targeted-tests.sh`.
 
 ## Phase 5: Deployment hardening

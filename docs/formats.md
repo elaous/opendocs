@@ -34,7 +34,7 @@ Imposition changes the file in these ways, and the fidelity panel says so:
 
 ### Preview
 
-Under the print options, the Import/Export tab draws the first eight sides of the imposed PDF to scale: where each page goes, which are blank, which are upside down, the trim, the bleed and the crop marks. A caption under each side lists its pages in words. It is drawn from the same plan as the export, so it follows the options as they change. The canvas's own "Two-page spread" view is drawn by the gojiberry library and is not changed by this; it keeps showing facing pages in reading order.
+Under the print options, the Import/Export tab draws the first eight sides of the imposed PDF to scale: where each page goes, which are blank, which are upside down, the trim, the bleed and the crop marks. A caption under each side lists its pages in words. It is drawn from the same plan as the export, so it follows the options as they change. The colours are schematic (the bleed is not the theme colour), and the page count is the editor's, which the exported PDF can differ from when a table of contents moves the pages. The canvas's own "Two-page spread" view is drawn by the gojiberry library and is not changed by this; it keeps showing facing pages in reading order.
 
 ### Print options
 
