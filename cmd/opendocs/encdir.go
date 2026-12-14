@@ -64,7 +64,7 @@ type dirUI struct {
 	// person's confirmation) and waits for the person to confirm it; refused says why one was not
 	// even offered.
 	offer, refused string
-	Host dirHost
+	Host           dirHost
 
 	email    string
 	rows     []components.DirRow
