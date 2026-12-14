@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Mark Phase 3 (the `cmd/opendocs` split) complete in the plan.
 - Move the encrypted-store panel into `internal/enc` (`enc` PR 5, no behavior change).
 - Turn the encrypted-store panel methods into `encUI` methods that reach the page through `PanelHost` (`enc` PR 4, no behavior change).
 - Move the key-directory and owner-key code into `internal/enc` (`enc` PR 3, no behavior change).
