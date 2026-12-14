@@ -4,7 +4,7 @@ This plan closes the gaps found in a read of the repository at commit 2465ae3 (c
 
 ## Status
 
-Last updated 2026-12-14. Phases 1 and 2 are merged (#113, #114, #120). Phase 3 is under way on branch `ccr-4c89706e-hhtzkm`; the boundary map (#121) is merged.
+Last updated 2026-12-14. Phases 1 and 2 are merged (#113, #114, #120). Phase 3 is complete (#121 to #136). Phase 4 is next.
 
 | Item | State |
 | --- | --- |
@@ -15,8 +15,8 @@ Last updated 2026-12-14. Phases 1 and 2 are merged (#113, #114, #120). Phase 3 i
 | Phase 1.4 unit tests | Merged in #113: `internal/canvasdoc`, the `internal/filesworker` stub, and the `ApplyReplace` and `UndoReplace` gaps (package coverage 64% to 86%). |
 | Phase 2.1, 2.3, 2.4 docs, README status section, changelog, roadmap | Merged in #114. |
 | Phase 2.2 gojiberry doc references | Merged in #120: references stay, `docs/gojiberry-docs.md` links them. |
-| Phase 3 | Boundary map in `docs/cmd-split.md` approved 2026-12-13. Extraction 1 (`internal/uikit`) is merged (#122); extraction 2 (`internal/localstore`) is merged (#123); extraction 3 (`internal/people`) is merged (#124); extraction 4 (`internal/mapform`) is merged (#125); extraction 5 (`internal/speech`, with `internal/addonjs`) is merged (#126); extraction 6 (`internal/themes`) is merged (#127); extraction 7 (`internal/readaloud`, with `internal/jsbytes`) is merged (#128); extraction 8 (`internal/enc`) is staged: stage 1, the error helpers, is merged (#129); the design in `docs/enc-host.md` is approved 2026-12-14 and its PR 1 (the scope globals) is merged (#132), PR 2 (the `Host` in place) is merged (#133) and PR 3 (the stage 2 move) is merged (#134) and PR 4 (the panel host in place) is merged (#135) and PR 5 (the stage 3 move of the panel, about 1,500 lines) is in a pull request; `encscope.go` and `encsheet.go` (about 200 lines, browser-bound) stay in `cmd/opendocs`. Stage 2 reaches the page only through `enc.Dir.Host`; the panel reaches the page only through `PanelHost`, as `docs/enc-host.md` designs (five pull requests). The `extract-package` skill (`.claude/skills/extract-package`) holds the procedure. |
-| Phases 4 and 5 | Not started. |
+| Phase 3 | Boundary map in `docs/cmd-split.md` approved 2026-12-13. Extraction 1 (`internal/uikit`) is merged (#122); extraction 2 (`internal/localstore`) is merged (#123); extraction 3 (`internal/people`) is merged (#124); extraction 4 (`internal/mapform`) is merged (#125); extraction 5 (`internal/speech`, with `internal/addonjs`, and `idbVault` and `deviceSecret` moved into `internal/localstore`) is merged (#126); extraction 6 (`internal/themes`) is merged (#127); extraction 7 (`internal/readaloud`, with `internal/jsbytes`) is merged (#128); extraction 8 (`internal/enc`) is merged: stage 1, the error helpers (#129); the design in `docs/enc-host.md` is approved 2026-12-14 and its PR 1 (the scope globals) is merged (#132), PR 2 (the `Host` in place) is merged (#133); PR 3 (the stage 2 move) is merged (#134); PR 4 (the panel host in place) is merged (#135); PR 5 (the stage 3 move of the panel) is merged (#136); `encscope.go`, `encsheet.go` and `encwrap.go` (about 150 lines, browser-bound) stay in `cmd/opendocs`. Stage 2 reaches the page only through `enc.Dir.Host`; the panel reaches the page only through `PanelHost`, as `docs/enc-host.md` designs (five pull requests). The `extract-package` skill (`.claude/skills/extract-package`) holds the procedure. |
+| Phases 4 and 5 | Not started. Phase 4 MAY start now that Phase 3 is complete. |
 
 Each pull request MUST be reviewed by a fresh subagent and merged once clean, before the next phase starts. This file MAY be out of date once a later pull request merges.
 
@@ -25,7 +25,7 @@ Each pull request MUST be reviewed by a fresh subagent and merged once clean, be
 - Repository: `elaous/opendocs` (Go, js/wasm editor built with gojiberry and xango). Read `README.md` first.
 - A session MUST develop on the branch the environment names and MUST NOT push to another branch without permission. Pull requests MUST be created as drafts.
 - Commit subjects MUST be imperative. Source comments MUST be technical, about ten words or fewer, and MUST NOT narrate the change.
-- Model tiers: sessions SHOULD start on Sonnet. Haiku SHOULD be used for search, boilerplate and read-only subagents. Opus SHOULD be used for architecture, cross-module refactors and security-sensitive work (Phases 3 and 5). Subagents MUST NOT inherit Opus.
+- Model tiers: sessions SHOULD start on Sonnet. Haiku SHOULD be used for search, boilerplate and read-only subagents. Opus SHOULD be used for architecture, cross-module refactors and security-sensitive work (Phase 5). Subagents MUST NOT inherit Opus.
 - After creating a pull request, a fresh subagent with no authoring context MUST review it. All findings MUST be fixed or answered, and the pull request MUST be merged once clean (`make vet test` passes, CI green, no conflict).
 - Go files that test natively MUST carry `//go:build !(js && wasm)` when the other test files in their package do; without it `make vet` fails for js/wasm.
 - `make lint` MAY fail locally with "Go language version (go1.25) ... lower than ... 1.26.0"; CI lint is then the check.
