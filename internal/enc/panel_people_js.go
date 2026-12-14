@@ -22,7 +22,7 @@ import (
 	"github.com/elaous/xango"
 )
 
-// encPeopleOrNone is encPeople, or nothing while encryption is off.
+// PeopleOrNone is encPeople, or nothing while encryption is off.
 func (e *UI) PeopleOrNone() xango.Node {
 	if !e.store.Enabled() {
 		// Without encryption there are no keys to show, but the server is still set here: it is also

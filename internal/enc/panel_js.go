@@ -58,7 +58,7 @@ type PanelHost struct {
 	Location      func() []xango.Node
 }
 
-// encUI is the encryption state of the page.
+// UI is the encryption state of the page.
 type UI struct {
 	Host    PanelHost
 	store   *encstore.Store
@@ -178,7 +178,7 @@ func newEncStore(browser docstore.Adapter, cfg encstore.Config) (*encstore.Store
 	return st, nil
 }
 
-// newEncOff is the page with encryption off after the key list could not be read: why is the
+// NewOff is the page with encryption off after the key list could not be read: why is the
 // notice the Save tab shows. (Kept for a configuration that parses but cannot be used.)
 func NewOff(browser docstore.Adapter, render func(), why error) (*UI, error) {
 	st, err := newEncStore(browser, encstore.Config{})
@@ -214,7 +214,7 @@ func New(browser docstore.Adapter, render func()) (*UI, error) {
 	return e, nil
 }
 
-// target is the browser target as it stands: the encrypted adapter when encryption is on.
+// Target is the browser target as it stands: the encrypted adapter when encryption is on.
 func (e *UI) Target() saver.Target {
 	if e.broken != nil {
 		return saver.Target{Name: Target(), Label: Label(uikit.T("enc.browserLabelBroken", "This browser (read-only: key configuration lost)"), "%s (read-only: key configuration lost)"), Adapter: encstore.ReadOnly(e.browser, e.broken), Capacity: Capacity()}
@@ -225,7 +225,7 @@ func (e *UI) Target() saver.Target {
 	return saver.Target{Name: Target(), Label: Label(BrowserLabel, "%s"), Adapter: e.browser, Capacity: Capacity()}
 }
 
-// state is what #state says about it, for the e2e test.
+// State is what #state says about it, for the e2e test.
 func (e *UI) State() map[string]any {
 	kinds := []string{}
 	for _, o := range e.store.Owners() {
@@ -270,7 +270,7 @@ func (e *UI) secretBox(prefix string, p *prepared, commitLabel string, commit, c
 			uikit.Button(prefix+"-cancel", uikit.T("enc.cancelKey", "Cancel: do not add it"), cancel, e.pending.Busy())))
 }
 
-// encPanel is the "Encrypt this store" control above the save form.
+// Panel is the "Encrypt this store" control above the save form.
 func (e *UI) Panel() xango.Node {
 	if e.broken != nil {
 		return e.encBrokenPanel()
@@ -330,7 +330,7 @@ func (e *UI) stalePanel() []xango.Node {
 		uikit.Button("enc-reload", uikit.T("enc.reload", "Reload the page"), func() { js.Global().Get("location").Call("reload") }, false)}
 }
 
-// watchEncConfig locks this tab when another one changes the key configuration (the browser's
+// WatchConfig locks this tab when another one changes the key configuration (the browser's
 // storage event, which fires in the other tabs of the origin, not in the one that wrote).
 func (e *UI) WatchConfig() {
 	cb := js.FuncOf(func(this js.Value, args []js.Value) any {
