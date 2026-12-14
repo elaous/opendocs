@@ -22,7 +22,7 @@ An imposed PDF is an export option, not a view: the Import/Export tab offers the
 | Format | Sheet | Print and fold |
 | --- | --- | --- |
 | `pdf-saddle-stitch` | Two pages side by side on every side | Print double-sided, flipped on the short edge; fold the stack in half and staple the fold. |
-| `pdf-perfect-bound` | The same sheets, grouped in signatures of four sheets (16 pages); the last signature is shorter | Print double-sided, flipped on the short edge; fold each signature, stack them in order and glue the spine. |
+| `pdf-perfect-bound` | The same sheets, grouped in signatures of four sheets (16 pages); the last signature is shorter | Print double-sided, flipped on the short edge; separate every four sheets, fold each signature, stack them in order and glue the spine. |
 
 Imposition changes the file in these ways, and the fidelity panel says so:
 

@@ -47,7 +47,7 @@ func Sheets(n int, l Layout) []Sheet {
 	if l != PerfectBound {
 		return nested(0, total, n)
 	}
-	var sheets []Sheet
+	sheets := []Sheet{}
 	for start := 0; start < total; start += SignaturePages {
 		sheets = append(sheets, nested(start, min(SignaturePages, total-start), n)...)
 	}

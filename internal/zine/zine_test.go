@@ -184,3 +184,41 @@ func TestFormatNamesRoundTrip(t *testing.T) {
 		t.Error("an imposed format cannot be imported")
 	}
 }
+
+func TestPerfectBoundSignatureBoundaries(t *testing.T) {
+	cases := []struct{ n, padded, sheets int }{{1, 4, 1}, {16, 16, 4}, {17, 20, 5}, {32, 32, 8}, {33, 36, 9}, {48, 48, 12}}
+	for _, c := range cases {
+		if got := Padded(c.n, PerfectBound); got != c.padded {
+			t.Errorf("Padded(%d) = %d, want %d", c.n, got, c.padded)
+		}
+		sheets := Sheets(c.n, PerfectBound)
+		if len(sheets) != c.sheets {
+			t.Errorf("%d pages: %d sheets, want %d", c.n, len(sheets), c.sheets)
+		}
+		for i, s := range sheets {
+			lo, hi := i/4*SignaturePages, i/4*SignaturePages+SignaturePages
+			for _, p := range []int{s.Front.Left, s.Front.Right, s.Back.Left, s.Back.Right} {
+				if p != 0 && (p <= lo || p > hi) {
+					t.Errorf("%d pages: sheet %d carries page %d outside its signature %d-%d", c.n, i, p, lo+1, hi)
+				}
+			}
+		}
+	}
+	if got := Sheets(5, PerfectBound); !reflect.DeepEqual(got, Sheets(5, SaddleStitch)) {
+		t.Errorf("a lone short signature orders like a booklet: %v", got)
+	}
+	if got := Sheets(0, PerfectBound); !reflect.DeepEqual(got, []Sheet{}) {
+		t.Errorf("no pages: %v", got)
+	}
+}
+
+func TestPerfectBoundImposesEveryPage(t *testing.T) {
+	out, err := Impose(sourcePDF(t, 20, 300, 400), PerfectBound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := io.ReadSeeker(bytes.NewReader(out))
+	if sides := len(pageSizes(&rs)); sides != 10 {
+		t.Errorf("%d sides, want 10 (five sheets)", sides)
+	}
+}
