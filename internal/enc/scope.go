@@ -55,8 +55,14 @@ func ConfigKey() string          { return read(&scope.configKey) }
 func SealedKey() string          { return read(&scope.sealedKey) }
 func RecoveryCheckedKey() string { return read(&scope.recoveryChecked) }
 func RecoverySnoozeKey() string  { return read(&scope.recoverySnooze) }
-func TrustedListsKey() string    { return read(&scope.trusted) }
-func KeysUsedKey() string        { return read(&scope.keysUsed) }
+
+// TrustedListsKey is where the digests of the key lists the person confirmed (or that a passkey or a
+// recovery key opened) are kept in this browser: a known-hosts file for stores.
+func TrustedListsKey() string { return read(&scope.trusted) }
+
+// KeysUsedKey is where the time each key last unlocked the store in this browser is kept: a map from a
+// key's fingerprint to an RFC 3339 time. It says what this browser saw, not what happened elsewhere.
+func KeysUsedKey() string { return read(&scope.keysUsed) }
 
 // UseServerScope switches the keys above to the store of a server. Called once, before the page builds its
 // encryption state.

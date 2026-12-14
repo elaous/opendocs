@@ -64,6 +64,27 @@ func TestServerScopeSuffixesEveryKeyOfTheStore(t *testing.T) {
 	}
 }
 
+func TestServerScopePinsTheSuffixAlgorithm(t *testing.T) {
+	resetScope(t)
+	UseServerScope("docs.example.test")
+	const suffix = "@e092f8bec872"
+	want := map[string]string{
+		"slot": "showcase" + suffix, "config": "showcase-enc:config" + suffix, "sealed": "showcase-enc:sealed" + suffix,
+		"checked": "showcase-enc:recovery-checked" + suffix, "snooze": "showcase-enc:recovery-snooze" + suffix,
+		"trusted": "showcase-enc:trusted-lists" + suffix, "used": "showcase-enc:keys-used" + suffix,
+	}
+	got := map[string]string{"slot": Slot(), "config": ConfigKey(), "sealed": SealedKey(), "checked": RecoveryCheckedKey(),
+		"snooze": RecoverySnoozeKey(), "trusted": TrustedListsKey(), "used": KeysUsedKey()}
+	for name, w := range want {
+		if got[name] != w {
+			t.Errorf("%s key = %q, want %q", name, got[name], w)
+		}
+	}
+	if DeviceLabelKey != "showcase-enc:device-label" || LocationKey != "showcase-enc:location" {
+		t.Fatal("the device label and location keys are never suffixed")
+	}
+}
+
 func TestDifferentServersGetDifferentSuffixes(t *testing.T) {
 	resetScope(t)
 	UseServerScope("a.example.test")

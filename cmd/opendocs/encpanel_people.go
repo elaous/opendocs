@@ -350,12 +350,6 @@ func (e *encUI) commitRecoveryKey(ctx context.Context) error {
 	return nil
 }
 
-// enc.TrustedListsKey() is where the digests of the key lists the person confirmed (or that a passkey or a
-// recovery key opened) are kept in this browser: a known-hosts file for stores.
-
-// enc.KeysUsedKey() is where the time each key last unlocked the store in this browser is kept: a map from a
-// key's fingerprint to an RFC 3339 time. It says what this browser saw, not what happened elsewhere.
-
 func lastUsedHere() map[string]time.Time {
 	out := map[string]time.Time{}
 	var raw map[string]string

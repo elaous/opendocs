@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"github.com/elaous/opendocs/internal/enc"
 	"net/http"
 	"strings"
 	"syscall/js"
@@ -12,6 +11,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docstore"
 	"github.com/elaous/opendocs/encstore"
+	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/opendocs/internal/policy"
 	"github.com/elaous/opendocs/internal/serverauth"
 	"github.com/elaous/xango"

@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"errors"
-	"github.com/elaous/opendocs/internal/enc"
 	"io"
 	"net/http"
 	"net/url"
@@ -15,6 +14,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/opendocs/dirclient"
 	"github.com/elaous/opendocs/encstore"
+	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/opendocs/internal/policy"
 	"github.com/elaous/xango"
 )

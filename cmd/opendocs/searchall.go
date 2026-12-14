@@ -6,13 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/elaous/opendocs/internal/enc"
 	"strconv"
 
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docsearch"
 	"github.com/elaous/gojiberry/docstore"
+	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/opendocs/internal/searchindex"
 	"github.com/elaous/xango"
 )

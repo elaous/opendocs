@@ -4,11 +4,11 @@ package main
 
 import (
 	"context"
-	"github.com/elaous/opendocs/internal/enc"
 	"net/http"
 
 	"github.com/elaous/gojiberry/docstore"
 	"github.com/elaous/gojiberry/saver"
+	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/opendocs/internal/serverauth"
 )
 
