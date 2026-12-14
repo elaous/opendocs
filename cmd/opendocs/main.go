@@ -34,6 +34,7 @@ import (
 	"github.com/elaous/gojiberry/tokens"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/internal/canvasdoc"
+	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/opendocs/internal/fidelity"
 	"github.com/elaous/opendocs/internal/filesworker"
 	"github.com/elaous/opendocs/internal/keymap"
@@ -50,8 +51,6 @@ import (
 	"strings"
 	"syscall/js"
 	"time"
-
-	"github.com/elaous/opendocs/internal/enc"
 )
 
 // ui is the DOM side's state.

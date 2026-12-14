@@ -13,12 +13,11 @@ import (
 	"github.com/elaous/gojiberry/saver"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/encstore"
+	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/xango"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/elaous/opendocs/internal/enc"
 )
 
 // encPeopleOrNone is encPeople, or nothing while encryption is off.

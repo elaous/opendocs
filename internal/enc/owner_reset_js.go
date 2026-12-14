@@ -5,11 +5,11 @@ package enc
 import (
 	"context"
 	"encoding/json"
-	"github.com/elaous/opendocs/internal/localstore"
-	"github.com/elaous/opendocs/internal/uikit"
 
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/dirclient"
+	"github.com/elaous/opendocs/internal/localstore"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 )
 

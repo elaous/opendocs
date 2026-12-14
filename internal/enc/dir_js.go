@@ -5,8 +5,6 @@ package enc
 import (
 	"context"
 	"errors"
-	"github.com/elaous/opendocs/internal/localstore"
-	"github.com/elaous/opendocs/internal/uikit"
 	"io"
 	"net/http"
 	"net/url"
@@ -16,8 +14,9 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/opendocs/dirclient"
 	"github.com/elaous/opendocs/encstore"
-
+	"github.com/elaous/opendocs/internal/localstore"
 	"github.com/elaous/opendocs/internal/policy"
+	"github.com/elaous/opendocs/internal/uikit"
 	"github.com/elaous/xango"
 )
 
@@ -447,16 +446,16 @@ func (d *Dir) Offer() string { return d.offer }
 // Refused says why an address was not even offered.
 func (d *Dir) Refused() string { return d.refused }
 
-// OwnerKey is the signer of the owner key of my address, or nil.
+// OwnerKey is the owner-key signer, or nil.
 func (d *Dir) OwnerKey() dirclient.OwnerSigner { return d.owner.key }
 
-// AdoptMarks records the verified and stronger marks of fingerprint fp as those of a key that was added.
+// AdoptMarks copies fp's marks to the added-key marks.
 func (d *Dir) AdoptMarks(fp string) {
 	d.verifiedAdded[fp] = d.verified[fp]
 	d.marksAdded[fp] = d.marks[fp]
 }
 
-// ServerToken is the sign-in token source for the server at the confirmed address clean, kept the way the page keeps it.
+// ServerToken returns a bearer-token source for the server at clean.
 func ServerToken(clean string) func(ctx context.Context) (string, error) {
 	d := &Dir{url: clean}
 	if tok := localstore.Get(DirTokenKey); tok != "" && localstore.Get(DirTokenURLKey) == clean {

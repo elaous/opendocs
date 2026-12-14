@@ -13,13 +13,12 @@ import (
 	"github.com/elaous/gojiberry/saver"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/encstore"
+	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/opendocs/internal/policy"
 	"github.com/elaous/xango"
 	"strings"
 	"syscall/js"
 	"time"
-
-	"github.com/elaous/opendocs/internal/enc"
 )
 
 // The "Encrypt this store" switch of the Save tab and the key controls of the People tab: the

@@ -1,4 +1,4 @@
-// Package enc is the encrypted-store tab: its messages, the store scope, and the key-directory and owner-key code.
+// Package enc is the encrypted-store tab.
 package enc
 
 import (
