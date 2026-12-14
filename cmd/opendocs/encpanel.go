@@ -45,7 +45,6 @@ type prepared struct {
 	acked  bool
 }
 
-// encUI is the encryption state of the page.
 // PanelHost is what the panel needs from the page around it.
 type PanelHost struct {
 	Session       func() *saver.Session
@@ -56,6 +55,7 @@ type PanelHost struct {
 	PrintSheet    func(label, secret string)
 }
 
+// encUI is the encryption state of the page.
 type encUI struct {
 	host    PanelHost
 	store   *encstore.Store
