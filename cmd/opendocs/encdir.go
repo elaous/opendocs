@@ -40,6 +40,18 @@ const (
 	dirRequireKey  = "showcase-enc:require-owner" // "1": do not rely on a key of an address with no owner key
 )
 
+// dirHost is what the directory and owner code needs of the page. Ask, Render and Changed MAY be nil.
+type dirHost struct {
+	Ask      func(label, message string, do func()) // the page's confirmation dialog (Asker.AskWith)
+	Render   func()                                 // draws the page again; set by the page
+	Changed  func()                                 // called after the server address was confirmed or forgotten
+	Run      func(func(context.Context) error)
+	Busy     func() bool
+	Store    func() *encstore.Store
+	Pick     func(key string)
+	Location func() []xango.Node
+}
+
 type dirUI struct {
 	url, token string // the confirmed directory and its token: the only address anything is sent to
 	urlDraft   string
@@ -52,12 +64,8 @@ type dirUI struct {
 	// person's confirmation) and waits for the person to confirm it; refused says why one was not
 	// even offered.
 	offer, refused string
-	// ask is the page's confirmation dialog (Asker.AskWith).
-	ask func(label, message string, do func())
-	// render draws the page again (set by the page); the owner key is loaded in the background.
-	render func()
-	// changed, if set, is called after the server address was confirmed or forgotten (the server store follows it).
-	changed func()
+	// Host is what the directory code needs of the page.
+	Host dirHost
 
 	email    string
 	rows     []components.DirRow
@@ -118,7 +126,7 @@ func newDirUI() dirUI {
 }
 
 // setRequireOwner keeps the setting and builds the client again with it.
-func (d *dirUI) setRequireOwner(on bool, e *encUI) {
+func (d *dirUI) setRequireOwner(on bool) {
 	d.requireOwner = on
 	if on {
 		lsSet(dirRequireKey, "1")
@@ -127,12 +135,12 @@ func (d *dirUI) setRequireOwner(on bool, e *encUI) {
 	}
 	d.rows, d.searched = nil, false // the last answer was read under the other setting
 	d.connect()
-	e.render()
+	d.Host.Render()
 }
 
 func (d *dirUI) notifyChanged() {
-	if d.changed != nil {
-		d.changed()
+	if d.Host.Changed != nil {
+		d.Host.Changed()
 	}
 }
 
@@ -193,15 +201,15 @@ func (d *dirUI) clear() {
 
 // confirm asks about an address before it is used: the dialog names the host, and says what the
 // directory is given.
-func (d *dirUI) confirm(clean, token string, e *encUI) {
+func (d *dirUI) confirm(clean, token string) {
 	_, host, _ := policy.CheckDirURL(clean)
-	do := func() { d.use(clean, token); e.render() }
-	if d.ask == nil {
+	do := func() { d.use(clean, token); d.Host.Render() }
+	if d.Host.Ask == nil {
 		return
 	}
-	d.ask(T("dir.useHost", "Use %s", host),
+	d.Host.Ask(T("dir.useHost", "Use %s", host),
 		T("dir.confirmUse", "Use %s as the key directory? It is sent the e-mail addresses you look up and your session token, and the keys it answers with are shown as verified by it. Only use a server you trust: an address you were sent in a link is not a reason to.", host), do)
-	e.render()
+	d.Host.Render()
 }
 
 func (d *dirUI) connect() {
@@ -270,7 +278,7 @@ func (d *dirUI) decorate(r *components.RecipientRow, added bool) {
 }
 
 // wire plugs the directory into the Recipients props: the picker, and Publish.
-func (d *dirUI) wire(props *components.RecipientsProps, e *encUI) {
+func (d *dirUI) wire(props *components.RecipientsProps) {
 	if d.dir == nil {
 		return
 	}
@@ -301,7 +309,7 @@ func (d *dirUI) wire(props *components.RecipientsProps, e *encUI) {
 		return rows, nil
 	}
 	props.DirEmail = d.email
-	props.OnDirEmail = func(v string) { d.email = v; e.render() }
+	props.OnDirEmail = func(v string) { d.email = v; d.Host.Render() }
 	props.OnDirResults = func(email string, rows []components.DirRow) {
 		d.rows, d.searched = rows, true
 		d.verified, d.marks = map[string]bool{}, map[string]dirMarks{}
@@ -313,22 +321,22 @@ func (d *dirUI) wire(props *components.RecipientsProps, e *encUI) {
 		}
 	}
 	props.DirResults, props.DirSearched = d.rows, d.searched
-	props.OnPick = func(r components.DirRow) { e.draft, e.confirm = r.Key, ""; e.render() }
-	props.Publish = func(ctx context.Context) error { return d.publish(ctx, e) }
+	props.OnPick = func(r components.DirRow) { d.Host.Pick(r.Key); d.Host.Render() }
+	props.Publish = func(ctx context.Context) error { return d.publish(ctx) }
 	props.PublishNotice = d.notice
 }
 
 // publish publishes the owner's keys that are meant to be found (a passkey's and an SSH key's;
 // never a recovery key, which stays offline) for the signed-in account's address.
-func (d *dirUI) publish(ctx context.Context, e *encUI) error {
+func (d *dirUI) publish(ctx context.Context) error {
 	d.notice = ""
 	n := 0
-	for _, o := range e.store.Owners() {
+	for _, o := range d.Host.Store().Owners() {
 		if o.Kind == encstore.KindRecovery {
 			continue
 		}
 		// the proof of possession needs the private side, which is held only while that key is unlocked
-		id, _ := e.store.IdentityFor(o.Public)
+		id, _ := d.Host.Store().IdentityFor(o.Public)
 		req := dirclient.PublishRequest{Key: o.Public, Label: o.Label, Identity: id, Email: d.owner.email, Owner: d.owner.key}
 		if _, err := d.dir.Publish(ctx, req); err != nil {
 			return dirErr(err)
@@ -344,7 +352,7 @@ func (d *dirUI) publish(ctx context.Context, e *encUI) error {
 }
 
 // settingsPanel is where the directory server and token are set.
-func (d *dirUI) settingsPanel(e *encUI) []xango.Node {
+func (d *dirUI) settingsPanel() []xango.Node {
 	status := T("dir.unset", "No key directory is set: pick people by pasting their keys. Set a docstore server to find them by e-mail and to publish your keys.")
 	if d.dir != nil {
 		status = T("dir.using", "Key directory: %s", d.url)
@@ -358,13 +366,13 @@ func (d *dirUI) settingsPanel(e *encUI) []xango.Node {
 	nodes = append(nodes, components.Checkbox(components.CheckboxProps{
 		Label:    T("dir.requireOwner", "Do not count a key as verified when its address has no owner key (then confirm its fingerprint another way)"),
 		Checked:  d.requireOwner,
-		OnChange: func(on bool) { d.setRequireOwner(on, e) },
+		OnChange: func(on bool) { d.setRequireOwner(on) },
 	}))
 	if d.dir != nil {
 		if enc.Target() != "server" {
 			nodes = append(nodes, para("dir-server-store", T("dir.serverStore", "Documents can also be saved to this server (Save tab, Save to). The server can read them."), false))
 		}
-		nodes = append(nodes, d.locationNodes(e)...)
+		nodes = append(nodes, d.Host.Location()...)
 	}
 	if d.refused != "" {
 		nodes = append(nodes, para("dir-refused", d.refused, true))
@@ -374,23 +382,23 @@ func (d *dirUI) settingsPanel(e *encUI) []xango.Node {
 		nodes = append(nodes, xango.El("div", []xango.Attr{xango.A("id", "dir-offer"), xango.A("style", "border:1px solid #d97706;border-radius:6px;padding:8px;margin:6px 0")},
 			para("dir-offer-text", T("dir.offer", "This page was opened with, or has saved, the key directory address %s. Nothing has been sent to it. Use it only if you trust %s.", d.offer, host), false),
 			xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:6px")},
-				btn("dir-offer-review", T("dir.offerReview", "Review and use %s…", host), func() { d.confirm(d.offer, "", e) }, false),
+				btn("dir-offer-review", T("dir.offerReview", "Review and use %s…", host), func() { d.confirm(d.offer, "") }, false),
 				btn("dir-offer-ignore", T("dir.offerIgnore", "Ignore it"), func() {
 					d.offer = ""
 					if lsGet(dirURLKey) != "" && lsGet(dirOKKey) != lsGet(dirURLKey) {
 						lsSet(dirURLKey, "")
 					}
-					e.render()
+					d.Host.Render()
 				}, false))))
 	}
 	nodes = append(nodes,
 		input("dir-url", "text", T("dir.urlLabel", "Docstore server address (https://…)"), d.urlDraft, func(v string) { d.urlDraft = v }),
 		input("dir-token", "password", tokenLabel(d), d.tokenDraft, func(v string) { d.tokenDraft = v }),
 		xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:6px")},
-			btn("dir-save", T("dir.save", "Use this key directory"), func() { d.save(e) }, false),
-			btn("dir-clear", T("dir.clear", "Stop using a key directory"), func() { d.clear(); e.render() }, d.url == "" && d.offer == "")))
-	nodes = append(nodes, d.confirmPanel(e)...)
-	nodes = append(nodes, d.ownerPanel(e)...)
+			btn("dir-save", T("dir.save", "Use this key directory"), func() { d.save() }, false),
+			btn("dir-clear", T("dir.clear", "Stop using a key directory"), func() { d.clear(); d.Host.Render() }, d.url == "" && d.offer == "")))
+	nodes = append(nodes, d.confirmPanel()...)
+	nodes = append(nodes, d.ownerPanel()...)
 	return []xango.Node{xango.El("div", []xango.Attr{xango.A("id", "dir-settings"), xango.A("style", "margin-top:1em;border-top:1px solid #d1d5db;padding-top:8px")}, nodes...)}
 }
 
@@ -403,25 +411,25 @@ func tokenLabel(d *dirUI) string {
 
 // save applies what was typed: an unchanged address only changes the token; a new one is checked
 // and then confirmed in a dialog that names its host before anything uses it.
-func (d *dirUI) save(e *encUI) {
+func (d *dirUI) save() {
 	raw := strings.TrimSpace(d.urlDraft)
 	if raw == "" {
 		d.clear()
-		e.render()
+		d.Host.Render()
 		return
 	}
 	clean, _, err := policy.CheckDirURL(raw)
 	if err != nil {
 		d.refused = T("dir.refused", "The key directory address %q was not used: %s", raw, err.Error())
-		e.render()
+		d.Host.Render()
 		return
 	}
 	d.refused = ""
 	token := strings.TrimSpace(d.tokenDraft)
 	if clean == d.url {
 		d.use(clean, token)
-		e.render()
+		d.Host.Render()
 		return
 	}
-	d.confirm(clean, "", e) // a token typed for another address is dropped: it is given once the address is confirmed
+	d.confirm(clean, "") // a token typed for another address is dropped: it is given once the address is confirmed
 }

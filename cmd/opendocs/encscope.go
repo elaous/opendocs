@@ -102,7 +102,7 @@ func (u *ui) keyListImportNodes() []xango.Node {
 				return
 			}
 			e.notice = ""
-			e.dir.ask(T("enc.keyListConfirmTitle", "Use this key list?"),
+			e.dir.Host.Ask(T("enc.keyListConfirmTitle", "Use this key list?"),
 				T("enc.keyListConfirm", "Its code is %s. Use it only if the other device shows the same code.", code),
 				func() {
 					if err := writeEncConfig(cfg); err != nil {

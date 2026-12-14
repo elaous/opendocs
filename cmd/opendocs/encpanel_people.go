@@ -25,7 +25,7 @@ func (u *ui) encPeopleOrNone() xango.Node {
 	if !u.enc.store.Enabled() {
 		// Without encryption there are no keys to show, but the server is still set here: it is also
 		// where documents can be saved to (Save tab, "Save to").
-		return xango.Frag(u.enc.dir.settingsPanel(u.enc)...)
+		return xango.Frag(u.enc.dir.settingsPanel()...)
 	}
 	return u.encPeople()
 }
@@ -247,13 +247,13 @@ func (u *ui) encPeople() xango.Node {
 			props.OnRemoved = func(_ string, n int) { e.removedNotice = components.RemovedNotice(n) }
 			props.Notice = e.removedNotice
 		}
-		e.dir.wire(&props, e)
+		e.dir.wire(&props)
 	}
 	nodes := []xango.Node{components.Recipients(props)}
 	nodes = append(nodes, e.rekeyProgress()...)
 	nodes = append(nodes, e.deviceLabelNodes()...)
 	nodes = append(nodes, u.keyListNodes()...)
-	nodes = append(nodes, e.dir.settingsPanel(e)...)
+	nodes = append(nodes, e.dir.settingsPanel()...)
 	if note != "" {
 		nodes = append([]xango.Node{para("enc-people-note", note, false)}, nodes...)
 	}

@@ -259,7 +259,7 @@ func (d *dirUI) loadOwner() {
 	}
 	// The background part holds the address of d, so it starts only once the page has put d where
 	// it will stay (newDirUI returns it by value): the page calls loadOwner again then.
-	if d.render == nil {
+	if d.Host.Render == nil {
 		return
 	}
 	go func() {
@@ -281,8 +281,8 @@ func (d *dirUI) loadOwner() {
 				}
 			}
 		}
-		if d.render != nil {
-			d.render()
+		if d.Host.Render != nil {
+			d.Host.Render()
 		}
 	}()
 }
@@ -439,11 +439,11 @@ func (d *dirUI) restoreOwner(ctx context.Context) error {
 }
 
 // ownerPanel is the owner key section of the directory settings.
-func (d *dirUI) ownerPanel(e *encUI) []xango.Node {
+func (d *dirUI) ownerPanel() []xango.Node {
 	if d.dir == nil {
 		return nil
 	}
-	busy := e.pending.Busy()
+	busy := d.Host.Busy()
 	nodes := []xango.Node{
 		xango.El("h4", []xango.Attr{xango.A("style", "margin:0.8em 0 0.2em;font-size:13px")}, xango.Text(T("dir.owner.title", "Owner key for your address"))),
 		para("dir-owner-explain", T("dir.owner.explain", "An owner key makes the directory take entries for your address only when this key signed them, so a stolen session cannot publish or revoke for you."), false),
@@ -463,25 +463,25 @@ func (d *dirUI) ownerPanel(e *encUI) []xango.Node {
 	if d.owner.msg != "" {
 		nodes = append(nodes, para("dir-owner-msg", d.owner.msg, d.owner.isErr))
 	}
-	row := []xango.Node{btn("dir-owner-check", T("dir.owner.check", "Check my address"), func() { e.run(d.checkOwner) }, busy)}
+	row := []xango.Node{btn("dir-owner-check", T("dir.owner.check", "Check my address"), func() { d.Host.Run(d.checkOwner) }, busy)}
 	if d.owner.key == nil {
 		row = append(row,
-			btn("dir-owner-enroll", T("dir.owner.enroll", "Make and enroll an owner key"), func() { e.run(d.enrollOwner) }, busy),
-			btn("dir-owner-restore-open", T("dir.owner.restoreOpen", "Restore from a backup…"), func() { d.owner.restoreO = !d.owner.restoreO; e.render() }, false))
+			btn("dir-owner-enroll", T("dir.owner.enroll", "Make and enroll an owner key"), func() { d.Host.Run(d.enrollOwner) }, busy),
+			btn("dir-owner-restore-open", T("dir.owner.restoreOpen", "Restore from a backup…"), func() { d.owner.restoreO = !d.owner.restoreO; d.Host.Render() }, false))
 	} else {
 		row = append(row,
-			btn("dir-owner-backup", T("dir.owner.backup", "Back up the owner key"), func() { d.owner.backup = !d.owner.backup; e.render() }, d.backupText() == ""),
+			btn("dir-owner-backup", T("dir.owner.backup", "Back up the owner key"), func() { d.owner.backup = !d.owner.backup; d.Host.Render() }, d.backupText() == ""),
 			btn("dir-owner-forget", T("dir.owner.forget", "Forget it in this browser"), func() {
-				if d.ask == nil {
+				if d.Host.Ask == nil {
 					return
 				}
-				d.ask(T("dir.owner.forget", "Forget it in this browser"),
+				d.Host.Ask(T("dir.owner.forget", "Forget it in this browser"),
 					T("dir.owner.confirmForget", "Forget the owner key in this browser? The address keeps its owner key on the server and will refuse entries without it. You can restore the key only from its backup."),
-					func() { e.run(func(context.Context) error { d.forgetOwner(); return nil }) })
-				e.render()
+					func() { d.Host.Run(func(context.Context) error { d.forgetOwner(); return nil }) })
+				d.Host.Render()
 			}, busy))
 	}
-	more, notes := d.replacePanel(e, busy)
+	more, notes := d.replacePanel(busy)
 	row = append(row, more...)
 	nodes = append(nodes, xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:6px;flex-wrap:wrap")}, row...))
 	nodes = append(nodes, notes...)
@@ -495,31 +495,31 @@ func (d *dirUI) ownerPanel(e *encUI) []xango.Node {
 			xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:6px;margin-top:6px")},
 				btn("dir-owner-download", T("enc.download", "Download"), func() { transfer.Download("owner-key.txt", "text/plain", []byte(secret+"\n")) }, false),
 				btn("dir-owner-hide", T("dir.owner.hide", "Hide it"), func() {
-					if d.owner.plain || d.ask == nil {
+					if d.owner.plain || d.Host.Ask == nil {
 						d.owner.backup = false
-						e.render()
+						d.Host.Render()
 						return
 					}
-					d.ask(T("dir.owner.hide", "Hide it"),
+					d.Host.Ask(T("dir.owner.hide", "Hide it"),
 						T("dir.owner.confirmHide", "Hide the backup? It will not be shown again: this browser keeps the owner key where it cannot be copied out. Have you saved it?"),
-						func() { d.owner.backup, d.owner.secret = false, ""; e.render() })
-					e.render()
+						func() { d.owner.backup, d.owner.secret = false, ""; d.Host.Render() })
+					d.Host.Render()
 				}, false))))
 	}
 	if d.owner.key == nil && d.owner.restoreO {
 		nodes = append(nodes, xango.El("div", []xango.Attr{xango.A("id", "dir-owner-restore-box"), xango.A("style", "margin:8px 0")},
 			textarea("dir-owner-restore", T("dir.owner.restoreLabel", "Owner key backup"), d.owner.restore, T("dir.owner.restorePlaceholder", "Paste the backup text"), "2", func(v string) { d.owner.restore = v }),
 			xango.El("div", []xango.Attr{xango.A("style", "margin-top:6px")},
-				btn("dir-owner-restore-go", T("dir.owner.restore", "Restore"), func() { e.run(d.restoreOwner) }, busy))))
+				btn("dir-owner-restore-go", T("dir.owner.restore", "Restore"), func() { d.Host.Run(d.restoreOwner) }, busy))))
 	}
-	return append(nodes, d.watchPanel(e)...)
+	return append(nodes, d.watchPanel()...)
 }
 
 // confirmPanel lists the owner keys behind the last lookup that nothing held confirms. A row signed by
 // an owner key the server alone vouches for is not shown as owner-signed; the person can compare the
 // key's fingerprint with its owner another way (a call, a message) and confirm it here, which keeps
 // the pin for this directory and shows the strongest mark from then on.
-func (d *dirUI) confirmPanel(e *encUI) []xango.Node {
+func (d *dirUI) confirmPanel() []xango.Node {
 	type pending struct {
 		pub   string
 		state dirclient.OwnerState
@@ -549,14 +549,16 @@ func (d *dirUI) confirmPanel(e *encUI) []xango.Node {
 		nodes = append(nodes,
 			para(fmt.Sprintf("dir-pin-%d", i), why+" "+T("dir.pin.fingerprint", "Owner key: %s", fp), false),
 			btn(fmt.Sprintf("dir-pin-confirm-%d", i), T("dir.pin.confirm", "I compared it with them: confirm this owner key"), func() {
-				if d.ask == nil {
+				if d.Host.Ask == nil {
 					return
 				}
-				d.ask(T("dir.pin.confirm", "Confirm this owner key"),
+				d.Host.Ask(T("dir.pin.confirm", "Confirm this owner key"),
 					T("dir.pin.confirmAsk", "Confirm that %s is the owner key of %s? Only do this after you compared the whole fingerprint with them another way, not from this page.", fp, d.keysEmail),
-					func() { e.run(func(ctx context.Context) error { return d.confirmOwnerKey(ctx, d.keysEmail, pub) }) })
-				e.render()
-			}, e.pending.Busy()))
+					func() {
+						d.Host.Run(func(ctx context.Context) error { return d.confirmOwnerKey(ctx, d.keysEmail, pub) })
+					})
+				d.Host.Render()
+			}, d.Host.Busy()))
 	}
 	return nodes
 }
@@ -584,8 +586,8 @@ func (d *dirUI) confirmOwnerKey(ctx context.Context, email, pub string) error {
 }
 
 // watchPanel pins the server's log keys and watches the address.
-func (d *dirUI) watchPanel(e *encUI) []xango.Node {
-	busy := e.pending.Busy()
+func (d *dirUI) watchPanel() []xango.Node {
+	busy := d.Host.Busy()
 	nodes := []xango.Node{
 		xango.El("h4", []xango.Attr{xango.A("style", "margin:0.8em 0 0.2em;font-size:13px")}, xango.Text(T("dir.log.title", "Who changed my entry"))),
 	}
@@ -593,7 +595,7 @@ func (d *dirUI) watchPanel(e *encUI) []xango.Node {
 	if len(d.owner.logKeys) == 0 {
 		nodes = append(nodes, para("dir-log-state", T("dir.log.none", "The directory's log keys are not pinned, so its log cannot be checked."), false))
 		if d.owner.candidate == nil {
-			row = append(row, btn("dir-log-pin", T("dir.log.pin", "Look at the server's log keys…"), func() { e.run(d.lookAtLogKeys) }, busy))
+			row = append(row, btn("dir-log-pin", T("dir.log.pin", "Look at the server's log keys…"), func() { d.Host.Run(d.lookAtLogKeys) }, busy))
 		} else {
 			kids := make([]string, 0, len(d.owner.candidate))
 			for kid := range d.owner.candidate {
@@ -612,8 +614,8 @@ func (d *dirUI) watchPanel(e *encUI) []xango.Node {
 					xango.A("style", "width:100%;box-sizing:border-box;font-size:12px;margin:2px 0"),
 					xango.On("input", func(ev xango.Event) { d.owner.expected = xango.EventValue[string](ev) })}))
 			row = append(row,
-				btn("dir-log-pin-confirm", T("dir.log.pinThese", "Pin these keys"), func() { d.pinLogKeys(); e.render() }, busy),
-				btn("dir-log-pin-cancel", T("dir.log.pinCancel", "Cancel"), func() { d.owner.candidate, d.owner.expected = nil, ""; e.render() }, busy))
+				btn("dir-log-pin-confirm", T("dir.log.pinThese", "Pin these keys"), func() { d.pinLogKeys(); d.Host.Render() }, busy),
+				btn("dir-log-pin-cancel", T("dir.log.pinCancel", "Cancel"), func() { d.owner.candidate, d.owner.expected = nil, ""; d.Host.Render() }, busy))
 		}
 	} else {
 		kids := make([]string, 0, len(d.owner.logKeys))
@@ -623,11 +625,11 @@ func (d *dirUI) watchPanel(e *encUI) []xango.Node {
 		slices.Sort(kids)
 		nodes = append(nodes, para("dir-log-state", T("dir.log.pinnedState", "Pinned log keys: %s.", strings.Join(kids, ", ")), false))
 		row = append(row,
-			btn("dir-log-watch", T("dir.log.watch", "Watch my address"), func() { e.run(d.watchMine) }, busy),
-			btn("dir-log-unpin", T("dir.log.unpin", "Forget the pinned keys"), func() { d.forgetLogKeys(); e.render() }, busy))
+			btn("dir-log-watch", T("dir.log.watch", "Watch my address"), func() { d.Host.Run(d.watchMine) }, busy),
+			btn("dir-log-unpin", T("dir.log.unpin", "Forget the pinned keys"), func() { d.forgetLogKeys(); d.Host.Render() }, busy))
 	}
 	if len(d.owner.alerts) > 0 {
-		row = append(row, btn("dir-log-clear", T("dir.log.clear", "Dismiss the alerts"), func() { d.owner.alerts = nil; d.keepAlerts(); e.render() }, false))
+		row = append(row, btn("dir-log-clear", T("dir.log.clear", "Dismiss the alerts"), func() { d.owner.alerts = nil; d.keepAlerts(); d.Host.Render() }, false))
 	}
 	nodes = append(nodes, xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:6px;flex-wrap:wrap")}, row...))
 	if d.owner.watchMsg != "" {
