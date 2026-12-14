@@ -27,9 +27,9 @@ An imposed PDF is an export option, not a view: the Import/Export tab offers the
 
 Imposition changes the file in these ways, and the fidelity panel says so:
 
-- The pages are not in reading order, and each side is twice the page width.
+- The pages are not in reading order. A booklet side is twice the page width; a mini zine sheet is the page turned landscape.
 - Blank pages are added at the end so the page count fills the last sheet (a multiple of four, or of eight for the mini zine).
-- Every page is scaled to fit a cell the size of the first page, keeping its proportions.
+- Every page is scaled to fit its cell, keeping its proportions: a cell is the first page's size in a booklet, and a quarter of the sheet's width by half its height in a mini zine, so landscape pages come out small.
 - Pages are placed as they are: no bleed, crop marks or inner margin yet.
 
 ## Fidelity

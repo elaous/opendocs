@@ -4,9 +4,11 @@ package zine
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/json"
 	"io"
 	"reflect"
+	"regexp"
 	"testing"
 
 	"github.com/elaous/gojiberry/canvas"
@@ -285,5 +287,30 @@ func TestMiniZineSheetIsLandscapeOnTheSamePaper(t *testing.T) {
 		if b := s["/MediaBox"]; b["w"] != 400 || b["h"] != 300 {
 			t.Errorf("sheet %d is %vx%v, want 400x300", p, b["w"], b["h"])
 		}
+	}
+}
+
+func TestMiniZineTurnsTheTopRow(t *testing.T) {
+	out, err := Impose(sourcePDF(t, 8, 300, 400), MiniZine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var turned int
+	for _, m := range regexp.MustCompile(`(?s)stream\r?\n(.*?)\r?\nendstream`).FindAllSubmatch(out, -1) {
+		zr, err := zlib.NewReader(bytes.NewReader(m[1]))
+		if err != nil {
+			continue
+		}
+		data, _ := io.ReadAll(zr)
+		turned += bytes.Count(data, []byte("q\n -1.00000 "))
+	}
+	if turned != 4 {
+		t.Errorf("%d turned cells, want the 4 of the top row", turned)
+	}
+}
+
+func TestSheetsIsForBookletsOnly(t *testing.T) {
+	if got := Sheets(8, MiniZine); got != nil {
+		t.Errorf("Sheets(MiniZine) = %v", got)
 	}
 }

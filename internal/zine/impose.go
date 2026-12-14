@@ -11,8 +11,7 @@ import (
 
 var errNoPages = errors.New("zine: the document has no pages")
 
-// Impose rearranges the pages of a PDF onto the sides of sheets, so that printing the result
-// double-sided and folding it gives the zine. Every cell is the size of the first page.
+// Impose places the pages of a PDF on the sides of sheets, in the order l folds into.
 func Impose(src []byte, l Layout) (out []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -37,7 +36,7 @@ func Impose(src []byte, l Layout) (out []byte, err error) {
 	sheetW, sheetH := sheetSize(l, cw, ch)
 	var pdf gopdf.GoPdf
 	pdf.Start(gopdf.Config{Unit: gopdf.UnitPT, PageSize: gopdf.Rect{W: sheetW, H: sheetH}})
-	// Importing out of page order makes the importer draw the wrong pages.
+	// Import in page order; other orders draw wrong pages.
 	templates := make(map[int]int, n)
 	for p := 1; p <= n; p++ {
 		rs := io.ReadSeeker(bytes.NewReader(src))
@@ -70,8 +69,7 @@ func pageSizes(rs *io.ReadSeeker) map[int]map[string]map[string]float64 {
 	return probe.GetStreamPageSizes(rs)
 }
 
-// sheetSize is the size of a sheet for pages of cw by ch: two pages side by side for a booklet, the
-// landscape page itself for a mini zine, whose eight pages are each a quarter of its width and half its height.
+// sheetSize is the sheet for pages of cw by ch: two-up for booklets, landscape paper for a mini zine.
 func sheetSize(l Layout, cw, ch float64) (w, h float64) {
 	if l == MiniZine {
 		return max(cw, ch), min(cw, ch)
@@ -79,7 +77,7 @@ func sheetSize(l Layout, cw, ch float64) (w, h float64) {
 	return cw * 2, ch
 }
 
-// fit scales a page to the largest size that fits the cell at x, y, keeping its proportions, centred.
+// fit scales a page to fill the cell at x, y, keeping proportions, centred.
 func fit(page map[string]float64, x, y, cw, ch float64) (px, py, w, h float64) {
 	pw, ph := page["w"], page["h"]
 	if pw <= 0 || ph <= 0 {

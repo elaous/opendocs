@@ -16,7 +16,7 @@ type Pair struct{ Left, Right int }
 // Sheet is one sheet of paper: the pages of its front and of its back.
 type Sheet struct{ Front, Back Pair }
 
-// MiniZinePages is the pages of one mini zine: a single sheet, folded and cut once.
+// MiniZinePages is the pages on one mini zine sheet.
 const MiniZinePages = 8
 
 // Layouts lists the supported layouts in the order they were added.
@@ -43,12 +43,11 @@ func Padded(n int, l Layout) int {
 	return (n + 3) / 4 * 4
 }
 
-// SignaturePages is the pages of a full signature of a perfect-bound book: four sheets folded together.
+// SignaturePages is the pages of a full perfect-bound signature.
 const SignaturePages = 16
 
-// Sheets orders the pages 1..n of a document on the sheets of layout l, padding with blanks.
-// Printed double-sided, flipped on the short edge, the sheets nest and fold into a booklet. A perfect-bound
-// book is a stack of such booklets (signatures), the last one shorter when the pages run out.
+// Sheets orders pages 1..n on the double-sided sheets of a booklet layout, padding with blanks.
+// A perfect-bound book is a stack of booklets (signatures). It returns nil for MiniZine; use Sides.
 func Sheets(n int, l Layout) []Sheet {
 	if l == MiniZine {
 		return nil
@@ -97,8 +96,7 @@ type Side struct {
 // miniGrid is a mini zine sheet, row by row. The top row is upside down.
 var miniGrid = [2][4]int{{6, 5, 4, 3}, {7, 8, 1, 2}}
 
-// Sides places the pages 1..n on the printed sides of layout l. Booklet layouts print on both sides of
-// each sheet, front first; a mini zine is one side of one sheet for every eight pages.
+// Sides places pages 1..n on the printed sides of layout l, front before back.
 func Sides(n int, l Layout) []Side {
 	var sides []Side
 	if l == MiniZine {
