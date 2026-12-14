@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Turn the encrypted-store panel methods into `encUI` methods that reach the page through `PanelHost` (`enc` PR 4, no behavior change).
 - Move the key-directory and owner-key code into `internal/enc` (`enc` PR 3, no behavior change).
 - Give the key-directory and owner code a `Host` of page callbacks instead of the panel type (`enc` PR 2, no behavior change).
 - Move the encrypted store's scope (target, slot and storage keys) into `internal/enc` behind getters, with native tests (`enc` PR 1).

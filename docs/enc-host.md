@@ -36,7 +36,7 @@ type Host struct {
 
 - **Stage 2:** `dirUI` (as `Dir`), `ownerUI`, `ownerRecord`, `ownerAlert`, `dirMarks`, `webKey`, the directory, owner and watch storage-key constants, `tokenLabel`, `signerFor`, `firstOr` and `alertFor`.
 - **Stage 3:** `encUI` (as `UI`), `prepared`, `browserLabel`, the config read, write and reload helpers, `newEncStore`, `newEnc` and `newEncOff`, the panel bodies, `lockNow` and `encSwap`.
-- **Stays in `cmd/opendocs`:** the `ui` struct and render loop; `chosenServerStore`, `locationNodes`, `keyListNodes` and `keyListImportNodes`; `encsheet.go`; and one-line `func (u *ui)` wrappers for `encPanel`, `encPeopleOrNone`, `watchEncConfig` and `encSwap`, since aliases cannot define methods.
+- **Stays in `cmd/opendocs`:** the `ui` struct and render loop; `chosenServerStore`, `locationNodes`, `keyListNodes` and `keyListImportNodes`; `encsheet.go`; and one-line `func (u *ui)` wrappers for `encPanel`, `encPeopleOrNone` and `watchEncConfig`, since aliases cannot define methods. `encSwap` needs none: `main.go` sets `swap` to the `encUI` method.
 - **Scope globals** (`encTarget`, `encServerHost`, `encSlot`, the key variables, `useServerScope`, `encLabel`, `encCapacity`) are pure Go. They SHOULD move to `internal/enc/scope.go` behind getters. This deviates from the boundary map, which keeps all of `encscope.go` in `cmd/opendocs`.
 
 Stage 3 adds a second struct:
@@ -53,7 +53,7 @@ type PanelHost struct {
 }
 ```
 
-`Session` MUST be a getter because `u.saver` is assigned after `newEnc`. `ClearEditor` MAY be nil, as today. PR 5 MUST wire `PanelHost.Location` into `Dir.Host.Location`, and `keyListImportNodes` (which stays in `cmd/opendocs`) MUST then use `Dir.Host.Ask` and an exported config writer in place of `e.dir.ask` and `writeEncConfig`.
+`Session` MUST be a getter because `u.saver` is assigned after `newEnc`. `ClearEditor` MAY be nil, as today. PR 4 adds every field but `Location`; PR 5 adds `Location`. PR 5 MUST wire `PanelHost.Location` into `Dir.Host.Location`, and `keyListImportNodes` (which stays in `cmd/opendocs`) MUST then use `Dir.Host.Ask` and an exported config writer in place of `e.dir.ask` and `writeEncConfig`.
 
 ## Order of pull requests
 

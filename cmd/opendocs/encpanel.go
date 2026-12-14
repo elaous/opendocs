@@ -45,8 +45,19 @@ type prepared struct {
 	acked  bool
 }
 
+// PanelHost is what the panel needs from the page around it.
+type PanelHost struct {
+	Session       func() *saver.Session
+	ClearEditor   func()
+	Tab           func() string
+	KeyList       func() []xango.Node
+	KeyListImport func() []xango.Node
+	PrintSheet    func(label, secret string)
+}
+
 // encUI is the encryption state of the page.
 type encUI struct {
+	host    PanelHost
 	store   *encstore.Store
 	browser docstore.Adapter // where the store lives: this browser's storage or a server (see encscope.go)
 	pending *components.Pending
@@ -234,38 +245,37 @@ func (e *encUI) brokenKind() string {
 	return ""
 }
 
-func (u *ui) encSwap() { u.saver.Saver.AddTarget(u.enc.target()) }
+func (e *encUI) encSwap() { e.host.Session().Saver.AddTarget(e.target()) }
 
 // secretBox shows a recovery key before it is committed: the secret, Copy and Download, a
 // confirmation that it was saved, and the button that adds the key. The key is not an owner key
 // until that button is pressed, which needs the confirmation.
-func (u *ui) secretBox(prefix string, p *prepared, commitLabel string, commit, cancel func()) xango.Node {
+func (e *encUI) secretBox(prefix string, p *prepared, commitLabel string, commit, cancel func()) xango.Node {
 	return xango.El("div", []xango.Attr{xango.A("id", prefix+"-box"), xango.A("style", "border:1px solid #d97706;border-radius:6px;padding:8px;margin:8px 0")},
 		para(prefix+"-warning", T("enc.recoveryWarning", "This is your recovery key. It is shown only now. Keep it offline (print it or store it in a password manager). We cannot recover it: if you lose it and your passkey, what you made confidential is lost."), true),
 		textarea(prefix+"-secret", T("enc.recoverySecret", "Recovery key (secret)"), p.secret, "", "2", func(string) {}),
 		xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:6px;margin-top:6px")},
-			btn(prefix+"-copy", T("enc.copy", "Copy"), func() { u.saver.Copy(p.secret) }, false),
+			btn(prefix+"-copy", T("enc.copy", "Copy"), func() { e.host.Session().Copy(p.secret) }, false),
 			btn(prefix+"-download", T("enc.download", "Download"), func() { transfer.Download("recovery-key.txt", "text/plain", []byte(p.secret+"\n")) }, false),
-			btn(prefix+"-print", T("enc.printSheet", "Print a sheet"), func() { printRecoverySheet(T("enc.recoveryLabel", "Recovery key"), p.secret) }, false)),
+			btn(prefix+"-print", T("enc.printSheet", "Print a sheet"), func() { e.host.PrintSheet(T("enc.recoveryLabel", "Recovery key"), p.secret) }, false)),
 		para(prefix+"-notyet", T("enc.notYet", "Nothing has been changed yet: the key is added only when you confirm below."), false),
 		xango.El("div", []xango.Attr{xango.A("id", prefix+"-ack")}, components.Checkbox(components.CheckboxProps{
 			Label: T("enc.ackSaved", "I have saved this recovery key somewhere safe"), Checked: p.acked,
-			OnChange: func(on bool) { p.acked = on; u.rerender() }})),
+			OnChange: func(on bool) { p.acked = on; e.render() }})),
 		xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:6px;margin-top:6px")},
-			btn(prefix+"-commit", commitLabel, commit, !p.acked || u.enc.pending.Busy()),
-			btn(prefix+"-cancel", T("enc.cancelKey", "Cancel: do not add it"), cancel, u.enc.pending.Busy())))
+			btn(prefix+"-commit", commitLabel, commit, !p.acked || e.pending.Busy()),
+			btn(prefix+"-cancel", T("enc.cancelKey", "Cancel: do not add it"), cancel, e.pending.Busy())))
 }
 
 // encPanel is the "Encrypt this store" control above the save form.
-func (u *ui) encPanel() xango.Node {
-	e := u.enc
+func (e *encUI) encPanel() xango.Node {
 	if e.broken != nil {
-		return u.encBrokenPanel()
+		return e.encBrokenPanel()
 	}
 	enabled, unlocked := e.store.Enabled(), e.store.Unlocked()
 	var kids []xango.Node
 	if e.store.Stale() {
-		kids = append(kids, u.stalePanel()...)
+		kids = append(kids, e.stalePanel()...)
 	}
 	kids = append(kids, xango.El("div", []xango.Attr{xango.A("id", "enc-switch-box")}, components.Switch(components.SwitchProps{
 		Label: T("enc.switch", "Encrypt this store"), Checked: enabled || e.setup, Disabled: e.pending.Busy(),
@@ -273,33 +283,33 @@ func (u *ui) encPanel() xango.Node {
 			switch {
 			case on && !enabled:
 				e.setup = true
-				u.rerender()
+				e.render()
 			case !on && enabled:
-				u.saver.Asker.AskWith(T("enc.turnOff", "Turn off encryption"),
+				e.host.Session().Asker.AskWith(T("enc.turnOff", "Turn off encryption"),
 					T("enc.confirmOff", "Turn off encryption? Everything saved in this browser is decrypted and stored as plain text again, and the keys are forgotten here. Documents that are confidential must be made not confidential first."),
-					u.encDisable)
-				u.rerender()
+					e.encDisable)
+				e.render()
 			case !on:
 				e.setup, e.prep = false, nil
-				u.rerender()
+				e.render()
 			}
 		}})))
 	switch {
 	case enabled:
-		kids = append(kids, u.encStatus(unlocked)...)
+		kids = append(kids, e.encStatus(unlocked)...)
 	case e.setup:
-		kids = append(kids, u.encSetup()...)
+		kids = append(kids, e.encSetup()...)
 	default:
 		kids = append(kids, para("enc-hint", T("enc.hint", "Off by default. When on, everything saved in this browser is encrypted to keys only you hold, so a copy of the browser's storage holds no document text. The catalog stays readable: the names, tags, sizes and times of ordinary documents are visible to anyone who can read this browser's storage. Documents you make confidential also hide their names and tags."), false))
 	}
 	if e.prep != nil && !enabled {
-		kids = append(kids, u.secretBox("enc-recovery", e.prep, T("enc.commit", "Add this key and turn on encryption"), u.encCommit, func() { e.prep = nil; u.rerender() }))
+		kids = append(kids, e.secretBox("enc-recovery", e.prep, T("enc.commit", "Add this key and turn on encryption"), e.encCommit, func() { e.prep = nil; e.render() }))
 	}
 	if e.pendingCred != "" || e.noPRF {
-		kids = append(kids, u.orphanPasskey()...)
+		kids = append(kids, e.orphanPasskey()...)
 	}
 	if enabled {
-		kids = append(kids, u.encErasePanel()...)
+		kids = append(kids, e.encErasePanel()...)
 	}
 	if err := e.pending.Err(); err != nil {
 		kids = append(kids, components.ErrorView("enc-error", err))
@@ -311,7 +321,7 @@ func (u *ui) encPanel() xango.Node {
 
 // stalePanel is shown by a tab whose key configuration was changed elsewhere: it is locked and
 // refuses every change until the page is reloaded.
-func (u *ui) stalePanel() []xango.Node {
+func (e *encUI) stalePanel() []xango.Node {
 	return []xango.Node{
 		para("enc-stale", T("enc.stale", "The keys of this store were changed in another tab or window since this page loaded. This tab is locked so it cannot overwrite that change: reload the page."), true),
 		btn("enc-reload", T("enc.reload", "Reload the page"), func() { js.Global().Get("location").Call("reload") }, false)}
@@ -319,14 +329,14 @@ func (u *ui) stalePanel() []xango.Node {
 
 // watchEncConfig locks this tab when another one changes the key configuration (the browser's
 // storage event, which fires in the other tabs of the origin, not in the one that wrote).
-func (u *ui) watchEncConfig() {
+func (e *encUI) watchEncConfig() {
 	cb := js.FuncOf(func(this js.Value, args []js.Value) any {
 		if len(args) == 0 {
 			return nil
 		}
 		key := args[0].Get("key")
 		if key.IsNull() || key.IsUndefined() || key.String() == enc.ConfigKey() {
-			u.encConfigChanged()
+			e.encConfigChanged()
 		}
 		return nil
 	})
@@ -335,19 +345,17 @@ func (u *ui) watchEncConfig() {
 
 // encConfigChanged is the storage event's work: the store checks whether the stored configuration is
 // still its own and, if not, locks; the editor is cleared like on any lock.
-func (u *ui) encConfigChanged() {
-	e := u.enc
+func (e *encUI) encConfigChanged() {
 	e.store.ConfigChangedElsewhere()
 	if e.store.Stale() {
-		u.lockNow()
+		e.lockNow()
 		e.notice = ""
 		e.render()
 	}
 }
 
 // orphanPasskey explains a passkey that was made and is not in use: retry it, or forget it.
-func (u *ui) orphanPasskey() []xango.Node {
-	e := u.enc
+func (e *encUI) orphanPasskey() []xango.Node {
 	if e.pendingCred == "" {
 		return []xango.Node{para("enc-orphan", T("enc.orphanNoPRF", "A passkey was made on your authenticator but cannot encrypt (no PRF). Delete it in your browser's or authenticator's passkey settings."), true),
 			btn("enc-orphan-forget", T("enc.orphanDismiss", "Dismiss"), e.forgetPasskey, false)}
@@ -357,10 +365,10 @@ func (u *ui) orphanPasskey() []xango.Node {
 		xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:6px")},
 			btn("enc-orphan-retry", T("enc.orphanRetry", "Try the passkey again"), func() {
 				if e.store.Enabled() {
-					u.rerender() // the retry is the action that needed it: Add my passkey (People tab)
+					e.render() // the retry is the action that needed it: Add my passkey (People tab)
 					return
 				}
-				u.encCommit()
+				e.encCommit()
 			}, e.pending.Busy()),
 			btn("enc-orphan-forget", T("enc.orphanForget", "Forget it"), e.forgetPasskey, e.pending.Busy()))}
 }
@@ -368,8 +376,7 @@ func (u *ui) orphanPasskey() []xango.Node {
 // encBrokenPanel is what the Save tab shows when the key configuration is gone (over encrypted
 // files) or cannot be read: not "encryption off", but a read-only store with the ways out, which
 // are a restore from a key that opens the files, or Erase.
-func (u *ui) encBrokenPanel() xango.Node {
-	e := u.enc
+func (e *encUI) encBrokenPanel() xango.Node {
 	title := T("enc.missingTitle", "Configuration missing: encrypted files found")
 	if e.brokenKind() == "corrupt" {
 		title = T("enc.corruptTitle", "The key configuration could not be read")
@@ -377,10 +384,10 @@ func (u *ui) encBrokenPanel() xango.Node {
 	kids := []xango.Node{
 		para("enc-broken", title, true),
 		para("enc-broken-text", T("enc.brokenText", "The documents in this browser's store are encrypted, but the list of their keys is gone or damaged, so this page does not know the store's keys. The store is read-only: nothing new is saved here (saving plain text next to the ciphertext would be wrong). If you hold one of the store's keys, restore from the files: that key opens them and becomes the store's only key (add the others again afterwards; files whose lists were signed by another key than the one you restore with may not restore, and then only Erase is left). Otherwise erase the store."), false)}
-	kids = append(kids, u.keyListImportNodes()...)
+	kids = append(kids, e.host.KeyListImport()...)
 	if client.Supported() && client.LocalCredential(enc.Slot()) != "" {
 		kids = append(kids, btn("enc-restore-passkey", T("enc.restorePasskey", "Restore with my passkey"), func() {
-			u.encRestore(func(ctx context.Context) (encstore.NewKey, error) {
+			e.encRestore(func(ctx context.Context) (encstore.NewKey, error) {
 				_, secret, err := client.DeriveLocal(ctx, enc.Slot(), encrypt.PRFSalt)
 				if err != nil {
 					return encstore.NewKey{}, e.passkeyFailed(err)
@@ -394,13 +401,13 @@ func (u *ui) encBrokenPanel() xango.Node {
 		textarea("enc-restore-recovery-input", T("enc.recoveryInput", "Recovery key"), e.restoreRecover, "AGE-SECRET-KEY-1…", "2", func(v string) { e.restoreRecover = v; e.render() }),
 		btn("enc-restore-recovery", T("enc.restoreRecovery", "Restore with the recovery key"), func() {
 			secret := strings.TrimSpace(e.restoreRecover)
-			u.encRestore(func(context.Context) (encstore.NewKey, error) {
+			e.encRestore(func(context.Context) (encstore.NewKey, error) {
 				return encstore.RecoveryKeyFromSecret(T("enc.recoveryLabel", "Recovery key"), secret)
 			})
 		}, e.pending.Busy() || strings.TrimSpace(e.restoreRecover) == ""),
 		btn("enc-restore-ssh", T("enc.restoreSSH", "Restore with an SSH private key file…"), func() {
 			transfer.PickFile("", func(_ string, data []byte, err error) {
-				u.encRestore(func(context.Context) (encstore.NewKey, error) {
+				e.encRestore(func(context.Context) (encstore.NewKey, error) {
 					defer clear(data)
 					if err != nil {
 						return encstore.NewKey{}, err
@@ -409,7 +416,7 @@ func (u *ui) encBrokenPanel() xango.Node {
 				})
 			})
 		}, e.pending.Busy()))
-	kids = append(kids, u.encErasePanel()...)
+	kids = append(kids, e.encErasePanel()...)
 	if err := e.pending.Err(); err != nil {
 		kids = append(kids, components.ErrorView("enc-error", err))
 	} else if e.notice != "" {
@@ -420,8 +427,7 @@ func (u *ui) encBrokenPanel() xango.Node {
 
 // encRestore rebuilds the configuration from the key make returns (encstore.Store.Restore), leaves
 // the store unlocked with it and shows the names it opens.
-func (u *ui) encRestore(make func(ctx context.Context) (encstore.NewKey, error)) {
-	e := u.enc
+func (e *encUI) encRestore(make func(ctx context.Context) (encstore.NewKey, error)) {
 	e.run(func(ctx context.Context) error {
 		k, err := make(ctx)
 		if err != nil {
@@ -431,25 +437,24 @@ func (u *ui) encRestore(make func(ctx context.Context) (encstore.NewKey, error))
 			return err
 		}
 		e.broken, e.restoreRecover, e.sharedFor = nil, "", ""
-		u.encSwap()
+		e.encSwap()
 		e.notice = T("enc.restored", "Restored: this key opens the store and is now its only key. Add your other keys again in the People tab.")
-		return u.afterUnlock(ctx)
+		return e.afterUnlock(ctx)
 	})
 }
 
 // encErasePanel is "Erase the encrypted store": the way out when every key is lost. Two questions:
 // a confirmation that says what it does, and the word typed.
-func (u *ui) encErasePanel() []xango.Node {
-	e := u.enc
+func (e *encUI) encErasePanel() []xango.Node {
 	word := T("enc.eraseWord", "ERASE")
 	nodes := []xango.Node{
 		xango.El("div", []xango.Attr{xango.A("id", "enc-erase-box"), xango.A("style", "margin-top:10px;border-top:1px solid #d1d5db;padding-top:8px")},
 			para("enc-erase-hint", T("enc.eraseHint", "Lost every key? Without a key nothing here can be read, and nothing can bring it back. Erasing deletes everything this browser store holds (documents, versions, folders, the catalog) and forgets its keys, so you can start again. It touches nothing saved anywhere else (memory, a folder on this computer, a server)."), false),
 			btn("enc-erase", T("enc.erase", "Erase the encrypted store…"), func() {
-				u.saver.Asker.AskWith(T("enc.erase", "Erase the encrypted store…"),
+				e.host.Session().Asker.AskWith(T("enc.erase", "Erase the encrypted store…"),
 					T("enc.eraseConfirm", "Erase the encrypted store? Every document, version and folder saved in this browser's encrypted store is deleted for good. This cannot be undone, and nothing can read them afterwards, with or without a key. Other places you saved to are not touched."),
-					func() { e.eraseTyping = true; u.rerender() })
-				u.rerender()
+					func() { e.eraseTyping = true; e.render() })
+				e.render()
 			}, e.pending.Busy()))}
 	if e.eraseTyping {
 		typed := policy.EraseWordMatches(e.eraseWord, word)
@@ -457,32 +462,29 @@ func (u *ui) encErasePanel() []xango.Node {
 			xango.El("label", []xango.Attr{xango.A("style", "font-size:13px;display:block")}, xango.Text(T("enc.eraseType", "Type %s to confirm:", word))),
 			xango.El("input", []xango.Attr{xango.A("type", "text"), xango.A("id", "enc-erase-word"), xango.A("value", e.eraseWord), xango.A("autocomplete", "off"),
 				xango.A("aria-label", T("enc.eraseTypeLabel", "Word typed to confirm erasing")),
-				xango.On("input", func(ev xango.Event) { e.eraseWord = xango.EventValue[string](ev); u.rerender() })}),
+				xango.On("input", func(ev xango.Event) { e.eraseWord = xango.EventValue[string](ev); e.render() })}),
 			xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:6px;margin-top:6px")},
-				btn("enc-erase-go", T("enc.eraseGo", "Erase everything"), u.encErase, !typed || e.pending.Busy()),
-				btn("enc-erase-cancel", T("enc.cancel", "Cancel"), func() { e.eraseTyping, e.eraseWord = false, ""; u.rerender() }, false))))
+				btn("enc-erase-go", T("enc.eraseGo", "Erase everything"), e.encErase, !typed || e.pending.Busy()),
+				btn("enc-erase-cancel", T("enc.cancel", "Cancel"), func() { e.eraseTyping, e.eraseWord = false, ""; e.render() }, false))))
 	}
 	return nodes
 }
 
-func (u *ui) rerender() { u.enc.render() }
-
 // encSetup is the form that chooses the owner's keys.
-func (u *ui) encSetup() []xango.Node {
-	e := u.enc
+func (e *encUI) encSetup() []xango.Node {
 	supported := client.Supported()
 	passkeyOn := e.wantPasskey && supported
 	locked := e.prep != nil // the secret is on screen: the choice is made
 	var rows []xango.Node
 	rows = append(rows, para("enc-intro", T("enc.intro", "Choose the keys that open this store. The private side stays with you; this page keeps only the public halves, and forgets the private ones when you lock it. Everything saved here is encrypted to these keys, so what you choose is what keeps your documents readable."), false))
 	pk := components.Checkbox(components.CheckboxProps{Label: T("enc.optPasskey", "A passkey on this device (needs the PRF extension)"), Checked: passkeyOn, Disabled: !supported || locked,
-		OnChange: func(on bool) { e.wantPasskey = on; u.rerender() }})
+		OnChange: func(on bool) { e.wantPasskey = on; e.render() }})
 	rows = append(rows, xango.El("div", []xango.Attr{xango.A("id", "enc-opt-passkey")}, pk))
 	if !supported {
 		rows = append(rows, para("enc-unsupported", T("enc.noPasskeys", "Passkeys need a secure page (https or localhost) and a browser that supports them."), false))
 	}
 	rows = append(rows, xango.El("div", []xango.Attr{xango.A("id", "enc-opt-recovery")}, components.Checkbox(components.CheckboxProps{
-		Label: T("enc.optRecovery", "A recovery key, shown once"), Checked: e.wantRecover, Disabled: locked, OnChange: func(on bool) { e.wantRecover = on; u.rerender() }})))
+		Label: T("enc.optRecovery", "A recovery key, shown once"), Checked: e.wantRecover, Disabled: locked, OnChange: func(on bool) { e.wantRecover = on; e.render() }})))
 	rows = append(rows,
 		xango.El("label", []xango.Attr{xango.A("style", "font-size:13px;display:block;margin-top:6px")}, xango.Text(T("enc.optSSH", "An SSH public key (ed25519), optional:"))),
 		textarea("enc-ssh", T("enc.sshPublic", "SSH public key"), e.sshPub, "ssh-ed25519 AAAA… you@laptop", "2", func(v string) { e.sshPub = v; e.render() }))
@@ -492,17 +494,16 @@ func (u *ui) encSetup() []xango.Node {
 			para("enc-second", T("enc.passkeyOnlyWarn", "A passkey alone is risky. In this store EVERY document is encrypted to your keys, not only the confidential ones: if you lose the passkey (a new device, a reset, deleting it), everything saved here becomes unreadable for good. A recovery key (or an SSH key) is the way back. We strongly recommend choosing one above."), true),
 			xango.El("div", []xango.Attr{xango.A("id", "enc-passkey-ack")}, components.Checkbox(components.CheckboxProps{
 				Label: T("enc.passkeyOnlyAck", "I understand: if I lose the passkey, all documents in this store are lost. Use the passkey alone anyway."), Checked: e.passkeyAck,
-				OnChange: func(on bool) { e.passkeyAck = on; u.rerender() }})))
+				OnChange: func(on bool) { e.passkeyAck = on; e.render() }})))
 	}
 	if !locked {
-		rows = append(rows, btn("enc-enable", T("enc.enable", "Turn on encryption"), u.encEnable, e.pending.Busy() || (passkeyOnly && !e.passkeyAck)))
+		rows = append(rows, btn("enc-enable", T("enc.enable", "Turn on encryption"), e.encEnable, e.pending.Busy() || (passkeyOnly && !e.passkeyAck)))
 	}
 	return rows
 }
 
 // encStatus is the state of an encrypted store: locked or not, and how to change that.
-func (u *ui) encStatus(unlocked bool) []xango.Node {
-	e := u.enc
+func (e *encUI) encStatus(unlocked bool) []xango.Node {
 	var rows []xango.Node
 	state := T("enc.locked", "Locked")
 	if unlocked {
@@ -510,9 +511,9 @@ func (u *ui) encStatus(unlocked bool) []xango.Node {
 	}
 	head := []xango.Node{xango.El("strong", []xango.Attr{xango.A("id", "enc-status"), xango.A("role", "status"), xango.A("aria-live", "polite")}, xango.Text(state))}
 	if unlocked && !e.store.Interrupted() {
-		head = append(head, btn("enc-lock", T("enc.lock", "Lock"), u.encLock, false))
-		if u.hasUnsavedEdits() {
-			head = append(head, btn("enc-lock-discard", T("enc.lockDiscard", "Lock and discard unsaved changes"), u.askLockDiscard, e.pending.Busy()))
+		head = append(head, btn("enc-lock", T("enc.lock", "Lock"), e.encLock, false))
+		if e.hasUnsavedEdits() {
+			head = append(head, btn("enc-lock-discard", T("enc.lockDiscard", "Lock and discard unsaved changes"), e.askLockDiscard, e.pending.Busy()))
 		}
 	}
 	rows = append(rows, xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:8px;align-items:center;margin:6px 0")}, head...))
@@ -525,31 +526,31 @@ func (u *ui) encStatus(unlocked bool) []xango.Node {
 	if len(e.store.Owners()) > 0 {
 		rows = append(rows, para("enc-list-fingerprint", T("enc.listFingerprint", "Key list fingerprint: %s", e.store.ListFingerprint()), false))
 	}
-	rows = append(rows, u.recoveryAdvice()...)
+	rows = append(rows, e.recoveryAdvice()...)
 	if p := e.store.PendingChange(); p != nil {
-		rows = append(rows, u.interruptedPanel(p)...)
+		rows = append(rows, e.interruptedPanel(p)...)
 	}
 	if unlocked {
 		rows = append(rows, para("enc-note", T("enc.unlockedNote", "Lock forgets the keys and closes the document that is open: it is cleared from the editor (with unsaved changes you are asked to save first), the names of confidential documents show their placeholder again, and nothing opens until a key unlocks the store again. What is saved stays saved."), false))
 	} else {
 		rows = append(rows, para("enc-lockedNote", T("enc.lockedNote", "Unlock it with one of its keys to open or save documents. Confidential documents show a placeholder until then."), false))
 		if e.store.HasKind(encstore.KindPasskey) && client.Supported() {
-			rows = append(rows, btn("enc-unlock-passkey", T("enc.unlockPasskey", "Unlock with my passkey"), u.encUnlockPasskey, e.pending.Busy()))
+			rows = append(rows, btn("enc-unlock-passkey", T("enc.unlockPasskey", "Unlock with my passkey"), e.encUnlockPasskey, e.pending.Busy()))
 		}
 		if e.store.HasKind(encstore.KindRecovery) {
 			rows = append(rows,
 				textarea("enc-recovery-input", T("enc.recoveryInput", "Recovery key"), e.unlockRecovery, "AGE-SECRET-KEY-1…", "2", func(v string) { e.unlockRecovery = v; e.render() }),
-				btn("enc-unlock-recovery", T("enc.unlockRecovery", "Unlock with the recovery key"), u.encUnlockRecovery, e.pending.Busy() || strings.TrimSpace(e.unlockRecovery) == ""))
+				btn("enc-unlock-recovery", T("enc.unlockRecovery", "Unlock with the recovery key"), e.encUnlockRecovery, e.pending.Busy() || strings.TrimSpace(e.unlockRecovery) == ""))
 		}
 		if e.store.HasKind(encstore.KindSSH) {
-			rows = append(rows, btn("enc-unlock-ssh", T("enc.unlockSSH", "Unlock with an SSH private key file…"), u.encUnlockSSH, e.pending.Busy()))
+			rows = append(rows, btn("enc-unlock-ssh", T("enc.unlockSSH", "Unlock with an SSH private key file…"), e.encUnlockSSH, e.pending.Busy()))
 			if fu := e.firstUse; fu != nil {
 				rows = append(rows, xango.El("div", []xango.Attr{xango.A("id", "enc-first-use"), xango.A("style", "border:1px solid #d97706;border-radius:6px;padding:8px;margin:8px 0")},
 					para("enc-first-use-text", T("enc.firstUse", "This store's key list is new to this browser, and an SSH key has nothing older to check it against. Its fingerprint is below. Compare it with the one shown where you made the store (or on another device) before you go on: if it differs, someone changed the list."), true),
 					xango.El("code", []xango.Attr{xango.A("id", "enc-first-use-fingerprint")}, xango.Text(fu.Fingerprint)),
 					xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:6px;margin-top:6px")},
-						btn("enc-first-use-ok", T("enc.firstUseOK", "It matches: continue"), func() { e.store.TrustList(fu.Digest); e.firstUse = nil; u.encUnlockSSH() }, e.pending.Busy()),
-						btn("enc-first-use-cancel", T("enc.firstUseCancel", "Cancel"), func() { e.firstUse = nil; u.rerender() }, false))))
+						btn("enc-first-use-ok", T("enc.firstUseOK", "It matches: continue"), func() { e.store.TrustList(fu.Digest); e.firstUse = nil; e.encUnlockSSH() }, e.pending.Busy()),
+						btn("enc-first-use-cancel", T("enc.firstUseCancel", "Cancel"), func() { e.firstUse = nil; e.render() }, false))))
 			}
 		}
 	}
@@ -560,8 +561,7 @@ func (u *ui) encStatus(unlocked bool) []xango.Node {
 // interruptedPanel is the banner of a change that was cut short. The journal is data in the browser's
 // storage, which another script or person may have written: so it shows what it would make the
 // store's keys, with fingerprints, and Finish and Undo ask for an explicit confirmation naming them.
-func (u *ui) interruptedPanel(p *encstore.Pending) []xango.Node {
-	e := u.enc
+func (e *encUI) interruptedPanel(p *encstore.Pending) []xango.Node {
 	list := T("enc.interruptedOff", "turning encryption off")
 	if len(p.To) > 0 {
 		list = T("enc.interruptedKeys", "making these the store's keys: %s", ownerList(p.To))
@@ -571,38 +571,36 @@ func (u *ui) interruptedPanel(p *encstore.Pending) []xango.Node {
 			para("enc-interrupted-text", T("enc.interrupted", "An earlier change to this store's keys (%s, %s) did not finish. The store is read-only until it is finished or undone. Finishing completes it; undoing puts the store back as it was before. Re-encrypting needs the store unlocked (sealing files that are still plain text does not).", p.Op, list), true),
 			para("enc-interrupted-warn", T("enc.interruptedWarn", "If you did not start this change, do not finish it: someone who can write this site's storage may have made it. Check that these are your keys, and undo it otherwise."), false),
 			xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:6px")},
-				btn("enc-finish", T("enc.finish", "Finish re-encrypting"), func() { u.askRecover(true, p) }, e.pending.Busy()),
-				btn("enc-undo", T("enc.undo", "Undo the change"), func() { u.askRecover(false, p) }, e.pending.Busy())))}
+				btn("enc-finish", T("enc.finish", "Finish re-encrypting"), func() { e.askRecover(true, p) }, e.pending.Busy()),
+				btn("enc-undo", T("enc.undo", "Undo the change"), func() { e.askRecover(false, p) }, e.pending.Busy())))}
 }
 
 // askRecover asks before a journal is finished or undone, naming the keys it concerns.
-func (u *ui) askRecover(finish bool, p *encstore.Pending) {
-	e := u.enc
+func (e *encUI) askRecover(finish bool, p *encstore.Pending) {
 	if finish {
 		keys := T("enc.confirmFinishOff", "turn encryption off")
 		if len(p.To) > 0 {
 			keys = T("enc.confirmFinishKeys", "make these the only keys of this store: %s", ownerList(p.To))
 		}
-		u.saver.Asker.AskWith(T("enc.finish", "Finish re-encrypting"),
+		e.host.Session().Asker.AskWith(T("enc.finish", "Finish re-encrypting"),
 			T("enc.confirmFinish", "Finish the unfinished change? It will %s. Everything saved is encrypted to exactly these keys, so a key you do not know gets all of it. If these are not your keys, cancel and undo the change.", keys),
-			func() { u.encRecover(true) })
+			func() { e.encRecover(true) })
 	} else {
 		keys := ownerList(e.store.Owners())
 		if keys == "" {
 			keys = T("enc.confirmUndoNone", "no keys (encryption off)")
 		}
-		u.saver.Asker.AskWith(T("enc.undo", "Undo the change"),
+		e.host.Session().Asker.AskWith(T("enc.undo", "Undo the change"),
 			T("enc.confirmUndo", "Undo the unfinished change? The store goes back to these keys: %s. If they are not your keys, do not use this store here.", keys),
-			func() { u.encRecover(false) })
+			func() { e.encRecover(false) })
 	}
-	u.rerender()
+	e.render()
 }
 
 // recoveryAdvice is what the panel says about losing the keys: the limit in plain words, a nudge while
 // only one key is enrolled, and a way to check that a recovery key still works without using it to unlock
 // anything.
-func (u *ui) recoveryAdvice() []xango.Node {
-	e := u.enc
+func (e *encUI) recoveryAdvice() []xango.Node {
 	rows := []xango.Node{para("enc-limit", T("enc.limitPlain", "If you lose every key of this store, nobody can open its documents, including us. There is no way back."), false)}
 	if len(e.store.Owners()) == 1 {
 		rows = append(rows, para("enc-one-key", T("enc.oneKey", "This store has only one key. If you lose it, its documents are lost for good. Add a second key (a recovery key kept offline, or an SSH key) now."), true))
@@ -610,7 +608,7 @@ func (u *ui) recoveryAdvice() []xango.Node {
 	if e.store.HasKind(encstore.KindRecovery) {
 		rows = append(rows,
 			textarea("enc-check-input", T("enc.checkRecoveryInput", "Check your recovery key"), e.checkRecovery, "AGE-SECRET-KEY-1…", "2", func(v string) { e.checkRecovery = v; e.checkMsg = ""; e.render() }),
-			btn("enc-check-recovery", T("enc.checkRecovery", "Check that this is my recovery key"), u.encCheckRecovery, strings.TrimSpace(e.checkRecovery) == ""))
+			btn("enc-check-recovery", T("enc.checkRecovery", "Check that this is my recovery key"), e.encCheckRecovery, strings.TrimSpace(e.checkRecovery) == ""))
 		if due, never := recoveryCheckDue(); due {
 			text := T("enc.checkDue", "You last checked your recovery key more than 90 days ago. Check that you still have it.")
 			if never {
@@ -619,7 +617,7 @@ func (u *ui) recoveryAdvice() []xango.Node {
 			rows = append(rows, para("enc-check-due", text, false),
 				btn("enc-check-later", T("enc.checkLater", "Remind me in a week"), func() {
 					lsSet(enc.RecoverySnoozeKey(), time.Now().UTC().Add(encstore.SnoozeFor).Format(time.RFC3339))
-					u.rerender()
+					e.render()
 				}, false))
 		}
 		if e.checkMsg != "" {
@@ -638,8 +636,7 @@ func checkStyle(ok bool) string {
 
 // encCheckRecovery checks the typed recovery key against the store's list. Nothing is unlocked or written, and
 // the typed secret is cleared at once.
-func (u *ui) encCheckRecovery() {
-	e := u.enc
+func (e *encUI) encCheckRecovery() {
 	err := e.store.CheckRecoveryKey(e.checkRecovery)
 	e.checkRecovery = ""
 	switch {
@@ -654,7 +651,7 @@ func (u *ui) encCheckRecovery() {
 		e.checkOK = false
 		e.checkMsg = T("enc.checkBad", "That is not a recovery key.")
 	}
-	u.rerender()
+	e.render()
 }
 
 // recoveryCheckDue says whether to remind the person to check their recovery key, and whether they
@@ -676,3 +673,7 @@ func (e *encUI) hostDir() {
 	e.dir.Host.Pick = func(key string) { e.draft, e.confirm = key, "" }
 	e.dir.Host.Location = func() []xango.Node { return locationNodes(e) }
 }
+
+func (u *ui) encPanel() xango.Node { return u.enc.encPanel() }
+
+func (u *ui) watchEncConfig() { u.enc.watchEncConfig() }
