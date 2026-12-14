@@ -32,6 +32,10 @@ Imposition changes the file in these ways, and the fidelity panel says so:
 - Every page is scaled to fit its cell, keeping its proportions: a cell is the first page's size in a booklet, and a quarter of the sheet's width by half its height in a mini zine, so landscape pages come out small.
 - Pages are placed as they are, except for the print options below.
 
+### Preview
+
+Under the print options, the Import/Export tab draws the first eight sides of the imposed PDF to scale: where each page goes, which are blank, which are upside down, the trim, the bleed and the crop marks. A caption under each side lists its pages in words. It is drawn from the same plan as the export, so it follows the options as they change. The canvas's own "Two-page spread" view is drawn by the gojiberry library and is not changed by this; it keeps showing facing pages in reading order.
+
 ### Print options
 
 Choosing an imposed format shows three settings under its fidelity report. They are kept while the page is open and apply to every imposed export.

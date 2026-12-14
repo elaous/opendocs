@@ -75,26 +75,16 @@ func drawBleed(pdf *gopdf.GoPdf, p SidePlan, background string) {
 	pdf.RectFromUpperLeftWithStyle(p.Trim.X-p.Bleed, p.Trim.Y-p.Bleed, p.Trim.W+2*p.Bleed, p.Trim.H+2*p.Bleed, "F")
 }
 
-// drawMarks draws a pair of hairlines outside the bleed at each corner of the trim.
+// drawMarks draws the crop marks as hairlines.
 func drawMarks(pdf *gopdf.GoPdf, p SidePlan) {
-	if !p.Marks {
+	lines := markLines(p)
+	if len(lines) == 0 {
 		return
 	}
 	pdf.SetLineWidth(0.5)
 	pdf.SetStrokeColor(0, 0, 0)
-	from, to := p.Bleed+markGap, p.Bleed+markGap+markLen
-	for _, sx := range []float64{-1, 1} {
-		for _, sy := range []float64{-1, 1} {
-			cx, cy := p.Trim.X, p.Trim.Y
-			if sx > 0 {
-				cx += p.Trim.W
-			}
-			if sy > 0 {
-				cy += p.Trim.H
-			}
-			pdf.Line(cx+sx*from, cy, cx+sx*to, cy)
-			pdf.Line(cx, cy+sy*from, cx, cy+sy*to)
-		}
+	for _, l := range lines {
+		pdf.Line(l[0], l[1], l[2], l[3])
 	}
 }
 
