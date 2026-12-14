@@ -57,11 +57,11 @@ func (u *ui) adapterFor(target string) docstore.Adapter {
 // uses the per-device key the browser keeps non-extractable (searchvault_js.go).
 func (u *ui) searchKeyFor(target string) ([]byte, searchindex.SealedVault) {
 	var secret []byte
-	if e := u.enc; e != nil && target == enc.Target() && (e.broken != nil || e.store.Enabled()) {
-		if e.broken != nil {
+	if e := u.enc; e != nil && target == enc.Target() && e.Guarded() {
+		if e.Broken() != nil {
 			return nil, nil
 		}
-		s, ok := e.store.SearchSecret()
+		s, ok := e.Store().SearchSecret()
 		if !ok {
 			return nil, nil
 		}

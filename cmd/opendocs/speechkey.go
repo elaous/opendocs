@@ -13,11 +13,11 @@ import (
 // per-device key the browser holds non-extractable (see internal/speechstore).
 func (u *ui) speechKeyFor() ([]byte, searchindex.SealedVault, string) {
 	var secret []byte
-	if e := u.enc; e != nil && (e.broken != nil || e.store.Enabled()) {
-		if e.broken != nil {
+	if e := u.enc; e != nil && e.Guarded() {
+		if e.Broken() != nil {
 			return nil, nil, uikit.T("speech.keepBroken", "The encrypted store cannot be read, so nothing is kept.")
 		}
-		s, ok := e.store.SearchSecret()
+		s, ok := e.Store().SearchSecret()
 		if !ok {
 			return nil, nil, uikit.T("speech.keepLocked", "Unlock the encrypted store first: recordings are kept sealed under its key.")
 		}

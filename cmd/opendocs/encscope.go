@@ -38,7 +38,7 @@ func chosenServerStore() (url string, adapter docstore.Adapter, ok bool) {
 // locationNodes is the choice of where the encrypted store lives, shown with the server settings once a
 // server is confirmed: a checkbox, and once the choice differs from what is loaded, a button that
 // reloads the page to apply it (the store a page works on is fixed for the whole visit).
-func locationNodes(e *encUI) []xango.Node {
+func locationNodes(e *enc.UI) []xango.Node {
 	want := lsGet(enc.LocationKey) == "server"
 	nodes := []xango.Node{
 		components.Checkbox(components.CheckboxProps{
@@ -50,7 +50,7 @@ func locationNodes(e *encUI) []xango.Node {
 				} else {
 					lsSet(enc.LocationKey, "")
 				}
-				e.render()
+				e.Render()
 			},
 		}),
 	}
@@ -64,8 +64,7 @@ func locationNodes(e *encUI) []xango.Node {
 // and the short code is shown to compare on the other device. Shown with the keys, for any store (the
 // list is what a second device needs; it is public information).
 func (u *ui) keyListNodes() []xango.Node {
-	e := u.enc
-	text, code, err := e.store.ExportKeyList()
+	text, code, err := u.enc.Store().ExportKeyList()
 	if err != nil {
 		return nil
 	}
@@ -88,25 +87,25 @@ func (u *ui) keyListImportNodes() []xango.Node {
 	e := u.enc
 	return []xango.Node{
 		para("enc-keylist-help", T("enc.keyListHelp", "Another device has this store's key list? Paste it here: it keeps all the store's keys, not just one."), false),
-		textarea("enc-keylist-input", T("enc.keyListInput", "Key list from the other device"), e.keyListDraft, "{\"kind\":\"gojiberry-keylist/1\",…}", "3", func(v string) { e.keyListDraft = v; e.render() }),
+		textarea("enc-keylist-input", T("enc.keyListInput", "Key list from the other device"), e.KeyListDraft(), "{\"kind\":\"gojiberry-keylist/1\",…}", "3", e.SetKeyListDraft),
 		btn("enc-keylist-import", T("enc.keyListImport", "Use this key list"), func() {
-			cfg, code, err := encstore.ParseKeyList(e.keyListDraft)
+			cfg, code, err := encstore.ParseKeyList(e.KeyListDraft())
 			if err != nil {
-				e.notice = T("enc.keyListBad", "That is not a key list from another device.")
-				e.render()
+				e.SetNotice(T("enc.keyListBad", "That is not a key list from another device."))
+				e.Render()
 				return
 			}
-			e.notice = ""
-			e.dir.Host.Ask(T("enc.keyListConfirmTitle", "Use this key list?"),
+			e.SetNotice("")
+			e.Dir().Host.Ask(T("enc.keyListConfirmTitle", "Use this key list?"),
 				T("enc.keyListConfirm", "Its code is %s. Use it only if the other device shows the same code.", code),
 				func() {
-					if err := writeEncConfig(cfg); err != nil {
-						e.notice = err.Error()
-						e.render()
+					if err := enc.WriteConfig(cfg); err != nil {
+						e.SetNotice(err.Error())
+						e.Render()
 						return
 					}
 					js.Global().Get("location").Call("reload")
 				})
-		}, strings.TrimSpace(e.keyListDraft) == ""),
+		}, strings.TrimSpace(e.KeyListDraft()) == ""),
 	}
 }
