@@ -7,7 +7,7 @@ Stages 2 and 3 of the `enc` extraction in [cmd-split.md](cmd-split.md). Stage 1 
 - None of the four stage-2 files (`encdir.go`, `encowner.go`, `encowner_reset.go`, `encowner_webkey.go`) uses `*ui`. They use `e *encUI` in 11 signatures: `e.render()` (22 calls), `e.run(f)` (10), `e.pending.Busy()` (3), `e.store.Owners()` and `e.store.IdentityFor()` (1 each), and one assignment to `e.draft`/`e.confirm`.
 - They also use the mutable global `encTarget` and the method `d.locationNodes(e)`, which is defined in `encscope.go`; a method cannot be declared on a type from another package.
 - `dirUI` already holds three page callbacks: `ask`, `render` and `changed`.
-- Outside the four files, these touch `dirUI`: `main.go` (callbacks, `loadOwner`, `url`, `token`), `encpanel.go`, `encpanel_people.go`, `encscope.go`, `configsync.go`, `privacy.go` and, under `exp_forms`, `formlock.go`.
+- Outside the four files, these touch `dirUI`: `main.go` (callbacks, `loadOwner`, `url`, `token`), `encpanel.go`, `encpanel_people.go`, `encscope.go`, `serverstore_js.go` (it reads `d.url`, `d.host()` and `d.sessionToken`), `configsync.go`, `privacy.go` and `formlock.go` (built with `experimental` or `exp_forms`, so the default `experimental` vet run covers it).
 
 ## Host for stage 2
 
@@ -29,8 +29,8 @@ type Host struct {
 - `Ask`, `Render` and `Changed` replace the existing fields. Each MAY be nil, and today's nil checks MUST stay.
 - `newEnc` and `newEncOff` MUST set `Run`, `Busy`, `Store`, `Pick` and `Location`. `main.go` MUST keep setting `Ask`, `Render` and `Changed` in the same order.
 - Every `e *encUI` parameter is removed. `Host.Render` MUST stay nil until `main.go` sets it, because `loadOwner` starts its goroutine only when `render != nil`.
-- The method `host()` MUST be renamed `Hostname()`; a struct cannot have a field `Host` and a method `Host()`.
-- Exported API on `*Dir`: `NewDir`, `URL`, `Token`, `Offer`, `Refused`, `Hostname`, `OwnerKey`, `LoadOwner`, `Decorate`, `Wire`, `SettingsPanel`, `AdoptMarks` (the two assignments in `encpanel_people.go`), and `ServerToken(url)` for `chosenServerStore`. `formlock.go` MUST call `enc.WebKey`, `enc.WebOwnerLoad`, `enc.WebOwnerSave` and `enc.SignerFor` directly, so no alias is unused in a default build.
+- The method `host()` MUST be renamed `Hostname()` in PR 3, when the type is exported: a struct cannot have a field `Host` and a method `Host()`. `privacy.go` and `serverstore_js.go` change with it. In PR 2 the type stays in `package main` and the names do not collide.
+- Exported API on `*Dir`: `NewDir`, `URL`, `Token`, `Offer`, `Refused`, `Hostname`, `OwnerKey`, `LoadOwner`, `Decorate`, `Wire`, `SettingsPanel`, `AdoptMarks` (the two assignments in `encpanel_people.go`), `SessionToken` (used by `serverstore_js.go`) and `ServerToken(url)` for `chosenServerStore`. `chosenServerStore` stays in `cmd/opendocs` and reads the directory storage keys (`dirURLKey`, `dirOKKey`, `dirTokenKey`, `dirTokenURLKey`), so those constants MUST be exported with the move. `formlock.go` MUST call `enc.WebKey`, `enc.WebOwnerLoad`, `enc.WebOwnerSave` and `enc.SignerFor` directly, so no alias is unused in a default build.
 
 ## What moves together
 
@@ -53,7 +53,7 @@ type PanelHost struct {
 }
 ```
 
-`Session` MUST be a getter because `u.saver` is assigned after `newEnc`. `ClearEditor` MAY be nil, as today.
+`Session` MUST be a getter because `u.saver` is assigned after `newEnc`. `ClearEditor` MAY be nil, as today. PR 5 MUST wire `PanelHost.Location` into `Dir.Host.Location`, and `keyListImportNodes` (which stays in `cmd/opendocs`) MUST then use `Dir.Host.Ask` and an exported config writer in place of `e.dir.ask` and `writeEncConfig`.
 
 ## Order of pull requests
 
