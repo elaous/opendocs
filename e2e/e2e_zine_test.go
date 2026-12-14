@@ -80,3 +80,24 @@ func TestPrintOptionsGrowTheImposedSheet(t *testing.T) {
 	}
 	d.NoErrors()
 }
+
+func TestThePreviewShowsTheImposedSides(t *testing.T) {
+	d := e2etest.NewSite(t).Open(t, "?lang=en")
+	importMarkdown(d, "# Zine\n\nFirst page words.", "First page words")
+	d.Select("#gj-fidelity-format", "pdf")
+	d.OK(!d.Has("#zine-preview"), "a plain PDF has no preview")
+
+	d.Select("#gj-fidelity-format", "pdf-saddle-stitch")
+	d.WaitFor("the preview", `document.querySelectorAll('#zine-preview .gj-zine-side').length === 2`)
+	d.OK(strings.Contains(d.Text("#zine-preview .gj-zine-caption"), "Side 1: pages blank, 1"), d.Text("#zine-preview"))
+	d.Click("#zine-marks input")
+	d.WaitFor("marks in the preview", `document.querySelectorAll('#zine-preview .gj-zine-side:first-child > div > div').length > 4`)
+	for _, v := range d.Axe("#zine-preview", axeDisabled...) {
+		t.Errorf("the preview: %s", v)
+	}
+
+	d.Select("#gj-fidelity-format", "pdf-mini-zine")
+	d.WaitFor("one sheet", `document.querySelectorAll('#zine-preview .gj-zine-side').length === 1`)
+	d.OK(strings.Contains(d.Text("#zine-preview .gj-zine-caption"), "(upside down)"), d.Text("#zine-preview"))
+	d.NoErrors()
+}

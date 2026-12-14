@@ -153,3 +153,25 @@ func spineEdge(side Side, c Placement) edge {
 	}
 	return edgeRight
 }
+
+// markLines are the crop marks as x1, y1, x2, y2, two at each trim corner.
+func markLines(p SidePlan) [][4]float64 {
+	if !p.Marks {
+		return nil
+	}
+	var lines [][4]float64
+	from, to := p.Bleed+markGap, p.Bleed+markGap+markLen
+	for _, sx := range []float64{-1, 1} {
+		for _, sy := range []float64{-1, 1} {
+			cx, cy := p.Trim.X, p.Trim.Y
+			if sx > 0 {
+				cx += p.Trim.W
+			}
+			if sy > 0 {
+				cy += p.Trim.H
+			}
+			lines = append(lines, [4]float64{cx + sx*from, cy, cx + sx*to, cy}, [4]float64{cx, cy + sy*from, cx, cy + sy*to})
+		}
+	}
+	return lines
+}

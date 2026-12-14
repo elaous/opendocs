@@ -16,7 +16,7 @@ Last updated 2026-12-14. Phases 1 and 2 are merged (#113, #114, #120). Phase 3 i
 | Phase 2.1, 2.3, 2.4 docs, README status section, changelog, roadmap | Merged in #114. |
 | Phase 2.2 gojiberry doc references | Merged in #120: references stay, `docs/gojiberry-docs.md` links them. |
 | Phase 3 | Boundary map in `docs/cmd-split.md` approved 2026-12-13. Extraction 1 (`internal/uikit`) is merged (#122); extraction 2 (`internal/localstore`) is merged (#123); extraction 3 (`internal/people`) is merged (#124); extraction 4 (`internal/mapform`) is merged (#125); extraction 5 (`internal/speech`, with `internal/addonjs`, and `idbVault` and `deviceSecret` moved into `internal/localstore`) is merged (#126); extraction 6 (`internal/themes`) is merged (#127); extraction 7 (`internal/readaloud`, with `internal/jsbytes`) is merged (#128); extraction 8 (`internal/enc`) is merged: stage 1, the error helpers (#129); the design in `docs/enc-host.md` is approved 2026-12-14 and its PR 1 (the scope globals) is merged (#132), PR 2 (the `Host` in place) is merged (#133); PR 3 (the stage 2 move) is merged (#134); PR 4 (the panel host in place) is merged (#135); PR 5 (the stage 3 move of the panel) is merged (#136); `encscope.go`, `encsheet.go` and `encwrap.go` (about 150 lines, browser-bound) stay in `cmd/opendocs`. Stage 2 reaches the page only through `enc.Dir.Host`; the panel reaches the page only through `PanelHost`, as `docs/enc-host.md` designs (five pull requests). The `extract-package` skill (`.claude/skills/extract-package`) holds the procedure. |
-| Phase 4 | In progress. Layouts in order: saddle-stitch (merged, #138), perfect-bound (merged, #139) and the single-sheet mini zine (merged, #140), all imposed PDF exports in `internal/zine`. Step 3 (bleed, crop marks, inner margin) is in review as print options of those formats; step 4 (imposed preview) is not started. |
+| Phase 4 | In progress. Layouts in order: saddle-stitch (merged, #138), perfect-bound (merged, #139) and the single-sheet mini zine (merged, #140), all imposed PDF exports in `internal/zine`. Step 3 (bleed, crop marks, inner margin) is merged (#141); step 4 (imposed preview in the Import/Export tab, in review) completes the phase. |
 | Phase 5 | Not started. |
 
 Each pull request MUST be reviewed by a fresh subagent and merged once clean, before the next phase starts. This file MAY be out of date once a later pull request merges.
@@ -78,7 +78,7 @@ Steps are ordered; each builds on the last.
 1. Page-count padding and signature page ordering MUST live in its own `internal/` package with table tests that run natively.
 2. Imposed PDF export MUST be an option in the Import/Export tab, backed by the file worker's PDF writer. The fidelity panel MUST state what imposition changes.
 3. Bleed, crop marks and an inner-margin (gutter) setting MUST be supported for folded print.
-4. The "Two-page spread" view SHOULD preview the imposed result before export.
+4. The Import/Export tab SHOULD preview the imposed result before export (the "Two-page spread" view belongs to the gojiberry canvas).
 5. Each step MUST have e2e tests. A new build tag MUST get rows in the `Makefile`, `.github/workflows/pr.yml` and `scripts/targeted-tests.sh`.
 
 ## Phase 5: Deployment hardening

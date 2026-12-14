@@ -750,6 +750,7 @@ func main() {
 				fidelity,
 				imposeNote(u.fidelity.Format),
 				zineOptions(u, u.fidelity.Format, renderUI),
+				zinePreview(u.fidelity.Format, u.zineOpts, state.Pages, state.PageWidth(), state.PageHeight()),
 				components.Transfer(components.TransferProps{
 					Imports: imports, Exports: exports,
 					// The formats are done by the file worker, which a request waits for: both run in a goroutine

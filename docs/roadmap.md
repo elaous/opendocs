@@ -4,6 +4,6 @@ OpenDocs is a work in progress. The phases live in `PLAN.md`; this file lists wh
 
 ## Planned
 
-- **Zine production:** layouts in this order: saddle-stitch, perfect-bound, single-sheet mini zine. Done: page-count padding, signature ordering and imposed PDF export for saddle-stitch, perfect-bound and the mini zine. Bleed, crop marks and an inner margin are done. Still planned: an imposed-spread preview.
+- **Zine production:** layouts in this order: saddle-stitch, perfect-bound, single-sheet mini zine. Done: page-count padding, signature ordering and imposed PDF export for saddle-stitch, perfect-bound and the mini zine. Bleed, crop marks, an inner margin and the imposed preview are done; the zine work in Phase 4 is complete.
 - **Code structure:** split `cmd/opendocs` into smaller packages without changing behavior.
 - **Deployment:** an example of adding a host to `script-src`, and an investigation of replacing `'unsafe-inline'`.

@@ -508,3 +508,60 @@ func TestThemeBackgroundReadsTheDocumentColour(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewMatchesTheImposedSides(t *testing.T) {
+	shown, total := Preview(8, SaddleStitch, Options{}, 300, 400)
+	if total != 4 || len(shown) != 4 {
+		t.Fatalf("%d sides shown of %d, want 4 of 4", len(shown), total)
+	}
+	first := shown[0]
+	if first.Aspect != 400.0/600 || len(first.Boxes) != 2 || first.Boxes[0].Page != 8 || first.Boxes[1].Page != 1 {
+		t.Errorf("first side: %+v", first)
+	}
+	if first.Boxes[0].Rect != (PercentRect{0, 0, 50, 100}) || first.Boxes[1].Rect != (PercentRect{50, 0, 50, 100}) {
+		t.Errorf("boxes: %+v", first.Boxes)
+	}
+	mini, _ := Preview(8, MiniZine, Options{}, 300, 400)
+	turned := 0
+	for _, b := range mini[0].Boxes {
+		if b.Turned {
+			turned++
+		}
+	}
+	if len(mini) != 1 || len(mini[0].Boxes) != 8 || turned != 4 || mini[0].Aspect != 0.75 {
+		t.Errorf("mini zine: %+v", mini)
+	}
+}
+
+func TestPreviewShowsTheOptionsInsideTheSheet(t *testing.T) {
+	o := Options{BleedMM: 3, GutterMM: 6, CropMarks: true}
+	shown, _ := Preview(8, PerfectBound, o, 300, 400)
+	s := shown[0]
+	if len(s.Marks) != 8 {
+		t.Errorf("%d marks, want 8", len(s.Marks))
+	}
+	inside := func(r PercentRect) bool {
+		return r.X >= -1e-9 && r.Y >= -1e-9 && r.X+r.W <= 100+1e-9 && r.Y+r.H <= 100+1e-9
+	}
+	for _, r := range append([]PercentRect{s.Trim, s.Bleed}, s.Marks...) {
+		if !inside(r) {
+			t.Errorf("%+v is outside the sheet", r)
+		}
+	}
+	if s.Bleed.X >= s.Trim.X || s.Bleed.W <= s.Trim.W {
+		t.Errorf("the bleed surrounds the trim: %+v vs %+v", s.Bleed, s.Trim)
+	}
+}
+
+func TestPreviewCapsTheSidesAndRefusesNonsense(t *testing.T) {
+	shown, total := Preview(100, SaddleStitch, Options{}, 300, 400)
+	if len(shown) != PreviewMaxSides || total != 50 {
+		t.Errorf("%d shown of %d, want %d of 50", len(shown), total, PreviewMaxSides)
+	}
+	if s, n := Preview(0, SaddleStitch, Options{}, 300, 400); s != nil || n != 0 {
+		t.Error("an empty document has no sides")
+	}
+	if s, _ := Preview(4, Layout("tri-fold"), Options{}, 300, 400); s != nil {
+		t.Error("an unknown layout has no preview")
+	}
+}
