@@ -23,12 +23,13 @@ An imposed PDF is an export option, not a view: the Import/Export tab offers the
 | --- | --- | --- |
 | `pdf-saddle-stitch` | Two pages side by side on every side | Print double-sided, flipped on the short edge; fold the stack in half and staple the fold. |
 | `pdf-perfect-bound` | The same sheets, grouped in signatures of four sheets (16 pages); the last signature is shorter | Print double-sided, flipped on the short edge; separate every four sheets, fold each signature, stack them in order and glue the spine. |
+| `pdf-mini-zine` | One landscape sheet of the document's paper size holds eight pages in two rows of four, the top row upside down; every eight pages make another sheet | Print one side only; fold the sheet in eight, unfold, cut the slit between the two centre columns, fold it lengthwise and push the ends together. |
 
 Imposition changes the file in these ways, and the fidelity panel says so:
 
-- The pages are not in reading order, and each side is twice the page width.
-- Blank pages are added at the end so the page count fills the last sheet (a multiple of four).
-- Every page is scaled to fit a cell the size of the first page, keeping its proportions.
+- The pages are not in reading order. A booklet side is twice the page width; a mini zine sheet is the page turned landscape.
+- Blank pages are added at the end so the page count fills the last sheet (a multiple of four, or of eight for the mini zine).
+- Every page is scaled to fit its cell, keeping its proportions: a cell is the first page's size in a booklet, and a quarter of the sheet's width by half its height in a mini zine, so landscape pages come out small.
 - Pages are placed as they are: no bleed, crop marks or inner margin yet.
 
 ## Fidelity

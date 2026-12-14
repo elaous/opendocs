@@ -26,6 +26,7 @@ func LayoutOf(format string) (Layout, bool) {
 var labels = map[Layout]string{
 	SaddleStitch: "PDF, imposed as a saddle-stitch booklet",
 	PerfectBound: "PDF, imposed as a perfect-bound book",
+	MiniZine:     "PDF, imposed as a one-sheet mini zine",
 }
 
 // Exporters are the imposed PDF formats, one per layout.

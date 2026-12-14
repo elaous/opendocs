@@ -4,9 +4,11 @@ package zine
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/json"
 	"io"
 	"reflect"
+	"regexp"
 	"testing"
 
 	"github.com/elaous/gojiberry/canvas"
@@ -70,9 +72,9 @@ func everyPageOnce(t *testing.T, l Layout) {
 	t.Helper()
 	for n := 1; n <= 40; n++ {
 		seen := map[int]int{}
-		for _, s := range Sheets(n, l) {
-			for _, p := range []int{s.Front.Left, s.Front.Right, s.Back.Left, s.Back.Right} {
-				seen[p]++
+		for _, side := range Sides(n, l) {
+			for _, c := range side.Cells {
+				seen[c.Page]++
 			}
 		}
 		for p := 1; p <= n; p++ {
@@ -81,7 +83,7 @@ func everyPageOnce(t *testing.T, l Layout) {
 			}
 		}
 		if blanks := seen[0]; blanks != Padded(n, l)-n {
-			t.Fatalf("n=%d: %d blanks", n, blanks)
+			t.Fatalf("%s n=%d: %d blanks", l, n, blanks)
 		}
 	}
 }
@@ -162,11 +164,11 @@ func TestHandleImposesAnExportAndReportsIt(t *testing.T) {
 }
 
 func TestFitKeepsProportionsAndCentres(t *testing.T) {
-	x, y, w, h := fit(map[string]float64{"w": 400, "h": 300}, 300, 300, 400)
+	x, y, w, h := fit(map[string]float64{"w": 400, "h": 300}, 300, 0, 300, 400)
 	if w != 300 || h != 225 || x != 300 || y != 87.5 {
 		t.Errorf("fit = %v %v %v %v", x, y, w, h)
 	}
-	if x, y, w, h = fit(map[string]float64{"w": 150, "h": 200}, 0, 300, 400); w != 300 || h != 400 || x != 0 || y != 0 {
+	if x, y, w, h = fit(map[string]float64{"w": 150, "h": 200}, 0, 0, 300, 400); w != 300 || h != 400 || x != 0 || y != 0 {
 		t.Errorf("a half-size page scales up to the cell: %v %v %v %v", x, y, w, h)
 	}
 }
@@ -220,5 +222,95 @@ func TestPerfectBoundImposesEveryPage(t *testing.T) {
 	rs := io.ReadSeeker(bytes.NewReader(out))
 	if sides := len(pageSizes(&rs)); sides != 10 {
 		t.Errorf("%d sides, want 10 (five sheets)", sides)
+	}
+}
+
+func TestMiniZineFoldsIntoOrder(t *testing.T) {
+	sides := Sides(8, MiniZine)
+	if len(sides) != 1 || sides[0].Cols != 4 || sides[0].Rows != 2 {
+		t.Fatalf("sides: %+v", sides)
+	}
+	at := map[int]Placement{}
+	for _, c := range sides[0].Cells {
+		at[c.Page] = c
+		if c.Turned != (c.Row == 0) {
+			t.Errorf("page %d: the top row alone is upside down", c.Page)
+		}
+	}
+	adjacent := func(a, b int) bool {
+		x, y := at[a], at[b]
+		dc, dr := x.Col-y.Col, x.Row-y.Row
+		return dc*dc+dr*dr == 1
+	}
+	cut := func(a, b int) bool { // the slit runs along the fold between the rows, under the two middle columns
+		x, y := at[a], at[b]
+		return x.Col == y.Col && x.Row != y.Row && (x.Col == 1 || x.Col == 2)
+	}
+	// Leaves (1,2) (3,4) (5,6) (7,8) and spine folds (2,3) (4,5) (6,7) (8,1) of the booklet.
+	for _, pair := range [][2]int{{1, 2}, {3, 4}, {5, 6}, {7, 8}, {2, 3}, {4, 5}, {6, 7}, {8, 1}} {
+		if !adjacent(pair[0], pair[1]) || cut(pair[0], pair[1]) {
+			t.Errorf("pages %d and %d must share an uncut fold", pair[0], pair[1])
+		}
+	}
+}
+
+func TestMiniZineMakesOneSheetForEveryEightPages(t *testing.T) {
+	for _, c := range []struct{ n, padded, sides int }{{1, 8, 1}, {8, 8, 1}, {9, 16, 2}, {17, 24, 3}} {
+		if got := Padded(c.n, MiniZine); got != c.padded {
+			t.Errorf("Padded(%d) = %d, want %d", c.n, got, c.padded)
+		}
+		if got := len(Sides(c.n, MiniZine)); got != c.sides {
+			t.Errorf("%d pages: %d sides, want %d", c.n, got, c.sides)
+		}
+	}
+	second := Sides(10, MiniZine)[1]
+	pages := map[int]int{}
+	for _, c := range second.Cells {
+		pages[c.Page]++
+	}
+	if pages[9] != 1 || pages[10] != 1 || pages[0] != 6 {
+		t.Errorf("the second sheet holds pages 9 and 10 and six blanks: %v", pages)
+	}
+}
+
+func TestMiniZineSheetIsLandscapeOnTheSamePaper(t *testing.T) {
+	out, err := Impose(sourcePDF(t, 9, 300, 400), MiniZine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := io.ReadSeeker(bytes.NewReader(out))
+	sizes := pageSizes(&rs)
+	if len(sizes) != 2 {
+		t.Fatalf("%d sheets, want 2", len(sizes))
+	}
+	for p, s := range sizes {
+		if b := s["/MediaBox"]; b["w"] != 400 || b["h"] != 300 {
+			t.Errorf("sheet %d is %vx%v, want 400x300", p, b["w"], b["h"])
+		}
+	}
+}
+
+func TestMiniZineTurnsTheTopRow(t *testing.T) {
+	out, err := Impose(sourcePDF(t, 8, 300, 400), MiniZine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var turned int
+	for _, m := range regexp.MustCompile(`(?s)stream\r?\n(.*?)\r?\nendstream`).FindAllSubmatch(out, -1) {
+		zr, err := zlib.NewReader(bytes.NewReader(m[1]))
+		if err != nil {
+			continue
+		}
+		data, _ := io.ReadAll(zr)
+		turned += bytes.Count(data, []byte("q\n -1.00000 "))
+	}
+	if turned != 4 {
+		t.Errorf("%d turned cells, want the 4 of the top row", turned)
+	}
+}
+
+func TestSheetsIsForBookletsOnly(t *testing.T) {
+	if got := Sheets(8, MiniZine); got != nil {
+		t.Errorf("Sheets(MiniZine) = %v", got)
 	}
 }

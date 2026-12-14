@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Add the single-sheet mini zine as an imposed PDF export option: eight pages on one landscape sheet, one sheet for every eight pages.
 - Add the `add-zine-layout` skill for the zine layouts.
 - Add the perfect-bound book as an imposed PDF export option, with signatures of four sheets.
 - Add the saddle-stitch booklet as an imposed PDF export option (`internal/zine`), with page-count padding, sheet ordering and a fidelity note.

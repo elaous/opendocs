@@ -18,6 +18,10 @@ func TestAPerfectBoundBookExportsAsAnImposedPDF(t *testing.T) {
 	exportImposed(t, "pdf-perfect-bound")
 }
 
+func TestAMiniZineExportsAsAnImposedPDF(t *testing.T) {
+	exportImposed(t, "pdf-mini-zine")
+}
+
 func exportImposed(t *testing.T, format string) {
 	t.Helper()
 	d := e2etest.NewSite(t).Open(t, "?lang=en")
@@ -30,6 +34,10 @@ func exportImposed(t *testing.T, format string) {
 
 	if format == "pdf-perfect-bound" {
 		d.OK(strings.Contains(d.Text("#impose-note"), "signatures"), d.Text("#impose-note"))
+	}
+
+	if format == "pdf-mini-zine" {
+		d.OK(strings.Contains(d.Text("#impose-note"), "slit"), d.Text("#impose-note"))
 	}
 
 	name, data := d.Download(func() { d.Click(`.gj-transfer-button[data-kind="export"][data-format="` + format + `"]`) })
