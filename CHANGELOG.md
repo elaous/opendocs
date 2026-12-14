@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Move the encrypted store's scope (target, slot and storage keys) into `internal/enc` behind getters, with native tests (`enc` PR 1).
 - Move the encrypted-store error messages into `internal/enc`, with native tests (stage 1 of the `enc` extraction).
 - Move reading aloud and the Reader voices tab into `internal/readaloud`, with native tests for its text helpers.
 - Move the document theme and the saved-themes library into `internal/themes`, with native tests.

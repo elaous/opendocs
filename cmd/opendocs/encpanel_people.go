@@ -13,6 +13,7 @@ import (
 	"github.com/elaous/gojiberry/saver"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/encstore"
+	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/xango"
 	"slices"
 	"strings"
@@ -60,12 +61,12 @@ func parseRecipient(text string) (encrypt.Recipient, error) {
 func (e *encUI) ownerRows() []components.RecipientRow {
 	rows := recipientRows(e.store.Recipients())
 	used := lastUsedHere()
-	if encTarget == "server" && e.store.Unlocked() && !e.usesLoaded {
+	if enc.Target() == "server" && e.store.Unlocked() && !e.usesLoaded {
 		e.usesLoaded = true
 		go e.refreshDeviceUses(context.Background())
 	}
 	for i := range rows {
-		if u, ok := e.deviceUses[rows[i].Fingerprint]; ok && encTarget == "server" {
+		if u, ok := e.deviceUses[rows[i].Fingerprint]; ok && enc.Target() == "server" {
 			// A record in the store says it for every device that shares it.
 			device := u.Device
 			if device == "" {
@@ -104,14 +105,14 @@ func (e *encUI) refreshDeviceUses(ctx context.Context) {
 // deviceLabelNodes is the field that names this device in the records other devices read (only for a
 // store on a server, where there are other devices).
 func (e *encUI) deviceLabelNodes() []xango.Node {
-	if encTarget != "server" {
+	if enc.Target() != "server" {
 		return nil
 	}
 	return []xango.Node{xango.El("label", []xango.Attr{xango.A("style", "display:block;font-size:12px;margin:6px 0")},
 		xango.Text(T("enc.deviceLabel", "Name this device (your other devices see it next to the keys it used)")),
-		xango.El("input", []xango.Attr{xango.A("type", "text"), xango.A("id", "enc-device-label"), xango.A("maxlength", "60"), xango.A("value", lsGet(deviceLabelKey)),
+		xango.El("input", []xango.Attr{xango.A("type", "text"), xango.A("id", "enc-device-label"), xango.A("maxlength", "60"), xango.A("value", lsGet(enc.DeviceLabelKey)),
 			xango.A("autocomplete", "off"), xango.A("style", "width:100%;box-sizing:border-box"),
-			xango.On("input", func(ev xango.Event) { lsSet(deviceLabelKey, xango.EventValue[string](ev)) })}))}
+			xango.On("input", func(ev xango.Event) { lsSet(enc.DeviceLabelKey, xango.EventValue[string](ev)) })}))}
 }
 
 // refreshShared reads the current document's list of keys (and whether it is confidential) in the
@@ -128,7 +129,7 @@ func (u *ui) refreshShared() {
 		ctx := context.Background()
 		conf, rows := false, []components.RecipientRow(nil)
 		if id != "" {
-			if en, err := u.saver.Saver.Get(ctx, encTarget, id); err == nil {
+			if en, err := u.saver.Saver.Get(ctx, enc.Target(), id); err == nil {
 				conf = en.Protection == saver.ProtectionE2EE
 			}
 			if sh, err := e.store.Sharing(); err == nil && conf {
@@ -284,13 +285,13 @@ func (e *encUI) addMyPasskey(ctx context.Context) error {
 // replacePasskey swaps the passkey for a new one in one transaction. The slot that remembers which
 // passkey to ask is put back if the swap fails, so the next unlock still asks the one that works.
 func (e *encUI) replacePasskey(ctx context.Context, u *ui, fp string) error {
-	prev := client.LocalCredential(encSlot)
-	id, err := client.CreateLocal(ctx, encSlot, T("enc.passkeyRP", "Gojiberry showcase"), T("enc.passkeyUser", "Showcase owner"))
+	prev := client.LocalCredential(enc.Slot())
+	id, err := client.CreateLocal(ctx, enc.Slot(), T("enc.passkeyRP", "Gojiberry showcase"), T("enc.passkeyUser", "Showcase owner"))
 	if err != nil {
-		client.SetLocalCredential(encSlot, prev)
+		client.SetLocalCredential(enc.Slot(), prev)
 		return e.passkeyFailed(err)
 	}
-	restore := func() { client.SetLocalCredential(encSlot, prev) }
+	restore := func() { client.SetLocalCredential(enc.Slot(), prev) }
 	_, secret, err := client.DeriveKey(ctx, id, encrypt.PRFSalt)
 	if err != nil {
 		restore()
@@ -318,7 +319,7 @@ func (e *encUI) removeOwner(ctx context.Context, u *ui, fp string) error {
 	e.sharedFor, e.myAdded = "", nil
 	e.removedNotice = T("enc.keyRemoved", "The key was removed and everything saved was encrypted again without it. Whoever held it keeps what they already read or copied.")
 	if !e.store.HasKind(encstore.KindPasskey) {
-		client.ForgetLocal(encSlot)
+		client.ForgetLocal(enc.Slot())
 	}
 	return u.saver.Refresh(ctx)
 }
@@ -349,16 +350,10 @@ func (e *encUI) commitRecoveryKey(ctx context.Context) error {
 	return nil
 }
 
-// trustedListsKey is where the digests of the key lists the person confirmed (or that a passkey or a
-// recovery key opened) are kept in this browser: a known-hosts file for stores.
-
-// keysUsedKey is where the time each key last unlocked the store in this browser is kept: a map from a
-// key's fingerprint to an RFC 3339 time. It says what this browser saw, not what happened elsewhere.
-
 func lastUsedHere() map[string]time.Time {
 	out := map[string]time.Time{}
 	var raw map[string]string
-	if json.Unmarshal([]byte(lsGet(keysUsedKey)), &raw) != nil {
+	if json.Unmarshal([]byte(lsGet(enc.KeysUsedKey())), &raw) != nil {
 		return out
 	}
 	for fp, v := range raw {
@@ -374,17 +369,17 @@ func lastUsedHere() map[string]time.Time {
 func (e *encUI) hookStore() {
 	e.store.ConfirmFirstUse = true
 	var known []string
-	if json.Unmarshal([]byte(lsGet(trustedListsKey)), &known) == nil {
+	if json.Unmarshal([]byte(lsGet(enc.TrustedListsKey())), &known) == nil {
 		for _, d := range known {
 			e.store.TrustList(d)
 		}
 	}
 	e.store.OnTrust = func(d string) {
 		var k []string
-		_ = json.Unmarshal([]byte(lsGet(trustedListsKey)), &k)
+		_ = json.Unmarshal([]byte(lsGet(enc.TrustedListsKey())), &k)
 		if !slices.Contains(k, d) {
 			b, _ := json.Marshal(append(k, d))
-			lsSet(trustedListsKey, string(b))
+			lsSet(enc.TrustedListsKey(), string(b))
 		}
 	}
 	e.store.OnUnlock = func(o encstore.Owner) {
@@ -393,16 +388,16 @@ func (e *encUI) hookStore() {
 			return
 		}
 		raw := map[string]string{}
-		_ = json.Unmarshal([]byte(lsGet(keysUsedKey)), &raw)
+		_ = json.Unmarshal([]byte(lsGet(enc.KeysUsedKey())), &raw)
 		raw[fp] = time.Now().UTC().Format(time.RFC3339)
 		b, _ := json.Marshal(raw)
-		lsSet(keysUsedKey, string(b))
-		if encTarget == "server" {
+		lsSet(enc.KeysUsedKey(), string(b))
+		if enc.Target() == "server" {
 			// The store is on a server that other devices use too: leave a record of this use in it (encrypted
 			// to the store's keys), so each device can say when the others last used each key.
 			go func() {
 				ctx := context.Background()
-				if err := e.store.RecordUse(ctx, o, lsGet(deviceLabelKey), time.Now()); err == nil {
+				if err := e.store.RecordUse(ctx, o, lsGet(enc.DeviceLabelKey), time.Now()); err == nil {
 					e.refreshDeviceUses(ctx)
 				}
 			}()
@@ -434,7 +429,7 @@ func (e *encUI) rekeyProgress() []xango.Node {
 // forgetStoreMemory drops what this browser remembers about a store that is gone: the key lists the
 // person confirmed, when each key was used and when the recovery key was checked.
 func forgetStoreMemory() {
-	for _, k := range []string{trustedListsKey, keysUsedKey, recoveryCheckedKey, recoverySnoozeKey} {
+	for _, k := range []string{enc.TrustedListsKey(), enc.KeysUsedKey(), enc.RecoveryCheckedKey(), enc.RecoverySnoozeKey()} {
 		lsSet(k, "")
 	}
 }

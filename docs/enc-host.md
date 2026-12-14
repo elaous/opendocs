@@ -1,6 +1,6 @@
 # Design: moving the directory, owner and panel code into `internal/enc`
 
-Stages 2 and 3 of the `enc` extraction in [cmd-split.md](cmd-split.md). Stage 1 (the error helpers) is merged. This design MUST be approved before any code moves.
+Stages 2 and 3 of the `enc` extraction in [cmd-split.md](cmd-split.md). Stage 1 (the error helpers) is merged. The design was approved on 2026-12-14.
 
 ## Findings
 

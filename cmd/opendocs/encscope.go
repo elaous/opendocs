@@ -4,8 +4,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"net/http"
 	"strings"
 	"syscall/js"
@@ -13,66 +11,17 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docstore"
 	"github.com/elaous/opendocs/encstore"
+	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/opendocs/internal/policy"
 	"github.com/elaous/opendocs/internal/serverauth"
 	"github.com/elaous/xango"
 )
 
-// Where the encrypted store lives. By default it is this browser's storage and every key below is the one
-// it has always been. When the person has chosen to keep it on the docstore server they confirmed
-// (encLocationKey, applied at the next load), the same screens run over that server's documents: the
-// target is called "server", and the things that belong to one store (its key list, the passkey made
-// for it, the lists of keys the person confirmed, when keys were used and checked) get a suffix naming
-// the server, so a store on a server and the one in the browser never mix.
-var (
-	encTarget          = "browser"
-	encServerHost      = "" // the host of the server when the store lives there
-	encSlot            = "showcase"
-	encConfigKey       = "showcase-enc:config"
-	encSealedKey       = "showcase-enc:sealed"
-	recoveryCheckedKey = "showcase-enc:recovery-checked"
-	recoverySnoozeKey  = "showcase-enc:recovery-snooze"
-	trustedListsKey    = "showcase-enc:trusted-lists"
-	keysUsedKey        = "showcase-enc:keys-used"
-	deviceLabelKey     = "showcase-enc:device-label"
-)
-
-// encLocationKey holds "server" when the person chose to keep the encrypted store on the server.
-const encLocationKey = "showcase-enc:location"
-
-// useServerScope switches the keys above to the store of a server. Called once, before the page builds its
-// encryption state.
-func useServerScope(host string) {
-	sum := sha256.Sum256([]byte(host))
-	suffix := "@" + hex.EncodeToString(sum[:6])
-	encTarget, encServerHost = "server", host
-	for _, k := range []*string{&encSlot, &encConfigKey, &encSealedKey, &recoveryCheckedKey, &recoverySnoozeKey, &trustedListsKey, &keysUsedKey} {
-		*k += suffix
-	}
-}
-
-// encLabel is the name of the encrypted store's save target: the browser's, or "Server <host>" for a store
-// on the server (format has the %s that the browser's own label fills).
-func encLabel(browserText, serverFormat string) string {
-	if encTarget == "browser" {
-		return browserText
-	}
-	return T("enc.serverStoreLabel", "Server %s (end-to-end encrypted)", encServerHost)
-}
-
-// encCapacity is how much the store holds (a server has no limit the page knows of).
-func encCapacity() int64 {
-	if encTarget == "browser" {
-		return 5 << 20
-	}
-	return 0
-}
-
 // chosenServerStore returns the server the person chose to keep the store on: its address and an adapter
 // that talks to it with the sign-in token. ok is false when the choice was not made or the server is not
 // the confirmed one.
 func chosenServerStore() (url string, adapter docstore.Adapter, ok bool) {
-	if lsGet(encLocationKey) != "server" {
+	if lsGet(enc.LocationKey) != "server" {
 		return "", nil, false
 	}
 	u := lsGet(dirURLKey)
@@ -87,7 +36,7 @@ func chosenServerStore() (url string, adapter docstore.Adapter, ok bool) {
 	if tok := lsGet(dirTokenKey); tok != "" && lsGet(dirTokenURLKey) == clean {
 		d.token = tok
 	}
-	useServerScope(host)
+	enc.UseServerScope(host)
 	return clean, docstore.NewHTTPAdapter(clean, &http.Client{Transport: serverauth.BearerTransport{Token: func(ctx context.Context) (string, error) { return d.sessionToken(ctx) }}}), true
 }
 
@@ -95,22 +44,22 @@ func chosenServerStore() (url string, adapter docstore.Adapter, ok bool) {
 // server is confirmed: a checkbox, and once the choice differs from what is loaded, a button that
 // reloads the page to apply it (the store a page works on is fixed for the whole visit).
 func (d *dirUI) locationNodes(e *encUI) []xango.Node {
-	want := lsGet(encLocationKey) == "server"
+	want := lsGet(enc.LocationKey) == "server"
 	nodes := []xango.Node{
 		components.Checkbox(components.CheckboxProps{
 			Label:   T("enc.location", "Keep the end-to-end encrypted store on this server instead of in this browser (applies after a reload; the other store stays where it is)"),
 			Checked: want,
 			OnChange: func(on bool) {
 				if on {
-					lsSet(encLocationKey, "server")
+					lsSet(enc.LocationKey, "server")
 				} else {
-					lsSet(encLocationKey, "")
+					lsSet(enc.LocationKey, "")
 				}
 				e.render()
 			},
 		}),
 	}
-	if want != (encTarget == "server") {
+	if want != (enc.Target() == "server") {
 		nodes = append(nodes, btn("enc-location-reload", T("enc.locationReload", "Reload to apply"), func() { js.Global().Get("location").Call("reload") }, false))
 	}
 	return nodes

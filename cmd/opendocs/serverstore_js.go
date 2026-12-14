@@ -8,6 +8,7 @@ import (
 
 	"github.com/elaous/gojiberry/docstore"
 	"github.com/elaous/gojiberry/saver"
+	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/opendocs/internal/serverauth"
 )
 
@@ -37,7 +38,7 @@ func (u *ui) serverStore() (saver.Target, bool) {
 // (docstore.HTTPAdapter.UseShareLink), the saver switches to the server and, when the address names a
 // document (/d/{doc}), opens it. It answers in words. The server decides what the link allows.
 func (u *ui) useShareLink(token string) string {
-	if encTarget == "server" {
+	if enc.Target() == "server" {
 		return T("links.incoming.encrypted", "A link cannot be used while the encrypted store lives on the server. Switch the store to this browser first.")
 	}
 	if _, ok := u.serverStore(); !ok {
@@ -70,7 +71,7 @@ func (u *ui) stopShareLink() {
 // applyServerTarget makes the server a save target while a server is confirmed, and removes it when the
 // person forgets the server. It draws nothing (the page is not drawn yet when it first runs).
 func (u *ui) applyServerTarget() {
-	if encTarget == "server" {
+	if enc.Target() == "server" {
 		return // the encrypted store on the server is the server target
 	}
 	if t, ok := u.serverStore(); ok {
@@ -83,7 +84,7 @@ func (u *ui) applyServerTarget() {
 // syncServerTarget follows a change of the confirmed server: the target comes or goes, and when the
 // saver was on the server it goes back to the browser (a document saved there stays there).
 func (u *ui) syncServerTarget() {
-	if encTarget == "server" {
+	if enc.Target() == "server" {
 		u.enc.render()
 		return // the encrypted store's own target stays; changing the server takes effect at the next load
 	}
