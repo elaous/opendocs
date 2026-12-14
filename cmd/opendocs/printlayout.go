@@ -86,9 +86,13 @@ func (u *ui) applyLayout(d *docfile.Document, width, height float64, margins [4]
 
 // imposeNote says what an imposed PDF changes, under the fidelity report of that format.
 func imposeNote(format string) xango.Node {
-	if _, ok := zine.LayoutOf(format); !ok {
+	l, ok := zine.LayoutOf(format)
+	if !ok {
 		return xango.Text("")
 	}
-	return xango.El("p", []xango.Attr{xango.A("class", "gj-impose-note"), xango.A("id", "impose-note")},
-		xango.Text(T("impose.note", "Imposed PDF: the pages are not in reading order. Two pages share each side of a sheet, which is twice the page width, and blank pages are added at the end to fill the last sheet. Print it double-sided, flipped on the short edge, then fold the stack in half and staple the fold.")))
+	text := T("impose.saddle", "Imposed PDF: the pages are not in reading order. Two pages share each side of a sheet, which is twice the page width, and blank pages are added at the end to fill the last sheet. Print it double-sided, flipped on the short edge, then fold the stack in half and staple the fold.")
+	if l == zine.PerfectBound {
+		text = T("impose.perfect", "Imposed PDF: the pages are not in reading order. Two pages share each side of a sheet, which is twice the page width, and blank pages are added at the end to fill the last sheet. The sheets form signatures of four. Print it double-sided, flipped on the short edge, separate every four sheets, fold each signature in half, stack the signatures in order and glue the spine.")
+	}
+	return xango.El("p", []xango.Attr{xango.A("class", "gj-impose-note"), xango.A("id", "impose-note")}, xango.Text(text))
 }

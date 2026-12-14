@@ -43,20 +43,44 @@ func TestSaddleStitchSheetOrder(t *testing.T) {
 	}
 }
 
+func TestPerfectBoundStacksSignaturesOfFourSheets(t *testing.T) {
+	got := Sheets(20, PerfectBound)
+	if len(got) != 5 {
+		t.Fatalf("%d sheets, want 5 (a full signature and a one-sheet one)", len(got))
+	}
+	want := []Sheet{{Pair{16, 1}, Pair{2, 15}}, {Pair{14, 3}, Pair{4, 13}}, {Pair{12, 5}, Pair{6, 11}}, {Pair{10, 7}, Pair{8, 9}}, {Pair{20, 17}, Pair{18, 19}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if got := Sheets(16, PerfectBound); !reflect.DeepEqual(got, Sheets(16, SaddleStitch)) {
+		t.Error("one full signature orders like a saddle-stitch booklet")
+	}
+	if got, want := Sheets(18, PerfectBound)[4], (Sheet{Pair{0, 17}, Pair{18, 0}}); got != want {
+		t.Errorf("the short last signature pads with blanks: %v, want %v", got, want)
+	}
+}
+
 func TestEveryPageIsPlacedOnce(t *testing.T) {
+	for _, l := range Layouts() {
+		everyPageOnce(t, l)
+	}
+}
+
+func everyPageOnce(t *testing.T, l Layout) {
+	t.Helper()
 	for n := 1; n <= 40; n++ {
 		seen := map[int]int{}
-		for _, s := range Sheets(n, SaddleStitch) {
+		for _, s := range Sheets(n, l) {
 			for _, p := range []int{s.Front.Left, s.Front.Right, s.Back.Left, s.Back.Right} {
 				seen[p]++
 			}
 		}
 		for p := 1; p <= n; p++ {
 			if seen[p] != 1 {
-				t.Fatalf("n=%d: page %d placed %d times", n, p, seen[p])
+				t.Fatalf("%s n=%d: page %d placed %d times", l, n, p, seen[p])
 			}
 		}
-		if blanks := seen[0]; blanks != Padded(n, SaddleStitch)-n {
+		if blanks := seen[0]; blanks != Padded(n, l)-n {
 			t.Fatalf("n=%d: %d blanks", n, blanks)
 		}
 	}
@@ -158,5 +182,43 @@ func TestFormatNamesRoundTrip(t *testing.T) {
 	}
 	if _, err := Handle("import", Format(SaddleStitch), nil); err == nil {
 		t.Error("an imposed format cannot be imported")
+	}
+}
+
+func TestPerfectBoundSignatureBoundaries(t *testing.T) {
+	cases := []struct{ n, padded, sheets int }{{1, 4, 1}, {16, 16, 4}, {17, 20, 5}, {32, 32, 8}, {33, 36, 9}, {48, 48, 12}}
+	for _, c := range cases {
+		if got := Padded(c.n, PerfectBound); got != c.padded {
+			t.Errorf("Padded(%d) = %d, want %d", c.n, got, c.padded)
+		}
+		sheets := Sheets(c.n, PerfectBound)
+		if len(sheets) != c.sheets {
+			t.Errorf("%d pages: %d sheets, want %d", c.n, len(sheets), c.sheets)
+		}
+		for i, s := range sheets {
+			lo, hi := i/4*SignaturePages, i/4*SignaturePages+SignaturePages
+			for _, p := range []int{s.Front.Left, s.Front.Right, s.Back.Left, s.Back.Right} {
+				if p != 0 && (p <= lo || p > hi) {
+					t.Errorf("%d pages: sheet %d carries page %d outside its signature %d-%d", c.n, i, p, lo+1, hi)
+				}
+			}
+		}
+	}
+	if got := Sheets(5, PerfectBound); !reflect.DeepEqual(got, Sheets(5, SaddleStitch)) {
+		t.Errorf("a lone short signature orders like a booklet: %v", got)
+	}
+	if got := Sheets(0, PerfectBound); !reflect.DeepEqual(got, []Sheet{}) {
+		t.Errorf("no pages: %v", got)
+	}
+}
+
+func TestPerfectBoundImposesEveryPage(t *testing.T) {
+	out, err := Impose(sourcePDF(t, 20, 300, 400), PerfectBound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := io.ReadSeeker(bytes.NewReader(out))
+	if sides := len(pageSizes(&rs)); sides != 10 {
+		t.Errorf("%d sides, want 10 (five sheets)", sides)
 	}
 }
