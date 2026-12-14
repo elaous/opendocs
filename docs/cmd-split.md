@@ -26,7 +26,7 @@ xango, components and i18n already build natively, so most of this MAY build nat
 | `internal/readaloud` | readaloud, readpiper, readhosted, voicesources, voicespanel | ~1,515 | partly | Medium: global `reader`, referenced in `readaloud.go` and `voicesources.go` |
 | `internal/mapform` | map, map_off | 230 | logic yes | Low: `mapHolder` is embedded in `ui` |
 | `internal/themes` | theme, themelib | 287 | yes | Medium: `u.theme`, `u.themeLib`, `u.config`, `u.syncThemes` |
-| `internal/enc` | enc* | 3,288 | messages and scope only | High; solved with `Dir.Host` and `PanelHost` (`docs/enc-host.md`) |
+| `internal/enc` | enc* | 3,288 | messages and scope only | High: solved with `Dir.Host` and `PanelHost` (`docs/enc-host.md`) |
 
 ## Order
 
