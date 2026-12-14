@@ -6,5 +6,5 @@ gofmt -l cmd internal e2e | (! grep .)
 go test -count=1 ./internal/zine/...
 GOOS=js GOARCH=wasm go vet ./cmd/opendocs/...
 go vet -tags e2e ./e2e/
-GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run 'Imposed' ./e2e
+GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run 'Imposed|PrintOptions' ./e2e
 make vet test

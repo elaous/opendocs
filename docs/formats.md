@@ -27,10 +27,22 @@ An imposed PDF is an export option, not a view: the Import/Export tab offers the
 
 Imposition changes the file in these ways, and the fidelity panel says so:
 
-- The pages are not in reading order. A booklet side is twice the page width; a mini zine sheet is the page turned landscape.
+- The pages are not in reading order. A booklet side holds two pages side by side; a mini zine sheet is the page turned landscape.
 - Blank pages are added at the end so the page count fills the last sheet (a multiple of four, or of eight for the mini zine).
 - Every page is scaled to fit its cell, keeping its proportions: a cell is the first page's size in a booklet, and a quarter of the sheet's width by half its height in a mini zine, so landscape pages come out small.
-- Pages are placed as they are: no bleed, crop marks or inner margin yet.
+- Pages are placed as they are, except for the print options below.
+
+### Print options
+
+Choosing an imposed format shows three settings under its fidelity report. They are kept while the page is open and apply to every imposed export.
+
+| Option | Range | What it does |
+| --- | --- | --- |
+| Bleed | 0 to 10 mm | Carries the page colour of the document's theme past the trim. White paper has no colour to carry, so the bleed then only adds paper around the block. |
+| Inner margin | 0 to 30 mm | Keeps each page clear of the fold it is bound at, on the edge towards the page it faces, and shrinks the page to fit. |
+| Crop marks | on or off | Hairlines outside the bleed at the four corners of the trimmed block. Folds and the mini zine's slit are not marked. |
+
+A booklet sheet grows by the bleed and the marks (a mark is 1 mm clear of the bleed and 4 mm long). A mini zine sheet keeps the document's paper size, so its pages shrink instead.
 
 ## Fidelity
 

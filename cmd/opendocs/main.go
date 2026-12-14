@@ -78,6 +78,7 @@ type ui struct {
 	typingN                      int
 	typingTimer                  bool
 	docLang                      string             // the document's language (a BCP 47 tag), "" for none
+	zineOpts                     zine.Options       // the print options of the imposed PDF formats
 	layout                       docfile.PageLayout // the header, footer and table of contents of the print layout
 	// the Images tab: the last message, and whether the first undescribed picture takes the focus
 	imageMsg   string
@@ -192,7 +193,7 @@ func main() {
 	lib := &fonts.Library{Blobs: saver.Blobs(store)}
 	u.transfer = transfer.Default()
 	remote.Register(u.transfer, filesworker.CallFiles) // HTML, RTF, EPUB, PDF, OpenDocument, Word out; Word, HTML, OpenDocument and PDF in: done by the file worker
-	zine.Register(u.transfer, filesworker.CallFiles)
+	zine.Register(u.transfer, filesworker.CallFiles, func() zine.Options { return u.zineOpts })
 
 	stage := canvas.NewStage(nil, 0, 0)
 	canvasEl, inputEl := doc.GetElementByID("stage"), doc.GetElementByID("input")
@@ -748,6 +749,7 @@ func main() {
 			panel = xango.Frag(
 				fidelity,
 				imposeNote(u.fidelity.Format),
+				zineOptions(u, u.fidelity.Format, renderUI),
 				components.Transfer(components.TransferProps{
 					Imports: imports, Exports: exports,
 					// The formats are done by the file worker, which a request waits for: both run in a goroutine

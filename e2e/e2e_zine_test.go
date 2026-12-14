@@ -4,10 +4,13 @@ package e2e
 
 import (
 	"bytes"
+	"fmt"
+	"math"
 	"strings"
 	"testing"
 
 	"github.com/elaous/gojiberry/e2etest"
+	"github.com/elaous/opendocs/internal/zine"
 )
 
 func TestASaddleStitchBookletExportsAsAnImposedPDF(t *testing.T) {
@@ -44,5 +47,36 @@ func exportImposed(t *testing.T, format string) {
 	d.OK(strings.HasSuffix(name, ".pdf"), name)
 	d.OK(bytes.HasPrefix(data, []byte("%PDF-")), "the file is a PDF")
 	d.WaitFor("the message", `document.getElementById('transfer-message').textContent.startsWith('Exported')`)
+	d.NoErrors()
+}
+
+func TestPrintOptionsGrowTheImposedSheet(t *testing.T) {
+	d := e2etest.NewSite(t).Open(t, "?lang=en")
+	importMarkdown(d, "# Zine\n\nFirst page words.", "First page words")
+	d.Select("#gj-fidelity-format", "pdf")
+	d.OK(!d.Has("#zine-options"), "a plain PDF has no print options")
+	d.Select("#gj-fidelity-format", "pdf-saddle-stitch")
+	d.WaitFor("the options", `!!document.getElementById('zine-options')`)
+	export := `.gj-transfer-button[data-kind="export"][data-format="pdf-saddle-stitch"]`
+	sheet := func() [2]float64 {
+		_, data := d.Download(func() { d.Click(export) })
+		sizes, err := zine.SheetSizes(data)
+		d.OK(err == nil && len(sizes) == 2, "two sides of one sheet")
+		return sizes[0]
+	}
+	plain := sheet()
+
+	d.Fill("#zine-bleed", "3")
+	d.Dispatch("#zine-bleed", "change")
+	d.Fill("#zine-gutter", "6")
+	d.Dispatch("#zine-gutter", "change")
+	d.Click("#zine-marks input")
+	marked := sheet()
+
+	margin := 2 * (3 + 1 + 4) * 72 / 25.4 // bleed, mark gap and mark length, on both sides
+	d.OK(math.Abs(marked[0]-plain[0]-margin) < 0.05 && math.Abs(marked[1]-plain[1]-margin) < 0.05, fmt.Sprint(plain, marked, margin))
+	for _, v := range d.Axe("#zine-options", axeDisabled...) {
+		t.Errorf("the print options: %s", v)
+	}
 	d.NoErrors()
 }
