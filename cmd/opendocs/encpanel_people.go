@@ -25,7 +25,7 @@ func (u *ui) encPeopleOrNone() xango.Node {
 	if !u.enc.store.Enabled() {
 		// Without encryption there are no keys to show, but the server is still set here: it is also
 		// where documents can be saved to (Save tab, "Save to").
-		return xango.Frag(u.enc.dir.settingsPanel()...)
+		return xango.Frag(u.enc.dir.SettingsPanel()...)
 	}
 	return u.encPeople()
 }
@@ -141,7 +141,7 @@ func (u *ui) refreshShared() {
 					for _, s := range list {
 						if !own[s.Fingerprint] {
 							row := components.RecipientRow{Label: s.Label, Type: s.Type, Fingerprint: s.Fingerprint}
-							e.dir.decorate(&row, true)
+							e.dir.Decorate(&row, true)
 							rows = append(rows, row)
 						}
 					}
@@ -210,7 +210,7 @@ func (u *ui) encPeople() xango.Node {
 			if strings.TrimSpace(e.draft) != "" {
 				if r, err := parseRecipient(e.draft); err == nil {
 					props.Parsed = &components.RecipientRow{Label: r.Label, Type: r.Type, Fingerprint: r.Fingerprint}
-					e.dir.decorate(props.Parsed, false)
+					e.dir.Decorate(props.Parsed, false)
 				} else {
 					props.ParseError = err.Error()
 				}
@@ -229,8 +229,7 @@ func (u *ui) encPeople() xango.Node {
 					if err := sh.Add(ctx, docID, r, confirm); err != nil {
 						return err
 					}
-					e.dir.verifiedAdded[r.Fingerprint] = e.dir.verified[r.Fingerprint]
-					e.dir.marksAdded[r.Fingerprint] = e.dir.marks[r.Fingerprint]
+					e.dir.AdoptMarks(r.Fingerprint)
 					e.draft, e.confirm, e.sharedFor = "", "", ""
 					return nil
 				})(ctx)
@@ -247,13 +246,13 @@ func (u *ui) encPeople() xango.Node {
 			props.OnRemoved = func(_ string, n int) { e.removedNotice = components.RemovedNotice(n) }
 			props.Notice = e.removedNotice
 		}
-		e.dir.wire(&props)
+		e.dir.Wire(&props)
 	}
 	nodes := []xango.Node{components.Recipients(props)}
 	nodes = append(nodes, e.rekeyProgress()...)
 	nodes = append(nodes, e.deviceLabelNodes()...)
 	nodes = append(nodes, u.keyListNodes()...)
-	nodes = append(nodes, e.dir.settingsPanel()...)
+	nodes = append(nodes, e.dir.SettingsPanel()...)
 	if note != "" {
 		nodes = append([]xango.Node{para("enc-people-note", note, false)}, nodes...)
 	}

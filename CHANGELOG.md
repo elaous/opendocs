@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Move the key-directory and owner-key code into `internal/enc` (`enc` PR 3, no behavior change).
 - Give the key-directory and owner code a `Host` of page callbacks instead of the panel type (`enc` PR 2, no behavior change).
 - Move the encrypted store's scope (target, slot and storage keys) into `internal/enc` behind getters, with native tests (`enc` PR 1).
 - Move the encrypted-store error messages into `internal/enc`, with native tests (stage 1 of the `enc` extraction).

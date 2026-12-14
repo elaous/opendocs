@@ -21,15 +21,15 @@ const serverTarget = "server"
 // level until the encrypted store itself can live on a server.
 func (u *ui) serverStore() (saver.Target, bool) {
 	d := &u.enc.dir
-	if d.url == "" {
+	if d.URL() == "" {
 		return saver.Target{}, false
 	}
-	client := &http.Client{Transport: serverauth.BearerTransport{Token: d.sessionToken}}
-	adapter := docstore.NewHTTPAdapter(d.url, client)
+	client := &http.Client{Transport: serverauth.BearerTransport{Token: d.SessionToken}}
+	adapter := docstore.NewHTTPAdapter(d.URL(), client)
 	adapter.UseShareLink(u.shareToken) // "" removes it
 	return saver.Target{
 		Name:    serverTarget,
-		Label:   T("server.label", "Server %s (the server can read these documents)", d.host()),
+		Label:   T("server.label", "Server %s (the server can read these documents)", d.Hostname()),
 		Adapter: adapter,
 	}, true
 }

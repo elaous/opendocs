@@ -12,6 +12,7 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/formseal"
 	"github.com/elaous/opendocs/dirclient"
+	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/xango"
 )
 
@@ -48,7 +49,7 @@ func loadFormKey(renderUI func()) {
 		}
 	}
 	go func() {
-		if _, w, ok, err := webOwnerLoad(formKeyID); err == nil && ok {
+		if _, w, ok, err := enc.WebOwnerLoad(formKeyID); err == nil && ok {
 			formKey.signer = w
 			renderUI()
 		}
@@ -57,16 +58,16 @@ func loadFormKey(renderUI func()) {
 
 // lockSigner is the key a lock is made with now: the owner key if the person has one, else the browser's, else nil.
 func (u *ui) lockSigner() crypto.Signer {
-	if u.enc != nil && u.enc.dir.owner.key != nil {
-		return u.enc.dir.owner.key
+	if u.enc != nil && u.enc.dir.OwnerKey() != nil {
+		return u.enc.dir.OwnerKey()
 	}
 	return formKey.signer
 }
 
 // keepFormKey keeps a key made or restored from k.
 func keepFormKey(k dirclient.OwnerKey, made bool) {
-	signer, plain := signerFor(k)
-	if w, ok := signer.(*webKey); ok && !plain && webOwnerSave(formKeyID, "", w) != nil {
+	signer, plain := enc.SignerFor(k)
+	if w, ok := signer.(*enc.WebKey); ok && !plain && enc.WebOwnerSave(formKeyID, "", w) != nil {
 		signer, plain = k, true
 	}
 	if plain {
@@ -169,7 +170,7 @@ func (u *ui) formKeyPanel(renderUI func()) []xango.Node {
 	var nodes []xango.Node
 	if s := u.lockSigner(); s != nil {
 		who := T("forms.keyBrowser", "this browser's key")
-		if u.enc != nil && u.enc.dir.owner.key != nil {
+		if u.enc != nil && u.enc.dir.OwnerKey() != nil {
 			who = T("forms.keyOwner", "your owner key")
 		}
 		fp := signerFingerprint(s)

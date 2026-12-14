@@ -85,7 +85,7 @@ type encUI struct {
 	removedNotice   string
 	peopleKey       *prepared // the recovery key being added from the People tab
 
-	dir dirUI
+	dir enc.Dir
 
 	keyListDraft string // a key list pasted from another device, not yet used
 
@@ -174,7 +174,7 @@ func newEncOff(browser docstore.Adapter, render func(), why error) (*encUI, erro
 	e := &encUI{store: st, browser: browser, render: render, notice: T("enc.err.keyListRead", "The saved key list could not be read: ") + why.Error()}
 	e.hookStore()
 	e.pending = components.NewPending(render)
-	e.dir = newDirUI()
+	e.dir = enc.NewDir()
 	e.hostDir()
 	return e, nil
 }
@@ -195,7 +195,7 @@ func newEnc(browser docstore.Adapter, render func()) (*encUI, error) {
 	e := &encUI{store: st, browser: browser, render: render, wantPasskey: client.Supported(), wantRecover: true, broken: why}
 	e.hookStore()
 	e.pending = components.NewPending(render)
-	e.dir = newDirUI()
+	e.dir = enc.NewDir()
 	e.hostDir()
 	return e, nil
 }
@@ -220,7 +220,7 @@ func (e *encUI) state() map[string]any {
 	return map[string]any{"enabled": e.store.Enabled(), "unlocked": e.store.Unlocked(), "owners": kinds, "setup": e.setup,
 		"interrupted": e.store.Interrupted(), "prepared": e.prep != nil, "pendingPasskey": e.pendingCred != "",
 		"secretShown": e.prep != nil || e.peopleKey != nil, "stale": e.store.Stale(), "broken": e.brokenKind(),
-		"dir": map[string]any{"url": e.dir.url, "offer": e.dir.offer, "host": e.dir.host(), "tokenSet": e.dir.token != "", "refused": e.dir.refused}}
+		"dir": map[string]any{"url": e.dir.URL(), "offer": e.dir.Offer(), "host": e.dir.Hostname(), "tokenSet": e.dir.Token() != "", "refused": e.dir.Refused()}}
 }
 
 // brokenKind names why the configuration cannot be trusted for the e2e test: "", "missing" or "corrupt".
@@ -668,11 +668,11 @@ func recoveryCheckDue() (due, never bool) {
 	return encstore.CheckDue(time.Now(), last, at(enc.RecoverySnoozeKey()), encstore.ReminderEvery), last.IsZero()
 }
 
-// hostDir fills dirUI.Host from the panel; main.go sets Ask, Render, Changed.
+// hostDir fills enc.Dir.Host from the panel; main.go sets Ask, Render, Changed.
 func (e *encUI) hostDir() {
 	e.dir.Host.Run = e.run
 	e.dir.Host.Busy = func() bool { return e.pending.Busy() }
 	e.dir.Host.Store = func() *encstore.Store { return e.store }
 	e.dir.Host.Pick = func(key string) { e.draft, e.confirm = key, "" }
-	e.dir.Host.Location = func() []xango.Node { return e.dir.locationNodes(e) }
+	e.dir.Host.Location = func() []xango.Node { return locationNodes(e) }
 }

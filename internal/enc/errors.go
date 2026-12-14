@@ -1,4 +1,4 @@
-// Package enc puts encrypted-store and key-directory errors in the interface language.
+// Package enc is the encrypted-store tab.
 package enc
 
 import (
