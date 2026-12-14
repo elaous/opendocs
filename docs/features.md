@@ -17,7 +17,7 @@ The editor draws pages, text and editing on a canvas; menus and side panels are 
 | Save, Files, Migrate, Privacy | Saving, import and export (the Files tab), moving documents and privacy settings. |
 | Preferences, Console, About | Display preferences, the console, licence and credits. |
 
-The "Two-page spread" menu item shows the sheets as facing pages.
+The "Two-page spread" menu item shows the sheets as facing pages. Zine layouts are PDF export options; see `docs/formats.md`.
 
 Some features are experimental and build only with a tag (`experimental`, `exp_forms`, `exp_map`, `exp_textformats`).
 

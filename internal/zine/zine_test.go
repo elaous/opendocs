@@ -1,0 +1,138 @@
+//go:build !(js && wasm)
+
+package zine
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"reflect"
+	"testing"
+
+	"github.com/elaous/gojiberry/canvas"
+	"github.com/elaous/gojiberry/docfile"
+	"github.com/elaous/gojiberry/export"
+	"github.com/elaous/gojiberry/export/remote"
+	"github.com/signintech/gopdf"
+)
+
+func TestSaddleStitchPadsToAMultipleOfFour(t *testing.T) {
+	for _, c := range []struct{ n, want int }{{0, 0}, {1, 4}, {4, 4}, {5, 8}, {8, 8}, {9, 12}} {
+		if got := Padded(c.n, SaddleStitch); got != c.want {
+			t.Errorf("Padded(%d) = %d, want %d", c.n, got, c.want)
+		}
+	}
+}
+
+func TestSaddleStitchSheetOrder(t *testing.T) {
+	cases := []struct {
+		name string
+		n    int
+		want []Sheet
+	}{
+		{"four pages, one sheet", 4, []Sheet{{Pair{4, 1}, Pair{2, 3}}}},
+		{"eight pages, nested sheets", 8, []Sheet{{Pair{8, 1}, Pair{2, 7}}, {Pair{6, 3}, Pair{4, 5}}}},
+		{"five pages are padded with blanks", 5, []Sheet{{Pair{0, 1}, Pair{2, 0}}, {Pair{0, 3}, Pair{4, 5}}}},
+		{"one page", 1, []Sheet{{Pair{0, 1}, Pair{0, 0}}}},
+		{"no pages", 0, []Sheet{}},
+	}
+	for _, c := range cases {
+		if got := Sheets(c.n, SaddleStitch); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestEveryPageIsPlacedOnce(t *testing.T) {
+	for n := 1; n <= 40; n++ {
+		seen := map[int]int{}
+		for _, s := range Sheets(n, SaddleStitch) {
+			for _, p := range []int{s.Front.Left, s.Front.Right, s.Back.Left, s.Back.Right} {
+				seen[p]++
+			}
+		}
+		for p := 1; p <= n; p++ {
+			if seen[p] != 1 {
+				t.Fatalf("n=%d: page %d placed %d times", n, p, seen[p])
+			}
+		}
+		if blanks := seen[0]; blanks != Padded(n, SaddleStitch)-n {
+			t.Fatalf("n=%d: %d blanks", n, blanks)
+		}
+	}
+}
+
+func sourcePDF(t *testing.T, pages int, w, h float64) []byte {
+	t.Helper()
+	var pdf gopdf.GoPdf
+	pdf.Start(gopdf.Config{Unit: gopdf.UnitPT, PageSize: gopdf.Rect{W: w, H: h}})
+	for i := 0; i < pages; i++ {
+		pdf.AddPage()
+		pdf.RectFromUpperLeftWithStyle(10, 10, float64(10*(i+1)), 20, "F")
+	}
+	b, err := pdf.GetBytesPdfReturnErr()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestImposeSidesAreTwoPagesWide(t *testing.T) {
+	out, err := Impose(sourcePDF(t, 5, 300, 400), SaddleStitch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := io.ReadSeeker(bytes.NewReader(out))
+	sizes := pageSizes(&rs)
+	if len(sizes) != 4 {
+		t.Fatalf("%d sides, want 4 (two sheets)", len(sizes))
+	}
+	for p, s := range sizes {
+		if b := s["/MediaBox"]; b["w"] != 600 || b["h"] != 400 {
+			t.Errorf("side %d is %vx%v, want 600x400", p, b["w"], b["h"])
+		}
+	}
+}
+
+func TestImposeRejectsWhatIsNotAZine(t *testing.T) {
+	if _, err := Impose(sourcePDF(t, 2, 300, 400), Layout("tri-fold")); err == nil {
+		t.Error("an unknown layout was imposed")
+	}
+	if _, err := Impose([]byte("not a pdf"), SaddleStitch); err == nil {
+		t.Error("a file that is not a PDF was imposed")
+	}
+}
+
+func TestHandleImposesAnExportAndReportsIt(t *testing.T) {
+	doc := docfile.Document{Title: "Z", Content: docfile.FromItems([]canvas.Item{canvas.Chars{Text: "Words on a page.\n"}})}
+	in, err := docfile.JSON.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdf, err := Handle(remote.OpExport, Format(SaddleStitch), in)
+	if err != nil || !bytes.HasPrefix(pdf, []byte("%PDF-")) {
+		t.Fatalf("export: %v", err)
+	}
+	rs := io.ReadSeeker(bytes.NewReader(pdf))
+	if sides := len(pageSizes(&rs)); sides != 2 {
+		t.Errorf("one page imposes to %d sides, want 2", sides)
+	}
+	out, err := Handle(remote.OpFidelity, Format(SaddleStitch), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r export.Report
+	if err := json.Unmarshal(out, &r); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, l := range r.Losses {
+		found = found || l.Feature == export.FeatPageSize
+	}
+	if r.Format != Format(SaddleStitch) || !found {
+		t.Errorf("report: %+v", r)
+	}
+	if _, err := Handle(remote.OpExport, "docx", in); err != nil {
+		t.Errorf("other formats go to the worker: %v", err)
+	}
+}

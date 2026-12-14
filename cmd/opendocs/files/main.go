@@ -9,7 +9,7 @@ package main
 import (
 	"syscall/js"
 
-	"github.com/elaous/gojiberry/export/remote/serve"
+	"github.com/elaous/opendocs/internal/zine"
 )
 
 func main() {
@@ -18,7 +18,7 @@ func main() {
 		id, op, format := m.Get("id").Int(), m.Get("op").String(), m.Get("format").String()
 		in := make([]byte, m.Get("data").Get("length").Int())
 		js.CopyBytesToGo(in, m.Get("data"))
-		out, err := serve.Handle(op, format, in)
+		out, err := zine.Handle(op, format, in)
 		reply := js.Global().Get("Object").New()
 		reply.Set("id", id)
 		if err != nil {

@@ -5,6 +5,7 @@ package main
 import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docfile"
+	"github.com/elaous/opendocs/internal/zine"
 	"github.com/elaous/xango"
 )
 
@@ -81,4 +82,13 @@ func (u *ui) applyLayout(d *docfile.Document, width, height float64, margins [4]
 	l := u.layout
 	l.Width, l.Height, l.Margins = width, height, margins
 	d.SetPageLayout(l)
+}
+
+// imposeNote says what an imposed PDF changes, under the fidelity report of that format.
+func imposeNote(format string) xango.Node {
+	if _, ok := zine.LayoutOf(format); !ok {
+		return xango.Text("")
+	}
+	return xango.El("p", []xango.Attr{xango.A("class", "gj-impose-note"), xango.A("id", "impose-note")},
+		xango.Text(T("impose.note", "Imposed PDF: the pages are not in reading order. Two pages share each side of a sheet, which is twice the page width, and blank pages are added at the end to fill the last sheet. Print it double-sided, flipped on the short edge, then fold the stack in half and staple the fold.")))
 }
