@@ -66,6 +66,10 @@ func TestNginxSendsSecurityHeadersFromEveryLocation(t *testing.T) {
 	}
 	for _, b := range blocks {
 		name := strings.SplitN(b, "\n", 2)[0]
+		if !strings.Contains(b, "# To load a hosted voice runtime") {
+			t.Errorf("%s lacks the commented script-src example", name)
+		}
+		b = regexp.MustCompile(`(?m)^\s*#.*\n`).ReplaceAllString(b, "")
 		for _, need := range []string{
 			"add_header Content-Security-Policy ", "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'", "base-uri 'self'",
 			"object-src 'none'", "frame-ancestors 'none'", `add_header X-Content-Type-Options "nosniff" always`,
