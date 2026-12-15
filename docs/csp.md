@@ -1,0 +1,127 @@
+# Design: a Content Security Policy without `'unsafe-inline'` (PLAN.md Phase 5.2)
+
+Status: proposal, awaiting the maintainer's approval. Nothing here is built yet.
+
+## Verdict
+
+`'unsafe-inline'` can be removed from the page's policy with no loss of function, on two conditions that the browser
+test in PR 1 MUST confirm before PR 3 lands: the Scripts sandbox moves from a `srcdoc` frame to a served file with its own
+policy, and the Scripts tab keeps working offline (open question 1). If either fails and has no fix, 5.2 MUST be dropped
+as PLAN.md allows, and only PR 1 (the browser test of the current policy) is kept.
+
+## What runs inline today
+
+| Source | Where | Inline? | Fate |
+| --- | --- | --- | --- |
+| `<base href>` writer | `cmd/opendocs/index.html:10-13` | yes, fixed text | hash; it MUST stay inline, since `src="base.js"` would resolve against `/d/{doc}` before the base exists |
+| Boot script (crash codes, `Go`, wasm, service worker) | `cmd/opendocs/index.html:31-63` | yes, fixed text | hash |
+| Recovery sheet print script | `encstore/sheet.go:82`, opened as a `blob:` window by `cmd/opendocs/encsheet.go:32-34` | yes, fixed text | hash: a `blob:` document inherits its creator's policy, so the Print button and auto-print break without it |
+| Scripts sandbox bridge and the person's script | `cmd/opendocs/scripts.go:69-86`, set as `srcdoc` at `:139` | yes, the second varies per run | moves to `sandbox.html` (below) |
+| Piper runtime loader | `internal/readaloud/readpiper_js.go:91-103` | no: `src` plus `onload`/`onerror` set as properties | unchanged |
+| Files worker | `internal/filesworker/filesworker_js.go:44` (`files-worker.js`) | no | unchanged; a worker takes the policy of its own response |
+
+No Go code sets an `on*` attribute as a string, uses `javascript:` URLs, or calls `eval`/`Function`; the gojiberry
+modules the app imports inject no script (`devreload` is server-side and not imported).
+
+## 1. The Scripts sandbox
+
+Today (`cmd/opendocs/scripts.go`): the frame has `sandbox="allow-scripts"` without `allow-same-origin` (`:135`), so its
+origin is opaque. Its page carries a `<meta>` policy `default-src 'none'; script-src 'unsafe-inline'` (`:72`), deletes
+`fetch`, `XMLHttpRequest`, `WebSocket`, `Worker`, storage and `navigator` (`:77`), and exposes a frozen `editor` object
+whose methods are `postMessage` requests to the parent (`:74-82`). The parent answers through `script.Session`
+(`:114-130`). The person's script has no DOM of the page, no network and no storage; it can navigate its own frame
+(`:157`). A `srcdoc` document inherits the page's policy and both policies apply, so its inline scripts need
+`'unsafe-inline'` in the page's policy.
+
+Options considered:
+
+- Nonce per response (nginx `sub_filter` with `$request_id`, passed into `srcdoc`): rejected. The service worker caches
+  `index.html` with its headers, so a cached nonce repeats; `make serve` and other hosts would need the same rewriting.
+- `blob:` or `data:` frame: rejected. Local-scheme documents inherit the creator's policy, like `srcdoc`.
+- Worker: rejected. A worker from a `blob:` needs `blob:` in `script-src`, and running the source needs `'unsafe-eval'`.
+- Served file (chosen): an iframe whose `src` is an `http(s)` URL takes the policy of its own response, not the page's.
+
+Design:
+
+- `cmd/opendocs/static/sandbox.html` MUST hold the bridge of `sandboxPage` as a static inline script and keep the
+  `<meta>` policy. `make dist` already copies `static/*` (`Makefile:66`).
+- `runScript` MUST set `src="sandbox.html"` (resolved against `<base>`) instead of `srcdoc`, keep `sandbox="allow-scripts"`,
+  and send the source in a first message after the frame posts `{op:"ready"}`. The bridge MUST accept the source once,
+  only from `parent`, and run it by appending a `<script>` element whose text is the current wrapper (`:84-85`).
+- The bridge MUST refuse to run unless `self.origin === "null"` and `parent !== self`. This keeps a top-level or
+  unsandboxed load inert on any server, including `make serve`, which sends no policy.
+- `nginx.conf` MUST gain `location ~ (^|/)sandbox\.html$`, before `location /`, sending
+  `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'`,
+  plus the same `nosniff`, `Referrer-Policy` and `Cache-Control` headers. `frame-ancestors 'self'` SHOULD be added if the
+  browser test shows it holds for an opaque-origin frame (open question 3).
+- The timeout, the request limit, the permission checkboxes and the `editor` API MUST stay as they are.
+
+Every current function is kept: the same API, permissions, isolation and limits. The one change a script can see is that
+its frame's URL is `sandbox.html`, not `about:srcdoc`.
+
+## 2. Keeping hashes in sync
+
+- Hashes MUST live only in `nginx.conf`; the build MUST NOT rewrite `index.html` or `nginx.conf`.
+- Every location except the sandbox's MUST send one page policy:
+  `script-src 'self' 'sha256-…' 'sha256-…' 'sha256-…' 'wasm-unsafe-eval'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'`,
+  with the hashes of the base script, the boot script and the recovery-sheet script in that order.
+- A small parser, `internal/nginxconf`, MUST return the headers of each location; the unit test and the e2e server use it.
+- `internal/pagecheck` MUST compute SHA-256 over the exact text of every `<script>` without `src` in `index.html` and of
+  the script in `encstore.RecoverySheet`'s output, and fail unless every page location's `script-src` equals the expected
+  string, no page location contains `'unsafe-inline'`, and the sandbox location carries the sandbox policy. The failure
+  MUST print the expected line. `go test ./internal/pagecheck -update` SHOULD rewrite the three lines in `nginx.conf`.
+- The test MUST also fail when `index.html` gains an inline event-handler attribute or a fourth inline script.
+- README's CSP section MUST describe the policy in words and point to `nginx.conf`; it MUST NOT copy hashes.
+- `sandboxPage`'s `<meta>` policy moves into `sandbox.html`; no other file holds a policy.
+
+## 3. Hosted voices and workers
+
+`loadScript` adds `<script src=…>` with handlers set as properties, so it needs no inline permission. Operators MUST
+still add the runtime's host to `script-src` in each page location, as the 5.1 comments show; the sandbox location needs
+nothing. What changes for them: a runtime that injects an inline script or starts a `blob:` worker was blocked for
+`blob:` already and will now also be blocked for inline code. The operator MUST then add that script's hash or `blob:`.
+README MUST say so. The e2e voice test (`e2e/e2e_readervoices_test.go`) MUST run under the real policy.
+
+## 4. Browser test
+
+- `e2e/e2e_csp_test.go` MUST wrap `e2etest.Site` with `site.Handle("/", …)` so that each response carries the headers
+  `internal/nginxconf` reads for the location nginx would pick. The policy under test is then `nginx.conf` itself.
+- It MUST assert: the editor loads; the Scripts tab runs a script that calls `editor.commands()`, `editor.run` and,
+  when allowed, `editor.text()`, and a denied permission still fails; `fetch` inside the sandbox fails; an inline
+  `<script>` and an `onerror` attribute inserted into the page do not run; `sandbox.html` opened at top level runs nothing;
+  the recovery sheet's script runs; no `securitypolicyviolation` occurs besides the deliberate ones.
+- It MUST check that the Scripts tab works after an offline reload under the service worker.
+- A test MAY run `nginx -t -c` on `nginx.conf` when `nginx` is installed, and skip otherwise.
+
+## 5. Pull requests
+
+1. `internal/nginxconf`, the e2e handler, and `e2e_csp_test.go` against the current policy (`'unsafe-inline'` kept).
+   Test: the assertions above that hold today. No user-visible change.
+2. `sandbox.html`, the `src` frame with the origin guard and source handoff, and the nginx sandbox location. The page
+   policy keeps `'unsafe-inline'`. Tests: existing `e2e_scripts_test.go` under the served headers, top-level refusal,
+   offline run, unit test of the guard and wrapper.
+3. Hashes replace `'unsafe-inline'` in the page locations. Tests: pagecheck hash sync with `-update`, the e2e
+   inline-blocked and recovery-sheet assertions, the voice test under the policy. README CSP section.
+4. CHANGELOG, roadmap and PLAN.md status.
+
+Each PR MUST pass `make vet test` and CI and MUST get a fresh-subagent review; PR 2 and PR 3 are security-sensitive and
+the review MUST cover the sandbox's isolation.
+
+## Risks and rollback
+
+- Offline: the gojiberry service worker keeps only `index.html`, `wasm_exec.js` and `main.wasm`
+  (`wasmserve.DefaultShell`), and `wasmdist` has no flag to add files. Browsers MAY also skip the worker for a sandboxed
+  frame's navigation. Either breaks the Scripts tab offline, which `srcdoc` does not.
+- A whitespace edit to an inline script changes its hash; the pagecheck test catches it before merge.
+- An operator who copies the page policy to every path, including `sandbox.html`, breaks the Scripts tab; README MUST
+  give both policies.
+- Rollback: reverting PR 3 restores `'unsafe-inline'`; PR 2 works under either policy and MAY stay.
+
+## Open questions for the maintainer
+
+1. Offline Scripts tab: accept extending the service-worker shell in gojiberry (a `wasmdist -shell` flag or a wider
+   `DefaultShell`) as a prerequisite, or accept no Scripts tab offline, or drop 5.2?
+2. Keep `'unsafe-inline'` after the hashes as a fallback for browsers without CSP2? Browsers that honour hashes ignore it;
+   the recommendation is no, since every browser with `'wasm-unsafe-eval'` supports hashes.
+3. Add `frame-ancestors 'self'` to the sandbox policy if the browser test confirms it for opaque-origin frames?
+4. Should the boot script move to a `boot.js` file to leave two hashes instead of three?
