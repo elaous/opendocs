@@ -47,7 +47,7 @@ Design:
 
 - `cmd/opendocs/static/sandbox.html` MUST hold the bridge of `sandboxPage` as a static inline script and keep the
   `<meta>` policy. `make dist` already copies `static/*` (`Makefile:66`).
-- `runScript` MUST set `src="sandbox.html"` (resolved against `<base>`) instead of `srcdoc`, keep `sandbox="allow-scripts"`,
+- `runScript` MUST set `src="sandbox.html"` (resolved against `<base>`) instead of `srcdoc`, set `sandbox="allow-scripts"` on the frame when `navigator.onLine` is true (see "Offline and navigation"),
   and send the source in a first message after the frame posts `{op:"ready"}`. The bridge MUST accept the source once,
   only from `parent`, and run it by appending a `<script>` element whose text is the current wrapper (`:84-85`).
 - The bridge MUST refuse to run unless `self.origin === "null"` and `parent !== self`. This keeps a top-level or
@@ -63,6 +63,22 @@ Design:
 
 Every current function is kept: the same API, permissions, isolation and limits. The one change a script can see is that
 its frame's URL is `sandbox.html`, not `about:srcdoc`.
+
+### Offline and navigation
+
+- `wasmdist -shell sandbox.html` (gojiberry #514) MUST keep `sandbox.html` in the service worker's shell; `make dist` MUST pass it.
+- Online, the frame MUST carry `sandbox="allow-scripts"` as well as the header, so a script that navigates its frame lands in
+  an opaque origin, as today (measured: `location.href` and `<meta http-equiv="refresh">` both arrive with `origin` `null`).
+- When `navigator.onLine` is false at run time, the frame MUST be created without the attribute, and the header alone makes
+  its origin opaque. If the frame is created online and sends no `ready` within 2 seconds while the browser now reports
+  offline, it MUST be replaced by a frame without the attribute. A slow connection MUST NOT select this mode.
+- Header-only mode MUST fail closed: if a server omits the header, the origin is not `"null"`, the bridge returns before
+  `ready`, and no source is delivered.
+- Residual risk: with no attribute, a script that navigates its frame to another origin gets a page with that origin and no
+  sandbox limits (measured: `location.href`, `assign`, `open(_, "_self")`, a meta refresh and a link all arrive; the app's own
+  pages do not, because their policy has `frame-ancestors 'none'`). Offline there is no network to reach, so the gap is
+  reachable only when the browser reports offline but the network works. In-page guards (the Navigation API, a mutation
+  observer for meta refresh) were tried and did not hold reliably, and MUST NOT be relied on.
 
 ## 2. Keeping hashes in sync
 
@@ -116,9 +132,9 @@ the review MUST cover the sandbox's isolation.
 
 ## Risks and rollback
 
-- Offline: the gojiberry service worker keeps only `index.html`, `wasm_exec.js` and `main.wasm`
-  (`wasmserve.DefaultShell`), and `wasmdist` has no flag to add files. Browsers MAY also skip the worker for a sandboxed
-  frame's navigation. Either breaks the Scripts tab offline, which `srcdoc` does not.
+- Offline: measured in Chromium, a frame with the `sandbox` attribute is not served by the service worker, so it cannot load
+  `sandbox.html` offline; a frame without the attribute is, and the cached `sandbox` header still makes its origin opaque.
+  The hybrid below handles this.
 - A whitespace edit to an inline script changes its hash; the pagecheck test catches it before merge.
 - An operator who copies the page policy to every path, including `sandbox.html`, breaks the Scripts tab; README MUST
   give both policies.

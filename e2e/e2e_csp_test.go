@@ -96,3 +96,34 @@ func TestScriptsTabWorksOfflineUnderTheServiceWorker(t *testing.T) {
 	d.WaitFor("the script finished", `(document.getElementById('scripts-message')||{}).textContent === 'The script finished.'`)
 	d.OK(d.Str(`Array.from(document.querySelectorAll('#scripts-log li')).map(l => l.textContent).join('|')`) == "offline", "the Scripts tab runs with no network")
 }
+
+func TestOnlineScriptFrameKeepsTheSandboxAttributeAndAnOpaqueDestination(t *testing.T) {
+	t.Setenv("GOJIBERRY_REQUIRE_BROWSER", "1")
+	site := siteWithNginxHeaders(t)
+	other := e2etest.NewPageSite(t, map[string]string{"/": `<!doctype html><script>parent.postMessage(JSON.stringify({op: "log", message: "ARRIVED origin=" + self.origin}), "*")</script>`})
+	d := site.OpenURL(t, "/index.html?lang=en")
+	d.WaitSelector("canvas")
+	d.Click(`button[data-tab="scripts"]`)
+	d.WaitSelector("#scripts-source")
+	log := func() string {
+		return d.Str(`Array.from(document.querySelectorAll('#scripts-log li')).map(l => l.textContent).join('|')`)
+	}
+	d.Fill("#scripts-source", `await new Promise(() => {});`)
+	d.Click("#scripts-run")
+	d.WaitFor("the frame runs", `!document.getElementById('scripts-stop').disabled`)
+	d.OK(d.Str(`document.querySelector("iframe").getAttribute("sandbox") || ""`) == "allow-scripts", "online, the frame carries the sandbox attribute")
+	d.Click("#scripts-stop")
+	d.WaitFor("it is stopped", `(document.getElementById('scripts-message')||{}).textContent === 'The script was stopped.'`)
+
+	for name, nav := range map[string]string{
+		"location": `location.href = "` + other.URL + `/";`,
+		"meta":     `const m = document.createElement("meta"); m.httpEquiv = "refresh"; m.content = "0;url=` + other.URL + `/"; document.head.appendChild(m);`,
+	} {
+		d.Fill("#scripts-source", nav+` await new Promise(r => setTimeout(r, 1500));`)
+		d.Click("#scripts-run")
+		d.WaitFor(name+" arrived", `Array.from(document.querySelectorAll('#scripts-log li')).some(l => l.textContent.startsWith("ARRIVED"))`)
+		d.OK(log() == "ARRIVED origin=null", name+": the destination is an opaque origin: "+log())
+		d.Eval(`document.getElementById('scripts-stop') && !document.getElementById('scripts-stop').disabled && document.getElementById('scripts-stop').click()`, nil)
+		d.WaitFor(name+" stopped", `!document.getElementById('scripts-stop') || document.getElementById('scripts-stop').disabled`)
+	}
+}

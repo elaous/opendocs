@@ -119,14 +119,30 @@ func runScript(docAPI script.Document, commands func() []canvas.CommandInfo, run
 		js.Global().Call("addEventListener", "message", scriptsUI.listener)
 	}
 	doc := js.Global().Get("document")
-	frame := doc.Call("createElement", "iframe")
-	frame.Call("setAttribute", "aria-hidden", "true")
-	frame.Call("setAttribute", "tabindex", "-1")
-	frame.Call("setAttribute", "style", "display:none")
 	scriptsUI.handed = false
-	frame.Set("src", "sandbox.html")
-	scriptsUI.frame = frame
-	doc.Get("body").Call("appendChild", frame)
+	mount := func(sandboxAttr bool) js.Value {
+		frame := doc.Call("createElement", "iframe")
+		if sandboxAttr {
+			frame.Call("setAttribute", "sandbox", "allow-scripts") // no allow-same-origin: an opaque origin
+		}
+		frame.Call("setAttribute", "aria-hidden", "true")
+		frame.Call("setAttribute", "tabindex", "-1")
+		frame.Call("setAttribute", "style", "display:none")
+		frame.Set("src", "sandbox.html")
+		doc.Get("body").Call("appendChild", frame)
+		return frame
+	}
+	online := func() bool { return js.Global().Get("navigator").Get("onLine").Bool() }
+	scriptsUI.frame = mount(online())
+	if first := scriptsUI.frame; online() {
+		js.Global().Call("setTimeout", js.FuncOf(func(js.Value, []js.Value) any {
+			if scriptsUI.running && !scriptsUI.handed && scriptsUI.frame.Equal(first) && !online() {
+				first.Call("remove")
+				scriptsUI.frame = mount(false)
+			}
+			return nil
+		}), 2000)
+	}
 	scriptsUI.timer = js.Global().Call("setTimeout", js.FuncOf(func(js.Value, []js.Value) any {
 		go stopScript(T("scripts.timeout", "The script took too long and was stopped."))
 		return nil
