@@ -87,7 +87,7 @@ for `sandbox.html`, the Scripts tab frame (an operator MUST NOT send the page po
 A script loaded from another origin (such as the Piper runtime named in `reader-voices.json`) or from a `blob:` URL, and a `blob:`
 worker, are blocked by `script-src 'self'`; an operator who hosts such a script elsewhere MUST add its host to `script-src`.
 The page policy has no `'unsafe-inline'`: an inline script or event-handler attribute you add to `index.html` is blocked. `docs/csp.md` has the design.
-A hosted runtime that injects inline scripts is blocked too.
+A hosted runtime that injects inline scripts is blocked too, unless an operator adds that script's hash to `script-src`.
 
 ## Test
 

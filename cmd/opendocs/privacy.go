@@ -31,7 +31,7 @@ const (
 	sendTimeout  = 15 * time.Second            // a send that takes longer is given up (the counts are kept)
 	sampleKey    = "showcase:telemetry-sample" // "1", "10" or "100": send from one visit in so many
 	crashKey     = "showcase:crash"            // "on" once the person agreed to send crash codes (a choice apart from the counts)
-	crashPending = "showcase:crash-pending"    // codes of crashes since the last visit, written by the page's own handler (index.html) only while crashKey is on
+	crashPending = "showcase:crash-pending"    // codes of crashes since the last visit, written by the page's own handler (boot.js) only while crashKey is on
 	telemetryOn  = "on"
 	telemetryOff = "off"
 )

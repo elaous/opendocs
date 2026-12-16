@@ -74,7 +74,7 @@ func TestNginxSendsSecurityHeadersFromEveryLocation(t *testing.T) {
 		}
 		b = regexp.MustCompile(`(?m)^\s*#.*\n`).ReplaceAllString(b, "")
 		for _, need := range []string{
-			"add_header Content-Security-Policy ", expectedScriptSrc(t), "base-uri 'self'",
+			"add_header Content-Security-Policy ", "script-src 'self' 'sha256-", "base-uri 'self'",
 			"object-src 'none'", "frame-ancestors 'none'", `add_header X-Content-Type-Options "nosniff" always`,
 			"add_header Referrer-Policy ", `add_header Cache-Control "no-cache"`,
 		} {
@@ -108,7 +108,7 @@ func TestSandboxFrameHasItsOwnPolicyAndGuard(t *testing.T) {
 			t.Errorf("sandbox.html lacks %s", need)
 		}
 	}
-	if strings.Count(read(t, "../../Makefile"), "wasmdist -shell sandbox.html,boot.js") != 2 {
-		t.Error("make dist and make serve must both keep sandbox.html in the service worker")
+	if strings.Count(read(t, "../../Makefile"), "wasmdist -shell sandbox.html,boot.js") != 2 || !strings.Contains(read(t, "../../Dockerfile"), "wasmdist -brotli off -shell sandbox.html,boot.js") {
+		t.Error("make dist, make serve and the Dockerfile must keep sandbox.html and boot.js in the service worker")
 	}
 }

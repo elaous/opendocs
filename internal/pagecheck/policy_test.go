@@ -10,16 +10,13 @@ import (
 	"testing"
 
 	"github.com/elaous/opendocs/encstore"
+	"github.com/elaous/opendocs/internal/nginxconf"
+	"golang.org/x/net/html"
 )
 
 var update = flag.Bool("update", false, "rewrite the script-src hashes in nginx.conf")
 
-var (
-	inlineScript  = regexp.MustCompile(`(?s)<script([^>]*)>(.*?)</script>`)
-	eventHandler  = regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
-	headerPolicy  = regexp.MustCompile(`(add_header Content-Security-Policy ")script-src 'self'[^;"]*'wasm-unsafe-eval'`)
-	commentedLine = regexp.MustCompile(`(?m)^\s*#.*\n`)
-)
+var headerPolicy = regexp.MustCompile(`(add_header Content-Security-Policy ")script-src 'self'[^;"]*'wasm-unsafe-eval'`)
 
 func sha256Source(text string) string {
 	sum := sha256.Sum256([]byte(text))
@@ -29,15 +26,40 @@ func sha256Source(text string) string {
 func inlineScriptTexts(t *testing.T, page, name string) []string {
 	t.Helper()
 	var out []string
-	for _, m := range inlineScript.FindAllStringSubmatch(page, -1) {
-		if !strings.Contains(m[1], "src=") {
-			out = append(out, m[2])
+	z := html.NewTokenizer(strings.NewReader(page))
+	inline := false
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			return out
+		case html.StartTagToken, html.SelfClosingTagToken:
+			tok := z.Token()
+			inline = false
+			for _, a := range tok.Attr {
+				if strings.HasPrefix(a.Key, "on") {
+					t.Errorf("%s: <%s> has the event-handler attribute %s, which the page policy blocks", name, tok.Data, a.Key)
+				}
+				if strings.HasPrefix(strings.ToLower(strings.TrimSpace(a.Val)), "javascript:") {
+					t.Errorf("%s: <%s %s> holds a javascript: URL, which the page policy blocks", name, tok.Data, a.Key)
+				}
+			}
+			if tok.Data == "script" {
+				inline = true
+				for _, a := range tok.Attr {
+					if a.Key == "src" {
+						inline = false
+					}
+				}
+			}
+		case html.TextToken:
+			if inline {
+				out = append(out, string(z.Raw()))
+				inline = false
+			}
+		case html.EndTagToken:
+			inline = false
 		}
 	}
-	if eventHandler.MatchString(page) {
-		t.Errorf("%s has an inline event-handler attribute, which the page policy blocks", name)
-	}
-	return out
 }
 
 func expectedScriptSrc(t *testing.T) string {
@@ -52,30 +74,39 @@ func expectedScriptSrc(t *testing.T) string {
 
 func TestPagePolicyHashesMatchTheInlineScripts(t *testing.T) {
 	want := expectedScriptSrc(t)
-	conf := read(t, "../../nginx.conf")
 	if *update {
-		conf = headerPolicy.ReplaceAllString(conf, `${1}`+want)
+		conf := headerPolicy.ReplaceAllString(read(t, "../../nginx.conf"), `${1}`+want)
 		if err := os.WriteFile("../../nginx.conf", []byte(conf), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	blocks := regexp.MustCompile(`(?m)^  location [^\n]*\{\n(?s:.*?)^  \}`).FindAllString(conf, -1)
+	conf, err := nginxconf.Parse(read(t, "../../nginx.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	checked := 0
-	for _, b := range blocks {
-		name := strings.SplitN(b, "\n", 2)[0]
-		if strings.Contains(name, `sandbox\.html`) {
+	for _, l := range conf.Locations {
+		if strings.Contains(l.Pattern, "sandbox") {
 			continue
 		}
 		checked++
-		b = commentedLine.ReplaceAllString(b, "")
-		if !strings.Contains(b, `"`+want+";") {
-			t.Errorf("%s does not send %q; run go test ./internal/pagecheck -update", name, want)
+		policy := l.Header("Content-Security-Policy")
+		if !strings.HasPrefix(policy, want+";") {
+			t.Errorf("%s sends %q; want it to start with %q (go test ./internal/pagecheck -update)", l.Pattern, policy, want)
 		}
-		if strings.Contains(b, "unsafe-inline") {
-			t.Errorf("%s allows 'unsafe-inline'", name)
+		if strings.Contains(policy, "unsafe-inline") {
+			t.Errorf("%s allows 'unsafe-inline'", l.Pattern)
 		}
 	}
 	if checked < 3 {
 		t.Errorf("checked %d page locations; want at least 3", checked)
+	}
+}
+
+func TestInlineScriptCheckSeesEveryForm(t *testing.T) {
+	for _, page := range []string{`<SCRIPT>a()</SCRIPT><script>b()</script>`, `<script data-src="x">a()</script><script>b()</script>`} {
+		if got := inlineScriptTexts(t, page, "page"); len(got) != 2 {
+			t.Errorf("%q: found %d inline scripts; want 2", page, len(got))
+		}
 	}
 }

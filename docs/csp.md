@@ -14,7 +14,7 @@ as PLAN.md allows, and only PR 1 (the browser test of the current policy) is kep
 | Source | Where | Inline? | Fate |
 | --- | --- | --- | --- |
 | `<base href>` writer | `cmd/opendocs/index.html:10-13` | yes, fixed text | hash; it MUST stay inline, since `src="base.js"` would resolve against `/d/{doc}` before the base exists |
-| Boot script (crash codes, `Go`, wasm, service worker) | `cmd/opendocs/index.html:31-63` | yes, fixed text | hash |
+| Boot script (crash codes, `Go`, wasm, service worker) | `cmd/opendocs/static/boot.js`, loaded with `src` (was `index.html:31-63`) | no | none; it is `'self'` |
 | Recovery sheet print script | `encstore/sheet.go:82`, opened as a `blob:` window by `cmd/opendocs/encsheet.go:32-34` | yes, fixed text | hash: a `blob:` document inherits its creator's policy, so the Print button and auto-print break without it |
 | Scripts sandbox bridge and the person's script | `cmd/opendocs/scripts.go:69-86`, set as `srcdoc` at `:139` (at `3a3a29f`) | yes, the second varies per run | moves to `sandbox.html` (below) |
 | Piper runtime loader | `internal/readaloud/readpiper_js.go:91-103` | no: `src` plus `onload`/`onerror` set as properties | unchanged |
@@ -95,7 +95,7 @@ its frame's URL is `sandbox.html`, not `about:srcdoc`.
   the script in `encstore.RecoverySheet`'s output, and fail unless every page location's `script-src` equals the expected
   string, no page location contains `'unsafe-inline'`, and the sandbox location carries the sandbox policy. The failure
   MUST print the expected line. `go test ./internal/pagecheck -update` SHOULD rewrite the three lines in `nginx.conf`.
-- The test MUST also fail when `index.html` gains an inline event-handler attribute or a fourth inline script.
+- The test MUST also fail when `index.html` gains an inline event-handler attribute or a second inline script.
 - README's CSP section MUST describe the policy in words and point to `nginx.conf`; it MUST NOT copy hashes.
 - `sandboxPage`'s `<meta>` policy moves into `sandbox.html`; no other file holds a policy.
 

@@ -1,6 +1,4 @@
-// Crash codes (roadmap 57, step 7): only if the person agreed to them in the Privacy tab, a crash is kept as
-// two fixed words (the part of the page, the kind) for the page to count at the next visit; a crash that ends
-// the program cannot count itself. No message, stack, file name or address is read into it.
+// Crash codes: kept as two fixed words, only if the Privacy tab agreed.
 function gjCrash(part, kind) {
   try {
     if (localStorage.getItem("showcase:crash") !== "on") return;
@@ -23,9 +21,7 @@ const go = new Go();
 const goExit = go.exit; // a Go panic ends the program with a code other than 0
 go.exit = (code) => { if (code !== 0) gjCrash("editor", "panic"); goExit(code); };
 WebAssembly.instantiateStreaming(fetch("main.wasm"), go.importObject).then((r) => go.run(r.instance)).catch((err) => gjCrash("editor", err && err.name === "RuntimeError" ? "trap" : "error"));
-// Repeat visits start from the browser's copy of the app (sw.js is written by cmd/wasmdist, which a
-// plain development server does not have: the registration then fails and nothing changes).
-// ?nosw leaves it out.
+// sw.js exists only after wasmdist; ?nosw skips registration.
 if ("serviceWorker" in navigator && !/[?&]nosw\b/.test(location.search)) {
   addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 }
