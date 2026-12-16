@@ -24,7 +24,7 @@ func TestMatchFollowsNginxPrecedence(t *testing.T) {
 		"/":             "/",
 		"/index.html":   "/",
 		"/d/report":     "/",
-		"/sandbox.html": "/",
+		"/sandbox.html": `(^|/)sandbox\.html$`,
 		"/static/a.css": `\.(js|css|gz)$`,
 	} {
 		l := c.Match(path)

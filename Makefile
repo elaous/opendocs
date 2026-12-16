@@ -65,11 +65,11 @@ dist:
 	cp $(APPDIR)/index.html $(APPDIR)/files-worker.js $(SHOWCASE_DIST)/
 	cp $(APPDIR)/static/* $(SHOWCASE_DIST)/
 	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" $(SHOWCASE_DIST)/wasm_exec.js
-	go tool wasmdist $(SHOWCASE_DIST)
+	go tool wasmdist -shell sandbox.html $(SHOWCASE_DIST)
 
 .PHONY: serve
 serve: dist
-	go tool wasmdist -serve localhost:$(PORT) $(SHOWCASE_DIST)
+	go tool wasmdist -shell sandbox.html -serve localhost:$(PORT) $(SHOWCASE_DIST)
 
 .PHONY: docker
 docker:

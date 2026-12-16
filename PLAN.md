@@ -42,7 +42,7 @@ Gaps found in a read of the repository at commit 2465ae3:
 - Zine production: the only related feature is the "Two-page spread" view. There is no booklet imposition, signature ordering, bleed, crop marks or gutter control, and the PDF writer lives in the file worker (`cmd/opendocs/files/`).
 - Documentation: there is no `docs/` directory; source comments cite gojiberry's `docs/` files (`docs/translating.md`, `docs/reader-voices.md`, `docs/addons.md`, `docs/scripting.md`, `docs/encryption-and-passkeys.md`, `docs/e2e-helpers.md`); the README has no status or limitations section; there is no roadmap or changelog.
 - Code structure: `cmd/opendocs` is about 18,500 lines in one package.
-- Deployment: the CSP in `nginx.conf` blocks external scripts unless an operator edits `script-src`, and `'unsafe-inline'` stays while the Scripts tab sandbox is a `srcdoc` frame.
+- Deployment: the CSP in `nginx.conf` blocks external scripts unless an operator edits `script-src`, and `'unsafe-inline'` stays in the page policy until the inline scripts are hashed (`docs/csp.md`).
 
 ## Phase 0: Decide scope
 

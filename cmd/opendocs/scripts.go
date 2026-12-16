@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"syscall/js"
 
@@ -34,6 +35,8 @@ var scriptsUI struct {
 	allowWrite  bool
 	allowChange bool // may change the document by the get/set requests (format, style, descriptions, title, Markdown)
 	running     bool
+	handed      bool   // the frame has been sent the source
+	payload     string // the source as it was when Run was pressed
 	log         []string
 	msg         string
 	frame       js.Value
@@ -62,28 +65,6 @@ func (h scriptHost) Commands() []script.Command {
 func (h scriptHost) Run(name string) bool { h.run(canvas.Command(name)); return true }
 func (h scriptHost) Text() string         { return h.text() }
 func (h scriptHost) Insert(t string) bool { return h.insert(t) }
-
-// sandboxPage is the page of the iframe: a policy that allows nothing but its own inline script, the editor object, and
-// the person's script after it. The connections a script could make (fetch, sockets, workers, storage, peer
-// connections) are also removed, as a second line behind the policy.
-func sandboxPage(source string) string {
-	source = strings.ReplaceAll(source, "</script", `<\/script`)
-	source = strings.ReplaceAll(source, "<!--", `<\!--`)
-	return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">` +
-		`<script>(()=>{"use strict";const pending=new Map();let n=0;
-const send=o=>new Promise((res,rej)=>{const id=++n;pending.set(id,{res,rej});parent.postMessage(JSON.stringify(Object.assign({id},o)),"*")});
-addEventListener("message",e=>{if(e.source!==parent)return;let r;try{r=JSON.parse(e.data)}catch(x){return}const p=pending.get(r.id);if(!p)return;pending.delete(r.id);r.ok?p.res(r.value):p.rej(new Error(r.error))});
-for(const k of ["fetch","XMLHttpRequest","WebSocket","EventSource","Worker","SharedWorker","RTCPeerConnection","webkitRTCPeerConnection","indexedDB","caches","localStorage","sessionStorage","navigator"]){try{Object.defineProperty(window,k,{value:undefined})}catch(x){}}
-window.editor=Object.freeze({commands:()=>send({op:"commands"}),run:name=>send({op:"run",name}),text:()=>send({op:"text"}),insert:text=>send({op:"insert",text:String(text)}),log:(...a)=>send({op:"log",message:a.join(" ")}),
-markdown:()=>send({op:"markdown"}),setMarkdown:text=>send({op:"setMarkdown",text:String(text)}),selection:()=>send({op:"selection"}),setSelection:(from,to)=>send({op:"setSelection",data:{from,to}}),
-format:()=>send({op:"format"}),setFormat:f=>send({op:"setFormat",data:f}),styles:()=>send({op:"styles"}),style:()=>send({op:"style"}),setStyle:name=>send({op:"setStyle",name:String(name)}),
-images:()=>send({op:"images"}),setImage:(index,d)=>send({op:"setImage",index,data:d}),meta:()=>send({op:"meta"}),setMeta:d=>send({op:"setMeta",data:d})});
-window.__done=()=>send({op:"done"});
-window.addEventListener("error",e=>{send({op:"log",message:"Error: "+e.message}).then(window.__done)});
-})()</script>` +
-		`<script>(async()=>{try{` + source + `
-}catch(e){editor.log("Error: "+(e&&e.message||e))}})().then(()=>window.__done())</script>`
-}
 
 func stopScript(reason string) {
 	if !scriptsUI.running {
@@ -121,6 +102,14 @@ func runScript(docAPI script.Document, commands func() []canvas.CommandInfo, run
 			if scriptsUI.sess == nil || !scriptsUI.frame.Truthy() || !ev.Get("source").Equal(scriptsUI.frame.Get("contentWindow")) || ev.Get("data").Type() != js.TypeString {
 				return nil
 			}
+			if data := ev.Get("data").String(); strings.HasPrefix(data, `{"op":"ready"`) {
+				if !scriptsUI.handed {
+					scriptsUI.handed = true
+					msg, _ := json.Marshal(map[string]string{"op": "source", "source": scriptsUI.payload})
+					scriptsUI.frame.Get("contentWindow").Call("postMessage", string(msg), "*")
+				}
+				return nil
+			}
 			resp := scriptsUI.sess.Handle([]byte(ev.Get("data").String()))
 			scriptsUI.frame.Get("contentWindow").Call("postMessage", string(resp), "*")
 			if scriptsUI.sess.Stopped() {
@@ -131,14 +120,34 @@ func runScript(docAPI script.Document, commands func() []canvas.CommandInfo, run
 		js.Global().Call("addEventListener", "message", scriptsUI.listener)
 	}
 	doc := js.Global().Get("document")
-	frame := doc.Call("createElement", "iframe")
-	frame.Call("setAttribute", "sandbox", "allow-scripts") // no allow-same-origin: an opaque origin
-	frame.Call("setAttribute", "aria-hidden", "true")
-	frame.Call("setAttribute", "tabindex", "-1")
-	frame.Call("setAttribute", "style", "display:none")
-	frame.Set("srcdoc", sandboxPage(scriptsUI.source))
-	scriptsUI.frame = frame
-	doc.Get("body").Call("appendChild", frame)
+	scriptsUI.handed, scriptsUI.payload = false, scriptsUI.source
+	mount := func(sandboxAttr bool) js.Value {
+		frame := doc.Call("createElement", "iframe")
+		if sandboxAttr {
+			frame.Call("setAttribute", "sandbox", "allow-scripts") // no allow-same-origin: an opaque origin
+		}
+		frame.Call("setAttribute", "aria-hidden", "true")
+		frame.Call("setAttribute", "tabindex", "-1")
+		frame.Call("setAttribute", "style", "display:none")
+		frame.Set("src", "sandbox.html")
+		doc.Get("body").Call("appendChild", frame)
+		return frame
+	}
+	online := func() bool { return js.Global().Get("navigator").Get("onLine").Bool() }
+	wasOnline := online()
+	scriptsUI.frame = mount(wasOnline)
+	if first := scriptsUI.frame; wasOnline {
+		var fallback js.Func
+		fallback = js.FuncOf(func(js.Value, []js.Value) any {
+			defer fallback.Release()
+			if scriptsUI.running && !scriptsUI.handed && scriptsUI.frame.Equal(first) && !online() {
+				first.Call("remove")
+				scriptsUI.frame = mount(false)
+			}
+			return nil
+		})
+		js.Global().Call("setTimeout", fallback, 2000)
+	}
 	scriptsUI.timer = js.Global().Call("setTimeout", js.FuncOf(func(js.Value, []js.Value) any {
 		go stopScript(T("scripts.timeout", "The script took too long and was stopped."))
 		return nil
