@@ -6,14 +6,18 @@ set -euo pipefail
 pr="${1:?usage: check.sh PR_NUMBER [owner/repo]}"
 repo="${2:-elaous/opendocs}"
 
-read -r head state draft < <(gh api "repos/$repo/pulls/$pr" --jq '[.head.sha, .mergeable_state, .draft] | @tsv')
+info=$(gh api "repos/$repo/pulls/$pr" --jq '[.head.sha, (.mergeable_state // "unknown"), (.draft | tostring)] | join(" ")')
+read -r head state draft <<<"$info"
 echo "head $head, mergeable_state $state, draft $draft"
 
-runs=$(gh api "repos/$repo/commits/$head/check-runs?per_page=100" --jq '.check_runs[] | [.name, .status, (.conclusion // "-")] | @tsv')
+runs=$(gh api --paginate "repos/$repo/commits/$head/check-runs?per_page=100" --jq '.check_runs[] | [.name, .status, (.conclusion // "-")] | @tsv')
 printf '%s\n' "$runs"
 
 bad=0
-if [ -n "$runs" ]; then
+if [ -z "$runs" ]; then
+  echo "NOT READY: no check-runs on the head yet"
+  bad=1
+else
   while IFS=$'\t' read -r name status conclusion; do
     case "$status:$conclusion" in
       completed:success | completed:skipped | completed:neutral) ;;
