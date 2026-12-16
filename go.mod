@@ -6,7 +6,9 @@ require (
 	filippo.io/age v1.3.2
 	github.com/elaous/gojiberry v0.1.3-0.20261216112338-76912bd93dcd
 	github.com/elaous/xango v0.1.1
+	github.com/signintech/gopdf v0.37.0
 	golang.org/x/crypto v0.59.0
+	golang.org/x/net v0.63.0
 	rsc.io/qr v0.2.0
 )
 
@@ -43,14 +45,12 @@ require (
 	github.com/phpdave11/gofpdi v1.0.14-0.20211212211723-1f10f9844311 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
-	github.com/signintech/gopdf v0.37.0 // indirect
 	github.com/speedata/hyphenation v1.0.2 // indirect
 	github.com/tinylib/msgp v1.6.4 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/zclconf/go-cty v1.16.3 // indirect
 	golang.org/x/image v0.44.0 // indirect
 	golang.org/x/mod v0.42.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect

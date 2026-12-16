@@ -42,7 +42,7 @@ const piperStub = `(() => {
 
 func TestDownloadAReaderVoiceAndReadWithIt(t *testing.T) {
 	t.Setenv("GOJIBERRY_REQUIRE_BROWSER", "1")
-	d := e2etest.NewSite(t).OpenURL(t, "/index.html?lang=en")
+	d := siteWithNginxHeaders(t).OpenURL(t, "/index.html?lang=en")
 	d.WaitSelector("canvas")
 	d.Eval(speechStub, nil)
 	d.Eval(piperStub, nil)
