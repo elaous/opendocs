@@ -80,10 +80,12 @@ Open the served address in a browser. `?nosw` in the address leaves out the serv
 
 ## Content Security Policy
 
-`nginx.conf` sends `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'`.
+`nginx.conf` sends `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'`
+for the page, and `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`
+for `sandbox.html`, the Scripts tab frame (an operator MUST NOT send the page policy for it).
 A script loaded from another origin (such as the Piper runtime named in `reader-voices.json`) or from a `blob:` URL, and a `blob:`
 worker, are blocked by `script-src 'self'`; an operator who hosts such a script elsewhere MUST add its host to `script-src`.
-`'unsafe-inline'` MUST stay while the Scripts tab sandbox is a `srcdoc` frame, because it inherits the page's policy.
+`'unsafe-inline'` stays in the page policy until the page's inline scripts are hashed; `docs/csp.md` has the plan.
 
 ## Test
 

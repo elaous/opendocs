@@ -67,6 +67,11 @@ func TestSandboxFileDoesNothingAtTopLevelOrInAForeignFrame(t *testing.T) {
 	d.Sleep(500)
 	d.OK(d.Str(`typeof window.editor`) == "undefined", "the bridge did not start at top level")
 
+	c := site.OpenURL(t, "/index.html?lang=en&nosw")
+	c.WaitSelector("canvas")
+	c.Eval(`window.heard = []; addEventListener("message", e => heard.push(e.data)); const f = document.createElement("iframe"); f.setAttribute("sandbox", "allow-scripts"); f.src = "sandbox.html"; document.body.appendChild(f)`, nil)
+	c.WaitFor("the sandbox file starts in a sandboxed frame of the page", `heard.some(m => m.startsWith('{"op":"ready"'))`)
+
 	other := e2etest.NewPageSite(t, map[string]string{"/": `<!doctype html><script>window.heard = []; addEventListener("message", e => heard.push(e.data))</script><iframe sandbox="allow-scripts" src="` + site.URL + `/sandbox.html"></iframe>`})
 	o := other.OpenURL(t, "/")
 	o.Sleep(1500)

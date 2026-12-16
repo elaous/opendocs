@@ -1,6 +1,6 @@
 # Design: a Content Security Policy without `'unsafe-inline'` (PLAN.md Phase 5.2)
 
-Status: approved by the maintainer (see Decisions). Nothing here is built yet.
+Status: approved by the maintainer (see Decisions). PR 0 (gojiberry #514) and PR 1 are merged; PR 2 is in review.
 
 ## Verdict
 
@@ -16,7 +16,7 @@ as PLAN.md allows, and only PR 1 (the browser test of the current policy) is kep
 | `<base href>` writer | `cmd/opendocs/index.html:10-13` | yes, fixed text | hash; it MUST stay inline, since `src="base.js"` would resolve against `/d/{doc}` before the base exists |
 | Boot script (crash codes, `Go`, wasm, service worker) | `cmd/opendocs/index.html:31-63` | yes, fixed text | hash |
 | Recovery sheet print script | `encstore/sheet.go:82`, opened as a `blob:` window by `cmd/opendocs/encsheet.go:32-34` | yes, fixed text | hash: a `blob:` document inherits its creator's policy, so the Print button and auto-print break without it |
-| Scripts sandbox bridge and the person's script | `cmd/opendocs/scripts.go:69-86`, set as `srcdoc` at `:139` | yes, the second varies per run | moves to `sandbox.html` (below) |
+| Scripts sandbox bridge and the person's script | `cmd/opendocs/scripts.go:69-86`, set as `srcdoc` at `:139` (at `3a3a29f`) | yes, the second varies per run | moves to `sandbox.html` (below) |
 | Piper runtime loader | `internal/readaloud/readpiper_js.go:91-103` | no: `src` plus `onload`/`onerror` set as properties | unchanged |
 | Files worker | `internal/filesworker/filesworker_js.go:44` (`files-worker.js`) | no | unchanged; a worker takes the policy of its own response |
 
@@ -27,7 +27,7 @@ works under the served policy.
 
 ## 1. The Scripts sandbox
 
-Today (`cmd/opendocs/scripts.go`): the frame has `sandbox="allow-scripts"` without `allow-same-origin` (`:135`), so its
+Before PR 2 (`cmd/opendocs/scripts.go` at `3a3a29f`): the frame has `sandbox="allow-scripts"` without `allow-same-origin` (`:135`), so its
 origin is opaque. Its page carries a `<meta>` policy `default-src 'none'; script-src 'unsafe-inline'` (`:72`), deletes
 `fetch`, `XMLHttpRequest`, `WebSocket`, `Worker`, storage and `navigator` (`:77`), and exposes a frozen `editor` object
 whose methods are `postMessage` requests to the parent (`:74-82`). The parent answers through `script.Session`
@@ -66,7 +66,7 @@ its frame's URL is `sandbox.html`, not `about:srcdoc`.
 
 ### Offline and navigation
 
-- `wasmdist -shell sandbox.html` (gojiberry #514) MUST keep `sandbox.html` in the service worker's shell; `make dist` MUST pass it.
+- `wasmdist -shell sandbox.html` (gojiberry #514) MUST keep `sandbox.html` in the service worker's shell; `make dist` and `make serve` MUST pass it.
 - Online, the frame MUST carry `sandbox="allow-scripts"` as well as the header, so a script that navigates its frame lands in
   an opaque origin, as today (measured: `location.href` and `<meta http-equiv="refresh">` both arrive with `origin` `null`).
 - When `navigator.onLine` is false at run time, the frame MUST be created without the attribute, and the header alone makes
@@ -77,7 +77,11 @@ its frame's URL is `sandbox.html`, not `about:srcdoc`.
 - Residual risk: with no attribute, a script that navigates its frame to another origin gets a page with that origin and no
   sandbox limits (measured: `location.href`, `assign`, `open(_, "_self")`, a meta refresh and a link all arrive; the app's own
   pages do not, because their policy has `frame-ancestors 'none'`). Offline there is no network to reach, so the gap is
-  reachable only when the browser reports offline but the network works. In-page guards (the Navigation API, a mutation
+  reachable only when the browser reports offline but the network works. A foreign document in that frame has full
+  capabilities, including trying to navigate the app's top window, which only the browser's user-activation rules block.
+- Gap: when the browser reports online but the network is down (a captive portal, a dropped VPN), the frame keeps the
+  attribute, the service worker does not serve it, and the Scripts tab times out. A slow connection MUST NOT select header-only
+  mode, so this stays. In-page guards (the Navigation API, a mutation
   observer for meta refresh) were tried and did not hold reliably, and MUST NOT be relied on.
 
 ## 2. Keeping hashes in sync
@@ -134,7 +138,7 @@ the review MUST cover the sandbox's isolation.
 
 - Offline: measured in Chromium, a frame with the `sandbox` attribute is not served by the service worker, so it cannot load
   `sandbox.html` offline; a frame without the attribute is, and the cached `sandbox` header still makes its origin opaque.
-  The hybrid below handles this.
+  The hybrid in "Offline and navigation" handles this.
 - A whitespace edit to an inline script changes its hash; the pagecheck test catches it before merge.
 - An operator who copies the page policy to every path, including `sandbox.html`, breaks the Scripts tab; README MUST
   give both policies.

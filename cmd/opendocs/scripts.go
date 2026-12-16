@@ -35,7 +35,8 @@ var scriptsUI struct {
 	allowWrite  bool
 	allowChange bool // may change the document by the get/set requests (format, style, descriptions, title, Markdown)
 	running     bool
-	handed      bool // the frame has been sent the source
+	handed      bool   // the frame has been sent the source
+	payload     string // the source as it was when Run was pressed
 	log         []string
 	msg         string
 	frame       js.Value
@@ -104,7 +105,7 @@ func runScript(docAPI script.Document, commands func() []canvas.CommandInfo, run
 			if data := ev.Get("data").String(); strings.HasPrefix(data, `{"op":"ready"`) {
 				if !scriptsUI.handed {
 					scriptsUI.handed = true
-					msg, _ := json.Marshal(map[string]string{"op": "source", "source": scriptsUI.source})
+					msg, _ := json.Marshal(map[string]string{"op": "source", "source": scriptsUI.payload})
 					scriptsUI.frame.Get("contentWindow").Call("postMessage", string(msg), "*")
 				}
 				return nil
@@ -119,7 +120,7 @@ func runScript(docAPI script.Document, commands func() []canvas.CommandInfo, run
 		js.Global().Call("addEventListener", "message", scriptsUI.listener)
 	}
 	doc := js.Global().Get("document")
-	scriptsUI.handed = false
+	scriptsUI.handed, scriptsUI.payload = false, scriptsUI.source
 	mount := func(sandboxAttr bool) js.Value {
 		frame := doc.Call("createElement", "iframe")
 		if sandboxAttr {
@@ -133,15 +134,19 @@ func runScript(docAPI script.Document, commands func() []canvas.CommandInfo, run
 		return frame
 	}
 	online := func() bool { return js.Global().Get("navigator").Get("onLine").Bool() }
-	scriptsUI.frame = mount(online())
-	if first := scriptsUI.frame; online() {
-		js.Global().Call("setTimeout", js.FuncOf(func(js.Value, []js.Value) any {
+	wasOnline := online()
+	scriptsUI.frame = mount(wasOnline)
+	if first := scriptsUI.frame; wasOnline {
+		var fallback js.Func
+		fallback = js.FuncOf(func(js.Value, []js.Value) any {
+			defer fallback.Release()
 			if scriptsUI.running && !scriptsUI.handed && scriptsUI.frame.Equal(first) && !online() {
 				first.Call("remove")
 				scriptsUI.frame = mount(false)
 			}
 			return nil
-		}), 2000)
+		})
+		js.Global().Call("setTimeout", fallback, 2000)
 	}
 	scriptsUI.timer = js.Global().Call("setTimeout", js.FuncOf(func(js.Value, []js.Value) any {
 		go stopScript(T("scripts.timeout", "The script took too long and was stopped."))

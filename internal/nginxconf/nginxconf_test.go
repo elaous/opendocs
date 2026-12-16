@@ -74,9 +74,6 @@ func TestEveryLocationOfNginxConfCarriesAPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, l := range c.Locations {
-		if strings.Contains(l.Pattern, "sandbox") {
-			continue
-		}
 		if !strings.Contains(l.Header("Content-Security-Policy"), "script-src") {
 			t.Errorf("%s has no script-src", l.Pattern)
 		}

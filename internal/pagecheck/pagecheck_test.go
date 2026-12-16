@@ -66,7 +66,7 @@ func TestNginxSendsSecurityHeadersFromEveryLocation(t *testing.T) {
 	}
 	for _, b := range blocks {
 		name := strings.SplitN(b, "\n", 2)[0]
-		if strings.Contains(name, "sandbox") {
+		if strings.Contains(name, `sandbox\.html`) {
 			continue
 		}
 		if !strings.Contains(b, "# Hosted voice runtime") || !strings.Contains(b, "#   script-src 'self' https://voices.example.com ") {
@@ -108,7 +108,7 @@ func TestSandboxFrameHasItsOwnPolicyAndGuard(t *testing.T) {
 			t.Errorf("sandbox.html lacks %s", need)
 		}
 	}
-	if !strings.Contains(read(t, "../../Makefile"), "wasmdist -shell sandbox.html") {
-		t.Error("make dist does not keep sandbox.html in the service worker")
+	if strings.Count(read(t, "../../Makefile"), "wasmdist -shell sandbox.html") != 2 {
+		t.Error("make dist and make serve must both keep sandbox.html in the service worker")
 	}
 }

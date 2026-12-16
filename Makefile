@@ -69,7 +69,7 @@ dist:
 
 .PHONY: serve
 serve: dist
-	go tool wasmdist -serve localhost:$(PORT) $(SHOWCASE_DIST)
+	go tool wasmdist -shell sandbox.html -serve localhost:$(PORT) $(SHOWCASE_DIST)
 
 .PHONY: docker
 docker:
