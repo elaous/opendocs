@@ -1,0 +1,16 @@
+<!doctype html>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<body><script>(()=>{"use strict";if(self.origin!=="null"||parent===self)return;const pending=new Map();let n=0;
+const send=o=>new Promise((res,rej)=>{const id=++n;pending.set(id,{res,rej});parent.postMessage(JSON.stringify(Object.assign({id},o)),"*")});
+addEventListener("message",e=>{if(e.source!==parent)return;let r;try{r=JSON.parse(e.data)}catch(x){return}const p=pending.get(r.id);if(!p)return;pending.delete(r.id);r.ok?p.res(r.value):p.rej(new Error(r.error))});
+for(const k of ["fetch","XMLHttpRequest","WebSocket","EventSource","Worker","SharedWorker","RTCPeerConnection","webkitRTCPeerConnection","indexedDB","caches","localStorage","sessionStorage","navigator"]){try{Object.defineProperty(window,k,{value:undefined})}catch(x){}}
+window.editor=Object.freeze({commands:()=>send({op:"commands"}),run:name=>send({op:"run",name}),text:()=>send({op:"text"}),insert:text=>send({op:"insert",text:String(text)}),log:(...a)=>send({op:"log",message:a.join(" ")}),
+markdown:()=>send({op:"markdown"}),setMarkdown:text=>send({op:"setMarkdown",text:String(text)}),selection:()=>send({op:"selection"}),setSelection:(from,to)=>send({op:"setSelection",data:{from,to}}),
+format:()=>send({op:"format"}),setFormat:f=>send({op:"setFormat",data:f}),styles:()=>send({op:"styles"}),style:()=>send({op:"style"}),setStyle:name=>send({op:"setStyle",name:String(name)}),
+images:()=>send({op:"images"}),setImage:(index,d)=>send({op:"setImage",index,data:d}),meta:()=>send({op:"meta"}),setMeta:d=>send({op:"setMeta",data:d})});
+window.__done=()=>send({op:"done"});
+window.addEventListener("error",e=>{send({op:"log",message:"Error: "+e.message}).then(window.__done)});
+let started=false;
+addEventListener("message",e=>{if(e.source!==parent||started)return;let r;try{r=JSON.parse(e.data)}catch(x){return}if(r.op!=="source"||typeof r.source!=="string")return;started=true;const s=document.createElement("script");s.textContent="(async()=>{try{"+r.source+"\n}catch(e){editor.log(\"Error: \"+(e&&e.message||e))}})().then(()=>window.__done())";document.body.appendChild(s)});
+parent.postMessage(JSON.stringify({op:"ready"}),"*");
+})()</script>

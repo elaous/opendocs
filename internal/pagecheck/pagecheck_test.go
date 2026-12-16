@@ -66,6 +66,9 @@ func TestNginxSendsSecurityHeadersFromEveryLocation(t *testing.T) {
 	}
 	for _, b := range blocks {
 		name := strings.SplitN(b, "\n", 2)[0]
+		if strings.Contains(name, "sandbox") {
+			continue
+		}
 		if !strings.Contains(b, "# Hosted voice runtime") || !strings.Contains(b, "#   script-src 'self' https://voices.example.com ") {
 			t.Errorf("%s lacks the commented script-src example", name)
 		}
@@ -82,5 +85,30 @@ func TestNginxSendsSecurityHeadersFromEveryLocation(t *testing.T) {
 		if strings.Contains(b, "unsafe-eval'") && !strings.Contains(b, "wasm-unsafe-eval'") {
 			t.Errorf("%s allows unsafe-eval", name)
 		}
+	}
+}
+
+func TestSandboxFrameHasItsOwnPolicyAndGuard(t *testing.T) {
+	conf := read(t, "../../nginx.conf")
+	loc := regexp.MustCompile(`(?m)^  location [^\n]*sandbox[^\n]*\{\n(?s:.*?)^  \}`).FindString(conf)
+	if loc == "" {
+		t.Fatal("nginx.conf has no sandbox.html location")
+	}
+	for _, need := range []string{
+		`add_header Content-Security-Policy "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`,
+		`add_header X-Content-Type-Options "nosniff" always`, "add_header Referrer-Policy ", `add_header Cache-Control "no-cache"`,
+	} {
+		if !strings.Contains(loc, need) {
+			t.Errorf("the sandbox location lacks %s", need)
+		}
+	}
+	page := read(t, "../../cmd/opendocs/static/sandbox.html")
+	for _, need := range []string{`self.origin!=="null"||parent===self`, `content="default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"`, `op:"ready"`} {
+		if !strings.Contains(page, need) {
+			t.Errorf("sandbox.html lacks %s", need)
+		}
+	}
+	if !strings.Contains(read(t, "../../Makefile"), "wasmdist -shell sandbox.html") {
+		t.Error("make dist does not keep sandbox.html in the service worker")
 	}
 }

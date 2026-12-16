@@ -58,3 +58,16 @@ func TestPageWorksUnderTheNginxPolicy(t *testing.T) {
 	d.OK(d.Int(`window.__violations.filter(v => !v.includes("scripts.invalid")).length`) == 0, "no other violation was reported: "+d.Str(`window.__violations.join(",")`))
 	d.NoErrors()
 }
+
+func TestSandboxFileDoesNothingAtTopLevelOrInAForeignFrame(t *testing.T) {
+	t.Setenv("GOJIBERRY_REQUIRE_BROWSER", "1")
+	site := siteWithNginxHeaders(t)
+	d := site.OpenURL(t, "/sandbox.html")
+	d.Sleep(500)
+	d.OK(d.Str(`typeof window.editor`) == "undefined", "the bridge did not start at top level")
+
+	other := e2etest.NewPageSite(t, map[string]string{"/": `<!doctype html><script>window.heard = []; addEventListener("message", e => heard.push(e.data))</script><iframe sandbox="allow-scripts" src="` + site.URL + `/sandbox.html"></iframe>`})
+	o := other.OpenURL(t, "/")
+	o.Sleep(1500)
+	o.OK(o.Int(`window.heard.length`) == 0, "a foreign page cannot frame the sandbox: "+o.Str(`window.heard.join(",")`))
+}

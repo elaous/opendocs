@@ -11,7 +11,7 @@ import (
 
 func TestScriptsRunInASandboxAndAskForWhatTheyMayHave(t *testing.T) {
 	t.Setenv("GOJIBERRY_REQUIRE_BROWSER", "1")
-	d := e2etest.NewSite(t).OpenURL(t, "/index.html?lang=en")
+	d := siteWithNginxHeaders(t).OpenURL(t, "/index.html?lang=en")
 	d.WaitSelector("canvas")
 	d.Click(`button[data-tab="scripts"]`)
 	d.WaitSelector("#scripts-source")
