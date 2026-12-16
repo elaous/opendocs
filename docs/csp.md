@@ -1,6 +1,6 @@
 # Design: a Content Security Policy without `'unsafe-inline'` (PLAN.md Phase 5.2)
 
-Status: proposal, awaiting the maintainer's approval. Nothing here is built yet.
+Status: approved by the maintainer (see Decisions). Nothing here is built yet.
 
 ## Verdict
 
@@ -21,7 +21,9 @@ as PLAN.md allows, and only PR 1 (the browser test of the current policy) is kep
 | Files worker | `internal/filesworker/filesworker_js.go:44` (`files-worker.js`) | no | unchanged; a worker takes the policy of its own response |
 
 No Go code sets an `on*` attribute as a string, uses `javascript:` URLs, or calls `eval`/`Function`; the gojiberry
-modules the app imports inject no script (`devreload` is server-side and not imported).
+modules the app imports inject no script (`devreload` is server-side and not imported). `docstore/encrypt/floor_js.go:20`
+builds a `Function` for a storage helper; the policy has no `'unsafe-eval'` today either, so PR 1's browser test MUST show it
+works under the served policy.
 
 ## 1. The Scripts sandbox
 
@@ -50,10 +52,13 @@ Design:
   only from `parent`, and run it by appending a `<script>` element whose text is the current wrapper (`:84-85`).
 - The bridge MUST refuse to run unless `self.origin === "null"` and `parent !== self`. This keeps a top-level or
   unsandboxed load inert on any server, including `make serve`, which sends no policy.
-- `nginx.conf` MUST gain `location ~ (^|/)sandbox\.html$`, before `location /`, sending
+- `nginx.conf` MUST gain `location ~ (^|/)sandbox\.html$`, which no earlier regex location (`\.wasm$`, `\.(js|css|gz)$`) may match, sending
   `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'`,
-  plus the same `nosniff`, `Referrer-Policy` and `Cache-Control` headers. `frame-ancestors 'self'` SHOULD be added if the
-  browser test shows it holds for an opaque-origin frame (decision 3).
+  plus the same `nosniff`, `Referrer-Policy` and `Cache-Control` headers. `frame-ancestors 'self'` MUST be added if the
+  browser test shows it holds for an opaque-origin frame (decision 3). Without it a cross-site page can frame `sandbox.html`
+  and hand it source; that is harmless, since the frame has no capabilities.
+- The parent MUST keep its `ev.source == frame.contentWindow` check, MUST post the source only in reply to `ready` from that
+  frame (target origin `"*"`, as an opaque origin needs), and the bridge MUST ignore a second handoff.
 - The timeout, the request limit, the permission checkboxes and the `editor` API MUST stay as they are.
 
 Every current function is kept: the same API, permissions, isolation and limits. The one change a script can see is that
