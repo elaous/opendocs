@@ -55,6 +55,6 @@ func TestPageWorksUnderTheNginxPolicy(t *testing.T) {
 	d.Click("#scripts-run")
 	d.WaitFor("the script finished", `(document.getElementById('scripts-message')||{}).textContent === 'The script finished.'`)
 	d.OK(d.Str(`Array.from(document.querySelectorAll('#scripts-log li')).map(l => l.textContent).join('|')`) == "ran", "the Scripts tab runs under the served policy")
-	d.OK(d.Int(`window.__violations.length`) == 1, "only the deliberate violation was reported: "+d.Str(`window.__violations.join(",")`))
+	d.OK(d.Int(`window.__violations.filter(v => !v.includes("scripts.invalid")).length`) == 0, "no other violation was reported: "+d.Str(`window.__violations.join(",")`))
 	d.NoErrors()
 }

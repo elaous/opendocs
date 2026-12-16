@@ -58,7 +58,11 @@ func Parse(src string) (*Config, error) {
 			}
 			loc.re = re
 		}
-		for _, h := range addHeader.FindAllStringSubmatch(src[bodyStart:end], -1) {
+		body := src[bodyStart:end]
+		if n, parsed := strings.Count(body, "add_header "), len(addHeader.FindAllString(body, -1)); n != parsed {
+			return nil, fmt.Errorf("nginxconf: location %q has an add_header that is not name, quoted value and semicolon", loc.Pattern)
+		}
+		for _, h := range addHeader.FindAllStringSubmatch(body, -1) {
 			loc.Headers = append(loc.Headers, Header{Name: h[1], Value: strings.ReplaceAll(h[2], `\"`, `"`)})
 		}
 		c.Locations = append(c.Locations, loc)

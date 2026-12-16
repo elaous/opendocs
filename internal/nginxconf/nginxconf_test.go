@@ -59,6 +59,9 @@ func TestParseReadsHeadersAndSkipsComments(t *testing.T) {
 	if _, err := Parse("server {\n  location / {\n"); err == nil || !strings.Contains(err.Error(), "not closed") {
 		t.Errorf("unclosed block: %v", err)
 	}
+	if _, err := Parse("server {\n  location / {\n    add_header X-A 'a';\n  }\n}"); err == nil || !strings.Contains(err.Error(), "add_header") {
+		t.Errorf("an unquoted header was accepted: %v", err)
+	}
 	if _, err := Parse("server {\n}"); err == nil {
 		t.Error("no locations was accepted")
 	}
