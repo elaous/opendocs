@@ -4,6 +4,11 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Add the `merge-pr` skill: the draft, review and merge procedure, with a script that checks a pull request is ready to merge.
+- Remove `'unsafe-inline'` from the page's Content Security Policy: it lists the SHA-256 of the page's inline script and of the recovery sheet's print script, the boot script is `static/boot.js`, and `go test ./internal/pagecheck -update` rewrites the hashes.
+- Serve the Scripts tab sandbox as `sandbox.html` with its own policy (`sandbox allow-scripts`, `frame-ancestors 'self'`); the frame keeps its `sandbox` attribute online and relies on the header alone when the browser is offline, so the tab works offline.
+- Run the browser tests under the headers of `nginx.conf` (`internal/nginxconf`), and keep `sandbox.html` and `boot.js` in the service worker through `wasmdist -shell`.
+- Add a commented `script-src` example for a hosted voice runtime to every `nginx.conf` location.
 - Add a scaled preview of the imposed PDF sides to the Import/Export tab.
 - Add bleed, crop marks and an inner margin as print options of the imposed PDF formats.
 - Add the single-sheet mini zine as an imposed PDF export option: eight pages on one landscape sheet, one sheet for every eight pages.

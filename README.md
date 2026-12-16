@@ -88,6 +88,9 @@ A script loaded from another origin (such as the Piper runtime named in `reader-
 worker, are blocked by `script-src 'self'`; an operator who hosts such a script elsewhere MUST add its host to `script-src`.
 The page policy has no `'unsafe-inline'`: an inline script or event-handler attribute you add to `index.html` is blocked. `docs/csp.md` has the design.
 A hosted runtime that injects inline scripts is blocked too, unless an operator adds that script's hash to `script-src`.
+`index.html` loads `boot.js` and the Scripts tab loads `sandbox.html`; an operator's own build MUST run `wasmdist -shell sandbox.html,boot.js`
+so the service worker keeps both for offline use. Online the Scripts frame also carries the `sandbox` attribute; offline it relies on the
+header alone, so a server that omits the `sandbox.html` policy leaves the Scripts tab inert rather than unsandboxed.
 
 ## Test
 
