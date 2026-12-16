@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/elaous/gojiberry/e2etest"
+	"github.com/elaous/gojiberry/wasmserve"
 	"github.com/elaous/opendocs/internal/nginxconf"
 )
 
@@ -70,4 +71,28 @@ func TestSandboxFileDoesNothingAtTopLevelOrInAForeignFrame(t *testing.T) {
 	o := other.OpenURL(t, "/")
 	o.Sleep(1500)
 	o.OK(o.Int(`window.heard.length`) == 0, "a foreign page cannot frame the sandbox: "+o.Str(`window.heard.join(",")`))
+}
+func TestScriptsTabWorksOfflineUnderTheServiceWorker(t *testing.T) {
+	t.Setenv("GOJIBERRY_REQUIRE_BROWSER", "1")
+	site := siteWithNginxHeaders(t)
+	sw, err := wasmserve.ServiceWorker(os.DirFS(site.Dir()), append(append([]string{}, wasmserve.DefaultShell...), "sandbox.html"), wasmserve.DefaultLazy...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(site.Dir()+"/sw.js", sw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := site.OpenURL(t, "/index.html?lang=en")
+	d.WaitFor("the worker is active", `navigator.serviceWorker.ready.then(() => window.__swReady = true) && true`)
+	d.WaitFor("the worker is ready", `window.__swReady === true`)
+	d.Reload()
+	d.Offline(true)
+	d.Reload()
+	d.WaitSelector("canvas")
+	d.Click(`button[data-tab="scripts"]`)
+	d.WaitSelector("#scripts-source")
+	d.Fill("#scripts-source", `editor.log("offline");`)
+	d.Click("#scripts-run")
+	d.WaitFor("the script finished", `(document.getElementById('scripts-message')||{}).textContent === 'The script finished.'`)
+	d.OK(d.Str(`Array.from(document.querySelectorAll('#scripts-log li')).map(l => l.textContent).join('|')`) == "offline", "the Scripts tab runs with no network")
 }

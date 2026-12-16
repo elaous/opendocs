@@ -120,7 +120,6 @@ func runScript(docAPI script.Document, commands func() []canvas.CommandInfo, run
 	}
 	doc := js.Global().Get("document")
 	frame := doc.Call("createElement", "iframe")
-	frame.Call("setAttribute", "sandbox", "allow-scripts") // no allow-same-origin: an opaque origin
 	frame.Call("setAttribute", "aria-hidden", "true")
 	frame.Call("setAttribute", "tabindex", "-1")
 	frame.Call("setAttribute", "style", "display:none")
