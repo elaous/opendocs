@@ -80,12 +80,14 @@ Open the served address in a browser. `?nosw` in the address leaves out the serv
 
 ## Content Security Policy
 
-`nginx.conf` sends `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'`
-for the page, and `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`
+`nginx.conf` sends `script-src 'self' 'sha256-…' 'sha256-…' 'wasm-unsafe-eval'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'`
+for the page (the two hashes are those of the page's one inline script and the recovery sheet's; `go test ./internal/pagecheck -update`
+rewrites them after either changes, and the test fails on drift), and `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`
 for `sandbox.html`, the Scripts tab frame (an operator MUST NOT send the page policy for it).
 A script loaded from another origin (such as the Piper runtime named in `reader-voices.json`) or from a `blob:` URL, and a `blob:`
 worker, are blocked by `script-src 'self'`; an operator who hosts such a script elsewhere MUST add its host to `script-src`.
-`'unsafe-inline'` stays in the page policy until the page's inline scripts are hashed; `docs/csp.md` has the plan.
+The page policy has no `'unsafe-inline'`: an inline script or event-handler attribute you add to `index.html` is blocked. `docs/csp.md` has the design.
+A hosted runtime that injects inline scripts is blocked too.
 
 ## Test
 

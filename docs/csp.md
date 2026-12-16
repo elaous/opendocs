@@ -1,6 +1,6 @@
 # Design: a Content Security Policy without `'unsafe-inline'` (PLAN.md Phase 5.2)
 
-Status: approved by the maintainer (see Decisions). PR 0 (gojiberry #514) and PR 1 are merged; PR 2 is in review.
+Status: approved by the maintainer (see Decisions). PR 0 (gojiberry #514), PR 1 (#145) and PR 2 (#146) are merged; PR 3 is in review.
 
 ## Verdict
 

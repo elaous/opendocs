@@ -5,11 +5,14 @@ package e2e
 import (
 	"net/http"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/elaous/gojiberry/e2etest"
 	"github.com/elaous/gojiberry/wasmserve"
+	"github.com/elaous/opendocs/encstore"
 	"github.com/elaous/opendocs/internal/nginxconf"
 )
 
@@ -58,6 +61,21 @@ func TestPageWorksUnderTheNginxPolicy(t *testing.T) {
 	d.OK(d.Str(`Array.from(document.querySelectorAll('#scripts-log li')).map(l => l.textContent).join('|')`) == "ran", "the Scripts tab runs under the served policy")
 	d.OK(d.Int(`window.__violations.filter(v => !v.includes("scripts.invalid")).length`) == 0, "no other violation was reported: "+d.Str(`window.__violations.join(",")`))
 	d.NoErrors()
+
+	d.Eval(`{ const s = document.createElement("script"); s.textContent = "window.__ran = 1"; document.body.appendChild(s); const i = document.createElement("div"); i.innerHTML = '<img src="x" onerror="window.__ran = 2">'; document.body.appendChild(i); }`, nil)
+	d.WaitFor("both inline forms are refused", `window.__violations.some(v => v.startsWith("script-src-elem inline")) && window.__violations.some(v => v.startsWith("script-src-attr inline"))`)
+	d.OK(d.Str(`typeof window.__ran`) == "undefined", "no inline script ran")
+}
+
+func TestRecoverySheetPrintsUnderTheNginxPolicy(t *testing.T) {
+	t.Setenv("GOJIBERRY_REQUIRE_BROWSER", "1")
+	sheet := encstore.RecoverySheet(encstore.SheetText{Title: "Recovery"}, "label", "secret", "fingerprint")
+	d := siteWithNginxHeaders(t).OpenURL(t, "/index.html?lang=en&nosw")
+	d.WaitSelector("canvas")
+	d.OnNewDocument(`window.print = () => { window.__printed = (window.__printed || 0) + 1 }`)
+	d.Eval(`{ const f = document.createElement("iframe"); f.id = "sheet"; f.src = URL.createObjectURL(new Blob([`+strconv.Quote(string(sheet))+`], {type: "text/html"})); document.body.appendChild(f); }`, nil)
+	d.WaitFor("the sheet loaded", `document.getElementById("sheet").contentDocument && !!document.getElementById("sheet").contentDocument.getElementById("print")`)
+	d.WaitFor("the sheet asked to print", `document.getElementById("sheet").contentWindow.__printed >= 1`)
 }
 
 func TestSandboxFileDoesNothingAtTopLevelOrInAForeignFrame(t *testing.T) {
@@ -80,7 +98,15 @@ func TestSandboxFileDoesNothingAtTopLevelOrInAForeignFrame(t *testing.T) {
 func TestScriptsTabWorksOfflineUnderTheServiceWorker(t *testing.T) {
 	t.Setenv("GOJIBERRY_REQUIRE_BROWSER", "1")
 	site := siteWithNginxHeaders(t)
-	sw, err := wasmserve.ServiceWorker(os.DirFS(site.Dir()), append(append([]string{}, wasmserve.DefaultShell...), "sandbox.html"), wasmserve.DefaultLazy...)
+	makefile, err := os.ReadFile("../../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := regexp.MustCompile(`wasmdist -shell (\S+)`).FindStringSubmatch(string(makefile))
+	if extra == nil {
+		t.Fatal("the Makefile passes no -shell to wasmdist")
+	}
+	sw, err := wasmserve.ServiceWorker(os.DirFS(site.Dir()), append(append([]string{}, wasmserve.DefaultShell...), strings.Split(extra[1], ",")...), wasmserve.DefaultLazy...)
 	if err != nil {
 		t.Fatal(err)
 	}
