@@ -6,7 +6,7 @@ Status: proposal, awaiting the maintainer's approval. Nothing here is built yet.
 
 `'unsafe-inline'` can be removed from the page's policy with no loss of function, on two conditions that the browser
 test in PR 1 MUST confirm before PR 3 lands: the Scripts sandbox moves from a `srcdoc` frame to a served file with its own
-policy, and the Scripts tab keeps working offline (open question 1). If either fails and has no fix, 5.2 MUST be dropped
+policy, and the Scripts tab keeps working offline (decision 1). If either fails and has no fix, 5.2 MUST be dropped
 as PLAN.md allows, and only PR 1 (the browser test of the current policy) is kept.
 
 ## What runs inline today
@@ -53,7 +53,7 @@ Design:
 - `nginx.conf` MUST gain `location ~ (^|/)sandbox\.html$`, before `location /`, sending
   `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'`,
   plus the same `nosniff`, `Referrer-Policy` and `Cache-Control` headers. `frame-ancestors 'self'` SHOULD be added if the
-  browser test shows it holds for an opaque-origin frame (open question 3).
+  browser test shows it holds for an opaque-origin frame (decision 3).
 - The timeout, the request limit, the permission checkboxes and the `editor` API MUST stay as they are.
 
 Every current function is kept: the same API, permissions, isolation and limits. The one change a script can see is that
@@ -63,8 +63,8 @@ its frame's URL is `sandbox.html`, not `about:srcdoc`.
 
 - Hashes MUST live only in `nginx.conf`; the build MUST NOT rewrite `index.html` or `nginx.conf`.
 - Every location except the sandbox's MUST send one page policy:
-  `script-src 'self' 'sha256-…' 'sha256-…' 'sha256-…' 'wasm-unsafe-eval'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'`,
-  with the hashes of the base script, the boot script and the recovery-sheet script in that order.
+  `script-src 'self' 'sha256-…' 'sha256-…' 'wasm-unsafe-eval'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'`,
+  with the hashes of the base script and the recovery-sheet script in that order; the boot script moves to `boot.js` (decision 4).
 - A small parser, `internal/nginxconf`, MUST return the headers of each location; the unit test and the e2e server use it.
 - `internal/pagecheck` MUST compute SHA-256 over the exact text of every `<script>` without `src` in `index.html` and of
   the script in `encstore.RecoverySheet`'s output, and fail unless every page location's `script-src` equals the expected
@@ -95,12 +95,14 @@ README MUST say so. The e2e voice test (`e2e/e2e_readervoices_test.go`) MUST run
 
 ## 5. Pull requests
 
+0. gojiberry (`elaous/gojiberry`): `wasmdist` MUST be able to add files to the service-worker shell (decision 1). It MUST land and be
+   picked up by this module before PR 2.
 1. `internal/nginxconf`, the e2e handler, and `e2e_csp_test.go` against the current policy (`'unsafe-inline'` kept).
    Test: the assertions above that hold today. No user-visible change.
 2. `sandbox.html`, the `src` frame with the origin guard and source handoff, and the nginx sandbox location. The page
    policy keeps `'unsafe-inline'`. Tests: existing `e2e_scripts_test.go` under the served headers, top-level refusal,
    offline run, unit test of the guard and wrapper.
-3. Hashes replace `'unsafe-inline'` in the page locations. Tests: pagecheck hash sync with `-update`, the e2e
+3. `boot.js` replaces the boot script in `index.html` (and joins the service-worker shell); hashes replace `'unsafe-inline'` in the page locations. Tests: pagecheck hash sync with `-update`, the e2e
    inline-blocked and recovery-sheet assertions, the voice test under the policy. README CSP section.
 4. CHANGELOG, roadmap and PLAN.md status.
 
@@ -117,11 +119,11 @@ the review MUST cover the sandbox's isolation.
   give both policies.
 - Rollback: reverting PR 3 restores `'unsafe-inline'`; PR 2 works under either policy and MAY stay.
 
-## Open questions for the maintainer
+## Decisions
 
-1. Offline Scripts tab: accept extending the service-worker shell in gojiberry (a `wasmdist -shell` flag or a wider
-   `DefaultShell`) as a prerequisite, or accept no Scripts tab offline, or drop 5.2?
-2. Keep `'unsafe-inline'` after the hashes as a fallback for browsers without CSP2? Browsers that honour hashes ignore it;
-   the recommendation is no, since every browser with `'wasm-unsafe-eval'` supports hashes.
-3. Add `frame-ancestors 'self'` to the sandbox policy if the browser test confirms it for opaque-origin frames?
-4. Should the boot script move to a `boot.js` file to leave two hashes instead of three?
+Approved by the maintainer.
+
+1. The Scripts tab MUST keep working offline: the gojiberry service-worker shell is extended first (PR 0).
+2. `'unsafe-inline'` MUST NOT stay as a fallback after the hashes.
+3. The sandbox policy MUST carry `frame-ancestors 'self'` if the browser test confirms it holds for the opaque-origin frame.
+4. The boot script moves to `boot.js`, leaving two hashes.
