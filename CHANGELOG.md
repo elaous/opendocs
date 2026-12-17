@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Add Phase 6 to `PLAN.md`, the split of the `ui` struct by feature.
 - Pin gojiberry at `v0.1.3`, the release that adds `wasmdist -shell`.
 - Add the `merge-pr` skill: the draft, review and merge procedure, with a script that checks a pull request is ready to merge.
 - Remove `'unsafe-inline'` from the page's Content Security Policy: it lists the SHA-256 of the page's inline script and of the recovery sheet's print script, the boot script is `static/boot.js`, and `go test ./internal/pagecheck -update` rewrites the hashes.
