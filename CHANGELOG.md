@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Pin gojiberry at `v0.1.3`, the release that adds `wasmdist -shell`.
 - Add the `merge-pr` skill: the draft, review and merge procedure, with a script that checks a pull request is ready to merge.
 - Remove `'unsafe-inline'` from the page's Content Security Policy: it lists the SHA-256 of the page's inline script and of the recovery sheet's print script, the boot script is `static/boot.js`, and `go test ./internal/pagecheck -update` rewrites the hashes.
 - Serve the Scripts tab sandbox as `sandbox.html` with its own policy (`sandbox allow-scripts`, `frame-ancestors 'self'`); the frame keeps its `sandbox` attribute online and relies on the header alone when the browser is offline, so the tab works offline.

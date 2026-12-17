@@ -1,6 +1,6 @@
 # Design: a Content Security Policy without `'unsafe-inline'` (PLAN.md Phase 5.2)
 
-Status: approved by the maintainer (see Decisions). Implemented in gojiberry #514 and opendocs #145 to #147. Open: pin gojiberry to a release tag.
+Status: approved by the maintainer (see Decisions). Implemented in gojiberry #514 and opendocs #145 to #147.gojiberry is pinned at `v0.1.3`.
 
 ## Verdict
 
