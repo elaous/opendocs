@@ -3,7 +3,7 @@ module github.com/elaous/opendocs
 go 1.26.11
 
 require (
-	filippo.io/age v1.3.2
+	filippo.io/age v1.4.0
 	github.com/elaous/gojiberry v0.1.3
 	github.com/elaous/xango v0.1.1
 	github.com/signintech/gopdf v0.37.0
