@@ -4,7 +4,7 @@ This plan closes the gaps found in a read of the repository at commit 2465ae3 (c
 
 ## Status
 
-Last updated 2026-12-17. Phases 1 and 2 are merged (#113, #114, #120). Phase 3 is complete (#121 to #136). Phase 4 is complete (#138 to #142). Phase 5 is complete (#143 to #148, and gojiberry #514; gojiberry v0.1.3 is pinned).
+Last updated 2026-12-17. Phases 1 and 2 are merged (#113, #114, #120). Phase 3 is complete (#121 to #136). Phase 4 is complete (#138 to #142). Phase 5 is complete (#143 to #148, and gojiberry #514; gojiberry v0.1.3 is pinned). Phase 6 is planned.
 
 | Item | State |
 | --- | --- |
@@ -18,6 +18,7 @@ Last updated 2026-12-17. Phases 1 and 2 are merged (#113, #114, #120). Phase 3 i
 | Phase 3 | Boundary map in `docs/cmd-split.md` approved 2026-12-13. Extraction 1 (`internal/uikit`) is merged (#122); extraction 2 (`internal/localstore`) is merged (#123); extraction 3 (`internal/people`) is merged (#124); extraction 4 (`internal/mapform`) is merged (#125); extraction 5 (`internal/speech`, with `internal/addonjs`, and `idbVault` and `deviceSecret` moved into `internal/localstore`) is merged (#126); extraction 6 (`internal/themes`) is merged (#127); extraction 7 (`internal/readaloud`, with `internal/jsbytes`) is merged (#128); extraction 8 (`internal/enc`) is merged: stage 1, the error helpers (#129); the design in `docs/enc-host.md` is approved 2026-12-14 and its PR 1 (the scope globals) is merged (#132), PR 2 (the `Host` in place) is merged (#133); PR 3 (the stage 2 move) is merged (#134); PR 4 (the panel host in place) is merged (#135); PR 5 (the stage 3 move of the panel) is merged (#136); `encscope.go`, `encsheet.go` and `encwrap.go` (about 150 lines, browser-bound) stay in `cmd/opendocs`. Stage 2 reaches the page only through `enc.Dir.Host`; the panel reaches the page only through `PanelHost`, as `docs/enc-host.md` designs (five pull requests). The `extract-package` skill (`.claude/skills/extract-package`) holds the procedure. |
 | Phase 4 | Complete. Layouts in order: saddle-stitch (#138), perfect-bound (#139) and the single-sheet mini zine (#140), all imposed PDF exports in `internal/zine`; bleed, crop marks and inner margin (#141); imposed preview in the Import/Export tab (#142). |
 | Phase 5 | Complete. 5.1 (commented `script-src` example in every `nginx.conf` location) is merged in #143. 5.2 is merged: the design in `docs/csp.md` (#144), `internal/nginxconf` and the browser tests under the `nginx.conf` headers (#145), the Scripts sandbox as `sandbox.html` (#146, with gojiberry #514 for `wasmdist -shell`), hashes in place of `'unsafe-inline'` (#147), and the changelog, roadmap, README and `merge-pr` skill (#148). gojiberry v0.1.3 (the merged `-shell` commit) is tagged and pinned in `go.mod`. |
+| Phase 6 | Planned. 6.1 (this plan) is the first pull request; 6.2 stabilises the nightly browser suite (issue #117); 6.3 is the design in `docs/ui-split.md`, awaiting approval; 6.4 splits `ui` one feature per pull request; 6.5 records the procedure as a skill. Source: `docs/plans/graph-findings.md`. |
 
 Each pull request MUST be reviewed by a fresh subagent and merged once clean, before the next phase starts. This file MAY be out of date once a later pull request merges.
 
@@ -86,9 +87,22 @@ Steps are ordered; each builds on the last.
 1. Done in #143. `nginx.conf` carries a commented example of adding a host to `script-src` for hosted voice runtimes.
 2. Done in #144 to #147, after the design in `docs/csp.md` was approved. Replacing `'unsafe-inline'` with a nonce or hash was investigated. The Scripts tab sandbox is security-sensitive, so the change was reviewed with extra care; it keeps every function, offline included.
 
+## Phase 6: Split the `ui` struct by feature
+
+`ui` (`cmd/opendocs/main.go`) is the single state struct of package `main`: 287 graph edges, 165 methods in 38 files, betweenness 0.127. Every feature depends on the whole struct (`docs/plans/graph-findings.md`).
+
+1. Done in this pull request. This phase is recorded in the plan.
+2. The nightly browser suite (`e2e.yml`) MUST be stable before any split, because the split relies on it. Issue #117 records 3 failures in the last 6 runs, each a different test timing out. The shared cause MUST be found and fixed without skipping a test or loosening what it checks. #117 MUST be closed only after a passing nightly run.
+3. A design in `docs/ui-split.md` MUST be written and approved before any split. It lists, per feature, the fields and methods that move and the narrow dependency the feature type takes. Opus MAY review the design; no other step uses it.
+4. `ui` MUST be split one feature per pull request: encryption, speech, forms, images, add-ons, preferences, starting with the feature that has the fewest cross-feature edges. `ui` MUST keep only shell state (menu, tab, title, current document). A pull request MUST NOT change behaviour.
+5. After each split, `graphify update .` MUST be run and `ui`'s degree and betweenness recorded in the pull request description. The target is a degree below 150. Graphify output MUST stay local and MUST NOT be committed.
+6. After the second split, the procedure MUST become a skill in `.claude/skills` with a script for its deterministic steps, as `extract-package` does.
+
+Out of scope: the open Dependabot pull requests, the two known gaps in `docs/csp.md`, and new features.
+
 ## Order and dependencies
 
-Phase 0, then Phase 1. Phases 2 and 3 MAY then run in parallel, followed by Phase 4. Phase 5 MAY run any time after Phase 1.
+Phase 0, then Phase 1. Phases 2 and 3 MAY then run in parallel, followed by Phase 4. Phase 5 MAY run any time after Phase 1. Phase 6 follows Phase 3 and MUST NOT run in parallel with another change to `cmd/opendocs`.
 
 ## For every pull request
 
