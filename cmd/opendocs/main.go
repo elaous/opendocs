@@ -136,9 +136,8 @@ type ui struct {
 	spell               spellState
 	lang                langState
 	statsSig            string // the counts the status bar and Stats tab last showed
-	shareLink           string // the link the Share tab shows
+	shareUI             *shareUI
 	people              *people.State
-	shareToken          string     // a share link the person chose to use (#share=); sent with every request to the server
 	addonsUI            *addonsUI  // the Add-ons tab (addons.go)
 	imagesUI            *imagesUI  // the Pictures tab (images_ui.go)
 	formsUI             *formsUI   // the Forms tab (forms.go)
@@ -169,6 +168,14 @@ func main() {
 		Announce:    func(msg string) { u.announce(msg) },
 		FindOptions: func() canvas.FindOptions { return u.find.opts },
 		SearchKey:   func(target string) ([]byte, searchindex.SealedVault) { return u.encUI.searchKeyFor(target) },
+	})
+	u.shareUI = newShareUI(shareDeps{
+		Saver:      func() *saver.Session { return u.saver },
+		Enc:        func() *enc.UI { return u.encUI.enc },
+		People:     func() *people.State { return u.people },
+		SetMessage: func(msg string) { u.message = msg },
+		Title:      func() string { return u.title },
+		SetTab:     func(tab string) { u.tab = tab },
 	})
 	u.a11yUI = newA11yUI(a11yDeps{Title: func() string { return u.title }})
 	u.checkUI = newCheckUI(checkDeps{
@@ -371,7 +378,8 @@ func main() {
 		u.lang.translated, u.lang.transText, u.lang.issues, u.lang.text = "", "", nil, ""
 		u.lang.selFrom, u.lang.selTo, u.lang.checked, u.lang.err = 0, 0, false, ""
 		u.drafts = map[string]string{}
-		u.navSig, u.statsSig, u.shareLink = "", "", ""
+		u.navSig, u.statsSig = "", ""
+		u.shareUI.link = ""
 		u.a11yUI.reset()
 		renderUI()
 	}
@@ -440,8 +448,8 @@ func main() {
 	u.encUI.enc.SetSwap(u.encUI.enc.Retarget)
 	u.encUI.enc.Dir().Host.Ask = u.saver.Asker.AskWith
 	u.encUI.enc.Dir().Host.Render = u.encUI.enc.Render
-	u.encUI.enc.Dir().Host.Changed = u.syncServerTarget
-	u.applyServerTarget()         // a server confirmed on an earlier visit is a target from the start
+	u.encUI.enc.Dir().Host.Changed = u.shareUI.syncServerTarget
+	u.shareUI.applyServerTarget() // a server confirmed on an earlier visit is a target from the start
 	u.encUI.enc.Dir().LoadOwner() // now that the page can be drawn again, the owner key kept out of reach can be loaded
 	u.encUI.watchEncConfig()
 	u.saver.ProtectionAvailable = func(target string) bool { return target == enc.Target() && u.encUI.enc.Store().Enabled() }
@@ -472,12 +480,12 @@ func main() {
 	u.pub = newPublic(u, func() { renderUI() })
 	u.people = people.New("you@example.com", func() { renderUI() }, pageBase)
 	state.Comments.Roster = u.people // comments name people by handle, never by an address that is not theirs to show
-	u.people.Links.Use, u.people.Links.Stop = u.useShareLink, u.stopShareLink
+	u.people.Links.Use, u.people.Links.Stop = u.shareUI.useShareLink, u.shareUI.stopShareLink
 	u.people.Remote = func() (*docstore.HTTPAdapter, string, bool) {
 		if enc.Target() == "server" || u.saver.Target() != serverTarget || u.saver.ID() == "" {
 			return nil, "", false
 		}
-		t, ok := u.serverStore()
+		t, ok := u.shareUI.serverStore()
 		if !ok {
 			return nil, "", false
 		}
@@ -756,7 +764,7 @@ func main() {
 			panel = aboutPanel()
 		case "share":
 			if flow != nil {
-				panel = sharePanel(u, flow, origin, renderUI)
+				panel = u.shareUI.sharePanel(flow, origin, renderUI)
 			}
 		case "save":
 			panel = xango.Frag(u.encUI.encPanel(), u.folderUI.folderPanel(), components.Saver(u.saver.Props()))
@@ -1116,7 +1124,7 @@ func main() {
 		}
 		b, _ := json.Marshal(map[string]any{
 			"hyphenate": state.Hyphenate, "columns": columnCount, "columnConfig": columnCfg, "language": map[string]any{"translate": u.translator() != nil, "grammar": u.grammarChecker() != nil, "issues": len(u.lang.issues), "translated": u.lang.translated, "error": u.lang.err, "busy": u.lang.busy},
-			"stats": statsState(stats), "share": u.shareLink, "drafts": len(u.drafts), "people": u.people.List(), "links": u.people.Links.Snapshot(), "usage": u.usage.state(), "encryption": u.encUI.enc.State(), "spell": map[string]any{"enabled": u.spell.enabled, "checked": u.spell.text != "", "words": len(u.spell.words), "spans": len(u.spell.spans)}, "find": map[string]any{"open": u.find.open, "count": len(u.find.matches), "current": u.find.cur, "error": u.find.err, "query": u.find.opts.Query},
+			"stats": statsState(stats), "share": u.shareUI.link, "drafts": len(u.drafts), "people": u.people.List(), "links": u.people.Links.Snapshot(), "usage": u.usage.state(), "encryption": u.encUI.enc.State(), "spell": map[string]any{"enabled": u.spell.enabled, "checked": u.spell.text != "", "words": len(u.spell.words), "spans": len(u.spell.spans)}, "find": map[string]any{"open": u.find.open, "count": len(u.find.matches), "current": u.find.cur, "error": u.find.err, "query": u.find.opts.Query},
 			"mode": state.Mode.String(), "features": names, "commands": len(stage.Features.Commands()),
 			"elements": cxango.Elements(), "editing": editing, "cursors": cursors, "text": text,
 			"pages": state.Pages, "pageSetup": map[string]any{"label": state.Setup.Label(), "width": state.PageWidth(), "height": state.PageHeight(), "margins": state.Setup.Margins}, "saveState": u.saver.SaveState(), "persisted": u.persisted, "format": u.format, "markers": markers, "dropCaps": dropCaps, "lineHeights": lineHeights,
@@ -1218,7 +1226,7 @@ func main() {
 	renderCanvas()
 	renderUI()
 	go u.pub.openLink(func() bool { return flow != nil })
-	go openSharedSelection(u, func() *canvas.TextFlow { return flow }, func() *canvas.ScrollView { return root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView) }, redraw, renderUI)
+	go u.shareUI.openSharedSelection(func() *canvas.TextFlow { return flow }, func() *canvas.ScrollView { return root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView) }, redraw, renderUI)
 	go func() {
 		// Ask the browser to keep what is saved in it (it may delete a site's storage when
 		// the disk is short); the answer is in #state.
