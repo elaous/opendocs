@@ -6,7 +6,7 @@ Source: `graphify-out/GRAPH_REPORT.md` (2,480 nodes, 7,914 edges, 130 communitie
 
 ### `ui` bridges 34 communities
 
-`ui` (`cmd/opendocs/main.go:51`) is the single state struct of package `main`. It has 287 edges: 165 methods spread across 38 files, plus 67 top-level functions that take it as a parameter. Its betweenness of 0.127 reflects that design, not an accidental dependency.
+`ui` (`cmd/opendocs/main.go:51`) is the single state struct of package `main`. It has 252 edges (measured 2026-12-18 after `graphify update .`; the report this document was written from showed 287, from a graph that still held files since moved out of the package) and a betweenness of about 0.124. 187 functions touch it. That reflects the design, not an accidental dependency.
 
 Consequences:
 

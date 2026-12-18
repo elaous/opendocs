@@ -121,9 +121,8 @@ func addonLabel(name string) string {
 	return name
 }
 
-// addonsPanel is the Add-ons tab: which add-ons this page has and, for those that keep models, the models with their
-// size and licence, to download or remove. Nothing is asked of an add-on until the button is pressed.
-func addonsPanel(u *ui, renderUI func()) xango.Node {
+// panel is the Add-ons tab.
+func (ad *addonsUI) panel(renderUI func()) xango.Node {
 	if addonsState.models == nil {
 		addonsState.models, addonsState.loading, addonsState.errs = map[string][]addons.Model{}, map[string]bool{}, map[string]string{}
 	}
@@ -146,7 +145,7 @@ func addonsPanel(u *ui, renderUI func()) xango.Node {
 		}
 		kids = append(kids, para("addons-present-"+s.Name, T("addons.present", "On this page."), false))
 		if s.Name == "piper" {
-			kids = append(kids, btn("addons-open-piper", T("addons.openVoices", "Reader voices…"), func() { u.tab = "voices"; renderUI() }, false))
+			kids = append(kids, btn("addons-open-piper", T("addons.openVoices", "Reader voices…"), func() { ad.deps.SetTab("voices"); renderUI() }, false))
 		}
 		if s.Models && a(s.Name).Get("models").Type() == js.TypeFunction {
 			ms, loaded := addonsState.models[s.Name]
@@ -223,7 +222,7 @@ func addonsPanel(u *ui, renderUI func()) xango.Node {
 									}
 								}
 								addonsState.msg = fmt.Sprintf(T("addons.installed", "%s is downloaded and can be used."), m.Label)
-								u.announce(addonsState.msg)
+								ad.deps.Announce(addonsState.msg)
 							}
 							renderUI()
 						})

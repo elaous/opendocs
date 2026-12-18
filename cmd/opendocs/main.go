@@ -157,6 +157,7 @@ type ui struct {
 	shareLink           string // the link the Share tab shows
 	people              *people.State
 	shareToken          string     // a share link the person chose to use (#share=); sent with every request to the server
+	addonsUI            *addonsUI  // the Add-ons tab (addons.go)
 	speech              *speech.UI // the Speech tab: phrases to record, and dictation through a recogniser the person names
 	usage               *privacyUI // the Privacy tab: anonymous usage counts, off unless the person opts in
 	sa                  searchAll
@@ -177,6 +178,7 @@ func main() {
 	state := canvasdoc.State{Mode: canvas.ModeView, Pages: 3, Setup: components.DefaultPageSetup(), Source: sample, Note: "Floating note: click to edit, try (brackets and \"quotes\".", Styles: canvas.DefaultStyles(),
 		Comments: canvas.NewCommentSet(), Author: "you@example.com", Footnotes: canvas.NewFootnoteSet()}
 	u := &ui{title: "Quarterly report", menu: -1, tab: "format", drafts: map[string]string{}, replyNotes: map[string]string{}}
+	u.addonsUI = newAddonsUI(addonsDeps{Announce: func(msg string) { u.announce(msg) }, SetTab: func(tab string) { u.tab = tab }})
 	// The catalog has a font that is fetched from this site: picking it
 	// only adds it to the library; the file is downloaded (into the font
 	// store) the first time the text uses it.
@@ -611,7 +613,7 @@ func main() {
 		case "voices":
 			panel = readaloud.VoicesPanel(u.readHost(), renderUI)
 		case "addons":
-			panel = addonsPanel(u, renderUI)
+			panel = u.addonsUI.panel(renderUI)
 		case "scripts":
 			panel = scriptsPanel(&state, flowDoc{u, func() *canvas.TextFlow { return flow }, redraw}, func() []canvas.CommandInfo { return append(stage.Features.Commands(), builtinCommands()...) }, run, func() string { return flow.EditText() }, func(text string) bool { return insertAtCaret(stage, text, redraw) }, renderUI)
 		case "forms":
