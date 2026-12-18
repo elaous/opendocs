@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: check.sh — what every ui split MUST pass before the pull request: format, vet in every tag set, tests,
-# and a graphify-out/ with no local change. make lint is left to CI when the local Go version is too old.
+# string literals unchanged against main, and a graphify-out/ with no local change. make lint is left to CI when the local Go version is too old.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 gofmt -l cmd internal | (! grep .)
