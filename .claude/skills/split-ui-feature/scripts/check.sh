@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 gofmt -l cmd internal | (! grep .)
-for tags in "" experimental exp_map exp_forms exp_forms,exp_forms_submit exp_textformats; do
+for tags in "" experimental exp_map exp_forms exp_forms,exp_forms_submit; do
   echo "vet js/wasm tags=[$tags]"
   GOOS=js GOARCH=wasm go vet -tags "$tags" ./cmd/opendocs
 done

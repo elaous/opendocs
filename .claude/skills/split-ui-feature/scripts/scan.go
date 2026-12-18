@@ -2,7 +2,7 @@
 
 // Usage: go run .claude/skills/split-ui-feature/scripts/scan.go cmd/opendocs file.go [file.go ...]
 // Lists, for the given files, each function that takes ui and the ui fields and methods it uses, then the
-// functions elsewhere that call a method or function defined in those files. Names are matched, not types.
+// functions elsewhere that call a method or function defined in those files. Names are matched, not types, and names of two letters or fewer are ignored.
 package main
 
 import (
@@ -113,8 +113,10 @@ func main() {
 						}
 					}
 					calls[n.Sel.Name] = true
-				case *ast.Ident:
-					calls[n.Name] = true
+				case *ast.CallExpr:
+					if id, ok := n.Fun.(*ast.Ident); ok {
+						calls[id.Name] = true
+					}
 				}
 				return true
 			})
@@ -136,7 +138,7 @@ func main() {
 		}
 		var hit []string
 		for name := range defined {
-			if x.calls[name] {
+			if len(name) > 2 && x.calls[name] {
 				hit = append(hit, name)
 			}
 		}
