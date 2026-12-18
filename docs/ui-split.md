@@ -127,59 +127,63 @@ After the second split, the steps become a skill in `.claude/skills` with a scri
 
 ## Addendum: the second set
 
-The six features are split and `searchall.go` and `folder.go` are done; `ui` reads degree 169 and betweenness 0.082, against a target below 150. What is left is not a file but four groups of code that `extras.go`, `serverstore_js.go`, `away.go` and `a11ymirror.go` hold. This addendum is the design for them. It follows the pattern above; the exceptions are named.
+Status: **proposed, awaiting approval**. No code moves until the maintainer approves this addendum; the sections above stay approved (PLAN.md, Phase 6, step 3). An Opus review of the first draft (PR #165) changed this version.
+
+The six features are split, and `searchall.go` and `folder.go` are done; `ui` reads degree 169 and betweenness 0.082, against a target below 150. What is left is not a file but four groups of code in `extras.go`, `serverstore_js.go`, `away.go` and `a11ymirror.go`. This addendum follows the pattern above. Its exceptions are named. Line numbers are those of `main` on 2026-12-18; the earlier line numbers in this document are stale and a pull request MUST NOT rely on them. None of the four files has a build-tagged variant, so rule 7 does not apply, and each new `*_ui.go` file MUST start with `//go:build js && wasm`.
 
 ### How the groups were found
 
-Each function of the four files was scanned with `scan.go` for the `ui` fields and methods it touches. The "pairs" below are the (function, member) pairs of the group's functions, a rough measure of the edges a split can remove. The earlier splits removed between 0.3 and 1 edge per pair once the dependency closures in `main()` were counted back in, so the estimates are ranges. They MUST be replaced by the measured numbers in each pull request.
+Each function of the four files was scanned with `.claude/skills/split-ui-feature/scripts/scan.go`. "Pairs" are the (function, `ui` member) pairs of the group's functions, a rough measure of the edges a split can remove; "outside call sites" are the places outside the group that call into it (the cross-feature edges). The earlier splits removed between 0.3 and 1 edge per pair once the dependency closures in `main()` were counted back in, so the estimates are ranges. Each pull request MUST record the measured numbers.
 
-| Group | Type | Pairs | Estimated `ui` degree after |
-|---|---|---|---|
-| Check tab and gated export | `checkUI` | 8 | 169 to about 165 |
-| Reading copy (accessibility mirror) | `a11yUI` | 12 | about 165 to 159 |
-| Share link and server target | `shareUI` | 20 | about 159 to 147 |
-| Collaboration notices | `collabUI` | 30 | about 147 to 130 |
+| Group | Type | Pairs | Outside call sites | `ui` degree after it, at 0.3 / 0.6 edges per pair |
+|---|---|---|---|---|
+| Check tab and gated export | `checkUI` | 8 | 3 | about 167 / 164 |
+| Reading copy (accessibility mirror) | `a11yUI` | 12 | 8 | about 163 / 157 |
+| Share link and server target | `shareUI` | 20 | 8 | about 157 / 145 |
+| Collaboration notices | `collabUI` | 30 | 9 | about 148 / about 127 |
 
-The order is by cross-feature edges, fewest first. The split MUST stop when a measurement reads below 150 and the maintainer MUST then be asked whether to continue; the estimates say `shareUI` is the first point at which that can happen.
+The order is by outside call sites, fewest first. At the low rate the four splits together reach about 148, so the target is met only after `collabUI`, if at all; at the high rate `shareUI` already reads below 150. The splits MUST run in this order, and the maintainer MUST be asked after each whether to continue once a measurement reads below 150. If it still reads 150 or more after `collabUI`, the work stops there and the remaining options (for example `hold` with `locks.go`, or `readHost`) go to the maintainer as a new design.
 
 ### 7. Check tab and gated export (`checkUI`)
 
-- Fields: `check` (`checkState`). `floating` (the callback that lists floating objects) stays in `ui`: `main()` assigns it from the canvas root at `main.go:228`.
-- Functions: `gatedExport`, `checkPanel`; `fixLabel`, `exportGate`, `operatorGateFloor` and `checkState` already take no `ui`.
-- Dependencies: `Announce`, `SetTab`, `Title`, `Floating` (a getter), `Export func(format string, doc docfile.Document) (string, []byte, string, error)` for `u.transfer.Export`.
-- `gatedExport` is the saver's export hook (`main.go:451`) and is called at `main.go:785`; both become `u.checkUI.gatedExport`. The accessibility and export tests (`e2e_a11y_test.go`, `e2e_a11y_rules_test.go`, `e2e_exporthtml_test.go`) MUST run by name.
+- Fields: `check` (a `checkState` value) and `floating` (the callback that lists floating objects; only `checkPanel` reads it, so it moves). `main()` assigns it at `main.go:228` as `u.checkUI.floating = ...`. `checkPanel` keeps its `!= nil` check.
+- Functions: `gatedExport`, `checkPanel`. `fixLabel`, `exportGate` and `operatorGateFloor` take no `ui`; `checkState` is a type that moves into the file with the field.
+- Dependencies: `Announce`, `SetTab`, `Title`, `Export func(format string, doc docfile.Document) (string, []byte, string, error)` for `u.transfer.Export`. `transfer` stays in `ui`: `console.go`, `scripts_doc.go` and `main.go` read it.
+- `gatedExport` is the saver's export hook (`main.go:451`) and is called at `main.go:785`; both become `u.checkUI.gatedExport`. The tests in `e2e_a11y_test.go`, `e2e_a11y_rules_test.go` and `e2e_exporthtml_test.go` MUST run, selected by their `Test` names.
 
 ### 8. Reading copy (`a11yUI`)
 
-- Tests: `e2e_mirror_test.go` and `e2e_mirror_caret_test.go` MUST run by name.
-- Fields: `a11yCache`, `a11ySig`, `mirrorAt`, `mirrorSig`, `mirrorWriting`, `mirrorWroteAt`. `main.go:370` resets `a11ySig` and `a11yCache` when a document opens; that becomes one method, `reset()`, called from the same place.
-- Functions: `a11yBlocks`, `mirrorBlocks`, `mirrorSignature`, `watchMirrorSelection`, `followCaret`; `mirrorComments` and `a11yObjects` already take no `ui`.
-- Dependencies: `Title` (a getter). `followCaret` reads the caret state held by the feature itself, so no other dependency is expected.
-- `u.followCaret(flow, u.a11yCache)` in the draw callback (`main.go:1102`) becomes `u.a11yUI.followCaret(flow)`.
+- Fields: `a11yCache`, `a11ySig`, `mirrorAt`, `mirrorSig`, `mirrorWriting`, `mirrorWroteAt`.
+- Functions: `a11yBlocks`, `mirrorBlocks`, `mirrorSignature`, `watchMirrorSelection`, `followCaret`. `mirrorComments` and `a11yObjects` take no `ui`.
+- Outside callers, which MUST go through `u.a11yUI`: `main.go:948` (`mirrorBlocks`), `main.go:1196` (`watchMirrorSelection`), `readhost.go:22` (`a11yBlocks`; `readHost` stays in the shell, section 3), `a11ymirror.go:193` and `:196` (inside the group), and the block at `main.go:1095-1102`, which reads and writes `mirrorSig`, `mirrorAt` and `a11yCache`.
+- Exception to rule 4: the block at `main.go:1095-1102` moves into one method of `a11yUI`, `afterDraw(flow *canvas.TextFlow) (changed bool)`, with the same statements in the same order; the shell calls `renderUI()` when it returns true. `followCaret` loses its `blocks` argument and reads `a11yCache` itself. These are the only signature changes in the group.
+- `main.go:370` is inside `clearEditor`, which runs when locking closes the document; it resets `a11ySig` and `a11yCache` (and `shareLink`, section 9) in one assignment. It becomes `u.a11yUI.reset()` and `u.shareUI.link = ""`, called in the same place; one statement split in two does not change the behaviour.
+- Dependencies: `Title` (a getter). The tests in `e2e_mirror_test.go`, `e2e_mirror_caret_test.go`, `e2e_readervoices_test.go` and `e2e_readmarks_test.go` MUST run, selected by their `Test` names (read aloud calls `a11yBlocks`).
 
 ### 9. Share link and server target (`shareUI`)
 
-- Fields: `shareToken`, `shareLink`. `main.go:370` resets `shareLink` and `main.go:1120` writes it into `#state` (`"share"`): both go through `u.shareUI.link`.
-- Functions: `serverStore`, `useShareLink`, `stopShareLink`, `applyServerTarget`, `syncServerTarget` (`serverstore_js.go`; the last two stayed in `ui` when encryption was split, as `docs/ui-split.md` section 6 had put them in `encUI`: this supersedes that sentence), `sharePanel`, `openSharedSelection` (`extras.go`).
-- Dependencies: `Saver`, `Enc` (a getter of `*enc.UI`, because feature types MUST NOT reference `encUI`), `People` (a getter: `u.people` is assigned late), `Message` (a setter of `u.message`), `Title`, `SetTab`.
-- `people.Links.Use` and `Stop` (`main.go:470`) and `Dir().Host.Changed` (`main.go:429`) are assigned from `main()` to the new methods.
-- The browser tests `e2e_share_test.go`, `e2e_links_test.go`, `e2e_openlink_test.go`, `e2e_serverstore_test.go` and `e2e_serverenc_test.go` MUST run by name, because `syncServerTarget` reads both stores.
+- Fields: `shareToken`, `shareLink`. `main.go:370` resets `shareLink` and `main.go:1120` writes it into `#state` (`"share"`); both go through `u.shareUI.link`.
+- Functions: `serverStore`, `useShareLink`, `stopShareLink`, `applyServerTarget`, `syncServerTarget` (`serverstore_js.go`), `sharePanel`, `openSharedSelection` (`extras.go`). Section 6 placed `applyServerTarget` and `syncServerTarget` in `encUI`; they stayed in `ui` when encryption was split, and this section supersedes that sentence.
+- Outside callers, which MUST go through `u.shareUI`: `main.go:438` (`Dir().Host.Changed = u.syncServerTarget`), `:439` (`applyServerTarget`), `:470` (`people.Links.Use` and `Stop`), `:475` (`serverStore`, inside `u.people.Remote`), `:754` (`sharePanel`), `:1222` (`openSharedSelection`).
+- Dependencies: `Saver` (a getter: `u.saver` is assigned at `main.go:428`), `Enc` (a getter of `*enc.UI`: `serverStore` reads `Dir()` and `syncServerTarget` calls `Render()`; feature types MUST NOT reference `encUI`), `People` (a getter: `u.people` is assigned at `:468`), `Message` (a setter of `u.message`), `Title`, `SetTab`.
+- The tests in `e2e_share_test.go`, `e2e_links_test.go`, `e2e_openlink_test.go`, `e2e_serverstore_test.go`, `e2e_serverenc_test.go` and `e2e_peopleserver_test.go` MUST run, selected by their `Test` names.
 
 ### 10. Collaboration notices (`collabUI`)
 
-- Fields: `collab`, `collabTimer`, `collabConflicts`, `collabMerged`, `collabRejected`, `mentionSaid`, `mentionsTold`, `commentsSeen`, and `away` (`awayState`, which only `noteAway` and `awayPanel` use).
-- Functions: `noteCollab`, `sayWhere`, `noteComments`, `myHandle`, `noteMentions`, `sealComments`, `syncItem` (`extras.go`); `noteAway`, `awayPanel` (`away.go`); `commentSeen`, `authorOrSomeone` and `commentSignature` already stand alone. `myHandle` and `sealComments` have callers in `main_panels.go`, which go through `u.collabUI`.
-- Dependencies: `Announce`, `Live` (a getter: `live` is set when the page opens on a shared document, and `main_live.go` reads it too, so it stays in `ui`), `People` (a getter), `State` (a getter of the document state, as `forms` does), `Current` (a getter of the current-document key, used by `noteAway`).
-- `collabMerged` and `collabRejected` are counts the shell never reads. They move with the group.
-- This is the largest group and the most coupled: `noteCollab` calls `noteAway`, `noteComments` and `noteMentions` and writes `mentionSaid`, which the next call of `noteMentions` reads. The methods keep their bodies and the order of their calls. The browser tests that cover comments, mentions, presence and the offline merge (`e2e_mentions_test.go`, `e2e_live_test.go`, `e2e_live_refused_test.go`, `e2e_people_test.go` and `e2e_peopleserver_test.go`) MUST run by name.
+- Fields: `collab`, `collabTimer`, `collabConflicts`, `collabMerged`, `collabRejected`, `mentionSaid`, `mentionsTold`, `commentsSeen`, and `away` (`awayState`; only `noteAway` and `awayPanel` use it). `commentSig` (`main.go:93`, `:1089-1090`) exists only to trigger `noteCollab`; it moves with the group, and the block at `main.go:1089-1092` becomes a method, `collabUI.commentsChanged(set *canvas.CommentSet, renderUI func())`, the same statements in the same order.
+- Functions: `noteCollab`, `sayWhere`, `noteComments`, `myHandle`, `noteMentions`, `sealComments`, `syncItem` (`extras.go`); `noteAway`, `awayPanel` (`away.go`). `commentSeen` is a type that moves with `commentsSeen`; `authorOrSomeone` and `commentSignature` take no `ui`.
+- Outside callers, which MUST go through `u.collabUI`: `main_panels.go:267` and `pushnotify.go:249` (`myHandle`), `main_panels.go` (`sealComments`), `main_live.go:81` and `main.go:1091` (`noteCollab`), `main_live.go:149` (`sayWhere`), `main_live.go:155` (`awayPanel`), `main.go:933` (`syncItem`).
+- Dependencies: `Announce`; `Live` (a getter: `live` is set when the page opens on a shared document and `main_live.go` reads it, so it stays in `ui`); `People` (a getter); `State` (a getter of the document state, as `forms` does); `Current func() func() docfile.Document`, a getter that returns the function itself, because `noteAway` checks `u.current != nil` (`away.go:35` and `:44`) before it calls it. `current` stays in `ui`: `public.go:134` and `main.go:417` use it.
+- `noteCollab` calls `noteAway`, `noteComments` and `noteMentions`, and `mentionSaid` is written in `noteMentions` and consumed, then cleared, in `noteCollab`. The methods keep their bodies and the order of their calls. `collabMerged` and `collabRejected` are not read by the shell.
+- The tests in `e2e_mentions_test.go`, `e2e_live_test.go`, `e2e_live_refused_test.go`, `e2e_people_test.go`, `e2e_peopleserver_test.go`, `e2e_queue_test.go` (`TestWhatOthersChangedWhileOffline` is the only test of the away panel) and `e2e_push_test.go` (it goes through `myHandle`) MUST run, selected by their `Test` names.
 
 ### What stays in `ui`
 
-`announce` and `announcement`, `floating`, `live`, `people`, `message`, `title`, `tab`, `saver` and `stateRef` stay: they are the shell, or state the shell and several features share. `hold` stays until `locks.go` is split, as before.
+`announce` and `announcement`, `live`, `people`, `message`, `title`, `tab`, `saver`, `stateRef`, `current` and `transfer` stay: they are the shell, or state the shell and several features share. `hold` stays until `locks.go` is split, as before.
 
 ### Open questions for approval
 
-1. **Stopping rule.** Split in the order above and stop at the first measurement below 150 to ask, or do all four?
-2. **Betweenness.** It rose from 0.067 to 0.082 with the search-all split. Degree remains the target; record both, as before. Is a rise in betweenness a reason to stop?
-3. **`away` with collaboration.** Keep `away.go` in `collabUI` (recommended: only `noteCollab` calls it), or split it later?
-4. **`syncServerTarget` and `encUI`.** `shareUI` takes `Enc` as a getter. Accept this, or move `syncServerTarget`'s `Render` call into the shell?
+1. **Stopping rule.** Split in the order above, asking the maintainer after each split once a measurement reads below 150, or run all four regardless (recommended: ask, because the target may be met after `shareUI`)?
+2. **Betweenness.** It rose from 0.067 to 0.082 with the search-all split. Degree is the target; both are recorded. Is a rise in betweenness a reason to stop?
+3. **`away` with collaboration.** Keep `away.go` in `collabUI` (recommended: only `noteCollab` calls `noteAway`, and only the shell's `livePresence` calls `awayPanel`), or split it later?
+4. **`shareUI` and the encrypted store.** Accept `Enc func() *enc.UI` (recommended), or narrower dependencies, `Dir func() *enc.Dir` and `RenderEnc func()`, which add one dependency and name exactly what the group uses?
