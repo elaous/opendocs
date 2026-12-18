@@ -126,7 +126,7 @@ type ui struct {
 	a11yUI              *a11yUI
 	announcement        string
 	spell               spellState
-	lang                langState
+	langUI              *langUI
 	statsSig            string // the counts the status bar and Stats tab last showed
 	shareUI             *shareUI
 	people              *people.State
@@ -155,6 +155,11 @@ func main() {
 	u := &ui{title: "Quarterly report", menu: -1, tab: "format", drafts: map[string]string{}, replyNotes: map[string]string{}}
 	u.addonsUI = newAddonsUI(addonsDeps{Announce: func(msg string) { u.announce(msg) }, SetTab: func(tab string) { u.tab = tab }})
 	u.formsUI = newFormsUI(u)
+	u.langUI = newLangUI(langDeps{
+		Announce:   func(msg string) { u.announce(msg) },
+		DocLang:    func() string { return u.docLang },
+		SetDocLang: func(code string) { u.docLang = code },
+	})
 	u.searchAllUI = newSearchAllUI(searchAllDeps{
 		Saver:       func() *saver.Session { return u.saver },
 		Announce:    func(msg string) { u.announce(msg) },
@@ -374,8 +379,7 @@ func main() {
 		u.find, u.spell.spans, u.spell.words, u.spell.text = findState{}, nil, nil, ""
 		// What was translated or found wrong in the text, and the replies typed to its comments, are
 		// the document's text too: not left on screen behind a lock.
-		u.lang.translated, u.lang.transText, u.lang.issues, u.lang.text = "", "", nil, ""
-		u.lang.selFrom, u.lang.selTo, u.lang.checked, u.lang.err = 0, 0, false, ""
+		u.langUI.reset()
 		u.drafts = map[string]string{}
 		u.navSig, u.statsSig = "", ""
 		u.shareUI.link = ""
@@ -695,7 +699,7 @@ func main() {
 			}
 		case "language":
 			if flow != nil {
-				panel = xango.Frag(langPanel(u, &state, func() *canvas.TextFlow { return flow }, func() { root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView).RevealPending() }, redraw, renderUI),
+				panel = xango.Frag(u.langUI.langPanel(&state, func() *canvas.TextFlow { return flow }, func() { root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView).RevealPending() }, redraw, renderUI),
 					writingHelp(u, &state, func() *canvas.TextFlow { return flow }, redraw, renderUI))
 			}
 		case "migrate":
@@ -1121,7 +1125,7 @@ func main() {
 			renderUI()
 		}
 		b, _ := json.Marshal(map[string]any{
-			"hyphenate": state.Hyphenate, "columns": columnCount, "columnConfig": columnCfg, "language": map[string]any{"translate": u.translator() != nil, "grammar": u.grammarChecker() != nil, "issues": len(u.lang.issues), "translated": u.lang.translated, "error": u.lang.err, "busy": u.lang.busy},
+			"hyphenate": state.Hyphenate, "columns": columnCount, "columnConfig": columnCfg, "language": map[string]any{"translate": u.langUI.translator() != nil, "grammar": u.langUI.grammarChecker() != nil, "issues": len(u.langUI.lang.issues), "translated": u.langUI.lang.translated, "error": u.langUI.lang.err, "busy": u.langUI.lang.busy},
 			"stats": statsState(stats), "share": u.shareUI.link, "drafts": len(u.drafts), "people": u.people.List(), "links": u.people.Links.Snapshot(), "usage": u.usage.state(), "encryption": u.encUI.enc.State(), "spell": map[string]any{"enabled": u.spell.enabled, "checked": u.spell.text != "", "words": len(u.spell.words), "spans": len(u.spell.spans)}, "find": map[string]any{"open": u.find.open, "count": len(u.find.matches), "current": u.find.cur, "error": u.find.err, "query": u.find.opts.Query},
 			"mode": state.Mode.String(), "features": names, "commands": len(stage.Features.Commands()),
 			"elements": cxango.Elements(), "editing": editing, "cursors": cursors, "text": text,
@@ -1145,7 +1149,7 @@ func main() {
 			renderCanvas()
 		}
 	}
-	u.setupLanguage(func(k string) string {
+	u.langUI.setupLanguage(func(k string) string {
 		q := js.Global().Get("URLSearchParams").New(js.Global().Get("location").Get("search"))
 		if q.Call("has", k).Bool() {
 			return q.Call("get", k).String()

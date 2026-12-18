@@ -69,9 +69,9 @@ func (llmGrammar) Check(ctx context.Context, text string) ([]grammar.Issue, erro
 
 // grammarChecker is what the Language tab checks grammar with: the model server named in the page's address, else the
 // add-on, else nothing.
-func (u *ui) grammarChecker() grammar.Checker {
-	if u.lang.grammar != nil {
-		return u.lang.grammar
+func (lu *langUI) grammarChecker() grammar.Checker {
+	if lu.lang.grammar != nil {
+		return lu.lang.grammar
 	}
 	if llmAddon() {
 		return llmGrammar{}
