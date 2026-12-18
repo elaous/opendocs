@@ -43,6 +43,7 @@ lint:
 E2E_EXPERIMENTAL_RUN ?= TestFormFields|TestAFormFieldInATableCell|TestInsertAMap|TestATextFileOpensForReading
 E2E_TIMEOUT ?= 75m
 E2E_FLAGS ?=
+export CHROMIUM ?= $(CURDIR)/scripts/chromium.sh
 
 .PHONY: e2e-test
 e2e-test:

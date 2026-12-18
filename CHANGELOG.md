@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Run the browser suite through `scripts/chromium.sh`: the real Openverse and Chromium update hosts no longer resolve, and the nightly uploads each browser's log and network log as `e2e-browser-logs`.
 - Add Phase 6 to `PLAN.md`, the split of the `ui` struct by feature.
 - Pin gojiberry at `v0.1.3`, the release that adds `wasmdist -shell`.
 - Add the `merge-pr` skill: the draft, review and merge procedure, with a script that checks a pull request is ready to merge.

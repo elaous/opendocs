@@ -132,6 +132,9 @@ GOJIBERRY_REQUIRE_BROWSER=1 go test -tags e2e -count=1 -run TestAboutTab ./e2e  
   set it yourself when you run `go test` directly.
 - Chromium is found from the `CHROMIUM` environment variable, then `PLAYWRIGHT_CHROMIUM`, then `/opt/pw-browsers/chromium`,
   then `chromium`, `chromium-browser`, `google-chrome`, `google-chrome-stable` or `chrome` on `PATH`.
+- The make targets set `CHROMIUM` to `scripts/chromium.sh`, which finds the browser from `CHROMIUM_REAL` and then the same
+  list, makes `api.openverse.org` and `redirector.gvt1.com` fail to resolve, and, with `E2E_BROWSER_LOGS=DIR`, writes each
+  browser's log and network log there (the network log is cut off where the browser was killed).
 - `make vet` and `make lint` also type-check the e2e files with `-tags e2e` and the experimental tag sets above, so they stay compilable.
 - Flaky: in gojiberry's history `TestDraftDescriptionFromTheDescribeAddon` failed once in a full run. It passed in the
   full run made when the suite was moved here. Re-run a failure before treating it as a regression.
