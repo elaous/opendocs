@@ -53,7 +53,7 @@ type langDeps struct {
 
 func newLangUI(deps langDeps) *langUI { return &langUI{deps: deps} }
 
-// reset forgets what was translated or found wrong in the closed document.
+// reset clears the translation and grammar results.
 func (lu *langUI) reset() {
 	lu.lang.translated, lu.lang.transText, lu.lang.issues, lu.lang.text = "", "", nil, ""
 	lu.lang.selFrom, lu.lang.selTo, lu.lang.checked, lu.lang.err = 0, 0, false, ""
