@@ -18,7 +18,7 @@ const serverTarget = "server"
 type shareUI struct {
 	deps  shareDeps
 	link  string // the link the Share tab shows
-	token string // a share link the person chose to use (#share=); sent with every request to the server
+	token string // a chosen share link (#share=), sent to the server
 }
 
 type shareDeps struct {
