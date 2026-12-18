@@ -528,6 +528,21 @@ func selectionLanguageMenu(u *ui, flow func() *canvas.TextFlow, redraw, refocus,
 	return items
 }
 
+type checkUI struct {
+	deps     checkDeps
+	check    checkState
+	floating func() []a11ycheck.Object // the floating pictures and tables of the page, for the Check tab
+}
+
+type checkDeps struct {
+	Announce func(string)
+	SetTab   func(string)
+	Title    func() string
+	Export   func(format string, doc docfile.Document) (string, []byte, string, error)
+}
+
+func newCheckUI(deps checkDeps) *checkUI { return &checkUI{deps: deps} }
+
 // checkState is the Check tab: whether a check has run on this page and what it found.
 type checkState struct {
 	ran      bool
@@ -578,31 +593,31 @@ func exportGate() a11ycheck.GateMode {
 
 // gatedExport is the export of the page: the document is checked first when the gate asks for it, an
 // export with errors is refused unless the person allowed this one, or is done with a warning.
-func (u *ui) gatedExport(format string, doc docfile.Document) (string, []byte, string, error) {
+func (cu *checkUI) gatedExport(format string, doc docfile.Document) (string, []byte, string, error) {
 	mode := exportGate()
 	gateSaid := false // the gate has already announced the export, and one announcement is heard at a time
 	if mode != a11ycheck.GateAllow {
 		findings := a11ycheck.Check(doc, a11ycheck.Options{})
 		floor := operatorGateFloor()
-		allow, errs := mode.Decide(findings, u.check.override && a11ycheck.OverrideAllowed(floor))
+		allow, errs := mode.Decide(findings, cu.check.override && a11ycheck.OverrideAllowed(floor))
 		if !allow {
 			if floor == a11ycheck.GateBlock {
 				return "", nil, "", errors.New(T("check.blockedByOperator", "Not exported: the document has %d accessibility errors, and this site does not allow exporting a document with them. Fix them in the Check tab.", errs))
 			}
 			return "", nil, "", errors.New(T("check.blocked", "Not exported: the document has %d accessibility errors. Fix them in the Check tab, or allow this export there.", errs))
 		}
-		u.check.override = false
+		cu.check.override = false
 		if errs > 0 {
-			u.announce(T("check.exportedWith", "Exported with %d accessibility errors", errs))
+			cu.deps.Announce(T("check.exportedWith", "Exported with %d accessibility errors", errs))
 			gateSaid = true
 		}
 	}
-	file, data, mime, err := u.transfer.Export(format, doc)
+	file, data, mime, err := cu.deps.Export(format, doc)
 	if err == nil {
 		// Whatever the way to export, the person hears what the format left out (the Files tab lists it).
 		rep, _ := remote.Fidelity(filesworker.CallFiles, format, doc)
 		if n := len(rep.Losses); n > 0 && !gateSaid {
-			u.announce(Tn("fidelity.announce", "Exported: %d thing left out or simplified in the %s file. The Files tab lists them.", "Exported: %d things left out or simplified in the %s file. The Files tab lists them.", n, format))
+			cu.deps.Announce(Tn("fidelity.announce", "Exported: %d thing left out or simplified in the %s file. The Files tab lists them.", "Exported: %d things left out or simplified in the %s file. The Files tab lists them.", n, format))
 		}
 	}
 	return file, data, mime, err
@@ -610,48 +625,48 @@ func (u *ui) gatedExport(format string, doc docfile.Document) (string, []byte, s
 
 // checkPanel is the Check tab: it runs the document's accessibility check (package a11ycheck) and lists
 // the findings, each with a button that moves the caret to it.
-func checkPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, redraw, renderUI func()) xango.Node {
-	props := components.CheckPanelProps{Checked: u.check.ran}
-	for _, f := range u.check.findings {
+func (cu *checkUI) checkPanel(state *canvasdoc.State, flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, redraw, renderUI func()) xango.Node {
+	props := components.CheckPanelProps{Checked: cu.check.ran}
+	for _, f := range cu.check.findings {
 		props.Findings = append(props.Findings, components.CheckFinding{
 			Rule: f.Rule, Severity: f.Severity.String(), Message: f.Message, Fix: f.Fix, Text: f.Text, FixLabel: fixLabel(f)})
 	}
-	props.Gate, props.Overridden = string(exportGate()), u.check.override
+	props.Gate, props.Overridden = string(exportGate()), cu.check.override
 	props.GateFloor = string(operatorGateFloor())
 	props.OnGate = func(mode string) {
 		if m := a11ycheck.GateMode(mode); m.AtLeast(operatorGateFloor()) != m {
 			return // below the operator's minimum
 		}
 		lsSet(exportGateKey, mode)
-		u.check.override = false
+		cu.check.override = false
 		renderUI()
 	}
-	props.OnOverride = func() { u.check.override = !u.check.override; renderUI() }
+	props.OnOverride = func() { cu.check.override = !cu.check.override; renderUI() }
 	run := func() {
 		fl := flow()
 		if fl == nil {
 			return
 		}
-		u.check.findings = a11ycheck.Check(docfile.FromFlow(u.title, fl), a11ycheck.Options{})
-		if u.floating != nil { // the page's floating pictures and tables follow the text's findings
-			u.check.findings = append(u.check.findings, a11ycheck.CheckObjects(u.floating())...)
+		cu.check.findings = a11ycheck.Check(docfile.FromFlow(cu.deps.Title(), fl), a11ycheck.Options{})
+		if cu.floating != nil { // the page's floating pictures and tables follow the text's findings
+			cu.check.findings = append(cu.check.findings, a11ycheck.CheckObjects(cu.floating())...)
 		}
-		u.check.ran = true
-		switch n := len(u.check.findings); n {
+		cu.check.ran = true
+		switch n := len(cu.check.findings); n {
 		case 0:
-			u.announce(T("check.announceNone", "Accessibility check: nothing found"))
+			cu.deps.Announce(T("check.announceNone", "Accessibility check: nothing found"))
 		default:
-			u.announce(T("check.announce", "Accessibility check: %d findings", n))
+			cu.deps.Announce(T("check.announce", "Accessibility check: %d findings", n))
 		}
 		renderUI()
 	}
 	props.OnCheck = run
 	props.OnFix = func(i int) {
 		fl := flow()
-		if fl == nil || i < 0 || i >= len(u.check.findings) || !state.Role.CanEdit() {
+		if fl == nil || i < 0 || i >= len(cu.check.findings) || !state.Role.CanEdit() {
 			return
 		}
-		f := u.check.findings[i]
+		f := cu.check.findings[i]
 		switch f.Action {
 		case a11ycheck.ActionHeadingLevel:
 			fl.SetCursors([]canvas.Cursor{canvas.At(f.Offset)})
@@ -681,7 +696,7 @@ func checkPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scr
 			}
 			fl.SetCursors([]canvas.Cursor{canvas.At(f.Offset)})
 		case a11ycheck.ActionDescribe:
-			u.tab = "images"
+			cu.deps.SetTab("images")
 			fl.GotoOffset(f.Offset)
 			scroller().RevealPending()
 			redraw()
@@ -693,14 +708,14 @@ func checkPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scr
 	}
 	props.OnGo = func(i int) {
 		fl := flow()
-		if fl == nil || i < 0 || i >= len(u.check.findings) {
+		if fl == nil || i < 0 || i >= len(cu.check.findings) {
 			return
 		}
-		if u.check.findings[i].Offset < 0 { // a floating object has no place in the text: it is named in the message
-			u.announce(u.check.findings[i].Text)
+		if cu.check.findings[i].Offset < 0 { // a floating object has no place in the text: it is named in the message
+			cu.deps.Announce(cu.check.findings[i].Text)
 			return
 		}
-		fl.GotoOffset(u.check.findings[i].Offset)
+		fl.GotoOffset(cu.check.findings[i].Offset)
 		scroller().RevealPending()
 		redraw()
 		renderUI()

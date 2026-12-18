@@ -61,7 +61,7 @@ type ui struct {
 	title                        string
 	menu                         int    // open menu, or -1
 	tab                          string // sidebar tab: format, symbols, keys
-	check                        checkState
+	checkUI                      *checkUI
 	noteEd                       *components.NoteEditor // the dialog a footnote is typed in
 	fidelity                     fidelity.State         // the Import/Export tab's report of what a format loses
 	collab                       components.CollabAnnouncer
@@ -89,13 +89,12 @@ type ui struct {
 	elements        elementsForm // the equation being typed and the last message of the equation and code parts of the tab
 	sugg            suggestState
 	ghost           ghostUI
-	stateRef        *canvasdoc.State          // the document state, for what the announcer needs of it
-	commentSig      string                    // how many comments, replies and resolved threads there were when last looked at
-	mentionsRead    map[string]bool           // mentions of the local person marked as read (canvas.MentionNotice.Key), kept in the browser (mentionread.go)
-	mentionsReadFor string                    // the title of the document mentionsRead was loaded for
-	mentionsTold    map[string]bool           // mentions already announced
-	commentsSeen    map[string]commentSeen    // the comments already known (their replies and whether resolved), to find what others do
-	floating        func() []a11ycheck.Object // the floating pictures and tables of the page, for the Check tab
+	stateRef        *canvasdoc.State       // the document state, for what the announcer needs of it
+	commentSig      string                 // how many comments, replies and resolved threads there were when last looked at
+	mentionsRead    map[string]bool        // mentions of the local person marked as read (canvas.MentionNotice.Key), kept in the browser (mentionread.go)
+	mentionsReadFor string                 // the title of the document mentionsRead was loaded for
+	mentionsTold    map[string]bool        // mentions already announced
+	commentsSeen    map[string]commentSeen // the comments already known (their replies and whether resolved), to find what others do
 	format          canvas.Format
 	caretFmt        canvas.Format // the format at the caret, for the toolbar buttons that are on or off
 	catalog         []fonts.Font
@@ -175,6 +174,14 @@ func main() {
 		FindOptions: func() canvas.FindOptions { return u.find.opts },
 		SearchKey:   func(target string) ([]byte, searchindex.SealedVault) { return u.encUI.searchKeyFor(target) },
 	})
+	u.checkUI = newCheckUI(checkDeps{
+		Announce: func(msg string) { u.announce(msg) },
+		SetTab:   func(tab string) { u.tab = tab },
+		Title:    func() string { return u.title },
+		Export: func(format string, doc docfile.Document) (string, []byte, string, error) {
+			return u.transfer.Export(format, doc)
+		},
+	})
 	u.folderUI = newFolderUI(folderDeps{Saver: func() *saver.Session { return u.saver }})
 	u.encUI = newEncUI(encDeps{Saver: func() *saver.Session { return u.saver }})
 	u.speechUI = newSpeechUI(speechDeps{Enc: func() *enc.UI { return u.encUI.enc }})
@@ -225,7 +232,7 @@ func main() {
 		return
 	}
 	root := cxango.NewRoot(stage)
-	u.floating = func() []a11ycheck.Object { return floatingObjects(root) }
+	u.checkUI.floating = func() []a11ycheck.Object { return floatingObjects(root) }
 	root.Redraw = redraw
 	defaults := stage.EffectiveKeymap()
 	stage.Keymap = keymap.DecodeKeymap(lsGet(keymapKey)) // the person's own bindings from an earlier visit
@@ -448,7 +455,7 @@ func main() {
 	u.folderUI.restoreFolder()
 	u.saver.Deliver = transfer.Download
 	u.saver.Pick = transfer.PickFile
-	u.saver.Export = u.gatedExport
+	u.saver.Export = u.checkUI.gatedExport
 	u.saver.Link = func(kind, id string) string {
 		if kind == "folder" {
 			return share.FolderPath(pageBase(), id)
@@ -643,7 +650,7 @@ func main() {
 		case "images":
 			panel = u.imagesUI.imagesPanel(&state, func() *canvas.TextFlow { return flow }, func() *canvas.ScrollView { return root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView) }, redraw, renderUI)
 		case "check":
-			panel = checkPanel(u, &state, func() *canvas.TextFlow { return flow }, func() *canvas.ScrollView { return root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView) }, redraw, renderUI)
+			panel = u.checkUI.checkPanel(&state, func() *canvas.TextFlow { return flow }, func() *canvas.ScrollView { return root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView) }, redraw, renderUI)
 		case "review":
 			panel = reviewPanel(u, &state, func() *canvas.TextFlow { return flow }, redraw, refocus, renderUI)
 		case "comments":
@@ -782,7 +789,7 @@ func main() {
 						doc := currentDoc()
 						u.message = T("files.working", "Working…")
 						go func() {
-							file, data, mime, err := u.gatedExport(name, doc)
+							file, data, mime, err := u.checkUI.gatedExport(name, doc)
 							if err != nil {
 								u.message = err.Error()
 							} else {
