@@ -57,30 +57,25 @@ import (
 
 // ui is the DOM side's state.
 type ui struct {
-	folderUI                     *folderUI
-	title                        string
-	menu                         int    // open menu, or -1
-	tab                          string // sidebar tab: format, symbols, keys
-	checkUI                      *checkUI
-	noteEd                       *components.NoteEditor // the dialog a footnote is typed in
-	fidelity                     fidelity.State         // the Import/Export tab's report of what a format loses
-	collab                       components.CollabAnnouncer
-	collabTimer                  bool
-	current                      func() docfile.Document // the document as it is being edited now
-	away                         awayState
-	theme                        themes.State
-	themeLib                     themes.Library
-	collabConflicts              int
-	collabMerged, collabRejected int // the session's counts already announced (merged after offline, refused)
-	prefsUI                      *prefsUI
-	typingMsg                    string
-	typingN                      int
-	docLang                      string             // the document's language (a BCP 47 tag), "" for none
-	zineOpts                     zine.Options       // the print options of the imposed PDF formats
-	layout                       docfile.PageLayout // the header, footer and table of contents of the print layout
-	tableStyle                   tableStyleForm     // the table style being defined (Styles tab)
-	refs                         refsState          // the sources the document cites (References tab)
-	hold                         struct {
+	folderUI   *folderUI
+	title      string
+	menu       int    // open menu, or -1
+	tab        string // sidebar tab: format, symbols, keys
+	checkUI    *checkUI
+	noteEd     *components.NoteEditor  // the dialog a footnote is typed in
+	fidelity   fidelity.State          // the Import/Export tab's report of what a format loses
+	current    func() docfile.Document // the document as it is being edited now
+	theme      themes.State
+	themeLib   themes.Library
+	prefsUI    *prefsUI
+	typingMsg  string
+	typingN    int
+	docLang    string             // the document's language (a BCP 47 tag), "" for none
+	zineOpts   zine.Options       // the print options of the imposed PDF formats
+	layout     docfile.PageLayout // the header, footer and table of contents of the print layout
+	tableStyle tableStyleForm     // the table style being defined (Styles tab)
+	refs       refsState          // the sources the document cites (References tab)
+	hold       struct {
 		key   string
 		until time.Time
 	} // the object this person is changing, shown to the others as busy (locks.go)
@@ -89,12 +84,9 @@ type ui struct {
 	elements        elementsForm // the equation being typed and the last message of the equation and code parts of the tab
 	sugg            suggestState
 	ghost           ghostUI
-	stateRef        *canvasdoc.State       // the document state, for what the announcer needs of it
-	commentSig      string                 // how many comments, replies and resolved threads there were when last looked at
-	mentionsRead    map[string]bool        // mentions of the local person marked as read (canvas.MentionNotice.Key), kept in the browser (mentionread.go)
-	mentionsReadFor string                 // the title of the document mentionsRead was loaded for
-	mentionsTold    map[string]bool        // mentions already announced
-	commentsSeen    map[string]commentSeen // the comments already known (their replies and whether resolved), to find what others do
+	stateRef        *canvasdoc.State // the document state, for what the announcer needs of it
+	mentionsRead    map[string]bool  // mentions of the local person marked as read (canvas.MentionNotice.Key), kept in the browser (mentionread.go)
+	mentionsReadFor string           // the title of the document mentionsRead was loaded for
 	format          canvas.Format
 	caretFmt        canvas.Format // the format at the caret, for the toolbar buttons that are on or off
 	catalog         []fonts.Font
@@ -118,6 +110,7 @@ type ui struct {
 	replyNotes    map[string]string // comment id -> why its reply draft cannot be saved
 
 	saver               *saver.Session
+	collabUI            *collabUI
 	live                *collabxango.State // when the page was opened on a shared document (/d/{doc})
 	liveName, liveColor string
 	transfer            *transfer.Registry
@@ -132,7 +125,6 @@ type ui struct {
 	find                findState
 	a11yUI              *a11yUI
 	announcement        string
-	mentionSaid         string // the mention announced in the current pass of noteCollab, kept so a message after it joins it
 	spell               spellState
 	lang                langState
 	statsSig            string // the counts the status bar and Stats tab last showed
@@ -168,6 +160,13 @@ func main() {
 		Announce:    func(msg string) { u.announce(msg) },
 		FindOptions: func() canvas.FindOptions { return u.find.opts },
 		SearchKey:   func(target string) ([]byte, searchindex.SealedVault) { return u.encUI.searchKeyFor(target) },
+	})
+	u.collabUI = newCollabUI(collabDeps{
+		Announce: func(msg string) { u.announce(msg) },
+		Live:     func() *collabxango.State { return u.live },
+		People:   func() *people.State { return u.people },
+		State:    func() *canvasdoc.State { return u.stateRef },
+		Current:  func() func() docfile.Document { return u.current },
 	})
 	u.shareUI = newShareUI(shareDeps{
 		Saver:      func() *saver.Session { return u.saver },
@@ -943,7 +942,7 @@ func main() {
 		if flow != nil {
 			stats = flow.Stats()
 		}
-		bar := components.StatusBar(statusBar(flow, stats, state.Pages, state.Mode, state.Setup, u.saver.SaveState(), u.syncItem()))
+		bar := components.StatusBar(statusBar(flow, stats, state.Pages, state.Mode, state.Setup, u.saver.SaveState(), u.collabUI.syncItem()))
 		node := components.DocumentView(components.DocumentViewProps{
 			Title: u.title, OnTitle: func(t string) {
 				u.title = t
@@ -1099,9 +1098,8 @@ func main() {
 		}
 		if u.live != nil && state.Comments != nil {
 			// comments others add arrive with the document, not with the session's state
-			if sig := commentSignature(state.Comments); sig != u.commentSig {
-				u.commentSig = sig
-				u.noteCollab(renderUI)
+			if u.collabUI.commentsChanged(state.Comments) {
+				u.collabUI.noteCollab(renderUI)
 				renderUI()
 			}
 		}

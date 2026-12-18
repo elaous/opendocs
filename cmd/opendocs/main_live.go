@@ -78,7 +78,7 @@ func liveProps(u *ui, state *canvasdoc.State, origin string, renderCanvas, rende
 			u.live = &st
 			u.contend()
 			u.refreshBusy()
-			u.noteCollab(renderUI)
+			u.collabUI.noteCollab(renderUI)
 			if role := canvas.ParseRole(string(st.Role)); st.Role != "" && role != state.Role {
 				state.Role = role
 				if !role.CanEdit() {
@@ -146,13 +146,13 @@ func livePresence(u *ui, flow func() *canvas.TextFlow, renderUI func()) xango.No
 	// never spoken; on, the position is given only when asked.
 	var where func(components.PresencePeer)
 	if curPrefs.Where == "on" {
-		where = func(p components.PresencePeer) { u.sayWhere(flow(), p); renderUI() }
+		where = func(p components.PresencePeer) { u.collabUI.sayWhere(flow(), p); renderUI() }
 	}
 	pres := xango.El("div", []xango.Attr{xango.A("id", "presence"), xango.A("style", "margin-bottom:0.8em")}, components.Presence(components.PresenceProps{
 		Self: components.PresencePeer{Name: u.liveName, Color: u.liveColor, Role: string(s.Role)}, Peers: peers,
 		Status: s.Status.String(), Pending: s.Pending, Role: string(s.Role), OnWhere: where,
 	}))
-	if away, ok := u.awayPanel(renderUI); ok {
+	if away, ok := u.collabUI.awayPanel(renderUI); ok {
 		return xango.El("div", nil, pres, away)
 	}
 	return pres

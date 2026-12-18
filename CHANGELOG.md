@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Move the collaboration, comment, mention and offline notices off the `ui` struct onto `collabUI`, the last of the last four splits of Phase 6.
 - Move the share link and the server save target off the `ui` struct onto `shareUI`, the third of the last four splits of Phase 6.
 - Move the reading copy (the accessibility mirror) off the `ui` struct onto `a11yUI`, the second of the last four splits of Phase 6.
 - Move the Check tab and the gated export off the `ui` struct onto `checkUI`, the first of the last four splits of Phase 6.
