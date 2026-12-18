@@ -39,10 +39,30 @@ var translateTargets = []components.LanguageTarget{
 	{Code: "IT", Name: "Italian"}, {Code: "PT-PT", Name: "Portuguese"}, {Code: "NL", Name: "Dutch"}, {Code: "EN-US", Name: "English"},
 }
 
+// langUI is the Language tab; it reaches the shell only through deps.
+type langUI struct {
+	deps langDeps
+	lang langState
+}
+
+type langDeps struct {
+	Announce   func(msg string)
+	DocLang    func() string
+	SetDocLang func(code string)
+}
+
+func newLangUI(deps langDeps) *langUI { return &langUI{deps: deps} }
+
+// reset forgets what was translated or found wrong in the closed document.
+func (lu *langUI) reset() {
+	lu.lang.translated, lu.lang.transText, lu.lang.issues, lu.lang.text = "", "", nil, ""
+	lu.lang.selFrom, lu.lang.selTo, lu.lang.checked, lu.lang.err = 0, 0, false, ""
+}
+
 // setupLanguage reads the backends from the page's query parameters.
-func (u *ui) setupLanguage(param func(string) string) {
+func (lu *langUI) setupLanguage(param func(string) string) {
 	if url := pageEndpoint(param("translate")); url != "" {
-		u.lang.translator = &translate.Client{BaseURL: url}
+		lu.lang.translator = &translate.Client{BaseURL: url}
 	}
 	// without a server, the translate add-on (window.addons.translate) is the translator when the page has one: it is asked
 	// each time, because the script may arrive after the page
@@ -51,17 +71,17 @@ func (u *ui) setupLanguage(param func(string) string) {
 		if model == "" {
 			model = "llama3.1"
 		}
-		u.lang.grammar = &grammar.Client{BaseURL: url, Model: model, HTTP: &http.Client{Timeout: 90 * time.Second}}
+		lu.lang.grammar = &grammar.Client{BaseURL: url, Model: model, HTTP: &http.Client{Timeout: 90 * time.Second}}
 	}
-	u.lang.target = "DE"
+	lu.lang.target = "DE"
 }
 
 // langPanel is the Language tab.
-func langPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scroll func(), redraw, renderUI func()) xango.Node {
-	l := &u.lang
+func (lu *langUI) langPanel(state *canvasdoc.State, flow func() *canvas.TextFlow, scroll func(), redraw, renderUI func()) xango.Node {
+	l := &lu.lang
 	fl := flow()
-	tr := u.translator()
-	gc := u.grammarChecker()
+	tr := lu.translator()
+	gc := lu.grammarChecker()
 	detected, detectedCode := "", ""
 	if fl != nil {
 		if code, ok := lang.Detect(fl.EditText()); ok {
@@ -73,11 +93,11 @@ func langPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scro
 		GrammarEnabled:  gc != nil,
 		ReadOnly:        !state.Role.CanEdit() || state.Mode == canvas.ModeView,
 		OnTarget:        func(code string) { l.target = code },
-		UseDetectedDone: u.docLang == detectedCode,
+		UseDetectedDone: lu.deps.DocLang() == detectedCode,
 		OnUseDetected: func() {
 			if state.Role.CanEdit() && detectedCode != "" {
-				u.docLang = detectedCode
-				u.announce(T("a11y.docLang", "Language of the document: %s", detected))
+				lu.deps.SetDocLang(detectedCode)
+				lu.deps.Announce(T("a11y.docLang", "Language of the document: %s", detected))
 				renderUI()
 			}
 		},
@@ -90,7 +110,7 @@ func langPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scro
 		props.HasSelection = to > from
 	}
 	for _, is := range l.issues {
-		props.Issues = append(props.Issues, components.GrammarIssue{Text: u.issueText(is), Message: is.Message, Suggestion: is.Suggestion})
+		props.Issues = append(props.Issues, components.GrammarIssue{Text: lu.issueText(is), Message: is.Message, Suggestion: is.Suggestion})
 	}
 	props.OnTranslate = func() {
 		if fl == nil || tr == nil || l.busy {
@@ -152,7 +172,7 @@ func langPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scro
 				l.err = err.Error()
 			} else {
 				l.issues, l.text, l.checked = issues, text, true
-				u.markGrammar(fl)
+				lu.markGrammar(fl)
 			}
 			redraw()
 			renderUI()
@@ -174,7 +194,7 @@ func langPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scro
 				l.issues[j].To += delta
 			}
 		}
-		u.markGrammar(fl)
+		lu.markGrammar(fl)
 		redraw()
 		renderUI()
 	}
@@ -188,8 +208,8 @@ func langPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scro
 	return components.LanguagePanel(props)
 }
 
-func (u *ui) issueText(is grammar.Issue) string {
-	rs := []rune(u.lang.text)
+func (lu *langUI) issueText(is grammar.Issue) string {
+	rs := []rune(lu.lang.text)
 	if is.From < 0 || is.To > len(rs) {
 		return ""
 	}
@@ -197,9 +217,9 @@ func (u *ui) issueText(is grammar.Issue) string {
 }
 
 // markGrammar underlines the grammar issues on the canvas.
-func (u *ui) markGrammar(fl *canvas.TextFlow) {
+func (lu *langUI) markGrammar(fl *canvas.TextFlow) {
 	var spans []canvas.Match
-	for _, is := range u.lang.issues {
+	for _, is := range lu.lang.issues {
 		spans = append(spans, canvas.Match{From: is.From, To: is.To})
 	}
 	fl.SetSquigglesAs("grammar", spans, "#7c5cff")

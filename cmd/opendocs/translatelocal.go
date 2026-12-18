@@ -28,9 +28,9 @@ func translateAddon() bool { return hasAddon("translate", "translate") }
 
 // translator is what the Language tab translates with: the server named in the page's address, else the add-on, else
 // nothing.
-func (u *ui) translator() translate.Translator {
-	if u.lang.translator != nil {
-		return u.lang.translator
+func (lu *langUI) translator() translate.Translator {
+	if lu.lang.translator != nil {
+		return lu.lang.translator
 	}
 	if translateAddon() {
 		return localTranslator{}
