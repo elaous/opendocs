@@ -3,7 +3,7 @@
 # Keeps the suite off the internet; with E2E_BROWSER_LOGS=DIR, writes each browser's logs there.
 set -euo pipefail
 
-real="${CHROMIUM_REAL:-}"
+real="${CHROMIUM_REAL:-${PLAYWRIGHT_CHROMIUM:-}}"
 if [ -z "$real" ] && [ -x /opt/pw-browsers/chromium ]; then
   real=/opt/pw-browsers/chromium
 fi
