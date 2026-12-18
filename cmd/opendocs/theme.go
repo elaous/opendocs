@@ -30,5 +30,5 @@ func themePanel(u *ui, state *canvasdoc.State, renderCanvas, renderUI func()) xa
 	}), u.themeLib.Panel(func(s tokens.Set) {
 		u.theme.Set, u.theme.On = s, true
 		apply()
-	}, renderUI), u.fontSections(renderUI))
+	}, renderUI), u.prefsUI.fontSections(renderUI))
 }

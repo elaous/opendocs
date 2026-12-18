@@ -133,17 +133,17 @@ func prefSettings() []setting {
 }
 
 // change applies f to the preferences in force, keeps them, says msg and draws again.
-func changePrefs(u *ui, renderUI func(), msg string, f func(*prefsdata.Prefs)) {
+func (pu *prefsUI) changePrefs(renderUI func(), msg string, f func(*prefsdata.Prefs)) {
 	p := curPrefs
 	f(&p)
 	setPrefs(p)
-	u.announce(msg)
+	pu.deps.Announce(msg)
 	renderUI()
 }
 
 // prefsMenu is the display preferences: made from prefSettings, with the file import and export, the privacy
 // settings and a reset.
-func prefsMenu(u *ui, renderUI func()) []components.MenuItem {
+func (pu *prefsUI) prefsMenu(renderUI func()) []components.MenuItem {
 	var items []components.MenuItem
 	lastGroup := ""
 	for _, s := range prefSettings() {
@@ -161,7 +161,7 @@ func prefsMenu(u *ui, renderUI func()) []components.MenuItem {
 				if !on {
 					state = T("a11y.on", "on")
 				}
-				changePrefs(u, renderUI, s.label+": "+state, func(p *prefsdata.Prefs) { s.setOn(p, !on) })
+				pu.changePrefs(renderUI, s.label+": "+state, func(p *prefsdata.Prefs) { s.setOn(p, !on) })
 			}})
 			continue
 		}
@@ -172,39 +172,39 @@ func prefsMenu(u *ui, renderUI func()) []components.MenuItem {
 				if s.id == "text" {
 					msg = T("a11y.textSize", "Text size: %s", c.menu)
 				}
-				changePrefs(u, renderUI, msg, func(p *prefsdata.Prefs) { s.set(p, c.value) })
+				pu.changePrefs(renderUI, msg, func(p *prefsdata.Prefs) { s.set(p, c.value) })
 			}})
 		}
 	}
 	items = append(items,
 		components.MenuItem{Separator: true},
-		components.MenuItem{Label: T("prefs.panel", "All preferences…"), OnSelect: func() { u.tab = "prefs"; renderUI() }},
-		components.MenuItem{Label: T("prefs.export", "Export these preferences…"), OnSelect: func() { exportPrefs(u) }},
-		components.MenuItem{Label: T("prefs.import", "Import preferences from a file…"), OnSelect: func() { importPrefs(u, renderUI) }},
+		components.MenuItem{Label: T("prefs.panel", "All preferences…"), OnSelect: func() { pu.deps.SetTab("prefs"); renderUI() }},
+		components.MenuItem{Label: T("prefs.export", "Export these preferences…"), OnSelect: func() { pu.exportPrefs() }},
+		components.MenuItem{Label: T("prefs.import", "Import preferences from a file…"), OnSelect: func() { pu.importPrefs(renderUI) }},
 		components.MenuItem{Separator: true},
-		components.MenuItem{Label: T("prefs.privacy", "Privacy settings…"), OnSelect: func() { u.tab = "privacy"; renderUI() }},
+		components.MenuItem{Label: T("prefs.privacy", "Privacy settings…"), OnSelect: func() { pu.deps.SetTab("privacy"); renderUI() }},
 		components.MenuItem{Separator: true},
 		components.MenuItem{Label: T("prefs.reset", "Reset to defaults"), OnSelect: func() {
-			changePrefs(u, renderUI, T("a11y.prefsReset", "Display preferences reset"), func(p *prefsdata.Prefs) { *p = prefsdata.Prefs{} })
+			pu.changePrefs(renderUI, T("a11y.prefsReset", "Display preferences reset"), func(p *prefsdata.Prefs) { *p = prefsdata.Prefs{} })
 		}})
 	return items
 }
 
-func exportPrefs(u *ui) {
+func (pu *prefsUI) exportPrefs() {
 	transfer.Download("display-preferences.json", "application/json", prefsdata.EncodePrefs(curPrefs))
-	u.announce(T("a11y.prefsExported", "Preferences saved to a file"))
+	pu.deps.Announce(T("a11y.prefsExported", "Preferences saved to a file"))
 }
 
-func importPrefs(u *ui, renderUI func()) {
+func (pu *prefsUI) importPrefs(renderUI func()) {
 	pickPrefsFile(func(data []byte) {
 		p, err := prefsdata.ParsePrefs(data)
 		if err != nil {
-			u.announce(T("a11y.prefsBad", "That file is not a preferences file"))
+			pu.deps.Announce(T("a11y.prefsBad", "That file is not a preferences file"))
 			renderUI()
 			return
 		}
 		setPrefs(p)
-		u.announce(T("a11y.prefsImported", "Preferences imported"))
+		pu.deps.Announce(T("a11y.prefsImported", "Preferences imported"))
 		renderUI()
 	})
 }
@@ -225,23 +225,23 @@ func (s setting) matches(group, query string) bool {
 }
 
 // prefsPanel is the Preferences tab: every setting, grouped, with a search box that narrows the list.
-func prefsPanel(u *ui, renderUI func()) xango.Node {
+func (pu *prefsUI) prefsPanel(renderUI func()) xango.Node {
 	kids := []xango.Node{
 		xango.El("h4", []xango.Attr{xango.A("class", "gj-doc-title")}, xango.Text(T("prefs.title", "Preferences"))),
 		xango.El("label", []xango.Attr{xango.A("class", "gj-pagesetup-field")},
 			xango.El("span", nil, xango.Text(T("prefs.search", "Search the preferences"))),
-			xango.El("input", []xango.Attr{xango.A("type", "search"), xango.A("class", "gj-prefs-search"), xango.A("value", u.prefsQuery), xango.A("autocomplete", "off"),
-				xango.On("input", func(e xango.Event) { u.prefsQuery = xango.EventValue[string](e); renderUI() })})),
+			xango.El("input", []xango.Attr{xango.A("type", "search"), xango.A("class", "gj-prefs-search"), xango.A("value", pu.prefsQuery), xango.A("autocomplete", "off"),
+				xango.On("input", func(e xango.Event) { pu.prefsQuery = xango.EventValue[string](e); renderUI() })})),
 	}
 	settings := prefSettings()
 	shown := 0
 	for _, g := range prefGroups() {
 		var rows []xango.Node
 		for _, s := range settings {
-			if s.group != g[0] || !s.matches(g[1], u.prefsQuery) {
+			if s.group != g[0] || !s.matches(g[1], pu.prefsQuery) {
 				continue
 			}
-			rows = append(rows, prefRow(u, renderUI, s))
+			rows = append(rows, pu.prefRow(renderUI, s))
 		}
 		if len(rows) == 0 {
 			continue
@@ -255,15 +255,15 @@ func prefsPanel(u *ui, renderUI func()) xango.Node {
 		status = Tn("prefs.count", "%d preference", "%d preferences", shown)
 	}
 	kids = append(kids, xango.El("p", []xango.Attr{xango.A("class", "gj-prefs-count"), xango.A("role", "status")}, xango.Text(status)))
-	if u.prefsQuery == "" { // a search narrows the settings; the choice to keep them on the server is not one of them
-		kids = append(kids, prefsSyncNode(u, renderUI))
+	if pu.prefsQuery == "" { // a search narrows the settings; the choice to keep them on the server is not one of them
+		kids = append(kids, pu.prefsSyncNode(renderUI))
 	}
 	kids = append(kids,
 		xango.El("div", []xango.Attr{xango.A("class", "gj-prefs-actions"), xango.A("style", "display:flex;gap:6px;flex-wrap:wrap")},
-			prefsButton("gj-prefs-export", T("prefs.exportShort", "Export to a file"), func() { exportPrefs(u) }),
-			prefsButton("gj-prefs-import", T("prefs.importShort", "Import from a file"), func() { importPrefs(u, renderUI) }),
+			prefsButton("gj-prefs-export", T("prefs.exportShort", "Export to a file"), func() { pu.exportPrefs() }),
+			prefsButton("gj-prefs-import", T("prefs.importShort", "Import from a file"), func() { pu.importPrefs(renderUI) }),
 			prefsButton("gj-prefs-reset", T("prefs.reset", "Reset to defaults"), func() {
-				changePrefs(u, renderUI, T("a11y.prefsReset", "Display preferences reset"), func(p *prefsdata.Prefs) { *p = prefsdata.Prefs{} })
+				pu.changePrefs(renderUI, T("a11y.prefsReset", "Display preferences reset"), func(p *prefsdata.Prefs) { *p = prefsdata.Prefs{} })
 			})))
 	return xango.El("section", []xango.Attr{xango.A("class", "gj-prefs"), xango.A("aria-label", T("prefs.title", "Preferences"))}, kids...)
 }
@@ -273,7 +273,7 @@ func prefsButton(class, label string, on func()) xango.Node {
 		xango.On("click", func(xango.Event) { on() })}, xango.Text(label))
 }
 
-func prefRow(u *ui, renderUI func(), s setting) xango.Node {
+func (pu *prefsUI) prefRow(renderUI func(), s setting) xango.Node {
 	if s.toggle {
 		on := s.on(curPrefs)
 		return components.Checkbox(components.CheckboxProps{Label: s.label, Checked: on, OnChange: func(v bool) {
@@ -281,7 +281,7 @@ func prefRow(u *ui, renderUI func(), s setting) xango.Node {
 			if v {
 				state = T("a11y.on", "on")
 			}
-			changePrefs(u, renderUI, s.label+": "+state, func(p *prefsdata.Prefs) { s.setOn(p, v) })
+			pu.changePrefs(renderUI, s.label+": "+state, func(p *prefsdata.Prefs) { s.setOn(p, v) })
 		}})
 	}
 	cur := s.cur(curPrefs)
@@ -303,6 +303,6 @@ func prefRow(u *ui, renderUI func(), s setting) xango.Node {
 					label = c.label
 				}
 			}
-			changePrefs(u, renderUI, s.label+": "+label, func(p *prefsdata.Prefs) { s.set(p, v) })
+			pu.changePrefs(renderUI, s.label+": "+label, func(p *prefsdata.Prefs) { s.set(p, v) })
 		})}, opts...))
 }

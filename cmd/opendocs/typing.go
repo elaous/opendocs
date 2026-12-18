@@ -17,25 +17,24 @@ import (
 
 // noteTyping feeds the announcer the document as it is now and says what it returns. It runs on every
 // draw and does nothing at all (not even reading the text) while no preference asks for speech.
-func (u *ui) noteTyping(flow func() *canvas.TextFlow, renderUI func()) {
-	u.typing.Level = curPrefs.Typing
-	u.typing.Formatting = curPrefs.TypeFmt == "on"
-	u.typing.Lines = curPrefs.TypeRead == "on"
+func (pu *prefsUI) noteTyping(flow func() *canvas.TextFlow, renderUI func()) {
+	pu.typing.Level = curPrefs.Typing
+	pu.typing.Formatting = curPrefs.TypeFmt == "on"
+	pu.typing.Lines = curPrefs.TypeRead == "on"
 	fl := flow()
-	if fl == nil || !fl.Editing() || (u.typing.Level == components.TypingOff && !u.typing.Formatting && !u.typing.Lines) {
-		u.typing.Reset() // when editing starts again the document is only remembered, not read as a paste
+	if fl == nil || !fl.Editing() || (pu.typing.Level == components.TypingOff && !pu.typing.Formatting && !pu.typing.Lines) {
+		pu.typing.Reset() // when editing starts again the document is only remembered, not read as a paste
 		return
 	}
-	if msg := u.typing.Update(time.Now(), typingState(fl, u.typing.Formatting)); msg != "" {
-		u.typingMsg = msg
-		u.typingN++
+	if msg := pu.typing.Update(time.Now(), typingState(fl, pu.typing.Formatting)); msg != "" {
+		pu.deps.TypingSaid(msg)
 		renderUI()
 	}
-	if u.typing.Pending() && !u.typingTimer {
-		u.typingTimer = true
+	if pu.typing.Pending() && !pu.typingTimer {
+		pu.typingTimer = true
 		time.AfterFunc(550*time.Millisecond, func() {
-			u.typingTimer = false
-			u.noteTyping(flow, renderUI)
+			pu.typingTimer = false
+			pu.noteTyping(flow, renderUI)
 		})
 	}
 }

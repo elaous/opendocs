@@ -57,54 +57,54 @@ type configExtra struct {
 func prefsSyncOn() bool { return lsGet(prefsSyncKey) == "on" }
 
 // configURL is the confirmed server the settings go to ("" none).
-func (u *ui) configURL() string {
-	if u.enc == nil {
+func (pu *prefsUI) configURL() string {
+	if pu.deps.Enc() == nil {
 		return ""
 	}
-	return u.enc.Dir().URL()
+	return pu.deps.Enc().Dir().URL()
 }
 
 // configTick is called with every draw: when a server has been confirmed since the last time, the settings are
 // synced with it once, and the fonts the device holds are made ready.
-func (u *ui) configTick(renderUI func()) {
-	u.loadStoredFonts()
-	if want := u.configURL(); want != u.cfgx.synced {
-		u.cfgx.synced = want
+func (pu *prefsUI) configTick(renderUI func()) {
+	pu.loadStoredFonts()
+	if want := pu.configURL(); want != pu.cfgx.synced {
+		pu.cfgx.synced = want
 		if want != "" {
-			u.themeLib.Sync(renderUI)
+			pu.deps.ThemeLib().Sync(renderUI)
 		}
 	}
 }
 
 // afterSync is what follows a sync that worked: the preferences are taken from the server, or put there when it
 // has none, and fonts other devices added are made ready.
-func (u *ui) afterSync(renderUI func()) {
+func (pu *prefsUI) afterSync(renderUI func()) {
 	if prefsSyncOn() {
-		if _, err := u.themeLib.Config().Get(prefsItem); err == nil {
-			u.pullPrefs()
+		if _, err := pu.deps.ThemeLib().Config().Get(prefsItem); err == nil {
+			pu.pullPrefs()
 		} else {
-			u.pushPrefs(curPrefs, renderUI)
+			pu.pushPrefs(curPrefs, renderUI)
 		}
 	}
-	u.loadStoredFonts()
+	pu.loadStoredFonts()
 }
 
 // pushPrefs keeps the preferences in the settings store when the person asked for that.
-func (u *ui) pushPrefs(p prefsdata.Prefs, renderUI func()) {
+func (pu *prefsUI) pushPrefs(p prefsdata.Prefs, renderUI func()) {
 	if !prefsSyncOn() {
 		return
 	}
-	c, b := u.themeLib.Config(), prefsdata.EncodePrefs(p)
+	c, b := pu.deps.ThemeLib().Config(), prefsdata.EncodePrefs(p)
 	if old, err := c.Get(prefsItem); err == nil && bytes.Equal(old, b) {
 		return
 	}
 	c.Set(prefsItem, b)
-	u.themeLib.Sync(renderUI)
+	pu.deps.ThemeLib().Sync(renderUI)
 }
 
 // pullPrefs puts the preferences the settings store holds in force, when they differ from the ones in force.
-func (u *ui) pullPrefs() {
-	data, err := u.themeLib.Config().Get(prefsItem)
+func (pu *prefsUI) pullPrefs() {
+	data, err := pu.deps.ThemeLib().Config().Get(prefsItem)
 	if err != nil {
 		return
 	}
@@ -113,41 +113,41 @@ func (u *ui) pullPrefs() {
 		return
 	}
 	setPrefs(p)
-	u.announce(T("prefs.fromServer", "Display preferences were updated from the server"))
+	pu.deps.Announce(T("prefs.fromServer", "Display preferences were updated from the server"))
 }
 
 // setPrefsSync turns the keeping of the preferences on the server on or off. Turning it on takes the server's
 // copy if it has one (a new device gets the person's preferences) and otherwise puts these there.
-func (u *ui) setPrefsSync(on bool, renderUI func()) {
+func (pu *prefsUI) setPrefsSync(on bool, renderUI func()) {
 	if !on {
 		lsSet(prefsSyncKey, "")
-		u.themeLib.Config().Delete(prefsItem)
-		u.cfgx.prefsMsg = T("prefs.syncOff", "The preferences are no longer kept on the server; they stay on this device.")
-		u.themeLib.Sync(renderUI)
+		pu.deps.ThemeLib().Config().Delete(prefsItem)
+		pu.cfgx.prefsMsg = T("prefs.syncOff", "The preferences are no longer kept on the server; they stay on this device.")
+		pu.deps.ThemeLib().Sync(renderUI)
 		return
 	}
 	lsSet(prefsSyncKey, "on")
-	if u.configURL() == "" {
-		u.cfgx.prefsMsg = T("prefs.syncNoServer", "No server is confirmed in the People tab yet; the preferences go there once one is.")
+	if pu.configURL() == "" {
+		pu.cfgx.prefsMsg = T("prefs.syncNoServer", "No server is confirmed in the People tab yet; the preferences go there once one is.")
 		return
 	}
-	u.cfgx.prefsMsg = ""
-	u.themeLib.Sync(renderUI)
+	pu.cfgx.prefsMsg = ""
+	pu.deps.ThemeLib().Sync(renderUI)
 }
 
 // prefsSyncNode is the choice, in the Preferences tab, to keep the preferences on the server.
-func prefsSyncNode(u *ui, renderUI func()) xango.Node {
+func (pu *prefsUI) prefsSyncNode(renderUI func()) xango.Node {
 	kids := []xango.Node{components.Checkbox(components.CheckboxProps{
 		Label:   T("prefs.sync", "Keep these preferences on the server too, so they follow me to another device"),
 		Checked: prefsSyncOn(),
 		OnChange: func(v bool) {
-			u.setPrefsSync(v, renderUI)
+			pu.setPrefsSync(v, renderUI)
 			renderUI()
 		}}),
 		xango.El("p", []xango.Attr{xango.A("class", "gj-doc-meta")}, xango.Text(T("prefs.syncHint", "Off by default: your settings can show that you have a disability. They are kept encrypted with your keys when the server store is encrypted, and are never put in a document."))),
 	}
-	if u.cfgx.prefsMsg != "" {
-		kids = append(kids, xango.El("p", []xango.Attr{xango.A("class", "gj-doc-meta"), xango.A("role", "status")}, xango.Text(u.cfgx.prefsMsg)))
+	if pu.cfgx.prefsMsg != "" {
+		kids = append(kids, xango.El("p", []xango.Attr{xango.A("class", "gj-doc-meta"), xango.A("role", "status")}, xango.Text(pu.cfgx.prefsMsg)))
 	}
 	return xango.El("div", []xango.Attr{xango.A("class", "gj-prefs-sync")}, kids...)
 }
@@ -155,12 +155,12 @@ func prefsSyncNode(u *ui, renderUI func()) xango.Node {
 // ---- shared themes ----
 
 // shareTheme downloads the saved theme item as a share file.
-func (u *ui) shareTheme(item string, renderUI func()) {
-	l := &u.themeLib
-	data, err := u.themeLib.Config().Get(item)
+func (pu *prefsUI) shareTheme(item string, renderUI func()) {
+	l := pu.deps.ThemeLib()
+	data, err := pu.deps.ThemeLib().Config().Get(item)
 	if err == nil {
 		var b []byte
-		if b, err = userconfig.Bundle(item, data, strings.TrimSpace(u.cfgx.shareNote)); err == nil {
+		if b, err = userconfig.Bundle(item, data, strings.TrimSpace(pu.cfgx.shareNote)); err == nil {
 			transfer.Download(strings.TrimPrefix(item, userconfig.KindTokens+".")+".gojiberry-theme.json", "application/json", b)
 			l.Status = T("share.done", "The theme was saved to a file you can send to someone.")
 		}
@@ -168,14 +168,14 @@ func (u *ui) shareTheme(item string, renderUI func()) {
 	if err != nil {
 		l.Status = T("share.failed", "That theme could not be put in a file.")
 	}
-	u.announce(l.Status)
+	pu.deps.Announce(l.Status)
 	renderUI()
 }
 
 // importSharedTheme reads a share file the person chose and, if it holds a theme that can be used, waits for them
 // to agree to it.
-func (u *ui) importSharedTheme(data []byte, renderUI func()) {
-	l := &u.themeLib
+func (pu *prefsUI) importSharedTheme(data []byte, renderUI func()) {
+	l := pu.deps.ThemeLib()
 	info, content, err := userconfig.OpenBundle(data)
 	switch {
 	case err != nil:
@@ -183,16 +183,16 @@ func (u *ui) importSharedTheme(data []byte, renderUI func()) {
 	case info.Kind != userconfig.KindTokens:
 		l.Status = T("share.notTheme", "That file holds a %s; this page keeps shared themes only.", info.Kind)
 	default:
-		u.cfgx.incoming = &shareIncoming{info: info, data: content}
+		pu.cfgx.incoming = &shareIncoming{info: info, data: content}
 		l.Status = ""
 	}
-	u.announce(l.Status)
+	pu.deps.Announce(l.Status)
 	renderUI()
 }
 
 // acceptSharedTheme stores the waiting theme under a free name; it never replaces one the person has.
-func (u *ui) acceptSharedTheme(renderUI func()) {
-	in, c := u.cfgx.incoming, u.themeLib.Config()
+func (pu *prefsUI) acceptSharedTheme(renderUI func()) {
+	in, c := pu.cfgx.incoming, pu.deps.ThemeLib().Config()
 	if in == nil {
 		return
 	}
@@ -204,23 +204,23 @@ func (u *ui) acceptSharedTheme(renderUI func()) {
 		name = fmt.Sprintf("%s-%d", in.info.Name, i)
 	}
 	c.Set(name, in.data)
-	u.cfgx.incoming = nil
-	u.themeLib.Status = T("share.added", "The shared theme was added to your saved themes.")
-	u.announce(u.themeLib.Status)
-	u.themeLib.Sync(renderUI)
+	pu.cfgx.incoming = nil
+	pu.deps.ThemeLib().Status = T("share.added", "The shared theme was added to your saved themes.")
+	pu.deps.Announce(pu.deps.ThemeLib().Status)
+	pu.deps.ThemeLib().Sync(renderUI)
 	renderUI()
 }
 
 // shareNodes are the share parts of the saved-themes panel: the note that goes with a theme, the import button and,
 // for a file that was read, what it holds and the choice to add it.
-func (u *ui) shareNodes(renderUI func()) []xango.Node {
+func (pu *prefsUI) shareNodes(renderUI func()) []xango.Node {
 	nodes := []xango.Node{
-		lineInput("theme-share-note", T("share.note", "Note to go with a theme you share (optional)"), u.cfgx.shareNote, "", func(v string) { u.cfgx.shareNote = v }),
+		lineInput("theme-share-note", T("share.note", "Note to go with a theme you share (optional)"), pu.cfgx.shareNote, "", func(v string) { pu.cfgx.shareNote = v }),
 		btn("theme-import", T("share.import", "Import a shared theme…"), func() {
-			pickPrefsFile(func(data []byte) { u.importSharedTheme(data, renderUI) })
+			pickPrefsFile(func(data []byte) { pu.importSharedTheme(data, renderUI) })
 		}, false),
 	}
-	if in := u.cfgx.incoming; in != nil {
+	if in := pu.cfgx.incoming; in != nil {
 		review := []xango.Node{
 			xango.El("p", nil, xango.Text(T("share.review", "A shared theme: %s.", strings.TrimPrefix(in.info.Name, userconfig.KindTokens+".")))),
 		}
@@ -228,8 +228,8 @@ func (u *ui) shareNodes(renderUI func()) []xango.Node {
 			review = append(review, xango.El("p", []xango.Attr{xango.A("class", "gj-doc-meta")}, xango.Text(T("share.noteFrom", "The note with it: %s", in.info.Note))))
 		}
 		review = append(review,
-			btn("theme-import-add", T("share.add", "Add it to my themes"), func() { u.acceptSharedTheme(renderUI) }, false),
-			btn("theme-import-cancel", T("share.cancel", "Do not add it"), func() { u.cfgx.incoming = nil; renderUI() }, false))
+			btn("theme-import-add", T("share.add", "Add it to my themes"), func() { pu.acceptSharedTheme(renderUI) }, false),
+			btn("theme-import-cancel", T("share.cancel", "Do not add it"), func() { pu.cfgx.incoming = nil; renderUI() }, false))
 		nodes = append(nodes, xango.El("div", []xango.Attr{xango.A("class", "gj-theme-share-review"), xango.A("role", "group"), xango.A("aria-label", T("share.reviewLabel", "A shared theme waiting for your answer"))}, review...))
 	}
 	return nodes
@@ -254,8 +254,8 @@ type storedFont struct {
 	font         userconfig.Font
 }
 
-func (u *ui) storedFonts() []storedFont {
-	c := u.themeLib.Config()
+func (pu *prefsUI) storedFonts() []storedFont {
+	c := pu.deps.ThemeLib().Config()
 	var out []storedFont
 	for _, n := range c.Names() {
 		if !strings.HasPrefix(n, "font.") {
@@ -276,12 +276,12 @@ func (u *ui) storedFonts() []storedFont {
 
 // loadStoredFonts gives the browser every stored font it has not been given, and lists them under "My fonts" in
 // the font list; fonts that were deleted leave the list.
-func (u *ui) loadStoredFonts() {
-	x := &u.cfgx
+func (pu *prefsUI) loadStoredFonts() {
+	x := &pu.cfgx
 	if x.fontsSeen == nil {
 		x.fontsSeen = map[string]int{}
 	}
-	stored := u.storedFonts()
+	stored := pu.storedFonts()
 	live := map[string]bool{}
 	changed := false
 	for _, s := range stored {
@@ -294,7 +294,7 @@ func (u *ui) loadStoredFonts() {
 		s := s
 		fonts.LoadFace(s.family, fonts.Variant{Weight: 400}, s.font.Data, func(err error) {
 			if err != nil {
-				u.fontLog = append(u.fontLog, s.family+": "+err.Error())
+				pu.deps.LogFont(s.family + ": " + err.Error())
 			}
 			if x.afterFont != nil {
 				x.afterFont()
@@ -310,15 +310,15 @@ func (u *ui) loadStoredFonts() {
 	if !changed {
 		return
 	}
-	u.catalog = slices.DeleteFunc(slices.Clone(u.catalog), func(f fonts.Font) bool { return f.Source == myFonts })
+	pu.deps.SetCatalog(slices.DeleteFunc(slices.Clone(pu.deps.Catalog()), func(f fonts.Font) bool { return f.Source == myFonts }))
 	for _, s := range stored {
-		u.catalog = append(u.catalog, fonts.Font{Family: s.family, Source: myFonts, Variants: []fonts.Variant{{Weight: 400}}})
+		pu.deps.SetCatalog(append(pu.deps.Catalog(), fonts.Font{Family: s.family, Source: myFonts, Variants: []fonts.Variant{{Weight: 400}}}))
 	}
 }
 
 // isStoredFont says whether a family is one of the person's own (it needs no download).
-func (u *ui) isStoredFont(family string) bool {
-	_, ok := u.cfgx.fontsSeen[family]
+func (pu *prefsUI) isStoredFont(family string) bool {
+	_, ok := pu.cfgx.fontsSeen[family]
 	return ok
 }
 
@@ -357,12 +357,12 @@ func pickFile(accept string, done func(name string, data []byte)) {
 }
 
 // addFont checks the font being added and stores it.
-func (u *ui) addFont(renderUI func()) {
-	x := &u.cfgx
+func (pu *prefsUI) addFont(renderUI func()) {
+	x := &pu.cfgx
 	d := x.font
 	item := fontItem(d.family)
 	total := 0
-	for _, s := range u.storedFonts() {
+	for _, s := range pu.storedFonts() {
 		if s.item != item {
 			total += len(s.font.Data)
 		}
@@ -390,20 +390,20 @@ func (u *ui) addFont(renderUI func()) {
 			}
 			break
 		}
-		u.themeLib.Config().Set(item, blob)
+		pu.deps.ThemeLib().Config().Set(item, blob)
 		x.fontMsg = T("fonts.added", "Font %s added. It is in the font list under My fonts.", strings.TrimPrefix(item, "font."))
 		x.font = fontDraft{}
-		u.loadStoredFonts()
-		u.themeLib.Sync(renderUI)
+		pu.loadStoredFonts()
+		pu.deps.ThemeLib().Sync(renderUI)
 	}
-	u.announce(x.fontMsg)
+	pu.deps.Announce(x.fontMsg)
 	renderUI()
 }
 
 // fontSections is the "My fonts" part of the Styles tab: add a font file with its licence note, and the fonts
 // already added, each with its licence and a button to delete it.
-func (u *ui) fontSections(renderUI func()) xango.Node {
-	x := &u.cfgx
+func (pu *prefsUI) fontSections(renderUI func()) xango.Node {
+	x := &pu.cfgx
 	d := &x.font
 	nodes := []xango.Node{
 		xango.El("h4", []xango.Attr{xango.A("class", "gj-doc-title")}, xango.Text(T("fonts.title", "My fonts"))),
@@ -424,21 +424,21 @@ func (u *ui) fontSections(renderUI func()) xango.Node {
 	nodes = append(nodes,
 		lineInput("fonts-family", T("fonts.name", "Name for the font"), d.family, "", func(v string) { d.family = v }),
 		textarea("fonts-licence", T("fonts.licence", "Licence: who made the font and under what terms you may use it"), d.licence, "", "3", func(v string) { d.licence = v }),
-		btn("fonts-add", T("fonts.add", "Add the font"), func() { u.addFont(renderUI) }, false))
+		btn("fonts-add", T("fonts.add", "Add the font"), func() { pu.addFont(renderUI) }, false))
 	if x.fontMsg != "" {
 		nodes = append(nodes, xango.El("p", []xango.Attr{xango.A("id", "fonts-message"), xango.A("role", "status")}, xango.Text(x.fontMsg)))
 	}
 	var items []xango.Node
-	for _, s := range u.storedFonts() {
+	for _, s := range pu.storedFonts() {
 		s := s
 		items = append(items, xango.El("li", []xango.Attr{xango.A("class", "gj-doc-item gj-font-stored")},
 			xango.El("strong", nil, xango.Text(s.family)),
 			xango.El("span", []xango.Attr{xango.A("class", "gj-doc-meta")}, xango.Text(fmt.Sprintf(" %s, %d KB. ", strings.ToUpper(s.font.Format), (len(s.font.Data)+1023)/1024))),
 			xango.El("span", []xango.Attr{xango.A("class", "gj-font-licence")}, xango.Text(s.font.License)),
 			btn("fonts-delete-"+s.family, T("fonts.delete", "Delete %s", s.family), func() {
-				u.themeLib.Config().Delete(s.item)
-				u.loadStoredFonts()
-				u.themeLib.Sync(renderUI)
+				pu.deps.ThemeLib().Config().Delete(s.item)
+				pu.loadStoredFonts()
+				pu.deps.ThemeLib().Sync(renderUI)
 				renderUI()
 			}, false)))
 	}

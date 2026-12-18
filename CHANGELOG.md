@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Move the Preferences tab, typing announcements, shared themes and stored fonts off the `ui` struct onto `prefsUI`, the fifth split of Phase 6; `check.sh` now compares string literals against `main`.
 - Move the Forms tab off the `ui` struct onto `formsUI`, the fourth split of Phase 6.
 - Move the Speech tab off the `ui` struct onto `speechUI`, the third split of Phase 6.
 - Add the `split-ui-feature` skill: the procedure for each split of the `ui` struct, with a scan, a graph measurement and a pre-pull-request check.
