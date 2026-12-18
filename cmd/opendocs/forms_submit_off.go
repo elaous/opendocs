@@ -8,6 +8,9 @@ import (
 )
 
 // Without the exp_forms_submit tag nothing offers to send answers anywhere.
-func submitNodes(*ui, *canvas.TextFlow, func()) []xango.Node { return nil }
+func (*formsUI) submitNodes(*canvas.TextFlow, func()) []xango.Node { return nil }
 
-var _ = formsState{}.submitTo // keeps submitTo referenced
+var (
+	_ = formsState{}.submitTo // keeps submitTo referenced
+	_ = formsDeps{}.Title
+)

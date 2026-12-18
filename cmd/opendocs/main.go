@@ -87,7 +87,6 @@ type ui struct {
 	} // the object this person is changing, shown to the others as busy (locks.go)
 	flowNow         func() *canvas.TextFlow
 	redrawCanvas    func()
-	formsHolder                  // the Forms tab's state (forms.go; nothing in a build without exp_forms)
 	elements        elementsForm // the equation being typed and the last message of the equation and code parts of the tab
 	sugg            suggestState
 	ghost           ghostUI
@@ -149,6 +148,7 @@ type ui struct {
 	shareToken          string     // a share link the person chose to use (#share=); sent with every request to the server
 	addonsUI            *addonsUI  // the Add-ons tab (addons.go)
 	imagesUI            *imagesUI  // the Pictures tab (images_ui.go)
+	formsUI             *formsUI   // the Forms tab (forms.go)
 	speechUI            *speechUI  // the Speech tab (speech_ui.go)
 	usage               *privacyUI // the Privacy tab: anonymous usage counts, off unless the person opts in
 	sa                  searchAll
@@ -170,6 +170,7 @@ func main() {
 		Comments: canvas.NewCommentSet(), Author: "you@example.com", Footnotes: canvas.NewFootnoteSet()}
 	u := &ui{title: "Quarterly report", menu: -1, tab: "format", drafts: map[string]string{}, replyNotes: map[string]string{}}
 	u.addonsUI = newAddonsUI(addonsDeps{Announce: func(msg string) { u.announce(msg) }, SetTab: func(tab string) { u.tab = tab }})
+	u.formsUI = newFormsUI(u)
 	u.speechUI = newSpeechUI(speechDeps{Enc: func() *enc.UI { return u.enc }})
 	u.imagesUI = newImagesUI(imagesDeps{
 		Announce: func(msg string) { u.announce(msg) },
@@ -278,7 +279,7 @@ func main() {
 			return
 		}
 		flow = root.Find(cxango.TagTextFlow, 0).(*canvas.TextFlow)
-		u.wireForms(flow, redraw, renderUI)
+		u.formsUI.wireForms(flow, redraw, renderUI)
 		u.wireTables(flow, renderUI)
 		u.refreshBusy()
 		stage.Draw()
@@ -546,7 +547,7 @@ func main() {
 				{Label: "Index", OnSelect: func() { run(canvas.CmdIndexInsert) }},
 				{Label: "Link…", Shortcut: components.FormatChord("Mod+K", mac), OnSelect: func() { run(canvas.CmdEditLink) }},
 				{Label: T("menu.picture", "Picture…"), OnSelect: func() { u.tab = "images"; renderUI() }},
-				formsMenuItem(u, func() *canvas.TextFlow { return flow }, redraw, renderUI),
+				u.formsUI.formsMenuItem(func() *canvas.TextFlow { return flow }, redraw, renderUI),
 				{Separator: true},
 				{Label: "Page break", Shortcut: components.FormatChord("Mod+Enter", mac), OnSelect: func() { run(canvas.CmdPageBreak) }},
 				{Label: "Column break", Shortcut: components.FormatChord("Mod+Shift+Enter", mac), OnSelect: func() { run(canvas.CmdColumnBreak) }},
@@ -620,7 +621,7 @@ func main() {
 		case "scripts":
 			panel = scriptsPanel(&state, flowDoc{u, func() *canvas.TextFlow { return flow }, redraw}, func() []canvas.CommandInfo { return append(stage.Features.Commands(), builtinCommands()...) }, run, func() string { return flow.EditText() }, func(text string) bool { return insertAtCaret(stage, text, redraw) }, renderUI)
 		case "forms":
-			panel = formsPanel(u, &state, func() *canvas.TextFlow { return flow }, redraw, renderUI)
+			panel = u.formsUI.formsPanel(&state, func() *canvas.TextFlow { return flow }, redraw, renderUI)
 		case "refs":
 			panel = refsPanel(u, &state, func() *canvas.TextFlow { return flow }, redraw, renderUI)
 		case "images":
