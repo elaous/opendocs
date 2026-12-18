@@ -187,3 +187,29 @@ The order is by outside call sites, fewest first. At the low rate the four split
 2. **Betweenness.** It rose from 0.067 to 0.082 with the search-all split. Degree is the target; both are recorded. Is a rise in betweenness a reason to stop?
 3. **`away` with collaboration.** Keep `away.go` in `collabUI` (recommended: only `noteCollab` calls `noteAway`, and only the shell's `livePresence` calls `awayPanel`), or split it later?
 4. **`shareUI` and the encrypted store.** Accept `Enc func() *enc.UI` (recommended), or narrower dependencies, `Dir func() *enc.Dir` and `RenderEnc func()`, which add one dependency and name exactly what the group uses?
+
+## Addendum: the Language tab
+
+Status: **proposed, awaiting approval**. No code moves until the maintainer approves this addendum; the sections above stay approved. It follows the pattern above and the second-set addendum; the exceptions are named. Line numbers are those of `main` on 2026-12-18 after #169.
+
+The four splits of the second set are done and `ui` reads degree 151 and betweenness 0.076, one edge above the target of 150. The stopping rule of the second-set addendum applied; the maintainer chose the Language tab for the last edge from three options (the Language tab, the `hold` locks, stopping at 151).
+
+### 11. Language tab (`langUI`)
+
+- Field: `lang` (`langState`, in `langpanel.go`). `docLang` stays in `ui`: `languageMenu`, `documentLanguageMenu`, `selectionLanguageMenu`, `readHost`, `ghost.go` and `writinghelp.go` read it.
+- Functions: `setupLanguage`, `langPanel`, `issueText`, `markGrammar` (`langpanel.go`), `translator` (`translatelocal.go`) and `grammarChecker` (`llmlocal.go`). `langPanel` was a free function taking `u`; it becomes a method. `localTranslator`, `llmGrammar`, `translateAddon`, `llmAddon`, `pairModel` and the other add-on code take no `ui` and stay where they are.
+- Dependencies: `Announce`, `DocLang` (a getter) and `SetDocLang` (a setter): `langPanel` reads `u.docLang` for `UseDetectedDone` and writes it when the person accepts the detected language (`langpanel.go:76-80`).
+- Outside callers, which MUST go through `u.langUI`: `main.go:698` (`langPanel`), `main.go:1148` (`setupLanguage`), `main.go:1124` (`#state` `"language"` reads `translator()`, `grammarChecker()`, `lang.issues`, `lang.translated`, `lang.err` and `lang.busy`; the `"language"` key and its sub-keys MUST NOT change), and `main.go:377-378`.
+- `main.go:377-378` is inside `clearEditor` (run when locking closes the document) and clears eight `lang` fields in two assignments. It becomes one call, `u.langUI.reset()`, which clears the same eight fields (`translated`, `transText`, `issues`, `text`, `selFrom`, `selTo`, `checked`, `err`) and leaves `translator`, `grammar`, `target` and `busy` alone, as before. This is the one place the statements are regrouped.
+- The Language tab's backends are set once at start by `setupLanguage` from the page's query parameters (`translate`, `grammar`, `model`); `translator` and `grammarChecker` read the `lang` fields each time and fall back to the add-ons, so the add-on that arrives after the page is still found. The methods keep their bodies.
+- Build tags: `langpanel.go`, `translatelocal.go` and `llmlocal.go` are `js && wasm`, none has a variant, and `lang` is read by no other file. The new type goes in `langpanel.go`.
+- The tests `TestLanguageTab`, `TestStatusCountsFollowTheLanguage` (`e2e_lang_test.go`), `TestLazyLanguagesAndRightToLeft`, `TestRightToLeftInterfacePassesAxe` (`e2e_lang_lazy_test.go`), the tests in `e2e_plainlang_test.go` and the translate and llm tests of `e2e_addons_test.go` MUST run, selected by their `Test` names.
+
+### Estimate
+
+The group has about 9 (function, member) pairs. The earlier splits removed 0.3 to 0.4 edges per pair, so `ui` is expected to read about 147 or 148 after it (a range of 145 to 149 at 0.3 to 0.6). The pull request MUST record the measured numbers. If it still reads 150 or more, the work stops and the maintainer is asked, as before.
+
+### Open questions for approval
+
+1. **`docLang`.** Keep it in `ui` behind a getter and a setter (recommended), or leave out the write path by passing the whole detected-language handler in as one dependency (`AcceptDetected func(code string)`)?
+2. **`translator` and `grammarChecker`.** Move them with the type (recommended: they read only `lang`), or leave them as free functions of the add-ons code and pass them in?
