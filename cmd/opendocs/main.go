@@ -41,6 +41,7 @@ import (
 	"github.com/elaous/opendocs/internal/people"
 	"github.com/elaous/opendocs/internal/prefsdata"
 	"github.com/elaous/opendocs/internal/readaloud"
+	"github.com/elaous/opendocs/internal/searchindex"
 	"github.com/elaous/opendocs/internal/speech"
 	"github.com/elaous/opendocs/internal/themes"
 	"github.com/elaous/opendocs/internal/zine"
@@ -148,7 +149,7 @@ type ui struct {
 	formsUI             *formsUI   // the Forms tab (forms.go)
 	speechUI            *speechUI  // the Speech tab (speech_ui.go)
 	usage               *privacyUI // the Privacy tab: anonymous usage counts, off unless the person opts in
-	sa                  searchAll
+	searchAllUI         *searchAllUI
 	encUI               *encUI
 	clearEditor         func() // empties the editor and what is derived from its text (Lock uses it)
 	message             string // the Import/Export tab's last message
@@ -168,6 +169,12 @@ func main() {
 	u := &ui{title: "Quarterly report", menu: -1, tab: "format", drafts: map[string]string{}, replyNotes: map[string]string{}}
 	u.addonsUI = newAddonsUI(addonsDeps{Announce: func(msg string) { u.announce(msg) }, SetTab: func(tab string) { u.tab = tab }})
 	u.formsUI = newFormsUI(u)
+	u.searchAllUI = newSearchAllUI(searchAllDeps{
+		Saver:       func() *saver.Session { return u.saver },
+		Announce:    func(msg string) { u.announce(msg) },
+		FindOptions: func() canvas.FindOptions { return u.find.opts },
+		SearchKey:   func(target string) ([]byte, searchindex.SealedVault) { return u.encUI.searchKeyFor(target) },
+	})
 	u.folderUI = newFolderUI(folderDeps{Saver: func() *saver.Session { return u.saver }})
 	u.encUI = newEncUI(encDeps{Saver: func() *saver.Session { return u.saver }})
 	u.speechUI = newSpeechUI(speechDeps{Enc: func() *enc.UI { return u.encUI.enc }})
@@ -669,7 +676,7 @@ func main() {
 			})
 			panel = xango.Frag(panel, tableStylesPanel(u, func() *cxango.Root { return root }, func() *canvas.TextFlow { return flow }, redraw, renderUI), themePanel(u, &state, renderCanvas, renderUI))
 		case "find":
-			panel = xango.Frag(findPanel(u, &state, func() *canvas.TextFlow { return flow }, func() { root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView).RevealPending() }, redraw, renderUI), u.searchAllPanel(renderUI))
+			panel = xango.Frag(findPanel(u, &state, func() *canvas.TextFlow { return flow }, func() { root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView).RevealPending() }, redraw, renderUI), u.searchAllUI.searchAllPanel(renderUI))
 		case "spell":
 			if flow != nil {
 				panel = spellPanel(u, &state, func() *canvas.TextFlow { return flow }, func() { root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView).RevealPending() }, redraw, renderUI)

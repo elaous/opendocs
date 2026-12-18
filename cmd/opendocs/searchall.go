@@ -12,6 +12,7 @@ import (
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docsearch"
 	"github.com/elaous/gojiberry/docstore"
+	"github.com/elaous/gojiberry/saver"
 	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/opendocs/internal/searchindex"
 	"github.com/elaous/xango"
@@ -40,9 +41,23 @@ type searchAll struct {
 	target   string
 }
 
+type searchAllUI struct {
+	deps searchAllDeps
+	sa   searchAll
+}
+
+type searchAllDeps struct {
+	Saver       func() *saver.Session
+	Announce    func(string)
+	FindOptions func() canvas.FindOptions
+	SearchKey   func(target string) ([]byte, searchindex.SealedVault)
+}
+
+func newSearchAllUI(deps searchAllDeps) *searchAllUI { return &searchAllUI{deps: deps} }
+
 // adapterFor is the adapter of the saver target by name.
-func (u *ui) adapterFor(target string) docstore.Adapter {
-	for _, t := range u.saver.Saver.TargetList() {
+func (au *searchAllUI) adapterFor(target string) docstore.Adapter {
+	for _, t := range au.deps.Saver().Saver.TargetList() {
 		if t.Name == target {
 			return t.Adapter
 		}
@@ -82,14 +97,14 @@ func (eu *encUI) searchKeyFor(target string) ([]byte, searchindex.SealedVault) {
 
 // sync reads the list of documents of the current place and brings the index up to date with it. The
 // documents it sees are only the live ones' own files (not old versions, the catalog or the trash).
-func (u *ui) syncSearchAll(ctx context.Context) error {
-	sa := &u.sa
-	target, _ := u.saver.Where()
-	base := u.adapterFor(target)
+func (au *searchAllUI) syncSearchAll(ctx context.Context) error {
+	sa := &au.sa
+	target, _ := au.deps.Saver().Where()
+	base := au.adapterFor(target)
 	if base == nil {
 		return errors.New(T("search.noPlace", "There is no place to search."))
 	}
-	entries, err := u.saver.Saver.List(ctx, target)
+	entries, err := au.deps.Saver().Saver.List(ctx, target)
 	if err != nil {
 		return err
 	}
@@ -100,7 +115,7 @@ func (u *ui) syncSearchAll(ctx context.Context) error {
 		sa.keyToID[e.Key] = e.ID
 	}
 	sa.view = docsearch.Subset(base, keys)
-	key, vault := u.encUI.searchKeyFor(target)
+	key, vault := au.deps.SearchKey(target)
 	res, loaded, err := sa.cache.Refresh(ctx, vault, target, key, sa.view)
 	if err != nil {
 		return err
@@ -113,22 +128,22 @@ func (u *ui) syncSearchAll(ctx context.Context) error {
 }
 
 // runSearch searches the index for the query.
-func (u *ui) runSearchAll(renderUI func()) {
-	sa := &u.sa
+func (au *searchAllUI) runSearchAll(renderUI func()) {
+	sa := &au.sa
 	sa.errText, sa.message, sa.plan = "", "", nil // a finished replacement stays undoable while the person searches on
 	if sa.query == "" {
 		return
 	}
-	u.saver.Pending.Run(func(ctx context.Context) error {
-		if err := u.syncSearchAll(ctx); err != nil {
+	au.deps.Saver().Pending.Run(func(ctx context.Context) error {
+		if err := au.syncSearchAll(ctx); err != nil {
 			sa.errText = err.Error()
 			return nil
 		}
 		sa.hits, sa.searched = sa.cache.Index.Search(sa.query, 50), true
 		if len(sa.hits) == 0 {
-			u.announce(T("a11y.noMatches", "No matches"))
+			au.deps.Announce(T("a11y.noMatches", "No matches"))
 		} else {
-			u.announce(T("search.docMatches", "%d documents match", len(sa.hits)))
+			au.deps.Announce(T("search.docMatches", "%d documents match", len(sa.hits)))
 		}
 		return nil
 	})
@@ -136,21 +151,21 @@ func (u *ui) runSearchAll(renderUI func()) {
 
 // previewReplace works out the replacement across the other documents and shows it; nothing is written.
 // The document open in the editor is left out: the editor's own Replace all is for that one.
-func (u *ui) previewReplaceAll() {
-	sa := &u.sa
+func (au *searchAllUI) previewReplaceAll() {
+	sa := &au.sa
 	sa.errText, sa.message, sa.applied = "", "", nil
-	u.saver.Pending.Run(func(ctx context.Context) error {
-		if err := u.syncSearchAll(ctx); err != nil {
+	au.deps.Saver().Pending.Run(func(ctx context.Context) error {
+		if err := au.syncSearchAll(ctx); err != nil {
 			sa.errText = err.Error()
 			return nil
 		}
-		sa.opts = canvas.FindOptions{Query: sa.query, MatchCase: u.find.opts.MatchCase, WholeWord: u.find.opts.WholeWord, Regex: u.find.opts.Regex}
+		sa.opts = canvas.FindOptions{Query: sa.query, MatchCase: au.deps.FindOptions().MatchCase, WholeWord: au.deps.FindOptions().WholeWord, Regex: au.deps.FindOptions().Regex}
 		plan, err := docsearch.PlanReplace(ctx, sa.view, sa.opts, sa.repl)
 		if err != nil {
 			sa.errText, sa.plan = err.Error(), nil
 			return nil
 		}
-		open := u.saver.ID()
+		open := au.deps.Saver().ID()
 		kept := plan.Changes[:0]
 		for _, c := range plan.Changes {
 			if sa.keyToID[c.ID] != open {
@@ -170,8 +185,8 @@ func (u *ui) previewReplaceAll() {
 }
 
 // applyReplaceAll writes the previewed replacement to the ticked documents.
-func (u *ui) applyReplaceAll() {
-	sa := &u.sa
+func (au *searchAllUI) applyReplaceAll() {
+	sa := &au.sa
 	if sa.plan == nil {
 		return
 	}
@@ -185,9 +200,9 @@ func (u *ui) applyReplaceAll() {
 		return
 	}
 	plan, keyToID := sa.plan, sa.keyToID
-	target, _ := u.saver.Where()
-	u.saver.Pending.Run(func(ctx context.Context) error {
-		done, conflicts, err := searchindex.ApplyReplace(ctx, u.saver.Saver, target, u.saver.Author,
+	target, _ := au.deps.Saver().Where()
+	au.deps.Saver().Pending.Run(func(ctx context.Context) error {
+		done, conflicts, err := searchindex.ApplyReplace(ctx, au.deps.Saver().Saver, target, au.deps.Saver().Author,
 			T("search.versionName", "Before replace in all documents"), plan, keyToID, only)
 		if err != nil {
 			sa.errText = err.Error()
@@ -201,22 +216,22 @@ func (u *ui) applyReplaceAll() {
 		if len(conflicts) > 0 {
 			sa.message += " " + T("search.replaceSkipped", "%d were saved since the preview and were left as they are.", len(conflicts))
 		}
-		u.announce(sa.message)
+		au.deps.Announce(sa.message)
 		sa.hits, sa.searched = nil, false
 		return nil
 	})
 }
 
 // undoReplaceAll puts the old text back.
-func (u *ui) undoReplaceAll() {
-	sa := &u.sa
+func (au *searchAllUI) undoReplaceAll() {
+	sa := &au.sa
 	if len(sa.applied) == 0 {
 		return
 	}
 	done := sa.applied
-	target, _ := u.saver.Where()
-	u.saver.Pending.Run(func(ctx context.Context) error {
-		restored, kept, err := searchindex.UndoReplace(ctx, u.saver.Saver, target, done)
+	target, _ := au.deps.Saver().Where()
+	au.deps.Saver().Pending.Run(func(ctx context.Context) error {
+		restored, kept, err := searchindex.UndoReplace(ctx, au.deps.Saver().Saver, target, done)
 		if err != nil {
 			sa.errText = err.Error()
 			return nil
@@ -226,15 +241,15 @@ func (u *ui) undoReplaceAll() {
 		if kept > 0 {
 			sa.message += " " + T("search.undoKept", "%d were saved again since and were left as they are.", kept)
 		}
-		u.announce(sa.message)
+		au.deps.Announce(sa.message)
 		return nil
 	})
 }
 
 // searchAllPanel is the "Search all documents" section of the Find tab.
-func (u *ui) searchAllPanel(renderUI func()) xango.Node {
-	sa := &u.sa
-	busy := u.saver.Pending.Busy()
+func (au *searchAllUI) searchAllPanel(renderUI func()) xango.Node {
+	sa := &au.sa
+	busy := au.deps.Saver().Pending.Busy()
 	field := func(id, label, value, ph string, on func(string)) xango.Node {
 		return xango.El("input", []xango.Attr{xango.A("type", "text"), xango.A("id", id), xango.A("value", value), xango.A("aria-label", label),
 			xango.A("placeholder", ph), xango.A("autocomplete", "off"), xango.A("style", "width:100%;box-sizing:border-box;margin:2px 0"),
@@ -244,7 +259,7 @@ func (u *ui) searchAllPanel(renderUI func()) xango.Node {
 		xango.El("h3", []xango.Attr{xango.A("style", "font-size:14px;margin:12px 0 4px")}, xango.Text(T("search.title", "Search all documents"))),
 		field("sa-query", T("search.query", "Search all documents"), sa.query, T("search.queryHint", "Words to find in every document"), func(v string) { sa.query = v; renderUI() }),
 		xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:6px;flex-wrap:wrap")},
-			btn("sa-search", T("search.go", "Search"), func() { u.runSearchAll(renderUI) }, busy || sa.query == "")),
+			btn("sa-search", T("search.go", "Search"), func() { au.runSearchAll(renderUI) }, busy || sa.query == "")),
 	}
 	if sa.errText != "" {
 		nodes = append(nodes, xango.El("p", []xango.Attr{xango.A("id", "sa-error"), xango.A("role", "alert"), xango.A("style", "color:#b91c1c")}, xango.Text(sa.errText)))
@@ -268,7 +283,9 @@ func (u *ui) searchAllPanel(renderUI func()) xango.Node {
 			items = append(items, xango.El("li", []xango.Attr{xango.A("class", "sa-hit"), xango.A("data-id", id)},
 				xango.El("strong", nil, xango.Text(h.Title)), xango.Text(" "),
 				xango.El("span", []xango.Attr{xango.A("class", "sa-snippet")}, xango.Text(h.Snippet)), xango.Text(" "),
-				btn("sa-open-"+id, T("search.open", "Open"), func() { u.saver.Pending.Run(func(ctx context.Context) error { return u.saver.Open(ctx, id) }) }, busy)))
+				btn("sa-open-"+id, T("search.open", "Open"), func() {
+					au.deps.Saver().Pending.Run(func(ctx context.Context) error { return au.deps.Saver().Open(ctx, id) })
+				}, busy)))
 		}
 		if len(items) > 0 {
 			nodes = append(nodes, xango.El("ul", []xango.Attr{xango.A("id", "sa-hits"), xango.A("style", "padding-left:18px")}, items...))
@@ -279,7 +296,7 @@ func (u *ui) searchAllPanel(renderUI func()) xango.Node {
 		xango.El("h3", []xango.Attr{xango.A("style", "font-size:14px;margin:12px 0 4px")}, xango.Text(T("search.replaceTitle", "Replace in the other documents"))),
 		xango.El("p", []xango.Attr{xango.A("style", "font-size:12px;margin:2px 0")}, xango.Text(T("search.replaceNote", "Uses the search above (and the options of the bar above). You see what would change first; the open document is left out: use Replace all above for it."))),
 		field("sa-repl", T("search.replacement", "Replace with"), sa.repl, T("search.replacement", "Replace with"), func(v string) { sa.repl = v }),
-		btn("sa-preview", T("search.preview", "Preview"), func() { u.previewReplaceAll() }, busy || sa.query == ""),
+		btn("sa-preview", T("search.preview", "Preview"), func() { au.previewReplaceAll() }, busy || sa.query == ""),
 	)
 	if sa.plan != nil && len(sa.plan.Changes) > 0 {
 		var rows []xango.Node
@@ -295,10 +312,10 @@ func (u *ui) searchAllPanel(renderUI func()) xango.Node {
 				xango.El("div", []xango.Attr{xango.A("class", "sa-after"), xango.A("style", "font-size:12px;font-weight:bold")}, xango.Text(c.After))))
 		}
 		nodes = append(nodes, xango.El("ul", []xango.Attr{xango.A("id", "sa-changes"), xango.A("style", "list-style:none;padding:0")}, rows...),
-			btn("sa-apply", T("search.apply", "Replace in the ticked documents"), func() { u.applyReplaceAll() }, busy))
+			btn("sa-apply", T("search.apply", "Replace in the ticked documents"), func() { au.applyReplaceAll() }, busy))
 	}
 	if len(sa.applied) > 0 {
-		nodes = append(nodes, btn("sa-undo", T("search.undo", "Undo the replacement"), func() { u.undoReplaceAll() }, busy))
+		nodes = append(nodes, btn("sa-undo", T("search.undo", "Undo the replacement"), func() { au.undoReplaceAll() }, busy))
 	}
 	return xango.El("div", []xango.Attr{xango.A("id", "search-all")}, nodes...)
 }
