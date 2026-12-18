@@ -187,3 +187,36 @@ The order is by outside call sites, fewest first. At the low rate the four split
 2. **Betweenness.** It rose from 0.067 to 0.082 with the search-all split. Degree is the target; both are recorded. Is a rise in betweenness a reason to stop?
 3. **`away` with collaboration.** Keep `away.go` in `collabUI` (recommended: only `noteCollab` calls `noteAway`, and only the shell's `livePresence` calls `awayPanel`), or split it later?
 4. **`shareUI` and the encrypted store.** Accept `Enc func() *enc.UI` (recommended), or narrower dependencies, `Dir func() *enc.Dir` and `RenderEnc func()`, which add one dependency and name exactly what the group uses?
+
+## Addendum: the Language tab
+
+Status: **proposed, awaiting approval**. No code moves until the maintainer approves this addendum; the sections above stay approved. It follows the pattern above and the second-set addendum; the exceptions are named. Line numbers are those of `main` on 2026-12-18 after #169.
+
+The four splits of the second set are done and `ui` reads degree 151 and betweenness 0.076, one edge above the target of 150. The stopping rule of the second-set addendum applied; the maintainer chose the Language tab for the last edge from three options (the Language tab, the `hold` locks, stopping at 151).
+
+### 11. Language tab (`langUI`)
+
+- Field: `lang` (`langState`, in `langpanel.go`) moves. `langUI` holds `deps` and the `langState` value as one field (`lang langState`), so bodies that take `l := &u.lang` stay valid as `l := &lu.lang`. `ui` holds `langUI *langUI`.
+- `docLang` stays in `ui`. Its other readers and writers are `openDoc` (`main.go:338`, writes), `currentDoc` (`main.go:388`), the mirror `Lang` (`main.go:960`), `documentLanguageMenu` (`extras.go`, reads and writes), `readHost` (`readhost.go:20`), `langAt` (`ghost.go:102`), `writinghelp.go:101` and `scripts_doc.go:225,235`. `languageMenu` and `selectionLanguageMenu` do not touch it.
+- Functions: `setupLanguage`, `langPanel`, `issueText`, `markGrammar` (`langpanel.go`), `translator` (`translatelocal.go`) and `grammarChecker` (`llmlocal.go`). `langPanel` was a free function taking `u`; it becomes a method. `localTranslator`, `llmGrammar`, `translateAddon`, `llmAddon`, `pairModel` and the other add-on code take no `ui` and stay where they are.
+- Dependencies: `Announce`, `DocLang` (a getter) and `SetDocLang` (a setter). `langPanel` reads `docLang` for `UseDetectedDone` and writes it when the person accepts the detected language (`langpanel.go:76-80`).
+- Outside callers, which MUST go through `u.langUI`: `main.go:698` (`langPanel`), `main.go:1148` (`setupLanguage`), `main.go:1124` and `main.go:377-378`.
+- `main.go:1124` is the `#state` `"language"` key. Its sub-keys MUST NOT change: `translate` (`translator() != nil`), `grammar` (`grammarChecker() != nil`), `issues` (`len(lang.issues)`), `translated`, `error` (from the field `err`) and `busy`.
+- `main.go:377-378` is inside `clearEditor` (run when locking closes the document) and clears eight `lang` fields in two assignments. It becomes one call, `u.langUI.reset()`, which clears the same eight fields (`translated`, `transText`, `issues`, `text`, `selFrom`, `selTo`, `checked`, `err`) and leaves `translator`, `grammar`, `target` and `busy` alone, as before. This is the one place the statements are regrouped.
+- The Language tab's backends are set once at start by `setupLanguage` from the page's query parameters (`translate`, `grammar`, `model`); `translator` and `grammarChecker` read the `lang` fields each time and fall back to the add-ons, so an add-on that arrives after the page is still found. The methods keep their bodies.
+- Build tags: `langpanel.go`, `translatelocal.go` and `llmlocal.go` are `js && wasm` and none has a variant. No file outside these three and `main.go` reads `lang`.
+- Exception to the file rule: the type goes in `langpanel.go`, not in a new `lang_ui.go`, as for `checkUI`, `a11yUI`, `collabUI`, `shareUI` and `folderUI`.
+- Browser tests that MUST run, selected by name: `TestLanguageTab` (`e2e_lang_test.go`), `TestDetectedLanguageCanBecomeTheDocumentLanguage` (`e2e_ime_test.go:44`), `TestLockClearsTranslationsIssuesAndReplyDrafts` (`e2e_encrypt_attacks_test.go:232`, the only test of the `clearEditor` reset), `TestTranslateTheSelectionWithTheTranslateAddon` and `TestLanguageTabWithTheLlmAddon` (`e2e_addons_test.go:113,138`), `TestExportedHTMLPassesAxe` (`e2e_exporthtml_test.go:12`) and `TestNoAccessibilityViolationsAxe` (`e2e_axe_test.go:15`). Tests of the interface locale are not tests of this tab and are not required.
+
+### Estimate
+
+The group has 12 (function, member) pairs: `langPanel` 7 and `setupLanguage`, `issueText`, `markGrammar`, `translator` and `grammarChecker` 1 each. The earlier splits removed 0.30 to 0.42 edges per pair, so `ui` is expected to read about 146 or 147 (about 144 at 0.6). The pull request MUST record the measured degree and betweenness. A reading below 150 completes step 4 of Phase 6. If it still reads 150 or more, the work stops and the maintainer MUST be asked.
+
+### Known gap (not part of the split)
+
+A translation or grammar check still running when the lock happens writes `translated` or `issues` back after `clearEditor`; `busy` is not cleared and the goroutine is not cancelled. The split keeps this behaviour and the maintainer MAY want a separate fix.
+
+### Open questions for approval
+
+1. **`docLang`.** Keep it in `ui` behind a getter and a setter (recommended). The alternative, `AcceptDetected func(code, name string)`, still needs `DocLang` for `UseDetectedDone` and moves the announcement, `CanEdit` and `renderUI` out of the method body, which is an exception to the rule that methods keep their bodies.
+2. **`translator` and `grammarChecker`.** Move them with the type (recommended). They read `lang.translator` and `lang.grammar`, so as free functions they would need those passed in or would stay as an outside reader of `lang`, which keeps an edge on `ui`'s state; the move costs nothing in the body.
