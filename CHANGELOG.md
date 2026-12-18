@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Add the `split-ui-feature` skill: the procedure for each split of the `ui` struct, with a scan, a graph measurement and a pre-pull-request check.
 - Move the Pictures tab off the `ui` struct onto `imagesUI`, the second split of Phase 6.
 - Move the Add-ons tab off the `ui` struct onto `addonsUI`, the first split of Phase 6.
 - Add `docs/ui-split.md`, the proposed design for splitting the `ui` struct by feature.
