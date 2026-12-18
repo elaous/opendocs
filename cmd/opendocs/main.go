@@ -149,9 +149,9 @@ type ui struct {
 	speechUI            *speechUI  // the Speech tab (speech_ui.go)
 	usage               *privacyUI // the Privacy tab: anonymous usage counts, off unless the person opts in
 	sa                  searchAll
-	enc                 *enc.UI // the encrypted browser store: off unless the person turns it on
-	clearEditor         func()  // empties the editor and what is derived from its text (Lock uses it)
-	message             string  // the Import/Export tab's last message
+	encUI               *encUI
+	clearEditor         func() // empties the editor and what is derived from its text (Lock uses it)
+	message             string // the Import/Export tab's last message
 }
 
 func main() {
@@ -168,7 +168,8 @@ func main() {
 	u := &ui{title: "Quarterly report", menu: -1, tab: "format", drafts: map[string]string{}, replyNotes: map[string]string{}}
 	u.addonsUI = newAddonsUI(addonsDeps{Announce: func(msg string) { u.announce(msg) }, SetTab: func(tab string) { u.tab = tab }})
 	u.formsUI = newFormsUI(u)
-	u.speechUI = newSpeechUI(speechDeps{Enc: func() *enc.UI { return u.enc }})
+	u.encUI = newEncUI(encDeps{Saver: func() *saver.Session { return u.saver }})
+	u.speechUI = newSpeechUI(speechDeps{Enc: func() *enc.UI { return u.encUI.enc }})
 	u.imagesUI = newImagesUI(imagesDeps{
 		Announce: func(msg string) { u.announce(msg) },
 		Claim:    func(key, what string, renderUI func()) bool { return u.claim(key, what, renderUI) },
@@ -183,7 +184,7 @@ func main() {
 	u.prefsUI = newPrefsUI(prefsDeps{
 		Announce:   func(msg string) { u.announce(msg) },
 		SetTab:     func(tab string) { u.tab = tab },
-		Enc:        func() *enc.UI { return u.enc },
+		Enc:        func() *enc.UI { return u.encUI.enc },
 		ThemeLib:   func() *themes.Library { return &u.themeLib },
 		Catalog:    func() []fonts.Font { return u.catalog },
 		SetCatalog: func(c []fonts.Font) { u.catalog = c },
@@ -383,23 +384,23 @@ func main() {
 	if _, srv, ok := chosenServerStore(); ok {
 		encRaw = srv
 	}
-	u.enc, err = enc.New(encRaw, func() { renderUI(); u.publishEncState() })
+	u.encUI.enc, err = enc.New(encRaw, func() { renderUI(); u.encUI.publishEncState() })
 	if err != nil {
 		// A key list that cannot be read is not guessed at: the page starts with encryption off
 		// and says why in the Save tab.
-		u.enc, _ = enc.NewOff(encRaw, func() { renderUI(); u.publishEncState() }, err)
+		u.encUI.enc, _ = enc.NewOff(encRaw, func() { renderUI(); u.encUI.publishEncState() }, err)
 	}
-	u.enc.Host = enc.PanelHost{
+	u.encUI.enc.Host = enc.PanelHost{
 		Session:       func() *saver.Session { return u.saver },
 		ClearEditor:   u.clearEditor,
 		Tab:           func() string { return u.tab },
-		KeyList:       u.keyListNodes,
-		KeyListImport: u.keyListImportNodes,
+		KeyList:       u.encUI.keyListNodes,
+		KeyListImport: u.encUI.keyListImportNodes,
 		PrintSheet:    printRecoverySheet,
-		Location:      func() []xango.Node { return locationNodes(u.enc) },
+		Location:      func() []xango.Node { return locationNodes(u.encUI.enc) },
 	}
 	targets := []saver.Target{
-		u.enc.Target(),
+		u.encUI.enc.Target(),
 		{Name: "memory", Label: "Memory", Adapter: store, Capacity: 16 << 20},
 	}
 	if enc.Target() != "browser" {
@@ -420,17 +421,17 @@ func main() {
 	// Encryption is the page's own: the saver asks it before a document is made confidential and
 	// to re-key a document's files when its level changes, and it seals confidential documents
 	// into packs for the owner's keys while unlocked.
-	u.saver.Saver.ConfidentialCheck, u.saver.Saver.Rekey = u.enc.Store().Check, u.enc.Store().Rekey
+	u.saver.Saver.ConfidentialCheck, u.saver.Saver.Rekey = u.encUI.enc.Store().Check, u.encUI.enc.Store().Rekey
 	u.saver.Author = state.Author // recorded as who saved each version
-	u.saver.PackKeys = u.enc.Store().PackKeys
-	u.enc.SetSwap(u.enc.Retarget)
-	u.enc.Dir().Host.Ask = u.saver.Asker.AskWith
-	u.enc.Dir().Host.Render = u.enc.Render
-	u.enc.Dir().Host.Changed = u.syncServerTarget
-	u.applyServerTarget()   // a server confirmed on an earlier visit is a target from the start
-	u.enc.Dir().LoadOwner() // now that the page can be drawn again, the owner key kept out of reach can be loaded
-	u.watchEncConfig()
-	u.saver.ProtectionAvailable = func(target string) bool { return target == enc.Target() && u.enc.Store().Enabled() }
+	u.saver.PackKeys = u.encUI.enc.Store().PackKeys
+	u.encUI.enc.SetSwap(u.encUI.enc.Retarget)
+	u.encUI.enc.Dir().Host.Ask = u.saver.Asker.AskWith
+	u.encUI.enc.Dir().Host.Render = u.encUI.enc.Render
+	u.encUI.enc.Dir().Host.Changed = u.syncServerTarget
+	u.applyServerTarget()         // a server confirmed on an earlier visit is a target from the start
+	u.encUI.enc.Dir().LoadOwner() // now that the page can be drawn again, the owner key kept out of reach can be loaded
+	u.encUI.watchEncConfig()
+	u.saver.ProtectionAvailable = func(target string) bool { return target == enc.Target() && u.encUI.enc.Store().Enabled() }
 	u.saver.OnChange = func() {
 		t, _ := u.saver.Where()
 		rememberTarget(t)
@@ -478,17 +479,17 @@ func main() {
 	u.speechUI.speech.InstalledModel = installedModel
 	u.themeLib.Host = themes.Host{
 		Server: func() (string, string) {
-			if u.enc == nil {
+			if u.encUI.enc == nil {
 				return "", ""
 			}
-			return u.enc.Dir().URL(), u.enc.Dir().Token()
+			return u.encUI.enc.Dir().URL(), u.encUI.enc.Dir().Token()
 		},
 		Current:    func() tokens.Set { return u.theme.Current() },
 		Share:      u.prefsUI.shareTheme,
 		ShareNodes: u.prefsUI.shareNodes,
 		AfterSync:  u.prefsUI.afterSync,
 	}
-	u.usage = newPrivacy(u.tab, u.enc.Dir())
+	u.usage = newPrivacy(u.tab, u.encUI.enc.Dir())
 	u.usage.render = func() { renderUI(); redraw() } // redraw refreshes #state
 	u.fidelity.Render = func() { renderUI() }
 	go u.usage.run()
@@ -694,7 +695,7 @@ func main() {
 				panel = statsPanel(flow.Stats(), state.Pages)
 			}
 		case "people":
-			panel = xango.Frag(u.people.Panel(u.saver.Asker.Ask), u.encPeopleOrNone(), u.saver.Asker.Dialog())
+			panel = xango.Frag(u.people.Panel(u.saver.Asker.Ask), u.encUI.encPeopleOrNone(), u.saver.Asker.Dialog())
 		case "speech":
 			panel = u.speechUI.speech.Panel(speech.Host{
 				Caret: func() int {
@@ -745,7 +746,7 @@ func main() {
 				panel = sharePanel(u, flow, origin, renderUI)
 			}
 		case "save":
-			panel = xango.Frag(u.encPanel(), u.folderPanel(), components.Saver(u.saver.Props()))
+			panel = xango.Frag(u.encUI.encPanel(), u.folderPanel(), components.Saver(u.saver.Props()))
 		case "transfer":
 			var imports, exports []components.SaverChoice
 			for _, i := range u.transfer.Importers() {
@@ -1108,7 +1109,7 @@ func main() {
 		}
 		b, _ := json.Marshal(map[string]any{
 			"hyphenate": state.Hyphenate, "columns": columnCount, "columnConfig": columnCfg, "language": map[string]any{"translate": u.translator() != nil, "grammar": u.grammarChecker() != nil, "issues": len(u.lang.issues), "translated": u.lang.translated, "error": u.lang.err, "busy": u.lang.busy},
-			"stats": statsState(stats), "share": u.shareLink, "drafts": len(u.drafts), "people": u.people.List(), "links": u.people.Links.Snapshot(), "usage": u.usage.state(), "encryption": u.enc.State(), "spell": map[string]any{"enabled": u.spell.enabled, "checked": u.spell.text != "", "words": len(u.spell.words), "spans": len(u.spell.spans)}, "find": map[string]any{"open": u.find.open, "count": len(u.find.matches), "current": u.find.cur, "error": u.find.err, "query": u.find.opts.Query},
+			"stats": statsState(stats), "share": u.shareLink, "drafts": len(u.drafts), "people": u.people.List(), "links": u.people.Links.Snapshot(), "usage": u.usage.state(), "encryption": u.encUI.enc.State(), "spell": map[string]any{"enabled": u.spell.enabled, "checked": u.spell.text != "", "words": len(u.spell.words), "spans": len(u.spell.spans)}, "find": map[string]any{"open": u.find.open, "count": len(u.find.matches), "current": u.find.cur, "error": u.find.err, "query": u.find.opts.Query},
 			"mode": state.Mode.String(), "features": names, "commands": len(stage.Features.Commands()),
 			"elements": cxango.Elements(), "editing": editing, "cursors": cursors, "text": text,
 			"pages": state.Pages, "pageSetup": map[string]any{"label": state.Setup.Label(), "width": state.PageWidth(), "height": state.PageHeight(), "margins": state.Setup.Margins}, "saveState": u.saver.SaveState(), "persisted": u.persisted, "format": u.format, "markers": markers, "dropCaps": dropCaps, "lineHeights": lineHeights,

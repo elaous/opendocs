@@ -54,7 +54,7 @@ func newFormsUI(u *ui) *formsUI {
 		HoldKey:     func() string { return u.hold.key },
 		SetHoldKey:  func(key string) { u.hold.key = key },
 		State:       func() *canvasdoc.State { return u.stateRef },
-		Enc:         func() *enc.UI { return u.enc },
+		Enc:         func() *enc.UI { return u.encUI.enc },
 		Title:       func() string { return u.title },
 	}}
 }

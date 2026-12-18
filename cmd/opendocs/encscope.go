@@ -63,8 +63,8 @@ func locationNodes(e *enc.UI) []xango.Node {
 // keyListNodes is where a device that has the key list hands it over: the text goes to the clipboard
 // and the short code is shown to compare on the other device. Shown with the keys, for any store (the
 // list is what a second device needs; it is public information).
-func (u *ui) keyListNodes() []xango.Node {
-	text, code, err := u.enc.Store().ExportKeyList()
+func (eu *encUI) keyListNodes() []xango.Node {
+	text, code, err := eu.enc.Store().ExportKeyList()
 	if err != nil {
 		return nil
 	}
@@ -76,15 +76,15 @@ func (u *ui) keyListNodes() []xango.Node {
 			xango.El("textarea", []xango.Attr{xango.A("id", "enc-keylist-text"), xango.A("readonly", "readonly"), xango.A("rows", "3"), xango.A("spellcheck", "false"),
 				xango.A("aria-label", T("enc.keyListText", "This store's key list")), xango.A("value", text),
 				xango.A("style", "width:100%;box-sizing:border-box;font-family:monospace;font-size:11px")}),
-			btn("enc-keylist-copy", T("enc.keyListCopy", "Copy the key list"), func() { u.saver.Copy(text) }, false)),
+			btn("enc-keylist-copy", T("enc.keyListCopy", "Copy the key list"), func() { eu.deps.Saver().Copy(text) }, false)),
 	}
 }
 
 // keyListImportNodes is the form that takes a key list copied on another device, on a page whose own list
 // is missing: after the person has compared its code it becomes this device's list and the page loads
 // again, locked, ready for one of the store's keys.
-func (u *ui) keyListImportNodes() []xango.Node {
-	e := u.enc
+func (eu *encUI) keyListImportNodes() []xango.Node {
+	e := eu.enc
 	return []xango.Node{
 		para("enc-keylist-help", T("enc.keyListHelp", "Another device has this store's key list? Paste it here: it keeps all the store's keys, not just one."), false),
 		textarea("enc-keylist-input", T("enc.keyListInput", "Key list from the other device"), e.KeyListDraft(), "{\"kind\":\"gojiberry-keylist/1\",…}", "3", e.SetKeyListDraft),
