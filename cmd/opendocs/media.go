@@ -97,8 +97,8 @@ func safeMediaURL(u string) bool {
 }
 
 // insertMedia puts the typed clip at the caret, once it has the text it needs.
-func (u *ui) insertMedia(fl *canvas.TextFlow, redraw, renderUI func()) {
-	f := &u.media
+func (iu *imagesUI) insertMedia(fl *canvas.TextFlow, redraw, renderUI func()) {
+	f := &iu.media
 	kind := f.kind
 	if kind == "" {
 		kind = docfile.MediaVideo
@@ -122,7 +122,7 @@ func (u *ui) insertMedia(fl *canvas.TextFlow, redraw, renderUI func()) {
 		fl.Replace([]canvas.Edit{{From: pos, To: pos, Items: []canvas.Item{canvas.Inline{Object: obj, Block: true}}}})
 		fl.SetCursors([]canvas.Cursor{canvas.At(pos + 1)})
 		*f = mediaForm{drafts: f.drafts, capMsg: f.capMsg, msg: T("media.inserted", "Clip inserted.")}
-		u.announce(f.msg)
+		iu.deps.Announce(f.msg)
 		syncMediaMarks(fl)
 		redraw()
 	}
@@ -131,8 +131,8 @@ func (u *ui) insertMedia(fl *canvas.TextFlow, redraw, renderUI func()) {
 
 // insertMediaWithoutText puts the typed clip in with no text yet, for a person who will write it in the clip's own
 // editor: the card carries the mark and the Check tab lists what is missing.
-func (u *ui) insertMediaWithoutText(fl *canvas.TextFlow, redraw, renderUI func()) {
-	f := &u.media
+func (iu *imagesUI) insertMediaWithoutText(fl *canvas.TextFlow, redraw, renderUI func()) {
+	f := &iu.media
 	if !safeMediaURL(f.url) {
 		f.msg = T("media.badURL", "Use an address that starts with http:// or https://, or a path on this site.")
 		renderUI()
@@ -147,17 +147,17 @@ func (u *ui) insertMediaWithoutText(fl *canvas.TextFlow, redraw, renderUI func()
 	fl.Replace([]canvas.Edit{{From: pos, To: pos, Items: []canvas.Item{canvas.Inline{Object: obj, Block: true}}}})
 	fl.SetCursors([]canvas.Cursor{canvas.At(pos + 1)})
 	*f = mediaForm{drafts: f.drafts, capMsg: f.capMsg, msg: T("media.insertedNoText", "Clip inserted. It still needs its text: write it below.")}
-	u.announce(f.msg)
+	iu.deps.Announce(f.msg)
 	syncMediaMarks(fl)
 	redraw()
 	renderUI()
 }
 
 // mediaSections is the audio and video part of the Pictures tab.
-func mediaSections(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, redraw, renderUI func()) []xango.Node {
+func (iu *imagesUI) mediaSections(state *canvasdoc.State, flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, redraw, renderUI func()) []xango.Node {
 	fl := flow()
 	canEdit := state.Role.CanEdit() && state.Mode == canvas.ModeEdit
-	f := &u.media
+	f := &iu.media
 	if f.drafts == nil {
 		f.drafts, f.capMsg = map[int]components.CaptionDraft{}, map[int]string{}
 	}
@@ -169,8 +169,8 @@ func mediaSections(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, 
 		lineInput("media-title", T("media.titleLabel", "Title of the clip"), f.title, T("media.titleHint", "What it is, for a reader who cannot play it"), func(v string) { f.title = v }),
 		lineInput("media-capurl", T("media.capURLLabel", "Address of a caption file (WebVTT), if there is one"), f.captionsURL, "https://…", func(v string) { f.captionsURL = v }),
 		textarea("media-transcript", T("media.transcriptLabel", "Transcript: everything said, and what is shown that matters"), f.transcript, "", "4", func(v string) { f.transcript = v }),
-		btn("media-insert", T("media.insert", "Insert the clip"), func() { u.insertMedia(fl, redraw, renderUI) }, !canEdit),
-		btn("media-insert-later", T("media.insertLater", "Insert it now and write its text next"), func() { u.insertMediaWithoutText(fl, redraw, renderUI) }, !canEdit),
+		btn("media-insert", T("media.insert", "Insert the clip"), func() { iu.insertMedia(fl, redraw, renderUI) }, !canEdit),
+		btn("media-insert-later", T("media.insertLater", "Insert it now and write its text next"), func() { iu.insertMediaWithoutText(fl, redraw, renderUI) }, !canEdit),
 	}
 	if f.msg != "" {
 		nodes = append(nodes, xango.El("p", []xango.Attr{xango.A("id", "media-message"), xango.A("role", "status")}, xango.Text(f.msg)))

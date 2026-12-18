@@ -13,7 +13,7 @@ import (
 
 type mapHolder struct{}
 
-func mapSection(u *ui, _ *canvasdoc.State, _ func() *canvas.TextFlow, _, _ func()) []xango.Node {
-	u.mapHolder = mapHolder{}
+func (iu *imagesUI) mapSection(_ *canvasdoc.State, _ func() *canvas.TextFlow, _, _ func()) []xango.Node {
+	iu.mapHolder = mapHolder{}
 	return nil
 }

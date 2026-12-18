@@ -79,13 +79,13 @@ func hintPhrase(h imagehint.Hint) string {
 func describeAddon() bool { return hasAddon("describe", "describe") }
 
 // draftWithAddon asks the add-on for a draft of the picture at index i; the draft appears when it comes.
-func (u *ui) draftWithAddon(i int, src *canvas.HTMLImage, renderUI func()) {
+func (iu *imagesUI) draftWithAddon(i int, src *canvas.HTMLImage, renderUI func()) {
 	png, ok := src.PNG(768)
 	if !ok {
-		u.imageMsg = T("img.hint.none", "No draft could be made for this picture.")
+		iu.msg = T("img.hint.none", "No draft could be made for this picture.")
 		return
 	}
-	u.imageMsg = T("img.hint.working", "Describing the picture on this device…")
+	iu.msg = T("img.hint.working", "Describing the picture on this device…")
 	model := installedModel("describe", uikit.Locale())
 	go func() {
 		v, err := domrt.Await(addon("describe").Call("describe", map[string]any{"image": u8(png), "mime": "image/png", "language": uikit.Locale(), "model": model}))
@@ -94,16 +94,16 @@ func (u *ui) draftWithAddon(i int, src *canvas.HTMLImage, renderUI func()) {
 			text = strings.TrimSpace(v.Get("text").String())
 		}
 		if text == "" {
-			u.imageMsg = T("img.hint.none", "No draft could be made for this picture.")
+			iu.msg = T("img.hint.none", "No draft could be made for this picture.")
 		} else {
-			if u.imageDraft == nil {
-				u.imageDraft = map[int]string{}
+			if iu.draft == nil {
+				iu.draft = map[int]string{}
 			}
-			if u.imageDraftBy == nil {
-				u.imageDraftBy = map[int]string{}
+			if iu.draftBy == nil {
+				iu.draftBy = map[int]string{}
 			}
-			u.imageDraft[i], u.imageDraftBy[i] = text, "describe"
-			u.imageMsg = ""
+			iu.draft[i], iu.draftBy[i] = text, "describe"
+			iu.msg = ""
 		}
 		renderUI()
 	}()
@@ -111,33 +111,33 @@ func (u *ui) draftWithAddon(i int, src *canvas.HTMLImage, renderUI func()) {
 
 // draftFor drafts the description of the picture at index i of the document, in the page's language: from what the
 // picture shows when the describe add-on is there, else from its shape and colours.
-func (u *ui) draftFor(i int, im *canvas.Image, renderUI func()) {
+func (iu *imagesUI) draftFor(i int, im *canvas.Image, renderUI func()) {
 	src, ok := im.Src.(*canvas.HTMLImage)
 	if !ok {
-		u.imageMsg = T("img.hint.none", "No draft could be made for this picture.")
+		iu.msg = T("img.hint.none", "No draft could be made for this picture.")
 		return
 	}
 	if describeAddon() {
-		u.draftWithAddon(i, src, renderUI)
+		iu.draftWithAddon(i, src, renderUI)
 		return
 	}
-	delete(u.imageDraftBy, i)
+	delete(iu.draftBy, i)
 	rgba, w, h, ok := src.Pixels(48)
 	if !ok {
-		u.imageMsg = T("img.hint.none", "No draft could be made for this picture.")
+		iu.msg = T("img.hint.none", "No draft could be made for this picture.")
 		return
 	}
 	sw, sh := src.Size()
 	hint, ok := imagehint.Describe(imagehint.Pixels{RGBA: rgba, W: w, H: h, SrcW: sw, SrcH: sh})
 	if !ok {
-		u.imageMsg = T("img.hint.none", "No draft could be made for this picture.")
+		iu.msg = T("img.hint.none", "No draft could be made for this picture.")
 		return
 	}
-	if u.imageDraft == nil {
-		u.imageDraft = map[int]string{}
+	if iu.draft == nil {
+		iu.draft = map[int]string{}
 	}
-	u.imageDraft[i] = hintPhrase(hint)
-	u.imageMsg = ""
+	iu.draft[i] = hintPhrase(hint)
+	iu.msg = ""
 }
 
 // draftNote says where a draft came from, so that the author knows how far to trust it.

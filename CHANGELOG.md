@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Move the Pictures tab off the `ui` struct onto `imagesUI`, the second split of Phase 6.
 - Move the Add-ons tab off the `ui` struct onto `addonsUI`, the first split of Phase 6.
 - Add `docs/ui-split.md`, the proposed design for splitting the `ui` struct by feature.
 - Run the browser suite through `scripts/chromium.sh`: the real Openverse and Chromium update hosts no longer resolve, and the nightly uploads each browser's log and network log as `e2e-browser-logs`.

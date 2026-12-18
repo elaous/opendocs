@@ -177,7 +177,7 @@ func diagramSection(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow,
 				d.svg, d.alt, d.editing, d.msg = "", "", nil, T("diagram.replaced", "The diagram in the document was drawn again.")
 				return
 			}
-			u.insertBytes(fl, "image/svg+xml", []byte(d.svg), redraw, renderUI, func(im *canvas.Image) {
+			u.imagesUI.insertBytes(fl, "image/svg+xml", []byte(d.svg), redraw, renderUI, func(im *canvas.Image) {
 				im.Alt, im.LongDesc, im.Diagram = alt, source, kind
 			})
 			d.svg, d.alt, d.msg = "", "", T("diagram.inserted", "The diagram is in the document. Its description is kept as the picture's long description.")

@@ -98,10 +98,10 @@ var (
 
 // imageSearchSection is the "Find a picture" part of the Pictures tab: pick the repositories to use, search, read the
 // author and licence of each result, and insert one with its credit as the legend.
-func imageSearchSection(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
+func (iu *imagesUI) imageSearchSection(state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
 	lib := images()
 	imageRender = renderUI
-	f := &u.imgFind
+	f := &iu.find
 	canEdit := state.Role.CanEdit() && state.Mode == canvas.ModeEdit
 	nodes := []xango.Node{
 		xango.El("h4", []xango.Attr{xango.A("class", "gj-doc-title")}, xango.Text(T("imgfind.title", "Find a picture online"))),
@@ -116,7 +116,7 @@ func imageSearchSection(u *ui, state *canvasdoc.State, flow func() *canvas.TextF
 	enabled := firstEnabled(lib)
 	nodes = append(nodes,
 		lineInput("imgfind-query", T("imgfind.query", "Search for a picture"), f.query, T("imgfind.hint", "for example: harbour at dawn"), func(v string) { f.query = v }),
-		btn("imgfind-go", T("imgfind.go", "Search"), func() { u.searchImages(lib, 1, renderUI) }, enabled == "" || f.busy))
+		btn("imgfind-go", T("imgfind.go", "Search"), func() { iu.searchImages(lib, 1, renderUI) }, enabled == "" || f.busy))
 	if enabled == "" {
 		nodes = append(nodes, para("imgfind-none", T("imgfind.none", "Turn a repository on to search."), false))
 	}
@@ -130,13 +130,13 @@ func imageSearchSection(u *ui, state *canvasdoc.State, flow func() *canvas.TextF
 			xango.El("img", []xango.Attr{xango.A("src", r.Thumb), xango.A("alt", r.Title), xango.A("style", "max-width:120px;max-height:90px;display:block"),
 				xango.A("referrerpolicy", "no-referrer"), xango.A("loading", "lazy"), xango.A("decoding", "async")}),
 			xango.El("span", []xango.Attr{xango.A("id", fmt.Sprintf("imgfind-credit-%d", i))}, xango.Text(r.Credit())),
-			btn(fmt.Sprintf("imgfind-insert-%d", i), T("imgfind.insert", "Insert with its credit"), func() { u.insertFound(flow, r, redraw, renderUI) }, !canEdit)))
+			btn(fmt.Sprintf("imgfind-insert-%d", i), T("imgfind.insert", "Insert with its credit"), func() { iu.insertFound(flow, r, redraw, renderUI) }, !canEdit)))
 	}
 	if len(items) > 0 {
 		nodes = append(nodes, xango.El("ul", []xango.Attr{xango.A("class", "gj-doc-list")}, items...))
 	}
 	if f.more && !f.busy {
-		nodes = append(nodes, btn("imgfind-more", T("imgfind.more", "More results"), func() { u.searchImages(lib, f.page+1, renderUI) }, false))
+		nodes = append(nodes, btn("imgfind-more", T("imgfind.more", "More results"), func() { iu.searchImages(lib, f.page+1, renderUI) }, false))
 	}
 	if imageListError != "" {
 		nodes = append(nodes, para("imgfind-listerror", T("imgfind.listError", "The operator's list of repositories could not be read: ")+imageListError, true))
@@ -154,8 +154,8 @@ func firstEnabled(lib *imagerepo.Library) string {
 }
 
 // searchImages asks every repository that is on and lists what they found; page 1 starts over, later pages add to the list.
-func (u *ui) searchImages(lib *imagerepo.Library, page int, renderUI func()) {
-	f := &u.imgFind
+func (iu *imagesUI) searchImages(lib *imagerepo.Library, page int, renderUI func()) {
+	f := &iu.find
 	f.busy, f.msg = true, T("imgfind.searching", "Searching…")
 	if page == 1 {
 		f.results = nil
@@ -194,8 +194,8 @@ func (u *ui) searchImages(lib *imagerepo.Library, page int, renderUI func()) {
 
 // insertFound fetches the chosen picture and puts it at the caret with its credit as the legend; the author,
 // licence and page are also kept with the picture in the saved file.
-func (u *ui) insertFound(flow func() *canvas.TextFlow, r imagerepo.Result, redraw, renderUI func()) {
-	f := &u.imgFind
+func (iu *imagesUI) insertFound(flow func() *canvas.TextFlow, r imagerepo.Result, redraw, renderUI func()) {
+	f := &iu.find
 	fl := flow()
 	if fl == nil {
 		return
@@ -212,7 +212,7 @@ func (u *ui) insertFound(flow func() *canvas.TextFlow, r imagerepo.Result, redra
 			return
 		}
 		f.msg = ""
-		u.insertBytes(fl, mime, data, redraw, renderUI, func(im *canvas.Image) {
+		iu.insertBytes(fl, mime, data, redraw, renderUI, func(im *canvas.Image) {
 			im.Legend, im.Credit, im.SourceURL = r.Credit(), r.Credit(), r.Source
 		})
 	}()
