@@ -13,6 +13,6 @@ import (
 
 type mapHolder struct{ mapUI mapform.Form }
 
-func mapSection(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
-	return u.mapUI.Section(mapform.Host{State: state, Flow: flow, Redraw: redraw, RenderUI: renderUI, InsertBytes: u.insertBytes})
+func (iu *imagesUI) mapSection(state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
+	return iu.mapUI.Section(mapform.Host{State: state, Flow: flow, Redraw: redraw, RenderUI: renderUI, InsertBytes: iu.insertBytes})
 }

@@ -61,7 +61,6 @@ type ui struct {
 	menu                         int    // open menu, or -1
 	tab                          string // sidebar tab: format, symbols, keys
 	check                        checkState
-	imageLegend                  bool                   // a numbered legend is started on each picture inserted
 	noteEd                       *components.NoteEditor // the dialog a footnote is typed in
 	fidelity                     fidelity.State         // the Import/Export tab's report of what a format loses
 	collab                       components.CollabAnnouncer
@@ -80,34 +79,25 @@ type ui struct {
 	docLang                      string             // the document's language (a BCP 47 tag), "" for none
 	zineOpts                     zine.Options       // the print options of the imposed PDF formats
 	layout                       docfile.PageLayout // the header, footer and table of contents of the print layout
-	// the Images tab: the last message, and whether the first undescribed picture takes the focus
-	imageMsg   string
-	tableStyle tableStyleForm // the table style being defined (Styles tab)
-	refs       refsState      // the sources the document cites (References tab)
-	imgFind    imageFind      // the "find a picture online" form of the Pictures tab
-	mapHolder                 // the map form of the Pictures tab (map.go; nothing in a build without exp_map)
-	hold       struct {
+	tableStyle                   tableStyleForm     // the table style being defined (Styles tab)
+	refs                         refsState          // the sources the document cites (References tab)
+	hold                         struct {
 		key   string
 		until time.Time
 	} // the object this person is changing, shown to the others as busy (locks.go)
 	flowNow         func() *canvas.TextFlow
 	redrawCanvas    func()
-	media           mediaForm    // the clip being typed in the Pictures tab and the caption drafts
 	formsHolder                  // the Forms tab's state (forms.go; nothing in a build without exp_forms)
 	elements        elementsForm // the equation being typed and the last message of the equation and code parts of the tab
 	sugg            suggestState
 	ghost           ghostUI
-	stateRef        *canvasdoc.State       // the document state, for what the announcer needs of it
-	commentSig      string                 // how many comments, replies and resolved threads there were when last looked at
-	mentionsRead    map[string]bool        // mentions of the local person marked as read (canvas.MentionNotice.Key), kept in the browser (mentionread.go)
-	mentionsReadFor string                 // the title of the document mentionsRead was loaded for
-	mentionsTold    map[string]bool        // mentions already announced
-	commentsSeen    map[string]commentSeen // the comments already known (their replies and whether resolved), to find what others do
-	imageFocus      bool
-	imageFocusAt    time.Time
+	stateRef        *canvasdoc.State          // the document state, for what the announcer needs of it
+	commentSig      string                    // how many comments, replies and resolved threads there were when last looked at
+	mentionsRead    map[string]bool           // mentions of the local person marked as read (canvas.MentionNotice.Key), kept in the browser (mentionread.go)
+	mentionsReadFor string                    // the title of the document mentionsRead was loaded for
+	mentionsTold    map[string]bool           // mentions already announced
+	commentsSeen    map[string]commentSeen    // the comments already known (their replies and whether resolved), to find what others do
 	floating        func() []a11ycheck.Object // the floating pictures and tables of the page, for the Check tab
-	imageDraftBy    map[int]string            // who made a draft: "describe" for the add-on, absent for the colours and shape
-	imageDraft      map[int]string            // the draft descriptions made on this device, by picture (imagehint)
 	format          canvas.Format
 	caretFmt        canvas.Format // the format at the caret, for the toolbar buttons that are on or off
 	catalog         []fonts.Font
@@ -158,6 +148,7 @@ type ui struct {
 	people              *people.State
 	shareToken          string     // a share link the person chose to use (#share=); sent with every request to the server
 	addonsUI            *addonsUI  // the Add-ons tab (addons.go)
+	imagesUI            *imagesUI  // the Pictures tab (images_ui.go)
 	speech              *speech.UI // the Speech tab: phrases to record, and dictation through a recogniser the person names
 	usage               *privacyUI // the Privacy tab: anonymous usage counts, off unless the person opts in
 	sa                  searchAll
@@ -179,6 +170,17 @@ func main() {
 		Comments: canvas.NewCommentSet(), Author: "you@example.com", Footnotes: canvas.NewFootnoteSet()}
 	u := &ui{title: "Quarterly report", menu: -1, tab: "format", drafts: map[string]string{}, replyNotes: map[string]string{}}
 	u.addonsUI = newAddonsUI(addonsDeps{Announce: func(msg string) { u.announce(msg) }, SetTab: func(tab string) { u.tab = tab }})
+	u.imagesUI = newImagesUI(imagesDeps{
+		Announce: func(msg string) { u.announce(msg) },
+		Claim:    func(key, what string, renderUI func()) bool { return u.claim(key, what, renderUI) },
+		SetTab:   func(tab string) { u.tab = tab },
+		ElementsSections: func(state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
+			return elementsSections(u, state, flow, redraw, renderUI)
+		},
+		DiagramSection: func(state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
+			return diagramSection(u, state, flow, redraw, renderUI)
+		},
+	})
 	// The catalog has a font that is fetched from this site: picking it
 	// only adds it to the library; the file is downloaded (into the font
 	// store) the first time the text uses it.
@@ -621,7 +623,7 @@ func main() {
 		case "refs":
 			panel = refsPanel(u, &state, func() *canvas.TextFlow { return flow }, redraw, renderUI)
 		case "images":
-			panel = imagesPanel(u, &state, func() *canvas.TextFlow { return flow }, func() *canvas.ScrollView { return root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView) }, redraw, renderUI)
+			panel = u.imagesUI.imagesPanel(&state, func() *canvas.TextFlow { return flow }, func() *canvas.ScrollView { return root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView) }, redraw, renderUI)
 		case "check":
 			panel = checkPanel(u, &state, func() *canvas.TextFlow { return flow }, func() *canvas.ScrollView { return root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView) }, redraw, renderUI)
 		case "review":
