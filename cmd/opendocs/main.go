@@ -69,13 +69,11 @@ type ui struct {
 	away                         awayState
 	theme                        themes.State
 	themeLib                     themes.Library
-	cfgx                         configExtra
 	collabConflicts              int
-	collabMerged, collabRejected int                        // the session's counts already announced (merged after offline, refused)
-	typing                       components.TypingAnnouncer // what is said of typing and of the caret (preferences), see typing.go
+	collabMerged, collabRejected int // the session's counts already announced (merged after offline, refused)
+	prefsUI                      *prefsUI
 	typingMsg                    string
 	typingN                      int
-	typingTimer                  bool
 	docLang                      string             // the document's language (a BCP 47 tag), "" for none
 	zineOpts                     zine.Options       // the print options of the imposed PDF formats
 	layout                       docfile.PageLayout // the header, footer and table of contents of the print layout
@@ -131,7 +129,6 @@ type ui struct {
 	persisted           bool                   // the browser promised to keep this origin's storage
 	fontLog             []string               // what the font library did, newest last
 	navSig              string                 // outline/bookmarks the Outline tab last showed
-	prefsQuery          string                 // what is typed in the Preferences tab's search box
 	find                findState
 	a11ySig             string
 	a11yCache           []components.A11yBlock
@@ -183,6 +180,16 @@ func main() {
 			return diagramSection(u, state, flow, redraw, renderUI)
 		},
 	})
+	u.prefsUI = newPrefsUI(prefsDeps{
+		Announce:   func(msg string) { u.announce(msg) },
+		SetTab:     func(tab string) { u.tab = tab },
+		Enc:        func() *enc.UI { return u.enc },
+		ThemeLib:   func() *themes.Library { return &u.themeLib },
+		Catalog:    func() []fonts.Font { return u.catalog },
+		SetCatalog: func(c []fonts.Font) { u.catalog = c },
+		LogFont:    func(s string) { u.fontLog = append(u.fontLog, s) },
+		TypingSaid: func(msg string) { u.typingMsg = msg; u.typingN++ },
+	})
 	// The catalog has a font that is fetched from this site: picking it
 	// only adds it to the library; the file is downloaded (into the font
 	// store) the first time the text uses it.
@@ -222,7 +229,7 @@ func main() {
 	// the stage tells us the first time the document really uses a cut,
 	// and only then is the file fetched into the store and loaded.
 	stage.OnFontUse = func(use canvas.FontUse) {
-		if !u.isStoredFont(use.Family) { // the person's own fonts are in the browser already
+		if !u.prefsUI.isStoredFont(use.Family) { // the person's own fonts are in the browser already
 			lib.UseAsync(use.Family, use.Weight, use.Italic)
 		}
 	}
@@ -477,9 +484,9 @@ func main() {
 			return u.enc.Dir().URL(), u.enc.Dir().Token()
 		},
 		Current:    func() tokens.Set { return u.theme.Current() },
-		Share:      u.shareTheme,
-		ShareNodes: u.shareNodes,
-		AfterSync:  u.afterSync,
+		Share:      u.prefsUI.shareTheme,
+		ShareNodes: u.prefsUI.shareNodes,
+		AfterSync:  u.prefsUI.afterSync,
 	}
 	u.usage = newPrivacy(u.tab, u.enc.Dir())
 	u.usage.render = func() { renderUI(); redraw() } // redraw refreshes #state
@@ -499,10 +506,10 @@ func main() {
 	}
 
 	var domRoot *domrt.Root
-	u.cfgx.afterFont = func() { stage.ForgetFonts(); redraw(); renderUI() }
-	onPrefsSaved = func(p prefsdata.Prefs) { u.pushPrefs(p, renderUI) }
+	u.prefsUI.cfgx.afterFont = func() { stage.ForgetFonts(); redraw(); renderUI() }
+	onPrefsSaved = func(p prefsdata.Prefs) { u.prefsUI.pushPrefs(p, renderUI) }
 	renderUI = func() {
-		u.configTick(renderUI)
+		u.prefsUI.configTick(renderUI)
 		u.usage.noteTab(u.tab)
 		u.saver.DownloadFormats = downloadChoices(u.transfer.Exporters()) // the headings follow the language
 		mac := false
@@ -522,7 +529,7 @@ func main() {
 				{Label: "Edit mode", Checked: state.Mode == canvas.ModeEdit, OnSelect: toggleMode},
 				{Label: "Hyphenate long words", Checked: state.Hyphenate, OnSelect: func() { state.Hyphenate = !state.Hyphenate; renderCanvas(); renderUI() }},
 				{Label: T("menu.language", "Interface language"), Items: languageMenu(u, renderUI)},
-				{Label: T("menu.prefs", "Display preferences"), Items: prefsMenu(u, renderUI)},
+				{Label: T("menu.prefs", "Display preferences"), Items: u.prefsUI.prefsMenu(renderUI)},
 				{Label: "Two-page spread", Checked: state.Spread, OnSelect: func() { state.Spread = !state.Spread; renderCanvas(); renderUI() }},
 			}},
 			{Label: T("menu.file", "File"), Items: []components.MenuItem{
@@ -730,7 +737,7 @@ func main() {
 		case "privacy":
 			panel = u.usage.panel(u)
 		case "prefs":
-			panel = prefsPanel(u, renderUI)
+			panel = u.prefsUI.prefsPanel(renderUI)
 		case "about":
 			panel = aboutPanel()
 		case "share":
@@ -949,7 +956,7 @@ func main() {
 	}
 
 	stage.OnDraw = func() {
-		u.noteTyping(func() *canvas.TextFlow { return flow }, renderUI)
+		u.prefsUI.noteTyping(func() *canvas.TextFlow { return flow }, renderUI)
 		// What the canvas shows of the selection feeds the style editor.
 		if flow != nil && flow.Editing() { // the toolbar's bold, italic and the like follow the caret
 			cf := flow.CaretFormatLast()
