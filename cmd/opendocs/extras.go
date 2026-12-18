@@ -143,14 +143,14 @@ func pageBase() string {
 
 // sharePanel is the Share tab: the selected text, a link to it, and buttons to
 // copy the link or hand it to the device's share sheet.
-func sharePanel(u *ui, flow *canvas.TextFlow, origin string, renderUI func()) xango.Node {
+func (shu *shareUI) sharePanel(flow *canvas.TextFlow, origin string, renderUI func()) xango.Node {
 	from, to := flow.Selection()
 	sel := share.Of(flow.EditText(), from, to)
 	if sel.Empty() {
-		u.shareLink = ""
+		shu.link = ""
 		return xango.El("p", []xango.Attr{xango.A("id", "share-hint")}, xango.Text("Select some text to get a link to it."))
 	}
-	u.shareLink = share.Link(pageBase(), shareParams(), sel)
+	shu.link = share.Link(pageBase(), shareParams(), sel)
 	quote := sel.Quote
 	if sel.To-sel.From > share.QuoteRunes {
 		quote += "…"
@@ -161,26 +161,26 @@ func sharePanel(u *ui, flow *canvas.TextFlow, origin string, renderUI func()) xa
 	}
 	buttons := []xango.Node{button("share-copy", "Copy link", func() {
 		if nav := js.Global().Get("navigator"); !nav.Get("clipboard").IsUndefined() {
-			nav.Get("clipboard").Call("writeText", u.shareLink)
+			nav.Get("clipboard").Call("writeText", shu.link)
 		}
-		u.message = "Link copied"
+		shu.deps.SetMessage("Link copied")
 		renderUI()
 	})}
 	if !js.Global().Get("navigator").Get("share").IsUndefined() {
 		buttons = append(buttons, button("share-native", "Share…", func() {
-			js.Global().Get("navigator").Call("share", map[string]any{"title": u.title, "text": "“" + sel.Quote + "”", "url": u.shareLink})
+			js.Global().Get("navigator").Call("share", map[string]any{"title": shu.deps.Title(), "text": "“" + sel.Quote + "”", "url": shu.link})
 		}))
 	}
 	return xango.Frag(
 		xango.El("blockquote", []xango.Attr{xango.A("id", "share-quote"), xango.A("style", "margin:0 0 0.8em;padding-left:0.8em;border-left:3px solid #7c5cff")}, xango.Text(quote)),
-		xango.El("input", []xango.Attr{xango.A("id", "share-link"), xango.A("readonly", "readonly"), xango.A("style", "width:100%"), xango.A("value", u.shareLink)}),
+		xango.El("input", []xango.Attr{xango.A("id", "share-link"), xango.A("readonly", "readonly"), xango.A("style", "width:100%"), xango.A("value", shu.link)}),
 		xango.El("div", []xango.Attr{xango.A("style", "display:flex;gap:6px;margin-top:0.6em")}, buttons...),
 	)
 }
 
 // openSharedSelection selects the text a shared link points at, once the
 // text is there (a shared document's arrives after the page does).
-func openSharedSelection(u *ui, flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, redraw, renderUI func()) {
+func (shu *shareUI) openSharedSelection(flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, redraw, renderUI func()) {
 	q := js.Global().Get("URLSearchParams").New(js.Global().Get("location").Get("search"))
 	sel, ok := share.Parse(url.Values{"sel": {q.Call("get", "sel").String()}, "q": {strings.TrimPrefix(q.Call("get", "q").String(), "<null>")}})
 	if q.Call("get", "sel").IsNull() || !ok {
@@ -193,7 +193,7 @@ func openSharedSelection(u *ui, flow func() *canvas.TextFlow, scroller func() *c
 			continue
 		}
 		if from, to, ok := sel.Resolve(fl.EditText()); ok {
-			u.tab = "share"
+			shu.deps.SetTab("share")
 			fl.GotoOffset(from) // moves the caret, so select after
 			fl.SetSelection(from, to)
 			scroller().RevealPending()
