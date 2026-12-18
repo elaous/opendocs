@@ -149,7 +149,7 @@ type ui struct {
 	shareToken          string     // a share link the person chose to use (#share=); sent with every request to the server
 	addonsUI            *addonsUI  // the Add-ons tab (addons.go)
 	imagesUI            *imagesUI  // the Pictures tab (images_ui.go)
-	speech              *speech.UI // the Speech tab: phrases to record, and dictation through a recogniser the person names
+	speechUI            *speechUI  // the Speech tab (speech_ui.go)
 	usage               *privacyUI // the Privacy tab: anonymous usage counts, off unless the person opts in
 	sa                  searchAll
 	enc                 *enc.UI // the encrypted browser store: off unless the person turns it on
@@ -170,6 +170,7 @@ func main() {
 		Comments: canvas.NewCommentSet(), Author: "you@example.com", Footnotes: canvas.NewFootnoteSet()}
 	u := &ui{title: "Quarterly report", menu: -1, tab: "format", drafts: map[string]string{}, replyNotes: map[string]string{}}
 	u.addonsUI = newAddonsUI(addonsDeps{Announce: func(msg string) { u.announce(msg) }, SetTab: func(tab string) { u.tab = tab }})
+	u.speechUI = newSpeechUI(speechDeps{Enc: func() *enc.UI { return u.enc }})
 	u.imagesUI = newImagesUI(imagesDeps{
 		Announce: func(msg string) { u.announce(msg) },
 		Claim:    func(key, what string, renderUI func()) bool { return u.claim(key, what, renderUI) },
@@ -464,9 +465,9 @@ func main() {
 	if tok := takeFragment(); tok != "" { // a share link in the address is offered in the People tab, never applied by itself
 		u.people.Links.Incoming, u.tab = tok, "people"
 	}
-	u.speech = speech.New(func() { renderUI() })
-	u.speech.Key = u.speechKeyFor
-	u.speech.InstalledModel = installedModel
+	u.speechUI.speech = speech.New(func() { renderUI() })
+	u.speechUI.speech.Key = u.speechUI.speechKeyFor
+	u.speechUI.speech.InstalledModel = installedModel
 	u.themeLib.Host = themes.Host{
 		Server: func() (string, string) {
 			if u.enc == nil {
@@ -687,7 +688,7 @@ func main() {
 		case "people":
 			panel = xango.Frag(u.people.Panel(u.saver.Asker.Ask), u.encPeopleOrNone(), u.saver.Asker.Dialog())
 		case "speech":
-			panel = u.speech.Panel(speech.Host{
+			panel = u.speechUI.speech.Panel(speech.Host{
 				Caret: func() int {
 					if flow == nil {
 						return 0

@@ -11,9 +11,9 @@ import (
 // speechKeyFor is the key the Speech tab's kept data is sealed under, with the vault, or why there is none. With an
 // encrypted store it is the unlocked owner key's (so a locked store keeps and reads nothing); without one, the
 // per-device key the browser holds non-extractable (see internal/speechstore).
-func (u *ui) speechKeyFor() ([]byte, searchindex.SealedVault, string) {
+func (su *speechUI) speechKeyFor() ([]byte, searchindex.SealedVault, string) {
 	var secret []byte
-	if e := u.enc; e != nil && e.Guarded() {
+	if e := su.deps.Enc(); e != nil && e.Guarded() {
 		if e.Broken() != nil {
 			return nil, nil, uikit.T("speech.keepBroken", "The encrypted store cannot be read, so nothing is kept.")
 		}
