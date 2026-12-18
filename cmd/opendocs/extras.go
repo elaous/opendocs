@@ -827,7 +827,7 @@ type collabDeps struct {
 
 func newCollabUI(deps collabDeps) *collabUI { return &collabUI{deps: deps} }
 
-// commentsChanged records the comment signature; true when it differs from the last one.
+// commentsChanged records the signature; true when it changed.
 func (co *collabUI) commentsChanged(set *canvas.CommentSet) bool {
 	sig := commentSignature(set)
 	if sig == co.commentSig {
