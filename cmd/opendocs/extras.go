@@ -261,9 +261,47 @@ func languageMenu(u *ui, renderUI func()) []components.MenuItem {
 
 // --- accessibility -------------------------------------------------------
 
+type a11yUI struct {
+	deps          a11yDeps
+	a11ySig       string
+	a11yCache     []components.A11yBlock
+	mirrorWriting bool      // the copy is being given a selection by the page (not by a reader)
+	mirrorWroteAt time.Time // when the page last wrote the copy's selection (its selectionchange comes later)
+	mirrorSig     string    // where the caret was in the copy when last drawn
+	mirrorAt      string    // the key of the caret last followed
+}
+
+type a11yDeps struct {
+	Title func() string
+}
+
+func newA11yUI(deps a11yDeps) *a11yUI { return &a11yUI{deps: deps} }
+
+func (au *a11yUI) reset() { au.a11ySig, au.a11yCache = "", nil }
+
+// signatureChanged reports whether the copy must be redrawn.
+func (au *a11yUI) signatureChanged(flow *canvas.TextFlow) bool {
+	sig := au.mirrorSignature(flow)
+	if sig == au.mirrorSig {
+		return false
+	}
+	au.mirrorSig = sig // caret, selection or comments changed
+	return true
+}
+
+func (au *a11yUI) followMoved(flow *canvas.TextFlow) {
+	if flow == nil {
+		return
+	}
+	if cs := flow.Cursors()[0]; fmt.Sprint(cs.Anchor, cs.Caret) != au.mirrorAt {
+		au.mirrorAt = fmt.Sprint(cs.Anchor, cs.Caret)
+		au.followCaret(flow)
+	}
+}
+
 // a11yBlocks is the document as the blocks a screen reader is given, found
 // again only when the text changes.
-func (u *ui) a11yBlocks(flow *canvas.TextFlow, title string) []components.A11yBlock {
+func (au *a11yUI) a11yBlocks(flow *canvas.TextFlow, title string) []components.A11yBlock {
 	if flow == nil {
 		return nil
 	}
@@ -275,8 +313,8 @@ func (u *ui) a11yBlocks(flow *canvas.TextFlow, title string) []components.A11yBl
 	_, _ = h.Write([]byte(title))
 	_, _ = h.Write(content)
 	sig := fmt.Sprint(h.Sum64())
-	if u.a11ySig == sig && u.a11yCache != nil {
-		return u.a11yCache
+	if au.a11ySig == sig && au.a11yCache != nil {
+		return au.a11yCache
 	}
 	snap := export.FromDocumentTracked(doc)
 	var out []components.A11yBlock
@@ -349,7 +387,7 @@ func (u *ui) a11yBlocks(flow *canvas.TextFlow, title string) []components.A11yBl
 			}
 		}
 	}
-	u.a11ySig, u.a11yCache = sig, out
+	au.a11ySig, au.a11yCache = sig, out
 	return out
 }
 

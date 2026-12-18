@@ -22,8 +22,8 @@ import (
 // selection made in the copy by a screen reader's cursor moves the editor's caret and selection.
 
 // mirrorBlocks is the document's blocks for the copy, with the caret's block marked.
-func (u *ui) mirrorBlocks(flow *canvas.TextFlow, root *cxango.Root) []components.A11yBlock {
-	blocks := u.a11yBlocks(flow, u.title)
+func (au *a11yUI) mirrorBlocks(flow *canvas.TextFlow, root *cxango.Root) []components.A11yBlock {
+	blocks := au.a11yBlocks(flow, au.deps.Title())
 	if flow != nil {
 		blocks = components.MarkCaret(blocks, flow.Cursors()[0].Caret)
 	}
@@ -70,12 +70,12 @@ func mirrorComments(flow *canvas.TextFlow) []components.A11yComment {
 
 // mirrorSignature changes when the caret moves to another block of the copy, or the selection or the
 // comments change, which is when the copy has to be drawn again.
-func (u *ui) mirrorSignature(flow *canvas.TextFlow) string {
+func (au *a11yUI) mirrorSignature(flow *canvas.TextFlow) string {
 	if flow == nil {
 		return ""
 	}
 	cs := flow.Cursors()[0]
-	blocks := u.a11yCache
+	blocks := au.a11yCache
 	sig := strconv.Itoa(components.A11yBlockAt(blocks, cs.Caret)) + ":" + strconv.FormatBool(cs.Anchor != cs.Caret) + ":"
 	if flow.Comments != nil {
 		for _, c := range flow.Comments.List() {
@@ -161,12 +161,12 @@ func streamRunes(n js.Value) int {
 
 // watchMirrorSelection makes a selection made in the copy (the way a screen reader's cursor moves through
 // it) the editor's caret and selection.
-func (u *ui) watchMirrorSelection(flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, redraw, renderUI func()) {
+func (au *a11yUI) watchMirrorSelection(flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, redraw, renderUI func()) {
 	js.Global().Get("document").Call("addEventListener", "selectionchange", js.FuncOf(func(js.Value, []js.Value) any {
 		fl := flow()
 		// selectionchange is queued: it arrives after followCaret has returned, so the flag alone does not
 		// catch the change the page made itself. Ignore what comes right after the page wrote the selection.
-		if fl == nil || u.mirrorWriting || time.Since(u.mirrorWroteAt) < 150*time.Millisecond {
+		if fl == nil || au.mirrorWriting || time.Since(au.mirrorWroteAt) < 150*time.Millisecond {
 			return nil
 		}
 		sel := js.Global().Call("getSelection")
@@ -189,11 +189,11 @@ func (u *ui) watchMirrorSelection(flow func() *canvas.TextFlow, scroller func() 
 		// replaced collapses to where they were: that arrives a moment after the page wrote it, as if the
 		// reader's cursor had moved to the start. A collapse onto an end of the selection the page wrote a
 		// moment ago is that, not a move: the selection is put back.
-		if cs.Anchor != cs.Caret && anchor == caret && (anchor == cs.Anchor || anchor == cs.Caret) && time.Since(u.mirrorWroteAt) < 3*time.Second {
-			u.followCaret(fl, u.a11yCache)
+		if cs.Anchor != cs.Caret && anchor == caret && (anchor == cs.Anchor || anchor == cs.Caret) && time.Since(au.mirrorWroteAt) < 3*time.Second {
+			au.followCaret(fl)
 			return nil
 		}
-		u.mirrorAt = fmt.Sprint(anchor, caret) // the copy already has this selection: do not put it there again
+		au.mirrorAt = fmt.Sprint(anchor, caret) // the copy already has this selection: do not put it there again
 		fl.GotoOffset(caret)
 		if anchor != caret {
 			fl.SetSelection(anchor, caret)
@@ -208,7 +208,8 @@ func (u *ui) watchMirrorSelection(flow func() *canvas.TextFlow, scroller func() 
 // followCaret puts the copy's own selection where the editor's caret is, so a screen reader's cursor in
 // the copy goes with it. It does nothing while the keyboard is in a field (the editor's own, which a
 // screen reader follows by itself, or any other): moving the selection then would take it from the field.
-func (u *ui) followCaret(fl *canvas.TextFlow, blocks []components.A11yBlock) {
+func (au *a11yUI) followCaret(fl *canvas.TextFlow) {
+	blocks := au.a11yCache
 	doc := js.Global().Get("document")
 	if ae := doc.Get("activeElement"); !ae.IsNull() && !ae.IsUndefined() {
 		switch ae.Get("tagName").String() {
@@ -230,9 +231,9 @@ func (u *ui) followCaret(fl *canvas.TextFlow, blocks []components.A11yBlock) {
 			anode, aoff = n, o
 		}
 	}
-	u.mirrorWriting = true
-	defer func() { u.mirrorWriting = false }()
-	u.mirrorWroteAt = time.Now()
+	au.mirrorWriting = true
+	defer func() { au.mirrorWriting = false }()
+	au.mirrorWroteAt = time.Now()
 	js.Global().Call("getSelection").Call("setBaseAndExtent", anode, aoff, node, off)
 }
 

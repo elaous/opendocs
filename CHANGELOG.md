@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Move the reading copy (the accessibility mirror) off the `ui` struct onto `a11yUI`, the second of the last four splits of Phase 6.
 - Move the Check tab and the gated export off the `ui` struct onto `checkUI`, the first of the last four splits of Phase 6.
 - Add the addendum to `docs/ui-split.md`: the design of the last four splits of the `ui` struct.
 - Move "Search all documents" off the `ui` struct onto `searchAllUI`, the second split of the second set of Phase 6.
