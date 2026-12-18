@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Add `docs/ui-split.md`, the proposed design for splitting the `ui` struct by feature.
 - Run the browser suite through `scripts/chromium.sh`: the real Openverse and Chromium update hosts no longer resolve, and the nightly uploads each browser's log and network log as `e2e-browser-logs`.
 - Add Phase 6 to `PLAN.md`, the split of the `ui` struct by feature.
 - Pin gojiberry at `v0.1.3`, the release that adds `wasmdist -shell`.
