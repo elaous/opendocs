@@ -55,9 +55,9 @@ func (u *ui) adapterFor(target string) docstore.Adapter {
 // key derived from the unlocked owner key, so it is neither read nor written while the store is locked
 // (or its key list could not be trusted), and never kept under a key the storage can read; any other place
 // uses the per-device key the browser keeps non-extractable (searchvault_js.go).
-func (u *ui) searchKeyFor(target string) ([]byte, searchindex.SealedVault) {
+func (eu *encUI) searchKeyFor(target string) ([]byte, searchindex.SealedVault) {
 	var secret []byte
-	if e := u.enc; e != nil && target == enc.Target() && e.Guarded() {
+	if e := eu.enc; e != nil && target == enc.Target() && e.Guarded() {
 		if e.Broken() != nil {
 			return nil, nil
 		}
@@ -100,7 +100,7 @@ func (u *ui) syncSearchAll(ctx context.Context) error {
 		sa.keyToID[e.Key] = e.ID
 	}
 	sa.view = docsearch.Subset(base, keys)
-	key, vault := u.searchKeyFor(target)
+	key, vault := u.encUI.searchKeyFor(target)
 	res, loaded, err := sa.cache.Refresh(ctx, vault, target, key, sa.view)
 	if err != nil {
 		return err

@@ -239,7 +239,7 @@ func downloadChoices(exporters []transfer.Exporter) []components.SaverChoice {
 // publishEncState brings the "encryption" part of #state up to date. The rest of #state is written
 // when the canvas is drawn, which a change in the Save or People tab (unlock, restore, a directory
 // address confirmed) does not do.
-func (u *ui) publishEncState() {
+func (eu *encUI) publishEncState() {
 	el := js.Global().Get("document").Call("getElementById", "state")
 	if !el.Truthy() {
 		return
@@ -248,7 +248,7 @@ func (u *ui) publishEncState() {
 	if json.Unmarshal([]byte(el.Get("textContent").String()), &m) != nil || m == nil {
 		return
 	}
-	b, err := json.Marshal(u.enc.State())
+	b, err := json.Marshal(eu.enc.State())
 	if err != nil {
 		return
 	}

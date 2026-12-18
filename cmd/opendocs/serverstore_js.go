@@ -20,7 +20,7 @@ const serverTarget = "server"
 // encrypted: the server can read them (the label says so), and "confidential" stays a browser-only
 // level until the encrypted store itself can live on a server.
 func (u *ui) serverStore() (saver.Target, bool) {
-	d := u.enc.Dir()
+	d := u.encUI.enc.Dir()
 	if d.URL() == "" {
 		return saver.Target{}, false
 	}
@@ -85,7 +85,7 @@ func (u *ui) applyServerTarget() {
 // saver was on the server it goes back to the browser (a document saved there stays there).
 func (u *ui) syncServerTarget() {
 	if enc.Target() == "server" {
-		u.enc.Render()
+		u.encUI.enc.Render()
 		return // the encrypted store's own target stays; changing the server takes effect at the next load
 	}
 	if _, ok := u.serverStore(); !ok {
@@ -99,5 +99,5 @@ func (u *ui) syncServerTarget() {
 		}
 	}
 	u.applyServerTarget()
-	u.enc.Render()
+	u.encUI.enc.Render()
 }

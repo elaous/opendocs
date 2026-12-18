@@ -4,8 +4,8 @@ package main
 
 import "github.com/elaous/xango"
 
-func (u *ui) encPanel() xango.Node { return u.enc.Panel() }
+func (eu *encUI) encPanel() xango.Node { return eu.enc.Panel() }
 
-func (u *ui) watchEncConfig() { u.enc.WatchConfig() }
+func (eu *encUI) watchEncConfig() { eu.enc.WatchConfig() }
 
-func (u *ui) encPeopleOrNone() xango.Node { return u.enc.PeopleOrNone() }
+func (eu *encUI) encPeopleOrNone() xango.Node { return eu.enc.PeopleOrNone() }
