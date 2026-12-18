@@ -279,17 +279,16 @@ func newA11yUI(deps a11yDeps) *a11yUI { return &a11yUI{deps: deps} }
 
 func (au *a11yUI) reset() { au.a11ySig, au.a11yCache = "", nil }
 
-// signatureChanged records the copy's new signature; true when the copy has to be drawn again.
+// signatureChanged reports whether the copy must be redrawn.
 func (au *a11yUI) signatureChanged(flow *canvas.TextFlow) bool {
 	sig := au.mirrorSignature(flow)
 	if sig == au.mirrorSig {
 		return false
 	}
-	au.mirrorSig = sig // the caret is in another block, or the selection or the comments changed
+	au.mirrorSig = sig // caret, selection or comments changed
 	return true
 }
 
-// followMoved puts the copy's selection with the caret when the caret has moved.
 func (au *a11yUI) followMoved(flow *canvas.TextFlow) {
 	if flow == nil {
 		return
