@@ -130,11 +130,7 @@ type ui struct {
 	fontLog             []string               // what the font library did, newest last
 	navSig              string                 // outline/bookmarks the Outline tab last showed
 	find                findState
-	a11ySig             string
-	a11yCache           []components.A11yBlock
-	mirrorWriting       bool      // the copy is being given a selection by the page (not by a reader)
-	mirrorWroteAt       time.Time // when the page last wrote the copy's selection (its selectionchange comes later)
-	mirrorSig, mirrorAt string    // where the caret was in the copy when last drawn, and the key of the caret last followed
+	a11yUI              *a11yUI
 	announcement        string
 	mentionSaid         string // the mention announced in the current pass of noteCollab, kept so a message after it joins it
 	spell               spellState
@@ -174,6 +170,7 @@ func main() {
 		FindOptions: func() canvas.FindOptions { return u.find.opts },
 		SearchKey:   func(target string) ([]byte, searchindex.SealedVault) { return u.encUI.searchKeyFor(target) },
 	})
+	u.a11yUI = newA11yUI(a11yDeps{Title: func() string { return u.title }})
 	u.checkUI = newCheckUI(checkDeps{
 		Announce: func(msg string) { u.announce(msg) },
 		SetTab:   func(tab string) { u.tab = tab },
@@ -374,7 +371,8 @@ func main() {
 		u.lang.translated, u.lang.transText, u.lang.issues, u.lang.text = "", "", nil, ""
 		u.lang.selFrom, u.lang.selTo, u.lang.checked, u.lang.err = 0, 0, false, ""
 		u.drafts = map[string]string{}
-		u.navSig, u.statsSig, u.a11ySig, u.a11yCache, u.shareLink = "", "", "", nil, ""
+		u.navSig, u.statsSig, u.shareLink = "", "", ""
+		u.a11yUI.reset()
 		renderUI()
 	}
 	currentDoc := func() docfile.Document {
@@ -952,7 +950,7 @@ func main() {
 				xango.El("div", []xango.Attr{xango.A("id", "canvas-host")}),
 				u.suggestionsNode(renderUI),
 				components.AccessibleText(components.AccessibleTextProps{
-					Blocks: u.mirrorBlocks(flow, root), Comments: mirrorComments(flow), Selection: selectedText(flow), Lang: u.docLang,
+					Blocks: u.a11yUI.mirrorBlocks(flow, root), Comments: mirrorComments(flow), Selection: selectedText(flow), Lang: u.docLang,
 					OnGoto: goToHeading(func() *canvas.TextFlow { return flow }, func() *canvas.ScrollView { return root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView) }, redraw),
 				}),
 				components.Announcer(u.announcement),
@@ -1099,16 +1097,10 @@ func main() {
 				renderUI()
 			}
 		}
-		if sig := u.mirrorSignature(flow); sig != u.mirrorSig {
-			u.mirrorSig = sig // the caret is in another block, or the selection or the comments changed
+		if u.a11yUI.signatureChanged(flow) {
 			renderUI()
 		}
-		if flow != nil {
-			if cs := flow.Cursors()[0]; fmt.Sprint(cs.Anchor, cs.Caret) != u.mirrorAt {
-				u.mirrorAt = fmt.Sprint(cs.Anchor, cs.Caret)
-				u.followCaret(flow, u.a11yCache)
-			}
-		}
+		u.a11yUI.followMoved(flow)
 		var stats canvas.FlowStats
 		columnCount := 0
 		columnCfg := map[string]any{}
@@ -1200,7 +1192,7 @@ func main() {
 		},
 	}
 	u.sugg.reopen = func(quiet bool) { u.openSuggestions(flow, stage, canvasEl.Element, quiet, renderUI) }
-	u.watchMirrorSelection(func() *canvas.TextFlow { return flow }, func() *canvas.ScrollView { return root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView) }, redraw, renderUI)
+	u.a11yUI.watchMirrorSelection(func() *canvas.TextFlow { return flow }, func() *canvas.ScrollView { return root.Find(cxango.TagScrollView, 0).(*canvas.ScrollView) }, redraw, renderUI)
 	readaloud.Mark = func(sf, st, wf, wt int, reveal bool) { // the sentence and word being read aloud, on the canvas
 		if flow == nil {
 			return
