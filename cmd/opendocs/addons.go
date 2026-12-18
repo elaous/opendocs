@@ -121,8 +121,7 @@ func addonLabel(name string) string {
 	return name
 }
 
-// addonsPanel is the Add-ons tab: which add-ons this page has and, for those that keep models, the models with their
-// size and licence, to download or remove. Nothing is asked of an add-on until the button is pressed.
+// panel is the Add-ons tab.
 func (ad *addonsUI) panel(renderUI func()) xango.Node {
 	if addonsState.models == nil {
 		addonsState.models, addonsState.loading, addonsState.errs = map[string][]addons.Model{}, map[string]bool{}, map[string]string{}
