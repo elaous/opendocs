@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Move "Search all documents" off the `ui` struct onto `searchAllUI`, the second split of the second set of Phase 6.
 - Move the folder on this computer off the `ui` struct onto `folderUI`, the first split of the second set of Phase 6.
 - Move the encrypted store off the `ui` struct onto `encUI`, the sixth and last split of Phase 6 for the first set of features.
 - Move the Preferences tab, typing announcements, shared themes and stored fonts off the `ui` struct onto `prefsUI`, the fifth split of Phase 6; `check.sh` now compares string literals against `main`.
