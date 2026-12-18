@@ -1,33 +1,50 @@
 # Splitting the `ui` struct by feature
 
-Status: **proposed, awaiting approval**. No code moves until it is approved (PLAN.md, Phase 6, step 3).
+Status: **proposed, awaiting approval**. No code moves until it is approved (PLAN.md, Phase 6, step 3). An Opus review of the first draft (PR #155) changed this version.
 
-`ui` (`cmd/opendocs/main.go:51`) is the state struct of package `main`: about 100 field lines, and in the graph 287 edges and a betweenness of 0.127 (`docs/plans/graph-findings.md`). This document lists, for each feature, what moves and which narrow dependency its type takes. It also records what the measurement says about the order and about the target of a degree below 150.
+`ui` (`cmd/opendocs/main.go:58`) is the state struct of package `main`, about 100 field lines. Measured on 2026-12-18 with `graphify update .` on `main`: **degree 252, betweenness about 0.124** (sampled). The 287 and 0.127 in `docs/plans/graph-findings.md` come from an older graph that still held files since moved out of the package. This document lists, for each feature, what moves and which narrow dependency its type takes.
 
 ## How this was measured
 
-A `go/ast` scan of `cmd/opendocs` (both build-tag variants of each file) listed every function that has a `*ui` receiver or a `ui` parameter, and for each one the `ui` fields it reads and the `ui` methods it calls. The scan matches names, not types, so a count can be off by a method whose name is reused. It is a design aid, not a proof. Each pull request MUST re-check its own moves with the compiler and with `graphify update .`.
+- The graph: `graphify update .` rebuilds `graphify-out/` (tracked in git; see "Per pull request"). The 252 edges include a few from documents that name `ui`, so each pull request records the number as the report gives it and MUST NOT compare it with a number from another build of the graph.
+- The functions: a `go/ast` scan of `cmd/opendocs` (both build-tag variants of each file) listed every function with a `*ui` receiver or a `ui` parameter, and the `ui` fields and methods it uses. It matches names, not types. Each pull request MUST re-check its own moves with the compiler.
 
-185 functions touch `ui`. The six features below hold 68 of them (37%). The other 117 are spread over `extras.go` (16), `folder.go` (8), `searchall.go` (8), `complete.go` (7), `ghost.go` (7), `locks.go` (6), `spellpanel.go` (6) and about 30 more files.
+187 functions touch `ui`. The six features hold 68 of them.
+
+## The edges of `ui`, by file
+
+| Feature | Edges of `ui` in its files | Functions that move |
+| --- | --- | --- |
+| add-ons | 1 | 1 |
+| speech | 2 (with `readhost.go`, which stays) | 1 |
+| encryption | 5 | 5 |
+| images | 18 | 15 |
+| preferences | 24 | 23 |
+| forms | 26 | 22 |
+| **the six** | **76 of 252** | 68 |
+
+Each split also adds one field to `ui` (the feature type), so the six splits remove about 76 edges and add 6: **`ui` ends near 182, not below 150.** The files with the next most edges are `extras.go` (18), `searchall.go` (9), `folder.go` (9), `complete.go` (8), `ghost.go` (8), `spellpanel.go` (7) and `locks.go` (6). Moving `extras.go`, `searchall.go` and `folder.go` as well (36 edges) would bring it to about 146.
+
+`ui` would still hold collaboration, comments, spelling, the print layout and more after the six splits, which is more than the shell state of PLAN.md ("menu, tab, title, current document").
 
 ## Cross-feature edges and the order
 
-An edge here is a `ui` field the feature shares with the rest of `ui`, a `ui` method it calls that another feature owns, or a method of the feature that code outside it calls.
+An edge here is a `ui` field the feature shares with the rest of `ui`, a method of another feature it calls, or a method of its own that code outside it calls. Counted by the scan, then corrected by the review:
 
-| Feature | Functions that move | Shared fields | Calls out | Called from outside | Edges |
-| --- | --- | --- | --- | --- | --- |
-| add-ons | 1 | 1 (`tab`) | 1 (`announce`) | 0 | 2 |
-| images | 15 | 1 (`tab`) | 2 (`announce`, `claim`) | 1 (`insertBytes`) | 4 |
-| speech | 1 | 3 (`docLang`, `tab`, `title`) | 2 (`a11yBlocks`, `announce`) | 1 (`readHost`) | 6 |
-| encryption | 6 | 1 (`saver`) | 0 | 6 | 7 |
-| forms | 22 | 5 (`enc`, `stateRef`, `tab`, `title`, `hold`) | 3 (`announce`, `claim`, `refreshBusy`) | 1 (`wireForms`) | 9 |
-| preferences | 23 | 2 (`enc`, `tab`) | 1 (`announce`) | 8 | 11 |
+| Feature | Shared fields | Calls out | Called from outside | Other readers of its fields |
+| --- | --- | --- | --- | --- |
+| add-ons | 0 (`tab` is only assigned) | `announce` | 0 | none |
+| images | `tab` | `announce`, `claim` | `insertBytes` (`diagram.go:180`, the map form) | none |
+| speech | `docLang`, `title` | none | `speech` read in `complete.go:96` | none |
+| forms | `enc`, `stateRef`, `title`, `hold` | `announce`, `claim`, `refreshBusy` | `wireForms`, `formsMenuItem`, `formsTab`, `formsPanel` | `hold` in `locks.go` |
+| preferences | `enc`, `themeLib` (20 uses) | `announce` | 8 (`afterSync`, `configTick`, `fontSections`, `isStoredFont`, `noteTyping`, `pushPrefs`, `shareNodes`, `shareTheme`), `prefsMenu` | `typingMsg`, `typingN`, `catalog`, `fontLog` in the shell |
+| encryption | `saver` | none | `encPanel`, `encPeopleOrNone`, `keyListNodes`, `keyListImportNodes`, `watchEncConfig`, and more below | `enc` in `main.go` (17), `main_live.go`, `searchall.go`, `serverstore_js.go`, `configsync.go`, `formlock.go` |
 
-The order of the pull requests is the order of the table: add-ons, images, speech, encryption, forms, preferences. Every feature uses `announce` and `tab`, so those two MUST come from the shell as functions, never as the whole `ui`.
+The order of the pull requests: **add-ons, images, speech, forms, preferences, encryption.** Encryption comes last because six other files read `enc`.
 
 ## The pattern
 
-Each feature gets a type in package `main` (the code is browser-bound and stays there) in its own file, built once in `main()` and held by `ui` in one field.
+Each feature gets a type in package `main`, in `cmd/opendocs/<feature>_ui.go`, held by `ui` in one pointer field named like the type (`imagesUI *imagesUI`, `formsUI *formsUI`). A field named `forms` would clash with the one `formsHolder` promotes onto `ui`.
 
 ```go
 type imagesUI struct {
@@ -41,70 +58,69 @@ type imagesDeps struct {
 }
 ```
 
-- A dependency is a function or a small interface, never `*ui`. A feature type MUST NOT import another feature type; two features that need each other go through a function the shell passes in.
-- Methods keep their bodies. Only the receiver and the way a field is reached change (`u.imageMsg` becomes `i.msg`). A call into the feature becomes `u.images.Method(...)`.
-- Fields that the feature owns move with it, so `ui` loses them.
-- The build-tagged files (`forms_off.go`, `map_off.go`) MUST declare the same type and constructor, empty, so every tag set still compiles. `make vet` covers them.
-- A pull request MUST NOT change behaviour, an exported name, a DOM id, a stored key or a test.
+Construction rules (the first draft left these out):
+
+1. Each feature type MUST be built right after `u := &ui{...}` (`main.go:179`), and the field MUST be a pointer with pointer receivers, so a method value bound early (`u.speech.Key = u.speechKeyFor`, the `themeLib.Host` functions, `KeyList`) does not capture a copy.
+2. Every dependency MUST be a closure that reads `u` when it is called, never a value copied when the type is built. Many values are assigned late: `renderUI` (declared `main.go:213`, assigned at `:498`), `u.enc` (`:373`), `u.clearEditor` (`:337`), `u.saver` (`:406`), `u.stateRef` (`:1152`). `enc.PanelHost.Session` already does this for `saver`. A state dependency MUST be a getter, because `stateRef` is nil until `main.go:1152`.
+3. A feature type MUST NOT reference another feature type; the shell passes a function. Package `main` has no import boundary, so the rule is checked in review.
+4. Methods keep their bodies. Only the receiver and the way a field is reached change.
+5. A pull request MUST NOT change behaviour, an exported name, a DOM id, a stored key, the `#state` JSON keys (`main.go:1098-1103` and the e2e tests read `encryption`, `fontLog` and `usage`), or a test.
+6. The order of calls MUST stay: `configTick` first in `renderUI` (`main.go:499`), and `wireForms`, `wireTables`, `refreshBusy` in `renderCanvas` (`main.go:276-278`).
+7. The build-tagged variants (`forms_off.go`, `forms_submit_off.go`, `map_off.go`) MUST provide every name the shell calls (for forms, all four of `wireForms`, `formsMenuItem`, `formsTab` and `formsPanel`), and the deps types MUST live in the tagged file that reads them, so the `unused` linter passes in every tag set. `make lint` covers all tag sets (`Makefile:31-40`); CI lint is the check where the local Go version is too old.
 
 ## Per feature
 
 ### 1. Add-ons
 
-- Moves: `addonsPanel` (`addons.go`). The add-ons state is already the package variable `addonsState`, not a `ui` field, so there is nothing else to move.
-- Dependency: `Announce func(string)`, `Tab func() string` and `SetTab func(string)`.
-- This split removes about two edges. It proves the pattern on the smallest feature; `hint.go`'s `draftWithAddon` stays with images.
+- Moves: `addonsPanel`. The state is already the package variable `addonsState`.
+- Dependency: `Announce`, `SetTab`. This is the proof of the pattern and removes about one edge.
 
 ### 2. Images
 
-- Fields: `imageLegend`, `imageMsg`, `imgFind`, `media`, `imageFocus`, `imageFocusAt`, `imageDraft`, `imageDraftBy`, and `mapHolder`.
+- Fields: `imageLegend`, `imageMsg`, `imgFind`, `media`, `imageFocus`, `imageFocusAt`, `imageDraft`, `imageDraftBy`, and `mapHolder`. `map_off.go:17` assigns `u.mapHolder = mapHolder{}`; that line MUST be rewritten with the move.
 - Functions: `insertImage`, `insertBytes`, `placeImage`, `imagesPanel`, `hintControls`, `imageSearchSection`, `searchImages`, `insertFound`, `insertMedia`, `insertMediaWithoutText`, `mediaSections`, `draftWithAddon`, `draftFor`, `mapSection`.
-- Dependency: `Announce`, `Claim` (the lock on an object), `Tab` and `SetTab`. `insertBytes` is called from outside (the map form's host), so that caller takes `u.images.InsertBytes`.
+- Dependency: `Announce`, `Claim`, `SetTab`. `diagram.go` calls `u.imagesUI.InsertBytes`.
 
 ### 3. Speech
 
-- The feature is already in `internal/speech` and `internal/readaloud`. What is left in `cmd/opendocs` is the `speech *speech.UI` field, `readHost` (an adapter that already returns the narrow `readaloud.Host`) and one use in `complete.go`.
-- Proposal: move `readHost` and the field into a `speechUI` with `Announce`, `DocLang`, `SetTab` and `Blocks`. This is a small change; see the open questions.
+- Speech here means the Speech tab: the `speech *speech.UI` field (built `main.go:463`, `Key` set at `:464`), the panel's `speech.Host` (`main.go:686`) and `speechKeyFor` (`speechkey.go`), which only serves speech. `complete.go:96` reads `u.speech`, and its nil check MUST stay.
+- `readHost` is not part of it: it serves read aloud (`readaloud.ReadMenu`, `VoicesPanel`, `ReadBar`) and already returns the narrow `readaloud.Host`. It stays in the shell for now.
+- Dependency: `Enc` (a getter, for `speechKeyFor`), `DocLang`, `Title`.
 
-### 4. Encryption
+### 4. Forms
 
-- Fields: `enc`, `clearEditor`. Functions: `keyListNodes`, `keyListImportNodes`, `encPanel`, `watchEncConfig`, `encPeopleOrNone`, `speechKeyFor`. The package `internal/enc` and the `Host` and `PanelHost` of `docs/enc-host.md` already hold the rest, and `encscope.go`, `encsheet.go` and `encwrap.go` stay browser-bound.
-- Dependency: `Saver func() *saver.Session`, the one shared field.
-- Six functions are called from outside, so more call sites change here than in any other split. `formKeyPanel` in the forms feature reads `enc`; it MUST go through the encryption type's method, not the field.
+- Fields: the forms holder (`forms`, `cell`). `hold` (the object this person is changing) stays in `ui`: `locks.go` reads it too.
+- Functions: all of `forms.go`, `forms_submit.go` and `formlock.go`, except `formsTab`, which is `tabButton(u, ...)` and stays in the shell. `release` (`forms.go:592`) moves with forms and gets `Hold` and `RefreshBusy` dependencies; moving it to `locks.go` would leave it unused in the default build.
+- Dependency: `Announce`, `Claim`, `Hold`, `RefreshBusy`, `State` (a getter), `Enc` (a getter), `SetTab`, `Title`.
+- The `exp_forms` and `exp_forms_submit` tag sets MUST keep compiling (rule 7). `forms_submit_off.go` already holds `var _ = formsState{}.submitTo` for the same reason.
 
-### 5. Forms
+### 5. Preferences
 
-- Fields: the forms holder (`forms`, `cell`) and `hold` (the object this person is changing, shared with `locks.go`; see the open questions).
-- Functions: all of `forms.go`, `forms_submit.go`, and `formlock.go` (22).
-- Dependency: `Announce`, `Claim`, `Release`, `RefreshBusy`, `State func() *canvasdoc.State`, `Enc func() *enc.UI` (the encryption type's accessor), `Tab`, `Title`.
-- The `exp_forms` tag MUST keep compiling; `forms_off.go` is the empty variant.
+- Fields: `prefsQuery`, `cfgx`, `typing`, `typingTimer`. `typingMsg` and `typingN` are read by the shell (`main.go:930`) and stay. `u.cfgx.afterFont` is set from `main.go:496`.
+- Functions: `prefsettings.go`, `typing.go` and `configsync.go` (23).
+- Dependency: `Announce`, `Enc`, `SetTab`, and `ThemeLib func() *themes.Library`, because `configsync.go` uses `themeLib` 20 times and it stays in `ui` until the theme code moves.
+- `catalog` and `fontLog` are font-library state that the shell's font picker and `#state` also read (`main.go:188,223,867,884,1103`). They stay in `ui` (see the open questions).
 
-### 6. Preferences
+### 6. Encryption
 
-- Fields: `prefsQuery`, `cfgx`, `typing`, `typingMsg`, `typingN`, `typingTimer`, plus the font state that `configsync.go` owns (`catalog`, `fontLog`). `themeLib` stays; see the open questions.
-- Functions: `prefsettings.go`, `typing.go` and `configsync.go` (23). Eight are called from outside (`afterSync`, `configTick`, `fontSections`, `isStoredFont`, `noteTyping`, `pushPrefs`, `shareNodes`, `shareTheme`).
-- Dependency: `Announce`, `Enc`, `Tab`.
-- This is the widest split and goes last.
-
-## What the split reaches
-
-After the six splits, `ui` keeps about 117 of its 185 functions and about three quarters of its fields. The degree falls roughly in proportion, from 287 to about 180. **The target of a degree below 150 is probably not reachable with these six features alone**, and `ui` still holds collaboration, comments, search, spelling, the folder, the print layout and more. That is not the shell state of PLAN.md ("menu, tab, title, current document").
-
-Each pull request MUST record the measured degree and betweenness, as planned. If the measurement after the third split confirms the estimate, the next features SHOULD be added to the plan as a second set, in this order of size: `extras.go` (16 functions), the folder (8), search across documents (8), completion (7), the ghost text (7), locks (6) and spelling (6).
+- Fields: `enc`. `clearEditor` stays in `ui`: its body closes the document (it clears `title`, `find`, `spell`, `lang`, `drafts` and the caches, `main.go:337-349`), and it is assigned before `enc` exists. It is passed in as `ClearEditor`, as `enc.PanelHost` already does.
+- Functions: `keyListNodes`, `keyListImportNodes`, `encPanel`, `watchEncConfig`, `encPeopleOrNone`, and four the first draft missed: `publishEncState` (`main_live.go`), `searchKeyFor` (`searchall.go`), `applyServerTarget` and `syncServerTarget` (`serverstore_js.go`). `locationNodes(u.enc)` (`main.go:386`) stays, with its caller. `encscope.go`, `encsheet.go` and `encwrap.go` stay browser-bound: they are the glue to `internal/enc` and have no native build.
+- Dependency: `Saver` (a getter), `ClearEditor`, `Announce`. The other readers of `enc` (`main.go`, `main_live.go`, `searchall.go`, `serverstore_js.go`, `configsync.go`, `formlock.go`) go through `u.encUI`.
 
 ## Per pull request
 
 1. Create the feature file and type; move the fields and the functions; change the call sites.
-2. `make vet test`, and `go vet` for the tag sets (`make vet` covers them); CI lint; the browser tests that cover the feature, through `scripts/targeted-tests.sh`.
-3. `graphify update .`. Its output stays local and MUST NOT be committed. Record `ui`'s degree and betweenness in the description, with the number before the split.
+2. `make vet test`, `make lint` (CI lint if the local Go version is too old), and the browser tests that cover the feature, through `scripts/targeted-tests.sh`.
+3. `graphify update .`, then read `ui`'s degree and betweenness from `graphify-out/GRAPH_REPORT.md` and record them, with the number before the split, in the pull request description. `graphify-out/` is tracked, so the update dirties it: run `git checkout -- graphify-out` before committing. Its output MUST NOT be committed.
 4. A fresh subagent reviews the pull request, as in `PLAN.md`.
 
-After the second split, the steps are written as a skill in `.claude/skills` with a script for the deterministic steps (the scan above, the graph numbers), as `extract-package` does.
+After the second split, the steps become a skill in `.claude/skills` with a script for the deterministic steps (the scan, the graph numbers), as `extract-package` does.
 
 ## Open questions for approval
 
-1. **Target.** Keep the six features as scoped and report the degree honestly, adding a second set later (recommended)? Or extend the first set now?
-2. **Speech.** It is almost entirely done, so SHOULD it be a pull request of its own, or be folded into encryption's? Recommendation: keep it, as the smallest.
-3. **Add-ons.** The state is a package variable and it removes about two edges. Keep it first as the proof of the pattern (recommended), or skip it and start with images?
-4. **Shared fields.** `hold` is read by `forms.go` and `locks.go`, and `themeLib` by `configsync.go`, `main.go` and `theme.go`. Recommendation: leave `hold` in `ui` until locks is split, and leave `themeLib` in `ui` until the theme code is split. `catalog` and `fontLog` are used only by `configsync.go` and `main.go`, so they move with preferences.
-5. **Names.** Feature types as `imagesUI`, `formsUI`, `prefsUI` and so on, in `cmd/opendocs/<feature>_ui.go`, or in the existing feature files?
+1. **Target.** Keep the six as scoped and add `extras.go`, `searchall.go` and `folder.go` as a second set once the numbers confirm the estimate (recommended), or put them in the first set now?
+2. **Graph numbers.** `CLAUDE.md` says a committed `graph.json` is expected to change on every build; this phase keeps graphify output local. Confirm that each pull request restores `graphify-out/`, and whether `PLAN.md` and `docs/plans/graph-findings.md` should be corrected to 252 and 0.124.
+3. **Read aloud.** Leave `readHost` in the shell (recommended), or make read aloud a seventh feature?
+4. **Fonts and themes.** `catalog`, `fontLog` and `themeLib` stay in `ui` for now. Move them later with the theme and font code, or with preferences?
+5. **Add-ons first.** It removes about one edge. Keep it first as the proof of the pattern (recommended), or start with images?
+6. **`hold`.** It stays in `ui` until `locks.go` is split, which is in no set yet.
