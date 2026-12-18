@@ -127,7 +127,7 @@ After the second split, the steps become a skill in `.claude/skills` with a scri
 
 ## Addendum: the second set
 
-Status: **proposed, awaiting approval**. No code moves until the maintainer approves this addendum; the sections above stay approved (PLAN.md, Phase 6, step 3). An Opus review of the first draft (PR #165) changed this version.
+Status: **approved 2026-12-18** (stopping rule: once a split measures below 150, the maintainer is asked before each further split; betweenness is recorded and a rise alone is not a reason to stop; `away.go` stays with `collabUI`; `shareUI` takes the single `Enc` getter). An Opus review of the first draft (PR #165) changed this version.
 
 The six features are split, and `searchall.go` and `folder.go` are done; `ui` reads degree 169 and betweenness 0.082, against a target below 150. What is left is not a file but four groups of code in `extras.go`, `serverstore_js.go`, `away.go` and `a11ymirror.go`. This addendum follows the pattern above. Its exceptions are named. Line numbers are those of `main` on 2026-12-18; the earlier line numbers in this document are stale and a pull request MUST NOT rely on them. None of the four files has a build-tagged variant, so rule 7 does not apply, and each new `*_ui.go` file MUST start with `//go:build js && wasm`.
 
