@@ -531,7 +531,7 @@ func selectionLanguageMenu(u *ui, flow func() *canvas.TextFlow, redraw, refocus,
 type checkUI struct {
 	deps     checkDeps
 	check    checkState
-	floating func() []a11ycheck.Object // the floating pictures and tables of the page, for the Check tab
+	floating func() []a11ycheck.Object // floating pictures and tables of the page
 }
 
 type checkDeps struct {
