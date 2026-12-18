@@ -17,6 +17,7 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	cxango "github.com/elaous/gojiberry/canvas/xango"
 	"github.com/elaous/gojiberry/collab/client"
+	collabxango "github.com/elaous/gojiberry/collab/xango"
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/docfile"
 	"github.com/elaous/gojiberry/export"
@@ -26,6 +27,7 @@ import (
 	"github.com/elaous/gojiberry/share"
 	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/opendocs/internal/filesworker"
+	"github.com/elaous/opendocs/internal/people"
 	"github.com/elaous/opendocs/internal/policy"
 	"github.com/elaous/opendocs/internal/readingorder"
 	"github.com/elaous/opendocs/internal/uikit"
@@ -801,15 +803,49 @@ func documentLanguageMenu(u *ui, renderUI func()) []components.MenuItem {
 	return items
 }
 
+type collabUI struct {
+	deps            collabDeps
+	collab          components.CollabAnnouncer
+	collabTimer     bool
+	away            awayState
+	commentSig      string // how many comments, replies and resolved threads there were when last looked at
+	collabConflicts int
+	collabMerged    int // the session's counts already announced (merged after offline, refused)
+	collabRejected  int
+	mentionsTold    map[string]bool        // mentions already announced
+	commentsSeen    map[string]commentSeen // the comments already known (their replies and whether resolved), to find what others do
+	mentionSaid     string                 // the mention announced in the current pass of noteCollab, kept so a message after it joins it
+}
+
+type collabDeps struct {
+	Announce func(string)
+	Live     func() *collabxango.State
+	People   func() *people.State
+	State    func() *canvasdoc.State
+	Current  func() func() docfile.Document
+}
+
+func newCollabUI(deps collabDeps) *collabUI { return &collabUI{deps: deps} }
+
+// commentsChanged records the signature; true when it changed.
+func (co *collabUI) commentsChanged(set *canvas.CommentSet) bool {
+	sig := commentSignature(set)
+	if sig == co.commentSig {
+		return false
+	}
+	co.commentSig = sig
+	return true
+}
+
 // noteCollab announces what changed in the shared session (who joined or left, the connection, a problem),
 // grouped and spaced by components.CollabAnnouncer and as much as the person chose in the preferences. What
 // is held back is said a little later.
-func (u *ui) noteCollab(renderUI func()) {
-	s := u.live
+func (co *collabUI) noteCollab(renderUI func()) {
+	s := co.deps.Live()
 	if s == nil {
 		return
 	}
-	u.collab.Level = curPrefs.Collab
+	co.collab.Level = curPrefs.Collab
 	names := make([]string, 0, len(s.Peers))
 	for _, p := range s.Peers {
 		names = append(names, p.Name)
@@ -818,31 +854,31 @@ func (u *ui) noteCollab(renderUI func()) {
 	if s.Err != nil {
 		problem = s.Err.Error()
 	}
-	u.noteComments()
+	co.noteComments()
 	// Changes made offline that met the document, and changes the server refused: counted by the session,
 	// announced once each (a count that went down is a new session).
-	if s.Merged >= u.collabMerged {
-		u.collab.NoteMerged(s.Merged - u.collabMerged)
+	if s.Merged >= co.collabMerged {
+		co.collab.NoteMerged(s.Merged - co.collabMerged)
 	}
-	if s.Rejected >= u.collabRejected {
-		u.collab.NoteRejected(s.Rejected - u.collabRejected)
+	if s.Rejected >= co.collabRejected {
+		co.collab.NoteRejected(s.Rejected - co.collabRejected)
 	}
-	if s.Conflicts > u.collabConflicts {
-		u.collab.NoteConflict(s.ConflictWith)
+	if s.Conflicts > co.collabConflicts {
+		co.collab.NoteConflict(s.ConflictWith)
 	}
-	u.collabConflicts = s.Conflicts
-	u.collabMerged, u.collabRejected = s.Merged, s.Rejected
-	u.noteAway(s.Status, renderUI)
-	if msg := u.collab.Update(time.Now(), s.Status == client.Online, names, problem); msg != "" {
+	co.collabConflicts = s.Conflicts
+	co.collabMerged, co.collabRejected = s.Merged, s.Rejected
+	co.noteAway(s.Status, renderUI)
+	if msg := co.collab.Update(time.Now(), s.Status == client.Online, names, problem); msg != "" {
 		// the announcer holds one message: what it was told of a mention in this same pass is not lost under it
-		u.announce(strings.TrimSpace(u.mentionSaid + " " + msg))
+		co.deps.Announce(strings.TrimSpace(co.mentionSaid + " " + msg))
 	}
-	u.mentionSaid = ""
-	if u.collab.Pending() && !u.collabTimer {
-		u.collabTimer = true
+	co.mentionSaid = ""
+	if co.collab.Pending() && !co.collabTimer {
+		co.collabTimer = true
 		time.AfterFunc(2100*time.Millisecond, func() {
-			u.collabTimer = false
-			u.noteCollab(renderUI)
+			co.collabTimer = false
+			co.noteCollab(renderUI)
 			renderUI()
 		})
 	}
@@ -851,7 +887,7 @@ func (u *ui) noteCollab(renderUI func()) {
 // sayWhere answers "Where is <name>?" in the presence list: the paragraph and the words before the caret
 // of that person's cursor, said once through the live region. The cursors are never announced as they
 // move; this is the only way the position is spoken.
-func (u *ui) sayWhere(flow *canvas.TextFlow, p components.PresencePeer) {
+func (co *collabUI) sayWhere(flow *canvas.TextFlow, p components.PresencePeer) {
 	name := p.Name
 	if name == "" {
 		name = p.User
@@ -871,55 +907,55 @@ func (u *ui) sayWhere(flow *canvas.TextFlow, p components.PresencePeer) {
 		}
 	}
 	if cur == nil {
-		u.announce(components.WhereSentence(name, text, 0, 0, false))
+		co.deps.Announce(components.WhereSentence(name, text, 0, 0, false))
 		return
 	}
-	u.announce(components.WhereSentence(name, text, cur.Anchor, cur.Caret, true))
+	co.deps.Announce(components.WhereSentence(name, text, cur.Anchor, cur.Caret, true))
 }
 
 // noteComments tells the announcer about comments that appeared in the shared document and are not
 // the local person's own (those were announced by the action that made them).
-func (u *ui) noteComments() {
-	if u.stateRef == nil || u.stateRef.Comments == nil {
+func (co *collabUI) noteComments() {
+	if co.deps.State() == nil || co.deps.State().Comments == nil {
 		return
 	}
 	seen := map[string]commentSeen{}
-	prefix := u.stateRef.Comments.IDPrefix // a shared session gives each copy of the document its own
-	for _, c := range u.stateRef.Comments.List() {
+	prefix := co.deps.State().Comments.IDPrefix // a shared session gives each copy of the document its own
+	for _, c := range co.deps.State().Comments.List() {
 		seen[c.ID] = commentSeen{replies: len(c.Replies), resolved: c.Resolved}
-		if u.commentsSeen == nil {
+		if co.commentsSeen == nil {
 			continue // the first look only remembers
 		}
-		was, known := u.commentsSeen[c.ID]
+		was, known := co.commentsSeen[c.ID]
 		if !known {
 			if prefix == "" || !strings.HasPrefix(c.ID, prefix) { // a new comment that is not the local person's
-				u.collab.NoteComment(authorOrSomeone(c.Author))
+				co.collab.NoteComment(authorOrSomeone(c.Author))
 			}
 			continue
 		}
 		// The local person's own replies and resolving update the snapshot as they are made
 		// (sealComments), so what differs here was done by someone else.
 		for i := was.replies; i < len(c.Replies); i++ {
-			u.collab.NoteReply(authorOrSomeone(c.Replies[i].Author))
+			co.collab.NoteReply(authorOrSomeone(c.Replies[i].Author))
 		}
 		if c.Resolved && !was.resolved {
-			u.collab.NoteResolved()
+			co.collab.NoteResolved()
 		}
 	}
-	first := u.commentsSeen == nil
-	u.commentsSeen = seen
-	u.noteMentions(first)
+	first := co.commentsSeen == nil
+	co.commentsSeen = seen
+	co.noteMentions(first)
 }
 
 // myHandle is the handle the local person is mentioned by: their handle in the people list, else their name when it can
 // be written as one ("" when neither).
-func (u *ui) myHandle() string {
-	if u.stateRef == nil || strings.TrimSpace(u.stateRef.Author) == "" {
+func (co *collabUI) myHandle() string {
+	if co.deps.State() == nil || strings.TrimSpace(co.deps.State().Author) == "" {
 		return ""
 	}
-	who := strings.TrimSpace(u.stateRef.Author)
-	if u.people != nil {
-		if h, ok := u.people.HandleOf(who); ok {
+	who := strings.TrimSpace(co.deps.State().Author)
+	if co.deps.People() != nil {
+		if h, ok := co.deps.People().HandleOf(who); ok {
 			return h
 		}
 	}
@@ -932,19 +968,19 @@ func (u *ui) myHandle() string {
 // noteMentions tells the local person about comments and replies by others that mention them (@handle): the
 // announcer says it once for each, and the Comments tab lists them until they are marked as read. The first look
 // only remembers, so opening a document does not announce the old ones one by one (the tab still lists them).
-func (u *ui) noteMentions(first bool) {
-	h := u.myHandle()
-	if h == "" || u.stateRef == nil || u.stateRef.Comments == nil {
+func (co *collabUI) noteMentions(first bool) {
+	h := co.myHandle()
+	if h == "" || co.deps.State() == nil || co.deps.State().Comments == nil {
 		return
 	}
-	if u.mentionsTold == nil {
-		u.mentionsTold = map[string]bool{}
+	if co.mentionsTold == nil {
+		co.mentionsTold = map[string]bool{}
 	}
-	for _, n := range u.stateRef.Comments.NewMentions(h, u.mentionsTold) {
-		u.mentionsTold[n.Key()] = true
+	for _, n := range co.deps.State().Comments.NewMentions(h, co.mentionsTold) {
+		co.mentionsTold[n.Key()] = true
 		if !first {
-			u.mentionSaid = strings.TrimSpace(u.mentionSaid + " " + T("mention.told", "%s mentioned you in a comment.", authorOrSomeone(n.Author)))
-			u.announce(u.mentionSaid)
+			co.mentionSaid = strings.TrimSpace(co.mentionSaid + " " + T("mention.told", "%s mentioned you in a comment.", authorOrSomeone(n.Author)))
+			co.deps.Announce(co.mentionSaid)
 		}
 	}
 }
@@ -964,20 +1000,20 @@ func authorOrSomeone(a string) string {
 
 // sealComments makes what is in the comment set now the known state without announcing it: the local
 // person's own reply or resolving is not news to them.
-func (u *ui) sealComments() {
-	if u.stateRef == nil || u.stateRef.Comments == nil || u.commentsSeen == nil {
+func (co *collabUI) sealComments() {
+	if co.deps.State() == nil || co.deps.State().Comments == nil || co.commentsSeen == nil {
 		return
 	}
-	for _, c := range u.stateRef.Comments.List() {
-		if _, known := u.commentsSeen[c.ID]; known {
-			u.commentsSeen[c.ID] = commentSeen{replies: len(c.Replies), resolved: c.Resolved}
+	for _, c := range co.deps.State().Comments.List() {
+		if _, known := co.commentsSeen[c.ID]; known {
+			co.commentsSeen[c.ID] = commentSeen{replies: len(c.Replies), resolved: c.Resolved}
 		}
 	}
 }
 
 // syncItem is the status bar item of a shared document (nil for one that is not shared).
-func (u *ui) syncItem() *components.StatusItem {
-	s := u.live
+func (co *collabUI) syncItem() *components.StatusItem {
+	s := co.deps.Live()
 	if s == nil {
 		return nil
 	}

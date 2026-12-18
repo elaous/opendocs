@@ -105,7 +105,7 @@ func commentsPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, 
 		},
 		OnResolve: func(id string) {
 			set.Update(id, func(c *canvas.Comment) { c.Resolved = !c.Resolved })
-			u.sealComments()
+			u.collabUI.sealComments()
 			touch()
 			redraw()
 			renderUI()
@@ -133,7 +133,7 @@ func commentsPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, 
 				c.Replies = append(c.Replies, canvas.Reply{Author: state.Author, Text: clean, Created: time.Now()})
 			})
 			delete(u.drafts, id)
-			u.sealComments()
+			u.collabUI.sealComments()
 			touch()
 			renderUI()
 		},
@@ -264,7 +264,7 @@ func outlineMover(state *canvasdoc.State, fl *canvas.TextFlow, redraw, renderUI 
 // mentionsSection lists the comments and replies by others that mention the local person and are not yet marked
 // as read, each with a way to go to it and to mark it read.
 func mentionsSection(u *ui, state *canvasdoc.State, renderUI func()) xango.Node {
-	h := u.myHandle()
+	h := u.collabUI.myHandle()
 	if h == "" {
 		return xango.Frag()
 	}

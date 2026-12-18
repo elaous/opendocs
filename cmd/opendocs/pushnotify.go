@@ -246,7 +246,7 @@ func pushResync(handle string) {
 // pushSection is the box in the Comments tab; nothing when the operator did not name a server or the browser cannot.
 func pushSection(u *ui, renderUI func()) xango.Node {
 	ensurePush(renderUI)
-	h := u.myHandle()
+	h := u.collabUI.myHandle()
 	if !pushUI.configured || !pushUI.checked || h == "" {
 		return xango.Frag()
 	}

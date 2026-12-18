@@ -25,29 +25,29 @@ type awayState struct {
 }
 
 // noteAway is called with each change of the shared session.
-func (u *ui) noteAway(status client.Status, renderUI func()) {
-	a := &u.away
+func (co *collabUI) noteAway(status client.Status, renderUI func()) {
+	a := &co.away
 	switch {
 	case status == client.Online && !a.wasOnline:
 		a.wasOnline = true
 	case status == client.Offline && a.wasOnline:
 		a.offline = true
-	case status != client.Offline && a.offline && a.base == nil && u.current != nil:
+	case status != client.Offline && a.offline && a.base == nil && co.deps.Current() != nil:
 		// The connection is coming back: this is the person's own text, with their offline edits.
-		d := u.current()
+		d := co.deps.Current()()
 		a.base, a.offline = &d, false
 	}
 	if status == client.Online && a.base != nil && !a.timer {
 		a.timer = true
 		time.AfterFunc(2500*time.Millisecond, func() {
 			a.timer = false
-			if a.base == nil || u.current == nil {
+			if a.base == nil || co.deps.Current() == nil {
 				return
 			}
-			a.changes = docdiff.Compare(*a.base, u.current())
+			a.changes = docdiff.Compare(*a.base, co.deps.Current()())
 			a.base = nil
 			if docdiff.Summarize(a.changes).Changed() {
-				u.announce(T("away.said", "Others changed the document while you were offline. The changes are listed in the sharing panel."))
+				co.deps.Announce(T("away.said", "Others changed the document while you were offline. The changes are listed in the sharing panel."))
 			}
 			renderUI()
 		})
@@ -55,15 +55,15 @@ func (u *ui) noteAway(status client.Status, renderUI func()) {
 }
 
 // awayPanel lists what changed while the person was offline, until they dismiss it.
-func (u *ui) awayPanel(renderUI func()) (xango.Node, bool) {
-	if !docdiff.Summarize(u.away.changes).Changed() {
+func (co *collabUI) awayPanel(renderUI func()) (xango.Node, bool) {
+	if !docdiff.Summarize(co.away.changes).Changed() {
 		return xango.Node{}, false
 	}
 	return xango.El("section", []xango.Attr{xango.A("id", "away"), xango.A("aria-labelledby", "away-title"), xango.A("class", "gj-away"), xango.A("style", "margin-bottom:0.8em")},
 		xango.El("h4", []xango.Attr{xango.A("id", "away-title")}, xango.Text(T("away.title", "While you were offline"))),
-		components.VersionDiff(components.VersionDiffProps{ID: "away-diff", Label: T("away.label", "Changes made by others while you were offline"), Changes: u.away.changes}),
+		components.VersionDiff(components.VersionDiffProps{ID: "away-diff", Label: T("away.label", "Changes made by others while you were offline"), Changes: co.away.changes}),
 		components.Button(components.ButtonProps{Label: T("away.dismiss", "Dismiss"), Variant: components.ButtonSecondary, OnClick: func(xango.Event) {
-			u.away.changes = nil
+			co.away.changes = nil
 			renderUI()
 		}})), true
 }
