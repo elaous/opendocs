@@ -56,7 +56,7 @@ import (
 
 // ui is the DOM side's state.
 type ui struct {
-	folder                       folderState // the folder on this computer, a save target
+	folderUI                     *folderUI
 	title                        string
 	menu                         int    // open menu, or -1
 	tab                          string // sidebar tab: format, symbols, keys
@@ -168,6 +168,7 @@ func main() {
 	u := &ui{title: "Quarterly report", menu: -1, tab: "format", drafts: map[string]string{}, replyNotes: map[string]string{}}
 	u.addonsUI = newAddonsUI(addonsDeps{Announce: func(msg string) { u.announce(msg) }, SetTab: func(tab string) { u.tab = tab }})
 	u.formsUI = newFormsUI(u)
+	u.folderUI = newFolderUI(folderDeps{Saver: func() *saver.Session { return u.saver }})
 	u.encUI = newEncUI(encDeps{Saver: func() *saver.Session { return u.saver }})
 	u.speechUI = newSpeechUI(speechDeps{Enc: func() *enc.UI { return u.encUI.enc }})
 	u.imagesUI = newImagesUI(imagesDeps{
@@ -437,7 +438,7 @@ func main() {
 		rememberTarget(t)
 		renderUI()
 	}
-	u.restoreFolder()
+	u.folderUI.restoreFolder()
 	u.saver.Deliver = transfer.Download
 	u.saver.Pick = transfer.PickFile
 	u.saver.Export = u.gatedExport
@@ -746,7 +747,7 @@ func main() {
 				panel = sharePanel(u, flow, origin, renderUI)
 			}
 		case "save":
-			panel = xango.Frag(u.encUI.encPanel(), u.folderPanel(), components.Saver(u.saver.Props()))
+			panel = xango.Frag(u.encUI.encPanel(), u.folderUI.folderPanel(), components.Saver(u.saver.Props()))
 		case "transfer":
 			var imports, exports []components.SaverChoice
 			for _, i := range u.transfer.Importers() {
