@@ -14,10 +14,11 @@ import (
 	"github.com/elaous/gojiberry/formdata"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/internal/canvasdoc"
+	"github.com/elaous/opendocs/internal/enc"
 	"github.com/elaous/xango"
 )
 
-// formsHolder is embedded in ui: the Forms tab's state (the field being filled in or changed, and the last message).
+// formsHolder is embedded in formsUI: the Forms tab's state (the field being filled in or changed, and the last message).
 type formsHolder struct {
 	forms formsState
 	// cell is the table cell the next field is put in, when on (numbers count from 1, as the formulas' letters and numbers do).
@@ -27,12 +28,43 @@ type formsHolder struct {
 	}
 }
 
+type formsUI struct {
+	deps formsDeps
+	formsHolder
+}
+
+type formsDeps struct {
+	Announce    func(string)
+	Claim       func(key, what string, renderUI func()) bool
+	SetTab      func(string)
+	RefreshBusy func()
+	HoldKey     func() string
+	SetHoldKey  func(string)
+	State       func() *canvasdoc.State
+	Enc         func() *enc.UI
+	Title       func() string
+}
+
+func newFormsUI(u *ui) *formsUI {
+	return &formsUI{deps: formsDeps{
+		Announce:    func(msg string) { u.announce(msg) },
+		Claim:       func(key, what string, renderUI func()) bool { return u.claim(key, what, renderUI) },
+		SetTab:      func(tab string) { u.tab = tab },
+		RefreshBusy: func() { u.refreshBusy() },
+		HoldKey:     func() string { return u.hold.key },
+		SetHoldKey:  func(key string) { u.hold.key = key },
+		State:       func() *canvasdoc.State { return u.stateRef },
+		Enc:         func() *enc.UI { return u.enc },
+		Title:       func() string { return u.title },
+	}}
+}
+
 func formsTab(u *ui, label string, renderUI func()) xango.Node {
 	return tabButton(u, "forms", label, renderUI)
 }
 
-func formsMenuItem(u *ui, fl func() *canvas.TextFlow, redraw, renderUI func()) components.MenuItem {
-	return components.MenuItem{Label: T("menu.forms", "Form fields"), Items: formsMenu(u, fl, redraw, renderUI)}
+func (fu *formsUI) formsMenuItem(fl func() *canvas.TextFlow, redraw, renderUI func()) components.MenuItem {
+	return components.MenuItem{Label: T("menu.forms", "Form fields"), Items: fu.formsMenu(fl, redraw, renderUI)}
 }
 
 // The Forms tab: a bar of the field types to add at the caret, the fields of the document with what is in them, and the
@@ -98,46 +130,46 @@ func formProblemText(code string) string {
 }
 
 // wireForms makes the eye and the pen of every field in the flow open the Forms tab.
-func (u *ui) wireForms(fl *canvas.TextFlow, redraw, renderUI func()) {
+func (fu *formsUI) wireForms(fl *canvas.TextFlow, redraw, renderUI func()) {
 	if fl == nil {
 		return
 	}
 	for _, o := range fl.Tables() { // a field in a table cell: the press that lands on the cell
 		o.View.OnFieldFill = func(_, _ int, ff *canvas.FormFieldObject) {
-			if !u.openField(ff, false, renderUI) {
+			if !fu.openField(ff, false, renderUI) {
 				return
 			}
-			u.tab = "forms"
+			fu.deps.SetTab("forms")
 			renderUI()
 		}
 		o.View.OnFieldEdit = func(_, _ int, ff *canvas.FormFieldObject) {
-			if !u.canEditFormProps(ff) {
+			if !fu.canEditFormProps(ff) {
 				return
 			}
-			if !u.openField(ff, true, renderUI) {
+			if !fu.openField(ff, true, renderUI) {
 				return
 			}
-			u.tab = "forms"
+			fu.deps.SetTab("forms")
 			renderUI()
 		}
 	}
 	for _, ff := range fl.FormFields() {
 		ff := ff
 		ff.OnFill = func(*canvas.FormFieldObject) {
-			if !u.openField(ff, false, renderUI) {
+			if !fu.openField(ff, false, renderUI) {
 				return
 			}
-			u.tab = "forms"
+			fu.deps.SetTab("forms")
 			renderUI()
 		}
 		ff.OnEdit = func(*canvas.FormFieldObject) {
-			if !u.canEditFormProps(ff) {
+			if !fu.canEditFormProps(ff) {
 				return
 			}
-			if !u.openField(ff, true, renderUI) {
+			if !fu.openField(ff, true, renderUI) {
 				return
 			}
-			u.tab = "forms"
+			fu.deps.SetTab("forms")
 			renderUI()
 		}
 	}
@@ -145,15 +177,15 @@ func (u *ui) wireForms(fl *canvas.TextFlow, redraw, renderUI func()) {
 
 // canEditFormProps says the properties of the field may be changed here: the person can edit, the document is in edit
 // mode and the field is not locked.
-func (u *ui) canEditFormProps(ff *canvas.FormFieldObject) bool {
-	return u.stateRef != nil && u.stateRef.Role.CanEdit() && u.stateRef.Mode == canvas.ModeEdit && !ff.Locked
+func (fu *formsUI) canEditFormProps(ff *canvas.FormFieldObject) bool {
+	return fu.deps.State() != nil && fu.deps.State().Role.CanEdit() && fu.deps.State().Mode == canvas.ModeEdit && !ff.Locked
 }
 
 // addFormField puts a new field of the kind at the caret.
-func (u *ui) addFormField(fl *canvas.TextFlow, kind canvas.FormKind, redraw, renderUI func()) {
-	if fl == nil || u.stateRef == nil || !u.stateRef.Role.CanEdit() || u.stateRef.Mode != canvas.ModeEdit {
-		u.forms.msg = T("forms.needEdit", "Switch to edit mode to add or change form fields.")
-		u.tab = "forms"
+func (fu *formsUI) addFormField(fl *canvas.TextFlow, kind canvas.FormKind, redraw, renderUI func()) {
+	if fl == nil || fu.deps.State() == nil || !fu.deps.State().Role.CanEdit() || fu.deps.State().Mode != canvas.ModeEdit {
+		fu.forms.msg = T("forms.needEdit", "Switch to edit mode to add or change form fields.")
+		fu.deps.SetTab("forms")
 		renderUI()
 		return
 	}
@@ -163,12 +195,12 @@ func (u *ui) addFormField(fl *canvas.TextFlow, kind canvas.FormKind, redraw, ren
 	}
 	n := len(fl.FormFields()) + 1
 	ff.Name = fmt.Sprintf("field%d", n)
-	if u.cell.on {
-		c := u.cell
+	if fu.cell.on {
+		c := fu.cell
 		tables := fl.Tables()
 		if c.table < 1 || c.table > len(tables) || c.row < 1 || c.column < 1 || !tables[c.table-1].View.Table.InRange(c.row-1, c.column-1) {
-			u.forms.msg = T("forms.cellOut", "There is no such table cell: the tables are counted from 1, and so are the rows and columns.")
-			u.tab = "forms"
+			fu.forms.msg = T("forms.cellOut", "There is no such table cell: the tables are counted from 1, and so are the rows and columns.")
+			fu.deps.SetTab("forms")
 			renderUI()
 			return
 		}
@@ -179,10 +211,10 @@ func (u *ui) addFormField(fl *canvas.TextFlow, kind canvas.FormKind, redraw, ren
 		}
 		tb.SetField(row, col, ff)
 		fl.Touch()
-		u.wireForms(fl, redraw, renderUI)
-		u.forms = formsState{target: ff, edit: true, focus: true, msg: T("forms.addedCell", "The table cell is now a form field. Give it a label that says what it asks for.")}
-		u.tab = "forms"
-		u.announce(u.forms.msg)
+		fu.wireForms(fl, redraw, renderUI)
+		fu.forms = formsState{target: ff, edit: true, focus: true, msg: T("forms.addedCell", "The table cell is now a form field. Give it a label that says what it asks for.")}
+		fu.deps.SetTab("forms")
+		fu.deps.Announce(fu.forms.msg)
 		redraw()
 		renderUI()
 		return
@@ -190,40 +222,40 @@ func (u *ui) addFormField(fl *canvas.TextFlow, kind canvas.FormKind, redraw, ren
 	pos := fl.Cursors()[0].Caret
 	fl.Replace([]canvas.Edit{{From: pos, To: pos, Items: []canvas.Item{canvas.Inline{Object: ff}}}})
 	fl.SetCursors([]canvas.Cursor{canvas.At(pos + 1)})
-	u.wireForms(fl, redraw, renderUI)
-	u.forms = formsState{target: ff, edit: true, focus: true, msg: T("forms.added", "Form field added. Give it a label that says what it asks for.")}
-	u.tab = "forms"
-	u.announce(u.forms.msg)
+	fu.wireForms(fl, redraw, renderUI)
+	fu.forms = formsState{target: ff, edit: true, focus: true, msg: T("forms.added", "Form field added. Give it a label that says what it asks for.")}
+	fu.deps.SetTab("forms")
+	fu.deps.Announce(fu.forms.msg)
 	redraw()
 	renderUI()
 }
 
 // clearFormFields empties every field.
-func (u *ui) clearFormFields(fl *canvas.TextFlow, redraw, renderUI func()) {
+func (fu *formsUI) clearFormFields(fl *canvas.TextFlow, redraw, renderUI func()) {
 	if fl == nil {
 		return
 	}
 	n := fl.ClearFormFields()
-	u.forms.msg = Tn("forms.cleared", "Cleared %d form field.", "Cleared %d form fields.", n)
-	u.announce(u.forms.msg)
+	fu.forms.msg = Tn("forms.cleared", "Cleared %d form field.", "Cleared %d form fields.", n)
+	fu.deps.Announce(fu.forms.msg)
 	redraw()
 	renderUI()
 }
 
 // formsMenu is Insert > Form fields.
-func formsMenu(u *ui, fl func() *canvas.TextFlow, redraw, renderUI func()) []components.MenuItem {
+func (fu *formsUI) formsMenu(fl func() *canvas.TextFlow, redraw, renderUI func()) []components.MenuItem {
 	var items []components.MenuItem
 	for _, k := range canvas.FormKinds {
 		k := k
-		items = append(items, components.MenuItem{Label: formKindLabel(k), OnSelect: func() { u.addFormField(fl(), k, redraw, renderUI) }})
+		items = append(items, components.MenuItem{Label: formKindLabel(k), OnSelect: func() { fu.addFormField(fl(), k, redraw, renderUI) }})
 	}
 	return append(items, components.MenuItem{Separator: true},
-		components.MenuItem{Label: T("forms.openTab", "Form fields…"), OnSelect: func() { u.tab = "forms"; renderUI() }},
-		components.MenuItem{Label: T("forms.clear", "Clear form fields"), OnSelect: func() { u.clearFormFields(fl(), redraw, renderUI) }})
+		components.MenuItem{Label: T("forms.openTab", "Form fields…"), OnSelect: func() { fu.deps.SetTab("forms"); renderUI() }},
+		components.MenuItem{Label: T("forms.clear", "Clear form fields"), OnSelect: func() { fu.clearFormFields(fl(), redraw, renderUI) }})
 }
 
 // formsPanel is the Forms tab.
-func formsPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) xango.Node {
+func (fu *formsUI) formsPanel(state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) xango.Node {
 	fl := flow()
 	canEdit := state.Role.CanEdit() && state.Mode == canvas.ModeEdit
 	isOwner := state.Role == canvas.RoleOwner || state.Role == "" // no role set: the one person who has the document
@@ -235,41 +267,41 @@ func formsPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, red
 		k := k
 		bar = append(bar, xango.El("button", []xango.Attr{xango.A("type", "button"), xango.A("class", "gj-keybindings-button"), xango.A("data-kind", string(k)),
 			xango.A("id", "forms-add-"+string(k)), xango.A("title", T("forms.addKind", "Add a field: %s", formKindLabel(k))),
-			xango.On("click", func(xango.Event) { u.addFormField(fl, k, redraw, renderUI) })}, xango.Text(formKindLabel(k))))
+			xango.On("click", func(xango.Event) { fu.addFormField(fl, k, redraw, renderUI) })}, xango.Text(formKindLabel(k))))
 	}
 	nodes = append(nodes,
 		xango.El("div", []xango.Attr{xango.A("id", "forms-bar"), xango.A("role", "toolbar"), xango.A("aria-label", T("forms.bar", "Field types")),
 			xango.A("style", "display:flex;flex-wrap:wrap;gap:4px;margin-bottom:0.6em")}, bar...),
 		xango.El("div", []xango.Attr{xango.A("style", "display:flex;flex-wrap:wrap;gap:6px")},
-			btn("forms-clear", T("forms.clear", "Clear form fields"), func() { u.clearFormFields(fl, redraw, renderUI) }, fl == nil),
-			btn("forms-answers-json", T("forms.answersJSON", "Download the answers (JSON)"), func() { u.downloadAnswers(fl, "json", renderUI) }, fl == nil || len(fl.FormFields()) == 0),
-			btn("forms-answers-csv", T("forms.answersCSV", "Download the answers (CSV)"), func() { u.downloadAnswers(fl, "csv", renderUI) }, fl == nil || len(fl.FormFields()) == 0),
+			btn("forms-clear", T("forms.clear", "Clear form fields"), func() { fu.clearFormFields(fl, redraw, renderUI) }, fl == nil),
+			btn("forms-answers-json", T("forms.answersJSON", "Download the answers (JSON)"), func() { fu.downloadAnswers(fl, "json", renderUI) }, fl == nil || len(fl.FormFields()) == 0),
+			btn("forms-answers-csv", T("forms.answersCSV", "Download the answers (CSV)"), func() { fu.downloadAnswers(fl, "csv", renderUI) }, fl == nil || len(fl.FormFields()) == 0),
 		),
 	)
-	nodes = append(nodes, u.cellTargetNodes(fl, redraw, renderUI)...)
-	nodes = append(nodes, submitNodes(u, fl, renderUI)...)
+	nodes = append(nodes, fu.cellTargetNodes(fl, redraw, renderUI)...)
+	nodes = append(nodes, fu.submitNodes(fl, renderUI)...)
 	loadFormKey(renderUI)
-	nodes = append(nodes, u.formKeyPanel(renderUI)...)
+	nodes = append(nodes, fu.formKeyPanel(renderUI)...)
 	if !canEdit {
 		nodes = append(nodes, para("forms-readonly", T("forms.needEdit", "Switch to edit mode to add or change form fields."), false))
 	}
-	if u.forms.msg != "" {
-		nodes = append(nodes, xango.El("p", []xango.Attr{xango.A("id", "forms-message"), xango.A("role", "status")}, xango.Text(u.forms.msg)))
+	if fu.forms.msg != "" {
+		nodes = append(nodes, xango.El("p", []xango.Attr{xango.A("id", "forms-message"), xango.A("role", "status")}, xango.Text(fu.forms.msg)))
 	}
 
 	// the field being filled in or changed: held while it is (renewed at each change), let go when it is closed
-	if t := u.forms.target; t != nil && !u.claim(fieldKey(t.Name), T("lock.field", "form field"), renderUI) {
-		u.forms.target = nil
+	if t := fu.forms.target; t != nil && !fu.deps.Claim(fieldKey(t.Name), T("lock.field", "form field"), renderUI) {
+		fu.forms.target = nil
 	} else if t == nil {
-		if k := u.hold.key; strings.HasPrefix(k, "field:") {
-			u.release(k)
+		if k := fu.deps.HoldKey(); strings.HasPrefix(k, "field:") {
+			fu.release(k)
 		}
 	}
-	if t := u.forms.target; t != nil {
-		if u.forms.edit && u.canEditFormProps(t) {
-			nodes = append(nodes, formPropsEditor(u, fl, t, redraw, renderUI))
+	if t := fu.forms.target; t != nil {
+		if fu.forms.edit && fu.canEditFormProps(t) {
+			nodes = append(nodes, fu.formPropsEditor(fl, t, redraw, renderUI))
 		} else {
-			nodes = append(nodes, formFiller(u, fl, t, redraw, renderUI))
+			nodes = append(nodes, fu.formFiller(fl, t, redraw, renderUI))
 		}
 	}
 
@@ -313,13 +345,13 @@ func formsPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, red
 		}
 		kids = append(kids,
 			btn(fmt.Sprintf("forms-fill-%d", i), T("forms.fill", "Fill in"), func() {
-				if u.openField(ff, false, renderUI) {
+				if fu.openField(ff, false, renderUI) {
 					renderUI()
 				}
 			}, false))
 		if !ff.Locked {
 			kids = append(kids, btn(fmt.Sprintf("forms-edit-%d", i), T("forms.edit", "Change the field"), func() {
-				if u.openField(ff, true, renderUI) {
+				if fu.openField(ff, true, renderUI) {
 					renderUI()
 				}
 			}, !canEdit))
@@ -330,14 +362,14 @@ func formsPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, red
 		}
 		kids = append(kids, btn(fmt.Sprintf("forms-lock-%d", i), lockLabel, func() {
 			if !isOwner {
-				u.forms.msg = T("forms.ownerOnly", "Only the owner can lock or unlock a field.")
+				fu.forms.msg = T("forms.ownerOnly", "Only the owner can lock or unlock a field.")
 				renderUI()
 				return
 			}
 			if ff.Locked {
-				u.unlockField(fl, ff, redraw, renderUI)
+				fu.unlockField(fl, ff, redraw, renderUI)
 			} else {
-				u.lockField(fl, ff, redraw, renderUI)
+				fu.lockField(fl, ff, redraw, renderUI)
 			}
 		}, !canEdit))
 		pos := formFieldOffset(fl, ff)
@@ -345,7 +377,7 @@ func formsPanel(u *ui, state *canvasdoc.State, flow func() *canvas.TextFlow, red
 			kids = append(kids, btn(fmt.Sprintf("forms-uncell-%d", i), T("forms.uncell", "Make the cell plain text again"), func() {
 				o.View.Table.RemoveField(row, col)
 				fl.Touch()
-				u.forms.target = nil
+				fu.forms.target = nil
 				redraw()
 				renderUI()
 			}, !canEdit || ff.Locked))
@@ -396,7 +428,7 @@ func formFieldOffset(fl *canvas.TextFlow, target *canvas.FormFieldObject) int {
 }
 
 // formFiller is the box the eye opens: an input fit for the kind, with the problem with the value said as it is typed.
-func formFiller(u *ui, fl *canvas.TextFlow, t *canvas.FormFieldObject, redraw, renderUI func()) xango.Node {
+func (fu *formsUI) formFiller(fl *canvas.TextFlow, t *canvas.FormFieldObject, redraw, renderUI func()) xango.Node {
 	label := strings.TrimSpace(t.Label)
 	if label == "" {
 		label = formKindLabel(t.Kind)
@@ -447,9 +479,9 @@ func formFiller(u *ui, fl *canvas.TextFlow, t *canvas.FormFieldObject, redraw, r
 	if p := t.Problem(); p != "" && !t.Empty() || p == canvas.FormProblemRequired {
 		kids = append(kids, para("forms-fill-problem", formProblemText(p), true))
 	}
-	kids = append(kids, btn("forms-fill-done", T("forms.done", "Done"), func() { u.forms.target = nil; renderUI() }, false))
-	if u.forms.focus {
-		u.forms.focus = false
+	kids = append(kids, btn("forms-fill-done", T("forms.done", "Done"), func() { fu.forms.target = nil; renderUI() }, false))
+	if fu.forms.focus {
+		fu.forms.focus = false
 		js.Global().Get("setTimeout").Invoke(js.FuncOf(func(js.Value, []js.Value) any {
 			if el := js.Global().Get("document").Call("getElementById", "forms-input"); !el.IsNull() {
 				el.Call("focus")
@@ -461,7 +493,7 @@ func formFiller(u *ui, fl *canvas.TextFlow, t *canvas.FormFieldObject, redraw, r
 }
 
 // formPropsEditor is what the pen opens: the properties of the field.
-func formPropsEditor(u *ui, fl *canvas.TextFlow, t *canvas.FormFieldObject, redraw, renderUI func()) xango.Node {
+func (fu *formsUI) formPropsEditor(fl *canvas.TextFlow, t *canvas.FormFieldObject, redraw, renderUI func()) xango.Node {
 	touch := func() { fl.Touch(); redraw() }
 	var kindOpts []xango.Node
 	for _, k := range canvas.FormKinds {
@@ -504,13 +536,13 @@ func formPropsEditor(u *ui, fl *canvas.TextFlow, t *canvas.FormFieldObject, redr
 			touch()
 		}))
 	}
-	kids = append(kids, btn("forms-edit-done", T("forms.done", "Done"), func() { u.forms.target = nil; renderUI() }, false))
+	kids = append(kids, btn("forms-edit-done", T("forms.done", "Done"), func() { fu.forms.target = nil; renderUI() }, false))
 	return xango.El("section", []xango.Attr{xango.A("id", "forms-editor"), xango.A("class", "gj-doc-item")}, kids...)
 }
 
 // downloadAnswers saves the answers written in the fields as a JSON object or a CSV row. Fields with a problem are
 // saved as they are, and the message says so.
-func (u *ui) downloadAnswers(fl *canvas.TextFlow, format string, renderUI func()) {
+func (fu *formsUI) downloadAnswers(fl *canvas.TextFlow, format string, renderUI func()) {
 	if fl == nil {
 		return
 	}
@@ -532,25 +564,25 @@ func (u *ui) downloadAnswers(fl *canvas.TextFlow, format string, renderUI func()
 		data, err = formdata.JSON(fields)
 	}
 	if err != nil {
-		u.forms.msg = err.Error()
+		fu.forms.msg = err.Error()
 		renderUI()
 		return
 	}
 	transfer.Download(name, mime, data)
-	u.forms.msg = T("forms.answersSaved", "The answers were saved.")
+	fu.forms.msg = T("forms.answersSaved", "The answers were saved.")
 	if problems > 0 {
-		u.forms.msg = T("forms.answersProblems", "Some fields have a problem; the answers were saved as they are.")
+		fu.forms.msg = T("forms.answersProblems", "Some fields have a problem; the answers were saved as they are.")
 	}
-	u.announce(u.forms.msg)
+	fu.deps.Announce(fu.forms.msg)
 	renderUI()
 }
 
 // cellTargetNodes is the choice to put the next field in a table cell instead of at the caret: which table, row and column.
-func (u *ui) cellTargetNodes(fl *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
+func (fu *formsUI) cellTargetNodes(fl *canvas.TextFlow, redraw, renderUI func()) []xango.Node {
 	if fl == nil || len(fl.Tables()) == 0 {
 		return nil
 	}
-	c := &u.cell
+	c := &fu.cell
 	num := func(id, label string, v *int) xango.Node {
 		return xango.El("label", nil, xango.Text(label), lineInput(id, label, strconv.Itoa(*v), "1", func(text string) {
 			if n, err := strconv.Atoi(strings.TrimSpace(text)); err == nil {
@@ -580,18 +612,18 @@ func (u *ui) cellTargetNodes(fl *canvas.TextFlow, redraw, renderUI func()) []xan
 }
 
 // openField opens a field to fill in or to change, unless somebody else is at it.
-func (u *ui) openField(ff *canvas.FormFieldObject, edit bool, renderUI func()) bool {
-	if !u.claim(fieldKey(ff.Name), T("lock.field", "form field"), renderUI) {
+func (fu *formsUI) openField(ff *canvas.FormFieldObject, edit bool, renderUI func()) bool {
+	if !fu.deps.Claim(fieldKey(ff.Name), T("lock.field", "form field"), renderUI) {
 		return false
 	}
-	u.forms = formsState{target: ff, edit: edit, focus: true}
+	fu.forms = formsState{target: ff, edit: edit, focus: true}
 	return true
 }
 
 // release lets the object go.
-func (u *ui) release(key string) {
-	if u.hold.key == key {
-		u.hold.key = ""
-		u.refreshBusy()
+func (fu *formsUI) release(key string) {
+	if fu.deps.HoldKey() == key {
+		fu.deps.SetHoldKey("")
+		fu.deps.RefreshBusy()
 	}
 }

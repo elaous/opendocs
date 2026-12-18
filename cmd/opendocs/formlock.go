@@ -57,9 +57,9 @@ func loadFormKey(renderUI func()) {
 }
 
 // lockSigner is the key a lock is made with now: the owner key if the person has one, else the browser's, else nil.
-func (u *ui) lockSigner() crypto.Signer {
-	if u.enc != nil && u.enc.Dir().OwnerKey() != nil {
-		return u.enc.Dir().OwnerKey()
+func (fu *formsUI) lockSigner() crypto.Signer {
+	if fu.deps.Enc() != nil && fu.deps.Enc().Dir().OwnerKey() != nil {
+		return fu.deps.Enc().Dir().OwnerKey()
 	}
 	return formKey.signer
 }
@@ -83,17 +83,17 @@ func keepFormKey(k dirclient.OwnerKey, made bool) {
 }
 
 // createFormKey makes the browser's key.
-func (u *ui) createFormKey(renderUI func()) {
+func (fu *formsUI) createFormKey(renderUI func()) {
 	go func() { // the browser's key is made by promises, which cannot be waited for on the event's own thread
 		k, err := dirclient.GenerateOwnerKey()
 		if err != nil {
-			u.forms.msg = err.Error()
+			fu.forms.msg = err.Error()
 			renderUI()
 			return
 		}
 		keepFormKey(k, true)
-		u.forms.msg = T("forms.keyMade", "A key was made. Locks you make now are sealed with it. Keep the backup: without the key a lock cannot be taken off here.")
-		u.announce(u.forms.msg)
+		fu.forms.msg = T("forms.keyMade", "A key was made. Locks you make now are sealed with it. Keep the backup: without the key a lock cannot be taken off here.")
+		fu.deps.Announce(fu.forms.msg)
 		renderUI()
 	}()
 }
@@ -103,24 +103,24 @@ func sealProps(ff *canvas.FormFieldObject) formseal.Props {
 }
 
 // lockField locks a field with the key, or says a key is needed.
-func (u *ui) lockField(fl *canvas.TextFlow, ff *canvas.FormFieldObject, redraw, renderUI func()) {
-	signer := u.lockSigner()
+func (fu *formsUI) lockField(fl *canvas.TextFlow, ff *canvas.FormFieldObject, redraw, renderUI func()) {
+	signer := fu.lockSigner()
 	if signer == nil {
-		u.forms.msg = T("forms.needKey", "Locking needs a key: it proves the lock is yours, and only the key takes it off. Make one with \"Make a key\" below.")
-		u.announce(u.forms.msg)
+		fu.forms.msg = T("forms.needKey", "Locking needs a key: it proves the lock is yours, and only the key takes it off. Make one with \"Make a key\" below.")
+		fu.deps.Announce(fu.forms.msg)
 		renderUI()
 		return
 	}
 	go func() { // signing may wait for the browser
 		sl, err := formseal.Make(signer, sealProps(ff))
 		if err != nil {
-			u.forms.msg = err.Error()
+			fu.forms.msg = err.Error()
 			renderUI()
 			return
 		}
 		ff.Locked, ff.LockKey, ff.LockSig = true, sl.Key, sl.Sig
-		if u.forms.target == ff && u.forms.edit {
-			u.forms.edit = false
+		if fu.forms.target == ff && fu.forms.edit {
+			fu.forms.edit = false
 		}
 		fl.Touch()
 		redraw()
@@ -130,10 +130,10 @@ func (u *ui) lockField(fl *canvas.TextFlow, ff *canvas.FormFieldObject, redraw, 
 
 // unlockField takes a lock off when the key that made it is held; a lock without a seal (made before keys) comes off
 // for the owner.
-func (u *ui) unlockField(fl *canvas.TextFlow, ff *canvas.FormFieldObject, redraw, renderUI func()) {
-	if ff.LockKey != "" && !formseal.Holds(u.lockSigner(), formseal.Seal{Key: ff.LockKey, Sig: ff.LockSig}) {
-		u.forms.msg = fmt.Sprintf(T("forms.wrongKey", "This field was locked with another key (%s). Only that key takes the lock off."), formseal.Fingerprint(ff.LockKey))
-		u.announce(u.forms.msg)
+func (fu *formsUI) unlockField(fl *canvas.TextFlow, ff *canvas.FormFieldObject, redraw, renderUI func()) {
+	if ff.LockKey != "" && !formseal.Holds(fu.lockSigner(), formseal.Seal{Key: ff.LockKey, Sig: ff.LockSig}) {
+		fu.forms.msg = fmt.Sprintf(T("forms.wrongKey", "This field was locked with another key (%s). Only that key takes the lock off."), formseal.Fingerprint(ff.LockKey))
+		fu.deps.Announce(fu.forms.msg)
 		renderUI()
 		return
 	}
@@ -166,11 +166,11 @@ func sealNote(ff *canvas.FormFieldObject) (text string, broken bool) {
 
 // formKeyPanel is the part of the Forms tab about the key: what locks are made with, a button to make one, a backup shown
 // once, and a way to restore one.
-func (u *ui) formKeyPanel(renderUI func()) []xango.Node {
+func (fu *formsUI) formKeyPanel(renderUI func()) []xango.Node {
 	var nodes []xango.Node
-	if s := u.lockSigner(); s != nil {
+	if s := fu.lockSigner(); s != nil {
 		who := T("forms.keyBrowser", "this browser's key")
-		if u.enc != nil && u.enc.Dir().OwnerKey() != nil {
+		if fu.deps.Enc() != nil && fu.deps.Enc().Dir().OwnerKey() != nil {
 			who = T("forms.keyOwner", "your owner key")
 		}
 		fp := signerFingerprint(s)
@@ -185,7 +185,7 @@ func (u *ui) formKeyPanel(renderUI func()) []xango.Node {
 	}
 	nodes = append(nodes,
 		para("forms-nokey", T("forms.noKey", "Locking a field needs a key: it proves the lock is yours, and only the key takes it off."), false),
-		btn("forms-create-key", T("forms.makeKey", "Make a key"), func() { u.createFormKey(renderUI) }, false),
+		btn("forms-create-key", T("forms.makeKey", "Make a key"), func() { fu.createFormKey(renderUI) }, false),
 		btn("forms-restore-key", T("forms.restoreKey", "Restore a key from its backup"), func() { formKey.open = !formKey.open; renderUI() }, false))
 	if formKey.open {
 		nodes = append(nodes,
@@ -193,14 +193,14 @@ func (u *ui) formKeyPanel(renderUI func()) []xango.Node {
 			btn("forms-restore-go", T("forms.restoreGo", "Restore"), func() {
 				k, err := dirclient.ImportOwnerKey(strings.TrimSpace(formKey.restore))
 				if err != nil {
-					u.forms.msg = T("forms.restoreBad", "That is not a backup of a key.")
+					fu.forms.msg = T("forms.restoreBad", "That is not a backup of a key.")
 					renderUI()
 					return
 				}
 				go func() {
 					keepFormKey(k, false)
 					formKey.restore, formKey.open = "", false
-					u.forms.msg = T("forms.restored", "The key was restored.")
+					fu.forms.msg = T("forms.restored", "The key was restored.")
 					renderUI()
 				}()
 			}, false))
