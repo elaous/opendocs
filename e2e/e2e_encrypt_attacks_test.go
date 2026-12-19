@@ -299,11 +299,18 @@ func TestAGrammarCheckFinishingAfterLockIsDropped(t *testing.T) {
 }
 
 // lockWhileLanguageRequestRuns locks while the backend holds the request, then lets it answer.
+// Lock cancels the request, so the late answer reaches only a dropped run.
 func lockWhileLanguageRequestRuns(t *testing.T, button string) {
 	arrived, answered, release := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{})
 	releaseAll := sync.OnceFunc(func() { close(release) })
+	signal := func(ch chan struct{}) {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 	hold := func(r *http.Request) {
-		arrived <- struct{}{}
+		signal(arrived)
 		select {
 		case <-release:
 		case <-r.Context().Done():
@@ -314,7 +321,7 @@ func lockWhileLanguageRequestRuns(t *testing.T, button string) {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		hold(r)
 		_ = json.NewEncoder(w).Encode(map[string]string{"translatedText": "[" + req.TargetLang + "] " + req.Text, "detectedSourceLanguage": "EN"})
-		answered <- struct{}{}
+		signal(answered)
 	}))
 	defer tr.Close()
 	gr := httptest.NewServer(cors(func(w http.ResponseWriter, r *http.Request) {
@@ -324,7 +331,7 @@ func lockWhileLanguageRequestRuns(t *testing.T, button string) {
 		hold(r)
 		b, _ := json.Marshal([]map[string]any{{"offset": 0, "length": utf8.RuneCountInString(text), "message": "late", "suggestion": "x"}})
 		_ = json.NewEncoder(w).Encode(map[string]string{"response": string(b)})
-		answered <- struct{}{}
+		signal(answered)
 	}))
 	defer gr.Close()
 	defer releaseAll()
