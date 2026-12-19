@@ -32,6 +32,8 @@ type langState struct {
 	checked    bool
 	busy       bool
 	err        string
+	run        int                // bumped by reset: a result from an older run is dropped
+	cancel     context.CancelFunc // stops the translation or check under way
 }
 
 var translateTargets = []components.LanguageTarget{
@@ -55,8 +57,25 @@ func newLangUI(deps langDeps) *langUI { return &langUI{deps: deps} }
 
 // reset clears the translation and grammar results.
 func (lu *langUI) reset() {
+	if lu.lang.cancel != nil {
+		lu.lang.cancel()
+		lu.lang.cancel = nil
+	}
+	lu.lang.run++
+	lu.lang.busy = false
 	lu.lang.translated, lu.lang.transText, lu.lang.issues, lu.lang.text = "", "", nil, ""
 	lu.lang.selFrom, lu.lang.selTo, lu.lang.checked, lu.lang.err = 0, 0, false, ""
+}
+
+// start begins a translation or check; current reports whether its result still applies.
+func (lu *langUI) start(timeout time.Duration) (ctx context.Context, current func() bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	lu.lang.cancel = cancel
+	run := lu.lang.run
+	return ctx, func() bool {
+		cancel()
+		return lu.lang.run == run
+	}
 }
 
 // setupLanguage reads the backends from the page's query parameters.
@@ -121,14 +140,16 @@ func (lu *langUI) langPanel(state *canvasdoc.State, flow func() *canvas.TextFlow
 		l.transText = fl.EditText()
 		l.busy, l.err = true, ""
 		renderUI()
+		timeout := 30 * time.Second
+		if l.translator == nil {
+			timeout = 5 * time.Minute // a model on this device takes its time
+		}
+		ctx, current := lu.start(timeout)
 		go func() {
-			timeout := 30 * time.Second
-			if l.translator == nil {
-				timeout = 5 * time.Minute // a model on this device takes its time
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), timeout)
-			defer cancel()
 			r, err := tr.Translate(ctx, text, l.target, "")
+			if !current() {
+				return
+			}
 			l.busy = false
 			if err != nil {
 				l.err = err.Error()
@@ -159,14 +180,16 @@ func (lu *langUI) langPanel(state *canvasdoc.State, flow func() *canvas.TextFlow
 		text := fl.EditText()
 		l.busy, l.err = true, ""
 		renderUI()
+		timeout := 90 * time.Second
+		if l.grammar == nil {
+			timeout = 10 * time.Minute // a model on this device takes its time
+		}
+		ctx, current := lu.start(timeout)
 		go func() {
-			timeout := 90 * time.Second
-			if l.grammar == nil {
-				timeout = 10 * time.Minute // a model on this device takes its time
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), timeout)
-			defer cancel()
 			issues, err := gc.Check(ctx, text)
+			if !current() {
+				return
+			}
 			l.busy = false
 			if err != nil {
 				l.err = err.Error()

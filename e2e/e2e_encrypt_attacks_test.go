@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/elaous/gojiberry/docstore/encrypt"
@@ -285,6 +287,86 @@ func TestLockClearsTranslationsIssuesAndReplyDrafts(t *testing.T) {
 	d.Wait("s.language.translated === '' && s.language.issues === 0 && s.drafts === 0")
 	d.OK(d.State().Str("language.translated") == "" && d.State().Int("language.issues") == 0 && d.State().Int("drafts") == 0,
 		"Lock cleared the translation, the issues and the reply drafts")
+	d.NoErrors()
+}
+
+func TestATranslationFinishingAfterLockIsDropped(t *testing.T) {
+	lockWhileLanguageRequestRuns(t, ".gj-lang-translate")
+}
+
+func TestAGrammarCheckFinishingAfterLockIsDropped(t *testing.T) {
+	lockWhileLanguageRequestRuns(t, ".gj-lang-check")
+}
+
+// lockWhileLanguageRequestRuns locks while the backend holds the request, then lets it answer.
+func lockWhileLanguageRequestRuns(t *testing.T, button string) {
+	arrived, answered, release := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{})
+	releaseAll := sync.OnceFunc(func() { close(release) })
+	hold := func(r *http.Request) {
+		arrived <- struct{}{}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}
+	tr := httptest.NewServer(cors(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Text, TargetLang string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		hold(r)
+		_ = json.NewEncoder(w).Encode(map[string]string{"translatedText": "[" + req.TargetLang + "] " + req.Text, "detectedSourceLanguage": "EN"})
+		answered <- struct{}{}
+	}))
+	defer tr.Close()
+	gr := httptest.NewServer(cors(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Prompt string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		_, text, _ := strings.Cut(req.Prompt, "\nText:\n")
+		hold(r)
+		b, _ := json.Marshal([]map[string]any{{"offset": 0, "length": utf8.RuneCountInString(text), "message": "late", "suggestion": "x"}})
+		_ = json.NewEncoder(w).Encode(map[string]string{"response": string(b)})
+		answered <- struct{}{}
+	}))
+	defer gr.Close()
+	defer releaseAll()
+	site := e2etest.NewSite(t)
+	site.UseLocalhost()
+	d := site.Open(t, "?translate="+url.QueryEscape(tr.URL)+"&grammar="+url.QueryEscape(gr.URL)+"&model=m1")
+	d.VirtualAuthenticator()
+	turnOn(t, d, "")
+	d.ToggleMode()
+	d.Click(`button[data-tab="language"]`)
+	d.CanvasDblClick(240, 164)
+	d.Click(`button[data-tab="stats"]`)
+	d.Click(`button[data-tab="language"]`)
+	d.Click(button)
+	select {
+	case <-arrived:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the request never reached the backend")
+	}
+	d.Wait("s.language.busy === true")
+
+	d.Click(`button[data-tab="save"]`)
+	if d.Has("#enc-lock-discard") {
+		d.Click("#enc-lock-discard")
+		confirmDialog(d)
+	} else {
+		d.Click("#enc-lock")
+	}
+	d.WaitFor("locked", `(document.getElementById('enc-status') || {}).textContent === 'Locked'`)
+	d.Wait("s.language.busy === false")
+	releaseAll()
+	select {
+	case <-answered:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the backend never answered")
+	}
+	for i := 0; i < 10; i++ {
+		time.Sleep(200 * time.Millisecond)
+		st := d.State()
+		d.OK(st.Str("language.translated") == "" && st.Int("language.issues") == 0 && !st.Bool("language.busy") && st.Str("language.error") == "",
+			"a result that comes back after the lock stays off the screen")
+	}
 	d.NoErrors()
 }
 
