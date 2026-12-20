@@ -799,6 +799,9 @@ func TestKeyListMovesToAnotherDevice(t *testing.T) {
 	if strings.Contains(text, "AGE-SECRET-KEY") {
 		t.Fatal("the key list holds a secret")
 	}
+	if code != r.st.ListFingerprint() || len(strings.Fields(code)) != 8 {
+		t.Fatalf("the code is not the 128-bit list fingerprint: %q", code)
+	}
 	cfg, code2, err := ParseKeyList(text)
 	if err != nil || code2 != code || len(cfg.Owners) != len(r.st.Owners()) {
 		t.Fatalf("parse: %+v %q %v", cfg, code2, err)
