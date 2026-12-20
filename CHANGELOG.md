@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Start the page with a harmless render function so a callback that runs before the first draw cannot fail.
 - Clear what was typed in the Pictures tab (clip, picture search, diagram and equation forms, description drafts), the Forms tab field, the ghost text and the suggestion list when the store locks, and drop picture searches, drawings and descriptions that finish after it.
 - Add Phase 7 to `PLAN.md`: verify the splits in a browser, close the gaps in coverage, transparency and the `about/` page, and make the first release.
 - Update go-jose to v4.1.6 and golang.org/x/image to v0.45.0, which fix known vulnerabilities in code that OpenDocs does not call.
