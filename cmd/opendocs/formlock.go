@@ -64,15 +64,19 @@ func (fu *formsUI) lockSigner() crypto.Signer {
 	return formKey.signer
 }
 
-// keepFormKey keeps a key made or restored from k.
-func keepFormKey(k dirclient.OwnerKey, made bool) {
+// keepFormKey keeps a key made or restored from k; it reports true when the key lives in memory only.
+func keepFormKey(k dirclient.OwnerKey, made bool) bool {
 	signer, plain := enc.SignerFor(k)
+	memoryOnly := false
 	if w, ok := signer.(*enc.WebKey); ok && !plain && enc.WebOwnerSave(formKeyID, "", w) != nil {
-		signer, plain = k, true
+		signer, plain, memoryOnly = k, true, true
+		if made {
+			formKey.secret = dirclient.ExportOwnerKey(k)
+		}
 	}
-	if plain {
+	if plain && !memoryOnly {
 		lsSet(formKeyText, dirclient.ExportOwnerKey(k))
-	} else {
+	} else if !plain {
 		lsSet(formKeyText, "")
 		if made {
 			formKey.secret = dirclient.ExportOwnerKey(k)
@@ -80,6 +84,7 @@ func keepFormKey(k dirclient.OwnerKey, made bool) {
 		clear(k)
 	}
 	formKey.signer, formKey.plain = signer, plain
+	return memoryOnly
 }
 
 // createFormKey makes the browser's key.
@@ -91,8 +96,10 @@ func (fu *formsUI) createFormKey(renderUI func()) {
 			renderUI()
 			return
 		}
-		keepFormKey(k, true)
 		fu.forms.msg = T("forms.keyMade", "A key was made. Locks you make now are sealed with it. Keep the backup: without the key a lock cannot be taken off here.")
+		if keepFormKey(k, true) {
+			fu.forms.msg = T("forms.keyMemoryOnly", "A key was made, but this browser cannot keep it. It lasts until you reload: save the backup now.")
+		}
 		fu.deps.Announce(fu.forms.msg)
 		renderUI()
 	}()
@@ -175,7 +182,7 @@ func (fu *formsUI) formKeyPanel(renderUI func()) []xango.Node {
 		}
 		fp := signerFingerprint(s)
 		nodes = append(nodes, para("forms-key", fmt.Sprintf(T("forms.keyIs", "Locks are made with %s (%s)."), who, fp), false))
-		if formKey.secret != "" && s == formKey.signer {
+		if formKey.secret != "" && who == T("forms.keyBrowser", "this browser's key") {
 			nodes = append(nodes,
 				para("forms-key-backup-about", T("forms.keyBackup", "Backup of the key. It is shown once; keep it where only you can read it."), false),
 				xango.El("textarea", []xango.Attr{xango.A("id", "forms-key-backup"), xango.A("readonly", "readonly"), xango.A("rows", "3"), xango.A("spellcheck", "false"), xango.A("aria-label", T("forms.keyBackupLabel", "Backup of the key")), xango.A("style", "width:100%;box-sizing:border-box;font-family:monospace;font-size:12px")}, xango.Text(formKey.secret)),
@@ -198,9 +205,12 @@ func (fu *formsUI) formKeyPanel(renderUI func()) []xango.Node {
 					return
 				}
 				go func() {
-					keepFormKey(k, false)
+					memoryOnly := keepFormKey(k, false)
 					formKey.restore, formKey.open = "", false
 					fu.forms.msg = T("forms.restored", "The key was restored.")
+					if memoryOnly {
+						fu.forms.msg = T("forms.restoredMemoryOnly", "The key was restored, but this browser cannot keep it: it lasts until you reload or lock.")
+					}
 					renderUI()
 				}()
 			}, false))
