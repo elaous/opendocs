@@ -24,6 +24,13 @@ type imagesUI struct {
 	mapHolder
 }
 
+// reset drops what was typed or drafted for the document that was closed.
+func (iu *imagesUI) reset() {
+	iu.msg, iu.draft, iu.draftBy = "", nil, nil
+	iu.find, iu.media = imageFind{}, mediaForm{}
+	diagramReset()
+}
+
 type imagesSectionsFunc func(state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node
 
 type imagesDeps struct {

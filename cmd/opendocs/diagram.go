@@ -42,6 +42,12 @@ var diagramState struct {
 	editing *canvas.Image
 }
 
+// diagramReset clears the diagram form but not a drawing in progress.
+func diagramReset() {
+	d := &diagramState
+	d.kind, d.source, d.alt, d.svg, d.msg, d.drawnBy, d.focus, d.editing = "", "", "", "", "", "", false, nil
+}
+
 // editDiagram loads the description of a diagram picture of the document into the form, to be changed and drawn again.
 func editDiagram(im *canvas.Image, renderUI func()) {
 	d := &diagramState

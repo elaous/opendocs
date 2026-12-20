@@ -19,6 +19,8 @@ type formsHolder struct{}
 
 type formsUI struct{ formsHolder }
 
+func (fu *formsUI) reset() {}
+
 func newFormsUI(*ui) *formsUI { return &formsUI{} }
 
 func init() { sideTabs = slices.DeleteFunc(sideTabs, func(t string) bool { return t == "forms" }) }

@@ -384,6 +384,13 @@ func main() {
 		u.navSig, u.statsSig = "", ""
 		u.shareUI.link = ""
 		u.a11yUI.reset()
+		u.imagesUI.reset()
+		u.formsUI.reset()
+		u.elements = elementsForm{}
+		u.ghost.state.Clear()
+		u.ghost.gen++
+		u.sugg.list.Close()
+		u.sugg.gen++
 		renderUI()
 	}
 	currentDoc := func() docfile.Document {
