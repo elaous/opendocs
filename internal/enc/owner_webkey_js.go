@@ -22,7 +22,7 @@ import (
 // cannot read the key's bytes and take them away: stealing the secret from localStorage was the
 // weakness of keeping the seed there. Signing goes through WebKey, a crypto.Signer, so the
 // directory client needs nothing else. Where Ed25519 is not available the key falls back to
-// localStorage (encowner.go says so to the person).
+// localStorage (the owner panel says so to the person).
 
 const (
 	ownerDBName    = "gojiberry-showcase-owner"

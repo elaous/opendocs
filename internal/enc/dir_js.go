@@ -81,7 +81,7 @@ type Dir struct {
 	keysEmail string
 	notice    string
 
-	owner ownerUI // the owner key of my address (encowner.go)
+	owner ownerUI // the owner key of my address
 
 	demoToken string // from the server's /demo/provider-session, for the demo server only
 }

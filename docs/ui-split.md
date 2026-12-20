@@ -1,6 +1,6 @@
 # Splitting the `ui` struct by feature
 
-Status: **proposed, awaiting approval**. No code moves until it is approved (PLAN.md, Phase 6, step 3). An Opus review of the first draft (PR #155) changed this version.
+Status of the first design: **approved 2026-12-18** (#155; PLAN.md, Phase 6, step 3); each addendum below states its own status. An Opus review of the first draft (PR #155) changed this version.
 
 `ui` (`cmd/opendocs/main.go:58`) is the state struct of package `main`, about 100 field lines. Measured on 2026-12-18 with `graphify update .` on `main`: **degree 252, betweenness about 0.124** (sampled). The 287 and 0.127 in `docs/plans/graph-findings.md` come from an older graph that still held files since moved out of the package. This document lists, for each feature, what moves and which narrow dependency its type takes.
 

@@ -21,7 +21,7 @@ import (
 //
 //	transcribe({samples: Float32Array /* 16 kHz mono */, sampleRate: 16000, language, prompt, model}) -> Promise<{text}>
 //
-// and, to keep its models, models(), install(id, onProgress) and remove(id) (see docs/addons.md).
+// and, to keep its models, models(), install(id, onProgress) and remove(id) (see gojiberry's docs/addons.md).
 type localWhisper struct{ model string }
 
 var _ speechcoach.Transcriber = localWhisper{}
