@@ -303,12 +303,13 @@ func (au *a11yUI) followMoved(flow *canvas.TextFlow) {
 
 // a11yBlocks is the document as the blocks a screen reader is given, found
 // again only when the text changes.
-func (au *a11yUI) a11yBlocks(flow *canvas.TextFlow, title string) []components.A11yBlock {
+func (au *a11yUI) a11yBlocks(flow *canvas.TextFlow) []components.A11yBlock {
 	if flow == nil {
 		return nil
 	}
 	// What the screen-reader copy says depends on the structure (a heading, a list, a
 	// quote), not only on the text, so the cache key is the whole content.
+	title := au.deps.Title()
 	doc := docfile.FromFlow(title, flow)
 	content, _ := json.Marshal(doc.Content)
 	h := fnv.New64a()
