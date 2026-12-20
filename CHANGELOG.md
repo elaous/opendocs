@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Keep the Forms tab's lock key in memory, and say so, when the browser cannot store it; Lock clears the key backup and restore fields. The key is no longer copied to local storage as text in that case.
 - Start the page with a harmless render function so a callback that runs before the first draw cannot fail.
 - Clear what was typed in the Pictures tab (clip, picture search, diagram and equation forms, description drafts), the Forms tab field, the ghost text and the suggestion list when the store locks, and drop picture searches, drawings and descriptions that finish after it.
 - Add Phase 7 to `PLAN.md`: verify the splits in a browser, close the gaps in coverage, transparency and the `about/` page, and make the first release.

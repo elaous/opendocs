@@ -64,14 +64,18 @@ func (fu *formsUI) lockSigner() crypto.Signer {
 	return formKey.signer
 }
 
-// keepFormKey keeps a key made or restored from k.
-func keepFormKey(k dirclient.OwnerKey, made bool) {
+// keepFormKey keeps a key made or restored from k; it reports true when the key lives in memory only.
+func keepFormKey(k dirclient.OwnerKey, made bool) bool {
 	signer, plain := enc.SignerFor(k)
+	memoryOnly := false
 	if w, ok := signer.(*enc.WebKey); ok && !plain && enc.WebOwnerSave(formKeyID, "", w) != nil {
-		signer, plain = k, true
+		signer, plain, memoryOnly = k, true, true
+		formKey.secret = dirclient.ExportOwnerKey(k)
 	}
 	if plain {
-		lsSet(formKeyText, dirclient.ExportOwnerKey(k))
+		if !memoryOnly {
+			lsSet(formKeyText, dirclient.ExportOwnerKey(k))
+		}
 	} else {
 		lsSet(formKeyText, "")
 		if made {
@@ -80,6 +84,7 @@ func keepFormKey(k dirclient.OwnerKey, made bool) {
 		clear(k)
 	}
 	formKey.signer, formKey.plain = signer, plain
+	return memoryOnly
 }
 
 // createFormKey makes the browser's key.
@@ -198,9 +203,12 @@ func (fu *formsUI) formKeyPanel(renderUI func()) []xango.Node {
 					return
 				}
 				go func() {
-					keepFormKey(k, false)
+					memoryOnly := keepFormKey(k, false)
 					formKey.restore, formKey.open = "", false
 					fu.forms.msg = T("forms.restored", "The key was restored.")
+					if memoryOnly {
+						fu.forms.msg = T("forms.restoredMemoryOnly", "The key was restored, but this browser cannot keep it: it lasts until you reload or lock.")
+					}
 					renderUI()
 				}()
 			}, false))
