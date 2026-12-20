@@ -35,7 +35,7 @@ func TestBrowserScopeKeepsTheKeysItAlwaysHad(t *testing.T) {
 	if Capacity() != 5<<20 {
 		t.Fatalf("browser capacity = %d", Capacity())
 	}
-	if Label("This browser", "%s") != "This browser" {
+	if Label("This browser") != "This browser" {
 		t.Fatal("the browser label must be the one given")
 	}
 }
@@ -59,8 +59,8 @@ func TestServerScopeSuffixesEveryKeyOfTheStore(t *testing.T) {
 	if Capacity() != 0 {
 		t.Fatalf("a server store has no capacity the page knows of, got %d", Capacity())
 	}
-	if !strings.Contains(Label("x", "%s"), "docs.example.test") {
-		t.Fatalf("label = %q", Label("x", "%s"))
+	if !strings.Contains(Label("x"), "docs.example.test") {
+		t.Fatalf("label = %q", Label("x"))
 	}
 }
 

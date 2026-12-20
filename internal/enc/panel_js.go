@@ -217,12 +217,12 @@ func New(browser docstore.Adapter, render func()) (*UI, error) {
 // Target is the browser target as it stands: the encrypted adapter when encryption is on.
 func (e *UI) Target() saver.Target {
 	if e.broken != nil {
-		return saver.Target{Name: Target(), Label: Label(uikit.T("enc.browserLabelBroken", "This browser (read-only: key configuration lost)"), "%s (read-only: key configuration lost)"), Adapter: encstore.ReadOnly(e.browser, e.broken), Capacity: Capacity()}
+		return saver.Target{Name: Target(), Label: Label(uikit.T("enc.browserLabelBroken", "This browser (read-only: key configuration lost)")), Adapter: encstore.ReadOnly(e.browser, e.broken), Capacity: Capacity()}
 	}
 	if e.store.Enabled() {
-		return saver.Target{Name: Target(), Label: Label(uikit.T("enc.browserLabel", "This browser (encrypted)"), "%s (encrypted)"), Adapter: e.store.Adapter(), Capacity: Capacity()}
+		return saver.Target{Name: Target(), Label: Label(uikit.T("enc.browserLabel", "This browser (encrypted)")), Adapter: e.store.Adapter(), Capacity: Capacity()}
 	}
-	return saver.Target{Name: Target(), Label: Label(BrowserLabel, "%s"), Adapter: e.browser, Capacity: Capacity()}
+	return saver.Target{Name: Target(), Label: Label(BrowserLabel), Adapter: e.browser, Capacity: Capacity()}
 }
 
 // State is what #state says about it, for the e2e test.
