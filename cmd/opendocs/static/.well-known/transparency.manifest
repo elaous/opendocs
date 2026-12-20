@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "id": "app.opendocs.io",
+  "version": 1,
+  "kind": "website",
+  "endpoints": [
+    { "pattern": "https://app.opendocs.io/*", "component": "app", "purpose": "functionality", "purposeText": "The page's own files, dictionaries, public links and the local documents API" },
+    { "pattern": "wss://app.opendocs.io/*", "component": "app", "purpose": "sync", "purposeText": "Live collaboration over WebSocket, when a shared document is opened" },
+    { "pattern": "https://api.openverse.org/v1/*", "component": "app", "purpose": "functionality", "purposeText": "Picture search and thumbnails, only after the person turns the repository on and searches" },
+    { "pattern": "https://commons.wikimedia.org/w/api.php", "component": "app", "purpose": "functionality", "purposeText": "Picture search on Wikimedia Commons, only after the person turns it on and searches" },
+    { "pattern": "https://upload.wikimedia.org/*", "component": "app", "purpose": "content-delivery", "purposeText": "Picture files named in a Commons search reply" },
+    { "pattern": "https://huggingface.co/rhasspy/piper-voices/resolve/*", "component": "app", "purpose": "content-delivery", "purposeText": "Reader voice catalogue and voice files, only when the person asks for a voice" },
+    { "pattern": "https://www.googleapis.com/*", "component": "app", "purpose": "functionality", "purposeText": "Migrate tab: Google Drive, with an access token the person types in" },
+    { "pattern": "https://graph.microsoft.com/v1.0/*", "component": "app", "purpose": "functionality", "purposeText": "Migrate tab: OneDrive, with an access token the person types in" },
+    { "pattern": "https://nominatim.openstreetmap.org/search", "component": "app", "purpose": "functionality", "purposeText": "Experimental builds only: place search" },
+    { "pattern": "https://tile.openstreetmap.org/*", "component": "app", "purpose": "functionality", "purposeText": "Experimental builds only: map tiles" }
+  ],
+  "resources": [
+    { "class": "storage", "type": "local-storage", "component": "app", "purpose": "functionality", "retention": "persistent", "purposeText": "Preferences, drafts and the browser document store" },
+    { "class": "storage", "type": "session-storage", "component": "app", "purpose": "sync", "retention": "session", "purposeText": "The collaboration token of an open shared document" },
+    { "class": "storage", "type": "indexeddb", "component": "app", "purpose": "functionality", "retention": "persistent", "purposeText": "Search index, owner keys and folder handles" },
+    { "class": "storage", "type": "filesystem", "component": "app", "purpose": "functionality", "retention": "persistent", "purposeText": "A folder the person picks, and cached voices and app files" },
+    { "class": "background", "type": "service-worker", "component": "app", "purpose": "functionality", "purposeText": "Caches the app files so the page works offline" },
+    { "class": "background", "type": "push", "component": "app", "purpose": "messaging", "purposeText": "Notifications, only when the person turns them on" },
+    { "class": "hardware", "type": "microphone", "component": "app", "purpose": "functionality", "purposeText": "Dictation and speech practice, only when the person starts them" },
+    { "class": "hardware", "type": "clipboard", "component": "app", "purpose": "functionality", "purposeText": "Copy and paste of text, key lists and backups" },
+    { "class": "local-network", "type": "loopback", "component": "app", "purpose": "functionality", "purposeText": "Address settings accept localhost for a service the person runs" }
+  ]
+}

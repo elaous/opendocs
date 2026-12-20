@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Publish a transparency manifest at `/.well-known/transparency.manifest` listing the hosts and local resources of the page (`docs/transparency.md`).
 - Add `make cover`, which reports statement coverage of the packages that build natively.
 - Compare a 128-bit key list fingerprint, not a 48-bit code, when moving a key list to another device.
 - Keep the Forms tab's lock key in memory, and say so, when the browser cannot store it; Lock clears the key backup and restore fields. The key is no longer copied to local storage as text in that case.
