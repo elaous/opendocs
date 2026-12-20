@@ -61,7 +61,7 @@ func locationNodes(e *enc.UI) []xango.Node {
 }
 
 // keyListNodes is where a device that has the key list hands it over: the text goes to the clipboard
-// and the short code is shown to compare on the other device. Shown with the keys, for any store (the
+// and the key list code is shown to compare on the other device. Shown with the keys, for any store (the
 // list is what a second device needs; it is public information).
 func (eu *encUI) keyListNodes() []xango.Node {
 	text, code, err := eu.enc.Store().ExportKeyList()
