@@ -28,7 +28,7 @@ type keyListEnvelope struct {
 }
 
 // ExportKeyList returns the store's key list as text to carry to another device, and the code
-// (ShortCode) the person compares on both devices. A change that is not finished, or a store with
+// (KeyListCode) the person compares on both devices. A change that is not finished, or a store with
 // encryption off, has nothing to hand over.
 func (s *Store) ExportKeyList() (text, code string, err error) {
 	cfg := s.Config()
@@ -42,7 +42,7 @@ func (s *Store) ExportKeyList() (text, code string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	return string(b), ShortCode(cfg.Owners), nil
+	return string(b), KeyListCode(cfg.Owners), nil
 }
 
 // ParseKeyList reads a key list made by ExportKeyList. It checks the shape (a known kind, a bounded size,
@@ -63,12 +63,11 @@ func ParseKeyList(text string) (Config, string, error) {
 	if _, _, err := parseOwners(cfg.Owners); err != nil {
 		return Config{}, "", fmt.Errorf("%w: %v", ErrNotAKeyList, err)
 	}
-	return cfg, ShortCode(cfg.Owners), nil
+	return cfg, KeyListCode(cfg.Owners), nil
 }
 
-// ShortCode is a short code of an owner list (the first 12 characters of its digest, in groups of four)
-// that a person can read out and compare on two devices.
-func ShortCode(owners []Owner) string {
-	d := ownersDigest(owners)
-	return d[0:4] + " " + d[4:8] + " " + d[8:12]
+// KeyListCode is the 128-bit fingerprint of an owner list, in groups of four hexadecimal digits,
+// that a person reads out and compares on two devices.
+func KeyListCode(owners []Owner) string {
+	return ListFingerprint(ownersDigest(owners))
 }
