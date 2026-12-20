@@ -23,7 +23,7 @@ import (
 // revoke keys for the address. The key is made here, enrolled with the server, and kept in this
 // browser for the directory it was enrolled with.
 //
-// Where the browser can sign with Ed25519 through WebCrypto (encowner_webkey.go) the key is kept as
+// Where the browser can sign with Ed25519 through WebCrypto (owner_webkey_js.go) the key is kept as
 // a non-extractable CryptoKey in IndexedDB: a script in the page can ask it to sign while the page
 // is open but cannot copy it away. Its backup (the seed) is therefore shown once, when the key is
 // made, and is not kept: "Back up" shows it only until it is hidden or the page is left. Where the
