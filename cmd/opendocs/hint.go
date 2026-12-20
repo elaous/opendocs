@@ -87,8 +87,12 @@ func (iu *imagesUI) draftWithAddon(i int, src *canvas.HTMLImage, renderUI func()
 	}
 	iu.msg = T("img.hint.working", "Describing the picture on this device…")
 	model := installedModel("describe", uikit.Locale())
+	closed := iu.closed
 	go func() {
 		v, err := domrt.Await(addon("describe").Call("describe", map[string]any{"image": u8(png), "mime": "image/png", "language": uikit.Locale(), "model": model}))
+		if closed != iu.closed {
+			return
+		}
 		text := ""
 		if err == nil && v.Get("text").Type() == js.TypeString {
 			text = strings.TrimSpace(v.Get("text").String())

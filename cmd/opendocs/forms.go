@@ -28,7 +28,6 @@ type formsHolder struct {
 	}
 }
 
-// reset drops the field that belonged to the document that was closed.
 func (fu *formsUI) reset() { fu.forms.target, fu.forms.msg, fu.forms.focus = nil, "", false }
 
 type formsUI struct {

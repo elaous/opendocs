@@ -29,6 +29,8 @@ import (
 // maxSVG is the largest drawing taken from the add-on, in bytes.
 const maxSVG = 2 << 20
 
+var diagramClosed int // bumped by diagramReset: a drawing that started earlier is dropped
+
 var diagramState struct {
 	kind    string
 	source  string
@@ -42,8 +44,9 @@ var diagramState struct {
 	editing *canvas.Image
 }
 
-// diagramReset clears the diagram form but not a drawing in progress.
+// diagramReset leaves busy untouched: a drawing may be running.
 func diagramReset() {
+	diagramClosed++
 	d := &diagramState
 	d.kind, d.source, d.alt, d.svg, d.msg, d.drawnBy, d.focus, d.editing = "", "", "", "", "", "", false, nil
 }
@@ -88,7 +91,7 @@ func drawDiagram(renderUI func()) {
 		return
 	}
 	d.busy, d.msg, d.svg = true, "", ""
-	kind, source := d.kind, d.source
+	kind, source, closed := d.kind, d.source, diagramClosed
 	renderUI()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -102,17 +105,24 @@ func drawDiagram(renderUI func()) {
 			v, err := domrt.Await(addon("diagram").Call("render", map[string]any{"kind": kind, "source": source, "language": uikit.Locale()}))
 			done <- result{v, err}
 		}()
+		var msg, svg, drawnBy string
 		select {
 		case <-ctx.Done():
-			d.msg = fmt.Sprintf(T("diagram.failed", "The diagram could not be drawn: %s"), ctx.Err())
+			msg = fmt.Sprintf(T("diagram.failed", "The diagram could not be drawn: %s"), ctx.Err())
 		case r := <-done:
 			switch {
 			case r.err != nil:
-				d.msg = fmt.Sprintf(T("diagram.failed", "The diagram could not be drawn: %s"), r.err.Error())
+				msg = fmt.Sprintf(T("diagram.failed", "The diagram could not be drawn: %s"), r.err.Error())
 			case r.v.Get("svg").Type() != js.TypeString || !validSVG(r.v.Get("svg").String()):
-				d.msg = T("diagram.badSVG", "The add-on did not give a drawing.")
+				msg = T("diagram.badSVG", "The add-on did not give a drawing.")
 			default:
-				d.svg, d.drawnBy = r.v.Get("svg").String(), kind+"\x00"+source
+				svg, drawnBy = r.v.Get("svg").String(), kind+"\x00"+source
+			}
+		}
+		if closed == diagramClosed {
+			d.msg = msg
+			if svg != "" {
+				d.svg, d.drawnBy = svg, drawnBy
 			}
 		}
 		d.busy = false
