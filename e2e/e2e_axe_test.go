@@ -54,7 +54,11 @@ func TestAboutPageHasNoAccessibilityViolationsAxe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	html := strings.Replace(string(page), `<link rel="stylesheet" href="style.css">`, "<style>"+string(css)+"</style>", 1)
+	link := `<link rel="stylesheet" href="style.css">`
+	if !strings.Contains(string(page), link) {
+		t.Fatal("about/index.html no longer links style.css as the test expects")
+	}
+	html := strings.Replace(string(page), link, "<style>"+string(css)+"</style>", 1)
 	d := e2etest.NewPageSite(t, map[string]string{"/": html}).OpenURL(t, "/")
 	for _, v := range d.Axe("", axeDisabled...) {
 		t.Error(v)
