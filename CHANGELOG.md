@@ -2,8 +2,10 @@
 
 Notable changes to OpenDocs, newest first.
 
-## Unreleased
+## v0.1.0 - 2026-12-20
 
+- Refresh the committed knowledge graph in `graphify-out/` (2,966 nodes, plain-language community names); its cache and dated backups stay ignored.
+- Add `docs/release-checklist.md`: what the maintainer MUST check and set before making the repository public.
 - Add a one-page about site in `about/`, with an accessibility check and a GitHub Pages workflow (`docs/about-site.md`).
 - Publish a transparency manifest at `/.well-known/transparency.manifest` listing the hosts and local resources of the page (`docs/transparency.md`).
 - Add `make cover`, which reports statement coverage of the packages that build natively.

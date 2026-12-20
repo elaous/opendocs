@@ -111,7 +111,7 @@ Construction rules (the first draft left these out):
 
 1. Create the feature file and type; move the fields and the functions; change the call sites.
 2. `make vet test`, `make lint` (CI lint if the local Go version is too old), and the browser tests that cover the feature, through `scripts/targeted-tests.sh`.
-3. `graphify update .`, then read `ui`'s degree and betweenness from `graphify-out/GRAPH_REPORT.md` and record them, with the number before the split, in the pull request description. `graphify-out/` is tracked, so the update dirties it: run `git checkout -- graphify-out` before committing. Its output MUST NOT be committed.
+3. `graphify update .`, then read `ui`'s degree and betweenness from `graphify-out/GRAPH_REPORT.md` and record them, with the number before the split, in the pull request description. `graphify-out/` is tracked, so the update dirties it: a split pull request MUST restore it with `git checkout -- graphify-out` before committing; only a release pull request refreshes it.
 4. A fresh subagent reviews the pull request, as in `PLAN.md`.
 
 After the second split, the steps become a skill in `.claude/skills` with a script for the deterministic steps (the scan, the graph numbers), as `extract-package` does.
@@ -119,7 +119,7 @@ After the second split, the steps become a skill in `.claude/skills` with a scri
 ## Open questions for approval
 
 1. **Target.** Keep the six as scoped and add `extras.go`, `searchall.go` and `folder.go` as a second set once the numbers confirm the estimate (recommended), or put them in the first set now?
-2. **Graph numbers.** `CLAUDE.md` says a committed `graph.json` is expected to change on every build; this phase keeps graphify output local. Confirm that each pull request restores `graphify-out/`, and whether `PLAN.md` and `docs/plans/graph-findings.md` should be corrected to 252 and 0.124.
+2. **Graph numbers.** `CLAUDE.md` says a committed `graph.json` is expected to change on every build; split pull requests keep graphify output local and the release pull request commits it (`PLAN.md` Phase 7 step 7). Confirm that each split pull request restores `graphify-out/`, and whether `PLAN.md` and `docs/plans/graph-findings.md` should be corrected to 252 and 0.124.
 3. **Read aloud.** Leave `readHost` in the shell (recommended), or make read aloud a seventh feature?
 4. **Fonts and themes.** `catalog`, `fontLog` and `themeLib` stay in `ui` for now. Move them later with the theme and font code, or with preferences?
 5. **Add-ons first.** It removes about one edge. Keep it first as the proof of the pattern (recommended), or start with images?
