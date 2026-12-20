@@ -99,7 +99,7 @@ type UI struct {
 	removedNotice   string
 	peopleKey       *prepared // the recovery key being added from the People tab
 
-	dir Dir
+	dir *Dir
 
 	keyListDraft string // a key list pasted from another device, not yet used
 
@@ -678,7 +678,7 @@ func (e *UI) hostDir() {
 }
 
 // Dir is the key-directory client the panel draws.
-func (e *UI) Dir() *Dir { return &e.dir }
+func (e *UI) Dir() *Dir { return e.dir }
 
 // Store is the encrypted store the panel controls.
 func (e *UI) Store() *encstore.Store { return e.store }
