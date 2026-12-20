@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Update go-jose to v4.1.6 and golang.org/x/image to v0.45.0, which fix known vulnerabilities in code that OpenDocs does not call.
 - Fix: a translation or grammar check still running when a document is locked no longer shows its result after the lock.
 - Move the Language tab (translation and grammar check) off the `ui` struct onto `langUI`, the last split of Phase 6: `ui` reads degree 149, below the target of 150.
 - Add the Language tab addendum to `docs/ui-split.md`: the design of the last split of the `ui` struct.
