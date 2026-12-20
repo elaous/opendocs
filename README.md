@@ -57,7 +57,7 @@ OpenDocs is a work in progress.
 - The page runs only in a browser with WebAssembly. A native build is an empty stub.
 - External scripts, such as a hosted voice runtime, are blocked by the Content Security Policy unless an operator allows their host.
 
-More: `docs/gojiberry-docs.md`, `docs/architecture.md`, `docs/features.md`, `docs/formats.md`, `docs/roadmap.md`, `docs/transparency.md` and `CHANGELOG.md`.
+More: `docs/gojiberry-docs.md`, `docs/architecture.md`, `docs/features.md`, `docs/formats.md`, `docs/roadmap.md`, `docs/transparency.md`, `docs/about-site.md` and `CHANGELOG.md`.
 
 ## Requirements
 

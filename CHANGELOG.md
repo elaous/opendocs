@@ -4,6 +4,7 @@ Notable changes to OpenDocs, newest first.
 
 ## Unreleased
 
+- Add a one-page about site in `about/`, with an accessibility check and a GitHub Pages workflow (`docs/about-site.md`).
 - Publish a transparency manifest at `/.well-known/transparency.manifest` listing the hosts and local resources of the page (`docs/transparency.md`).
 - Add `make cover`, which reports statement coverage of the packages that build natively.
 - Compare a 128-bit key list fingerprint, not a 48-bit code, when moving a key list to another device.
