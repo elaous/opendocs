@@ -21,7 +21,15 @@ type imagesUI struct {
 	draft   map[int]string // the draft descriptions made on this device, by picture (imagehint)
 	find    imageFind      // the "find a picture online" form of the Pictures tab
 	media   mediaForm      // the clip being typed in the Pictures tab and the caption drafts
+	closed  int            // bumped by reset: a result that started earlier is dropped
 	mapHolder
+}
+
+func (iu *imagesUI) reset() {
+	iu.closed++
+	iu.msg, iu.draft, iu.draftBy = "", nil, nil
+	iu.find, iu.media = imageFind{}, mediaForm{}
+	diagramReset()
 }
 
 type imagesSectionsFunc func(state *canvasdoc.State, flow func() *canvas.TextFlow, redraw, renderUI func()) []xango.Node

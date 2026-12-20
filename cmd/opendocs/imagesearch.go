@@ -156,6 +156,7 @@ func firstEnabled(lib *imagerepo.Library) string {
 // searchImages asks every repository that is on and lists what they found; page 1 starts over, later pages add to the list.
 func (iu *imagesUI) searchImages(lib *imagerepo.Library, page int, renderUI func()) {
 	f := &iu.find
+	closed := iu.closed
 	f.busy, f.msg = true, T("imgfind.searching", "Searching…")
 	if page == 1 {
 		f.results = nil
@@ -177,6 +178,9 @@ func (iu *imagesUI) searchImages(lib *imagerepo.Library, page int, renderUI func
 				continue
 			}
 			found = append(found, res...)
+		}
+		if closed != iu.closed {
+			return
 		}
 		f.busy, f.page, f.more = false, page, len(found) > 0
 		f.results = append(f.results, found...)

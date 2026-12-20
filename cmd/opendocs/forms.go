@@ -28,6 +28,8 @@ type formsHolder struct {
 	}
 }
 
+func (fu *formsUI) reset() { fu.forms.target, fu.forms.msg, fu.forms.focus = nil, "", false }
+
 type formsUI struct {
 	deps formsDeps
 	formsHolder

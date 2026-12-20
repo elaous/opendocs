@@ -290,6 +290,32 @@ func TestLockClearsTranslationsIssuesAndReplyDrafts(t *testing.T) {
 	d.NoErrors()
 }
 
+func TestLockClearsWhatWasTypedInThePicturesTab(t *testing.T) {
+	site := e2etest.NewSite(t)
+	site.UseLocalhost()
+	d := site.Open(t, "")
+	d.VirtualAuthenticator()
+	turnOn(t, d, "")
+	d.Click(`button[data-tab="images"]`)
+	d.WaitSelector("#media-title")
+	d.Fill("#media-title", "A title I have not sent")
+	d.Fill("#media-transcript", "A transcript I have not sent")
+	d.OK(d.Value("#media-title") != "" && d.Value("#media-transcript") != "", "the clip form holds what was typed before the lock")
+
+	d.Click(`button[data-tab="save"]`)
+	if d.Has("#enc-lock-discard") {
+		d.Click("#enc-lock-discard")
+		confirmDialog(d)
+	} else {
+		d.Click("#enc-lock")
+	}
+	d.WaitFor("locked", `(document.getElementById('enc-status') || {}).textContent === 'Locked'`)
+	d.Click(`button[data-tab="images"]`)
+	d.WaitSelector("#media-title")
+	d.OK(d.Value("#media-title") == "" && d.Value("#media-transcript") == "", "Lock cleared the clip form: "+d.Value("#media-title")+" / "+d.Value("#media-transcript"))
+	d.NoErrors()
+}
+
 func TestATranslationFinishingAfterLockIsDropped(t *testing.T) {
 	lockWhileLanguageRequestRuns(t, ".gj-lang-translate")
 }
