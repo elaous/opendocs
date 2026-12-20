@@ -105,9 +105,12 @@ e2e files, `e2e` plus none of them, `experimental`, `exp_forms`, `exp_map` or `e
 file and every `_off.go` complement. A new tag, or a new file gated on a new combination of tags, MUST get a row in the `vet` and
 `lint` targets of the Makefile, in `.github/workflows/pr.yml` and in `scripts/targeted-tests.sh`.
 
-`go test ./...` runs the unit tests of `cmd/opendocs`, `dirclient` and `encstore`. The page itself is `js/wasm`
+`go test ./...` runs the unit tests of every package that builds natively. The page itself is `js/wasm`
 code, so the unit tests cover only its parts that also build natively; the rest is type-checked with
 `GOOS=js GOARCH=wasm go vet ./...`.
+
+`make cover` reports the statement coverage of the packages that build natively: 79.4% on 2026-12-20. `cmd/opendocs` (js/wasm only)
+and the browser suite are not counted, so the number says nothing about the page's own code.
 
 ## End-to-end tests
 
