@@ -412,7 +412,13 @@ func main() {
 	// The encrypted store lives in this browser, or, when the person chose that and confirmed the
 	// server, on the server (encscope.go); the browser's own storage is then a plain target.
 	var encRaw docstore.Adapter = browserStore
-	if _, srv, ok := chosenServerStore(); ok {
+	liveDir := func() *enc.Dir {
+		if u.encUI.enc == nil {
+			return nil
+		}
+		return u.encUI.enc.Dir()
+	}
+	if _, srv, ok := chosenServerStore(liveDir); ok {
 		encRaw = srv
 	}
 	u.encUI.enc, err = enc.New(encRaw, func() { renderUI(); u.encUI.publishEncState() })

@@ -11,28 +11,23 @@ import (
 	"github.com/elaous/gojiberry/docstore"
 	"github.com/elaous/opendocs/encstore"
 	"github.com/elaous/opendocs/internal/enc"
-	"github.com/elaous/opendocs/internal/policy"
 	"github.com/elaous/opendocs/internal/serverauth"
 	"github.com/elaous/xango"
 )
 
 // chosenServerStore returns the server the person chose to keep the store on: its address and an adapter
-// that talks to it with the sign-in token. ok is false when the choice was not made or the server is not
-// the confirmed one.
-func chosenServerStore() (url string, adapter docstore.Adapter, ok bool) {
+// that talks to it with the sign-in token of the live directory. ok is false when the choice was not made
+// or the server is not the confirmed one.
+func chosenServerStore(live func() *enc.Dir) (url string, adapter docstore.Adapter, ok bool) {
 	if lsGet(enc.LocationKey) != "server" {
 		return "", nil, false
 	}
-	u := lsGet(enc.DirURLKey)
-	if u == "" || lsGet(enc.DirOKKey) != u {
-		return "", nil, false // only a server the person confirmed
-	}
-	clean, host, err := policy.CheckDirURL(u)
-	if err != nil {
+	clean, host, ok := enc.ConfirmedServer()
+	if !ok {
 		return "", nil, false
 	}
 	enc.UseServerScope(host)
-	return clean, docstore.NewHTTPAdapter(clean, &http.Client{Transport: serverauth.BearerTransport{Token: enc.ServerToken(clean)}}), true
+	return clean, docstore.NewHTTPAdapter(clean, &http.Client{Transport: serverauth.BearerTransport{Token: enc.ServerToken(clean, live)}}), true
 }
 
 // locationNodes is the choice of where the encrypted store lives, shown with the server settings once a

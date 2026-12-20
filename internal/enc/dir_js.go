@@ -88,13 +88,12 @@ type Dir struct {
 
 func NewDir() *Dir {
 	d := &Dir{verified: map[string]bool{}, verifiedAdded: map[string]bool{}, marks: map[string]dirMarks{}, marksAdded: map[string]dirMarks{}}
-	stored, ok := localstore.Get(DirURLKey), localstore.Get(DirOKKey)
-	if stored != "" {
-		switch clean, _, err := policy.CheckDirURL(stored); {
+	if stored := localstore.Get(DirURLKey); stored != "" {
+		switch clean, _, confirmed, err := storedAddress(); {
 		case err != nil:
 			d.refused = uikit.T("dir.refused", "The key directory address %q was not used: %s", stored, err.Error())
 			localstore.Set(DirURLKey, "")
-		case ok != clean:
+		case !confirmed:
 			d.offer = clean // saved, never confirmed here: asked about like a new one
 		default:
 			d.url = clean
@@ -455,11 +454,40 @@ func (d *Dir) AdoptMarks(fp string) {
 	d.marksAdded[fp] = d.marks[fp]
 }
 
-// ServerToken returns a bearer-token source for the server at clean.
-func ServerToken(clean string) func(ctx context.Context) (string, error) {
-	d := &Dir{url: clean}
-	if tok := localstore.Get(DirTokenKey); tok != "" && localstore.Get(DirTokenURLKey) == clean {
-		d.token = tok
+// storedAddress is the saved key directory address, cleaned, and whether the person confirmed it.
+func storedAddress() (clean, host string, confirmed bool, err error) {
+	stored := localstore.Get(DirURLKey)
+	if stored == "" {
+		return "", "", false, nil
 	}
-	return d.SessionToken
+	if clean, host, err = policy.CheckDirURL(stored); err != nil {
+		return "", "", false, err
+	}
+	return clean, host, localstore.Get(DirOKKey) == clean, nil
+}
+
+// ConfirmedServer is the address and host of the server the person confirmed; ok is false when there is none.
+func ConfirmedServer() (clean, host string, ok bool) {
+	clean, host, confirmed, err := storedAddress()
+	if err != nil || !confirmed || clean == "" {
+		return "", "", false
+	}
+	return clean, host, true
+}
+
+// ServerToken returns a bearer-token source for the server at clean: the live directory's while it is
+// that server, else the token saved at load.
+func ServerToken(clean string, live func() *Dir) func(ctx context.Context) (string, error) {
+	boot := &Dir{url: clean}
+	if tok := localstore.Get(DirTokenKey); tok != "" && localstore.Get(DirTokenURLKey) == clean {
+		boot.token = tok
+	}
+	return func(ctx context.Context) (string, error) {
+		if live != nil {
+			if d := live(); d != nil && d.url == clean {
+				return d.SessionToken(ctx)
+			}
+		}
+		return boot.SessionToken(ctx)
+	}
 }
