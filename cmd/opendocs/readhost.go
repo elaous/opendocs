@@ -19,6 +19,6 @@ func (u *ui) readHost() readaloud.Host {
 		Announce: u.announce,
 		DocLang:  func() string { return u.docLang },
 		SetTab:   func(tab string) { u.tab = tab },
-		Blocks:   func(flow *canvas.TextFlow) []components.A11yBlock { return u.a11yUI.a11yBlocks(flow, u.title) },
+		Blocks:   func(flow *canvas.TextFlow) []components.A11yBlock { return u.a11yUI.a11yBlocks(flow) },
 	}
 }

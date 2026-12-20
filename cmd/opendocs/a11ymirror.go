@@ -23,7 +23,7 @@ import (
 
 // mirrorBlocks is the document's blocks for the copy, with the caret's block marked.
 func (au *a11yUI) mirrorBlocks(flow *canvas.TextFlow, root *cxango.Root) []components.A11yBlock {
-	blocks := au.a11yBlocks(flow, au.deps.Title())
+	blocks := au.a11yBlocks(flow)
 	if flow != nil {
 		blocks = components.MarkCaret(blocks, flow.Cursors()[0].Caret)
 	}
