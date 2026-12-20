@@ -27,6 +27,10 @@ vet:
 test:
 	go test ./...
 
+.PHONY: cover
+cover:
+	scripts/cover.sh
+
 .PHONY: lint
 lint:
 	golangci-lint run ./...

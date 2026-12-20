@@ -109,6 +109,9 @@ file and every `_off.go` complement. A new tag, or a new file gated on a new com
 code, so the unit tests cover only its parts that also build natively; the rest is type-checked with
 `GOOS=js GOARCH=wasm go vet ./...`.
 
+`make cover` reports the statement coverage of the packages that build natively: 79.4% on 2026-12-20. `cmd/opendocs` (js/wasm only)
+and the browser suite are not counted, so the number says nothing about the page's own code.
+
 ## End-to-end tests
 
 The browser suite is 90 `e2e*_test.go` files and a `main_test.go` in the `e2e/` package (227 tests: 223 under `make e2e-test` and 4 experimental-only under `make e2e-test-experimental`; `TestFeatureShots` skips by design; they drive the page in headless
