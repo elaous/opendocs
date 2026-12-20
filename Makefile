@@ -69,6 +69,7 @@ dist:
 	GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o $(SHOWCASE_DIST)/files.wasm $(APP)/files
 	cp $(APPDIR)/index.html $(APPDIR)/files-worker.js $(SHOWCASE_DIST)/
 	cp $(APPDIR)/static/* $(SHOWCASE_DIST)/
+	cp -r $(APPDIR)/static/.well-known $(SHOWCASE_DIST)/
 	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" $(SHOWCASE_DIST)/wasm_exec.js
 	go tool wasmdist -shell sandbox.html,boot.js $(SHOWCASE_DIST)
 
