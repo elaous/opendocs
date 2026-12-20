@@ -70,13 +70,13 @@ func keepFormKey(k dirclient.OwnerKey, made bool) bool {
 	memoryOnly := false
 	if w, ok := signer.(*enc.WebKey); ok && !plain && enc.WebOwnerSave(formKeyID, "", w) != nil {
 		signer, plain, memoryOnly = k, true, true
-		formKey.secret = dirclient.ExportOwnerKey(k)
-	}
-	if plain {
-		if !memoryOnly {
-			lsSet(formKeyText, dirclient.ExportOwnerKey(k))
+		if made {
+			formKey.secret = dirclient.ExportOwnerKey(k)
 		}
-	} else {
+	}
+	if plain && !memoryOnly {
+		lsSet(formKeyText, dirclient.ExportOwnerKey(k))
+	} else if !plain {
 		lsSet(formKeyText, "")
 		if made {
 			formKey.secret = dirclient.ExportOwnerKey(k)
@@ -96,8 +96,10 @@ func (fu *formsUI) createFormKey(renderUI func()) {
 			renderUI()
 			return
 		}
-		keepFormKey(k, true)
 		fu.forms.msg = T("forms.keyMade", "A key was made. Locks you make now are sealed with it. Keep the backup: without the key a lock cannot be taken off here.")
+		if keepFormKey(k, true) {
+			fu.forms.msg = T("forms.keyMemoryOnly", "A key was made, but this browser cannot keep it. It lasts until you reload: save the backup now.")
+		}
 		fu.deps.Announce(fu.forms.msg)
 		renderUI()
 	}()
@@ -180,7 +182,7 @@ func (fu *formsUI) formKeyPanel(renderUI func()) []xango.Node {
 		}
 		fp := signerFingerprint(s)
 		nodes = append(nodes, para("forms-key", fmt.Sprintf(T("forms.keyIs", "Locks are made with %s (%s)."), who, fp), false))
-		if formKey.secret != "" && s == formKey.signer {
+		if formKey.secret != "" && who == T("forms.keyBrowser", "this browser's key") {
 			nodes = append(nodes,
 				para("forms-key-backup-about", T("forms.keyBackup", "Backup of the key. It is shown once; keep it where only you can read it."), false),
 				xango.El("textarea", []xango.Attr{xango.A("id", "forms-key-backup"), xango.A("readonly", "readonly"), xango.A("rows", "3"), xango.A("spellcheck", "false"), xango.A("aria-label", T("forms.keyBackupLabel", "Backup of the key")), xango.A("style", "width:100%;box-sizing:border-box;font-family:monospace;font-size:12px")}, xango.Text(formKey.secret)),
