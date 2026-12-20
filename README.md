@@ -44,7 +44,6 @@ proof of concept that lived in this repository is kept on the branch
 | `cmd/opendocs/files/`, `cmd/opendocs/files-worker.js` | The second WebAssembly program, run in a web worker: the Word, OpenDocument, PDF, RTF, EPUB and HTML readers and writers. |
 | `e2e/` | The browser end-to-end tests (build tag `e2e`); see "End-to-end tests" below. |
 | `encstore/` | The encrypted document store (keys, owners, recovery, transactions). |
-| `docs/transparency.md` | The transparency manifest of the page: what it lists and what it cannot. |
 | `dirclient/` | The client of a docstore server's verified e-mail key directory. |
 | `cmd/opendocs/static/` | Language packs (Portuguese, Arabic, Hebrew, plain English) loaded on demand. |
 | `cmd/opendocs/index.html`, `nginx.conf`, `Dockerfile` | The page and the way to serve it. |
@@ -58,7 +57,7 @@ OpenDocs is a work in progress.
 - The page runs only in a browser with WebAssembly. A native build is an empty stub.
 - External scripts, such as a hosted voice runtime, are blocked by the Content Security Policy unless an operator allows their host.
 
-More: `docs/gojiberry-docs.md`, `docs/architecture.md`, `docs/features.md`, `docs/formats.md`, `docs/roadmap.md` and `CHANGELOG.md`.
+More: `docs/gojiberry-docs.md`, `docs/architecture.md`, `docs/features.md`, `docs/formats.md`, `docs/roadmap.md`, `docs/transparency.md` and `CHANGELOG.md`.
 
 ## Requirements
 
