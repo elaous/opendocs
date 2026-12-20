@@ -28,8 +28,8 @@ A pattern names a host, so the endpoints an operator or the person configures ar
 `?imagerepo=`, `?imagerepos=`, `image-repos.json`, `push.json`, `reader-voices.json`, `map.json` and `?osm=` (experimental),
 and the addresses the person types for a key directory or encrypted document store (which also receives telemetry
 and settings sync when the person opts in), a speech recogniser, speech research and a voice catalogue.
-The query-string addresses are limited by `internal/policy` to the page's own origin or loopback; `image-repos.json`,
-`map.json`, `push.json`, `reader-voices.json` and the typed addresses MAY be any `https` host, and the key directory address is
+The query-string addresses, except `?osm=`, are limited by `internal/policy` to the page's own origin or loopback; the typed
+addresses and the hosts that `image-repos.json`, `map.json`, `push.json` and `reader-voices.json` name can be any `https` host, and the key directory address is
 confirmed by the person in a dialog. Media and caption links in a document and the submit address of an exported form are
 written into the document or export, not fetched by the page. Operator-added `script-src` hosts and add-on scripts are outside the file.
 
