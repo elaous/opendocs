@@ -78,8 +78,8 @@ func UseServerScope(host string) {
 }
 
 // Label is the name of the encrypted store's save target: the browser's, or "Server <host>" for a store
-// on the server (format has the %s that the browser's own label fills).
-func Label(browserText, serverFormat string) string {
+// on the server.
+func Label(browserText string) string {
 	if Target() == "browser" {
 		return browserText
 	}
