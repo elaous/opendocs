@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 
@@ -42,6 +43,26 @@ func TestNoAccessibilityViolationsAxe(t *testing.T) {
 	d.Press("Control+f")
 	d.WaitSelector(".gj-find-input")
 	check("the find bar")
+}
+
+func TestAboutPageHasNoAccessibilityViolationsAxe(t *testing.T) {
+	page, err := os.ReadFile("../../about/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css, err := os.ReadFile("../../about/style.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := `<link rel="stylesheet" href="style.css">`
+	if !strings.Contains(string(page), link) {
+		t.Fatal("about/index.html no longer links style.css as the test expects")
+	}
+	html := strings.Replace(string(page), link, "<style>"+string(css)+"</style>", 1)
+	d := e2etest.NewPageSite(t, map[string]string{"/": html}).OpenURL(t, "/")
+	for _, v := range d.Axe("", axeDisabled...) {
+		t.Error(v)
+	}
 }
 
 func TestMenuEntryChosenWithTheKeyboard(t *testing.T) {
