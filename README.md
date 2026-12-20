@@ -50,14 +50,14 @@ proof of concept that lived in this repository is kept on the branch
 
 ## Status and limitations
 
-OpenDocs is a work in progress.
+OpenDocs is a work in progress. The first release is `v0.1.0`.
 
 - Zine production is not finished: the editor shows a two-page spread and exports saddle-stitch, perfect-bound and mini zine imposed PDFs with bleed, crop marks and an inner margin, and previews the imposed sides before export. See `docs/roadmap.md`.
 - Every export format loses something; the Files tab's fidelity panel says what. See `docs/formats.md`.
 - The page runs only in a browser with WebAssembly. A native build is an empty stub.
 - External scripts, such as a hosted voice runtime, are blocked by the Content Security Policy unless an operator allows their host.
 
-More: `docs/gojiberry-docs.md`, `docs/architecture.md`, `docs/features.md`, `docs/formats.md`, `docs/roadmap.md`, `docs/transparency.md`, `docs/about-site.md` and `CHANGELOG.md`.
+More: `docs/gojiberry-docs.md`, `docs/architecture.md`, `docs/features.md`, `docs/formats.md`, `docs/roadmap.md`, `docs/transparency.md`, `docs/about-site.md`, `docs/release-checklist.md` and `CHANGELOG.md`.
 
 ## Requirements
 
