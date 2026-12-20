@@ -247,7 +247,7 @@ func main() {
 	keepKeymap := func() { lsSet(keymapKey, keymap.EncodeKeymap(stage.Keymap)) }
 
 	var flow *canvas.TextFlow
-	var renderUI func()
+	renderUI := func() {}
 
 	// Lazy font download: a font picked in the selector is only Added;
 	// the stage tells us the first time the document really uses a cut,
