@@ -15,7 +15,7 @@ import (
 // The add-ons registry. Things that need a heavy runtime or a model the program should not carry (speech, vision,
 // translation) are scripts the person who runs the page adds, and they offer themselves as properties of one object,
 // window.addons. The page asks for one by name and does without it when it is not there: no feature depends on an
-// add-on, and nothing is fetched for one until a person asks. docs/addons.md lists the names and what each offers.
+// add-on, and nothing is fetched for one until a person asks. gojiberry's docs/addons.md lists the names and what each offers.
 
 // ---- what the page does with an add-on's models, and the Add-ons tab ----
 
