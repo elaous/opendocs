@@ -231,7 +231,8 @@ func (d *Dir) SessionToken(ctx context.Context) (string, error) {
 	if d.demoToken != "" {
 		return d.demoToken, nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(d.url, "/")+"/demo/provider-session", nil)
+	asked := d.url
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(asked, "/")+"/demo/provider-session", nil)
 	if err != nil {
 		return "", nil
 	}
@@ -247,7 +248,11 @@ func (d *Dir) SessionToken(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", nil
 	}
-	d.demoToken = strings.TrimSpace(string(b))
+	token := strings.TrimSpace(string(b))
+	if d.url != asked {
+		return token, nil // the address changed while asking: not kept
+	}
+	d.demoToken = token
 	return d.demoToken, nil
 }
 
@@ -384,7 +389,7 @@ func (d *Dir) SettingsPanel() []xango.Node {
 				uikit.Button("dir-offer-review", uikit.T("dir.offerReview", "Review and use %s…", host), func() { d.confirm(d.offer, "") }, false),
 				uikit.Button("dir-offer-ignore", uikit.T("dir.offerIgnore", "Ignore it"), func() {
 					d.offer = ""
-					if localstore.Get(DirURLKey) != "" && localstore.Get(DirOKKey) != localstore.Get(DirURLKey) {
+					if _, _, confirmed, _ := storedAddress(); localstore.Get(DirURLKey) != "" && !confirmed {
 						localstore.Set(DirURLKey, "")
 					}
 					d.Host.Render()
