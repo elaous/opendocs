@@ -259,8 +259,7 @@ func (d *Dir) LoadOwner() {
 			}
 		}
 	}
-	// The background part holds the address of d, so it starts only once the page has put d where
-	// it will stay (NewDir returns it by value): the page calls LoadOwner again then.
+	// The background part needs the page's callbacks, so it starts once Host.Render is set.
 	if d.Host.Render == nil {
 		return
 	}

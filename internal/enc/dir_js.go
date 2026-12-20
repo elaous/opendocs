@@ -86,8 +86,8 @@ type Dir struct {
 	demoToken string // from the server's /demo/provider-session, for the demo server only
 }
 
-func NewDir() Dir {
-	d := Dir{verified: map[string]bool{}, verifiedAdded: map[string]bool{}, marks: map[string]dirMarks{}, marksAdded: map[string]dirMarks{}}
+func NewDir() *Dir {
+	d := &Dir{verified: map[string]bool{}, verifiedAdded: map[string]bool{}, marks: map[string]dirMarks{}, marksAdded: map[string]dirMarks{}}
 	stored, ok := localstore.Get(DirURLKey), localstore.Get(DirOKKey)
 	if stored != "" {
 		switch clean, _, err := policy.CheckDirURL(stored); {
