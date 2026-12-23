@@ -6,7 +6,7 @@ require (
 	filippo.io/age v1.4.0
 	github.com/elaous/gojiberry v0.1.3
 	github.com/elaous/xango v0.1.1
-	github.com/signintech/gopdf v0.39.1
+	github.com/signintech/gopdf v0.40.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
 	rsc.io/qr v0.2.0
