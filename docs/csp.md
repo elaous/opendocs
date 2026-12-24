@@ -76,7 +76,9 @@ its frame's URL is `sandbox.html`, not `about:srcdoc`.
   `ready`, and no source is delivered.
 - Residual risk: with no attribute, a script that navigates its frame to another origin gets a page with that origin and no
   sandbox limits (measured: `location.href`, `assign`, `open(_, "_self")`, a meta refresh and a link all arrive; the app's own
-  pages do not, because their policy has `frame-ancestors 'none'`). Offline there is no network to reach, so the gap is
+  pages do not, because their policy has `frame-ancestors 'none'`). The image's
+  `OPENDOCS_FRAME_ANCESTORS` adds other sites only, so it refuses `'self'` and `*`; an operator MUST NOT list the app's own
+  origin in it. Offline there is no network to reach, so the gap is
   reachable only when the browser reports offline but the network works. A foreign document in that frame has full
   capabilities, including trying to navigate the app's top window, which only the browser's user-activation rules block.
 - Gap: when the browser reports online but the network is down (a captive portal, a dropped VPN), the frame keeps the
@@ -107,7 +109,7 @@ nothing. What changes for them: a runtime that injects an inline script or start
 `blob:` already and will now also be blocked for inline code. The operator MUST then add that script's hash or `blob:`.
 README MUST say so. In the Docker image the
 operator MAY add the host or hash with `OPENDOCS_SCRIPT_SRC` instead of editing `nginx.conf`
-(`docker/40-opendocs-headers.sh`); unset, the image MUST serve `nginx.conf` unchanged. The e2e voice test (`e2e/e2e_readervoices_test.go`) MUST run under the real policy.
+(`docker/40-opendocs-headers.sh`); unset, the image MUST serve the headers of `nginx.conf`. The e2e voice test (`e2e/e2e_readervoices_test.go`) MUST run under the real policy.
 
 ## 4. Browser test
 

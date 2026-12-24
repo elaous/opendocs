@@ -14,7 +14,11 @@ const headersScript = "../../docker/40-opendocs-headers.sh"
 
 func runHeadersScript(t *testing.T, env ...string) (written, output string, err error) {
 	t.Helper()
-	dst := filepath.Join(t.TempDir(), "default.conf")
+	return runHeadersScriptOn(t, filepath.Join(t.TempDir(), "default.conf"), env...)
+}
+
+func runHeadersScriptOn(t *testing.T, dst string, env ...string) (written, output string, err error) {
+	t.Helper()
 	cmd := exec.Command("sh", headersScript, "../../nginx.conf", dst)
 	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH")}, env...)
 	out, err := cmd.CombinedOutput()
@@ -39,7 +43,7 @@ func changedConf(t *testing.T, env ...string) *nginxconf.Config {
 }
 
 func TestHeadersScriptLeavesTheDefaultAlone(t *testing.T) {
-	for _, env := range [][]string{nil, {"OPENDOCS_SCRIPT_SRC=", "OPENDOCS_FRAME_ANCESTORS=", "OPENDOCS_REFERRER_POLICY="}} {
+	for _, env := range [][]string{nil, {"OPENDOCS_SCRIPT_SRC=", "OPENDOCS_FRAME_ANCESTORS=", "OPENDOCS_REFERRER_POLICY="}, {"OPENDOCS_FRAME_ANCESTORS='none'"}} {
 		if written, out, err := runHeadersScript(t, env...); err != nil || written != "" {
 			t.Errorf("%q: wrote %d bytes, error %v: %s", env, len(written), err, out)
 		}
@@ -51,8 +55,8 @@ func TestHeadersScriptChangesOnlyWhatIsSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const hosts = "https://voices.example.com https://*.cdn.example.com:8443/v1/ 'sha256-ab+/c='"
-	const parents = "'self' https://intranet.example.com"
+	const hosts = "https://voices.example.com https://*.cdn.example.com:8443/v1/ blob: 'unsafe-eval' 'sha256-ab+/c='"
+	const parents = "https://intranet.example.com https://*.partner.example"
 	for _, tc := range []struct {
 		env        string
 		page, sand [2]string
@@ -64,7 +68,6 @@ func TestHeadersScriptChangesOnlyWhatIsSet(t *testing.T) {
 			page: [2]string{"frame-ancestors 'none'", "frame-ancestors " + parents},
 			sand: [2]string{"frame-ancestors 'self'", "frame-ancestors 'self' " + parents},
 		},
-		{env: "OPENDOCS_FRAME_ANCESTORS='none'"},
 		{env: "OPENDOCS_REFERRER_POLICY=strict-origin", referrer: "strict-origin"},
 	} {
 		conf := changedConf(t, tc.env)
@@ -100,6 +103,19 @@ func TestHeadersScriptRefusesUnsafeValues(t *testing.T) {
 		{"OPENDOCS_SCRIPT_SRC=$host", "OD-HDR-001"},
 		{"OPENDOCS_SCRIPT_SRC=a|b", "OD-HDR-001"},
 		{`OPENDOCS_SCRIPT_SRC=a\1`, "OD-HDR-001"},
+		{"OPENDOCS_SCRIPT_SRC=self", "OD-HDR-001"},
+		{"OPENDOCS_SCRIPT_SRC=unsafe-eval", "OD-HDR-001"},
+		{"OPENDOCS_SCRIPT_SRC=sha256-abc=", "OD-HDR-001"},
+		{"OPENDOCS_SCRIPT_SRC='strict-dynamic'", "OD-HDR-001"},
+		{"OPENDOCS_SCRIPT_SRC='unsafe-inline'", "OD-HDR-001"},
+		{"OPENDOCS_SCRIPT_SRC='", "OD-HDR-001"},
+		{"OPENDOCS_SCRIPT_SRC=https//a.example", "OD-HDR-001"},
+		{"OPENDOCS_SCRIPT_SRC=*", "OD-HDR-001"},
+		{"OPENDOCS_FRAME_ANCESTORS='self'", "OD-HDR-002"},
+		{"OPENDOCS_FRAME_ANCESTORS=self", "OD-HDR-002"},
+		{"OPENDOCS_FRAME_ANCESTORS=*", "OD-HDR-002"},
+		{"OPENDOCS_FRAME_ANCESTORS=https:", "OD-HDR-002"},
+		{"OPENDOCS_FRAME_ANCESTORS=https://*", "OD-HDR-002"},
 		{"OPENDOCS_FRAME_ANCESTORS=a&b", "OD-HDR-002"},
 		{"OPENDOCS_FRAME_ANCESTORS=https://a.example, https://b.example", "OD-HDR-002"},
 		{"OPENDOCS_REFERRER_POLICY=never", "OD-HDR-003"},
@@ -111,19 +127,55 @@ func TestHeadersScriptRefusesUnsafeValues(t *testing.T) {
 	}
 }
 
-func TestImageRunsTheHeadersScript(t *testing.T) {
-	info, err := os.Stat(headersScript)
-	if err != nil {
+func TestHeadersScriptRerunsAndUndoesItsOwnFile(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "default.conf")
+	original := read(t, "../../nginx.conf")
+	if err := os.WriteFile(dst, []byte(original), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode()&0o111 == 0 {
-		t.Error("nginx skips an entrypoint script that is not executable")
+	env := []string{"OPENDOCS_SCRIPT_SRC=https://a.example", "OPENDOCS_FRAME_ANCESTORS=https://b.example", "OPENDOCS_REFERRER_POLICY=origin"}
+	first, out, err := runHeadersScriptOn(t, dst, env...)
+	if err != nil || first == original {
+		t.Fatalf("first run: %v: %s", err, out)
 	}
+	if again, out, err := runHeadersScriptOn(t, dst, env...); err != nil || again != first {
+		t.Errorf("second run changed the file: %v: %s", err, out)
+	}
+	if unset, out, err := runHeadersScriptOn(t, dst); err != nil || unset != original {
+		t.Errorf("unsetting did not restore nginx.conf: %v: %s", err, out)
+	}
+}
+
+func TestHeadersScriptKeepsAnOperatorsFile(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "default.conf")
+	const own = "server { listen 8443; }\n"
+	if err := os.WriteFile(dst, []byte(own), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, out, err := runHeadersScriptOn(t, dst, "OPENDOCS_REFERRER_POLICY=origin")
+	if err == nil || got != own || !strings.Contains(out, "OD-HDR-004") {
+		t.Errorf("error %v, file %q, said %q; want OD-HDR-004 and the file kept", err, got, out)
+	}
+	if got, out, err := runHeadersScriptOn(t, dst); err != nil || got != own {
+		t.Errorf("with nothing set: %v, file %q: %s", err, got, out)
+	}
+}
+
+func TestHeadersScriptReportsAnUnwritableFile(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "missing", "default.conf")
+	cmd := exec.Command("sh", headersScript, "../../nginx.conf", dst)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "OPENDOCS_REFERRER_POLICY=origin"}
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "OD-HDR-005") {
+		t.Errorf("error %v, said %q; want OD-HDR-005", err, out)
+	}
+}
+
+func TestImageRunsTheHeadersScript(t *testing.T) {
 	dockerfile := read(t, "../../Dockerfile")
 	for _, need := range []string{
 		"COPY nginx.conf /etc/nginx/conf.d/default.conf",
 		"COPY nginx.conf /etc/opendocs/nginx.conf",
-		"COPY docker/40-opendocs-headers.sh /docker-entrypoint.d/",
+		"COPY --chmod=755 docker/40-opendocs-headers.sh /docker-entrypoint.d/",
 	} {
 		if !strings.Contains(dockerfile, need) {
 			t.Errorf("the Dockerfile lacks %q", need)
