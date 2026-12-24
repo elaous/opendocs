@@ -13,4 +13,6 @@ RUN go tool wasmdist -brotli off -shell sandbox.html,boot.js /site
 
 FROM nginx:1.29-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.conf /etc/opendocs/nginx.conf
+COPY --chmod=755 docker/40-opendocs-headers.sh /docker-entrypoint.d/
 COPY --from=build /site /usr/share/nginx/html

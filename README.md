@@ -92,6 +92,31 @@ A hosted runtime that injects inline scripts is blocked too, unless an operator 
 so the service worker keeps both for offline use. Online the Scripts frame also carries the `sandbox` attribute; offline it relies on the
 header alone, so a server that omits the `sandbox.html` policy leaves the Scripts tab inert rather than unsandboxed.
 
+### Changing headers in the Docker image
+
+The image reads these environment variables when the container starts, so no rebuild is needed. With none of them set
+(or all empty), it serves the headers of `nginx.conf`.
+
+| Variable | Takes | Default |
+| --- | --- | --- |
+| `OPENDOCS_SCRIPT_SRC` | Space-separated sources added to the page's `script-src`: `http(s)://` origins, `blob:`, or a `'sha256-…'` (or 384, 512) hash, `'self'` or `'unsafe-eval'`. | none |
+| `OPENDOCS_FRAME_ANCESTORS` | `http(s)://` origins of other sites that may frame the app. The `sandbox.html` policy keeps `'self'` and adds the same list. | `'none'` |
+| `OPENDOCS_REFERRER_POLICY` | The `Referrer-Policy` of every response. | `no-referrer` |
+
+```bash
+docker run -p 8080:80 -e OPENDOCS_SCRIPT_SRC="https://voices.example.com" opendocs
+docker run -p 8080:80 -e OPENDOCS_FRAME_ANCESTORS="https://intranet.example.com" opendocs
+```
+
+- Quotes are part of a hash or keyword: `-e OPENDOCS_SCRIPT_SRC="'sha256-…'"`.
+- Every source you add widens what the page will run or who may frame it. `OPENDOCS_FRAME_ANCESTORS` MUST NOT cover the
+  app's own origin, by name or by wildcard: a script in the Scripts tab could then load the app in its frame.
+- A value the image does not accept stops the container with an `OD-HDR` error.
+- To write its config the image needs a writable `/etc/nginx/conf.d` (with `--read-only`, add
+  `--tmpfs /etc/nginx/conf.d`). It does not overwrite a `default.conf` you mounted or changed.
+- The service worker keeps headers with its cached files. After a change, `/index.html` and offline visits can keep the
+  old headers until the next release; the start page and document addresses get the new ones when online.
+
 ## Test
 
 ```bash

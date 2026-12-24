@@ -60,7 +60,7 @@ for f in "${changed[@]}"; do
       direct+=("$module/cmd/opendocs")
       continue
       ;;
-    nginx.conf)
+    nginx.conf | docker/*)
       direct+=("$module/internal/pagecheck")
       continue
       ;;
