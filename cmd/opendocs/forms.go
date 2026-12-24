@@ -12,9 +12,11 @@ import (
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/components"
 	"github.com/elaous/gojiberry/formdata"
+	"github.com/elaous/gojiberry/telemetry"
 	"github.com/elaous/gojiberry/transfer"
 	"github.com/elaous/opendocs/internal/canvasdoc"
 	"github.com/elaous/opendocs/internal/enc"
+	"github.com/elaous/opendocs/internal/formusage"
 	"github.com/elaous/xango"
 )
 
@@ -34,7 +36,8 @@ func (fu *formsUI) reset() {
 }
 
 type formsUI struct {
-	deps formsDeps
+	deps    formsDeps
+	counted map[telemetry.Event]bool
 	formsHolder
 }
 
@@ -48,6 +51,7 @@ type formsDeps struct {
 	State       func() *canvasdoc.State
 	Enc         func() *enc.UI
 	Title       func() string
+	Usage       func() *telemetry.Collector
 }
 
 func newFormsUI(u *ui) *formsUI {
@@ -61,7 +65,22 @@ func newFormsUI(u *ui) *formsUI {
 		State:       func() *canvasdoc.State { return u.stateRef },
 		Enc:         func() *enc.UI { return u.encUI.enc },
 		Title:       func() string { return u.title },
+		Usage:       func() *telemetry.Collector { return u.usage.col },
 	}}
+}
+
+// noteUnreadable counts an unreadable number or date once a visit for each shape.
+func (fu *formsUI) noteUnreadable(f *canvas.FormFieldObject) {
+	e, ok := formusage.Event(f, js.Global().Get("navigator").Get("language").String())
+	col := fu.deps.Usage()
+	if !ok || !col.Consent() || fu.counted[e] {
+		return
+	}
+	if fu.counted == nil {
+		fu.counted = map[telemetry.Event]bool{}
+	}
+	fu.counted[e] = true
+	_ = col.Record(e.Name, e.Value)
 }
 
 func formsTab(u *ui, label string, renderUI func()) xango.Node {
@@ -475,7 +494,8 @@ func (fu *formsUI) formFiller(fl *canvas.TextFlow, t *canvas.FormFieldObject, re
 		}
 		input = xango.El("input", []xango.Attr{xango.A("id", "forms-input"), xango.A("type", typ), xango.A("value", t.Value), xango.A("aria-label", label),
 			xango.A("placeholder", t.Placeholder), xango.A("spellcheck", "false"), xango.A("style", "width:100%;box-sizing:border-box;font-size:13px"),
-			xango.On("input", func(ev xango.Event) { set(xango.EventValue[string](ev)); renderUI() })})
+			xango.On("input", func(ev xango.Event) { set(xango.EventValue[string](ev)); renderUI() }),
+			xango.On("change", func(xango.Event) { fu.noteUnreadable(t) })})
 	}
 	kids := []xango.Node{
 		xango.El("h5", []xango.Attr{xango.A("id", "forms-fill-title")}, xango.Text(T("forms.fillTitle", "Fill in: %s", label))),
@@ -557,6 +577,7 @@ func (fu *formsUI) downloadAnswers(fl *canvas.TextFlow, format string, renderUI 
 		fields = append(fields, formdata.Field{Kind: string(ff.Kind), Name: ff.Name, Label: ff.Label, Value: ff.Value})
 		if ff.Problem() != "" {
 			problems++
+			fu.noteUnreadable(ff)
 		}
 	}
 	var data []byte
