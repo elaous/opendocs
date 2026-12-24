@@ -4,7 +4,7 @@ go 1.26.11
 
 require (
 	filippo.io/age v1.4.0
-	github.com/elaous/gojiberry v0.1.3
+	github.com/elaous/gojiberry v0.1.4-0.20261224155154-8b2a219b2035
 	github.com/elaous/xango v0.1.1
 	github.com/signintech/gopdf v0.40.0
 	golang.org/x/crypto v0.62.0
@@ -24,6 +24,7 @@ require (
 	github.com/coreos/go-oidc/v3 v3.20.0 // indirect
 	github.com/dslipak/pdf v0.0.2 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
+	github.com/elaous/otel-utils v0.0.0-20261224151043-fc771520a548 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.4 // indirect
 	github.com/go-jose/go-jose/v4 v4.1.6 // indirect
 	github.com/go-json-experiment/json v0.0.0-20260623181947-01eb4420fa68 // indirect
