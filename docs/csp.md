@@ -105,7 +105,9 @@ its frame's URL is `sandbox.html`, not `about:srcdoc`.
 still add the runtime's host to `script-src` in each page location, as the 5.1 comments show; the sandbox location needs
 nothing. What changes for them: a runtime that injects an inline script or starts a `blob:` worker was blocked for
 `blob:` already and will now also be blocked for inline code. The operator MUST then add that script's hash or `blob:`.
-README MUST say so. The e2e voice test (`e2e/e2e_readervoices_test.go`) MUST run under the real policy.
+README MUST say so. In the Docker image the
+operator MAY add the host or hash with `OPENDOCS_SCRIPT_SRC` instead of editing `nginx.conf`
+(`docker/40-opendocs-headers.sh`); unset, the image MUST serve `nginx.conf` unchanged. The e2e voice test (`e2e/e2e_readervoices_test.go`) MUST run under the real policy.
 
 ## 4. Browser test
 

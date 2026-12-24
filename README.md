@@ -92,6 +92,25 @@ A hosted runtime that injects inline scripts is blocked too, unless an operator 
 so the service worker keeps both for offline use. Online the Scripts frame also carries the `sandbox` attribute; offline it relies on the
 header alone, so a server that omits the `sandbox.html` policy leaves the Scripts tab inert rather than unsandboxed.
 
+### Changing headers in the Docker image
+
+The image reads these environment variables when the container starts, so no rebuild is needed. With none of them set
+(or all empty), it serves `nginx.conf` unchanged.
+
+| Variable | Effect | Default |
+| --- | --- | --- |
+| `OPENDOCS_SCRIPT_SRC` | Adds space-separated sources to the page's `script-src`. | none |
+| `OPENDOCS_FRAME_ANCESTORS` | Sets who may frame the page (`frame-ancestors`). The `sandbox.html` policy keeps `'self'` and adds the same list. | `'none'` |
+| `OPENDOCS_REFERRER_POLICY` | Sets `Referrer-Policy` on every response. | `no-referrer` |
+
+```bash
+docker run -p 8080:80 -e OPENDOCS_SCRIPT_SRC="https://voices.example.com" opendocs
+```
+
+Every source you add widens what the page will run or who may frame it. To let another site frame the app, keep `'self'`
+in the list: `OPENDOCS_FRAME_ANCESTORS="'self' https://intranet.example.com"`. A value with `;`, `,`, `"`, `$` or another
+character a source list cannot hold, or an unknown referrer policy, stops the container with an `OD-HDR` error.
+
 ## Test
 
 ```bash

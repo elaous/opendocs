@@ -2,6 +2,10 @@
 
 Notable changes to OpenDocs, newest first.
 
+## Unreleased
+
+- Let the Docker image change its security headers at container start with `OPENDOCS_SCRIPT_SRC`, `OPENDOCS_FRAME_ANCESTORS` and `OPENDOCS_REFERRER_POLICY`; with none set the headers are unchanged.
+
 ## v0.1.0 - 2026-12-20
 
 - Refresh the committed knowledge graph in `graphify-out/` (2,966 nodes, plain-language community names); its cache and dated backups stay ignored.
