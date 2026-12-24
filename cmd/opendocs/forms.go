@@ -71,9 +71,13 @@ func newFormsUI(u *ui) *formsUI {
 
 // noteUnreadable counts an unreadable number or date once a visit for each shape.
 func (fu *formsUI) noteUnreadable(f *canvas.FormFieldObject) {
-	e, ok := formusage.Event(f, js.Global().Get("navigator").Get("language").String())
 	col := fu.deps.Usage()
-	if !ok || !col.Consent() || fu.counted[e] {
+	if !col.Consent() {
+		fu.counted = nil
+		return
+	}
+	e, ok := formusage.Event(f, js.Global().Get("navigator").Get("language").String())
+	if !ok || fu.counted[e] {
 		return
 	}
 	if fu.counted == nil {

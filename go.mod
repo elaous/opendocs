@@ -4,7 +4,7 @@ go 1.26.11
 
 require (
 	filippo.io/age v1.4.0
-	github.com/elaous/gojiberry v0.1.4-0.20261224151306-abca1c09f6be
+	github.com/elaous/gojiberry v0.1.4-0.20261224152108-38aa5dfdd233
 	github.com/elaous/xango v0.1.1
 	github.com/signintech/gopdf v0.40.0
 	golang.org/x/crypto v0.62.0

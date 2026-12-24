@@ -2,6 +2,8 @@
 package formusage
 
 import (
+	"strings"
+
 	"github.com/elaous/gojiberry/canvas"
 	"github.com/elaous/gojiberry/telemetry"
 )
@@ -17,5 +19,5 @@ func Event(f *canvas.FormFieldObject, language string) (telemetry.Event, bool) {
 	default:
 		return telemetry.Event{}, false
 	}
-	return telemetry.Format(name, "form", language, f.Value), true
+	return telemetry.Format(name, "form", language, strings.TrimSpace(f.Value)), true
 }

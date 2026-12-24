@@ -13,6 +13,7 @@ func TestEventHoldsTheShapeAlone(t *testing.T) {
 		want  string
 	}{
 		{canvas.FormNumber, "1,5", "form|pt-BR|0,0"},
+		{canvas.FormNumber, " 1,5 ", "form|pt-BR|0,0"},
 		{canvas.FormDate, "24/12/2026", "form|pt-BR|dd/mm/yyyy"},
 		{canvas.FormNumber, "15", ""},
 		{canvas.FormNumber, "", ""},
