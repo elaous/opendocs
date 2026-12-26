@@ -261,7 +261,7 @@ func (s domSelection) equal(o domSelection) bool {
 	return s.anchor.Equal(o.anchor) && s.anchorOffset == o.anchorOffset && s.focus.Equal(o.focus) && s.focusOffset == o.focusOffset
 }
 
-// keepSelection runs update and puts the copy's selection back at the editor's caret if update moved it.
+// keepSelection restores a caret-matching selection that update moved.
 func (au *a11yUI) keepSelection(fl *canvas.TextFlow, update func()) {
 	before, ok := currentSelection()
 	if ok && fl != nil {

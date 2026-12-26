@@ -252,9 +252,9 @@
     "semantic_hash": ""
   },
   "cmd/opendocs/a11ymirror.go": {
-    "mtime": 1798286522.5754693,
-    "seen": 1798286625.487426,
-    "ast_hash": "ac8fa068c7fe36fb1648ae7be9a8f2b1",
+    "mtime": 1798287539.365407,
+    "seen": 1798287541.1283529,
+    "ast_hash": "0014d7d2afa62e3208285cd17455b76b",
     "semantic_hash": ""
   },
   "cmd/opendocs/about.go": {
