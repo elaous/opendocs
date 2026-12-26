@@ -3,9 +3,14 @@
 package e2e
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/elaous/gojiberry/collab/hub"
 	"github.com/elaous/gojiberry/e2etest"
 	"github.com/elaous/gojiberry/screenreader"
 )
@@ -92,6 +97,70 @@ func TestMirrorSelectionFollowsCaretOutsideFields(t *testing.T) {
 	d.CanvasClick(240, 420)
 	d.WaitFor("the mirror selection moved with the caret", `(() => { let n = getSelection().anchorNode; n = n.nodeType === 1 ? n : n.parentElement; const b = n.closest('[data-gj-start]'); return b ? b.dataset.gjStart : ''; })() !== `+e2etest.J(first))
 	d.NoErrors()
+}
+
+func TestMirrorFollowsAReaderRightAfterThePageWroteTheSelection(t *testing.T) {
+	t.Setenv("GOJIBERRY_REQUIRE_BROWSER", "1")
+	d := e2etest.NewSite(t).Open(t, "?lang=en")
+	d.WaitSelector(`#a11y-text [data-gj-start="17"]`)
+	d.Eval(`(() => {
+		const i = document.getElementById('input'); i.blur(); i.focus = () => {};
+		const write = Selection.prototype.setBaseAndExtent;
+		Selection.prototype.setBaseAndExtent = function (...a) {
+			write.apply(this, a);
+			Selection.prototype.setBaseAndExtent = write;
+			setTimeout(() => {
+				const t = document.createTreeWalker(document.querySelector('#a11y-text [data-gj-start="17"]'), 4).nextNode();
+				getSelection().collapse(t, 5);
+				window.readerMoved = true;
+			}, 0);
+		};
+	})()`, nil)
+	d.CanvasClick(240, 164)
+	d.WaitFor("the reader's move", `window.readerMoved === true`)
+	d.Wait("s.cursors[0].Caret === 22 && s.cursors[0].Anchor === 22")
+	d.NoErrors()
+}
+
+func TestMirrorKeepsTheCaretWhenACollaboratorEditsItsBlock(t *testing.T) {
+	t.Setenv("GOJIBERRY_REQUIRE_BROWSER", "1")
+	h := hub.New(hub.Config{KeepAlive: 500 * time.Millisecond, Roles: func(r *http.Request, _ string) hub.Role {
+		return hub.Role(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	}})
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+	defer func() {
+		if err := h.Close(); err != nil {
+			t.Errorf("closing the hub: %v", err)
+		}
+	}()
+	site := e2etest.NewSite(t)
+	q := func(name, token string) string {
+		return "/d/mirror1?lang=en&hub=" + url.QueryEscape(srv.URL) + "&token=" + token + "&transport=http&name=" + name
+	}
+	a := site.Open(t, q("Ana", "owner"))
+	a.Wait("s.live.status === 'online' && s.live.role === 'owner'")
+	a.Sleep(400)
+	b := site.Open(t, q("Bo", "editor"))
+	b.Wait("s.live.status === 'online' && s.live.role === 'editor' && s.text.length > 100")
+
+	const placed = `(() => { const s = getSelection(); return s.isCollapsed && s.anchorOffset === 2 && s.anchorNode.nodeType === 3 && !!s.anchorNode.parentElement.closest('#a11y-text [data-gj-start="17"]'); })()`
+	a.Eval(`(() => { const i = document.getElementById('input'); i.blur(); i.focus = () => {}; })()`, nil)
+	a.CanvasClick(240, 164)
+	a.WaitFor("the selection at the caret", placed)
+	a.Sleep(400)
+
+	b.ToggleMode()
+	b.CanvasClick(240, 164)
+	b.Focus("#input")
+	b.Press("End")
+	b.Type(" BO")
+	a.WaitFor("Bo's edit in the copy", `document.querySelector('#a11y-text [data-gj-start="17"]').textContent.includes(' BO')`)
+	a.Sleep(400)
+	a.OK(a.Bool(placed), "the selection in the copy stays at the caret")
+	a.OK(a.Int(`JSON.parse(document.getElementById('state').textContent).cursors[0].Caret`) == 19, "the canvas caret stays where the click put it")
+	a.NoErrors()
+	b.NoErrors()
 }
 
 func TestMirrorMapsEmojiAndFootnoteMarks(t *testing.T) {
