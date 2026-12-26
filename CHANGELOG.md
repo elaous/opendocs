@@ -6,7 +6,7 @@ Notable changes to OpenDocs, newest first.
 
 - Let the Docker image change its security headers at container start with `OPENDOCS_SCRIPT_SRC`, `OPENDOCS_FRAME_ANCESTORS` and `OPENDOCS_REFERRER_POLICY`; with none set the headers are unchanged.
 - Fix: a screen reader's move in the reading copy is no longer lost when it comes within 150 ms of the page placing the selection there.
-- Fix: the selection in the reading copy goes to the caret's place in the text, not to the start of its block.
+- Fix: the selection in the reading copy goes to the caret's place in the text, not to the start of its block, and stays there when the block is redrawn.
 
 ## v0.1.0 - 2026-12-20
 

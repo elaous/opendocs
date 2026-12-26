@@ -167,19 +167,19 @@ func (au *a11yUI) watchMirrorSelection(flow func() *canvas.TextFlow, scroller fu
 		if fl == nil || au.mirrorWriting {
 			return nil
 		}
-		sel := js.Global().Call("getSelection")
-		if sel.IsNull() || sel.Get("rangeCount").Int() == 0 {
+		sel, ok := currentSelection()
+		if !ok {
 			return nil
 		}
 		// selectionchange is queued: it arrives after followCaret has returned.
-		if time.Since(au.mirrorWroteAt) < 150*time.Millisecond && au.mirrorWrote.causedChange(sel) {
+		if time.Since(au.mirrorWroteAt) < 150*time.Millisecond && sel.equal(au.mirrorWrote) {
 			return nil
 		}
-		anchor, ok := mirrorPosition(sel.Get("anchorNode"), sel.Get("anchorOffset").Int())
+		anchor, ok := mirrorPosition(sel.anchor, sel.anchorOffset)
 		if !ok {
 			return nil // the selection is somewhere else (in the editor's own field, say)
 		}
-		caret, ok := mirrorPosition(sel.Get("focusNode"), sel.Get("focusOffset").Int())
+		caret, ok := mirrorPosition(sel.focus, sel.focusOffset)
 		if !ok {
 			caret = anchor
 		}
@@ -236,39 +236,47 @@ func (au *a11yUI) followCaret(fl *canvas.TextFlow) {
 	au.mirrorWriting = true
 	defer func() { au.mirrorWriting = false }()
 	au.mirrorWroteAt = time.Now()
-	au.mirrorWrote = writtenSelection{anchor: newWrittenPoint(anode, aoff), focus: newWrittenPoint(node, off)}
+	au.mirrorWrote = domSelection{anchor: anode, anchorOffset: aoff, focus: node, focusOffset: off}
 	js.Global().Call("getSelection").Call("setBaseAndExtent", anode, aoff, node, off)
 }
 
-// writtenSelection is a selection the page put in the copy.
-type writtenSelection struct{ anchor, focus writtenPoint }
-
-type writtenPoint struct {
-	node   js.Value
-	offset int
-	text   js.Value
+// domSelection is the ends of a selection in the page.
+type domSelection struct {
+	anchor, focus             js.Value
+	anchorOffset, focusOffset int
 }
 
-func newWrittenPoint(node js.Value, offset int) writtenPoint {
-	return writtenPoint{node: node, offset: offset, text: node.Get("nodeValue")}
-}
-
-// causedChange reports whether the page, not a reader, caused sel.
-func (w writtenSelection) causedChange(sel js.Value) bool {
-	return w.anchor.leadsTo(sel.Get("anchorNode"), sel.Get("anchorOffset").Int()) &&
-		w.focus.leadsTo(sel.Get("focusNode"), sel.Get("focusOffset").Int())
-}
-
-func (p writtenPoint) leadsTo(node js.Value, offset int) bool {
-	same := p.node.Equal(node)
-	if same && offset == p.offset {
-		return true
+func currentSelection() (domSelection, bool) {
+	sel := js.Global().Call("getSelection")
+	if sel.IsNull() || sel.Get("rangeCount").Int() == 0 {
+		return domSelection{}, false
 	}
-	// Removal leaves the position in the parent; replaced text, at 0.
-	if !p.node.Get("isConnected").Bool() {
-		return node.Get("nodeType").Int() == 1
+	return domSelection{
+		anchor: sel.Get("anchorNode"), anchorOffset: sel.Get("anchorOffset").Int(),
+		focus: sel.Get("focusNode"), focusOffset: sel.Get("focusOffset").Int(),
+	}, true
+}
+
+func (s domSelection) equal(o domSelection) bool {
+	return s.anchor.Equal(o.anchor) && s.anchorOffset == o.anchorOffset && s.focus.Equal(o.focus) && s.focusOffset == o.focusOffset
+}
+
+// keepSelection runs update and puts the copy's selection back at the editor's caret if update moved it.
+func (au *a11yUI) keepSelection(fl *canvas.TextFlow, update func()) {
+	before, ok := currentSelection()
+	if ok && fl != nil {
+		anchor, anchorOK := mirrorPosition(before.anchor, before.anchorOffset)
+		caret, caretOK := mirrorPosition(before.focus, before.focusOffset)
+		cs := fl.Cursors()[0]
+		ok = anchorOK && caretOK && anchor == cs.Anchor && caret == cs.Caret
 	}
-	return same && offset == 0 && !p.node.Get("nodeValue").Equal(p.text)
+	update()
+	if !ok || fl == nil {
+		return
+	}
+	if after, found := currentSelection(); !found || !after.equal(before) {
+		au.followCaret(fl)
+	}
 }
 
 // streamToDOM is the position in the copy (a text node and the offset in it) of a stream offset.

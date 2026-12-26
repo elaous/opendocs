@@ -252,9 +252,9 @@
     "semantic_hash": ""
   },
   "cmd/opendocs/a11ymirror.go": {
-    "mtime": 1798285683.861838,
-    "seen": 1798286360.8616123,
-    "ast_hash": "e516c8a9eae86707a254e25499aa69ee",
+    "mtime": 1798286522.5754693,
+    "seen": 1798286625.487426,
+    "ast_hash": "ac8fa068c7fe36fb1648ae7be9a8f2b1",
     "semantic_hash": ""
   },
   "cmd/opendocs/about.go": {
@@ -324,9 +324,9 @@
     "semantic_hash": ""
   },
   "cmd/opendocs/extras.go": {
-    "mtime": 1798284763.261811,
-    "seen": 1798284957.9381287,
-    "ast_hash": "0100d45c7d576177b0efeff35fd34c71",
+    "mtime": 1798286522.5764365,
+    "seen": 1798286625.4874434,
+    "ast_hash": "b448c5ca6cae5bf771bd89dbf528c1d8",
     "semantic_hash": ""
   },
   "cmd/opendocs/files-worker.js": {
@@ -438,9 +438,9 @@
     "semantic_hash": ""
   },
   "cmd/opendocs/main.go": {
-    "mtime": 1798284171.6657507,
-    "seen": 1798284957.9381514,
-    "ast_hash": "21ab216bd89e4a43f469fd5a847cb6e6",
+    "mtime": 1798286522.5768473,
+    "seen": 1798286625.4874635,
+    "ast_hash": "101cb62358e578a3e26faeeb172c6dee",
     "semantic_hash": ""
   },
   "cmd/opendocs/main_live.go": {
@@ -930,9 +930,9 @@
     "semantic_hash": ""
   },
   "e2e/e2e_mirror_caret_test.go": {
-    "mtime": 1798285519.6412141,
-    "seen": 1798286360.861844,
-    "ast_hash": "5f579630fd6cc4367b441b946077f928",
+    "mtime": 1798286536.5623605,
+    "seen": 1798286625.4875495,
+    "ast_hash": "f0c92206d4b8fa3fdae8c0ef461aa4b1",
     "semantic_hash": ""
   },
   "e2e/e2e_mirror_test.go": {
@@ -1380,9 +1380,9 @@
     "semantic_hash": ""
   },
   "CHANGELOG.md": {
-    "mtime": 1798286359.1200337,
-    "seen": 1798286360.861992,
-    "ast_hash": "ae9485c0ba3dd566871ff3a2e3ab5e85",
+    "mtime": 1798286623.624021,
+    "seen": 1798286625.4877248,
+    "ast_hash": "f1f16338628ebf05cce4e6f8a395d0d9",
     "semantic_hash": ""
   },
   "PLAN.md": {

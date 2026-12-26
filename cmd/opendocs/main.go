@@ -989,7 +989,7 @@ func main() {
 			doc.GetElementByID("canvas-host").Call("appendChild", canvasEl.Element)
 			doc.GetElementByID("canvas-host").Call("appendChild", inputEl.Element)
 		} else {
-			domRoot.Update(node)
+			u.a11yUI.keepSelection(flow, func() { domRoot.Update(node) })
 		}
 	}
 
