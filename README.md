@@ -50,7 +50,7 @@ proof of concept that lived in this repository is kept on the branch
 
 ## Status and limitations
 
-OpenDocs is a work in progress. The first release is `v0.1.0`, tagged when its pull request merges.
+OpenDocs is a work in progress. The first release is `v0.1.0`, released on 2026-12-21.
 
 - Zine production is not finished: the editor shows a two-page spread and exports saddle-stitch, perfect-bound and mini zine imposed PDFs with bleed, crop marks and an inner margin, and previews the imposed sides before export. See `docs/roadmap.md`.
 - Every export format loses something; the Files tab's fidelity panel says what. See `docs/formats.md`.
