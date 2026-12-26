@@ -94,6 +94,29 @@ func TestMirrorSelectionFollowsCaretOutsideFields(t *testing.T) {
 	d.NoErrors()
 }
 
+func TestMirrorFollowsAReaderRightAfterThePageWroteTheSelection(t *testing.T) {
+	t.Setenv("GOJIBERRY_REQUIRE_BROWSER", "1")
+	d := e2etest.NewSite(t).Open(t, "?lang=en")
+	d.WaitSelector(`#a11y-text [data-gj-start="17"]`)
+	d.Eval(`(() => {
+		const i = document.getElementById('input'); i.blur(); i.focus = () => {};
+		const write = Selection.prototype.setBaseAndExtent;
+		Selection.prototype.setBaseAndExtent = function (...a) {
+			write.apply(this, a);
+			Selection.prototype.setBaseAndExtent = write;
+			setTimeout(() => {
+				const t = document.createTreeWalker(document.querySelector('#a11y-text [data-gj-start="17"]'), 4).nextNode();
+				getSelection().collapse(t, 5);
+				window.readerMoved = true;
+			}, 0);
+		};
+	})()`, nil)
+	d.CanvasClick(240, 164)
+	d.WaitFor("the reader's move", `window.readerMoved === true`)
+	d.Wait("s.cursors[0].Caret === 22 && s.cursors[0].Anchor === 22")
+	d.NoErrors()
+}
+
 func TestMirrorMapsEmojiAndFootnoteMarks(t *testing.T) {
 	t.Setenv("GOJIBERRY_REQUIRE_BROWSER", "1")
 	d := e2etest.NewSite(t).Open(t, "?lang=en")

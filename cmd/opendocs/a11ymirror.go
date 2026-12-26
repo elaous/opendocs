@@ -164,13 +164,15 @@ func streamRunes(n js.Value) int {
 func (au *a11yUI) watchMirrorSelection(flow func() *canvas.TextFlow, scroller func() *canvas.ScrollView, redraw, renderUI func()) {
 	js.Global().Get("document").Call("addEventListener", "selectionchange", js.FuncOf(func(js.Value, []js.Value) any {
 		fl := flow()
-		// selectionchange is queued: it arrives after followCaret has returned, so the flag alone does not
-		// catch the change the page made itself. Ignore what comes right after the page wrote the selection.
-		if fl == nil || au.mirrorWriting || time.Since(au.mirrorWroteAt) < 150*time.Millisecond {
+		if fl == nil || au.mirrorWriting {
 			return nil
 		}
 		sel := js.Global().Call("getSelection")
 		if sel.IsNull() || sel.Get("rangeCount").Int() == 0 {
+			return nil
+		}
+		// selectionchange is queued: it arrives after followCaret has returned.
+		if time.Since(au.mirrorWroteAt) < 150*time.Millisecond && au.mirrorWrote.causedChange(sel) {
 			return nil
 		}
 		anchor, ok := mirrorPosition(sel.Get("anchorNode"), sel.Get("anchorOffset").Int())
@@ -234,7 +236,40 @@ func (au *a11yUI) followCaret(fl *canvas.TextFlow) {
 	au.mirrorWriting = true
 	defer func() { au.mirrorWriting = false }()
 	au.mirrorWroteAt = time.Now()
+	au.mirrorWrote = writtenSelection{anchor: newWrittenPoint(anode, aoff), focus: newWrittenPoint(node, off)}
 	js.Global().Call("getSelection").Call("setBaseAndExtent", anode, aoff, node, off)
+}
+
+// writtenSelection is a selection the page put in the copy.
+type writtenSelection struct{ anchor, focus writtenPoint }
+
+type writtenPoint struct {
+	node   js.Value
+	offset int
+	text   js.Value
+}
+
+func newWrittenPoint(node js.Value, offset int) writtenPoint {
+	return writtenPoint{node: node, offset: offset, text: node.Get("nodeValue")}
+}
+
+// causedChange reports whether sel is the written selection, or where the browser moved it when its nodes
+// were redrawn, rather than a reader's own move.
+func (w writtenSelection) causedChange(sel js.Value) bool {
+	return w.anchor.leadsTo(sel.Get("anchorNode"), sel.Get("anchorOffset").Int()) &&
+		w.focus.leadsTo(sel.Get("focusNode"), sel.Get("focusOffset").Int())
+}
+
+func (p writtenPoint) leadsTo(node js.Value, offset int) bool {
+	same := p.node.Equal(node)
+	if same && offset == p.offset {
+		return true
+	}
+	// A removed node leaves the position in its parent; replaced text leaves it at 0.
+	if !p.node.Get("isConnected").Bool() {
+		return node.Get("nodeType").Int() == 1
+	}
+	return same && offset == 0 && !p.node.Get("nodeValue").Equal(p.text)
 }
 
 // streamToDOM is the position in the copy (a text node and the offset in it) of a stream offset.
