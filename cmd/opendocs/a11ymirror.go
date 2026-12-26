@@ -253,8 +253,7 @@ func newWrittenPoint(node js.Value, offset int) writtenPoint {
 	return writtenPoint{node: node, offset: offset, text: node.Get("nodeValue")}
 }
 
-// causedChange reports whether sel is the written selection, or where the browser moved it when its nodes
-// were redrawn, rather than a reader's own move.
+// causedChange reports whether the page, not a reader, caused sel.
 func (w writtenSelection) causedChange(sel js.Value) bool {
 	return w.anchor.leadsTo(sel.Get("anchorNode"), sel.Get("anchorOffset").Int()) &&
 		w.focus.leadsTo(sel.Get("focusNode"), sel.Get("focusOffset").Int())
@@ -265,7 +264,7 @@ func (p writtenPoint) leadsTo(node js.Value, offset int) bool {
 	if same && offset == p.offset {
 		return true
 	}
-	// A removed node leaves the position in its parent; replaced text leaves it at 0.
+	// Removal leaves the position in the parent; replaced text, at 0.
 	if !p.node.Get("isConnected").Bool() {
 		return node.Get("nodeType").Int() == 1
 	}
@@ -302,7 +301,8 @@ func domPosition(el js.Value, n int) (js.Value, int) {
 		if t.IsNull() {
 			break
 		}
-		if !t.Get("parentElement").Call("closest", ".gj-sr-only").IsNull() {
+		// The copy itself is .gj-sr-only too.
+		if hint := t.Get("parentElement").Call("closest", ".gj-sr-only"); !hint.IsNull() && el.Call("contains", hint).Bool() {
 			continue
 		}
 		rs := []rune(t.Get("nodeValue").String())

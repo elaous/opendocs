@@ -117,6 +117,41 @@ func TestMirrorFollowsAReaderRightAfterThePageWroteTheSelection(t *testing.T) {
 	d.NoErrors()
 }
 
+func TestMirrorKeepsTheCaretWhenARedrawMovesTheSelection(t *testing.T) {
+	t.Setenv("GOJIBERRY_REQUIRE_BROWSER", "1")
+	for name, redraw := range map[string]string{
+		"replaced text": `node.data += ' more'`,
+		"removed node":  `node.replaceWith(node.cloneNode())`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := e2etest.NewSite(t).Open(t, "?lang=en")
+			d.WaitSelector(`#a11y-text [data-gj-start="17"]`)
+			// The clock is frozen so a slow machine stays within the page's time window.
+			d.Eval(`(() => {
+				const i = document.getElementById('input'); i.blur(); i.focus = () => {};
+				const write = Selection.prototype.setBaseAndExtent;
+				Selection.prototype.setBaseAndExtent = function (...a) {
+					write.apply(this, a);
+					if (this.anchorOffset !== 2 || !this.anchorNode.parentElement.closest('[data-gj-start="17"]')) return;
+					Selection.prototype.setBaseAndExtent = write;
+					const node = this.anchorNode, now = performance.now();
+					performance.now = () => now;
+					document.addEventListener('selectionchange', () => {
+						delete performance.now;
+						window.selectionMoved = getSelection().anchorOffset === 0;
+					}, { once: true });
+					`+redraw+`;
+				};
+			})()`, nil)
+			d.CanvasClick(240, 164)
+			d.WaitFor("the selection moved by the redraw", `window.selectionMoved === true`)
+			d.Sleep(300)
+			d.OK(d.Int(`JSON.parse(document.getElementById('state').textContent).cursors[0].Caret`) == 19, "the canvas caret stays where the click put it")
+			d.NoErrors()
+		})
+	}
+}
+
 func TestMirrorMapsEmojiAndFootnoteMarks(t *testing.T) {
 	t.Setenv("GOJIBERRY_REQUIRE_BROWSER", "1")
 	d := e2etest.NewSite(t).Open(t, "?lang=en")
