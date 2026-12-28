@@ -71,6 +71,7 @@ jobs:
         run: |
           mkdir release-assets
           cp LICENSE NOTICE THIRD_PARTY_NOTICES.md dist/showcase/
+          cp nginx.conf release-assets/
           tar -czf "release-assets/opendocs-web_${VERSION#v}.tar.gz" -C dist/showcase .
       - name: Write checksums
         working-directory: release-assets
@@ -104,25 +105,31 @@ jobs:
           section() { awk -v h="## $1" 'index($0, "## ") == 1 { on = ($0 == h || index($0, h " ") == 1); next } on' CHANGELOG.md; }
           section "$VERSION" > notes.md
           if ! grep -q . notes.md; then section Unreleased > notes.md; fi
+          if ! grep -q . notes.md; then : > notes.md; fi
       - name: Check existing tag
         run: |
-          existing=$(gh api "repos/${GITHUB_REPOSITORY}/commits/refs/tags/$VERSION" --jq .sha 2>/dev/null) || existing=
-          if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ]; then
-            echo "$VERSION exists at $existing, not $GITHUB_SHA" >&2
-            exit 1
+          found=$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/$VERSION" --jq ".[] | select(.ref == \"refs/tags/$VERSION\") | .ref")
+          if [ -n "$found" ]; then
+            existing=$(gh api "repos/${GITHUB_REPOSITORY}/commits/refs/tags/$VERSION" --jq .sha)
+            if [ "$existing" != "$GITHUB_SHA" ]; then
+              echo "$VERSION exists at $existing, not $GITHUB_SHA" >&2
+              exit 1
+            fi
           fi
       - name: Publish release
         run: |
           shopt -s nullglob
           assets=(release-assets/*)
-          if [ -s notes.md ]; then notes=(--notes-file notes.md); else notes=(--generate-notes); fi
+          if grep -q . notes.md; then notes=(--notes-file notes.md); else notes=(--generate-notes); fi
           draft=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null) || draft=
           if [ -z "$draft" ]; then
             gh release create "$VERSION" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "$VERSION" "${notes[@]}"
           else
             if [ "${#assets[@]}" -gt 0 ]; then
-              gh release upload "$VERSION" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+              clobber=()
+              if [ "$draft" = true ]; then clobber=(--clobber); fi
+              gh release upload "$VERSION" "${assets[@]}" --repo "$GITHUB_REPOSITORY" "${clobber[@]}"
             fi
             if [ "$draft" = true ]; then
               gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft=false
